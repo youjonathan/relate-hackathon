@@ -1,0 +1,338 @@
+"""Permission slips: what each helper may write, signed by the owner.
+
+A slip is a TOML file plus a detached signature file (`<name>.toml.sig`). `check`
+turns a slip, a helper, an action and the store's facts into a `Verdict`. Default
+is deny. Nothing here talks to Relate.
+"""
+
+import re
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import keys
+from .actions import (
+    Action, AddItem, AddLink, EditField, Facts, RemoveItem, RemoveLink,
+)
+from .schema import KINDS, LINKS, RESERVED_FIELDS
+
+HELPER_NAME = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
+HEADLINE_MAX = 60
+
+_NAME = r"[A-Za-z][A-Za-z0-9_]*"
+_ADD = re.compile(rf"add ({_NAME}) \(([^()]*)\)")
+_EDIT = re.compile(rf"edit(?: (own))? ({_NAME}) \(([^()]*)\)")
+_REMOVE = re.compile(rf"remove(?: (own))? ({_NAME})")
+_LINK = re.compile(rf"(link|unlink) ({_NAME}) ({_NAME}) ({_NAME})")
+
+
+class SlipError(Exception):
+    """A slip that cannot be used; the message says why."""
+
+
+@dataclass(frozen=True)
+class Grant:
+    verb: str  # add, edit, remove, link, unlink
+    kind: str | None = None  # add / edit / remove
+    from_kind: str | None = None  # link / unlink
+    link: str | None = None
+    to_kind: str | None = None
+    fields: tuple[str, ...] = ()
+    own: bool = False
+
+    def line(self) -> str:
+        fields = ", ".join(sorted(self.fields))
+        own = "own " if self.own else ""
+        match self.verb:
+            case "add":
+                return f"add {self.kind} ({fields})"
+            case "edit":
+                return f"edit {own}{self.kind} ({fields})"
+            case "remove":
+                return f"remove {own}{self.kind}"
+            case _:
+                return f"{self.verb} {self.from_kind} {self.link} {self.to_kind}"
+
+
+@dataclass(frozen=True)
+class Slip:
+    helper: str
+    version: int
+    grants: tuple[Grant, ...]
+    source: bytes
+    signer_key_id: str
+
+
+@dataclass(frozen=True)
+class Verdict:
+    allowed: bool
+    helper: str
+    slip_version: int | None
+    headline: str
+    reason: str
+    matched: tuple[str, ...] = ()
+    missing: tuple[str, ...] = ()
+
+
+# ---- parsing ---------------------------------------------------------------
+
+def _parse_fields(kind: str, raw: str, line: str) -> tuple[str, ...]:
+    names = [n.strip() for n in raw.split(",")]
+    if not raw.strip() or any(not n for n in names):
+        raise SlipError(f'bad line "{line}": field list is empty or has a blank name')
+    if len(set(names)) != len(names):
+        raise SlipError(f'bad line "{line}": a field is listed twice')
+    for n in names:
+        if n in RESERVED_FIELDS:
+            raise SlipError(f'bad line "{line}": field "{n}" is set only by the gatekeeper')
+        if n not in KINDS[kind]:
+            raise SlipError(f'bad line "{line}": {kind} has no field "{n}"')
+    return tuple(sorted(names))
+
+
+def _need_kind(kind: str, line: str) -> None:
+    if kind not in KINDS:
+        raise SlipError(f'bad line "{line}": unknown kind "{kind}"')
+
+
+def parse_grant(line: str) -> Grant:
+    """Parse one grant string; any problem raises SlipError naming the line."""
+    if not isinstance(line, str):
+        raise SlipError(f"bad line {line!r}: a grant must be a string")
+    if m := _ADD.fullmatch(line):
+        _need_kind(m[1], line)
+        return Grant("add", kind=m[1], fields=_parse_fields(m[1], m[2], line))
+    if m := _EDIT.fullmatch(line):
+        _need_kind(m[2], line)
+        return Grant("edit", kind=m[2], fields=_parse_fields(m[2], m[3], line),
+                     own=m[1] is not None)
+    if m := _REMOVE.fullmatch(line):
+        _need_kind(m[2], line)
+        return Grant("remove", kind=m[2], own=m[1] is not None)
+    if m := _LINK.fullmatch(line):
+        verb, a, link, b = m.groups()
+        _need_kind(a, line)
+        _need_kind(b, line)
+        if link not in LINKS:
+            raise SlipError(f'bad line "{line}": unknown link type "{link}"')
+        if (a, b) not in LINKS[link]:
+            raise SlipError(f'bad line "{line}": {link} cannot join {a} to {b}')
+        return Grant(verb, from_kind=a, link=link, to_kind=b)
+    raise SlipError(f'bad line "{line}": not a grant in the slip grammar')
+
+
+def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
+    """Parse slip bytes (signature NOT checked here)."""
+    try:
+        data = tomllib.loads(source.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise SlipError(f"slip is not valid TOML: {e}") from None
+    expected = {"helper", "version", "allow"}
+    if data.keys() != expected:
+        missing, extra = sorted(expected - data.keys()), sorted(data.keys() - expected)
+        raise SlipError(f"slip keys wrong: missing {missing}, unexpected {extra}")
+    helper, version, allow = data["helper"], data["version"], data["allow"]
+    if not isinstance(helper, str) or not HELPER_NAME.match(helper):
+        raise SlipError("slip: helper must be a lowercase name like \"cloud-helper\"")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise SlipError("slip: version must be a whole number, 1 or more")
+    if not isinstance(allow, list):
+        raise SlipError("slip: allow must be a list of strings")
+    grants = tuple(parse_grant(line) for line in allow)
+    return Slip(helper, version, grants, source, signer_key_id)
+
+
+# ---- signing and loading ---------------------------------------------------
+
+def _sig_path(toml_path: str | Path) -> Path:
+    p = Path(toml_path)
+    return p.with_name(p.name + ".sig")
+
+
+def sign_slip(toml_path: str | Path, owner_private_key) -> Path:
+    """The owner's action: write `<toml_path>.sig` over the exact file bytes."""
+    sig = keys.sign(owner_private_key, Path(toml_path).read_bytes())
+    out = _sig_path(toml_path)
+    out.write_text(sig + "\n")
+    return out
+
+
+def _load_bytes(source: bytes, signature_b64: str, owner_public_key) -> Slip:
+    if not keys.verify(owner_public_key, source, signature_b64.strip()):
+        raise SlipError("slip signature does not verify against the owner's key")
+    return parse_slip(source, keys.key_id(owner_public_key))
+
+
+def _read_pair(toml_path: str | Path) -> tuple[bytes, str]:
+    p = Path(toml_path)
+    sig = _sig_path(p)
+    try:
+        return p.read_bytes(), sig.read_text()
+    except OSError as e:
+        raise SlipError(f"cannot read slip {p.name} or its .sig file: {e.strerror}") from None
+
+
+def load_slip(toml_path: str | Path, owner_public_key) -> Slip:
+    source, sig = _read_pair(toml_path)
+    return _load_bytes(source, sig, owner_public_key)
+
+
+class SlipBook:
+    """The newest valid slip per helper."""
+
+    def __init__(self, owner_public_key):
+        self._owner = owner_public_key
+        self._slips: dict[str, Slip] = {}
+        self._broken: dict[str, int] = {}  # helper -> version that conflicted
+
+    def add(self, toml_path: str | Path) -> bool:
+        source, sig = _read_pair(toml_path)
+        return self.add_bytes(source, sig)
+
+    def add_bytes(self, toml_bytes: bytes, signature_b64: str) -> bool:
+        """True if the slip was stored; False if ignored (older or identical)."""
+        slip = _load_bytes(toml_bytes, signature_b64, self._owner)
+        h = slip.helper
+        if h in self._broken:
+            if slip.version <= self._broken[h]:
+                return False
+            del self._broken[h]
+        held = self._slips.get(h)
+        if held is not None:
+            if slip.version < held.version:
+                return False
+            if slip.version == held.version:
+                if slip.source == held.source:
+                    return False
+                del self._slips[h]
+                self._broken[h] = slip.version
+                raise SlipError(
+                    f"{h} has two different signed slips at version {slip.version}; "
+                    "the helper is refused everything until a higher version arrives")
+        self._slips[h] = slip
+        return True
+
+    def current(self, helper: str) -> Slip | None:
+        return self._slips.get(helper)
+
+    def load_dir(self, path: str | Path) -> list[str]:
+        """Add every *.toml in a folder; returns one error text per bad file."""
+        errors = []
+        for f in sorted(Path(path).glob("*.toml")):
+            try:
+                self.add(f)
+            except SlipError as e:
+                errors.append(f"{f.name}: {e}")
+        return errors
+
+
+# ---- checking --------------------------------------------------------------
+
+def _headline(text: str) -> str:
+    return text if len(text) <= HEADLINE_MAX else text[: HEADLINE_MAX - 3] + "..."
+
+
+def _refuse(helper, version, headline, reason, missing=()):
+    return Verdict(False, helper, version, _headline(headline), reason, (), tuple(missing))
+
+
+def _dedupe(lines) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(lines))
+
+
+def _own_ok(g: Grant, helper: str, facts: Facts) -> bool:
+    return not g.own or facts.target_created_by == helper
+
+
+def _needs(grants, helper, action, facts) -> tuple[list[str], list[str]] | str:
+    """(matched, missing) lines, or a string saying which facts are missing."""
+    matched: list[str] = []
+    missing: list[str] = []
+
+    def need_link(verb, a, link, b):
+        for g in grants:
+            if (g.verb, g.from_kind, g.link, g.to_kind) == (verb, a, link, b):
+                matched.append(g.line())
+                return
+        missing.append(Grant(verb, from_kind=a, link=link, to_kind=b).line())
+
+    match action:
+        case AddItem():
+            if action.kind not in KINDS:
+                return f"unknown kind {action.kind!r}"
+            wanted = set(action.fields)
+            adds = [g for g in grants if g.verb == "add" and g.kind == action.kind]
+            if not wanted:
+                if adds:
+                    matched.append(adds[0].line())
+                else:
+                    first = sorted(KINDS[action.kind])[0]
+                    missing.append(Grant("add", kind=action.kind, fields=(first,)).line())
+            else:
+                covered = set().union(*(g.fields for g in adds)) if adds else set()
+                matched += [g.line() for g in adds if wanted & set(g.fields)]
+                if wanted - covered:
+                    missing.append(Grant("add", kind=action.kind,
+                                         fields=tuple(wanted - covered)).line())
+        case EditField():
+            if facts.target_kind is None:
+                return "the item's kind is unknown"
+            ok = [g for g in grants if g.verb == "edit" and g.kind == facts.target_kind
+                  and action.field in g.fields and _own_ok(g, helper, facts)]
+            if ok:
+                matched.append(sorted(ok, key=lambda g: g.own)[0].line())
+            else:
+                missing.append(Grant("edit", kind=facts.target_kind,
+                                     fields=(action.field,)).line())
+        case AddLink() | RemoveLink():
+            if facts.from_kind is None or facts.to_kind is None:
+                return "the kinds of the linked items are unknown"
+            verb = "link" if isinstance(action, AddLink) else "unlink"
+            need_link(verb, facts.from_kind, action.link, facts.to_kind)
+        case RemoveItem():
+            kind = facts.target_kind
+            if kind is None:
+                return "the item's kind is unknown"
+            ok = [g for g in grants if g.verb == "remove" and g.kind == kind
+                  and _own_ok(g, helper, facts)]
+            if ok:
+                matched.append(sorted(ok, key=lambda g: g.own)[0].line())
+            else:
+                missing.append(Grant("remove", kind=kind).line())
+            for a in facts.attached_links:
+                if a.direction == "out":
+                    need_link("unlink", kind, a.link, a.other_kind)
+                else:
+                    need_link("unlink", a.other_kind, a.link, kind)
+        case _:
+            return "not an action"
+    return matched, missing
+
+
+def check(slip: Slip | None, helper: str, action: Action, facts: Facts) -> Verdict:
+    """Decide whether `helper` may do `action`. Assumes validate() passed; fails closed."""
+    grants = slip.grants if slip is not None and slip.helper == helper else ()
+    result = _needs(grants, helper, action, facts)
+    if isinstance(result, str):
+        return _refuse(helper, slip.version if slip else None,
+                       f"{helper} cannot be checked",
+                       f"The check needs a fact the store did not give: {result}.")
+    matched, missing = result
+    missing = _dedupe(missing)
+    if slip is None:
+        return _refuse(helper, None, f"{helper} has no slip",
+                       f"{helper} has no permission slip, so every write is refused.",
+                       missing)
+    if slip.helper != helper:
+        return _refuse(helper, None, f"{helper} has no slip",
+                       f"The slip held is for {slip.helper}, not {helper}.", missing)
+    if missing:
+        quoted = ", ".join(f'"{m}"' for m in missing)
+        noun = "line" if len(missing) == 1 else "lines"
+        return _refuse(helper, slip.version, f"{helper} may not {missing[0]}",
+                       f"{helper}'s slip (version {slip.version}) has no {noun} {quoted}.",
+                       missing)
+    return Verdict(True, helper, slip.version,
+                   _headline(f"Allowed by {helper}'s slip (version {slip.version})"),
+                   f"{helper}'s slip (version {slip.version}) grants this.",
+                   _dedupe(matched), ())
