@@ -48,3 +48,10 @@ Installed: `relate-db==1.3.0` (Python, imported as `relate`), the `relate` comma
 - Docs (https://relatedb.ai/docs/reference/limitations) say a directory store is for one process; read-only opens are the sanctioned exception. The whole graph must fit in RAM.
 - CLI `relate query --database <dir> --read-only[=live] --mode json "<cypher>"` works one-shot; both flavours saw the writer's latest commit in check a.
 - An embedded read-only `relate.connect` makes a reader see data only as of its open: a viewer page that uses Python must reopen per refresh, or go through `relate serve --read-only=live`.
+
+## Write-action shapes (verified in tests/test_store.py)
+- `MATCH (a:`K` {id: $a}), (b:`K2` {id: $b}) MERGE (a)-[r:`T`]->(b)` works: first run `relationships_created: 1`, second run `0` and still one relationship. (A missing end creates nothing and no error.)
+- `CREATE (n:`K` {id: $id, created_by: $c}) SET n += $fields` works with an empty `$fields` map.
+- `WHERE n.`f` IS NULL SET n.`f` = $value RETURN count(n) AS c` works for an absent property (count 1, `properties_set: 1`). Setting a field to the value it already has still counts as a write (`properties_set: 1`).
+- `properties(n)` returns the whole property map as a dict; `labels(n)` a list.
+- `conn.rollback()` then `conn.autocommit = True` leaves the connection usable after a failed statement.
