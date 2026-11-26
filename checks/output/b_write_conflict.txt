@@ -1,0 +1,20 @@
+(2a) second writable open, same process: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer | kind=StorageError retryable=False gql=42000 neo4j_code=Neo.DatabaseError.General.UnknownError stage=internal
+(1a) 2nd Database handle on same store while a tx is open: _native.RelateNativeError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer | kind=StorageError retryable=False gql=42000 neo4j_code=Neo.DatabaseError.General.UnknownError stage=internal
+(1b) two ':memory:' connections share a graph? False (False = separate graphs, so no collision possible)
+holder: open
+(2b) retry process output:
+attempt 1: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer (retryable=False) -> wait 0.25s
+attempt 2: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer (retryable=False) -> wait 0.25s
+attempt 3: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer (retryable=False) -> wait 0.25s
+attempt 4: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer (retryable=False) -> wait 0.25s
+attempt 5: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer (retryable=False) -> wait 0.25s
+attempt 6: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer (retryable=False) -> wait 0.25s
+attempt 7: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer (retryable=False) -> wait 0.25s
+attempt 8: relate.exceptions.OperationalError: storage locked: /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/b_store/.cypherlite.writer (retryable=False) -> wait 0.25s
+writer 2 opened after 9 attempts; items: 3
+holder: closed
+RESULT 2b: PASS retry succeeded
+(1c) HTTP tx A begin: 201 | tx B begin: 201
+(1c) A commit: (200, {'bookmarks': []})
+(1c) B commit (expect write-write conflict): (400, {'errors': [{'code': '42000', 'message': 'write-write conflict'}]})
+serve stopped, returncode 0
