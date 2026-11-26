@@ -1,0 +1,8 @@
+.venv/
+.tools/
+__pycache__/
+*.key
+stores/
+*.relate/
+*.rl
+.pytest_cache/
