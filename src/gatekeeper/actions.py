@@ -160,7 +160,7 @@ def from_dict(d: object) -> Action:
 # ---- checks ----------------------------------------------------------------
 
 def _check_id(item_id: str) -> None:
-    if not isinstance(item_id, str) or not ITEM_ID.match(item_id):
+    if not isinstance(item_id, str) or not ITEM_ID.fullmatch(item_id):
         raise InvalidAction(f"{item_id!r} is not a valid item id")
 
 
@@ -225,6 +225,9 @@ def validate_with_facts(action: Action, facts: Facts) -> None:
                 raise InvalidAction(f"no item {action.from_id}")
             if facts.to_kind is None:
                 raise InvalidAction(f"no item {action.to_id}")
+            if (facts.from_kind, facts.to_kind) not in LINKS.get(action.link, frozenset()):
+                raise InvalidAction(
+                    f"{action.link} cannot join {facts.from_kind} to {facts.to_kind}")
         case RemoveItem():
             if facts.target_kind is None:
                 raise InvalidAction(f"no item {action.item_id}")

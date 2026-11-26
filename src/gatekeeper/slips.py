@@ -16,7 +16,7 @@ from .actions import (
 )
 from .schema import KINDS, LINKS, RESERVED_FIELDS
 
-HELPER_NAME = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
+HELPER_NAME = re.compile(r"\A[a-z][a-z0-9-]{0,63}\Z")
 HEADLINE_MAX = 60
 
 _NAME = r"[A-Za-z][A-Za-z0-9_]*"
@@ -132,7 +132,7 @@ def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
         missing, extra = sorted(expected - data.keys()), sorted(data.keys() - expected)
         raise SlipError(f"slip keys wrong: missing {missing}, unexpected {extra}")
     helper, version, allow = data["helper"], data["version"], data["allow"]
-    if not isinstance(helper, str) or not HELPER_NAME.match(helper):
+    if not isinstance(helper, str) or not HELPER_NAME.fullmatch(helper):
         raise SlipError("slip: helper must be a lowercase name like \"cloud-helper\"")
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise SlipError("slip: version must be a whole number, 1 or more")
@@ -151,7 +151,12 @@ def _sig_path(toml_path: str | Path) -> Path:
 
 def sign_slip(toml_path: str | Path, owner_private_key) -> Path:
     """The owner's action: write `<toml_path>.sig` over the exact file bytes."""
-    sig = keys.sign(owner_private_key, Path(toml_path).read_bytes())
+    try:
+        source = Path(toml_path).read_bytes()
+    except OSError as e:
+        raise SlipError(f"cannot read slip {Path(toml_path).name}: {e.strerror}") from None
+    parse_slip(source)  # never sign a slip that no copy could use
+    sig = keys.sign(owner_private_key, source)
     out = _sig_path(toml_path)
     out.write_text(sig + "\n")
     return out
@@ -169,7 +174,10 @@ def _read_pair(toml_path: str | Path) -> tuple[bytes, str]:
     try:
         return p.read_bytes(), sig.read_text()
     except OSError as e:
-        raise SlipError(f"cannot read slip {p.name} or its .sig file: {e.strerror}") from None
+        raise SlipError(
+            f"cannot read slip {p.name} or its .sig file: {e.strerror}") from None
+    except ValueError as e:  # UnicodeDecodeError: the .sig is not text
+        raise SlipError(f"cannot read the .sig file of slip {p.name}: not valid text") from None
 
 
 def load_slip(toml_path: str | Path, owner_public_key) -> Slip:
@@ -214,6 +222,14 @@ class SlipBook:
 
     def current(self, helper: str) -> Slip | None:
         return self._slips.get(helper)
+
+    def conflict(self, helper: str) -> int | None:
+        """The version at which two different signed slips clashed, if the helper is blocked."""
+        return self._broken.get(helper)
+
+    def check(self, helper: str, action: Action, facts: Facts) -> "Verdict":
+        return check(self.current(helper), helper, action, facts,
+                     conflict=self.conflict(helper))
 
     def load_dir(self, path: str | Path) -> list[str]:
         """Add every *.toml in a folder; returns one error text per bad file."""
@@ -309,8 +325,38 @@ def _needs(grants, helper, action, facts) -> tuple[list[str], list[str]] | str:
     return matched, missing
 
 
-def check(slip: Slip | None, helper: str, action: Action, facts: Facts) -> Verdict:
-    """Decide whether `helper` may do `action`. Assumes validate() passed; fails closed."""
+def _impossible_link(action: Action, facts: Facts) -> str | None:
+    """Text naming a link the schema does not allow, or None. Never offer a slip line for it."""
+    pairs = []
+    if isinstance(action, (AddLink, RemoveLink)):
+        pairs.append((facts.from_kind, action.link, facts.to_kind))
+    elif isinstance(action, RemoveItem):
+        for a in facts.attached_links:
+            ends = (facts.target_kind, a.other_kind) if a.direction == "out" \
+                else (a.other_kind, facts.target_kind)
+            pairs.append((ends[0], a.link, ends[1]))
+    for a, link, b in pairs:
+        if a is None or b is None:
+            continue  # missing kinds are handled by _needs
+        if (a, b) not in LINKS.get(link, frozenset()):
+            return f"{link} cannot join {a} to {b}"
+    return None
+
+
+def check(slip: Slip | None, helper: str, action: Action, facts: Facts,
+          conflict: int | None = None) -> Verdict:
+    """Decide whether `helper` may do `action`. Assumes validate() passed; fails closed.
+
+    `conflict` is the version at which two different signed slips clashed (SlipBook.conflict).
+    """
+    if (bad := _impossible_link(action, facts)) is not None:
+        return _refuse(helper, slip.version if slip else None,
+                       f"{helper}: impossible link",
+                       f"The schema does not allow it ({bad}), so no slip line can grant it.")
+    if slip is None and conflict is not None:
+        return _refuse(helper, None, f"{helper}: slips conflict",
+                       f"Two different signed slips claim version {conflict} for {helper}; "
+                       "every write is refused until a newer version arrives.")
     grants = slip.grants if slip is not None and slip.helper == helper else ()
     result = _needs(grants, helper, action, facts)
     if isinstance(result, str):

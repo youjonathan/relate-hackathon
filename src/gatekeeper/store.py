@@ -94,11 +94,13 @@ class Store:
 
     def apply(self, action: Action, helper: str, facts: Facts | None = None) -> ApplyResult:
         """Apply one action as one statement in one transaction; never a partial write."""
-        if facts is None:
-            try:
-                facts = self.facts_for(action)
-            except InvalidAction as e:
-                return ApplyResult("invalid", str(e))
+        try:
+            actual = self.facts_for(action)
+        except InvalidAction as e:
+            return ApplyResult("invalid", str(e))
+        if facts is not None and facts != actual:
+            return ApplyResult("invalid", "the facts passed in are out of date; nothing written")
+        facts = actual
         try:
             validate(action)
             validate_with_facts(action, facts)

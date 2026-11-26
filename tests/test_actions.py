@@ -122,3 +122,46 @@ def test_facts_reject():
 def test_no_item_message_names_item():
     with pytest.raises(InvalidAction, match="no item task-99"):
         validate_with_facts(RemoveItem("task-99"), Facts())
+
+
+# ---- review fixes ----------------------------------------------------------
+
+from gatekeeper.schema import ITEM_ID, IDENTIFIER, is_value as _is_value  # noqa: E402
+
+
+def test_trailing_newline_rejected_everywhere():
+    for pat in (ITEM_ID, IDENTIFIER):
+        assert pat.match("ok-name\n") is None
+    for a in (AddItem("Note", "note-1\n", {}), EditField("note-1\n", "text", "x", None),
+              AddLink("ABOUT", "note-1\n", "task-1"), AddLink("ABOUT", "note-1", "task-1\n"),
+              RemoveLink("ABOUT", "note-1\n", "task-1"), RemoveItem("note-1\n")):
+        with pytest.raises(InvalidAction):
+            validate(a)
+
+
+def test_huge_integers_rejected():
+    for big in (2**63, -(2**63) - 1):
+        assert not _is_value(big)
+        with pytest.raises(InvalidAction):
+            validate(AddItem("Task", "task-1", {"title": big}))
+        with pytest.raises(InvalidAction):
+            validate(EditField("task-1", "title", big, None))
+        with pytest.raises(InvalidAction):
+            validate(EditField("task-1", "title", "x", big))
+    assert _is_value(2**63 - 1) and _is_value(-(2**63)) and _is_value(True)
+
+
+def test_lone_surrogate_rejected():
+    assert not _is_value("\ud800")
+    assert _is_value("caf\u00e9")
+
+
+def test_remove_link_impossible_pair_refused():
+    with pytest.raises(InvalidAction):
+        validate_with_facts(RemoveLink("APPLIES_TO", "task-12", "area-auth"),
+                            Facts(from_kind="Task", to_kind="CodeArea"))
+    with pytest.raises(InvalidAction):
+        validate_with_facts(RemoveLink("TOUCHES", "area-auth", "task-12"),
+                            Facts(from_kind="CodeArea", to_kind="Task"))
+    validate_with_facts(RemoveLink("TOUCHES", "task-12", "area-auth"),
+                        Facts(from_kind="Task", to_kind="CodeArea"))

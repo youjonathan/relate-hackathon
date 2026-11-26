@@ -8,7 +8,7 @@ from gatekeeper.actions import (
     AddItem, AddLink, AttachedLink, EditField, Facts, RemoveItem, RemoveLink,
 )
 from gatekeeper.slips import (
-    Grant, SlipBook, SlipError, Verdict, check, load_slip, parse_grant, sign_slip,
+    HELPER_NAME, Grant, SlipBook, SlipError, Verdict, check, load_slip, parse_grant, sign_slip,
 )
 
 DEMO = Path(__file__).resolve().parent.parent / "demo" / "slips"
@@ -23,8 +23,15 @@ def write(tmp_path, name, text, owner_priv, sign=True):
     p = tmp_path / name
     p.write_text(text)
     if sign:
-        sign_slip(p, owner_priv)
+        # sign the raw bytes, so tests can also sign slips sign_slip itself refuses
+        p.with_name(p.name + ".sig").write_text(keys.sign(owner_priv, p.read_bytes()) + "\n")
     return p
+
+
+def assert_pasteable(v):
+    """Every line a refusal offers must parse with the slip grammar."""
+    for line in v.missing:
+        assert parse_grant(line).line() == line
 
 
 def slip_text(helper="h", version=1, allow=("add Note (text)",)):
@@ -45,13 +52,24 @@ def slip_text(helper="h", version=1, allow=("add Note (text)",)):
     ("unlink Decision APPLIES_TO CodeArea", "unlink Decision APPLIES_TO CodeArea"),
 ])
 def test_grammar_forms_parse_and_render(text, canon):
-    # extra spaces inside the parens are tolerated, but double spaces between words are not
+    # double spaces between words are not tolerated (spaces inside the brackets are: see
+    # test_spaces_inside_brackets_are_tolerated)
     if "  " in text:
         with pytest.raises(SlipError):
             parse_grant(text)
         return
     assert parse_grant(text).line() == canon
     assert parse_grant(canon).line() == canon
+
+
+@pytest.mark.parametrize("text", [
+    "add Task ( title,status )",
+    "add Task (  title ,  status  )",
+    "add Task (title ,status)",
+])
+def test_spaces_inside_brackets_are_tolerated(text):
+    # single spaces between words, odd spacing around the field names inside the brackets
+    assert parse_grant(text).line() == "add Task (status, title)"
 
 
 @pytest.mark.parametrize("bad", [
@@ -266,6 +284,7 @@ def run(book, helper, action, facts):
     v = check(book.current(helper), helper, action, facts)
     assert isinstance(v, Verdict)
     assert len(v.headline) <= 60
+    assert_pasteable(v)
     return v
 
 
@@ -426,3 +445,77 @@ def test_grant_is_frozen():
     g = Grant("remove", kind="Task")
     with pytest.raises(Exception):
         g.kind = "Note"
+
+
+# ---- review fixes ----------------------------------------------------------
+
+def test_helper_name_with_trailing_newline_rejected(tmp_path, owner):
+    priv, pub = owner
+    assert HELPER_NAME.fullmatch("h\n") is None and HELPER_NAME.match("h\n") is None
+    p = write(tmp_path, "x.toml", 'helper = "h\\n"\nversion = 1\nallow = []\n', priv)
+    with pytest.raises(SlipError):
+        load_slip(p, pub)
+
+
+def test_garbage_sig_file_does_not_stop_load_dir(tmp_path, owner):
+    priv, pub = owner
+    for name in ("cloud-helper", "laptop-helper"):
+        shutil.copy(DEMO / f"{name}.toml", tmp_path / f"{name}.toml")
+        sign_slip(tmp_path / f"{name}.toml", priv)
+    (tmp_path / "junk.toml").write_text(slip_text(helper="junk"))
+    (tmp_path / "junk.toml.sig").write_bytes(b"\xff\xfe\x80garbage")
+    book = SlipBook(pub)
+    errors = book.load_dir(tmp_path)
+    assert len(errors) == 1 and errors[0].startswith("junk.toml")
+    assert book.current("cloud-helper") is not None
+    assert book.current("laptop-helper") is not None
+    assert book.current("junk") is None
+
+
+def test_impossible_links_refused_with_no_slip_line(demo_book):
+    seeded = Facts(from_kind="Task", to_kind="CodeArea")
+    for action, facts in (
+        (RemoveLink("APPLIES_TO", "task-12", "area-auth"), seeded),
+        (RemoveLink("TOUCHES", "area-auth", "task-12"), Facts(from_kind="CodeArea", to_kind="Task")),
+        (AddLink("APPLIES_TO", "task-12", "area-auth"), seeded),
+    ):
+        v = run(demo_book, "laptop-helper", action, facts)
+        assert not v.allowed and v.missing == ()
+        assert "cannot join" in v.reason
+    # also when the impossible link is attached to an item being removed
+    v = run(demo_book, "laptop-helper", RemoveItem("task-1"), Facts(
+        target_kind="Task", attached_links=(AttachedLink("APPLIES_TO", "out", "CodeArea", "a-1"),)))
+    assert not v.allowed and v.missing == ()
+
+
+def test_sign_slip_refuses_unparsable_slip(tmp_path, owner):
+    priv, pub = owner
+    p = tmp_path / "bad.toml"
+    p.write_text(slip_text(allow=("add Widget (x)",)))
+    with pytest.raises(SlipError):
+        sign_slip(p, priv)
+    assert not (tmp_path / "bad.toml.sig").exists()
+    p.write_text("this is = = not toml")
+    with pytest.raises(SlipError):
+        sign_slip(p, priv)
+    assert not (tmp_path / "bad.toml.sig").exists()
+    with pytest.raises(SlipError):
+        sign_slip(tmp_path / "missing.toml", priv)
+
+
+def test_conflicting_slips_refusal_says_why(owner):
+    priv, pub = owner
+    book = SlipBook(pub)
+    book.add_bytes(*signed_bytes(priv, version=3))
+    with pytest.raises(SlipError):
+        book.add_bytes(*signed_bytes(priv, version=3, allow=()))
+    assert book.conflict("h") == 3
+    v = book.check("h", AddItem("Note", "note-1", {"text": "x"}), Facts())
+    assert not v.allowed and v.missing == () and len(v.headline) <= 60
+    assert "no permission slip" not in v.reason and "no slip" not in v.headline
+    assert "two different signed slips claim version 3" in v.reason.lower()
+    assert "newer version" in v.reason
+    # a higher version clears it
+    book.add_bytes(*signed_bytes(priv, version=4))
+    assert book.conflict("h") is None
+    assert book.check("h", AddItem("Note", "note-1", {"text": "x"}), Facts()).allowed

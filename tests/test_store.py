@@ -196,3 +196,49 @@ def test_context_manager_and_reopen(tmp_path):
         item(s, "Note", "note-1", text="kept")
     with store_mod.Store.open(tmp_path / "new" / "s") as s:
         assert by_id(s.snapshot(), "note-1")["fields"]["text"] == "kept"
+
+
+# ---- review fixes ----------------------------------------------------------
+
+from gatekeeper.actions import Facts  # noqa: E402
+
+
+def test_huge_integer_is_invalid_not_a_crash(world):
+    before = world.snapshot()
+    for big in (2**63, -(2**63) - 1):
+        assert world.apply(AddItem("Task", "task-9", {"title": big}), H).outcome == "invalid"
+        assert world.apply(EditField("task-1", "title", big, "t"), H).outcome == "invalid"
+        assert world.apply(EditField("task-1", "title", "x", big), H).outcome == "invalid"
+    assert world.apply(AddItem("Task", "task-9", {"title": 2**63 - 1}), H).outcome == "applied"
+    assert world.snapshot() != before
+
+
+def test_caller_facts_cannot_hide_a_taken_id(world):
+    before = world.snapshot()
+    r = world.apply(AddItem("Note", "task-1", {"text": "x"}), H, facts=Facts())
+    assert r.outcome == "invalid" and "out of date" in r.detail
+    assert world.snapshot() == before
+
+
+def test_correct_caller_facts_still_apply(world):
+    action = AddItem("Note", "note-2", {"text": "x"})
+    assert world.apply(action, H, facts=world.facts_for(action)).outcome == "applied"
+    rm = RemoveItem("task-1")
+    assert world.apply(rm, H, facts=world.facts_for(rm)).outcome == "applied"
+
+
+def test_write_statement_stats_match_the_notes(store):
+    """The facts docs/relate-notes.md lists under 'Write-action shapes'."""
+    from gatekeeper.cypher import statement_for
+    item(store, "Task", "task-1", title="t")
+    item(store, "CodeArea", "area-1", path="src/")
+    for action, key, n in (
+        (EditField("task-1", "status", "todo", None), "properties_set", 1),
+        (EditField("task-1", "status", "todo", "todo"), "properties_set", 1),  # same value still a write
+        (AddLink("TOUCHES", "task-1", "area-1"), "relationships_created", 1),
+        (AddLink("TOUCHES", "task-1", "area-1"), "relationships_created", 0),
+    ):
+        stmt, params = statement_for(action, H, store.facts_for(action))
+        cur = store._conn.execute(stmt, params)
+        cur.fetchall()
+        assert cur.stats[key] == n, (action, cur.stats)

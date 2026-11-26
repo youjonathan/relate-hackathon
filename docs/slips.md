@@ -32,6 +32,8 @@ One grant per string:
 
 Every name is checked against the schema: the kind exists, fields belong to the kind and are not reserved (`id`, `created_by`), the link type exists and allows that pair. No wildcards. One bad line rejects the whole slip, and the error names the line. `own` limits a grant to items the helper itself created.
 
+A link action the schema does not allow (for example `unlink Task APPLIES_TO CodeArea`) is refused with no missing line, because no slip line could grant it.
+
 Refusals print the missing grant in its canonical form (fields sorted, single spaces), so the line shown is one the owner can paste into the slip.
 
 ## The seven rules
@@ -46,7 +48,7 @@ Refusals print the missing grant in its canonical form (fields sorted, single sp
 
 ## How signing works
 
-The owner signs a slip (`sign_slip`), which writes the `.sig` file. A copy loads a slip only if the signature verifies against the owner's public key. Edit one byte after signing and the slip is refused. A slip book keeps the newest valid version per helper; an older version arriving later is ignored. Two different signed slips with the same helper and version make that helper unusable (everything refused) until a higher version arrives.
+The owner signs a slip (`sign_slip`), which first parses it (a slip that does not parse is never signed, so no `.sig` is written) and then writes the `.sig` file. A copy loads a slip only if the signature verifies against the owner's public key. Edit one byte after signing and the slip is refused. A slip book keeps the newest valid version per helper; an older version arriving later is ignored. Two different signed slips with the same helper and version make that helper unusable (everything refused) until a higher version arrives. The refusal says so (two different signed slips claim that version), not that the helper has no slip.
 
 ## A refused example
 

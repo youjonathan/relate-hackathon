@@ -7,8 +7,8 @@ nothing here talks to Relate.
 import math
 import re
 
-IDENTIFIER = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
-ITEM_ID = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
+IDENTIFIER = re.compile(r"\A[A-Za-z][A-Za-z0-9_]*\Z")
+ITEM_ID = re.compile(r"\A[a-z][a-z0-9-]{0,63}\Z")
 
 KINDS: dict[str, frozenset[str]] = {
     "Decision": frozenset({"title", "text", "status"}),
@@ -32,13 +32,24 @@ RESERVED_FIELDS = frozenset({"id", "created_by"})
 
 MAX_TEXT = 2000
 
+# Relate stores integers as signed 64-bit; anything outside raises DataError.
+INT_MIN, INT_MAX = -(2**63), 2**63 - 1
+
 
 def is_value(v: object) -> bool:
-    """True for a str (up to MAX_TEXT long), bool, int or finite float."""
+    """True for a str (up to MAX_TEXT long, valid UTF-8), bool, signed 64-bit int or finite float."""
     if isinstance(v, str):
-        return len(v) <= MAX_TEXT
-    if isinstance(v, (bool, int)):
+        if len(v) > MAX_TEXT:
+            return False
+        try:
+            v.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
         return True
+    if isinstance(v, bool):
+        return True
+    if isinstance(v, int):
+        return INT_MIN <= v <= INT_MAX
     if isinstance(v, float):
         return math.isfinite(v)
     return False
