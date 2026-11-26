@@ -70,7 +70,7 @@ try:
     # 4. CLI live follow
     if os.path.exists(RELATE_CLI):
         def cli(mode):
-            return subprocess.run([RELATE_CLI, "query", "--database", STORE, mode, "--mode", "envelope" if False else "json", "MATCH (i:Item) RETURN count(i) AS c"], capture_output=True, text=True)
+            return subprocess.run([RELATE_CLI, "query", "--database", STORE, mode, "--mode", "json", "MATCH (i:Item) RETURN count(i) AS c"], capture_output=True, text=True, env=dict(os.environ, DO_NOT_TRACK="1"))
         r = cli("--read-only")
         print("CLI --read-only:", r.returncode, r.stdout.strip()[:200], r.stderr.strip()[:200])
         r = cli("--read-only=live")

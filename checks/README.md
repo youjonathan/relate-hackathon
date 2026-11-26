@@ -1,0 +1,10 @@
+# Checks of the Relate database
+
+Run each with `.venv/bin/python checks/<script> 2>&1 | tee checks/output/<name>.txt`. Verified against relate-db 1.3.0 and the relate 1.3.0 command-line program.
+
+| Check | Script | Output | Verdict |
+|---|---|---|---|
+| (a) one writer, readers beside it | `a_writer_and_readers.py` | `output/a_writer_and_readers.txt` | PASS: read-only open works beside the writer, sees earlier commits, two readers at once work; a Python read-only connection is a frozen view (not live), reopening sees new data |
+| (b) write conflict is catchable | `b_write_conflict.py` | `output/b_write_conflict.txt` | PASS (with a caveat): a second writer gets `relate.exceptions.OperationalError: storage locked: ...` and a retry loop works; a true "write-write conflict" cannot happen in embedded Python (only one writing connection exists), it only shows up through `relate serve` HTTP transactions |
+| (c) MCP server follows a live store | `c_mcp_follows_writer.py` | `output/c_mcp_follows_writer.txt` | PASS: `relate serve --mcp stdio --read-only=live` showed a new item on the second query (about 0.25 s after the write) with no restart; it lists only `read_cypher` and `get_schema` |
+| (e) Cypher shapes for write actions | `e_cypher_shapes.py` | `output/e_cypher_shapes.txt` | PASS: all seven shapes work with `$name` parameters; explicit transactions commit and roll back |

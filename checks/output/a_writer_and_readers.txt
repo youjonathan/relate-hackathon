@@ -6,8 +6,8 @@ PASS: reopening read-only sees newer writes (9 -> 12)
 concurrent reader: OPENED count_at_open=12 count_2s_later_same_conn=12 
 concurrent reader: OPENED count_at_open=12 count_2s_later_same_conn=12 
 PASS: two simultaneous read-only opens both succeed 
-CLI --read-only: 0 {"data":[{"c":16}],"timings":{"elapsed_ms":13.204333,"parse_ms":6.326708,"plan_ms":3.551042,"execute_ms":3.268208,"lex_parse_ms":2.0886250000000004,"rewrite_ms":0.25145799999999996,"lower_ms":1.509583 relate collects anonymous usage metrics; disable anytime: relate telemetry off
-CLI --read-only=live one-shot: 0 {"data":[{"c":17}],"timings":{"elapsed_ms":0.43600000000000005,"parse_ms":0.161958,"plan_ms":0.10024999999999999,"execute_ms":0.1585,"lex_parse_ms":0.044708,"rewrite_ms":0.008749999999999999,"lower_ms 
+CLI --read-only: 0 {"data":[{"c":16}],"timings":{"elapsed_ms":0.41562499999999997,"parse_ms":0.1695,"plan_ms":0.09016700000000001,"execute_ms":0.143625,"lex_parse_ms":0.046334,"rewrite_ms":0.008875000000000001,"lower_ms 
+CLI --read-only=live one-shot: 0 {"data":[{"c":16}],"timings":{"elapsed_ms":0.40912499999999996,"parse_ms":0.166458,"plan_ms":0.08775000000000001,"execute_ms":0.142834,"lex_parse_ms":0.045666,"rewrite_ms":0.009209,"lower_ms":0.068499 
 writer still running during checks: True
 OVERALL: PASS
 writer stopped, returncode -15

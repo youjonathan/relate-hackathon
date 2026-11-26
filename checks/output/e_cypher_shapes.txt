@@ -1,0 +1,104 @@
+
+## create with props map
+   CREATE (n:Task {id: $id}) SET n += $props RETURN n
+   params={'id': 't1', 'props': {'status': 'todo', 'title': 'First', 'n': 3, 'tags': ['a', 'b']}}
+   OK rows=[{'n': {'id': 0, 'element_id': '4:rl-id:n0', 'labels': ['Task'], 'properties': {'id': 't1', 'n': 3, 'status': 'todo', 'tags': ['a', 'b'], 'title': 'First'}}}] stats={'nodes_created': 1, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 5, 'labels_added': 1, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## create second
+   CREATE (n:Task {id: $id}) SET n += $props
+   params={'id': 't2', 'props': {'status': 'todo'}}
+   OK rows=[] stats={'nodes_created': 1, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 2, 'labels_added': 1, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## create a different label
+   CREATE (n:Note {id: $id}) SET n += $props
+   params={'id': 'n1', 'props': {'text': 'hello'}}
+   OK rows=[] stats={'nodes_created': 1, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 2, 'labels_added': 1, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## compare-and-set MATCHING
+   MATCH (n:Task {id: $id}) WHERE n.status = $expected SET n.status = $value RETURN count(n) AS c
+   params={'id': 't1', 'expected': 'todo', 'value': 'doing'}
+   OK rows=[{'c': 1}] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 1, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## compare-and-set NON-matching
+   MATCH (n:Task {id: $id}) WHERE n.status = $expected SET n.status = $value RETURN count(n) AS c
+   params={'id': 't1', 'expected': 'todo', 'value': 'done'}
+   OK rows=[{'c': 0}] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## status after
+   MATCH (n:Task {id: 't1'}) RETURN n.status AS s
+   params=None
+   OK rows=[{'s': 'doing'}] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## create relationship
+   MATCH (a {id: $a}), (b {id: $b}) CREATE (a)-[:TOUCHES]->(b)
+   params={'a': 't1', 'b': 'n1'}
+   OK rows=[] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 1, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## create relationship with missing endpoint (no rows -> no rel)
+   MATCH (a {id: $a}), (b {id: $b}) CREATE (a)-[:TOUCHES]->(b)
+   params={'a': 't1', 'b': 'nope'}
+   OK rows=[] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## read labels + relationships (direction, type, other end labels)
+   MATCH (n {id: $id}) OPTIONAL MATCH (n)-[r]-(m) RETURN labels(n) AS labels, type(r) AS type, CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END AS direction, m.id AS other_id, labels(m) AS other_labels
+   params={'id': 't1'}
+   OK rows=[{'labels': ['Task'], 'type': 'TOUCHES', 'direction': 'out', 'other_id': 'n1', 'other_labels': ['Note']}] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## read same from other end
+   MATCH (n {id: $id}) OPTIONAL MATCH (n)-[r]-(m) RETURN labels(n) AS labels, type(r) AS type, CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END AS direction, m.id AS other_id, labels(m) AS other_labels
+   params={'id': 'n1'}
+   OK rows=[{'labels': ['Note'], 'type': 'TOUCHES', 'direction': 'in', 'other_id': 't1', 'other_labels': ['Task']}] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## delete relationship
+   MATCH (a {id: $a})-[r:TOUCHES]->(b {id: $b}) DELETE r
+   params={'a': 't1', 'b': 'n1'}
+   OK rows=[] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 1, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## detach delete
+   MATCH (n {id: $id}) DETACH DELETE n
+   params={'id': 't2'}
+   OK rows=[] stats={'nodes_created': 0, 'nodes_deleted': 1, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## plain DELETE of connected node (expect integrity error)
+   MATCH (a {id: $a}), (b {id: $b}) CREATE (a)-[:TOUCHES]->(b)
+   params={'a': 't1', 'b': 'n1'}
+   OK rows=[] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 1, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+##   ...then delete without detach
+   MATCH (n {id: $id}) DELETE n
+   params={'id': 't1'}
+   ERROR relate.exceptions.IntegrityError: ConstraintVerificationFailed: DeleteConnectedNode: Cannot delete node with relationships unless DETACH
+
+## injection-like value stored via parameter
+   CREATE (n:Note {id: $id}) SET n += $props
+   params={'id': 'n2', 'props': {'text': "x'}) DETACH DELETE n //"}}
+   OK rows=[] stats={'nodes_created': 1, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 2, 'labels_added': 1, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## read it back literally
+   MATCH (n:Note {id: 'n2'}) RETURN n.text AS text
+   params=None
+   OK rows=[{'text': "x'}) DETACH DELETE n //"}] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+   literal round trip: PASS
+
+## all nodes still there
+   MATCH (n) RETURN n.id AS id, labels(n) AS l ORDER BY id
+   params=None
+   OK rows=[{'id': 'n1', 'l': ['Note']}, {'id': 'n2', 'l': ['Note']}, {'id': 't1', 'l': ['Task']}] stats={'nodes_created': 0, 'nodes_deleted': 0, 'relationships_created': 0, 'relationships_deleted': 0, 'properties_set': 0, 'labels_added': 0, 'labels_removed': 0, 'indexes_added': 0, 'indexes_removed': 0, 'constraints_added': 0, 'constraints_removed': 0}
+
+## missing parameter
+   MATCH (n {id: $nope}) RETURN n
+   params=None
+   ERROR relate.exceptions.ProgrammingError: semantic error: ParameterMissing: Expected parameter(s): nope
+
+## explicit transaction: commit
+   commit bookmark: relate:13
+   count after commit: 1
+## explicit transaction: rollback after 2 statements
+   visible inside tx: 1
+   after rollback rb1 count: 0 | tx1.status: None
+## statement error inside transaction
+   bad statement: ProgrammingError syntax error: parse error: unexpected token "THIS"
+  THIS IS NOT CYPHER
+  ^
+   next statement refused: OperationalError semantic error: transaction failed; rollback required
+   e1 count after rollback: 0
