@@ -1,0 +1,124 @@
+import json
+import math
+
+import pytest
+
+from gatekeeper.actions import (AddItem, AddLink, AttachedLink, EditField, Facts,
+                                InvalidAction, RemoveItem, RemoveLink, from_dict,
+                                new_item_id, to_dict, validate, validate_with_facts)
+from gatekeeper.schema import ITEM_ID
+
+ALL = [
+    AddItem("Task", "task-1", {"title": "t", "status": "open"}),
+    EditField("task-1", "status", "done", "open"),
+    EditField("task-1", "assignee", "ana", None),
+    AddLink("TOUCHES", "task-1", "codearea-1"),
+    RemoveLink("TOUCHES", "task-1", "codearea-1"),
+    RemoveItem("task-1"),
+]
+
+
+@pytest.mark.parametrize("a", ALL)
+def test_round_trip(a):
+    assert from_dict(to_dict(a)) == a
+    assert from_dict(json.loads(json.dumps(to_dict(a)))) == a
+
+
+def test_dict_shapes():
+    assert to_dict(RemoveItem("task-1")) == {"action": "remove_item", "item_id": "task-1"}
+    assert to_dict(AddItem("Note", "note-1", {"text": "x"})) == {
+        "action": "add_item", "kind": "Note", "item_id": "note-1", "fields": {"text": "x"}}
+
+
+@pytest.mark.parametrize("d", [
+    {"action": "nope"},
+    {"item_id": "task-1"},
+    "not a dict",
+    {"action": "remove_item"},
+    {"action": "remove_item", "item_id": "task-1", "extra": 1},
+    {"action": "remove_item", "item_id": 5},
+    {"action": "add_item", "kind": "Task", "item_id": "task-1", "fields": []},
+    {"action": "add_item", "kind": "Task", "item_id": "task-1", "fields": {"title": None}},
+    {"action": "edit_field", "item_id": "task-1", "field": "status", "value": None,
+     "last_seen": None},
+    {"action": "edit_field", "item_id": "task-1", "field": "status", "value": "a",
+     "last_seen": [1]},
+    {"action": "add_link", "link": "TOUCHES", "from_id": "task-1"},
+])
+def test_from_dict_rejects(d):
+    with pytest.raises(InvalidAction):
+        from_dict(d)
+
+
+def test_new_item_id():
+    for kind in ["Task", "CodeArea", "Note"]:
+        i = new_item_id(kind)
+        assert ITEM_ID.match(i) and i.startswith(kind.lower() + "-")
+    assert new_item_id("Task") != new_item_id("Task")
+
+
+@pytest.mark.parametrize("a", ALL)
+def test_validate_accepts_good(a):
+    validate(a)
+
+
+@pytest.mark.parametrize("a", [
+    AddItem("Task", "Bad Id", {}),
+    AddItem("Nope", "task-1", {}),
+    AddItem("Task", "task-1", {"text": "x"}),
+    AddItem("Task", "task-1", {"id": "x"}),
+    AddItem("Task", "task-1", {"created_by": "x"}),
+    AddItem("Task", "task-1", {"title": None}),
+    AddItem("Task", "task-1", {"title": math.nan}),
+    AddItem("Task", "task-1", {"title": "a" * 2001}),
+    EditField("Bad Id", "status", "x", None),
+    EditField("task-1", "id", "x", None),
+    EditField("task-1", "created_by", "x", None),
+    EditField("task-1", "colour", "x", None),
+    EditField("task-1", "status", [1], None),
+    EditField("task-1", "status", "x", math.inf),
+    AddLink("NOPE", "task-1", "codearea-1"),
+    AddLink("TOUCHES", "task-1", "task-1"),
+    AddLink("TOUCHES", "Bad", "codearea-1"),
+    RemoveLink("NOPE", "task-1", "codearea-1"),
+    RemoveLink("TOUCHES", "task-1", "task-1"),
+    RemoveItem("Bad Id"),
+])
+def test_validate_rejects(a):
+    with pytest.raises(InvalidAction):
+        validate(a)
+
+
+def test_facts_accept():
+    validate_with_facts(AddItem("Task", "task-1", {}), Facts())
+    validate_with_facts(EditField("task-1", "status", "x", None), Facts(target_kind="Task"))
+    validate_with_facts(AddLink("TOUCHES", "task-1", "codearea-1"),
+                        Facts(from_kind="Task", to_kind="CodeArea"))
+    validate_with_facts(RemoveLink("TOUCHES", "task-1", "codearea-1"),
+                        Facts(from_kind="Task", to_kind="CodeArea"))
+    validate_with_facts(RemoveItem("task-1"),
+                        Facts(target_kind="Task", attached_links=(
+                            AttachedLink("TOUCHES", "out", "CodeArea", "codearea-1"),)))
+
+
+def test_facts_reject():
+    cases = [
+        (AddItem("Task", "task-1", {}), Facts(target_kind="Task")),
+        (EditField("task-99", "status", "x", None), Facts()),
+        (EditField("note-1", "status", "x", None), Facts(target_kind="Note")),
+        (AddLink("TOUCHES", "task-1", "codearea-1"), Facts(from_kind="Task")),
+        (AddLink("TOUCHES", "task-1", "codearea-1"), Facts(to_kind="CodeArea")),
+        (AddLink("TOUCHES", "task-1", "rule-1"), Facts(from_kind="Task", to_kind="Rule")),
+        (AddLink("REPLACES", "task-1", "task-2"), Facts(from_kind="Task", to_kind="Task")),
+        (RemoveLink("TOUCHES", "task-1", "codearea-1"), Facts(from_kind="Task")),
+        (RemoveLink("TOUCHES", "task-1", "codearea-1"), Facts(to_kind="CodeArea")),
+        (RemoveItem("task-99"), Facts()),
+    ]
+    for a, f in cases:
+        with pytest.raises(InvalidAction):
+            validate_with_facts(a, f)
+
+
+def test_no_item_message_names_item():
+    with pytest.raises(InvalidAction, match="no item task-99"):
+        validate_with_facts(RemoveItem("task-99"), Facts())
