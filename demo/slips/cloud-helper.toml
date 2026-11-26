@@ -1,0 +1,9 @@
+helper = "cloud-helper"
+version = 1
+allow = [
+  "add Task (title, status)",
+  "edit own Task (status)",
+  "add Note (text)",
+  "link Note ABOUT Task",
+  "link Task TOUCHES CodeArea",
+]
