@@ -234,7 +234,7 @@ def test_a_helper_named_record_with_a_settle_action_is_stopped(world):
     ("a winner that was not read here", {"winner_seq": 99}, "is not known here"),
     ("a loser that was not read here", {"loser_seq": 99}, "is not known here"),
     ("a copy that was not offered", {"winner_copy": "mars"}, "not one of the clash's two copies"),
-    ("another field", {"field": "title", "value": "x"}, "different item or field"),
+    ("another field", {"field": "title", "value": "x"}, "did not write that value"),
 ])
 def test_a_signed_settlement_that_does_not_fit_is_refused_as_invalid(world, why, over, reason):
     laptop, cloud, cid = clash_pair(world)
