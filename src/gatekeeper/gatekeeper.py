@@ -575,11 +575,16 @@ class Gatekeeper:
                       f"Pick one of the copies that wrote a value: {offered}.", item_id=item_id)
         winner = wins[0]
         loser = next(v for v in info["values"] if v is not winner)
+        state = self._ledger.clashes.get(clash_id)
+        if state is None or state.base is None:
+            return no("invalid", "no such clash", f"This copy has no clash {clash_id}.",
+                      item_id=item_id)
         action = {"action": "settle_clash", "clash_id": clash_id, "item_id": item_id,
                   "field": info["field"], "value": winner["value"],
                   "winner_copy": winner["copy"], "winner_seq": winner["seq"],
                   "loser_copy": loser["copy"], "loser_seq": loser["seq"],
-                  "loser_value": loser["value"]}
+                  "loser_value": loser["value"],
+                  "base_copy": state.base["copy"], "base_seq": state.base["seq"]}
         seq, at = self._next_seq, _now()
         try:
             set_field = self._store.apply_settlement(

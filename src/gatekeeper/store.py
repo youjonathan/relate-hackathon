@@ -407,40 +407,44 @@ class Store:
         item's own field is not changed. A Clash id that already exists raises
         DuplicateClash.
         """
-        self._check_clash(item)
-        clash_id = item.clash_id
         conn = self._conn
         conn.autocommit = False
         try:
-            if self._kind(clash_id) == "Clash":
-                raise DuplicateClash(f"clash {clash_id} already exists")
-            if self._kind(clash_id) is not None:
-                raise ValueError(f"id {clash_id} is already used by another kind of item")
-            conn.execute("CREATE (c:Clash {id: $id, item_id: $item, field: $field, "
-                         "status: 'waiting'})",
-                         {"id": clash_id, "item": item.item_id, "field": item.field})
-            for copy, seq, helper, value in item.sides:
-                value_id = clash_value_id_for(clash_id, copy)
-                if self._kind(value_id) is not None:
-                    raise ValueError(f"id {value_id} is already used")
-                conn.execute(
-                    "CREATE (v:ClashValue {id: $id, value: $value, copy: $copy, "
-                    "seq: $seq, helper: $helper})",
-                    {"id": value_id, "value": value, "copy": copy, "seq": seq,
-                     "helper": helper})
-                self._link_writer(value_id, helper)
-                conn.execute("MATCH (c:Clash {id: $c}), (v:ClashValue {id: $v}) "
-                             "CREATE (c)-[:OFFERS]->(v)", {"c": clash_id, "v": value_id})
-            conn.execute(
-                "MATCH (c:Clash {id: $c}), (i {id: $i}) WHERE labels(i)[0] IN $kinds "
-                "CREATE (c)-[:ON]->(i)",
-                {"c": clash_id, "i": item.item_id, "kinds": sorted(KINDS)})
+            self._write_clash(item)
             conn.commit()
         except BaseException:
             conn.rollback()
             raise
         finally:
             conn.autocommit = True
+
+    def _write_clash(self, item: ClashItem) -> None:
+        """The writes of `apply_clash`, inside the caller's transaction."""
+        self._check_clash(item)
+        clash_id, conn = item.clash_id, self._conn
+        if self._kind(clash_id) == "Clash":
+            raise DuplicateClash(f"clash {clash_id} already exists")
+        if self._kind(clash_id) is not None:
+            raise ValueError(f"id {clash_id} is already used by another kind of item")
+        conn.execute("CREATE (c:Clash {id: $id, item_id: $item, field: $field, "
+                     "status: 'waiting'})",
+                     {"id": clash_id, "item": item.item_id, "field": item.field})
+        for copy, seq, helper, value in item.sides:
+            value_id = clash_value_id_for(clash_id, copy)
+            if self._kind(value_id) is not None:
+                raise ValueError(f"id {value_id} is already used")
+            conn.execute(
+                "CREATE (v:ClashValue {id: $id, value: $value, copy: $copy, "
+                "seq: $seq, helper: $helper})",
+                {"id": value_id, "value": value, "copy": copy, "seq": seq,
+                 "helper": helper})
+            self._link_writer(value_id, helper)
+            conn.execute("MATCH (c:Clash {id: $c}), (v:ClashValue {id: $v}) "
+                         "CREATE (c)-[:OFFERS]->(v)", {"c": clash_id, "v": value_id})
+        conn.execute(
+            "MATCH (c:Clash {id: $c}), (i {id: $i}) WHERE labels(i)[0] IN $kinds "
+            "CREATE (c)-[:ON]->(i)",
+            {"c": clash_id, "i": item.item_id, "kinds": sorted(KINDS)})
 
     def _link_writer(self, value_id: str, helper: str) -> None:
         """Point a ClashValue's WRITTEN_BY at `helper` (made if new), dropping any older one.
@@ -534,6 +538,11 @@ class Store:
                          settle_seq: int, settled_at: str, helpers: dict | None = None) -> bool:
         """Settle a waiting Clash in one transaction; raise ClashError, nothing written.
 
+        A clash this copy never made (its own latest write agreed with the sender's, so it saw
+        nothing to clash with, while the settling copy saw two different values) is made from
+        the settlement itself and settled in the same transaction, if the clash id is the one
+        the settlement's base gives and both records it names are known here (`helpers`).
+
         `action` is the settle_clash action of a settlement record: it names both sides of the
         clash as the settling copy saw them (`winner_*`, `loser_*`). Both ClashValues are SET
         to exactly those sides (copy, seq, value; the helper comes from the ClashValue if its
@@ -571,7 +580,9 @@ class Store:
                 "c.field AS field, c.settle_copy AS sc, c.settle_seq AS ss",
                 {"id": action["clash_id"]}).fetchall()
             if not clash:
-                raise ClashError(f"no clash {action['clash_id']}")
+                self._write_missing_clash(action, helpers)
+                clash = [{"status": "waiting", "item_id": action["item_id"],
+                          "field": action["field"], "sc": None, "ss": None}]
             if clash[0]["status"] != "waiting":
                 if (clash[0]["sc"], clash[0]["ss"]) == (settle_copy, settle_seq):
                     conn.rollback()
@@ -628,6 +639,27 @@ class Store:
             raise
         finally:
             conn.autocommit = True
+
+    def _write_missing_clash(self, action: dict, helpers: dict) -> None:
+        """Inside the settlement's transaction: make the clash a settlement names but this copy
+        lacks, from the two sides the settlement states. Raises ClashError."""
+        want = clash_id_for(action["item_id"], action["field"], action["base_copy"],
+                            action["base_seq"])
+        if want != action["clash_id"]:
+            raise ClashError(f"no clash {action['clash_id']}")
+        sides = []
+        for role in ("winner", "loser"):
+            copy, seq = action[f"{role}_copy"], action[f"{role}_seq"]
+            if (copy, seq) not in helpers:
+                raise ClashError(f"no clash {action['clash_id']} here, and record {seq} "
+                                 f"from {copy} is not known here")
+            value = action["value"] if role == "winner" else action["loser_value"]
+            sides.append((copy, seq, helpers[(copy, seq)], value))
+        try:
+            self._write_clash(ClashItem(action["clash_id"], action["item_id"], action["field"],
+                                        tuple(sides)))
+        except ValueError as e:
+            raise ClashError(f"the clash {action['clash_id']} cannot be made here ({e})") from None
 
     def explain_clash(self, clash_id: str) -> dict | None:
         """`clashes.EXPLAIN_CLASH` for one clash, as a plain dict, or None."""

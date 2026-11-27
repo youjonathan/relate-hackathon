@@ -29,7 +29,7 @@ _KIND_KEYS = {
 }
 _CLASH_KINDS = ("clash", "clash_update", "superseded")
 _SETTLE_KEYS = {"action", "clash_id", "item_id", "field", "value", "winner_copy", "winner_seq",
-                "loser_copy", "loser_seq", "loser_value"}
+                "loser_copy", "loser_seq", "loser_value", "base_copy", "base_seq"}
 _BASE_KEYS = {"copy", "seq"}
 _VERDICT_KEYS = {"step", "headline", "reason", "missing", "slip_version"}
 
@@ -130,7 +130,7 @@ def check_settlement(act: dict) -> None:
             raise RecordError(f"bad {key} in settle_clash")
     if not isinstance(act["field"], str) or not schema.IDENTIFIER.fullmatch(act["field"]):
         raise RecordError("bad field in settle_clash")
-    for side in ("winner", "loser"):
+    for side in ("winner", "loser", "base"):
         if not isinstance(act[f"{side}_copy"], str) or not HELPER_NAME.fullmatch(act[f"{side}_copy"]):
             raise RecordError(f"bad {side}_copy in settle_clash")
         if not _is_int(act[f"{side}_seq"]) or act[f"{side}_seq"] < 1:

@@ -45,6 +45,9 @@ def clash_parts(snap):
             [x for x in snap["links"] if x[1] in CLASH_LINKS])
 
 
+BASES = {}  # clash id -> the base its clash entry logged (settlements name it)
+
+
 def clash_pair(world):
     """Both copies set task-12 status while apart (cloud done, laptop doing) and swap notes.
     Returns (laptop, cloud, clash id)."""
@@ -56,6 +59,8 @@ def clash_pair(world):
     cloud_outs = sync(cloud, world.shared)
     assert kinds(laptop_outs)[-1] == "clash" and kinds(cloud_outs)[-1] == "clash"
     assert laptop_outs[-1].clash_id == cloud_outs[-1].clash_id
+    BASES[laptop_outs[-1].clash_id] = json.loads(
+        (world.laptop / "changes.jsonl").read_text().splitlines()[-1])["base"]
     assert (laptop_outs[-1].origin_seq, cloud_outs[-1].origin_seq) == (CLOUD_SEQ, LAPTOP_SEQ)
     return laptop, cloud, laptop_outs[-1].clash_id
 
@@ -198,7 +203,10 @@ def forge_into_shared(world, laptop, record):
 def settle_action(cid, **over):
     base = {"action": "settle_clash", "clash_id": cid, "item_id": "task-12", "field": "status",
             "value": "done", "winner_copy": "cloud", "winner_seq": CLOUD_SEQ,
-            "loser_copy": "laptop", "loser_seq": LAPTOP_SEQ, "loser_value": "doing"}
+            "loser_copy": "laptop", "loser_seq": LAPTOP_SEQ, "loser_value": "doing",
+            "base_copy": "laptop", "base_seq": 2}
+    if cid in BASES:
+        base.update(base_copy=BASES[cid]["copy"], base_seq=BASES[cid]["seq"])
     return {**base, **over}
 
 

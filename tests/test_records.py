@@ -188,7 +188,8 @@ def test_read_entries_bad_and_unfinished(tmp_path, rec):
 
 SETTLE = {"action": "settle_clash", "clash_id": "clash-0123456789abcdef", "item_id": "task-12",
           "field": "status", "value": "done", "winner_copy": "cloud", "winner_seq": 5,
-          "loser_copy": "laptop", "loser_seq": 16, "loser_value": "doing"}
+          "loser_copy": "laptop", "loser_seq": 16, "loser_value": "doing",
+          "base_copy": "laptop", "base_seq": 2}
 CLASH_ID = "clash-0123456789abcdef"
 BASE = {"copy": "laptop", "seq": 2}
 
@@ -248,6 +249,9 @@ def test_owner_may_only_settle(pair):
     lambda a: a.update(loser_seq=0),
     lambda a: a.update(loser_copy="Laptop"),
     lambda a: a.update(loser_copy="cloud"),
+    lambda a: a.update(base_copy="Laptop"),
+    lambda a: a.update(base_seq=0),
+    lambda a: a.pop("base_seq"),
     lambda a: a.update(loser_value=None),
     lambda a: a.pop("loser_value"),
     lambda a: a.update(winner_seq=True),

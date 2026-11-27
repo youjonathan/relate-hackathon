@@ -47,7 +47,8 @@ def settle_action(clash_id, winner=CLOUD, item_id="task-12", field="status", val
     return {"action": "settle_clash", "clash_id": clash_id, "item_id": item_id,
             "field": field, "value": winner[3] if value is None else value,
             "winner_copy": winner[0], "winner_seq": winner[1],
-            "loser_copy": loser[0], "loser_seq": loser[1], "loser_value": loser[3]}
+            "loser_copy": loser[0], "loser_seq": loser[1], "loser_value": loser[3],
+            "base_copy": "laptop", "base_seq": 2}
 
 
 def settle(store, action, seq=1, helpers=None):
@@ -338,6 +339,47 @@ def test_item_removed_before_settlement_still_settles_and_sets_nothing(waiting):
     assert node(snap, cid)["fields"]["status"] == "settled"
     assert links(snap, "WON") == [[cid, "WON", cv(cid, "cloud")]]
     assert not links(snap, "ON")
+
+
+def test_a_clash_this_copy_never_made_is_made_from_the_settlement(seeded):
+    """The settler saw two different values; this copy's latest write agreed with the
+    sender's, so it made no clash. The settlement makes the clash, settled."""
+    cid = make_item().clash_id
+    helpers = {("cloud", 5): "cloud-helper", ("laptop", 16): "laptop-helper"}
+    assert settle(seeded, settle_action(cid), helpers=helpers) is True
+    snap = seeded.snapshot()
+    assert node(snap, "task-12")["fields"]["status"] == "done"
+    assert node(snap, cid)["fields"]["status"] == "settled"
+    assert node(snap, cv(cid, "laptop"))["fields"] == {
+        "value": "doing", "copy": "laptop", "seq": 16, "helper": "laptop-helper"}
+    assert links(snap, "WON") == [[cid, "WON", cv(cid, "cloud")]]
+    assert [cid, "ON", "task-12"] in links(snap, "ON")
+
+
+def test_a_missing_clash_is_not_made_if_a_record_is_unknown_or_the_id_is_wrong(seeded):
+    cid = make_item().clash_id
+    before = seeded.snapshot()
+    with pytest.raises(ClashError, match="not known here"):
+        settle(seeded, settle_action(cid), helpers={("cloud", 5): "cloud-helper"})
+    with pytest.raises(ClashError, match="not known here"):
+        settle(seeded, settle_action(cid))
+    helpers = {("cloud", 5): "cloud-helper", ("laptop", 16): "laptop-helper"}
+    with pytest.raises(ClashError, match="no clash"):
+        settle(seeded, {**settle_action(cid), "base_seq": 3}, helpers=helpers)
+    with pytest.raises(ClashError, match="no clash"):
+        settle(seeded, settle_action("clash-0000000000000000"), helpers=helpers)
+    assert same_snapshot(before, seeded.snapshot())
+
+
+def test_a_dissolved_clash_is_deleted_with_its_values(waiting):
+    store, cid = waiting
+    before = store.snapshot()
+    store.apply_clash_update(cid, ("cloud", 9, "cloud-helper", "doing"), dissolve=True)
+    snap = store.snapshot()
+    assert node(snap, cid) is None and not [i for i in snap["items"]
+                                            if i["labels"] == ["ClashValue"]]
+    assert not links(snap, "OFFERS", "ON", "WON")
+    assert node(snap, "task-12") == node(before, "task-12")
 
 
 def test_settling_returns_whether_the_field_was_set(waiting):

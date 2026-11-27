@@ -125,6 +125,46 @@ def test_sequence_c_an_edit_made_before_the_settlement_arrives(world, pick):
     assert not waiting(laptop) and not waiting(cloud)
 
 
+def test_a_settlement_for_a_clash_the_other_copy_never_made(world):
+    """The cloud's later edit agrees with the laptop's, so the cloud sees nothing to clash
+    with; the laptop settled a clash against the cloud's earlier edit. The settlement makes the
+    clash on the cloud (settled), so the graphs still end equal."""
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "doing")
+    edit(cloud, C, "review")
+    sync(cloud, world.shared)  # only the first cloud edit is out
+    edit(cloud, C, "doing", last_seen="review")  # the same value as the laptop's edit
+    cid = sync(laptop, world.shared)[-1].clash_id
+    assert laptop.settle(cid, "cloud", world.owner).outcome == "accepted"  # review
+    quiet(world, laptop, cloud)
+    same_everything(laptop, cloud)
+    assert status(laptop) == status(cloud) == "review"
+    assert "stale" in log_kinds(world.cloud) and "superseded" in log_kinds(world.laptop)
+    assert not waiting(laptop) and not waiting(cloud)
+    for gk in (laptop, cloud):
+        gk.close()
+    for root in (world.laptop, world.cloud):
+        world.open(root).close()  # the startup check replays it
+
+
+def test_two_sides_that_come_to_agree_drop_the_clash(world):
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "doing")
+    edit(cloud, C, "review")
+    sync(cloud, world.shared)
+    edit(cloud, C, "doing", last_seen="review")
+    sync(cloud, world.shared)
+    sync(laptop, world.shared)  # clash (review vs doing), then the update: both say doing
+    outs = sync(cloud, world.shared)
+    assert not waiting(laptop) and not waiting(cloud)
+    assert clash_items(laptop) == clash_items(cloud) == ([], [])
+    quiet(world, laptop, cloud)
+    same_everything(laptop, cloud)
+    assert status(laptop) == "doing" and status(cloud) == "doing"
+    # unfrozen again
+    edit(laptop, L, "done", last_seen="doing")
+
+
 def test_an_edit_after_the_settlement_is_a_normal_edit(world):
     laptop, cloud = seeded_pair(world)
     edit(laptop, L, "doing")
@@ -269,7 +309,8 @@ def settlement_inside(row):
                      "action": {"action": "settle_clash", "clash_id": row["clash_id"],
                                 "item_id": "task-12", "field": "status", "value": "x",
                                 "winner_copy": "cloud", "winner_seq": 3,
-                                "loser_copy": "laptop", "loser_seq": 14, "loser_value": "doing"}}
+                                "loser_copy": "laptop", "loser_seq": 14, "loser_value": "doing",
+                                "base_copy": "laptop", "base_seq": 2}}
 
 
 def as_update(row):
@@ -366,7 +407,7 @@ def test_every_record_carries_the_read_positions_at_write_time(world):
     out = edit(laptop, L, "doing")
     assert laptop.own_records()[-1]["seen"] == dict(laptop.positions()) == {
         "cloud": len(cloud.own_records())}
-    assert all("laptop" not in r["seen"] for r in cloud.own_records())
+    assert all("cloud" not in r["seen"] for r in cloud.own_records())
     edit(cloud, C, "done")
     sync(cloud, world.shared)
     sync(laptop, world.shared)

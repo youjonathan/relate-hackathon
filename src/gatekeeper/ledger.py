@@ -185,9 +185,11 @@ class Ledger:
         """A settlement the store applied. It is a setter only if it set the field."""
         act = record["action"]
         state = self.clashes.get(act["clash_id"])
-        if state is None:
-            return
-        state.settled = True
+        if state is None:  # made from the settlement itself (Store.apply_settlement)
+            state = self.clashes[act["clash_id"]] = ClashState(
+                act["clash_id"], act["item_id"], act["field"],
+                {"copy": act["base_copy"], "seq": act["base_seq"]}, {})
+        state.settled, state.gone = True, False
         for role in ("winner", "loser"):
             copy, seq = act[f"{role}_copy"], act[f"{role}_seq"]
             value = act["value"] if role == "winner" else act["loser_value"]
