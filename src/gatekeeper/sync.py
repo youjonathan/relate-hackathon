@@ -134,6 +134,24 @@ def pull(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr) -> list[Arriv
 
 
 def sync(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr) -> list[ArrivalOutcome]:
-    """Export this copy's own records, then pull everyone else's."""
-    export_records(gatekeeper, shared_dir)
+    """Export this copy's own records, then pull everyone else's. An export that cannot be
+    done (a folder or other non-file in place of this copy's own file, or any write error) is
+    warned about, naming the real file, and the pull still runs."""
+    name = f"{gatekeeper.copy.name}.jsonl"
+    target = Path(shared_dir) / name
+    try:
+        mode = os.lstat(target).st_mode  # does not follow links
+    except FileNotFoundError:
+        mode = None
+    except OSError:
+        mode = stat.S_IFREG  # let the export itself report the problem
+    if mode is not None and not stat.S_ISREG(mode):
+        warn(f"warning: {name} in the shared folder is not a regular file; "
+             "this copy's records were not shared")
+    else:
+        try:
+            export_records(gatekeeper, shared_dir)
+        except OSError as e:
+            warn(f"warning: could not write {name} in the shared folder "
+                 f"({e.strerror or type(e).__name__}); this copy's records were not shared")
     return pull(gatekeeper, shared_dir, warn)

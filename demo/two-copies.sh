@@ -4,7 +4,7 @@
 set -euo pipefail
 export PYTHONPATH=src DO_NOT_TRACK=1
 PY=.venv/bin/python
-WORK="$(mktemp -d)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/two-copies.XXXXXX")"
 cleanup() { if [ "${KEEP:-0}" = "1" ]; then echo "kept: $WORK"; else rm -rf "$WORK"; fi; }
 trap cleanup EXIT
 ROOT="$WORK/demo"; KEY="$WORK/key/owner.key"

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -337,11 +338,34 @@ def test_status_works_after_text_with_unicode_line_separators_is_synced(two, hom
 
 
 def test_two_copies_script_runs_the_whole_story(tmp_path, home):
-    env = {**os.environ, "HOME": str(home), "TMPDIR": str(tmp_path), "DO_NOT_TRACK": "1"}
+    tmpdir = tmp_path / "scripttmp"
+    tmpdir.mkdir()
+    env = {**os.environ, "HOME": str(home), "TMPDIR": str(tmpdir), "DO_NOT_TRACK": "1"}
+    env.pop("KEEP", None)
     r = subprocess.run(["bash", str(REPO / "demo" / "two-copies.sh")], cwd=REPO, env=env,
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr
     assert BREAK_IN in r.stdout and "decision-email-login" in r.stdout
     assert "DEMO ONLY" in r.stderr
     assert not (home / ".config").exists()
-    assert list(tmp_path.glob("tmp.*")) == []  # the script removed its own temp folder
+    assert list(tmpdir.glob("two-copies.*")) == []  # the script removed its own temp folder
+    kept = subprocess.run(["bash", str(REPO / "demo" / "two-copies.sh")], cwd=REPO,
+                          env={**env, "KEEP": "1"}, capture_output=True, text=True, timeout=300)
+    assert kept.returncode == 0, kept.stderr
+    left = list(tmpdir.glob("two-copies.*"))
+    assert len(left) == 1 and f"kept: {left[0]}" in kept.stdout
+    shutil.rmtree(left[0])
+
+
+def test_sync_with_a_folder_in_place_of_its_own_file_still_receives(two, home):
+    assert run(home, "serve", two / "cloud", "--helper", "cloud-helper", stdin=SCENE.read_text()).returncode == 0
+    assert sync_cmd(home, two, "cloud").returncode == 0
+    (two / "shared" / "laptop.jsonl").unlink()  # demo-setup already wrote it
+    (two / "shared" / "laptop.jsonl").mkdir()
+    r = sync_cmd(home, two, "laptop")
+    assert r.returncode == 0, r.stderr
+    assert "laptop.jsonl" in r.stderr and "not a regular file" in r.stderr
+    assert ".tmp" not in r.stderr
+    assert "received 5" in r.stderr
+    assert len(outcomes(r)) >= 5
+    assert [p.name for p in (two / "shared").iterdir() if p.name.endswith(".tmp")] == []

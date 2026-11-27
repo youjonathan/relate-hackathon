@@ -606,3 +606,39 @@ def test_a_named_pipe_in_the_shared_folder_is_skipped_not_waited_on(world):
     assert kinds(result) == ["received"]
     assert len(warnings) == 2 and all("not a regular file" in w for w in warnings)
     assert "aaa.jsonl" in warnings[0] and "bbb.jsonl" in warnings[1]
+
+
+def test_a_folder_in_place_of_the_own_file_skips_the_export_but_still_pulls(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    submit_all(laptop, L)
+    export_records(laptop, world.shared)
+    pull(cloud, world.shared)
+    submit_all(cloud, C)
+    export_records(cloud, world.shared)
+    (world.shared / "laptop.jsonl").unlink()
+    (world.shared / "laptop.jsonl").mkdir()
+    warnings = []
+    outs = sync(laptop, world.shared, warnings.append)
+    assert kinds(outs) and set(kinds(outs)) == {"received"}
+    assert len(warnings) == 1 and "laptop.jsonl" in warnings[0] and ".tmp" not in warnings[0]
+    assert (world.shared / "laptop.jsonl").is_dir()
+    assert [p.name for p in world.shared.iterdir() if p.name.endswith(".tmp")] == []
+
+
+def test_a_failed_export_is_named_by_its_real_file_and_the_pull_still_runs(world, monkeypatch):
+    import gatekeeper.sync as sync_mod
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    submit_all(laptop, L)
+    export_records(laptop, world.shared)
+    pull(cloud, world.shared)
+    submit_all(cloud, C)
+    export_records(cloud, world.shared)
+
+    def boom(*a, **k):
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(sync_mod.os, "replace", boom)
+    warnings = []
+    outs = sync(laptop, world.shared, warnings.append)
+    assert set(kinds(outs)) == {"received"}
+    assert len(warnings) == 1 and "laptop.jsonl" in warnings[0] and ".tmp" not in warnings[0]
+    assert [p.name for p in world.shared.iterdir() if p.name.endswith(".tmp")] == []
