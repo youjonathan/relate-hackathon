@@ -14,7 +14,8 @@ from pathlib import Path
 
 from . import actions, copy as copy_mod, demo_seed, keys, slips
 from .copy import Copy, CopyError
-from .gatekeeper import Gatekeeper, GatekeeperError, parse_change_record
+from .gatekeeper import (UNFINISHED_LINE, Gatekeeper, GatekeeperError,
+                         parse_change_record)
 from .name import PRODUCT_NAME
 from .slips import HELPER_NAME, SlipError
 
@@ -182,6 +183,13 @@ def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int]:
 
 def cmd_status(args) -> int:
     copy = Copy.open(args.dir)
+    try:
+        raw = copy.changes_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        raw = ""
+    if raw and not raw.endswith("\n"):
+        raise CliError(f"the last line of {copy.changes_path.name} is not a finished change "
+                       f"record ({UNFINISHED_LINE}); fix or restore the log")
     log = _count_lines(copy.changes_path)
     try:
         last = parse_change_record(log[-1])["seq"] if log else 0

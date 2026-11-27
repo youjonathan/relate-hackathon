@@ -178,3 +178,25 @@ def test_serve_warns_when_a_refusal_cannot_be_written(demo, home):
     assert r.returncode == 0, r.stderr
     assert outcomes(r)[0]["outcome"] == "invalid"
     assert "warning: could not write to refusals.jsonl" in r.stderr
+
+
+def test_serve_on_a_date_value_is_one_plain_line(demo, home):
+    import relate
+    conn = relate.connect(str(demo / "graph"))
+    conn.execute("MATCH (n {id: 'task-7'}) SET n.when = date('2026-01-01')")
+    conn.close()
+    r = run(home, "serve", demo, "--helper", "cloud-helper", stdin=SCENE.read_text())
+    assert r.returncode == 1 and r.stdout == ""
+    assert "does not match the change log" in r.stderr and "rebuild" in r.stderr.lower()
+    assert "Traceback" not in r.stderr
+    assert len(r.stderr.strip().splitlines()) == 1
+
+
+def test_status_on_a_last_line_without_its_newline_is_one_plain_line(demo, home):
+    path = demo / "changes.jsonl"
+    path.write_text(path.read_text()[:-1])
+    r = run(home, "status", demo)
+    assert r.returncode == 1 and r.stdout == ""
+    assert r.stderr.startswith("error: ") and "not finished" in r.stderr
+    assert len(r.stderr.strip().splitlines()) == 1
+    assert run(home, "serve", demo, "--helper", "cloud-helper").returncode == 1

@@ -482,3 +482,81 @@ def test_change_log_write_failure_stops_restart_refuses_rebuild_recovers(
         out = g2.submit(C, req)
         assert out.outcome == "accepted" and out.seq == n + 1
     assert snapshot_of(copy_dir / "graph") == replay_snapshot(tmp_path, copy_dir)
+
+
+# ---- re-review fixes: dates, leftover graph folder, a store that will not close ----------
+
+@pytest.mark.parametrize("value", ["date('2026-01-01')", "datetime()"])
+def test_open_refuses_a_date_value_with_a_plain_error(copy_dir, gk, value):
+    seed(gk)
+    gk.close()
+    plant(copy_dir, f"MATCH (n {{id: 'task-7'}}) SET n.when = {value}")
+    with pytest.raises(GatekeeperError, match="does not match the change log.*Rebuild"):
+        Gatekeeper.open(copy_dir)
+    assert lock_is_free(copy_dir)
+
+
+def test_failed_start_removes_the_graph_folder_it_made(copy_dir):
+    import shutil
+    shutil.rmtree(copy_dir / "graph", ignore_errors=True)
+    (copy_dir / "changes.jsonl").write_text("not json\n")
+    assert not (copy_dir / "graph").exists()
+    with pytest.raises(GatekeeperError, match="line 1 is malformed"):
+        Gatekeeper.open(copy_dir)
+    assert not (copy_dir / "graph").exists()
+    assert lock_is_free(copy_dir)
+
+
+def test_failed_start_keeps_a_graph_folder_that_was_already_there(copy_dir, gk):
+    seed(gk)
+    gk.close()
+    with open(copy_dir / "changes.jsonl", "a") as f:
+        f.write("not json\n")
+    with pytest.raises(GatekeeperError, match="malformed"):
+        Gatekeeper.open(copy_dir)
+    assert (copy_dir / "graph").is_dir()
+
+
+def test_close_releases_the_lock_even_if_the_store_will_not_close(copy_dir, monkeypatch):
+    real_close = Store.close
+
+    def failing(self):
+        real_close(self)
+        raise RuntimeError("close broke")
+
+    g = Gatekeeper.open(copy_dir)
+    monkeypatch.setattr(Store, "close", failing)
+    with pytest.raises(GatekeeperError, match="close broke"):
+        g.close()
+    monkeypatch.setattr(Store, "close", real_close)
+    assert lock_is_free(copy_dir)
+    Gatekeeper.open(copy_dir).close()
+
+
+def test_failed_start_with_a_store_that_will_not_close_raises_not_hangs(copy_dir, monkeypatch):
+    import shutil
+    shutil.rmtree(copy_dir / "graph", ignore_errors=True)
+    (copy_dir / "changes.jsonl").write_text("not json\n")
+    real_close = Store.close
+
+    def failing(self):
+        real_close(self)
+        raise RuntimeError("close broke")
+
+    monkeypatch.setattr(Store, "close", failing)
+    errors = []
+
+    def attempt():
+        try:
+            Gatekeeper.open(copy_dir)
+        except BaseException as e:
+            errors.append(e)
+
+    t = threading.Thread(target=attempt, daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive(), "Gatekeeper.open hung"
+    assert len(errors) == 1 and isinstance(errors[0], GatekeeperError)
+    assert "malformed" in str(errors[0])
+    monkeypatch.setattr(Store, "close", real_close)
+    assert lock_is_free(copy_dir)

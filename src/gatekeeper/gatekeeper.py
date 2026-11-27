@@ -33,6 +33,7 @@ REASON_MAX = 300
 REQUEST_LOG_MAX = 10_000
 REQUEST_LOG_START = 2_000
 _AT = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
+UNFINISHED_LINE = "the line is not finished"
 
 
 class GatekeeperError(Exception):
@@ -94,7 +95,7 @@ def _read_log(path: Path, copy_name: str) -> list[dict]:
         for n, line in enumerate(f, 1):
             try:
                 if not line.endswith("\n"):
-                    raise ValueError("the line is not finished")
+                    raise ValueError(UNFINISHED_LINE)
                 rec = parse_change_record(line)
                 if rec["copy"] != copy_name:
                     raise ValueError("the record belongs to another copy")
@@ -177,6 +178,8 @@ class Gatekeeper:
         self._next_seq = 1
         self._failed: str | None = None
         self._copy_lock_fd: int | None = None
+        self._graph_existed: bool | None = None  # None until the copy lock is held
+        self._close_error: BaseException | None = None
         self.refusal_log_failures = 0
 
     @classmethod
@@ -205,12 +208,16 @@ class Gatekeeper:
         try:
             self._start(attempts, wait)
         except BaseException as e:
-            if self._store is not None:
-                self._store.close()
-                self._store = None
-            _drop_copy_lock(self._copy_lock_fd)
-            self._copy_lock_fd = None
-            ready.set_exception(e)
+            try:
+                self._release_store()
+                if self._graph_existed is False:
+                    shutil.rmtree(self.copy.graph_dir, ignore_errors=True)  # our empty folder
+            except BaseException:
+                pass  # the start error is the one to report
+            finally:
+                _drop_copy_lock(self._copy_lock_fd)
+                self._copy_lock_fd = None
+                ready.set_exception(e)
             return
         ready.set_result(None)
         try:
@@ -224,23 +231,28 @@ class Gatekeeper:
                 except BaseException as e:
                     fut.set_exception(e)
         finally:
-            self._store.close()
-            self._store = None
-            _drop_copy_lock(self._copy_lock_fd)
-            self._copy_lock_fd = None
+            try:
+                self._release_store()
+            except BaseException as e:
+                self._close_error = e
+            finally:
+                _drop_copy_lock(self._copy_lock_fd)
+                self._copy_lock_fd = None
+
+    def _release_store(self) -> None:
+        store, self._store = self._store, None
+        if store is not None:
+            store.close()
 
     def _start(self, attempts: int, wait: float) -> None:
         # Order matters: the copy lock first, then the store, and only then the log, so
         # the log is read after any other gatekeeper has finished writing to it.
         c = self.copy
         self._copy_lock_fd = _take_copy_lock(c, attempts, wait)
-        graph_existed = c.graph_dir.is_dir()  # Store.open creates the folder
+        graph_existed = self._graph_existed = c.graph_dir.is_dir()  # Store.open creates it
         self._store = self._open_store(attempts, wait)
         records = _read_log(c.changes_path, c.name)
         if records and not graph_existed:
-            self._store.close()  # drop the empty folder Store.open just made
-            self._store = None
-            shutil.rmtree(c.graph_dir, ignore_errors=True)
             raise GatekeeperError(
                 "the graph folder is missing but the change log has entries; "
                 "not starting. Rebuild the graph from the log.")
@@ -251,7 +263,11 @@ class Gatekeeper:
                 except GatekeeperError as e:
                     raise GatekeeperError(f"{e}; not starting. Rebuild the graph.") from None
                 expected = check.snapshot()
-        if not same_snapshot(self._store.snapshot(), expected):
+        try:
+            matches = same_snapshot(self._store.snapshot(), expected)
+        except Exception:  # e.g. a date value a replayed log can never hold
+            matches = False
+        if not matches:
             raise GatekeeperError(
                 "the graph does not match the change log (something changed it outside "
                 "the gatekeeper, or a write was not logged); not starting. "
@@ -299,6 +315,9 @@ class Gatekeeper:
             self._closed = True
             self._queue.put(None)
         self._thread.join()
+        if self._close_error is not None:
+            err, self._close_error = self._close_error, None
+            raise GatekeeperError(f"the store did not close cleanly ({err})") from None
 
     def __enter__(self) -> "Gatekeeper":
         return self
