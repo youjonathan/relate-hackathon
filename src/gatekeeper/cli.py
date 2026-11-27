@@ -14,8 +14,8 @@ from pathlib import Path
 
 from . import actions, copy as copy_mod, demo_seed, keys, slips
 from .copy import Copy, CopyError
-from .gatekeeper import (UNFINISHED_LINE, Gatekeeper, GatekeeperError,
-                         parse_change_record)
+from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
+from .records import RecordError, parse_entry
 from .name import PRODUCT_NAME
 from .slips import HELPER_NAME, SlipError
 
@@ -181,32 +181,51 @@ def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int]:
     return kinds, links
 
 
-def cmd_status(args) -> int:
-    copy = Copy.open(args.dir)
+def _read_log_summary(path: Path) -> tuple[dict[str, int], int, dict[str, int]]:
+    """(entries by kind, last own seq, read positions by origin copy); shape only."""
     try:
-        raw = copy.changes_path.read_text(encoding="utf-8")
+        raw = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         raw = ""
     if raw and not raw.endswith("\n"):
-        raise CliError(f"the last line of {copy.changes_path.name} is not a finished change "
-                       f"record ({UNFINISHED_LINE}); fix or restore the log")
-    log = _count_lines(copy.changes_path)
-    try:
-        last = parse_change_record(log[-1])["seq"] if log else 0
-    except ValueError as e:
-        raise CliError(f"the last line of {copy.changes_path.name} is not a finished change "
-                       f"record ({e}); fix or restore the log") from None
+        raise CliError(f"the last line of {path.name} is not a finished log entry "
+                       f"({UNFINISHED_LINE}); fix or restore the log")
+    counts = {"own": 0, "received": 0, "refused": 0, "stale": 0}
+    last, positions = 0, {}
+    for number, line in enumerate(raw.splitlines(keepends=True), 1):
+        try:
+            e = parse_entry(line)
+        except RecordError as ex:
+            raise CliError(f"line {number} of {path.name} is not a log entry ({ex}); "
+                           "fix or restore the log") from None
+        counts[e["kind"]] += 1
+        if e["kind"] == "own":
+            last = e["record"]["seq"]
+        else:
+            positions[e["record"]["copy"]] = e["record"]["seq"]
+    return counts, last, positions
+
+
+def cmd_status(args) -> int:
+    copy = Copy.open(args.dir)
+    counts, last, positions = _read_log_summary(copy.changes_path)
     print(f"copy: {copy.name}")
     try:
         kinds, links = _graph_counts(copy.graph_dir)
     except Exception as e:
+        refusal_items = "unknown"
         print(f"items: cannot read the graph ({type(e).__name__})")
     else:
+        refusal_items = kinds.get("Refusal", 0)
         total = sum(kinds.values())
         by_kind = ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())) or "none"
         print(f"items: {total} ({by_kind})")
         print(f"links: {links}")
     print(f"last change: {last}")
+    print("log entries: " + ", ".join(f"{k} {n}" for k, n in counts.items()))
+    print("read positions: " + (", ".join(f"{c} {n}" for c, n in sorted(positions.items()))
+                                or "none"))
+    print(f"refusal items: {refusal_items}")
     book, errors = copy_mod.load_slipbook(copy)
     helpers = sorted({p.name.split(".v")[0] for p in copy.slips_dir.glob("*.toml")})
     for h in helpers:
@@ -247,10 +266,16 @@ def cmd_demo_setup(args) -> int:
             for helper in DEMO_HELPERS:
                 src = DEMO_SLIPS / f"{helper}.toml"
                 dest = tmp_dir / src.name
+                helper_pub = tmp_dir / f"{helper}.pub"
+                keys.save_public_key(copy_mod.create_helper_key(copy, helper), helper_pub)
+                key_line = f'key = "{helper_pub.read_text().strip()}"\n'
                 try:
-                    shutil.copyfile(src, dest)
+                    text = src.read_text(encoding="utf-8")
                 except OSError as e:
                     raise CliError(f"cannot read demo slip {src}: {e.strerror}") from None
+                head, sep, rest = text.partition("\nversion = ")
+                version_line, nl, tail = rest.partition("\n")
+                dest.write_text(f"{head}{sep}{version_line}\n{key_line}{tail}", encoding="utf-8")
                 slips.sign_slip(dest, private)
                 copy_mod.install_slip(copy, dest.read_bytes(),
                                       Path(str(dest) + ".sig").read_text(encoding="utf-8"))

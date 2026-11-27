@@ -12,6 +12,10 @@ from .schema import ITEM_ID, KINDS, LINKS, RESERVED_FIELDS, SYSTEM_KINDS, is_val
 
 Value = str | int | float | bool
 
+# ids of items only the gatekeeper writes (see docs/refusals.md); a helper item with one of
+# these could make a later refusal fail
+SYSTEM_ID_PREFIXES = ("helper-", "slip-", "slipline-", "refusal-")
+
 
 class InvalidAction(ValueError):
     """An action that is not allowed; the message says what is wrong."""
@@ -169,6 +173,10 @@ def validate(action: Action) -> None:
     match action:
         case AddItem():
             _check_id(action.item_id)
+            if action.item_id.startswith(SYSTEM_ID_PREFIXES):
+                raise InvalidAction(
+                    f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only the "
+                    "gatekeeper writes")
             if action.kind not in KINDS:
                 raise InvalidAction(f"unknown kind {action.kind!r}")
             for name, value in action.fields.items():

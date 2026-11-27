@@ -3,13 +3,17 @@
 Helpers never write. They submit requests; one writer thread checks each against the
 helper's signed slip, applies accepted ones to the store and records them in the change
 log. The change log is the truth: the graph can always be rebuilt by replaying it.
+
+Each accepted change is signed with the helper's private key (kept in the copy's `keys/`
+folder, never given to the helper) and logged as an `own` entry. Records from other copies
+arrive through `receive`: the sender is never trusted, so each is verified and re-checked
+against this copy's own slips and store before it is replayed.
 """
 
 import fcntl
 import json
 import os
 import queue
-import re
 import shutil
 import tempfile
 import threading
@@ -22,17 +26,19 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions
+from . import actions, keys
 from .actions import InvalidAction
-from .copy import Copy, load_slipbook
-from .slips import HELPER_NAME
-from .store import Store, same_snapshot
+from .copy import Copy, CopyError, load_helper_keys, load_slipbook
+from .records import (RecordError, canonical, entry_line, make_record, own_entry,
+                      parse_entry, parse_record, received_entry, refused_entry,
+                      stale_entry, verify_record)
+from .slips import HELPER_NAME, Verdict
+from .store import RefusalItem, Store, refusal_id_for, same_snapshot
 
 HEADLINE_MAX = 60
 REASON_MAX = 300
 REQUEST_LOG_MAX = 10_000
 REQUEST_LOG_START = 2_000
-_AT = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
 UNFINISHED_LINE = "the line is not finished"
 
 
@@ -59,68 +65,150 @@ class Outcome:
                 "current_value": self.current_value}
 
 
-# ---- change records (the one place a later signature is added) -----------------------
+@dataclass(frozen=True)
+class ArrivalOutcome:
+    outcome: Literal["received", "refused", "stale", "skipped", "stopped"]
+    origin_copy: str | None
+    origin_seq: int | None
+    helper: str | None
+    headline: str
+    reason: str
+    missing: tuple[str, ...] = ()
+    slip_version: int | None = None
+    refusal_id: str | None = None
+
+    def to_dict(self) -> dict:
+        return {"outcome": self.outcome, "origin_copy": self.origin_copy,
+                "origin_seq": self.origin_seq, "helper": self.helper,
+                "headline": self.headline, "reason": self.reason,
+                "missing": list(self.missing), "slip_version": self.slip_version,
+                "refusal_id": self.refusal_id}
+
+
+# ---- the change log ------------------------------------------------------------------
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def change_record(seq: int, copy_name: str, helper: str, at: str, action: dict) -> dict:
-    return {"seq": seq, "copy": copy_name, "helper": helper, "at": at, "action": action}
-
-
-def parse_change_record(line: str) -> dict:
-    """Strict reader of one change-log line; raises ValueError if it is not exactly a record."""
-    rec = json.loads(line)
-    if not isinstance(rec, dict) or rec.keys() != {"seq", "copy", "helper", "at", "action"}:
-        raise ValueError("a change record needs exactly: seq, copy, helper, at, action")
-    if isinstance(rec["seq"], bool) or not isinstance(rec["seq"], int) or rec["seq"] < 1:
-        raise ValueError("seq must be a whole number, 1 or more")
-    for key in ("copy", "helper"):
-        if not isinstance(rec[key], str) or not HELPER_NAME.fullmatch(rec[key]):
-            raise ValueError(f"bad {key}")
-    if not isinstance(rec["at"], str) or not _AT.fullmatch(rec["at"]):
-        raise ValueError("at must be a UTC time like 2026-11-26T12:00:00Z")
-    if not isinstance(rec["action"], dict):
-        raise ValueError("action must be an object")
-    return rec
-
-
-def _read_log(path: Path, copy_name: str) -> list[dict]:
-    """All records in order; any malformed line, wrong copy or gap in seq is an error."""
+def _read_entries(path: Path) -> list[dict]:
+    """Every entry in order; a malformed line or a gap in `n` is an error naming the line."""
     if not path.exists():
         return []
-    records = []
-    with open(path, "r", encoding="utf-8", newline="") as f:
-        for n, line in enumerate(f, 1):
-            try:
-                if not line.endswith("\n"):
-                    raise ValueError(UNFINISHED_LINE)
-                rec = parse_change_record(line)
-                if rec["copy"] != copy_name:
-                    raise ValueError("the record belongs to another copy")
-                if rec["seq"] != len(records) + 1:
-                    raise ValueError(f"seq should be {len(records) + 1}")
-            except ValueError as e:
-                raise GatekeeperError(
-                    f"{path.name} line {n} is malformed ({e}); not starting. "
-                    "Fix or restore the log, then rebuild the graph.") from None
-            records.append(rec)
-    return records
+    entries: list[dict] = []
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            for n, line in enumerate(f, 1):
+                try:
+                    if not line.endswith("\n"):
+                        raise RecordError(UNFINISHED_LINE)
+                    e = parse_entry(line)
+                    if e["n"] != n:
+                        raise RecordError(f"n should be {n}")
+                except RecordError as ex:
+                    raise GatekeeperError(
+                        f"{path.name} line {n} is malformed ({ex}); not starting. "
+                        "Fix or restore the log, then rebuild the graph.") from None
+                entries.append(e)
+    except UnicodeDecodeError:
+        raise GatekeeperError(f"{path.name} is not valid text; not starting. "
+                              "Fix or restore the log, then rebuild the graph.") from None
+    return entries
 
 
-def _replay(records: list[dict], store: Store) -> None:
-    """Apply logged actions in seq order. Does NOT re-check slips: each entry was checked
-    when it was accepted, and the log is the owner's own record."""
-    for rec in records:
+def _check_structure(entries: list[dict], copy_name: str, path_name: str) -> None:
+    """Own seq gap-free from 1; each other copy's seq gap-free from 1 in log order."""
+    own = 0
+    seen: dict[str, int] = {}
+
+    def bad(n, why):
+        raise GatekeeperError(f"{path_name} line {n} is malformed ({why}); not starting. "
+                              "Fix or restore the log, then rebuild the graph.")
+
+    for e in entries:
+        rec, n = e["record"], e["n"]
+        if e["kind"] == "own":
+            if rec["copy"] != copy_name:
+                bad(n, "an own record belongs to another copy")
+            own += 1
+            if rec["seq"] != own:
+                bad(n, f"own seq should be {own}")
+        else:
+            origin = rec["copy"]
+            if origin == copy_name:
+                bad(n, f"a {e['kind']} record names this copy as its origin")
+            seen[origin] = seen.get(origin, 0) + 1
+            if rec["seq"] != seen[origin]:
+                bad(n, f"seq from {origin} should be {seen[origin]}")
+
+
+def _check_signatures(entries: list[dict], book, path_name: str) -> None:
+    """own, received and stale records must verify with the key in the newest slip known
+    for their helper. (Refused ones are not checked: some were refused for a bad signature.)"""
+    for e in entries:
+        if e["kind"] == "refused":
+            continue
+        rec = e["record"]
+        slip = book.current(rec["helper"])
+        where = (f"{path_name} line {e['n']} ({e['kind']} record {rec['seq']} "
+                 f"from {rec['copy']} by {rec['helper']})")
+        if slip is None:
+            raise GatekeeperError(f"{where}: no slip is known for {rec['helper']}; not starting.")
+        if slip.key is None:
+            raise GatekeeperError(f"{where}: the newest slip for {rec['helper']} has no key; "
+                                  "not starting.")
+        if not verify_record(rec, slip.key):
+            raise GatekeeperError(f"{where}: the signature does not verify with {rec['helper']}'s "
+                                  "key in the newest slip (the record was changed, or signed by "
+                                  "someone else); not starting.")
+
+
+def _read_log(copy: Copy) -> tuple[list[dict], object, list[str]]:
+    """The checked log: entries, the slip book and its errors. Any break is a GatekeeperError."""
+    entries = _read_entries(copy.changes_path)
+    _check_structure(entries, copy.name, copy.changes_path.name)
+    book, errors = load_slipbook(copy)
+    _check_signatures(entries, book, copy.changes_path.name)
+    return entries, book, errors
+
+
+def _target_id(action_dict: dict) -> str | None:
+    t = action_dict.get("item_id", action_dict.get("from_id"))
+    return t if isinstance(t, str) else None
+
+
+def _verdict(step: str, headline: str, reason: str, missing=(), slip_version=None) -> dict:
+    return {"step": step, "headline": _short(headline, HEADLINE_MAX),
+            "reason": _short(reason, REASON_MAX), "missing": list(missing),
+            "slip_version": slip_version}
+
+
+def _refusal_item(record: dict, verdict: dict, at: str) -> RefusalItem:
+    """The one place a Refusal item is built, at arrival and in replay alike."""
+    return RefusalItem(
+        refusal_id=refusal_id_for(record["copy"], record["seq"]), helper=record["helper"],
+        slip_version=verdict["slip_version"], missing=tuple(verdict["missing"]),
+        headline=verdict["headline"], reason=verdict["reason"], step=verdict["step"],
+        origin_copy=record["copy"], origin_seq=record["seq"],
+        action_json=canonical(record["action"]).decode("utf-8"),
+        target_id=_target_id(record["action"]), at=at)
+
+
+def _replay(entries: list[dict], store: Store) -> None:
+    """Replay in log order: own and received entries are applied, refused ones become
+    Refusal items, stale ones change nothing. Slips are NOT re-checked here: each entry was
+    checked when it arrived, and the signatures are checked separately."""
+    for e in entries:
+        rec = e["record"]
         try:
-            action = actions.from_dict(rec["action"])
-            result = store.apply(action, rec["helper"])
-        except Exception as e:  # a bad entry must stop the replay, whatever it is
-            raise GatekeeperError(f"change {rec['seq']} cannot be replayed: {e}") from None
-        if result.outcome != "applied":
-            raise GatekeeperError(
-                f"change {rec['seq']} did not replay ({result.outcome}: {result.detail})")
+            if e["kind"] in ("own", "received"):
+                result = store.apply(actions.from_dict(rec["action"]), rec["helper"])
+                if result.outcome != "applied":
+                    raise GatekeeperError(f"{result.outcome}: {result.detail}")
+            elif e["kind"] == "refused":
+                store.apply_refusal(_refusal_item(rec, e["verdict"], e["at"]))
+        except Exception as ex:  # a bad entry must stop the replay, whatever it is
+            raise GatekeeperError(f"log entry {e['n']} cannot be replayed: {ex}") from None
 
 
 def _utc_stamp() -> str:
@@ -175,7 +263,10 @@ class Gatekeeper:
         # touched only on the writer thread:
         self._store: Store | None = None
         self._book = None
-        self._next_seq = 1
+        self._next_seq = 1  # this copy's next own record seq
+        self._next_n = 1  # the next log entry number
+        self._positions: dict[str, int] = {}  # highest seq handled, by origin copy
+        self._own_records: list[dict] = []
         self._failed: str | None = None
         self._copy_lock_fd: int | None = None
         self._graph_existed: bool | None = None  # None until the copy lock is held
@@ -251,15 +342,15 @@ class Gatekeeper:
         self._copy_lock_fd = _take_copy_lock(c, attempts, wait)
         graph_existed = self._graph_existed = c.graph_dir.is_dir()  # Store.open creates it
         self._store = self._open_store(attempts, wait)
-        records = _read_log(c.changes_path, c.name)
-        if records and not graph_existed:
+        entries, book, slip_errors = _read_log(c)
+        if entries and not graph_existed:
             raise GatekeeperError(
                 "the graph folder is missing but the change log has entries; "
                 "not starting. Rebuild the graph from the log.")
         with tempfile.TemporaryDirectory(prefix="gatekeeper-check-") as tmp:
             with Store.open(Path(tmp) / "graph") as check:
                 try:
-                    _replay(records, check)
+                    _replay(entries, check)
                 except GatekeeperError as e:
                     raise GatekeeperError(f"{e}; not starting. Rebuild the graph.") from None
                 expected = check.snapshot()
@@ -272,8 +363,15 @@ class Gatekeeper:
                 "the graph does not match the change log (something changed it outside "
                 "the gatekeeper, or a write was not logged); not starting. "
                 "Rebuild the graph from the log.")
-        self._next_seq = len(records) + 1
-        self._book, self.slip_errors = load_slipbook(c)
+        self._next_n = len(entries) + 1
+        for e in entries:
+            rec = e["record"]
+            if e["kind"] == "own":
+                self._own_records.append(rec)
+            else:
+                self._positions[rec["copy"]] = rec["seq"]
+        self._next_seq = len(self._own_records) + 1
+        self._book, self.slip_errors = book, slip_errors
 
     def _open_store(self, attempts: int, wait: float) -> Store:
         for attempt in range(1, max(1, attempts) + 1):
@@ -302,6 +400,19 @@ class Gatekeeper:
         """Check and, if allowed, apply one request. Blocks until done; never raises
         because of what the request contains."""
         return self._call(lambda: self._handle(helper, request))
+
+    def receive(self, obj) -> ArrivalOutcome:
+        """Check and, if allowed, replay one record that came from another copy. Blocks
+        until done; never raises because of what the record contains."""
+        return self._call(lambda: self._receive(obj))
+
+    def positions(self) -> dict[str, int]:
+        """The highest record seq handled from each other copy."""
+        return self._call(lambda: dict(self._positions))
+
+    def own_records(self) -> list[dict]:
+        """This copy's own records in seq order (never received ones)."""
+        return self._call(lambda: list(self._own_records))
 
     def reload_slips(self) -> None:
         def run():
@@ -358,6 +469,11 @@ class Gatekeeper:
         if (request.get("action") == "add_item" and "item_id" not in request
                 and isinstance(request.get("kind"), str)):
             request = {**request, "item_id": actions.new_item_id(request["kind"])}
+        private, why_not = self._signing_key(helper)
+        if private is None:
+            slip = self._book.current(helper)
+            return out("refused", helper, f"{helper} cannot sign on this copy", why_not,
+                       slip_version=slip.version if slip else None)
         try:
             action = actions.from_dict(request)
             actions.validate(action)
@@ -370,7 +486,7 @@ class Gatekeeper:
             actions.validate_with_facts(action, facts)
         except InvalidAction as e:
             return out("invalid", helper, "request is not valid", f"{e}.", item_id=item)
-        verdict = self._book.check(helper, action, facts)
+        verdict = self._slip_verdict(helper, action, facts)
         if not verdict.allowed:
             return out("refused", helper, verdict.headline, verdict.reason,
                        item_id=item, missing=verdict.missing,
@@ -385,23 +501,168 @@ class Gatekeeper:
                        item_id=item, slip_version=verdict.slip_version)
         seq = self._next_seq
         try:
-            self._append(self.copy.changes_path, change_record(
-                seq, self.copy.name, helper, _now(), actions.to_dict(action)))
+            record = make_record(seq, self.copy.name, helper, _now(),
+                                 actions.to_dict(action), private)
+            self._append(self.copy.changes_path, own_entry(self._next_n, record))
         except Exception:
             self._failed = ("A change was applied but could not be written to the change log; "
                             "the gatekeeper has stopped. Restart it and rebuild the graph.")
             return out("invalid", helper, "gatekeeper stopped", self._failed, item_id=item)
         self._next_seq = seq + 1
+        self._next_n += 1
+        self._own_records.append(record)
         return out("accepted", helper, f"{helper}: {result.detail}", f"{result.detail}.",
                    seq=seq, item_id=item, slip_version=verdict.slip_version)
 
+    def _signing_key(self, helper: str):
+        """(the helper's private key, None), or (None, why not). The key must be held in
+        keys/ and match the key in the newest slip for the helper."""
+        try:
+            held = load_helper_keys(self.copy).get(helper)
+        except CopyError as e:
+            return None, f"{e}."
+        if held is None:
+            return None, f"This copy holds no key for {helper}, so it cannot sign for it."
+        slip = self._book.current(helper)
+        if slip is None or slip.key_id is None:
+            return None, f"{helper}'s newest slip names no key, so nothing it signs could be checked."
+        if slip.key_id != keys.key_id(held.public_key()):
+            return None, f"The key held for {helper} is not the key in its slip (version {slip.version})."
+        return held, None
+
+    def _slip_verdict(self, helper: str, action, facts) -> Verdict:
+        """The slip check for a local write. (The demo-only tampered gatekeeper overrides it.)"""
+        return self._book.check(helper, action, facts)
+
     @staticmethod
     def _append(path: Path, record: dict) -> None:
-        line = json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n"
+        if path.name == "changes.jsonl":
+            line = entry_line(record)
+        else:
+            line = json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n"
         with open(path, "a", encoding="utf-8", newline="") as f:
             f.write(line)
             f.flush()
             os.fsync(f.fileno())
+
+    # -- one arriving record (writer thread) --
+
+    def _receive(self, obj) -> ArrivalOutcome:
+        try:
+            return self._arrive(obj)
+        except Exception as e:  # nothing another copy sends may crash the gatekeeper
+            return self._stopped(None, "could not be handled",
+                                 f"The record could not be handled ({type(e).__name__}).")
+
+    @staticmethod
+    def _stopped(record, headline, reason) -> ArrivalOutcome:
+        r = record if isinstance(record, dict) else {}
+        return ArrivalOutcome("stopped", r.get("copy"), r.get("seq"), r.get("helper"),
+                              _short(headline, HEADLINE_MAX), _short(reason, REASON_MAX))
+
+    def _arrive(self, obj) -> ArrivalOutcome:
+        if self._failed:
+            return self._stopped(None, "gatekeeper stopped", self._failed)
+        try:
+            record = parse_record(obj)
+            canonical(record)  # must be writable to the log exactly as it is
+        except Exception as e:
+            return self._stopped(None, "not a record", f"The record is not readable ({e}).")
+        origin, seq, helper = record["copy"], record["seq"], record["helper"]
+
+        def done(kind, headline, reason, **kw):
+            return ArrivalOutcome(kind, origin, seq, helper, _short(headline, HEADLINE_MAX),
+                                  _short(reason, REASON_MAX), **kw)
+
+        if origin == self.copy.name:
+            return done("skipped", "this copy's own record", "A record from this copy is "
+                        "never taken back in.")
+        position = self._positions.get(origin, 0)
+        if seq <= position:
+            return done("skipped", "already handled",
+                        f"Record {seq} from {origin} was handled already.")
+        if seq > position + 1:
+            return self._stopped(record, "a record is missing",
+                                 f"record {position + 1} from {origin} is missing")
+        at = _now()
+        slip = self._book.current(helper)
+        version = slip.version if slip else None
+        # step 3: the signature, with the key in the newest slip this copy knows
+        if slip is None:
+            return self._refuse(record, at, _verdict(
+                "signature", f"{helper} has no known slip",
+                f"This copy knows no slip for {helper}, so the signature cannot be checked."))
+        if slip.key is None:
+            return self._refuse(record, at, _verdict(
+                "signature", f"{helper}'s slip names no key",
+                f"{helper}'s newest slip (version {version}) has no key, so the signature "
+                "cannot be checked.", slip_version=version))
+        if not verify_record(record, slip.key):
+            return self._refuse(record, at, _verdict(
+                "signature", f"signature does not match {helper}'s key",
+                f"The record's signature does not verify with {helper}'s key in its slip "
+                f"(version {version}): it was changed, or signed with another key.",
+                slip_version=version))
+        # step 4 and 5: shape and facts, from THIS copy's store
+        try:
+            action = actions.from_dict(record["action"])
+            actions.validate(action)
+            facts = self._store.facts_for(action)
+            actions.validate_with_facts(action, facts)
+        except InvalidAction as e:
+            return self._refuse(record, at, _verdict(
+                "invalid", "the change is not valid here", f"{e}.", slip_version=version))
+        # step 6: the newest slip this copy knows
+        verdict = self._book.check(helper, action, facts)
+        if not verdict.allowed:
+            return self._refuse(record, at, _verdict(
+                "slip", verdict.headline, verdict.reason, verdict.missing,
+                verdict.slip_version))
+        # step 7: apply
+        result = self._store.apply(action, helper, facts)
+        if result.outcome == "applied":
+            entry = received_entry(self._next_n, at, record)
+            if not self._log_arrival(entry):
+                return self._stopped(record, "gatekeeper stopped", self._failed)
+            return done("received", f"{helper}: {result.detail}", f"{result.detail}.",
+                        slip_version=verdict.slip_version)
+        if result.outcome == "stale":
+            entry = stale_entry(self._next_n, at, record, result.current_value)
+            if not self._log_arrival(entry):
+                return self._stopped(record, "gatekeeper stopped", self._failed)
+            return done("stale", f"{helper}: changed here since it was read",
+                        f"{result.detail}.", slip_version=verdict.slip_version)
+        return self._refuse(record, at, _verdict(
+            "invalid", "the change is not valid here", f"{result.detail}.",
+            slip_version=verdict.slip_version))
+
+    def _refuse(self, record: dict, at: str, verdict: dict) -> ArrivalOutcome:
+        """Write the Refusal item, then log the refusal. A failure writing the item means
+        nothing was logged and the caller stops reading that sender."""
+        item = _refusal_item(record, verdict, at)
+        try:
+            self._store.apply_refusal(item)
+        except Exception as e:  # a duplicate id or any other error
+            return self._stopped(record, "could not record the refusal",
+                                 f"The refusal could not be written ({type(e).__name__}).")
+        if not self._log_arrival(refused_entry(self._next_n, at, record, verdict)):
+            return self._stopped(record, "gatekeeper stopped", self._failed)
+        return ArrivalOutcome("refused", record["copy"], record["seq"], record["helper"],
+                              verdict["headline"], verdict["reason"],
+                              tuple(verdict["missing"]), verdict["slip_version"],
+                              item.refusal_id)
+
+    def _log_arrival(self, entry: dict) -> bool:
+        try:
+            self._append(self.copy.changes_path, entry)
+        except Exception:
+            self._failed = ("A record was handled but could not be written to the change log; "
+                            "the gatekeeper has stopped. Restart it and rebuild the graph.")
+            return False
+        self._next_n += 1
+        rec = entry["record"]
+        self._positions[rec["copy"]] = rec["seq"]
+        return True
 
     def _log_refusal(self, helper, request, out: Outcome) -> None:
         try:
@@ -431,8 +692,9 @@ class Gatekeeper:
 
         The old graph/ is moved to graph.before-rebuild-<UTC timestamp>/ (never deleted);
         the path of that folder is returned (None if there was no graph/ to move). The
-        copy's own log is replayed as written: slips are NOT re-checked, because each entry
-        was checked when it was accepted.
+        log is replayed as written, refusal items included: slips are NOT re-checked, because
+        each entry was checked when it arrived. A log that fails the structural or signature
+        rules is not rebuilt from.
         """
         from .copy import CopyError
         try:
@@ -447,7 +709,7 @@ class Gatekeeper:
 
     @staticmethod
     def _rebuild_locked(copy: Copy) -> Path | None:
-        records = _read_log(copy.changes_path, copy.name)
+        entries, _, _ = _read_log(copy)
         if copy.graph_dir.is_dir():
             try:
                 Store.open(copy.graph_dir).close()  # is anything holding it?
@@ -463,7 +725,7 @@ class Gatekeeper:
             shutil.rmtree(fresh)  # only ever our own half-built folder
         try:
             with Store.open(fresh) as store:
-                _replay(records, store)
+                _replay(entries, store)
         except BaseException:
             shutil.rmtree(fresh, ignore_errors=True)
             raise
