@@ -4,6 +4,9 @@ Layout of a copy folder:
   copy.toml        name = "<copy name>"
   owner.pub        the owner's public key (keys.save_public_key format)
   graph/           the Relate directory store (only the gatekeeper opens it)
+  keys/            (mode 0700) private keys of the helpers this copy signs for,
+                   one file each, keys/<helper>.key (mode 0600). Copy folders live
+                   outside the repo, so these never get committed.
   slips/           installed slips, content-addressed, never overwritten or deleted
   changes.jsonl    the change log (the truth; the graph can be rebuilt from it)
   refusals.jsonl   every request that was not accepted
@@ -41,6 +44,10 @@ class Copy:
     @property
     def slips_dir(self) -> Path:
         return self.root / "slips"
+
+    @property
+    def keys_dir(self) -> Path:
+        return self.root / "keys"
 
     @property
     def changes_path(self) -> Path:
@@ -87,6 +94,8 @@ def init_copy(copy_dir: str | os.PathLike, name: str,
     root.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(owner_public_key_path, root / "owner.pub")
     (root / "slips").mkdir(exist_ok=True)
+    (root / "keys").mkdir(exist_ok=True)
+    os.chmod(root / "keys", 0o700)
     (root / "graph").mkdir(exist_ok=True)
     for log in ("changes.jsonl", "refusals.jsonl"):
         (root / log).touch()
@@ -124,3 +133,33 @@ def load_slipbook(copy: Copy) -> tuple[SlipBook, list[str]]:
     if not copy.slips_dir.is_dir():
         return book, []
     return book, book.load_dir(copy.slips_dir)
+
+
+def create_helper_key(copy: Copy, helper: str):
+    """Make a key pair for a helper, keep the private key in keys/, return the public key."""
+    if not isinstance(helper, str) or not slips.HELPER_NAME.fullmatch(helper):
+        raise CopyError(f"bad helper name {helper!r}")
+    copy.keys_dir.mkdir(exist_ok=True)
+    os.chmod(copy.keys_dir, 0o700)
+    path = copy.keys_dir / f"{helper}.key"
+    private, public = keys.generate_keypair()
+    try:
+        keys.save_private_key(private, path)
+    except FileExistsError:
+        raise CopyError(f"{helper} already has a key in this copy") from None
+    return public
+
+
+def load_helper_keys(copy: Copy) -> dict:
+    """Every helper's private key in keys/; an unreadable key file is a CopyError."""
+    found = {}
+    if not copy.keys_dir.is_dir():
+        return found
+    for path in sorted(copy.keys_dir.glob("*.key")):
+        if not slips.HELPER_NAME.fullmatch(path.stem):
+            continue
+        try:
+            found[path.stem] = keys.load_private_key(path)
+        except Exception:
+            raise CopyError(f"{path} is not a readable private key") from None
+    return found

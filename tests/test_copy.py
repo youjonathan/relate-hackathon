@@ -139,3 +139,46 @@ def test_demo_slips_install(copy, owner):
     assert errors == []
     assert book.current("laptop-helper") and book.current("cloud-helper")
     assert not list(DEMO.glob("*.sig"))
+
+
+def test_init_makes_keys_dir(copy):
+    assert copy.keys_dir.is_dir()
+    assert copy.keys_dir.stat().st_mode & 0o777 == 0o700
+
+
+def test_create_helper_key(copy):
+    from gatekeeper.copy import create_helper_key, load_helper_keys
+    pub = create_helper_key(copy, "cloud-helper")
+    path = copy.keys_dir / "cloud-helper.key"
+    assert path.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(CopyError):
+        create_helper_key(copy, "cloud-helper")
+    with pytest.raises(CopyError):
+        create_helper_key(copy, "Bad Name")
+    assert keys.key_id(load_helper_keys(copy)["cloud-helper"].public_key()) == keys.key_id(pub)
+
+
+def test_load_helper_keys(copy):
+    from gatekeeper.copy import create_helper_key, load_helper_keys
+    assert load_helper_keys(copy) == {}
+    create_helper_key(copy, "a-helper")
+    create_helper_key(copy, "b-helper")
+    (copy.keys_dir / "Not Valid.key").write_text("ignored")
+    assert set(load_helper_keys(copy)) == {"a-helper", "b-helper"}
+
+
+def test_junk_key_file_named_not_shown(copy):
+    from gatekeeper.copy import load_helper_keys
+    (copy.keys_dir / "bad-helper.key").write_text("SECRET-JUNK-CONTENT")
+    with pytest.raises(CopyError) as ei:
+        load_helper_keys(copy)
+    assert "bad-helper.key" in str(ei.value)
+    assert "SECRET-JUNK-CONTENT" not in str(ei.value)
+
+
+def test_old_copy_without_keys_dir(copy):
+    import shutil
+    from gatekeeper.copy import load_helper_keys
+    shutil.rmtree(copy.keys_dir)
+    c = Copy.open(copy.root)
+    assert load_helper_keys(c) == {}
