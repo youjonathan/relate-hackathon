@@ -101,16 +101,28 @@ class Ledger:
         return None
 
     def base_of(self, record: dict, last: Write, writes: list[Write]) -> list:
-        """The base vector of a concurrent `record` and this copy's last write `last`: for
-        each copy, the newest write of it that both saw. Both copies compute the same one,
-        because every write both saw is in both copies' lists."""
-        saw_r = {(w.copy, w.seq) for w in writes if saw(record, w.record)}
-        saw_l = {(w.copy, w.seq) for w in writes
-                 if w is not last and saw(last.record, w.record)}
-        top: dict[str, int] = {}
-        for copy, seq in saw_r & saw_l:
-            top[copy] = max(top.get(copy, 0), seq)
-        return sorted([copy, seq] for copy, seq in top.items())
+        """The base vector of a clash between `record` (copy X) and this copy's side of it
+        (copy Y, whose latest unseen write is `last`): for X and for Y, the newest write of
+        the field just before the two chains of writes diverge. A chain diverges at its first
+        write that is concurrent with a write of the other (neither saw the other). The
+        records of both copies are in both lists, and a later record cannot move that first
+        write, so both copies work out the same vector, whichever of a copy's several
+        concurrent writes was the one that arrived."""
+        x, y = record["copy"], last.copy
+        xs = [w.record for w in writes if w.copy == x] + [record]
+        ys = [w.record for w in writes if w.copy == y]
+
+        def conc(a, b):
+            return not saw(a, b) and not saw(b, a)
+
+        first_x = next((a for a in xs if any(conc(a, b) for b in ys)), record)
+        first_y = next((b for b in ys if any(conc(a, b) for a in xs)), last.record)
+        out = []
+        for copy, first in ((x, first_x), (y, first_y)):
+            before = [w.seq for w in writes if w.copy == copy and w.seq < first["seq"]]
+            if before:
+                out.append([copy, max(before)])
+        return sorted(out)
 
     def decide(self, record: dict) -> Decision:
         """The one decision about an incoming helper `edit_field` (never a settlement)."""
@@ -129,11 +141,14 @@ class Ledger:
             same = len(others) == 1 and canonical(others[0][3]) == canonical(act["value"])
             return Decision("update", clash_id=waiting.clash_id, dissolve=same,
                             side=(record["copy"], record["seq"], record["helper"], act["value"]))
-        last = writes[-1]
-        if saw(record, last.record):
+        # R is concurrent with every write of this copy that it did not see (the last write
+        # alone is not enough: a same-value write of R's own copy can come after it)
+        unseen = [w for w in writes if not saw(record, w.record)]
+        if not unseen:
             return NORMAL
-        settles = [w for w in writes if w.kind == "settle"]
-        if settles and not saw(record, settles[-1].record):
+        last = unseen[-1]
+        settles = [w for w in unseen if w.kind == "settle"]
+        if settles:
             return Decision("superseded", clash_id=settles[-1].clash_id)
         if canonical(current) == canonical(act["value"]):
             return Decision("same")

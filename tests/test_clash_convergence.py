@@ -313,7 +313,7 @@ def test_the_base_is_the_same_whichever_copy_computes_it():
     cloud_ledger.applied(c_blocked)
     a, b = laptop_ledger.decide(c_blocked), cloud_ledger.decide(l_doing)
     assert a.kind == b.kind == "clash"
-    assert a.clash_id == b.clash_id and a.base == b.base == [["cloud", 1], ["laptop", 2]]
+    assert a.clash_id == b.clash_id and a.base == b.base == [["laptop", 1]]
 
 
 # ---- randomized convergence ---------------------------------------------------------------
