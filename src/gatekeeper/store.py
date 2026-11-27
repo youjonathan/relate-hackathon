@@ -12,6 +12,7 @@ import relate
 from .actions import (Action, AddItem, AddLink, AttachedLink, EditField, Facts,
                       InvalidAction, RemoveItem, RemoveLink, validate, validate_with_facts)
 from .cypher import statement_for
+from . import permissions
 from .schema import INT_MAX, INT_MIN, ITEM_ID, KINDS, SYSTEM_KINDS, SYSTEM_LINKS
 
 REFUSAL_STEPS = ("slip", "invalid")
@@ -87,6 +88,14 @@ def slip_item_id(helper: str, version: int) -> str:
 def slipline_item_id(helper: str, version: int, line: str) -> str:
     h = hashlib.sha256(line.encode("utf-8", "surrogatepass")).hexdigest()[:12]
     return _fit("slipline", f"{helper}-v{version}-{h}")
+
+
+def kind_item_id(name: str) -> str:
+    return _fit("kind", name.lower())
+
+
+def field_item_id(kind: str, field: str) -> str:
+    return _fit("field", f"{kind.lower()}-{field}")
 
 
 def refusal_id_for(origin_copy: str, origin_seq: int) -> str:
@@ -279,11 +288,13 @@ class Store:
                     {"h": helper_id, "id": slip_id, "helper": item.helper,
                      "version": item.slip_version})
                 for line in missing:
+                    line_id = slipline_item_id(item.helper, item.slip_version, line)
+                    props = permissions.safe_line_props(line)
                     conn.execute(
                         "MATCH (s:Slip {id: $s}) MERGE (l:SlipLine {id: $id}) "
-                        "SET l.text = $text MERGE (s)-[:LACKS]->(l)",
-                        {"s": slip_id, "id": slipline_item_id(
-                            item.helper, item.slip_version, line), "text": line})
+                        "SET l += $props MERGE (s)-[:LACKS]->(l)",
+                        {"s": slip_id, "id": line_id, "props": props})
+                    permissions.link_line(conn, line_id, props)
             fields = {"headline": item.headline, "reason": item.reason, "step": item.step,
                       "origin_copy": item.origin_copy, "origin_seq": item.origin_seq,
                       "action": item.action_json, "at": item.at}
@@ -337,6 +348,18 @@ class Store:
         out = dict(rows[0].data() if hasattr(rows[0], "data") else rows[0])
         out["missing_lines"] = sorted(out["missing_lines"])
         return out
+
+    def what_may_change(self, helper: str) -> dict:
+        """`permissions.WHAT_MAY_CHANGE` for one helper, as a plain dict."""
+        return permissions.read_what_may_change(self._conn, helper)
+
+    def who_may_change(self, item_id: str) -> dict:
+        """`permissions.WHO_MAY_CHANGE` for one item, as a plain dict."""
+        return permissions.read_who_may_change(self._conn, item_id)
+
+    def project_permissions(self, views) -> None:
+        """Remake the permission layer from slip views (`permissions.project_permissions`)."""
+        permissions.project_permissions(self._conn, views)
 
     def _current_value(self, action: EditField):
         rows = self._conn.execute(
