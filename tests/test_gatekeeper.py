@@ -663,3 +663,57 @@ def test_a_junk_key_file_for_another_helper_does_not_stop_a_write(copy_dir, gk):
     (copy_dir / "keys" / "laptop-helper.key").write_text("junk")
     out = gk.submit(L, {"action": "add_item", "kind": "Note", "fields": {"text": "x"}})
     assert out.outcome == "refused" and "laptop-helper.key" in out.reason
+
+
+# ---- the permission layer in the graph ---------------------------------------------------
+
+def layer_of(snap):
+    """Only the permission layer of a snapshot: its items and its links."""
+    return {"items": [i for i in snap["items"] if LAYER_LABELS & set(i["labels"])],
+            "links": [x for x in snap["links"] if x[1] in LAYER_LINK_TYPES]}
+
+
+def hand_edit(copy_dir, *statements):
+    conn = relate.connect(str(copy_dir / "graph"))
+    try:
+        for s in statements:
+            conn.execute(s)
+    finally:
+        conn.close()
+
+
+def test_a_fresh_copy_gets_the_layer_and_reopening_changes_nothing(copy_dir):
+    with Gatekeeper.open(copy_dir) as g:
+        first = g.snapshot()
+    layer = layer_of(first)
+    assert {"Helper", "Slip", "SlipLine", "Kind", "Field"} <= {
+        label for i in layer["items"] for label in i["labels"]}
+    assert ["helper-cloud-helper", "CURRENT_SLIP", "slip-cloud-helper-v1"] in layer["links"]
+    for _ in range(2):
+        with Gatekeeper.open(copy_dir) as g:
+            assert g.snapshot() == first
+
+
+def test_rebuild_keeps_the_layer(tmp_path, copy_dir, gk):
+    seed(gk)
+    before = layer_of(gk.snapshot())
+    gk.close()
+    Gatekeeper.rebuild(copy_dir)
+    after = snapshot_of(copy_dir / "graph")
+    assert layer_of(after) == before and before["links"]
+    assert after == replay_snapshot(tmp_path, copy_dir)
+    with Gatekeeper.open(copy_dir) as g:
+        assert g.snapshot() == after
+
+
+def test_a_hand_added_kind_is_remade_away_but_a_stray_helper_stops_the_start(copy_dir, gk):
+    seed(gk)
+    clean = gk.snapshot()
+    gk.close()
+    hand_edit(copy_dir, "CREATE (:Kind {id: 'kind-sneaky', name: 'Sneaky'})")
+    with Gatekeeper.open(copy_dir) as g:  # Kind items belong to the projection: remade
+        assert g.snapshot() == clean
+    hand_edit(copy_dir, "CREATE (:Helper {id: 'helper-sneaky', name: 'sneaky'})")
+    with pytest.raises(GatekeeperError, match="(?i)does not match the change log"):
+        Gatekeeper.open(copy_dir)
+

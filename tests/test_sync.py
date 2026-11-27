@@ -654,3 +654,70 @@ def test_a_failed_export_is_named_by_its_real_file_and_the_pull_still_runs(world
     assert set(kinds(outs)) == {"received"}
     assert len(warnings) == 1 and "laptop.jsonl" in warnings[0] and ".tmp" not in warnings[0]
     assert [p.name for p in world.shared.iterdir() if p.name.endswith(".tmp")] == []
+
+
+# ---- the permission layer ---------------------------------------------------------------
+
+def layer_of(snap):
+    return {"items": [i for i in snap["items"] if LAYER_LABELS & set(i["labels"])],
+            "links": [x for x in snap["links"] if x[1] in LAYER_LINK_TYPES]}
+
+
+def edit_graph(root, *statements):
+    import relate
+    conn = relate.connect(str(Path(root) / "graph"))
+    try:
+        for s in statements:
+            conn.execute(s)
+    finally:
+        conn.close()
+
+
+def test_both_copies_have_the_same_permission_layer_and_reopening_changes_nothing(world):
+    laptop, cloud = seeded_pair(world)
+    layer = layer_of(laptop.snapshot())
+    assert layer["items"] and layer == layer_of(cloud.snapshot())
+    before = (laptop.snapshot(), cloud.snapshot())
+    laptop.close(), cloud.close()
+    again = (world.open(world.laptop).snapshot(), world.open(world.cloud).snapshot())
+    assert again == before
+
+
+def test_a_hand_made_allows_link_is_undone_and_decides_nothing(world):
+    laptop, cloud, out = tampered_removal(world)
+    assert kinds(pull(laptop, world.shared)) == ["refused"]  # makes cloud-helper's SlipLine
+    clean = laptop.snapshot()
+    laptop.close()
+    edit_graph(world.laptop,
+               "MATCH (s:Slip {id: 'slip-cloud-helper-v1'}), (l:SlipLine {text: 'remove Decision'}) "
+               "CREATE (s)-[:ALLOWS]->(l)")
+    with Store.open(world.laptop / "graph") as s:
+        assert len(s.snapshot()["links"]) == len(clean["links"]) + 1
+    again = world.open(world.laptop)
+    assert again.snapshot() == clean  # the hand-made link is gone
+    # the cloud's tampered gatekeeper removes a second decision; the laptop still refuses it
+    assert cloud.submit(C, {"action": "remove_item",
+                            "item_id": "decision-prices-in-cents"}).outcome == "accepted"
+    export_records(cloud, world.shared)
+    outs = pull(again, world.shared)
+    assert kinds(outs) == ["skipped", "refused"]
+    assert outs[-1].headline == "cloud-helper may not remove Decision"
+    assert any(i["id"] == "decision-prices-in-cents" for i in again.snapshot()["items"])
+
+
+@pytest.mark.parametrize("how", ["reload", "reopen"])
+def test_a_newer_slip_moves_current_slip_and_keeps_the_old_one_as_history(world, how):
+    laptop, cloud = seeded_pair(world)
+    world.install(world.laptop, C, version=2, drop="add Note (text)")
+    if how == "reload":
+        laptop.reload_slips()
+        snap = laptop.snapshot()
+    else:
+        laptop.close()
+        snap = world.open(world.laptop).snapshot()
+    links = layer_of(snap)["links"]
+    assert ["helper-cloud-helper", "CURRENT_SLIP", "slip-cloud-helper-v2"] in links
+    assert ["helper-cloud-helper", "CURRENT_SLIP", "slip-cloud-helper-v1"] not in links
+    allows = lambda v: [x for x in links if x[:2] == [f"slip-cloud-helper-v{v}", "ALLOWS"]]
+    assert len(allows(1)) == 5 and len(allows(2)) == 4  # version 1 stays with all its lines
+    assert ["helper-cloud-helper", "HAS_SLIP", "slip-cloud-helper-v1"] in links

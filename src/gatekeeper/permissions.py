@@ -45,7 +45,8 @@ WHO_MAY_CHANGE = (
     "AND (NOT l.own OR i.created_by = h.name)) "
     "OR (l.verb IN ['link', 'unlink'] AND ((l)-[:FROM]->(k) OR (l)-[:TO]->(k))) "
     "OPTIONAL MATCH (l)-[:FIELD]->(f:Field) "
-    "RETURN labels(i)[0] AS item_kind, i.created_by AS created_by, h.name AS helper, "
+    "RETURN labels(i)[0] AS item_kind, i.title AS item_title, i.created_by AS created_by, "
+    "h.name AS helper, "
     "s.version AS slip_version, l.verb AS verb, collect(DISTINCT f.name) AS fields, "
     "l.own AS own, l.text AS text"
 )
@@ -227,11 +228,12 @@ def read_who_may_change(conn, item_id: str) -> dict:
     """Run WHO_MAY_CHANGE on any Relate connection: every helper whose current slip allows a
     line that could change the item. `note` is set when the answer is empty."""
     rows = conn.execute(WHO_MAY_CHANGE, {"id": item_id}).fetchall()
-    out: dict = {"id": item_id, "kind": None, "created_by": None, "grants": []}
+    out: dict = {"id": item_id, "kind": None, "title": None, "created_by": None, "grants": []}
     if not rows:
         out["note"] = f"there is no item with id {item_id}"
         return out
     out["kind"], out["created_by"] = rows[0]["item_kind"], rows[0]["created_by"]
+    out["title"] = rows[0]["item_title"]
     for r in rows:
         if r["helper"] is None:
             continue

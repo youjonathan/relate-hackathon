@@ -12,12 +12,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import actions, copy as copy_mod, demo_seed, keys, slips, sync as sync_mod
+from . import actions, permissions, copy as copy_mod, demo_seed, keys, slips, sync as sync_mod
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
 from .records import RecordError, parse_entry
 from .name import PRODUCT_NAME
 from .store import WHY_REFUSED, same_snapshot
+from .schema import KINDS
 from .slips import HELPER_NAME, SlipError
 
 DEMO_SLIPS = Path(__file__).resolve().parents[2] / "demo" / "slips"
@@ -329,6 +330,67 @@ def cmd_why(args) -> int:
     return 0
 
 
+# ---- may and who-may ------------------------------------------------------------------
+
+_VERB_ORDER = {"add": 0, "edit": 1, "remove": 2, "link": 3, "unlink": 4}
+
+
+def _read_permissions(args, query: str, reader, key: str) -> dict:
+    """Run one permission-layer reader on a read-only connection to the copy's graph."""
+    import relate
+    copy = Copy.open(args.dir)
+    if args.show_query:
+        print(query)
+    try:
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+    except Exception as e:
+        raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                       "is something else using it?") from None
+    try:
+        return reader(conn, key)
+    except Exception as e:
+        raise CliError(f"cannot read the permissions in the graph of {copy.name} "
+                       f"({type(e).__name__}); is something else using it?") from None
+    finally:
+        conn.close()
+
+
+def cmd_may(args) -> int:
+    answer = _read_permissions(args, permissions.WHAT_MAY_CHANGE,
+                               permissions.read_what_may_change, args.helper)
+    if answer["slip_version"] is None or not answer["lines"]:
+        print(f"{answer['note']}.")
+        return 0
+    print(f"{args.helper} (slip version {answer['slip_version']}) may:")
+    for line in sorted(answer["lines"], key=lambda ln: (_VERB_ORDER.get(ln["verb"], 9), ln["text"])):
+        print(f"  {permissions.describe_line(line)}")
+    return 0
+
+
+def cmd_who_may(args) -> int:
+    answer = _read_permissions(args, permissions.WHO_MAY_CHANGE,
+                               permissions.read_who_may_change, args.item_id)
+    if answer["kind"] is None or answer["kind"] not in KINDS:
+        raise CliError(f"no item {args.item_id} that helpers can change in this copy")
+    title = f', "{answer["title"]}"' if answer["title"] else ""
+    print(f"{args.item_id} ({answer['kind']}{title})")
+    by_helper: dict[str, list[dict]] = {}
+    for g in answer["grants"]:
+        by_helper.setdefault(g["helper"], []).append(g)
+    removers = []
+    for helper, grants in sorted(by_helper.items()):
+        print(f"{helper} (slip version {grants[0]['slip_version']}) may:")
+        for g in sorted(grants, key=lambda g: (_VERB_ORDER.get(g["verb"], 9), g["text"])):
+            print(f"  {permissions.describe_line(permissions.safe_line_props(g['text']))}")
+            if g["verb"] == "remove":
+                removers.append(helper)
+    if not by_helper:
+        print("No helper may change it.")
+    print(f"Helpers that may remove it: {', '.join(removers)}." if removers
+          else "No helper may remove it.")
+    return 0
+
+
 # ---- demo-setup -----------------------------------------------------------------------
 
 def _slip_text_with_key(src: Path, helper_pub: Path, copy_name: str) -> str:
@@ -489,6 +551,17 @@ def build_parser() -> argparse.ArgumentParser:
              "why a record was refused on arrival (without an id: list the refusals)")
     sp.add_argument("dir")
     sp.add_argument("refusal_id", nargs="?")
+    sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
+    sp = add("may", cmd_may, "what may this helper change? (from the permissions in the graph)")
+    sp.add_argument("dir")
+    sp.add_argument("helper")
+    sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
+    sp = add("who-may", cmd_who_may,
+             "who may change this item? (from the permissions in the graph)")
+    sp.add_argument("dir")
+    sp.add_argument("item_id", metavar="ITEM_ID")
     sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
 
     sp = add("demo-setup", cmd_demo_setup,
