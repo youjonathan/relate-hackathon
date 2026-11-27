@@ -29,7 +29,7 @@ def quiet(world, laptop, cloud, rounds=12):
     calm = 0
     for _ in range(rounds):
         outs = sync(cloud, world.shared) + sync(laptop, world.shared)
-        assert "stopped" not in kinds(outs), outs
+        assert "stopped" not in kinds(outs), [o for o in outs if o.outcome == "stopped"]
         calm = calm + 1 if all(o.outcome == "skipped" for o in outs) else 0
         if calm == 2:
             return
@@ -233,6 +233,75 @@ def test_s3_a_clash_that_dissolves_then_a_new_round_of_edits(world):
     assert status(laptop) == status(cloud) == "done"
 
 
+def restart_and_rebuild_exact(world, laptop, cloud):
+    """Both copies reopen (the startup check replays every entry) and rebuild to the same graph."""
+    before = {"laptop": laptop.snapshot(), "cloud": cloud.snapshot()}
+    for gk in (laptop, cloud):
+        gk.close()
+    for name, root in (("laptop", world.laptop), ("cloud", world.cloud)):
+        reopened = world.open(root)
+        assert same_snapshot(reopened.snapshot(), before[name])
+        reopened.close()
+        assert Gatekeeper.rebuild(root) is not None
+        rebuilt = world.open(root)
+        assert same_snapshot(rebuilt.snapshot(), before[name])
+        rebuilt.close()
+
+
+def test_s4_an_edit_after_a_settlement_does_not_clash_with_a_write_the_settlement_overruled(world):
+    """The cloud writes `done` then `blocked` and shares them, then `review` (not shared). The
+    laptop writes `doing`, gets the clash, settles it for the cloud, then writes `archived`.
+    `review` was overruled by the settlement, so `archived` is an ordinary edit on both."""
+    laptop, cloud = seeded_pair(world)
+    edit(cloud, C, "done")
+    edit(cloud, C, "blocked", last_seen="done")
+    export_records(cloud, world.shared)
+    edit(cloud, C, "review", last_seen="blocked")  # not shared yet
+    edit(laptop, L, "doing")
+    pull(laptop, world.shared)  # the laptop reads the cloud's first two writes
+    cid = waiting(laptop)[0]["id"]
+    assert laptop.settle(cid, "cloud", world.owner).outcome == "accepted"
+    assert status(laptop) == "blocked"
+    edit(laptop, L, "archived", last_seen="blocked")
+    quiet(world, laptop, cloud)
+    assert not waiting(laptop) and not waiting(cloud)
+    assert clash_items(laptop) == clash_items(cloud)
+    same_everything(laptop, cloud)
+    assert status(laptop) == status(cloud) == "archived"
+    restart_and_rebuild_exact(world, laptop, cloud)
+
+
+def test_r2_a_removed_and_re_added_item_never_gets_a_closed_clashs_id(world):
+    laptop, cloud = seeded_pair(world)
+
+    def add_task_30():
+        out = cloud.submit(C, {"action": "add_item", "kind": "Task", "item_id": "task-30",
+                               "fields": {"title": "task-30"}})
+        assert out.outcome == "accepted", out
+
+    def clash_on_status():
+        edit(cloud, C, "done", item="task-30", last_seen=None)
+        edit(laptop, L, "doing", item="task-30", last_seen=None)
+        return one_identical_clash(world, laptop, cloud)
+
+    add_task_30()
+    quiet(world, laptop, cloud)
+    first = clash_on_status()
+    assert remove_task(laptop, L, "task-30").outcome == "accepted"  # closes the clash
+    quiet(world, laptop, cloud)
+    assert not waiting(laptop) and not waiting(cloud)
+    add_task_30()
+    quiet(world, laptop, cloud)
+    second = clash_on_status()
+    assert second != first
+    assert laptop.settle(second, "cloud", world.owner).outcome == "accepted"
+    quiet(world, laptop, cloud)
+    same_everything(laptop, cloud)
+    assert not waiting(laptop) and not waiting(cloud)
+    assert status(laptop, "task-30") == status(cloud, "task-30") == "done"
+    restart_and_rebuild_exact(world, laptop, cloud)
+
+
 def test_a_read_while_the_cloud_edits_twice_gives_one_clash(world):
     """The cloud writes `done`, reads the laptop's same-value write, then writes `blocked`;
     the laptop wrote `done` then `doing` without having seen the cloud's. Different walks back
@@ -342,14 +411,20 @@ def random_run(world, seed):
         if out.outcome == "refused":
             assert out.headline.endswith("is waiting for a person"), out
 
-    def settle_one(rng_pick=True):
-        clashes = waiting(laptop)
+    def settle_one():
+        """The owner settles a waiting clash on either copy, picked at random; like one person
+        she never settles a clash that is already settled on the other copy (known limit 1)."""
+        gk = rng.choice([laptop, cloud])
+        other = cloud if gk is laptop else laptop
+        settled_there = {i["id"] for i in other.snapshot()["items"]
+                         if i["labels"] == ["Clash"] and i["fields"]["status"] == "settled"}
+        clashes = [c for c in waiting(gk) if c["id"] not in settled_there]
         if clashes:
             clash = rng.choice(clashes)
-            copies = sorted(i["fields"]["copy"] for i in laptop.snapshot()["items"]
+            copies = sorted(i["fields"]["copy"] for i in gk.snapshot()["items"]
                             if i["labels"] == ["ClashValue"]
                             and i["id"].startswith(f"clashvalue-{clash['id']}-"))
-            out = laptop.settle(clash["id"], rng.choice(copies), world.owner)
+            out = gk.settle(clash["id"], rng.choice(copies), world.owner)
             assert out.outcome == "accepted", out
 
     def same_write():  # both copies write the same value while apart
@@ -403,10 +478,11 @@ def random_run(world, seed):
             settle_one()
     for _ in range(10):
         quiet(world, laptop, cloud)
-        if not waiting(laptop):
+        if not waiting(laptop) and not waiting(cloud):
             break
-        for _ in waiting(laptop):
+        for _ in range(4):
             settle_one()
+            quiet(world, laptop, cloud)
     quiet(world, laptop, cloud)
     return laptop, cloud
 

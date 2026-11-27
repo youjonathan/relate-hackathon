@@ -90,6 +90,7 @@ class Ledger:
         self.current: dict[tuple[str, str], object] = {}  # the value the graph holds
         self.clashes: dict[str, ClashState] = {}
         self.known: dict[tuple[str, int], dict] = {}  # (copy, seq) -> record, writers only
+        self.added: dict[str, dict] = {}  # item id -> the record that added it (the latest)
 
     # -- reading --
 
@@ -116,7 +117,9 @@ class Ledger:
                       if w.kind in ("settle", "add") and saw(record, w.record)), None)
 
         def after(w):
-            return start is None or (w is not start and not saw(start.record, w.record))
+            # only writes made after it, by a writer that had read it; a write concurrent with
+            # a settlement was overruled by it and takes no part
+            return start is None or (w is not start and saw(w.record, start.record))
 
         xs = [w.record for w in writes if w.copy == x and after(w)] + [record]
         ys = [w.record for w in writes if w.copy == y and after(w)]
@@ -129,6 +132,11 @@ class Ledger:
         out = []
         for copy, first in ((x, first_x), (y, first_y)):
             before = [w.seq for w in writes if w.copy == copy and w.seq < first["seq"]]
+            # the adding of the item counts as written before any field of it, even one the
+            # add left out, so a re-added item's first clash never shares an earlier one's id
+            add = self.added.get(record["action"]["item_id"])
+            if add and add["copy"] == copy and add["seq"] < first["seq"]:
+                before.append(add["seq"])
             if before:
                 out.append([copy, max(before)])
         return sorted(out)
@@ -152,7 +160,12 @@ class Ledger:
                             side=(record["copy"], record["seq"], record["helper"], act["value"]))
         # R is concurrent with every write of this copy that it did not see (the last write
         # alone is not enough: a same-value write of R's own copy can come after it)
-        unseen = [w for w in writes if not saw(record, w.record)]
+        # ...except one that a settlement R saw has overruled: a settlement overrules every
+        # write of the field that was concurrent with it (the other copy logged those as
+        # `superseded`), so R, which came after the settlement, does not clash with them
+        settled = [w.record for w in writes if w.kind == "settle" and saw(record, w.record)]
+        unseen = [w for w in writes if not saw(record, w.record)
+                  and not any(not saw(s, w.record) and not saw(w.record, s) for s in settled)]
         if not unseen:
             return NORMAL
         last = unseen[-1]
@@ -216,6 +229,7 @@ class Ledger:
         act = record["action"]
         match act.get("action"):
             case "add_item":
+                self.added[act["item_id"]] = record
                 for field, value in act["fields"].items():
                     self._write(record, act["item_id"], field, value, "add")
             case "edit_field":
@@ -230,7 +244,14 @@ class Ledger:
             self._write(record, act["item_id"], act["field"], act["value"], holds=False)
 
     def removed(self, item_id: str) -> None:
-        """The item was removed: its waiting clashes are closed (settled, no winner)."""
+        """The item was removed: its waiting clashes are closed (settled, no winner), and every
+        field of it starts a new round: the writes made so far never count again for
+        concurrency or a base (a re-add of the item cannot meet an earlier clash's id). The
+        removal travels, so both copies forget the same writes at the same point of their logs."""
+        self.added.pop(item_id, None)
+        for key in [k for k in self.writes if k[0] == item_id]:
+            del self.writes[key]
+            self.current.pop(key, None)
         for c in self.clashes.values():
             if c.item_id == item_id and not c.settled and not c.gone:
                 c.settled = True
