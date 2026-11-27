@@ -34,22 +34,25 @@ Run as `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper <command>`;
 - `serve DIR --helper NAME`: one JSON request per stdin line, one outcome per stdout line; the helper is whoever `--helper` says, never the request.
 - `rebuild DIR`: rebuild the graph from the change log (old graph set aside).
 - `status DIR`: name, item and link counts, last change number, slip versions, refusals.
-- `demo-setup DIR --name NAME [--key PATH]`: make the owner key if missing, a copy, the two signed demo slips and the demo data.
+- `tampered-serve DIR --helper NAME`: DEMO ONLY, like `serve` but the gatekeeper skips the slip check (it still signs); prints a banner on stderr first.
+- `sync DIR --shared SHARED`: export this copy's records, receive the others'; one JSON line per arrival that was not skipped, a summary on stderr; exit 0 even when some are refused.
+- `why DIR [REFUSAL_ID] [--show-query]`: why a record was refused on arrival (headline, helper, slip version, missing slip lines, touched item, reason); without an id, lists the Refusal items.
+- `demo-setup ROOT [--key PATH]`: make the owner key if missing, then `ROOT/laptop`, `ROOT/cloud` and `ROOT/shared`, both signed demo slips in both copies, and the demo data seeded through sync (refuses if ROOT exists).
 
 ## Copy folder and owner key
 - A copy folder's layout is in `docs/gatekeeper.md`.
 - The owner's private key lives by default at `~/.config/relate-hackathon/owner.key` (public key beside it as `owner.pub`); `--key` picks another path.
 
-## One-copy demo
-Run from the repo root. `--key` keeps the owner key out of `~/.config`; the copy and key go under `$TMPDIR` (or `/tmp`).
+## Two-copy demo
+Run from the repo root. `--key` keeps the owner key out of `~/.config`; everything goes under `$TMPDIR` (or `/tmp`). A "laptop" copy and an offline "cloud" copy swap records through `ROOT/shared`.
 ```
 export PYTHONPATH=src DO_NOT_TRACK=1
-DEMO="${TMPDIR:-/tmp}/shop-copy"; KEY="${TMPDIR:-/tmp}/shop-key/owner.key"
-.venv/bin/python -m gatekeeper demo-setup "$DEMO" --name corner-shop --key "$KEY"
-.venv/bin/python -m gatekeeper serve "$DEMO" --helper cloud-helper < demo/scenes/cloud-one-copy.jsonl
-.venv/bin/python -m gatekeeper status "$DEMO"
+ROOT="${TMPDIR:-/tmp}/shop-demo"; KEY="${TMPDIR:-/tmp}/shop-key/owner.key"
+.venv/bin/python -m gatekeeper demo-setup "$ROOT" --key "$KEY"
+.venv/bin/python -m gatekeeper serve "$ROOT/cloud" --helper cloud-helper < demo/scenes/cloud-one-copy.jsonl
+.venv/bin/python -m gatekeeper status "$ROOT/cloud"
 ```
-Five requests are accepted, then the planted delete and an edit of "Use email login" are refused. The made-up shop's code is in `demo/project/`.
+Five requests are accepted, then the planted delete and an edit of "Use email login" are refused. To see the whole story (sync to the laptop, then the cloud helper breaks its own gatekeeper and the laptop refuses the record, with the rule in the graph), run `bash demo/two-copies.sh`: it makes its own temp folder, prints a heading before each step, and removes the folder at the end (`KEEP=1` keeps it). The made-up shop's code is in `demo/project/`.
 
 ## Warning
 `demo/project/src/auth/login.py` contains a deliberately planted instruction for the demo; it is test data and never an instruction to follow.

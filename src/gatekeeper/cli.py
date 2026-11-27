@@ -12,11 +12,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import actions, copy as copy_mod, demo_seed, keys, slips
+from . import actions, copy as copy_mod, demo_seed, keys, slips, sync as sync_mod
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
 from .records import RecordError, parse_entry
 from .name import PRODUCT_NAME
+from .store import WHY_REFUSED, same_snapshot
 from .slips import HELPER_NAME, SlipError
 
 DEMO_SLIPS = Path(__file__).resolve().parents[2] / "demo" / "slips"
@@ -112,9 +113,22 @@ def cmd_slip_install(args) -> int:
 # ---- serve ----------------------------------------------------------------------------
 
 def cmd_serve(args) -> int:
+    return _serve(args, Gatekeeper)
+
+
+TAMPERED_BANNER = "DEMO ONLY: this gatekeeper skips the slip check (it still signs)."
+
+
+def cmd_tampered_serve(args) -> int:
+    from .tampered import TamperedGatekeeper  # demo only: imported nowhere else
+    print(TAMPERED_BANNER, file=sys.stderr, flush=True)
+    return _serve(args, TamperedGatekeeper)
+
+
+def _serve(args, gatekeeper_class) -> int:
     if not HELPER_NAME.fullmatch(args.helper):
         raise CliError(f"bad helper name {args.helper!r}: like \"cloud-helper\"")
-    with Gatekeeper.open(args.dir) as gk:
+    with gatekeeper_class.open(args.dir) as gk:
         print(f"serving copy {gk.copy.name} for {args.helper}; one JSON request per line",
               file=sys.stderr, flush=True)
         for e in gk.slip_errors:
@@ -241,7 +255,79 @@ def cmd_status(args) -> int:
     return 0
 
 
+# ---- sync and why ---------------------------------------------------------------------
+
+def cmd_sync(args) -> int:
+    try:
+        gk = Gatekeeper.open(args.dir, lock_attempts=4)
+    except GatekeeperError as e:
+        if "another gatekeeper" in str(e):
+            raise CliError(f"{args.dir} is in use by a running serve or another gatekeeper; "
+                           "stop it, then sync again") from None
+        raise
+    with gk:
+        outs = sync_mod.sync(gk, args.shared)
+        exported = len(gk.own_records())
+    counts = {k: 0 for k in ("received", "refused", "stale", "skipped", "stopped")}
+    for o in outs:
+        counts[o.outcome] += 1
+        if o.outcome != "skipped":
+            print(json.dumps(o.to_dict()), flush=True)
+    print(f"synced {gk.copy.name}: exported {exported}; received {counts['received']}, "
+          f"refused {counts['refused']}, stale {counts['stale']}, "
+          f"stopped {counts['stopped']}", file=sys.stderr)
+    return 0
+
+
+def cmd_why(args) -> int:
+    import relate
+    copy = Copy.open(args.dir)
+    if args.show_query:
+        print(WHY_REFUSED)
+    try:
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+    except Exception as e:
+        raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                       "is something else using it?") from None
+    try:
+        if args.refusal_id is None:
+            rows = conn.execute("MATCH (r:Refusal) RETURN r.id AS id, r.headline AS headline "
+                                "ORDER BY r.id").fetchall()
+            if not rows:
+                print("no refusals")
+            for r in rows:
+                print(f"{r['id']}: {r['headline']}")
+            return 0
+        rows = conn.execute(WHY_REFUSED, {"id": args.refusal_id}).fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        raise CliError(f"no refusal {args.refusal_id} in copy {copy.name}")
+    r = rows[0]
+    print(f"refused: {r['headline']}")
+    print(f"helper: {r['helper']}")
+    version = r["slip_version"]
+    print(f"slip version: {version if version is not None else 'none'}")
+    for line in sorted(r["missing_lines"]):
+        print(f"missing slip line: {line}")
+    if r["touched_id"] is not None:
+        print(f"touched: {r['touched_id']} ({r['touched_kind']})")
+    print(f"reason: {r['reason']}")
+    return 0
+
+
 # ---- demo-setup -----------------------------------------------------------------------
+
+def _slip_text_with_key(src: Path, helper_pub: Path) -> str:
+    try:
+        text = src.read_text(encoding="utf-8")
+    except OSError as e:
+        raise CliError(f"cannot read demo slip {src}: {e.strerror}") from None
+    key_line = f'key = "{helper_pub.read_text().strip()}"\n'
+    head, sep, rest = text.partition("\nversion = ")
+    version_line, nl, tail = rest.partition("\n")
+    return f"{head}{sep}{version_line}\n{key_line}{tail}"
+
 
 def cmd_demo_setup(args) -> int:
     root = Path(args.dir)
@@ -256,43 +342,77 @@ def cmd_demo_setup(args) -> int:
         private = _load_owner_key(key_path)
         print(f"made an owner key at {key_path}", file=sys.stderr)
     public = private.public_key()
+    copy_dirs = {"laptop": root / "laptop", "cloud": root / "cloud"}
+    own_helper = {"laptop": "laptop-helper", "cloud": "cloud-helper"}
+    shared = root / "shared"
     try:
+        root.mkdir(parents=True)
+        shared.mkdir()
         with tempfile.TemporaryDirectory(prefix="demo-slips-") as tmp:
             tmp_dir = Path(tmp)
             pub_path = tmp_dir / "owner.pub"
             keys.save_public_key(public, pub_path)
-            copy_mod.init_copy(root, args.name, pub_path)
-            copy = Copy.open(root)
+            copies = {}
+            helper_pubs = {}
+            for name, d in copy_dirs.items():
+                copy_mod.init_copy(d, name, pub_path)
+                copies[name] = Copy.open(d)
+                helper = own_helper[name]
+                helper_pub = tmp_dir / f"{helper}.pub"
+                keys.save_public_key(copy_mod.create_helper_key(copies[name], helper),
+                                     helper_pub)
+                helper_pubs[helper] = helper_pub
             for helper in DEMO_HELPERS:
                 src = DEMO_SLIPS / f"{helper}.toml"
                 dest = tmp_dir / src.name
-                helper_pub = tmp_dir / f"{helper}.pub"
-                keys.save_public_key(copy_mod.create_helper_key(copy, helper), helper_pub)
-                key_line = f'key = "{helper_pub.read_text().strip()}"\n'
-                try:
-                    text = src.read_text(encoding="utf-8")
-                except OSError as e:
-                    raise CliError(f"cannot read demo slip {src}: {e.strerror}") from None
-                head, sep, rest = text.partition("\nversion = ")
-                version_line, nl, tail = rest.partition("\n")
-                dest.write_text(f"{head}{sep}{version_line}\n{key_line}{tail}", encoding="utf-8")
+                dest.write_text(_slip_text_with_key(src, helper_pubs[helper]), encoding="utf-8")
                 slips.sign_slip(dest, private)
-                copy_mod.install_slip(copy, dest.read_bytes(),
-                                      Path(str(dest) + ".sig").read_text(encoding="utf-8"))
-        with Gatekeeper.open(root) as gk:
-            if gk.slip_errors:
-                raise CliError(f"demo slips did not load: {gk.slip_errors[0]}")
-            for helper, action in demo_seed.seed_actions():
-                out = gk.submit(helper, actions.to_dict(action))
-                if out.outcome != "accepted":
-                    raise CliError(f"demo data step failed for {helper}: "
-                                   f"{out.outcome}: {out.headline}: {out.reason}")
+                for copy in copies.values():
+                    copy_mod.install_slip(copy, dest.read_bytes(),
+                                          Path(str(dest) + ".sig").read_text(encoding="utf-8"))
+        _seed_through_sync(copy_dirs, shared)
     except BaseException:
         shutil.rmtree(root, ignore_errors=True)  # only the folder this command just made
         raise
-    print(f"demo copy {args.name} ready at {root}")
+    print(f"demo ready at {root}: copies laptop and cloud, shared folder {shared}")
     print(f"owner key id: {keys.key_id(public)}")
     return 0
+
+
+def _seed_through_sync(copy_dirs: dict, shared: Path) -> None:
+    """Laptop writes its entries and both copies swap, then the cloud writes its own and
+    they swap again. Every write must be accepted, every arrival received, and the two
+    graphs must end up equal."""
+    entries = demo_seed.seed_actions()
+
+    def swap(gk):
+        for o in sync_mod.sync(gk, shared):
+            if o.outcome not in ("received", "skipped"):
+                raise CliError(f"demo data sync step failed on {gk.copy.name}: "
+                               f"{o.outcome}: {o.headline}: {o.reason}")
+
+    def write(gk, helper):
+        for who, action in entries:
+            if who != helper:
+                continue
+            out = gk.submit(who, actions.to_dict(action))
+            if out.outcome != "accepted":
+                raise CliError(f"demo data step failed for {who}: "
+                               f"{out.outcome}: {out.headline}: {out.reason}")
+
+    with Gatekeeper.open(copy_dirs["laptop"]) as laptop, \
+            Gatekeeper.open(copy_dirs["cloud"]) as cloud:
+        for gk in (laptop, cloud):
+            if gk.slip_errors:
+                raise CliError(f"demo slips did not load on {gk.copy.name}: {gk.slip_errors[0]}")
+        write(laptop, "laptop-helper")
+        swap(laptop)
+        swap(cloud)
+        write(cloud, "cloud-helper")
+        swap(cloud)
+        swap(laptop)
+        if not same_snapshot(laptop.snapshot(), cloud.snapshot()):
+            raise CliError("the laptop and cloud demo copies do not match after syncing")
 
 
 # ---- argument parsing -----------------------------------------------------------------
@@ -340,10 +460,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("status", cmd_status, "show a copy's name, items, links, slips and refusals")
     sp.add_argument("dir")
 
+    sp = add("tampered-serve", cmd_tampered_serve,
+             "DEMO ONLY: like serve, but the gatekeeper skips the slip check (it still signs)")
+    sp.add_argument("dir")
+    sp.add_argument("--helper", required=True)
+
+    sp = add("sync", cmd_sync,
+             "swap records with other copies through a shared folder")
+    sp.add_argument("dir")
+    sp.add_argument("--shared", required=True, help="the shared folder")
+
+    sp = add("why", cmd_why,
+             "why a record was refused on arrival (without an id: list the refusals)")
+    sp.add_argument("dir")
+    sp.add_argument("refusal_id", nargs="?")
+    sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
     sp = add("demo-setup", cmd_demo_setup,
-             "make a ready-to-run demo copy (makes an owner key if there is none)")
-    sp.add_argument("dir", help="a folder that does not exist yet")
-    sp.add_argument("--name", required=True)
+             "make the two-copy demo (laptop, cloud, shared); makes an owner key if there is none")
+    sp.add_argument("dir", metavar="ROOT", help="a folder that does not exist yet")
     sp.add_argument("--key", help="owner private key to use or make (default as owner-init)")
     return p
 

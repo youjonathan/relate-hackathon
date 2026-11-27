@@ -32,11 +32,18 @@ def run(home, *args, stdin=""):
 
 
 @pytest.fixture
-def demo(tmp_path, home):
+def two(tmp_path, home):
+    """A fresh two-copy demo: the ROOT folder (laptop, cloud, shared inside)."""
     d = tmp_path / "shop"
-    r = run(home, "demo-setup", d, "--name", "corner-shop", "--key", tmp_path / "k" / "owner.key")
+    r = run(home, "demo-setup", d, "--key", tmp_path / "k" / "owner.key")
     assert r.returncode == 0, r.stderr
     return d
+
+
+@pytest.fixture
+def demo(two):
+    """The cloud copy of the two-copy demo."""
+    return two / "cloud"
 
 
 def outcomes(r):
@@ -68,8 +75,8 @@ def test_help_uses_product_name(home):
 def test_demo_setup_twice(tmp_path, home):
     d = tmp_path / "shop"
     key = tmp_path / "k" / "owner.key"
-    assert run(home, "demo-setup", d, "--name", "corner-shop", "--key", key).returncode == 0
-    again = run(home, "demo-setup", d, "--name", "corner-shop", "--key", key)
+    assert run(home, "demo-setup", d, "--key", key).returncode == 0
+    again = run(home, "demo-setup", d, "--key", key)
     assert again.returncode == 1
     assert "already exists" in again.stderr and "Traceback" not in again.stderr
     assert not (home / ".config").exists()
@@ -81,7 +88,7 @@ def test_scene_one_copy(demo, home):
     outs = outcomes(r)
     assert len(outs) == 7
     assert [o["outcome"] for o in outs] == ["accepted"] * 5 + ["refused"] * 2
-    assert [o["seq"] for o in outs[:5]] == [16, 17, 18, 19, 20]
+    assert [o["seq"] for o in outs[:5]] == [3, 4, 5, 6, 7]
     assert outs[5]["headline"] == "cloud-helper may not remove Decision"
     assert outs[5]["missing"] == ["remove Decision", "unlink Decision APPLIES_TO CodeArea"]
     assert all(o["helper"] == "cloud-helper" for o in outs)
@@ -102,9 +109,9 @@ def test_status_and_rebuild(demo, home):
     run(home, "serve", demo, "--helper", "cloud-helper", stdin=SCENE.read_text())
     s = run(home, "status", demo)
     assert s.returncode == 0, s.stderr
-    assert "copy: corner-shop" in s.stdout
+    assert "copy: cloud" in s.stdout
     assert "items: 11 (CodeArea 3, Decision 2, Note 1, Rule 2, Task 3)" in s.stdout
-    assert "links: 8" in s.stdout and "last change: 20" in s.stdout
+    assert "links: 8" in s.stdout and "last change: 7" in s.stdout
     assert "slip cloud-helper: version 1" in s.stdout
     assert "slip laptop-helper: version 1" in s.stdout
     assert int(re.search(r"refusals: (\d+)", s.stdout).group(1)) >= 2
@@ -151,7 +158,7 @@ def test_demo_slips_folder_stays_unsigned():
 
 def test_status_on_half_written_last_line_is_one_plain_line(demo, home):
     with open(demo / "changes.jsonl", "a") as f:
-        f.write('{"seq":16,"copy":"corner-sh')
+        f.write('{"seq":16,"copy":"clo')
     r = run(home, "status", demo)
     assert r.returncode == 1
     assert r.stderr.startswith("error: ") and "Traceback" not in r.stderr

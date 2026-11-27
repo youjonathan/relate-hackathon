@@ -36,3 +36,9 @@ Checks use the newest slip this copy knows, not the one the sender had. If a new
 
 ## A hand-edited record
 Any change to a record's text breaks its signature. The receiver refuses it at step 3 and keeps a Refusal item. A hand-edited record in a copy's own log stops that copy opening (its signature is checked on open).
+
+## Commands
+- `python -m gatekeeper sync DIR --shared SHARED`: opens the copy, runs `sync.sync`, prints one JSON line on stdout for every arrival that was not `skipped`, and a summary on stderr (exported; received, refused, stale, stopped). Exit 0 even when records are refused; exit 1 if the copy is in use by a running `serve`.
+- `python -m gatekeeper tampered-serve DIR --helper NAME`: `serve` with `TamperedGatekeeper` (demo only), after a loud banner on stderr.
+- `python -m gatekeeper why DIR [REFUSAL_ID] [--show-query]`: runs `WHY_REFUSED` on a read-only connection and prints a plain answer; with no id, lists the Refusal items.
+- `python -m gatekeeper demo-setup ROOT [--key PATH]`: makes the laptop and cloud copies and the shared folder, installs both signed demo slips in both, and seeds the data through sync. `bash demo/two-copies.sh` runs the whole story.
