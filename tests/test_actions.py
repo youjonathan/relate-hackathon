@@ -165,3 +165,26 @@ def test_remove_link_impossible_pair_refused():
                             Facts(from_kind="CodeArea", to_kind="Task"))
     validate_with_facts(RemoveLink("TOUCHES", "task-12", "area-auth"),
                         Facts(from_kind="Task", to_kind="CodeArea"))
+
+
+SYSTEM_FACTS = [
+    (AddItem("Note", "refusal-x-1", {"text": "t"}), Facts(target_kind="Refusal")),
+    (AddItem("Refusal", "note-1", {}), Facts()),
+    (EditField("helper-h", "name", "x", None), Facts(target_kind="Helper")),
+    (AddLink("TOUCHES", "task-1", "slip-h-v1"), Facts(from_kind="Task", to_kind="Slip")),
+    (AddLink("ABOUT", "refusal-x-1", "task-1"), Facts(from_kind="Refusal", to_kind="Task")),
+    (RemoveLink("ABOUT", "note-1", "refusal-x-1"), Facts(from_kind="Note", to_kind="Refusal")),
+    (RemoveLink("ABOUT", "refusal-x-1", "task-1"), Facts(from_kind="Refusal", to_kind="Task")),
+    (RemoveItem("slipline-h-v1-abc"), Facts(target_kind="SlipLine")),
+]
+
+
+@pytest.mark.parametrize("action,facts", SYSTEM_FACTS)
+def test_system_items_are_never_writable(action, facts):
+    with pytest.raises(InvalidAction, match="system items are written only by the gatekeeper"):
+        validate_with_facts(action, facts)
+
+
+def test_every_action_type_is_covered_by_system_cases():
+    assert {type(a) for a, _ in SYSTEM_FACTS} == {AddItem, EditField, AddLink, RemoveLink,
+                                                  RemoveItem}

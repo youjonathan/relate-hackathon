@@ -18,7 +18,15 @@ allow = [
 ]
 ```
 
-Only three keys are allowed: `helper` (lowercase name, letters, digits, hyphens), `version` (whole number, 1 or more) and `allow` (list of strings). Any other key, a missing key or a wrong type rejects the whole slip.
+A slip may also carry the helper's public key, as a top-level line before the `allow` list:
+
+```toml
+key = "<base64 of the helper's raw 32-byte Ed25519 public key>"
+```
+
+This is the text `keys.save_public_key` writes, without the newline. The owner's signature covers the exact bytes, so the key line is signed too: edit it after signing and the slip is refused. A loaded slip exposes `key` (the public key) and `key_id` (its short fingerprint), both `None` when the slip has no key line. A key that is not base64 or not 32 bytes rejects the whole slip.
+
+Only four keys are allowed: `helper` (lowercase name, letters, digits, hyphens), `version` (whole number, 1 or more), `allow` (list of strings) and, optionally, `key`. Any other key, a missing required key or a wrong type rejects the whole slip. No slip line can name the gatekeeper's own kinds and links (Helper, Slip, SlipLine, Refusal; see `docs/refusals.md`): they are not in the schema the grammar checks against.
 
 ## Grammar
 
