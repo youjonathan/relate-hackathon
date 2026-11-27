@@ -104,13 +104,22 @@ class Ledger:
         """The base vector of a clash between `record` (copy X) and this copy's side of it
         (copy Y, whose latest unseen write is `last`): for X and for Y, the newest write of
         the field just before the two chains of writes diverge. A chain diverges at its first
-        write that is concurrent with a write of the other (neither saw the other). The
+        write that is concurrent with a write of the other (neither saw the other), counting
+        only the writes since the last settlement or adding of the item. The
         records of both copies are in both lists, and a later record cannot move that first
         write, so both copies work out the same vector, whichever of a copy's several
         concurrent writes was the one that arrived."""
         x, y = record["copy"], last.copy
-        xs = [w.record for w in writes if w.copy == x] + [record]
-        ys = [w.record for w in writes if w.copy == y]
+        # a settlement, or the adding of the item, starts a new round: only writes it did not
+        # see take part, so a later disagreement never gets the id of an earlier one
+        start = next((w for w in reversed(writes)
+                      if w.kind in ("settle", "add") and saw(record, w.record)), None)
+
+        def after(w):
+            return start is None or (w is not start and not saw(start.record, w.record))
+
+        xs = [w.record for w in writes if w.copy == x and after(w)] + [record]
+        ys = [w.record for w in writes if w.copy == y and after(w)]
 
         def conc(a, b):
             return not saw(a, b) and not saw(b, a)
@@ -208,7 +217,7 @@ class Ledger:
         match act.get("action"):
             case "add_item":
                 for field, value in act["fields"].items():
-                    self._write(record, act["item_id"], field, value)
+                    self._write(record, act["item_id"], field, value, "add")
             case "edit_field":
                 self._write(record, act["item_id"], act["field"], act["value"])
 
