@@ -368,6 +368,7 @@ def random_run(world, seed):
         task = rng.choice(TASKS)
         gk, helper = rng.choice([(laptop, L), (cloud, C)])
         if item(gk, task) is not None:
+            gk, helper = laptop, L  # only the laptop's helper may remove a task
             for link in ("TOUCHES",):
                 if task == "task-12":
                     gk.submit(helper, {"action": "remove_link", "link": link,
@@ -375,6 +376,7 @@ def random_run(world, seed):
             out = gk.submit(helper, {"action": "remove_item", "item_id": task})
             assert out.outcome == "accepted", out
         else:
+            gk, helper = cloud, C  # the cloud's helper may edit the tasks it added
             out = gk.submit(helper, {"action": "add_item", "kind": "Task", "item_id": task,
                                      "fields": {"title": task, "status": "todo"}})
             assert out.outcome == "accepted", out
@@ -773,8 +775,9 @@ def test_a_closed_clash_survives_restart_and_rebuild(world):
     assert same_snapshot(again.snapshot(), before)
     again.close()
     Gatekeeper.rebuild(world.laptop)
-    assert same_snapshot(world.open(world.laptop).snapshot(), before)
-    assert clash_row(world.open(world.laptop), cid)["fields"]["status"] == "settled"
+    rebuilt = world.open(world.laptop)
+    assert same_snapshot(rebuilt.snapshot(), before)
+    assert clash_row(rebuilt, cid)["fields"]["status"] == "settled"
 
 
 def test_the_known_limit_both_copies_settling_apart_leaves_them_different(world):
