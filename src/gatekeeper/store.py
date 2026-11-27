@@ -60,12 +60,14 @@ class DuplicateRefusal(ValueError):
 
 @dataclass(frozen=True)
 class ClashItem:
-    """One clash, ready to be written into the graph: the field and the two values.
+    """One clash, ready to be written into the graph: the field and the two sides.
 
-    Each side is `(copy, seq, helper, value)`: the record that set the value. Sides are
-    kept sorted by `(copy, seq)`, so the same clash given in either order is the same item.
+    Each side is `(copy, seq, helper, value)`: the latest record its copy wrote for the field.
+    The id comes from the clash's base (`clash_id_for`), so both copies name it the same.
+    Sides are kept sorted by copy, so the same clash given in either order is the same item.
     """
 
+    clash_id: str
     item_id: str
     field: str
     sides: tuple[tuple[str, int, str, str | int | float | bool],
@@ -76,10 +78,6 @@ class ClashItem:
             raise ValueError("a clash has exactly two sides")
         object.__setattr__(self, "sides", tuple(sorted(
             (tuple(s) for s in self.sides), key=lambda s: (s[0], s[1]))))
-
-    @property
-    def clash_id(self) -> str:
-        return clash_id_for(*((s[0], s[1]) for s in self.sides))
 
 
 class DuplicateClash(ValueError):
@@ -136,15 +134,17 @@ def refusal_id_for(origin_copy: str, origin_seq: int) -> str:
     return _fit("refusal", f"{origin_copy}-{origin_seq}")
 
 
-def clash_id_for(a: tuple[str, int], b: tuple[str, int]) -> str:
-    """`clash-` and 16 hex of the sha256 of the two (copy, seq) pairs, sorted; either order."""
-    pairs = sorted([[a[0], a[1]], [b[0], b[1]]])
-    digest = hashlib.sha256(_canonical_bytes(pairs)).hexdigest()[:16]
+def clash_id_for(item_id: str, field: str, base_copy: str, base_seq: int) -> str:
+    """`clash-` and 16 hex of the sha256 of the canonical JSON of
+    `[item_id, field, base_copy, base_seq]`: the base is the last record both sides had seen."""
+    digest = hashlib.sha256(_canonical_bytes([item_id, field, base_copy, base_seq])).hexdigest()[:16]
     return f"clash-{digest}"
 
 
-def clash_value_id_for(copy: str, seq: int) -> str:
-    return _fit("clashvalue", f"{copy}-{seq}")
+def clash_value_id_for(clash_id: str, copy: str) -> str:
+    """One ClashValue per side of a clash, named by the clash and the side's copy, so the id
+    stays the same when the side moves to a newer record."""
+    return _fit("clashvalue", f"{clash_id}-{copy}")
 
 
 def _canonical_bytes(value) -> bytes:
@@ -405,8 +405,7 @@ class Store:
         CREATEs the Clash (waiting) and a ClashValue per side, MERGEs each Helper, links
         `OFFERS`, `WRITTEN_BY` and `ON` (when the item exists and is a helper kind). The
         item's own field is not changed. A Clash id that already exists raises
-        DuplicateClash. A ClashValue that already exists (the same record in an earlier
-        clash) is reused if it is identical, else this raises.
+        DuplicateClash.
         """
         self._check_clash(item)
         clash_id = item.clash_id
@@ -421,31 +420,15 @@ class Store:
                          "status: 'waiting'})",
                          {"id": clash_id, "item": item.item_id, "field": item.field})
             for copy, seq, helper, value in item.sides:
-                value_id = clash_value_id_for(copy, seq)
-                helper_id = helper_item_id(helper)
-                if self._kind(helper_id) not in (None, "Helper"):
-                    raise ValueError(f"id {helper_id} is already used by another kind of item")
-                conn.execute("MERGE (h:Helper {id: $id}) SET h.name = $name",
-                             {"id": helper_id, "name": helper})
-                existing = conn.execute(
-                    "MATCH (v:ClashValue {id: $id}) RETURN v.copy AS copy, v.seq AS seq, "
-                    "v.helper AS helper, v.value AS value", {"id": value_id}).fetchall()
-                if existing:
-                    same = (existing[0]["copy"], existing[0]["seq"], existing[0]["helper"],
-                            _canonical(existing[0]["value"])) == (
-                                copy, seq, helper, _canonical(value))
-                    if not same:
-                        raise ValueError(f"{value_id} already holds a different value")
-                elif self._kind(value_id) is not None:
-                    raise ValueError(f"id {value_id} is already used by another kind of item")
-                else:
-                    conn.execute(
-                        "CREATE (v:ClashValue {id: $id, value: $value, copy: $copy, "
-                        "seq: $seq, helper: $helper})",
-                        {"id": value_id, "value": value, "copy": copy, "seq": seq,
-                         "helper": helper})
-                    conn.execute("MATCH (v:ClashValue {id: $v}), (h:Helper {id: $h}) "
-                                 "CREATE (v)-[:WRITTEN_BY]->(h)", {"v": value_id, "h": helper_id})
+                value_id = clash_value_id_for(clash_id, copy)
+                if self._kind(value_id) is not None:
+                    raise ValueError(f"id {value_id} is already used")
+                conn.execute(
+                    "CREATE (v:ClashValue {id: $id, value: $value, copy: $copy, "
+                    "seq: $seq, helper: $helper})",
+                    {"id": value_id, "value": value, "copy": copy, "seq": seq,
+                     "helper": helper})
+                self._link_writer(value_id, helper)
                 conn.execute("MATCH (c:Clash {id: $c}), (v:ClashValue {id: $v}) "
                              "CREATE (c)-[:OFFERS]->(v)", {"c": clash_id, "v": value_id})
             conn.execute(
@@ -459,8 +442,67 @@ class Store:
         finally:
             conn.autocommit = True
 
+    def _link_writer(self, value_id: str, helper: str) -> None:
+        """Point a ClashValue's WRITTEN_BY at `helper` (made if new), dropping any older one.
+        Runs inside the caller's transaction."""
+        conn = self._conn
+        helper_id = helper_item_id(helper)
+        if self._kind(helper_id) not in (None, "Helper"):
+            raise ValueError(f"id {helper_id} is already used by another kind of item")
+        conn.execute("MERGE (h:Helper {id: $id}) SET h.name = $name",
+                     {"id": helper_id, "name": helper})
+        conn.execute("MATCH (v:ClashValue {id: $v})-[r:WRITTEN_BY]->() DELETE r", {"v": value_id})
+        conn.execute("MATCH (v:ClashValue {id: $v}), (h:Helper {id: $h}) "
+                     "CREATE (v)-[:WRITTEN_BY]->(h)", {"v": value_id, "h": helper_id})
+
+    def _set_side(self, clash_id: str, copy: str, seq: int, helper: str, value) -> None:
+        """Move one side of a Clash to a newer record. Runs inside the caller's transaction;
+        raises ClashError if the Clash has no side for that copy."""
+        value_id = clash_value_id_for(clash_id, copy)
+        found = self._conn.execute(
+            "MATCH (:Clash {id: $c})-[:OFFERS]->(v:ClashValue {id: $v}) RETURN v.id AS id",
+            {"c": clash_id, "v": value_id}).fetchall()
+        if not found:
+            raise ClashError(f"clash {clash_id} has no side for copy {copy}")
+        self._conn.execute(
+            "MATCH (v:ClashValue {id: $v}) SET v.value = $value, v.seq = $seq, v.helper = $helper",
+            {"v": value_id, "value": value, "seq": seq, "helper": helper})
+        self._link_writer(value_id, helper)
+
+    def apply_clash_update(self, clash_id: str, side: tuple) -> None:
+        """A newer record from one side's copy: the Clash (which must be waiting) keeps that
+        side's `(copy, seq, helper, value)` as the latest. The item's own field is not
+        changed. Raises ClashError, nothing written."""
+        copy, seq, helper, value = side
+        if not isinstance(copy, str) or not HELPER_NAME.fullmatch(copy):
+            raise ClashError("bad copy name in a clash side")
+        if not isinstance(helper, str) or not HELPER_NAME.fullmatch(helper):
+            raise ClashError("bad helper name in a clash side")
+        if isinstance(seq, bool) or not isinstance(seq, int) or not 1 <= seq <= INT_MAX:
+            raise ClashError("a clash side's seq must be a whole number, 1 or more")
+        if not is_value(value):
+            raise ClashError("a clash side's value must be a string, number or true/false")
+        conn = self._conn
+        conn.autocommit = False
+        try:
+            clash = conn.execute("MATCH (c:Clash {id: $id}) RETURN c.status AS status",
+                                 {"id": clash_id}).fetchall()
+            if not clash:
+                raise ClashError(f"no clash {clash_id}")
+            if clash[0]["status"] != "waiting":
+                raise ClashError(f"clash {clash_id} is already settled")
+            self._set_side(clash_id, copy, seq, helper, value)
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.autocommit = True
+
     @staticmethod
     def _check_clash(item: ClashItem) -> None:
+        if not ITEM_ID.fullmatch(item.clash_id):
+            raise ValueError(f"{item.clash_id!r} is not a valid clash id")
         if not ITEM_ID.fullmatch(item.item_id):
             raise ValueError(f"{item.item_id!r} is not a valid item id")
         if not isinstance(item.field, str) or not IDENTIFIER.fullmatch(item.field):
@@ -475,21 +517,27 @@ class Store:
             if not is_value(value):
                 raise ValueError("a clash side's value must be a string, number or true/false")
         a, b = item.sides
-        if (a[0], a[1]) == (b[0], b[1]):
-            raise ValueError("the two sides of a clash must be different records")
+        if a[0] == b[0]:
+            raise ValueError("the two sides of a clash must come from different copies")
         if _canonical(a[3]) == _canonical(b[3]):
             raise ValueError("both sides hold the same value; that is not a clash")
 
     def apply_settlement(self, action: dict, settled_by_key_id: str, settle_copy: str,
-                         settle_seq: int, settled_at: str) -> None:
+                         settle_seq: int, settled_at: str, helpers: dict | None = None) -> bool:
         """Settle a waiting Clash in one transaction; raise ClashError, nothing written.
 
-        `action` is the settle_clash action of a settlement record. The Clash must exist and
-        be waiting, the item must exist, and the chosen `(winner_copy, winner_seq)` must be
-        one of the Clash's two values, equal to `action["value"]`. Then the item's field is
-        SET to the value (a direct set, not a compare-and-set), the Clash is marked settled
-        and `WON` points at the winning ClashValue. Nothing in here reads a clock or a
-        random number, so two copies given the same records end identical.
+        `action` is the settle_clash action of a settlement record: it names both sides of the
+        clash as the settling copy saw them (`winner_*`, `loser_*`). Both ClashValues are SET
+        to exactly those sides (copy, seq, value; the helper comes from the ClashValue if its
+        seq already matches, else from `helpers`, a map of `(copy, seq)` to helper name, and
+        a record that is in neither is an error), so two copies that read different records
+        meanwhile still end with the same Clash. If the item exists its field is SET to the
+        winner's value (a direct set, not a compare-and-set); if it was removed, nothing is
+        set and the Clash is still marked settled. Then the Clash is marked settled and `WON`
+        points at the winning ClashValue. A Clash already settled by this very settlement
+        (same copy and seq) is left alone; by any other it is an error. Returns whether the
+        item's field was set. Nothing in here reads a clock or a random number, so two copies
+        given the same records end identical.
         """
         if not isinstance(action, dict) or action.get("action") != "settle_clash":
             raise ClashError("not a settlement: the action is not settle_clash")
@@ -506,34 +554,53 @@ class Store:
             raise ClashError("the settlement seq must be a whole number, 1 or more")
         if not isinstance(settled_at, str) or not records._AT.fullmatch(settled_at):
             raise ClashError("settled_at must be a UTC time like 2026-11-26T12:00:00Z")
+        helpers = helpers or {}
         conn = self._conn
         conn.autocommit = False
         try:
             clash = conn.execute(
                 "MATCH (c:Clash {id: $id}) RETURN c.status AS status, c.item_id AS item_id, "
-                "c.field AS field", {"id": action["clash_id"]}).fetchall()
+                "c.field AS field, c.settle_copy AS sc, c.settle_seq AS ss",
+                {"id": action["clash_id"]}).fetchall()
             if not clash:
                 raise ClashError(f"no clash {action['clash_id']}")
             if clash[0]["status"] != "waiting":
+                if (clash[0]["sc"], clash[0]["ss"]) == (settle_copy, settle_seq):
+                    conn.rollback()
+                    return False  # the same settlement again: nothing to do
                 raise ClashError(f"clash {action['clash_id']} is already settled")
             if (clash[0]["item_id"], clash[0]["field"]) != (action["item_id"], action["field"]):
                 raise ClashError("the settlement names a different item or field than the clash")
             kind = self._kind(action["item_id"])
-            if kind not in KINDS:
-                raise ClashError(f"item {action['item_id']} does not exist")
-            if action["field"] not in KINDS[kind]:
+            exists = kind in KINDS
+            if exists and action["field"] not in KINDS[kind]:
                 raise ClashError(f"{kind} has no field {action['field']}")
-            winner = conn.execute(
-                "MATCH (:Clash {id: $c})-[:OFFERS]->(v:ClashValue {copy: $copy, seq: $seq}) "
-                "RETURN v.id AS id, v.value AS value",
-                {"c": action["clash_id"], "copy": action["winner_copy"],
-                 "seq": action["winner_seq"]}).fetchall()
-            if not winner:
-                raise ClashError("the winner is not one of the clash's two values")
-            if _canonical(winner[0]["value"]) != _canonical(action["value"]):
-                raise ClashError("the settled value is not the winner's value")
-            conn.execute(f"MATCH (n {{id: $id}}) SET n.`{action['field']}` = $value",
-                         {"id": action["item_id"], "value": action["value"]})
+            sides = []
+            for role in ("winner", "loser"):
+                copy, seq = action[f"{role}_copy"], action[f"{role}_seq"]
+                value = action["value"] if role == "winner" else action["loser_value"]
+                value_id = clash_value_id_for(action["clash_id"], copy)
+                row = conn.execute(
+                    "MATCH (:Clash {id: $c})-[:OFFERS]->(v:ClashValue {id: $v}) "
+                    "RETURN v.seq AS seq, v.helper AS helper, v.value AS value",
+                    {"c": action["clash_id"], "v": value_id}).fetchall()
+                if not row:
+                    raise ClashError(f"the {role} is not one of the clash's two copies")
+                if row[0]["seq"] == seq:
+                    if _canonical(row[0]["value"]) != _canonical(value):
+                        raise ClashError(f"the settled {role} value is not what record "
+                                         f"{seq} from {copy} wrote")
+                    helper = row[0]["helper"]
+                elif (copy, seq) in helpers:
+                    helper = helpers[(copy, seq)]
+                else:
+                    raise ClashError(f"record {seq} from {copy} is not known here")
+                sides.append((role, value_id, copy, seq, helper, value))
+            if exists:
+                conn.execute(f"MATCH (n {{id: $id}}) SET n.`{action['field']}` = $value",
+                             {"id": action["item_id"], "value": action["value"]})
+            for role, value_id, copy, seq, helper, value in sides:
+                self._set_side(action["clash_id"], copy, seq, helper, value)
             conn.execute(
                 "MATCH (c:Clash {id: $id}) SET c.status = 'settled', c.settled_value = $value, "
                 "c.winner_copy = $wc, c.winner_seq = $ws, c.settled_by = $by, "
@@ -543,8 +610,11 @@ class Store:
                  "by": settled_by_key_id, "sc": settle_copy, "ss": settle_seq,
                  "at": settled_at})
             conn.execute("MATCH (c:Clash {id: $c}), (v:ClashValue {id: $v}) "
-                         "CREATE (c)-[:WON]->(v)", {"c": action["clash_id"], "v": winner[0]["id"]})
+                         "CREATE (c)-[:WON]->(v)",
+                         {"c": action["clash_id"],
+                          "v": clash_value_id_for(action["clash_id"], action["winner_copy"])})
             conn.commit()
+            return exists
         except BaseException:
             conn.rollback()
             raise

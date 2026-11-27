@@ -232,7 +232,8 @@ def _read_log_summary(path: Path) -> tuple[dict[str, int], int, dict[str, int]]:
     if raw and not raw.endswith("\n"):
         raise CliError(f"the last line of {path.name} is not a finished log entry "
                        f"({UNFINISHED_LINE}); fix or restore the log")
-    counts = {"own": 0, "received": 0, "refused": 0, "stale": 0, "clash": 0}
+    counts = {"own": 0, "received": 0, "refused": 0, "stale": 0, "clash": 0,
+              "clash_update": 0, "superseded": 0}
     last, positions = 0, {}
     # split on "\n" only, exactly as the log reader does: str.splitlines would also split
     # at U+2028, U+2029 and U+0085, which the log writes raw inside a line
@@ -300,14 +301,17 @@ def cmd_sync(args) -> int:
     with gk:
         outs = sync_mod.sync(gk, args.shared)
         exported = len(gk.own_records())
-    counts = {k: 0 for k in ("received", "refused", "stale", "clash", "skipped", "stopped")}
+    counts = {k: 0 for k in ("received", "refused", "stale", "clash", "clash_update",
+                             "superseded", "skipped", "stopped")}
     for o in outs:
         counts[o.outcome] += 1
         if o.outcome != "skipped":
             print(json.dumps(o.to_dict()), flush=True)
     print(f"synced {gk.copy.name}: exported {exported}; received {counts['received']}, "
           f"refused {counts['refused']}, stale {counts['stale']}, "
-          f"clashes {counts['clash']}, stopped {counts['stopped']}", file=sys.stderr)
+          f"clashes {counts['clash']}, stopped {counts['stopped']}, "
+          f"clash updates {counts['clash_update']}, superseded {counts['superseded']}",
+          file=sys.stderr)
     return 0
 
 

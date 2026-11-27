@@ -29,13 +29,13 @@ import relate
 from . import actions, keys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
-from .records import (RecordError, canonical, clash_entry, entry_line, is_settlement,
-                      make_record, own_entry, parse_entry, parse_record, received_entry,
-                      refused_entry, stale_entry, verify_record)
-from .schema import is_value
+from .ledger import Ledger
+from .records import (RecordError, canonical, clash_entry, clash_update_entry, entry_line,
+                      is_settlement, make_record, own_entry, parse_entry, parse_record,
+                      received_entry, refused_entry, stale_entry, superseded_entry,
+                      verify_record)
 from .slips import HELPER_NAME, OWNER, Verdict, slip_views
-from .store import (ClashError, ClashItem, RefusalItem, Store, refusal_id_for,
-                    same_snapshot)
+from .store import ClashError, RefusalItem, Store, refusal_id_for, same_snapshot
 
 HEADLINE_MAX = 60
 REASON_MAX = 300
@@ -69,7 +69,8 @@ class Outcome:
 
 @dataclass(frozen=True)
 class ArrivalOutcome:
-    outcome: Literal["received", "refused", "stale", "clash", "skipped", "stopped"]
+    outcome: Literal["received", "refused", "stale", "clash", "clash_update", "superseded",
+                     "skipped", "stopped"]
     origin_copy: str | None
     origin_seq: int | None
     helper: str | None
@@ -209,37 +210,97 @@ def _refusal_item(record: dict, verdict: dict, at: str) -> RefusalItem:
         target_id=_target_id(record["action"]), at=at)
 
 
-def _clash_item(record: dict, local: dict) -> ClashItem:
-    """The one place a ClashItem is built, at arrival and in replay alike: the incoming
-    edit's side and the local side (the record on this copy that last set the field)."""
-    act = record["action"]
-    return ClashItem(act["item_id"], act["field"], (
-        (record["copy"], record["seq"], record["helper"], act["value"]),
-        (local["copy"], local["seq"], local["helper"], local["value"])))
+def _replay(entries: list[dict], store: Store, owner_key_id: str) -> Ledger:
+    """Replay in log order, and check every entry against what the gatekeeper would decide.
 
-
-def _replay(entries: list[dict], store: Store, owner_key_id: str) -> None:
-    """Replay in log order: own and received entries are applied (a settlement with
-    `apply_settlement`, as it was), clash entries become Clash items, refused ones become
-    Refusal items, stale ones change nothing. Slips are NOT re-checked here: each entry was
-    checked when it arrived, and the signatures are checked separately."""
+    Own and received entries are applied (a settlement with `apply_settlement`, as it was);
+    refused ones become Refusal items; and every stale, clash, clash_update and superseded
+    entry must be exactly what `Ledger.decide` says about its record at that point in the log
+    (the clash id, the base, the sides and the moves are worked out again, never read from the
+    entry), or the replay stops. An own record's `seen` must be what the copy had read at that
+    point. Slips are NOT re-checked here: each entry was checked when it arrived, and the
+    signatures are checked separately. Returns the ledger the log leads to."""
+    ledger = Ledger()
+    positions: dict[str, int] = {}
     for e in entries:
-        rec = e["record"]
+        rec, kind = e["record"], e["kind"]
         try:
-            if e["kind"] in ("own", "received"):
-                if is_settlement(rec):
-                    store.apply_settlement(rec["action"], owner_key_id, rec["copy"],
-                                           rec["seq"], rec["at"])
-                    continue
-                result = store.apply(actions.from_dict(rec["action"]), rec["helper"])
-                if result.outcome != "applied":
-                    raise GatekeeperError(f"{result.outcome}: {result.detail}")
-            elif e["kind"] == "clash":
-                store.apply_clash(_clash_item(rec, e["local"]))
-            elif e["kind"] == "refused":
+            if kind == "own" and rec["seen"] != positions:
+                raise GatekeeperError("the record's `seen` is not what this copy had read "
+                                      f"then ({positions})")
+            if kind in ("own", "received"):
+                _replay_applied(e, store, ledger, owner_key_id)
+            elif kind == "refused":
                 store.apply_refusal(_refusal_item(rec, e["verdict"], e["at"]))
+            else:
+                _replay_edit_outcome(e, store, ledger)
+            if kind != "own":
+                positions[rec["copy"]] = rec["seq"]
         except Exception as ex:  # a bad entry must stop the replay, whatever it is
             raise GatekeeperError(f"log entry {e['n']} cannot be replayed: {ex}") from None
+    return ledger
+
+
+def _replay_applied(e: dict, store: Store, ledger: Ledger, owner_key_id: str) -> None:
+    rec = e["record"]
+    if is_settlement(rec):
+        helpers = ledger.settlement_helpers(rec["action"])
+        set_field = store.apply_settlement(rec["action"], owner_key_id, rec["copy"],
+                                           rec["seq"], rec["at"], helpers)
+        ledger.settled(rec, set_field)
+        return
+    act = rec["action"]
+    if act["action"] == "edit_field":
+        if e["kind"] == "own":
+            if ledger.waiting_on(act["item_id"], act["field"]) is not None:
+                raise GatekeeperError(f"{act['field']} on {act['item_id']} was edited here "
+                                      "while a clash on it was waiting for a person")
+        else:
+            d = ledger.decide(rec)
+            if d.kind != "normal":
+                raise GatekeeperError(f"this record should have been logged as {d.kind}, "
+                                      "not as applied")
+    result = store.apply(actions.from_dict(act), rec["helper"])
+    if result.outcome != "applied":
+        raise GatekeeperError(f"{result.outcome}: {result.detail}")
+    ledger.applied(rec)
+
+
+def _replay_edit_outcome(e: dict, store: Store, ledger: Ledger) -> None:
+    rec, kind = e["record"], e["kind"]
+    act = rec["action"]
+    d = ledger.decide(rec)
+    if kind == "stale":
+        if act["action"] != "edit_field":
+            raise GatekeeperError("a stale entry must hold an edit_field record")
+        if d.kind == "same":
+            current = ledger.last_setter(act["item_id"], act["field"]).value
+        elif d.kind == "normal":
+            result = store.apply(actions.from_dict(act), rec["helper"])
+            if result.outcome != "stale":
+                raise GatekeeperError(f"this record was {result.outcome}, not stale")
+            current = result.current_value
+        else:
+            raise GatekeeperError(f"this record should have been logged as {d.kind}, not stale")
+        if canonical(current) != canonical(e["current_value"]):
+            raise GatekeeperError("the logged current value is not the value this copy held")
+        ledger.note_known(rec)
+        return
+    want = {"clash": "clash", "clash_update": "update", "superseded": "superseded"}[kind]
+    if d.kind != want:
+        raise GatekeeperError(f"this record should have been logged as {d.kind}, not {kind}")
+    if d.clash_id != e["clash_id"]:
+        raise GatekeeperError(f"the clash is {d.clash_id}, not {e['clash_id']}")
+    if kind == "clash":
+        if d.base != e["base"]:
+            raise GatekeeperError(f"the clash's base is {d.base}, not {e['base']}")
+        store.apply_clash(ledger.clash_item(rec, d))
+        ledger.clash_made(rec, d)
+    elif kind == "clash_update":
+        store.apply_clash_update(d.clash_id, d.side)
+        ledger.clash_updated(rec, d)
+    else:
+        ledger.note_known(rec)
 
 
 def _utc_stamp() -> str:
@@ -298,8 +359,7 @@ class Gatekeeper:
         self._next_n = 1  # the next log entry number
         self._positions: dict[str, int] = {}  # highest seq handled, by origin copy
         self._own_records: list[dict] = []
-        # (item id, field) -> the record on this copy that last set it (copy, seq, helper)
-        self._setters: dict[tuple[str, str], dict] = {}
+        self._ledger = Ledger()  # who wrote each field, and the clashes (ledger.py)
         self._owner_key_id = keys.key_id(copy.owner_public_key)
         self._failed: str | None = None
         self._copy_lock_fd: int | None = None
@@ -384,7 +444,7 @@ class Gatekeeper:
         with tempfile.TemporaryDirectory(prefix="gatekeeper-check-") as tmp:
             with Store.open(Path(tmp) / "graph") as check:
                 try:
-                    _replay(entries, check, self._owner_key_id)
+                    ledger = _replay(entries, check, self._owner_key_id)
                 except GatekeeperError as e:
                     raise GatekeeperError(f"{e}; not starting. Rebuild the graph.") from None
                 views = slip_views(book)
@@ -414,8 +474,7 @@ class Gatekeeper:
                 self._own_records.append(rec)
             else:
                 self._positions[rec["copy"]] = rec["seq"]
-            if e["kind"] in ("own", "received"):
-                self._note_setters(rec)
+        self._ledger = ledger
         self._next_seq = len(self._own_records) + 1
         self._book, self.slip_errors = book, slip_errors
 
@@ -510,21 +569,27 @@ class Gatekeeper:
             return no("invalid", "already settled", f"Clash {clash_id} is already settled.",
                       item_id=item_id)
         wins = [v for v in info["values"] if v["copy"] == winner_copy]
-        if len(wins) != 1:
+        if len(wins) != 1 or len(info["values"]) != 2:
             offered = ", ".join(sorted({v["copy"] for v in info["values"]}))
             return no("invalid", "that copy has no value here",
                       f"Pick one of the copies that wrote a value: {offered}.", item_id=item_id)
         winner = wins[0]
+        loser = next(v for v in info["values"] if v is not winner)
         action = {"action": "settle_clash", "clash_id": clash_id, "item_id": item_id,
                   "field": info["field"], "value": winner["value"],
-                  "winner_copy": winner["copy"], "winner_seq": winner["seq"]}
+                  "winner_copy": winner["copy"], "winner_seq": winner["seq"],
+                  "loser_copy": loser["copy"], "loser_seq": loser["seq"],
+                  "loser_value": loser["value"]}
         seq, at = self._next_seq, _now()
         try:
-            self._store.apply_settlement(action, self._owner_key_id, self.copy.name, seq, at)
+            set_field = self._store.apply_settlement(
+                action, self._owner_key_id, self.copy.name, seq, at,
+                self._ledger.settlement_helpers(action))
         except ClashError as e:
             return no("invalid", "the settlement is not valid", f"{e}.", item_id=item_id)
         try:
-            record = make_record(seq, self.copy.name, OWNER, at, action, owner_private_key)
+            record = make_record(seq, self.copy.name, OWNER, at, action, owner_private_key,
+                                 self._seen())
             self._append(self.copy.changes_path, own_entry(self._next_n, record))
         except Exception:
             self._failed = ("A change was applied but could not be written to the change log; "
@@ -534,7 +599,7 @@ class Gatekeeper:
         self._next_seq = seq + 1
         self._next_n += 1
         self._own_records.append(record)
-        self._note_setters(record)
+        self._ledger.settled(record, set_field)
         return self._outcome(
             "accepted", OWNER, f"{OWNER}: settled {clash_id}",
             f"{info['field']} on {item_id} is now {winner['value']!r} (from {winner['copy']}).",
@@ -622,6 +687,12 @@ class Gatekeeper:
             return out("refused", helper, verdict.headline, verdict.reason,
                        item_id=item, missing=verdict.missing,
                        slip_version=verdict.slip_version)
+        if isinstance(action, actions.EditField) and \
+                self._ledger.waiting_on(action.item_id, action.field) is not None:
+            return out("refused", helper, f"{item} {action.field} is waiting for a person",
+                       f"Both copies changed {action.field} on {item} while apart, and the "
+                       "owner has not settled it yet, so nothing can edit it on this copy.",
+                       item_id=item, slip_version=verdict.slip_version)
         result = self._store.apply(action, helper, facts)
         if result.outcome == "stale":
             return out("stale", helper, f"{item} changed since you read it",
@@ -633,7 +704,7 @@ class Gatekeeper:
         seq = self._next_seq
         try:
             record = make_record(seq, self.copy.name, helper, _now(),
-                                 actions.to_dict(action), private)
+                                 actions.to_dict(action), private, self._seen())
             self._append(self.copy.changes_path, own_entry(self._next_n, record))
         except Exception:
             self._failed = ("A change was applied but could not be written to the change log; "
@@ -642,9 +713,14 @@ class Gatekeeper:
         self._next_seq = seq + 1
         self._next_n += 1
         self._own_records.append(record)
-        self._note_setters(record)
+        self._ledger.applied(record)
         return out("accepted", helper, f"{helper}: {result.detail}", f"{result.detail}.",
                    seq=seq, item_id=item, slip_version=verdict.slip_version)
+
+    def _seen(self) -> dict:
+        """What this copy has read of the other copies right now, for the next record it
+        signs: the read positions, which never hold this copy's own name."""
+        return dict(self._positions)
 
     def _signing_key(self, helper: str):
         """(the helper's private key, None), or (None, why not). The key must be held in
@@ -765,77 +841,93 @@ class Gatekeeper:
             return self._refuse(record, at, _verdict(
                 "slip", verdict.headline, verdict.reason, verdict.missing,
                 verdict.slip_version))
-        # step 7: apply
+        # step 7: what this copy and the sender had each seen decides how an edit is taken
+        decision = (self._ledger.decide(record) if isinstance(action, actions.EditField)
+                    else None)
+        if decision is not None and decision.kind != "normal":
+            return self._arrive_concurrent(record, action, at, decision, verdict, done)
+        # step 8: apply
         result = self._store.apply(action, helper, facts)
         if result.outcome == "applied":
             entry = received_entry(self._next_n, at, record)
             if not self._log_arrival(entry):
                 return self._stopped(record, "gatekeeper stopped", self._failed)
-            self._note_setters(record)
+            self._ledger.applied(record)
             return done("received", f"{helper}: {result.detail}", f"{result.detail}.",
                         slip_version=verdict.slip_version)
         if result.outcome == "stale":
-            return self._arrive_stale(record, action, at, result, verdict, done)
+            return self._stale(record, at, result.current_value, result.detail, verdict, done)
         return self._refuse(record, at, _verdict(
             "invalid", "the change is not valid here", f"{result.detail}.",
             slip_version=verdict.slip_version))
 
-    def _arrive_stale(self, record, action, at, result, verdict, done) -> ArrivalOutcome:
-        """An incoming edit whose last-seen value no longer fits. If this copy holds the same
-        value, or no record here set the field, it is only logged as stale. Otherwise both
-        copies changed the field while apart: the clash becomes an item (docs/clashes.md)."""
-        origin, seq, helper = record["copy"], record["seq"], record["helper"]
-        current = result.current_value
-        local = self._setters.get((action.item_id, action.field))
-        if (local is None or not is_value(current) or not is_value(action.value)
-                or canonical(current) == canonical(action.value)):
-            entry = stale_entry(self._next_n, at, record, current)
-            if not self._log_arrival(entry):
+    def _stale(self, record, at, current, detail, verdict, done) -> ArrivalOutcome:
+        """An edit that changes nothing here: logged as stale, the graph is unchanged."""
+        if not self._log_arrival(stale_entry(self._next_n, at, record, current)):
+            return self._stopped(record, "gatekeeper stopped", self._failed)
+        self._ledger.note_known(record)
+        return done("stale", f"{record['helper']}: changed here since it was read",
+                    f"{detail}.", slip_version=verdict.slip_version)
+
+    def _arrive_concurrent(self, record, action, at, d, verdict, done) -> ArrivalOutcome:
+        """An incoming edit that the sender wrote without having seen this copy's latest
+        write to the field (docs/clashes.md): the ledger's decision `d` says what it is."""
+        origin, helper = record["copy"], record["helper"]
+        version = verdict.slip_version
+        field = f"{action.item_id} {action.field}"
+        if d.kind == "same":
+            last = self._ledger.last_setter(action.item_id, action.field)
+            return self._stale(record, at, last.value, f"{field} already holds that value",
+                               verdict, done)
+        if d.kind == "superseded":
+            if not self._log_arrival(superseded_entry(self._next_n, at, record, d.clash_id)):
                 return self._stopped(record, "gatekeeper stopped", self._failed)
-            return done("stale", f"{helper}: changed here since it was read",
-                        f"{result.detail}.", slip_version=verdict.slip_version)
-        local_side = {**local, "value": current}
+            self._ledger.note_known(record)
+            return done("superseded", f"{helper}: the owner settled {action.field} meanwhile",
+                        f"{field} was settled in {d.clash_id} by the owner without this "
+                        "change; the owner's value stands.", slip_version=version,
+                        clash_id=d.clash_id)
         try:
-            item = _clash_item(record, local_side)
-            self._store.apply_clash(item)
+            if d.kind == "update":
+                self._store.apply_clash_update(d.clash_id, d.side)
+            else:
+                self._store.apply_clash(self._ledger.clash_item(record, d))
         except Exception as e:  # a duplicate clash or any other error: nothing is logged
             return self._stopped(record, "could not record the clash",
                                  f"The clash could not be written ({type(e).__name__}).")
-        if not self._log_arrival(clash_entry(self._next_n, at, record, local_side)):
+        if d.kind == "update":
+            if not self._log_arrival(clash_update_entry(self._next_n, at, record, d.clash_id)):
+                return self._stopped(record, "gatekeeper stopped", self._failed)
+            self._ledger.clash_updated(record, d)
+            return done("clash_update", f"{helper}: newer {action.field} in a clash",
+                        f"{origin} changed {field} again before it knew of {d.clash_id}; "
+                        "its side of the clash now holds the newer value.",
+                        slip_version=version, clash_id=d.clash_id)
+        if not self._log_arrival(clash_entry(self._next_n, at, record, d.clash_id, d.base)):
             return self._stopped(record, "gatekeeper stopped", self._failed)
+        self._ledger.clash_made(record, d)
         return done("clash", f"{helper}: both copies changed {action.field}",
-                    f"{action.item_id} {action.field} was changed on {origin} and here while "
-                    f"apart; both values are kept in {item.clash_id} until the owner settles it.",
-                    slip_version=verdict.slip_version, clash_id=item.clash_id)
+                    f"{field} was changed on {origin} and here while apart; both values are "
+                    f"kept in {d.clash_id} until the owner settles it.",
+                    slip_version=version, clash_id=d.clash_id)
 
     def _arrive_settlement(self, record: dict, at: str, done) -> ArrivalOutcome:
         """A settlement whose owner signature has been checked: the store re-checks it against
         its own Clash like any other change (nothing here touches slips)."""
         act = record["action"]
         try:
-            self._store.apply_settlement(act, self._owner_key_id, record["copy"],
-                                         record["seq"], record["at"])
+            set_field = self._store.apply_settlement(
+                act, self._owner_key_id, record["copy"], record["seq"], record["at"],
+                self._ledger.settlement_helpers(act))
         except ClashError as e:
             return self._refuse(record, at, _verdict(
                 "invalid", "the settlement is not valid here", f"{e}."))
         if not self._log_arrival(received_entry(self._next_n, at, record)):
             return self._stopped(record, "gatekeeper stopped", self._failed)
-        self._note_setters(record)
+        self._ledger.settled(record, set_field)
         return done("received", f"{OWNER}: settled {act['clash_id']}",
                     f"{act['field']} on {act['item_id']} is now {act['value']!r}.",
                     clash_id=act["clash_id"])
-
-    def _note_setters(self, record: dict) -> None:
-        """Remember which record last set each field this record set (own, received and
-        settlement records; the clash check looks the local side up here)."""
-        act = record["action"]
-        who = {"copy": record["copy"], "seq": record["seq"], "helper": record["helper"]}
-        match act.get("action"):
-            case "add_item":
-                for field in act["fields"]:
-                    self._setters[(act["item_id"], field)] = who
-            case "edit_field" | "settle_clash":
-                self._setters[(act["item_id"], act["field"])] = who
 
     def _refuse(self, record: dict, at: str, verdict: dict) -> ArrivalOutcome:
         """Write the Refusal item, then log the refusal. A failure writing the item means

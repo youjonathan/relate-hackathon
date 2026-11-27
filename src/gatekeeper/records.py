@@ -16,17 +16,21 @@ from . import actions, keys, schema
 from .slips import HELPER_NAME, OWNER
 
 _AT = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
-_RECORD_KEYS = {"seq", "copy", "helper", "at", "action", "sig"}
+_RECORD_KEYS = {"seq", "copy", "helper", "at", "action", "seen", "sig"}
 _STEPS = ("slip", "invalid")
 _KIND_KEYS = {
     "own": {"n", "kind", "record"},
     "received": {"n", "kind", "at", "record"},
     "refused": {"n", "kind", "at", "record", "verdict"},
     "stale": {"n", "kind", "at", "record", "current_value"},
-    "clash": {"n", "kind", "at", "record", "local"},
+    "clash": {"n", "kind", "at", "record", "clash_id", "base"},
+    "clash_update": {"n", "kind", "at", "record", "clash_id"},
+    "superseded": {"n", "kind", "at", "record", "clash_id"},
 }
-_SETTLE_KEYS = {"action", "clash_id", "item_id", "field", "value", "winner_copy", "winner_seq"}
-_LOCAL_KEYS = {"copy", "seq", "helper", "value"}
+_CLASH_KINDS = ("clash", "clash_update", "superseded")
+_SETTLE_KEYS = {"action", "clash_id", "item_id", "field", "value", "winner_copy", "winner_seq",
+                "loser_copy", "loser_seq", "loser_value"}
+_BASE_KEYS = {"copy", "seq"}
 _VERDICT_KEYS = {"step", "headline", "reason", "missing", "slip_version"}
 
 
@@ -50,8 +54,11 @@ def _is_value(v) -> bool:
 # ---- records ---------------------------------------------------------------
 
 def make_record(seq: int, copy: str, helper: str, at: str, action_dict: dict,
-                private_key) -> dict:
-    body = {"seq": seq, "copy": copy, "helper": helper, "at": at, "action": action_dict}
+                private_key, seen: dict | None = None) -> dict:
+    """`seen` is what the writing copy had read of the other copies when it wrote the record:
+    `{other copy name: highest seq read}` (signed, so a sender cannot change it later)."""
+    body = {"seq": seq, "copy": copy, "helper": helper, "at": at, "action": action_dict,
+            "seen": dict(seen or {})}
     return {**body, "sig": keys.sign(private_key, canonical(body))}
 
 
@@ -66,7 +73,7 @@ def verify_record(record, public_key) -> bool:
 
 def parse_record(obj) -> dict:
     if not isinstance(obj, dict) or obj.keys() != _RECORD_KEYS:
-        raise RecordError("a record needs exactly: seq, copy, helper, at, action, sig")
+        raise RecordError("a record needs exactly: seq, copy, helper, at, action, seen, sig")
     if not _is_int(obj["seq"]) or obj["seq"] < 1:
         raise RecordError("seq must be a whole number, 1 or more")
     for key in ("copy", "helper"):
@@ -76,6 +83,7 @@ def parse_record(obj) -> dict:
         raise RecordError("at must be a UTC time like 2026-11-26T12:00:00Z")
     if not isinstance(obj["sig"], str):
         raise RecordError("sig must be text")
+    check_seen(obj["seen"], obj["copy"])
     act = obj["action"]
     is_settle = isinstance(act, dict) and act.get("action") == "settle_clash"
     if obj["helper"] == OWNER and not is_settle:
@@ -92,6 +100,28 @@ def parse_record(obj) -> dict:
     return obj
 
 
+def check_seen(seen, own_copy: str) -> None:
+    """`seen` maps other copies' names to the highest seq the writer had read (1 or more);
+    the writer's own name is never in it. An empty map is fine."""
+    if not isinstance(seen, dict):
+        raise RecordError("seen must be a map of copy name to the highest record number read")
+    for name, n in seen.items():
+        if not isinstance(name, str) or not HELPER_NAME.fullmatch(name):
+            raise RecordError("bad copy name in seen")
+        if name == own_copy:
+            raise RecordError("seen may not name the record's own copy")
+        if not _is_int(n) or n < 1:
+            raise RecordError("each number in seen must be a whole number, 1 or more")
+
+
+def saw(record: dict, other: dict) -> bool:
+    """Did `record` see `other` (both records)? Yes if `other` is an earlier record of the same
+    copy, or the record's `seen` reaches `other`'s seq on `other`'s copy."""
+    if other["copy"] == record["copy"]:
+        return other["seq"] < record["seq"]
+    return record["seen"].get(other["copy"], 0) >= other["seq"]
+
+
 def check_settlement(act: dict) -> None:
     if act.keys() != _SETTLE_KEYS:
         raise RecordError("a settle_clash needs exactly: " + ", ".join(sorted(_SETTLE_KEYS)))
@@ -100,12 +130,16 @@ def check_settlement(act: dict) -> None:
             raise RecordError(f"bad {key} in settle_clash")
     if not isinstance(act["field"], str) or not schema.IDENTIFIER.fullmatch(act["field"]):
         raise RecordError("bad field in settle_clash")
-    if not isinstance(act["winner_copy"], str) or not HELPER_NAME.fullmatch(act["winner_copy"]):
-        raise RecordError("bad winner_copy in settle_clash")
-    if not _is_int(act["winner_seq"]) or act["winner_seq"] < 1:
-        raise RecordError("winner_seq must be a whole number, 1 or more")
-    if not schema.is_value(act["value"]):
-        raise RecordError("value in settle_clash must be a string, number or true/false")
+    for side in ("winner", "loser"):
+        if not isinstance(act[f"{side}_copy"], str) or not HELPER_NAME.fullmatch(act[f"{side}_copy"]):
+            raise RecordError(f"bad {side}_copy in settle_clash")
+        if not _is_int(act[f"{side}_seq"]) or act[f"{side}_seq"] < 1:
+            raise RecordError(f"{side}_seq must be a whole number, 1 or more")
+    if act["winner_copy"] == act["loser_copy"]:
+        raise RecordError("a settle_clash needs two different copies")
+    for key in ("value", "loser_value"):
+        if not schema.is_value(act[key]):
+            raise RecordError(f"{key} in settle_clash must be a string, number or true/false")
 
 
 def is_settlement(record) -> bool:
@@ -135,10 +169,22 @@ def stale_entry(n: int, at: str, record: dict, current_value) -> dict:
             "current_value": current_value}
 
 
-def clash_entry(n: int, at: str, record: dict, local: dict) -> dict:
-    """The record that arrived and clashed, and `local`: the record on this copy that last
-    set the field (`copy`, `seq`, `helper`, `value` as it stood on arrival)."""
-    return {"n": n, "kind": "clash", "at": at, "record": record, "local": local}
+def clash_entry(n: int, at: str, record: dict, clash_id: str, base: dict) -> dict:
+    """The record that arrived and clashed with this copy's own writes; `base` is the
+    `{copy, seq}` of the last record both sides had seen. Everything else (the two sides) is
+    worked out again from the log, never stored."""
+    return {"n": n, "kind": "clash", "at": at, "record": record, "clash_id": clash_id,
+            "base": base}
+
+
+def clash_update_entry(n: int, at: str, record: dict, clash_id: str) -> dict:
+    """The record moved its copy's side of a waiting clash; the field itself did not change."""
+    return {"n": n, "kind": "clash_update", "at": at, "record": record, "clash_id": clash_id}
+
+
+def superseded_entry(n: int, at: str, record: dict, clash_id: str) -> dict:
+    """The record was overtaken by the owner's settlement of `clash_id`; nothing changed."""
+    return {"n": n, "kind": "superseded", "at": at, "record": record, "clash_id": clash_id}
 
 
 def entry_line(entry: dict) -> str:
@@ -158,16 +204,13 @@ def _check_verdict(v) -> None:
         raise RecordError("verdict slip_version must be a whole number or null")
 
 
-def _check_local(v) -> None:
-    if not isinstance(v, dict) or v.keys() != _LOCAL_KEYS:
-        raise RecordError("local needs exactly: copy, seq, helper, value")
-    for key in ("copy", "helper"):
-        if not isinstance(v[key], str) or not HELPER_NAME.fullmatch(v[key]):
-            raise RecordError(f"bad {key} name in local")
+def _check_base(v) -> None:
+    if not isinstance(v, dict) or v.keys() != _BASE_KEYS:
+        raise RecordError("base needs exactly: copy, seq")
+    if not isinstance(v["copy"], str) or not HELPER_NAME.fullmatch(v["copy"]):
+        raise RecordError("bad copy name in base")
     if not _is_int(v["seq"]) or v["seq"] < 1:
-        raise RecordError("local seq must be a whole number, 1 or more")
-    if not schema.is_value(v["value"]):
-        raise RecordError("local value must be a string, number or true/false")
+        raise RecordError("base seq must be a whole number, 1 or more")
 
 
 def _no_constant(name: str):
@@ -185,7 +228,8 @@ def parse_entry(line: str) -> dict:
         raise RecordError("an entry must be an object")
     kind = e.get("kind")
     if not isinstance(kind, str) or kind not in _KIND_KEYS:
-        raise RecordError("kind must be own, received, refused, stale or clash")
+        raise RecordError("kind must be own, received, refused, stale, clash, clash_update or "
+                          "superseded")
     if e.keys() != _KIND_KEYS[kind]:
         raise RecordError(f"a {kind} entry needs exactly: {', '.join(sorted(_KIND_KEYS[kind]))}")
     if not _is_int(e["n"]) or e["n"] < 1:
@@ -195,8 +239,13 @@ def parse_entry(line: str) -> dict:
     parse_record(e["record"])
     if kind == "refused":
         _check_verdict(e["verdict"])
+    if kind in _CLASH_KINDS:
+        if is_settlement(e["record"]) or e["record"]["action"]["action"] != "edit_field":
+            raise RecordError(f"a {kind} entry must hold a helper's edit_field record")
+        if not isinstance(e["clash_id"], str) or not schema.ITEM_ID.fullmatch(e["clash_id"]):
+            raise RecordError("bad clash_id")
     if kind == "clash":
-        _check_local(e["local"])
+        _check_base(e["base"])
     if kind == "stale" and e["current_value"] is not None and not _is_value(e["current_value"]):
         raise RecordError("current_value must be a string, number, true/false or null")
     return e
