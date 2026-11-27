@@ -6,3 +6,5 @@ stores/
 *.relate/
 *.rl
 .pytest_cache/
+
+demo/slips/*.sig

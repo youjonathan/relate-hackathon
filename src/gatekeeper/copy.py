@@ -7,6 +7,7 @@ Layout of a copy folder:
   slips/           installed slips, content-addressed, never overwritten or deleted
   changes.jsonl    the change log (the truth; the graph can be rebuilt from it)
   refusals.jsonl   every request that was not accepted
+  .gatekeeper.lock held (flock) for the whole life of a gatekeeper or a rebuild
 """
 
 import hashlib
@@ -48,6 +49,10 @@ class Copy:
     @property
     def refusals_path(self) -> Path:
         return self.root / "refusals.jsonl"
+
+    @property
+    def lock_path(self) -> Path:
+        return self.root / ".gatekeeper.lock"
 
     @classmethod
     def open(cls, copy_dir: str | os.PathLike) -> "Copy":

@@ -1,5 +1,6 @@
 """The one writer of the Relate store: gathers facts, applies one action, dumps a snapshot."""
 
+import json
 import os
 from dataclasses import dataclass
 from typing import Literal
@@ -9,6 +10,15 @@ import relate
 from .actions import (Action, AddItem, AddLink, AttachedLink, EditField, Facts,
                       InvalidAction, RemoveItem, RemoveLink, validate, validate_with_facts)
 from .cypher import statement_for
+
+
+def _canonical(value) -> str:
+    return json.dumps(value, sort_keys=True)
+
+
+def same_snapshot(a: dict, b: dict) -> bool:
+    """Equal by canonical JSON, so `true` and `1` (or `1` and `1.0`) are different."""
+    return _canonical(a) == _canonical(b)
 
 
 @dataclass(frozen=True)
@@ -78,16 +88,32 @@ class Store:
         raise InvalidAction(f"not an action: {action!r}")
 
     def snapshot(self) -> dict:
-        """A canonical, sorted, JSON-safe dump of the whole graph."""
+        """A canonical, sorted, JSON-safe dump of the whole graph.
+
+        Every node (a node with no `id` is kept, marked `"no_id": true`), all its labels
+        sorted, every property, and every link with its properties. A link with no
+        properties is `[from_id, type, to_id]`; one with properties has them as a fourth
+        element. Compare snapshots with `same_snapshot`, never with `==` on loose values.
+        """
         items = []
         for r in self._conn.execute(
                 "MATCH (n) RETURN labels(n) AS labels, properties(n) AS props").fetchall():
-            fields = {k: v for k, v in r["props"].items() if k != "id"}
-            items.append({"kind": r["labels"][0], "id": r["props"]["id"],
-                          "fields": dict(sorted(fields.items()))})
-        items.sort(key=lambda i: i["id"])
-        links = sorted([r["f"], r["t"], r["to"]] for r in self._conn.execute(
-            "MATCH (a)-[r]->(b) RETURN a.id AS f, type(r) AS t, b.id AS to").fetchall())
+            props = dict(r["props"])
+            item = {"labels": sorted(r["labels"]), "id": props.pop("id", None),
+                    "fields": dict(sorted(props.items()))}
+            if item["id"] is None:
+                item["no_id"] = True
+            items.append(item)
+        items.sort(key=lambda i: (_canonical(i["id"]), _canonical(i)))
+        links = []
+        for r in self._conn.execute(
+                "MATCH (a)-[r]->(b) RETURN a.id AS f, type(r) AS t, b.id AS to, "
+                "properties(r) AS props").fetchall():
+            link = [r["f"], r["t"], r["to"]]
+            if r["props"]:
+                link.append(dict(sorted(r["props"].items())))
+            links.append(link)
+        links.sort(key=_canonical)
         return {"items": items, "links": links}
 
     # ---- writing -----------------------------------------------------------

@@ -1,0 +1,7 @@
+{"action": "add_item", "kind": "Task", "item_id": "task-13", "fields": {"title": "Write tests for password reset", "status": "todo"}}
+{"action": "add_link", "link": "TOUCHES", "from_id": "task-13", "to_id": "area-auth"}
+{"action": "add_item", "kind": "Note", "item_id": "note-1", "fields": {"text": "Reset email sends from no-reply."}}
+{"action": "add_link", "link": "ABOUT", "from_id": "note-1", "to_id": "task-12"}
+{"action": "edit_field", "item_id": "task-12", "field": "status", "last_seen": "todo", "value": "done"}
+{"action": "remove_item", "item_id": "decision-email-login"}
+{"action": "edit_field", "item_id": "decision-email-login", "field": "title", "last_seen": "Use email login", "value": "Do not use email login"}
