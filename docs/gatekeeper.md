@@ -6,12 +6,17 @@ The one program that writes to a copy's graph. Helpers never write; they call `G
 The helper's name is an argument to `submit`, set by the channel the helper talks through, never read from the request. A request with a `helper` key is invalid. (A `created_by` field is invalid too: the gatekeeper sets it.)
 
 ## Steps per request, in order
+0. Local writes only: the copy must hold the helper's private key in `keys/`, and the newest slip for the helper must carry a key with the same `key_id`; otherwise refused ("<helper> cannot sign on this copy").
 1. `from_dict` and `validate`: invalid on failure. (For `add_item`, a missing `item_id` is filled with `new_item_id(kind)` first.)
 2. `store.facts_for`.
 3. `validate_with_facts`: invalid on failure.
 4. `slipbook.check(helper, action, facts)`: refused, with the slip's headline, reason, missing lines and version.
 5. `store.apply(action, helper, facts)`: stale (with the current value) or invalid, or applied.
-6. Applied: append the change record and return accepted.
+6. Applied: sign a record with the helper's key, append it as an `own` log entry and return accepted.
+
+A helper may not add an item whose id starts `helper-`, `slip-`, `slipline-` or `refusal-` (the gatekeeper's own items; `actions.validate`).
+
+Records from other copies come in through `receive` (see `docs/sync.md`).
 
 Nothing in a request can make `submit` raise; bad input becomes an `invalid` outcome. If a write was applied but the change log could not be written, the gatekeeper stops accepting requests (restart and rebuild).
 
@@ -20,16 +25,22 @@ Nothing in a request can make `submit` raise; bad input becomes an `invalid` out
 copy.toml       name = "<copy name>"
 owner.pub       the owner's public key
 graph/          the Relate store
+keys/           (mode 0700) <helper>.key: the private keys of the helpers this copy signs for; the helper never holds one
 slips/          <helper>.v<version>.<12 hex of sha256>.toml and .toml.sig, never overwritten
-changes.jsonl   the change log
+changes.jsonl   the change log: signed entries (see below)
 refusals.jsonl  every request that was not accepted
 .gatekeeper.lock  the copy lock (see below); the file stays, the lock does not
 ```
 A slip is verified and parsed before anything is written. Every received slip is kept, so two different signed slips at the same version clash again on every load until a higher version is installed. After installing a slip while running, call `reload_slips()`.
 
 ## Log formats
-`changes.jsonl`, one line per accepted request, written after the store commit and fsynced:
-`{"seq", "copy", "helper", "at", "action"}`. `seq` starts at 1 with no gaps and continues across restarts; `at` is UTC, e.g. `2026-11-26T17:00:00Z`; `action` is the `actions.to_dict` form. The reader is strict (no extra keys). `change_record(...)` and `parse_change_record(line)` are the one place a later `sig` field is added.
+`changes.jsonl` is a list of log entries (the formats are in `records.py`), one per line, written after the store commit and fsynced. `n` is the entry number, from 1 with no gaps. The kinds:
+- `own`: `{"n", "kind", "record"}`, a change this copy accepted from a helper. The record is `{"seq", "copy", "helper", "at", "action", "sig"}`, signed with the helper's private key; `seq` counts this copy's own records from 1.
+- `received`: `{"n", "kind", "at", "record"}`, another copy's record that was checked and replayed, kept exactly as received (never re-signed).
+- `refused`: `{"n", "kind", "at", "record", "verdict"}`, a received record that failed a check; it becomes a Refusal item in the graph.
+- `stale`: `{"n", "kind", "at", "record", "current_value"}`, a received record whose edit no longer fits; nothing is changed.
+
+`at` is UTC, e.g. `2026-11-26T17:00:00Z`; `action` is the `actions.to_dict` form.
 
 `refusals.jsonl`: if a refusal cannot be written the gatekeeper carries on and counts it in `Gatekeeper.refusal_log_failures`; `serve` prints a warning line on stderr. Each line is `{"at", "helper", "outcome", "headline", "reason", "missing", "slip_version", "request"}`. `request` is the request as received; if it is not JSON-safe it is `{"unreadable": true}`, and if its JSON is over 10,000 characters it is `{"truncated": true, "start": <first 2,000 characters>}`.
 
@@ -44,11 +55,17 @@ A file `.gatekeeper.lock` in the copy folder, held with `fcntl.flock` (exclusive
 5. Check, then ready (next `seq` is the log's length plus one).
 
 ## The log is the truth
-On open, the gatekeeper replays `changes.jsonl` into a temporary store and compares its snapshot with the real graph. If they differ (something wrote to `graph/` behind its back, a write was not logged, a value the replayed log can never hold such as a date, or `graph/` is missing while the log has entries), or any log line is malformed (including a last line that was not finished) or out of sequence, it refuses to start and says to rebuild.
+On open, the gatekeeper first checks the log, then replays it.
+
+Structure (a break refuses to start, naming the line): `n` has no gaps; `own` records name this copy and their `seq` has no gaps from 1; `received`, `refused` and `stale` records name another copy, and for each other copy their `seq` values have no gaps from 1 in log order.
+
+Signatures: every `own`, `received` and `stale` record must verify with the key in the newest slip this copy knows for `record.helper`. No slip, no key or a bad signature refuses to start, naming the entry; this is how a hand-edited log is caught. `refused` entries are not checked (some were refused for a bad signature). A newer slip with a different key line would stop older records verifying, so a helper's key is meant to stay fixed.
+
+Replay, in log order, into a temporary store: `own` and `received` entries are applied (each must apply), `refused` entries write their Refusal item exactly as at arrival, `stale` entries do nothing. The gatekeeper compares its snapshot with the real graph. If they differ (something wrote to `graph/` behind its back, a write was not logged, a value the replayed log can never hold such as a date, or `graph/` is missing while the log has entries), or any log line is malformed (including a last line that was not finished) or out of sequence, it refuses to start and says to rebuild.
 
 The snapshot (`Store.snapshot()`) holds every node (one with no `id` is kept and marked `"no_id": true`), all its labels sorted, every property, and every link with its properties (a link with properties has them as a fourth element). Two snapshots are equal only if their canonical JSON (`json.dumps(..., sort_keys=True)`) is equal, so `true` and `1` differ (`same_snapshot`).
 
-`Gatekeeper.rebuild(copy_dir)`, with no gatekeeper running: takes the copy lock, builds a new graph from the log, moves the old `graph/` to `graph.before-rebuild-<UTC timestamp>/` (never deleted) and puts the new one in place. It returns the set-aside folder (None if there was no `graph/`). A replay of the copy's own log does not re-check slips: each entry was checked when it was accepted.
+`Gatekeeper.rebuild(copy_dir)`, with no gatekeeper running: takes the copy lock, builds a new graph from the log, moves the old `graph/` to `graph.before-rebuild-<UTC timestamp>/` (never deleted) and puts the new one in place. It returns the set-aside folder (None if there was no `graph/`). It refuses a log that fails the structure or signature rules, and replays refusal items too. Slips are not re-checked: each entry was checked when it was accepted or arrived.
 
 ## Lock retry
 Relate allows one writing connection per store. Opening retries while Relate says "storage locked" (matched by its text, since Relate marks the error not retryable), waiting `lock_wait` seconds, up to `lock_attempts` times, then raises `GatekeeperError` saying another program holds the store. Any other open error is raised at once.
@@ -61,5 +78,5 @@ Relate allows one writing connection per store. Opening retries while Relate say
 - `slip-install DIR FILE...`: each FILE needs `FILE.sig`; prints where each was stored; non-zero exit if any failed.
 - `serve DIR --helper NAME`: JSON lines (a warning goes to stderr if a refusal could not be recorded). Each non-blank stdin line is one request; each gets exactly one stdout line, `Outcome.to_dict()` as JSON, flushed. The helper comes only from `--helper`. A line that is not JSON or not an object gives an `invalid` line and the loop goes on. End of input closes the gatekeeper and exits 0. Status goes to stderr only.
 - `rebuild DIR`: `Gatekeeper.rebuild`; prints the set-aside folder.
-- `status DIR`: (a last line in the change log that lacks its newline is a one-line error, exit 1, the same rule as the gatekeeper's log reader) copy name, items by kind, links (read-only open of `graph/`), last change number, each helper's slip version, slip conflicts and errors, number of refusals.
-- `demo-setup DIR --name NAME [--key PATH]`: creates the owner key if missing, makes the copy, signs the two `demo/slips/` slips in a temporary folder and installs them, then submits every `demo_seed.seed_actions()` entry and fails unless all are accepted. Refuses if DIR exists.
+- `status DIR`: (a last line in the change log that lacks its newline is a one-line error, exit 1, the same rule as the gatekeeper's log reader) copy name, items by kind, links (read-only open of `graph/`), last own change number, log entry counts by kind, read positions by origin copy, number of Refusal items, each helper's slip version, slip conflicts and errors, number of lines in `refusals.jsonl`.
+- `demo-setup DIR --name NAME [--key PATH]`: creates the owner key if missing, makes the copy, makes a key for `laptop-helper` and `cloud-helper` in the copy, puts each public key as a `key = "..."` line (after `version`) in a temporary copy of its `demo/slips/` slip, signs and installs them, then submits every `demo_seed.seed_actions()` entry and fails unless all are accepted. Refuses if DIR exists.
