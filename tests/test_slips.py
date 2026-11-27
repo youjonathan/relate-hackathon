@@ -550,3 +550,84 @@ def test_conflicting_slips_refusal_says_why(owner):
     book.add_bytes(*signed_bytes(priv, version=4))
     assert book.conflict("h") is None
     assert book.check("h", AddItem("Note", "note-1", {"text": "x"}), Facts()).allowed
+
+
+# ---- helper keys -----------------------------------------------------------
+
+def key_text(pub):
+    import base64
+    return base64.b64encode(pub.public_bytes_raw()).decode("ascii")
+
+
+def test_slip_with_good_key_loads_and_exposes_it(tmp_path, owner):
+    _, helper_pub = keys.generate_keypair()
+    text = f'key = "{key_text(helper_pub)}"\n' + slip_text()
+    p = write(tmp_path, "h.toml", text, owner[0])
+    slip = load_slip(p, owner[1])
+    assert slip.key is not None and slip.key_id == keys.key_id(helper_pub)
+    assert slip.key.public_bytes_raw() == helper_pub.public_bytes_raw()
+
+
+def test_slip_without_key_has_none(tmp_path, owner):
+    p = write(tmp_path, "h.toml", slip_text(), owner[0])
+    slip = load_slip(p, owner[1])
+    assert slip.key is None and slip.key_id is None
+
+
+@pytest.mark.parametrize("bad", [
+    "not base64 !!", "AAAA", "", "QUJD",  # not base64 / too short / empty / 3 bytes
+])
+def test_bad_key_rejects_the_slip(tmp_path, owner, bad):
+    p = write(tmp_path, "h.toml", f'key = "{bad}"\n' + slip_text(), owner[0])
+    with pytest.raises(SlipError, match="key"):
+        load_slip(p, owner[1])
+
+
+def test_wrong_length_key_rejected(tmp_path, owner):
+    import base64
+    for n in (31, 33, 64):
+        k = base64.b64encode(b"\x01" * n).decode()
+        p = write(tmp_path, f"h{n}.toml", f'key = "{k}"\n' + slip_text(), owner[0])
+        with pytest.raises(SlipError, match="key"):
+            load_slip(p, owner[1])
+
+
+def test_key_must_be_a_string(tmp_path, owner):
+    p = write(tmp_path, "h.toml", "key = 5\n" + slip_text(), owner[0])
+    with pytest.raises(SlipError, match="key"):
+        load_slip(p, owner[1])
+
+
+def test_editing_the_key_after_signing_fails_the_signature(tmp_path, owner):
+    _, pub1 = keys.generate_keypair()
+    _, pub2 = keys.generate_keypair()
+    p = write(tmp_path, "h.toml", f'key = "{key_text(pub1)}"\n' + slip_text(), owner[0])
+    p.write_text(p.read_text().replace(key_text(pub1), key_text(pub2)))
+    with pytest.raises(SlipError, match="signature"):
+        load_slip(p, owner[1])
+
+
+def test_sign_slip_refuses_a_bad_key(tmp_path, owner):
+    p = tmp_path / "h.toml"
+    p.write_text('key = "nope"\n' + slip_text())
+    with pytest.raises(SlipError):
+        sign_slip(p, owner[0])
+    assert not (tmp_path / "h.toml.sig").exists()
+
+
+def test_demo_slips_without_a_key_still_load(tmp_path, owner):
+    for f in DEMO.glob("*.toml"):
+        p = tmp_path / f.name
+        shutil.copy(f, p)
+        sign_slip(p, owner[0])
+        assert load_slip(p, owner[1]).key is None
+
+
+@pytest.mark.parametrize("line", [
+    "remove Refusal", "edit Helper (name)", "unlink Refusal TOUCHED Decision",
+    "add Slip (version)", "link Refusal BY Helper",
+])
+def test_no_slip_line_can_name_a_system_kind_or_link(tmp_path, owner, line):
+    p = write(tmp_path, "h.toml", slip_text(allow=(line,)), owner[0])
+    with pytest.raises(SlipError):
+        load_slip(p, owner[1])

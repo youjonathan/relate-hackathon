@@ -5,10 +5,14 @@ turns a slip, a helper, an action and the store's facts into a `Verdict`. Defaul
 is deny. Nothing here talks to Relate.
 """
 
+import base64
+import binascii
 import re
 import tomllib
 from dataclasses import dataclass, replace
 from pathlib import Path
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import keys
 from .actions import (
@@ -61,6 +65,8 @@ class Slip:
     grants: tuple[Grant, ...]
     source: bytes
     signer_key_id: str
+    key: Ed25519PublicKey | None = None  # the helper's public key, if the slip names one
+    key_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -121,15 +127,29 @@ def parse_grant(line: str) -> Grant:
     raise SlipError(f'bad line "{line}": not a grant in the slip grammar')
 
 
+def _parse_key(text: object) -> Ed25519PublicKey:
+    """The helper's public key: base64 of the raw 32 bytes; anything else rejects the slip."""
+    if not isinstance(text, str):
+        raise SlipError("slip: key must be a string (base64 of a 32-byte Ed25519 public key)")
+    try:
+        raw = base64.b64decode(text, validate=True)
+        if len(raw) != 32:
+            raise ValueError
+        return Ed25519PublicKey.from_public_bytes(raw)
+    except (binascii.Error, ValueError):
+        raise SlipError(
+            "slip: key is not the base64 of a 32-byte Ed25519 public key") from None
+
+
 def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
     """Parse slip bytes (signature NOT checked here)."""
     try:
         data = tomllib.loads(source.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise SlipError(f"slip is not valid TOML: {e}") from None
-    expected = {"helper", "version", "allow"}
-    if data.keys() != expected:
-        missing, extra = sorted(expected - data.keys()), sorted(data.keys() - expected)
+    required = {"helper", "version", "allow"}
+    if not required <= data.keys() or not data.keys() <= required | {"key"}:
+        missing, extra = sorted(required - data.keys()), sorted(data.keys() - required - {"key"})
         raise SlipError(f"slip keys wrong: missing {missing}, unexpected {extra}")
     helper, version, allow = data["helper"], data["version"], data["allow"]
     if not isinstance(helper, str) or not HELPER_NAME.fullmatch(helper):
@@ -139,7 +159,9 @@ def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
     if not isinstance(allow, list):
         raise SlipError("slip: allow must be a list of strings")
     grants = tuple(parse_grant(line) for line in allow)
-    return Slip(helper, version, grants, source, signer_key_id)
+    key = _parse_key(data["key"]) if "key" in data else None
+    return Slip(helper, version, grants, source, signer_key_id, key,
+                keys.key_id(key) if key is not None else None)
 
 
 # ---- signing and loading ---------------------------------------------------

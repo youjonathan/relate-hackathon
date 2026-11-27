@@ -8,7 +8,7 @@ import secrets
 from dataclasses import dataclass
 from typing import Literal
 
-from .schema import ITEM_ID, KINDS, LINKS, RESERVED_FIELDS, is_value
+from .schema import ITEM_ID, KINDS, LINKS, RESERVED_FIELDS, SYSTEM_KINDS, is_value
 
 Value = str | int | float | bool
 
@@ -203,6 +203,10 @@ def validate(action: Action) -> None:
 
 def validate_with_facts(action: Action, facts: Facts) -> None:
     """Checks that need what the store says about the items touched."""
+    if isinstance(action, AddItem) and action.kind in SYSTEM_KINDS:
+        raise InvalidAction("system items are written only by the gatekeeper")
+    if any(k in SYSTEM_KINDS for k in (facts.target_kind, facts.from_kind, facts.to_kind)):
+        raise InvalidAction("system items are written only by the gatekeeper")
     match action:
         case AddItem():
             if facts.target_kind is not None:

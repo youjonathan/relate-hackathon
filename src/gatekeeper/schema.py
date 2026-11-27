@@ -27,6 +27,26 @@ LINKS: dict[str, frozenset[tuple[str, str]]] = {
     "REPLACES": frozenset({("Decision", "Decision")}),
 }
 
+# Kinds and links only the gatekeeper writes (refusals and what they point at). They stay
+# out of KINDS and LINKS, so no slip line can ever name them and no helper action can
+# touch them.
+SYSTEM_KINDS: dict[str, frozenset[str]] = {
+    "Helper": frozenset({"name"}),
+    "Slip": frozenset({"helper", "version"}),
+    "SlipLine": frozenset({"text"}),
+    "Refusal": frozenset({"headline", "reason", "step", "origin_copy", "origin_seq",
+                          "slip_version", "action", "target_id", "at"}),
+}
+
+SYSTEM_LINKS: dict[str, frozenset[tuple[str, str]]] = {
+    "HAS_SLIP": frozenset({("Helper", "Slip")}),
+    "LACKS": frozenset({("Slip", "SlipLine")}),
+    "BY": frozenset({("Refusal", "Helper")}),
+    "UNDER": frozenset({("Refusal", "Slip")}),
+    "NEEDED": frozenset({("Refusal", "SlipLine")}),
+    "TOUCHED": frozenset(("Refusal", k) for k in KINDS),
+}
+
 # Set only by the gatekeeper, never by a helper.
 RESERVED_FIELDS = frozenset({"id", "created_by"})
 

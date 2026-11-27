@@ -45,3 +45,25 @@ def test_item_id_pattern():
         assert ITEM_ID.match(good)
     for bad in ["", "Task-1", "1task", "a b", "a" * 65, "-a"]:
         assert not ITEM_ID.match(bad)
+
+
+def test_system_names_are_disjoint_from_helper_names_and_are_identifiers():
+    from gatekeeper.schema import SYSTEM_KINDS, SYSTEM_LINKS
+    assert not set(SYSTEM_KINDS) & set(KINDS)
+    assert not set(SYSTEM_LINKS) & set(LINKS)
+    names = set(SYSTEM_KINDS) | set(SYSTEM_LINKS)
+    for fields in SYSTEM_KINDS.values():
+        names |= fields
+    for pairs in SYSTEM_LINKS.values():
+        for a, b in pairs:
+            names |= {a, b}
+    for n in names:
+        assert IDENTIFIER.match(n), n
+
+
+def test_system_links_join_system_kinds_or_touch_helper_kinds():
+    from gatekeeper.schema import SYSTEM_KINDS, SYSTEM_LINKS
+    for pairs in SYSTEM_LINKS.values():
+        for a, b in pairs:
+            assert a in SYSTEM_KINDS and (b in SYSTEM_KINDS or b in KINDS)
+    assert SYSTEM_LINKS["TOUCHED"] == {("Refusal", k) for k in KINDS}

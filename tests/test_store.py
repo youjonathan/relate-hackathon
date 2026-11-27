@@ -281,3 +281,32 @@ def test_same_snapshot_tells_true_from_one(make_store):
         snaps.append(s.snapshot())
     assert not store_mod.same_snapshot(*snaps)
     assert store_mod.same_snapshot(snaps[0], snaps[0])
+
+
+def test_history_links_never_block_a_removal(world):
+    from gatekeeper.store import RefusalItem
+    world.apply_refusal(RefusalItem(
+        "refusal-c-1", "cloud-helper", 1, ("remove Task",), "h", "r", "slip", "c", 1,
+        "{}", "task-1", "2026-11-26T00:00:00Z"))
+    snap = world.snapshot()
+    assert ["refusal-c-1", "TOUCHED", "task-1"] in snap["links"]
+    f = world.facts_for(RemoveItem("task-1"))
+    assert f.attached_links == (
+        AttachedLink("ABOUT", "in", "Note", "note-1"),
+        AttachedLink("TOUCHES", "out", "CodeArea", "area-1"))
+    # a helper whose slip allows the removal and the ordinary links can remove it
+    from gatekeeper import keys
+    from gatekeeper.slips import SlipBook
+    priv, pub = keys.generate_keypair()
+    book = SlipBook(pub)
+    text = ('helper = "cloud-helper"\nversion = 1\nallow = ["remove Task", '
+            '"unlink Task TOUCHES CodeArea", "unlink Note ABOUT Task"]\n').encode()
+    book.add_bytes(text, keys.sign(priv, text))
+    action = RemoveItem("task-1")
+    assert book.check("cloud-helper", action, f).allowed
+    assert world.apply(action, "cloud-helper", f).outcome == "applied"
+    after = world.snapshot()
+    assert not any(i["id"] == "task-1" for i in after["items"])
+    assert not any("task-1" in (l[0], l[2]) for l in after["links"])
+    refusal = by_id(after, "refusal-c-1")
+    assert refusal["fields"]["target_id"] == "task-1"
