@@ -68,6 +68,7 @@ class Slip:
     key: Ed25519PublicKey | None = None  # the helper's public key, if the slip names one
     key_id: str | None = None
     copy: str | None = None  # the one copy this helper's key is bound to (a key needs it)
+    blocked: bool = False  # only in `SlipBook.history`: two different slips share this version
 
 
 @dataclass(frozen=True)
@@ -216,12 +217,14 @@ def load_slip(toml_path: str | Path, owner_public_key) -> Slip:
 
 
 class SlipBook:
-    """The newest valid slip per helper."""
+    """The newest valid slip per helper, and every valid slip seen as history."""
 
     def __init__(self, owner_public_key):
         self._owner = owner_public_key
         self._slips: dict[str, Slip] = {}
         self._broken: dict[str, int] = {}  # helper -> version that conflicted
+        # history: helper -> version -> {slip bytes: slip}; never read by a decision
+        self._seen: dict[str, dict[int, dict[bytes, Slip]]] = {}
 
     def add(self, toml_path: str | Path) -> bool:
         source, sig = _read_pair(toml_path)
@@ -231,6 +234,7 @@ class SlipBook:
         """True if the slip was stored; False if ignored (older or identical)."""
         slip = _load_bytes(toml_bytes, signature_b64, self._owner)
         h = slip.helper
+        self._seen.setdefault(h, {}).setdefault(slip.version, {})[slip.source] = slip
         if h in self._broken:
             if slip.version <= self._broken[h]:
                 return False
@@ -253,6 +257,21 @@ class SlipBook:
     def current(self, helper: str) -> Slip | None:
         return self._slips.get(helper)
 
+    def helpers(self) -> list[str]:
+        """Every helper with a valid slip in the history, sorted."""
+        return sorted(self._seen)
+
+    def history(self, helper: str) -> list[Slip]:
+        """Every version seen for a helper, sorted by version. A version where two different
+        signed slips clash is one entry (the clashing slip with the lowest bytes) with
+        `blocked=True`. Decisions never read this; the same slips give the same list in any
+        order they were added."""
+        out = []
+        for version, by_source in sorted(self._seen.get(helper, {}).items()):
+            first = by_source[min(by_source)]
+            out.append(replace(first, blocked=True) if len(by_source) > 1 else first)
+        return out
+
     def conflict(self, helper: str) -> int | None:
         """The version at which two different signed slips clashed, if the helper is blocked."""
         return self._broken.get(helper)
@@ -270,6 +289,32 @@ class SlipBook:
             except SlipError as e:
                 errors.append(f"{f.name}: {e}")
         return errors
+
+
+@dataclass(frozen=True)
+class SlipView:
+    """One known version of one helper's slip, as the permission layer shows it."""
+    helper: str
+    version: int
+    lines: tuple[str, ...]  # canonical grant lines, sorted; empty when blocked
+    current: bool  # the version the gatekeeper decides by
+    blocked: bool  # two different signed slips claim this version
+
+
+def slip_views(book: SlipBook) -> list[SlipView]:
+    """Every helper and known version, sorted by (helper, version)."""
+    views = []
+    for helper in book.helpers():
+        current = book.current(helper)
+        for slip in book.history(helper):
+            if slip.blocked:
+                views.append(SlipView(helper, slip.version, (), False, True))
+            else:
+                lines = tuple(sorted({g.line() for g in slip.grants}))
+                views.append(SlipView(helper, slip.version, lines,
+                                      current is not None and current.version == slip.version,
+                                      False))
+    return views
 
 
 # ---- checking --------------------------------------------------------------

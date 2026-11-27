@@ -12,12 +12,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import actions, copy as copy_mod, demo_seed, keys, slips, sync as sync_mod
+from . import actions, permissions, copy as copy_mod, demo_seed, keys, slips, sync as sync_mod
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
 from .records import RecordError, parse_entry
 from .name import PRODUCT_NAME
 from .store import WHY_REFUSED, same_snapshot
+from .schema import KINDS
 from .slips import HELPER_NAME, SlipError
 
 DEMO_SLIPS = Path(__file__).resolve().parents[2] / "demo" / "slips"
@@ -90,7 +91,7 @@ def cmd_slip_sign(args) -> int:
 
 def cmd_slip_install(args) -> int:
     copy = Copy.open(args.dir)
-    failed = False
+    failed = installed = False
     for f in args.files:
         sig_file = Path(str(f) + ".sig")
         try:
@@ -107,7 +108,24 @@ def cmd_slip_install(args) -> int:
             failed = True
             continue
         print(f"{f} stored at {stored}")
+        installed = True
+    if installed:
+        _show_new_slips_in_graph(copy)
     return 1 if failed else 0
+
+
+def _show_new_slips_in_graph(copy: Copy) -> None:
+    """Make the graph show the slips just installed (docs/permissions.md): open and close a
+    gatekeeper, which remakes the permission layer. If one holds the copy, say so."""
+    try:
+        Gatekeeper.open(copy.root, lock_attempts=2, lock_wait=0.1).close()
+    except GatekeeperError as e:
+        if "another gatekeeper or rebuild is using this copy" in str(e):
+            print("a gatekeeper is running on this copy: the graph will show the new slip "
+                  "when that gatekeeper reloads its slips or next starts")
+        else:
+            print(f"the slips are installed, but the graph was not updated ({e})",
+                  file=sys.stderr)
 
 
 # ---- serve ----------------------------------------------------------------------------
@@ -181,18 +199,28 @@ def _count_lines(path: Path) -> list[str]:
         return []
 
 
-def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int]:
+def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int, int, int]:
+    """(main items by kind, main links, permission layer items, permission layer links);
+    the layer is what the projection owns (`permissions.LAYER_NODE_COUNTS`)."""
     import relate
     conn = relate.connect(str(graph_dir), read_only=True)
     try:
-        kinds = {}
-        for row in conn.execute(
-                "MATCH (n) RETURN labels(n)[0] AS kind, count(n) AS c").fetchall():
-            kinds[row["kind"]] = row["c"]
-        links = conn.execute("MATCH ()-[r]->() RETURN count(r) AS c").fetchall()[0]["c"]
+        kinds: dict[str, int] = {}
+        layer_items = 0
+        for row in conn.execute(permissions.LAYER_NODE_COUNTS).fetchall():
+            if row["layer"]:
+                layer_items += row["c"]
+            else:
+                kinds[row["kind"]] = kinds.get(row["kind"], 0) + row["c"]
+        links = layer_links = 0
+        for row in conn.execute(permissions.LAYER_LINK_COUNTS).fetchall():
+            if row["layer"]:
+                layer_links += row["c"]
+            else:
+                links += row["c"]
     finally:
         conn.close()
-    return kinds, links
+    return kinds, links, layer_items, layer_links
 
 
 def _read_log_summary(path: Path) -> tuple[dict[str, int], int, dict[str, int]]:
@@ -228,7 +256,7 @@ def cmd_status(args) -> int:
     counts, last, positions = _read_log_summary(copy.changes_path)
     print(f"copy: {copy.name}")
     try:
-        kinds, links = _graph_counts(copy.graph_dir)
+        kinds, links, layer_items, layer_links = _graph_counts(copy.graph_dir)
     except Exception as e:
         refusal_items = "unknown"
         print(f"items: cannot read the graph ({type(e).__name__})")
@@ -238,6 +266,7 @@ def cmd_status(args) -> int:
         by_kind = ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())) or "none"
         print(f"items: {total} ({by_kind})")
         print(f"links: {links}")
+        print(f"permission layer: {layer_items} items, {layer_links} links")
     print(f"last change: {last}")
     print("log entries: " + ", ".join(f"{k} {n}" for k, n in counts.items()))
     print("read positions: " + (", ".join(f"{c} {n}" for c, n in sorted(positions.items()))
@@ -316,6 +345,67 @@ def cmd_why(args) -> int:
     if r["touched_id"] is not None:
         print(f"touched: {r['touched_id']} ({r['touched_kind']})")
     print(f"reason: {r['reason']}")
+    return 0
+
+
+# ---- may and who-may ------------------------------------------------------------------
+
+_VERB_ORDER = {"add": 0, "edit": 1, "remove": 2, "link": 3, "unlink": 4}
+
+
+def _read_permissions(args, query: str, reader, key: str) -> dict:
+    """Run one permission-layer reader on a read-only connection to the copy's graph."""
+    import relate
+    copy = Copy.open(args.dir)
+    if args.show_query:
+        print(query)
+    try:
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+    except Exception as e:
+        raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                       "is something else using it?") from None
+    try:
+        return reader(conn, key)
+    except Exception as e:
+        raise CliError(f"cannot read the permissions in the graph of {copy.name} "
+                       f"({type(e).__name__}); is something else using it?") from None
+    finally:
+        conn.close()
+
+
+def cmd_may(args) -> int:
+    answer = _read_permissions(args, permissions.WHAT_MAY_CHANGE,
+                               permissions.read_what_may_change, args.helper)
+    if answer["slip_version"] is None or not answer["lines"]:
+        print(f"{answer['note']}.")
+        return 0
+    print(f"{args.helper} (slip version {answer['slip_version']}) may:")
+    for line in sorted(answer["lines"], key=lambda ln: (_VERB_ORDER.get(ln["verb"], 9), ln["text"])):
+        print(f"  {permissions.describe_line(line)}")
+    return 0
+
+
+def cmd_who_may(args) -> int:
+    answer = _read_permissions(args, permissions.WHO_MAY_CHANGE,
+                               permissions.read_who_may_change, args.item_id)
+    if answer["kind"] is None or answer["kind"] not in KINDS:
+        raise CliError(f"no item {args.item_id} that helpers can change in this copy")
+    title = f', "{answer["title"]}"' if answer["title"] else ""
+    print(f"{args.item_id} ({answer['kind']}{title})")
+    by_helper: dict[str, list[dict]] = {}
+    for g in answer["grants"]:
+        by_helper.setdefault(g["helper"], []).append(g)
+    removers = []
+    for helper, grants in sorted(by_helper.items()):
+        print(f"{helper} (slip version {grants[0]['slip_version']}) may:")
+        for g in sorted(grants, key=lambda g: (_VERB_ORDER.get(g["verb"], 9), g["text"])):
+            print(f"  {permissions.describe_line(g)}")
+            if g["verb"] == "remove":
+                removers.append(helper)
+    if not by_helper:
+        print("No helper may change it.")
+    print(f"Helpers that may remove it: {', '.join(removers)}." if removers
+          else "No helper may remove it.")
     return 0
 
 
@@ -479,6 +569,17 @@ def build_parser() -> argparse.ArgumentParser:
              "why a record was refused on arrival (without an id: list the refusals)")
     sp.add_argument("dir")
     sp.add_argument("refusal_id", nargs="?")
+    sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
+    sp = add("may", cmd_may, "what may this helper change? (from the permissions in the graph)")
+    sp.add_argument("dir")
+    sp.add_argument("helper")
+    sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
+    sp = add("who-may", cmd_who_may,
+             "who may change this item? (from the permissions in the graph)")
+    sp.add_argument("dir")
+    sp.add_argument("item_id", metavar="ITEM_ID")
     sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
 
     sp = add("demo-setup", cmd_demo_setup,

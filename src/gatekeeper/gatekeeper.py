@@ -32,7 +32,7 @@ from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .records import (RecordError, canonical, entry_line, make_record, own_entry,
                       parse_entry, parse_record, received_entry, refused_entry,
                       stale_entry, verify_record)
-from .slips import HELPER_NAME, Verdict
+from .slips import HELPER_NAME, Verdict, slip_views
 from .store import RefusalItem, Store, refusal_id_for, same_snapshot
 
 HEADLINE_MAX = 60
@@ -355,10 +355,20 @@ class Gatekeeper:
                     _replay(entries, check)
                 except GatekeeperError as e:
                     raise GatekeeperError(f"{e}; not starting. Rebuild the graph.") from None
+                views = slip_views(book)
+                try:
+                    check.project_permissions(views)
+                except Exception as e:
+                    raise GatekeeperError(
+                        f"the permission layer cannot be made from the slips ({e}); "
+                        "not starting.") from None
                 expected = check.snapshot()
+        # The layer is a copy of the signed slip files, so it is remade into the real graph
+        # before the comparison: a hand edit to it is undone, anything else still stops us.
         try:
+            self._store.project_permissions(views)  # e.g. an id a hand edit gave another kind
             matches = same_snapshot(self._store.snapshot(), expected)
-        except Exception:  # e.g. a date value a replayed log can never hold
+        except Exception:  # or a date value a replayed log can never hold
             matches = False
         if not matches:
             raise GatekeeperError(
@@ -427,6 +437,7 @@ class Gatekeeper:
     def reload_slips(self) -> None:
         def run():
             self._book, self.slip_errors = load_slipbook(self.copy)
+            self._store.project_permissions(slip_views(self._book))
         self._call(run)
 
     def close(self) -> None:
@@ -727,7 +738,7 @@ class Gatekeeper:
 
     @staticmethod
     def _rebuild_locked(copy: Copy) -> Path | None:
-        entries, _, _ = _read_log(copy)
+        entries, book, _ = _read_log(copy)
         if copy.graph_dir.is_dir():
             try:
                 Store.open(copy.graph_dir).close()  # is anything holding it?
@@ -744,6 +755,7 @@ class Gatekeeper:
         try:
             with Store.open(fresh) as store:
                 _replay(entries, store)
+                store.project_permissions(slip_views(book))
         except BaseException:
             shutil.rmtree(fresh, ignore_errors=True)
             raise

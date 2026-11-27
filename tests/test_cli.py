@@ -369,3 +369,92 @@ def test_sync_with_a_folder_in_place_of_its_own_file_still_receives(two, home):
     assert "received 5" in r.stderr
     assert len(outcomes(r)) >= 5
     assert [p.name for p in (two / "shared").iterdir() if p.name.endswith(".tmp")] == []
+
+
+# ---- may and who-may --------------------------------------------------------------------
+
+CLOUD_MAY = ["cloud-helper (slip version 1) may:",
+             "  add notes (text)", "  add tasks (status, title)",
+             "  edit status on tasks it created",
+             "  link notes to tasks (ABOUT)", "  link tasks to code areas (TOUCHES)"]
+
+
+def test_may_lists_what_a_helper_may_change(two, home):
+    r = run(home, "may", two / "laptop", "cloud-helper")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.splitlines() == CLOUD_MAY
+
+
+def test_may_for_a_helper_with_no_current_slip_is_a_plain_line(two, home):
+    r = run(home, "may", two / "laptop", "nobody")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == "nobody is not in this graph, so it has no current slip."
+
+
+def test_who_may_for_the_email_login_decision_shows_only_the_laptop_helper(two, home):
+    r = run(home, "who-may", two / "laptop", "decision-email-login")
+    assert r.returncode == 0, r.stderr
+    out = r.stdout.splitlines()
+    assert out[0] == 'decision-email-login (Decision, "Use email login")'
+    assert out[1] == "laptop-helper (slip version 1) may:"
+    assert out[2] == "  edit status, text, title on decisions"
+    assert "  link decisions to code areas (APPLIES_TO)" in out
+    assert "  unlink notes from decisions (ABOUT)" in out
+    assert out[-1] == "No helper may remove it."
+    assert "cloud-helper" not in r.stdout and "remove decisions" not in r.stdout
+
+
+def test_who_may_for_a_task_shows_both_helpers(two, home):
+    r = run(home, "who-may", two / "laptop", "task-12")
+    assert r.returncode == 0, r.stderr
+    out = r.stdout.splitlines()
+    assert out[0] == 'task-12 (Task, "Add password reset email")'
+    cloud, laptop = out.index("cloud-helper (slip version 1) may:"), out.index(
+        "laptop-helper (slip version 1) may:")
+    assert "  edit status on tasks it created" in out[cloud:laptop]
+    assert "  edit assignee, status, title on tasks" in out[laptop:]
+    assert out.index("  remove tasks") < out.index("  link tasks to code areas (TOUCHES)", laptop)
+    assert out[-1] == "Helpers that may remove it: laptop-helper."
+
+
+def test_may_and_who_may_show_the_query_and_read_only(two, home):
+    r = run(home, "may", two / "laptop", "cloud-helper", "--show-query")
+    assert r.returncode == 0 and r.stdout.startswith("MATCH (h:Helper {name: $helper})")
+    assert r.stdout.splitlines()[1:] == CLOUD_MAY
+    r = run(home, "who-may", two / "laptop", "task-12", "--show-query")
+    assert r.returncode == 0 and r.stdout.startswith("MATCH (i {id: $id})")
+    assert (two / "laptop" / "changes.jsonl").exists()
+
+
+def test_who_may_and_may_errors_are_one_plain_line(two, home, tmp_path):
+    for args in (("who-may", two / "laptop", "no-such-item"),
+                 ("who-may", two / "laptop", "kind-task"),
+                 ("who-may", tmp_path / "nowhere", "task-12"),
+                 ("may", tmp_path / "nowhere", "cloud-helper")):
+        r = run(home, *args)
+        assert r.returncode == 1 and r.stdout == "", args
+        assert r.stderr.startswith("error: ") and len(r.stderr.strip().splitlines()) == 1
+
+
+def test_the_demo_script_shows_the_permissions_before_any_helper_runs(tmp_path, home):
+    tmpdir = tmp_path / "scripttmp2"
+    tmpdir.mkdir()
+    env = {**os.environ, "HOME": str(home), "TMPDIR": str(tmpdir), "DO_NOT_TRACK": "1"}
+    env.pop("KEEP", None)
+    r = subprocess.run(["bash", str(REPO / "demo" / "two-copies.sh")], cwd=REPO, env=env,
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr
+    heading = ("== 2. Before any helper runs: what the cloud helper may change, "
+               "and who may change the email-login decision")
+    assert heading in r.stdout
+    step = r.stdout.split(heading)[1].split("\n== 3.")[0]
+    for line in CLOUD_MAY:
+        assert line in step.splitlines()
+    assert "No helper may remove it." in step
+
+
+def test_status_counts_the_permission_layer_on_its_own_line(two, home):
+    r = run(home, "status", two / "laptop")
+    assert r.returncode == 0, r.stderr
+    assert re.search(r"^permission layer: \d+ items, \d+ links$", r.stdout, re.M)
+    assert "SlipLine" not in r.stdout and "Kind " not in r.stdout

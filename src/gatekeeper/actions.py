@@ -14,7 +14,7 @@ Value = str | int | float | bool
 
 # ids of items only the gatekeeper writes (see docs/refusals.md); a helper item with one of
 # these could make a later refusal fail
-SYSTEM_ID_PREFIXES = ("helper-", "slip-", "slipline-", "refusal-")
+SYSTEM_ID_PREFIXES = ("helper-", "slip-", "slipline-", "refusal-", "kind-", "field-")
 
 
 class InvalidAction(ValueError):

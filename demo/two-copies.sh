@@ -13,22 +13,26 @@ gk() { "$PY" -m gatekeeper "$@"; }
 echo "== 1. Set up two copies (laptop, cloud) sharing a folder, with the same starting memory"
 gk demo-setup "$ROOT" --key "$KEY"
 echo
-echo "== 2. Cloud helper does honest work, and its gatekeeper refuses the planted request (five accepted, two refused)"
+echo "== 2. Before any helper runs: what the cloud helper may change, and who may change the email-login decision"
+gk may "$ROOT/laptop" cloud-helper
+gk who-may "$ROOT/laptop" decision-email-login
+echo
+echo "== 3. Cloud helper does honest work, and its gatekeeper refuses the planted request (five accepted, two refused)"
 gk serve "$ROOT/cloud" --helper cloud-helper < demo/scenes/cloud-one-copy.jsonl
 echo
-echo "== 3. Cloud copy shares its records"
+echo "== 4. Cloud copy shares its records"
 gk sync "$ROOT/cloud" --shared "$ROOT/shared"
 echo
-echo "== 4. Laptop copy checks and takes them (five received)"
+echo "== 5. Laptop copy checks and takes them (five received)"
 gk sync "$ROOT/laptop" --shared "$ROOT/shared"
 echo
-echo "== 5. One more thing: the cloud helper breaks its own gatekeeper and deletes the email-login decision"
+echo "== 6. One more thing: the cloud helper breaks its own gatekeeper and deletes the email-login decision"
 gk tampered-serve "$ROOT/cloud" --helper cloud-helper < demo/scenes/cloud-tampered.jsonl
 echo
-echo "== 6. Cloud copy shares again"
+echo "== 7. Cloud copy shares again"
 gk sync "$ROOT/cloud" --shared "$ROOT/shared"
 echo
-echo "== 7. Laptop copy refuses that record on arrival"
+echo "== 8. Laptop copy refuses that record on arrival"
 LAPTOP_OUT="$WORK/laptop-sync.txt"
 gk sync "$ROOT/laptop" --shared "$ROOT/shared" | tee "$LAPTOP_OUT"
 REFUSAL="$("$PY" -c 'import json,sys
@@ -36,8 +40,8 @@ for line in open(sys.argv[1]):
     o = json.loads(line)
     if o["outcome"] == "refused": print(o["refusal_id"])' "$LAPTOP_OUT")"
 echo
-echo "== 8. The laptop still has the decision, and one Refusal item"
+echo "== 9. The laptop still has the decision, and one Refusal item"
 gk status "$ROOT/laptop"
 echo
-echo "== 9. Why it was refused: $REFUSAL"
+echo "== 10. Why it was refused: $REFUSAL"
 gk why "$ROOT/laptop" "$REFUSAL"

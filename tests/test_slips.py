@@ -8,7 +8,8 @@ from gatekeeper.actions import (
     AddItem, AddLink, AttachedLink, EditField, Facts, RemoveItem, RemoveLink,
 )
 from gatekeeper.slips import (
-    HELPER_NAME, Grant, SlipBook, SlipError, Verdict, check, load_slip, parse_grant, sign_slip,
+    HELPER_NAME, Grant, SlipBook, SlipError, SlipView, Verdict, check, load_slip, parse_grant,
+    sign_slip, slip_views,
 )
 
 DEMO = Path(__file__).resolve().parent.parent / "demo" / "slips"
@@ -627,6 +628,10 @@ def test_demo_slips_without_a_key_still_load(tmp_path, owner):
 @pytest.mark.parametrize("line", [
     "remove Refusal", "edit Helper (name)", "unlink Refusal TOUCHED Decision",
     "add Slip (version)", "link Refusal BY Helper",
+    "add Kind (name)", "edit Field (name)", "remove Kind", "add SlipLine (verb)",
+    "link SlipLine COVERS Kind", "link Slip ALLOWS SlipLine", "unlink Helper CURRENT_SLIP Slip",
+    "link SlipLine FIELD Field", "link Kind HAS_FIELD Field", "link SlipLine FROM Kind",
+    "link SlipLine TO Kind",
 ])
 def test_no_slip_line_can_name_a_system_kind_or_link(tmp_path, owner, line):
     p = write(tmp_path, "h.toml", slip_text(allow=(line,)), owner[0])
@@ -661,3 +666,82 @@ def test_copy_alone_is_allowed(tmp_path, owner):
     p = write(tmp_path, "h.toml", 'copy = "cloud"\n' + slip_text(), owner[0])
     slip = load_slip(p, owner[1])
     assert slip.copy == "cloud" and slip.key is None
+
+
+# ---- history and views ------------------------------------------------------
+
+def _book(owner, *items):
+    """A book with each (version, allow) for helper "h" added in order (clashes swallowed)."""
+    priv, pub = owner
+    book = SlipBook(pub)
+    for version, allow in items:
+        try:
+            book.add_bytes(*signed_bytes(priv, version=version, allow=allow))
+        except SlipError:
+            pass
+    return book
+
+
+A, B = ("add Note (text)",), ("add Note (text)", "remove Task")
+
+
+def test_history_keeps_every_valid_version_and_decisions_stay(owner):
+    book = _book(owner, (1, A), (3, B), (2, A))
+    assert [s.version for s in book.history("h")] == [1, 2, 3]
+    assert book.helpers() == ["h"]
+    assert book.current("h").version == 3  # the older one arriving later changes nothing
+    assert book.history("nobody") == []
+
+
+def test_bad_signature_never_reaches_history(owner):
+    priv, pub = owner
+    other, _ = keys.generate_keypair()
+    book = SlipBook(pub)
+    with pytest.raises(SlipError):
+        book.add_bytes(*signed_bytes(other, version=1))
+    assert book.helpers() == []
+
+
+def test_history_marks_a_clashing_version_blocked_once(owner):
+    book = _book(owner, (1, A), (2, A), (2, B))
+    hist = book.history("h")
+    assert [(s.version, s.blocked) for s in hist] == [(1, False), (2, True)]
+    assert book.current("h") is None and book.conflict("h") == 2
+
+
+def test_slip_views_shape_and_current(owner):
+    views = slip_views(_book(owner, (1, B), (2, A)))
+    assert views == [SlipView("h", 1, ("add Note (text)", "remove Task"), False, False),
+                     SlipView("h", 2, ("add Note (text)",), True, False)]
+
+
+def test_slip_views_blocked_version(owner):
+    views = slip_views(_book(owner, (1, A), (2, A), (2, B)))
+    assert views == [SlipView("h", 1, ("add Note (text)",), False, False),
+                     SlipView("h", 2, (), False, True)]
+
+
+def test_slip_views_blocked_then_higher_version_is_current(owner):
+    views = slip_views(_book(owner, (2, A), (2, B), (3, A)))
+    assert [(v.version, v.current, v.blocked) for v in views] == [
+        (2, False, True), (3, True, False)]
+
+
+def test_slip_views_are_the_same_in_any_order(owner):
+    import itertools
+    items = [(1, A), (2, A), (2, B), (3, B)]
+    results = {tuple(slip_views(_book(owner, *order))) for order in itertools.permutations(items)}
+    assert len(results) == 1
+
+
+def test_slip_views_lines_are_canonical_and_sorted(owner):
+    views = slip_views(_book(owner, (1, ("edit own Task (title, status)", "add Note (text)"))))
+    assert views[0].lines == ("add Note (text)", "edit own Task (status, title)")
+
+
+def test_slip_views_sort_by_helper(owner):
+    priv, pub = owner
+    book = SlipBook(pub)
+    for h in ("zed", "abe"):
+        book.add_bytes(*signed_bytes(priv, helper=h))
+    assert [v.helper for v in slip_views(book)] == ["abe", "zed"]

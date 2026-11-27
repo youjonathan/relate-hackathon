@@ -232,3 +232,23 @@ def test_a_long_name_and_the_shortened_form_of_another_never_share_an_id():
     # plain ids stay shorter than any shortened id, so they cannot collide with one
     assert len(helper_item_id("a" * 40)) < len(helper_item_id("a" * 41)) == 64
     assert helper_item_id("a" * 40) == "helper-" + "a" * 40
+
+
+def test_refusal_slip_lines_carry_structured_fields(seeded):
+    seeded.apply_refusal(refusal())
+    snap = seeded.snapshot()
+    one = node(snap, slipline_item_id("cloud-helper", 1, "remove Decision"))
+    assert one["fields"] == {"text": "remove Decision", "verb": "remove", "kind": "Decision",
+                             "fields": [], "own": False}
+    two = node(snap, slipline_item_id("cloud-helper", 1, "unlink Decision APPLIES_TO CodeArea"))
+    assert two["fields"]["from_kind"] == "Decision" and two["fields"]["to_kind"] == "CodeArea"
+    assert two["fields"]["link"] == "APPLIES_TO"
+    # no projection has run, so there is no Kind to link to yet and nothing is invented
+    assert not [l for l in snap["links"] if l[1] in ("COVERS", "FROM", "TO", "FIELD")]
+
+
+def test_refusal_line_that_is_not_a_canonical_grant_keeps_only_its_text(seeded):
+    seeded.apply_refusal(refusal(missing=("add  Task (title)", "whatever")))
+    snap = seeded.snapshot()
+    for text in ("add  Task (title)", "whatever"):
+        assert node(snap, slipline_item_id("cloud-helper", 1, text))["fields"] == {"text": text}

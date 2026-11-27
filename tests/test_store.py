@@ -310,3 +310,13 @@ def test_history_links_never_block_a_removal(world):
     assert not any("task-1" in (l[0], l[2]) for l in after["links"])
     refusal = by_id(after, "refusal-c-1")
     assert refusal["fields"]["target_id"] == "task-1"
+
+
+def test_permission_layer_ids():
+    from gatekeeper.schema import ITEM_ID
+    from gatekeeper.store import field_item_id, kind_item_id
+    assert kind_item_id("CodeArea") == "kind-codearea"
+    assert field_item_id("Task", "status") == "field-task-status"
+    long = field_item_id("Task", "x" * 80)
+    assert len(long) == 64 and long.startswith("field-task-") and ITEM_ID.fullmatch(long)
+    assert field_item_id("Task", "x" * 80) == long != field_item_id("Task", "x" * 81)

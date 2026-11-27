@@ -32,8 +32,11 @@ LINKS: dict[str, frozenset[tuple[str, str]]] = {
 # touch them.
 SYSTEM_KINDS: dict[str, frozenset[str]] = {
     "Helper": frozenset({"name"}),
-    "Slip": frozenset({"helper", "version"}),
-    "SlipLine": frozenset({"text"}),
+    "Slip": frozenset({"helper", "version", "blocked"}),
+    "SlipLine": frozenset({"text", "verb", "kind", "fields", "own", "link", "from_kind",
+                           "to_kind"}),
+    "Kind": frozenset({"name"}),
+    "Field": frozenset({"kind", "name"}),
     "Refusal": frozenset({"headline", "reason", "step", "origin_copy", "origin_seq",
                           "slip_version", "action", "target_id", "at"}),
 }
@@ -45,6 +48,15 @@ SYSTEM_LINKS: dict[str, frozenset[tuple[str, str]]] = {
     "UNDER": frozenset({("Refusal", "Slip")}),
     "NEEDED": frozenset({("Refusal", "SlipLine")}),
     "TOUCHED": frozenset(("Refusal", k) for k in KINDS),
+    # the permission layer, a copy of the signed slips made by the gatekeeper
+    # (docs/permissions.md)
+    "ALLOWS": frozenset({("Slip", "SlipLine")}),
+    "CURRENT_SLIP": frozenset({("Helper", "Slip")}),
+    "COVERS": frozenset({("SlipLine", "Kind")}),
+    "FROM": frozenset({("SlipLine", "Kind")}),
+    "TO": frozenset({("SlipLine", "Kind")}),
+    "FIELD": frozenset({("SlipLine", "Field")}),
+    "HAS_FIELD": frozenset({("Kind", "Field")}),
 }
 
 # Set only by the gatekeeper, never by a helper.
