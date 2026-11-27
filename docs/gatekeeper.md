@@ -39,3 +39,14 @@ On open, the gatekeeper replays `changes.jsonl` into a temporary store and compa
 
 ## Lock retry
 Relate allows one writing connection per store. Opening retries while Relate says "storage locked" (matched by its text, since Relate marks the error not retryable), waiting `lock_wait` seconds, up to `lock_attempts` times, then raises `GatekeeperError` saying another program holds the store. Any other open error is raised at once.
+
+## Commands
+`python -m gatekeeper <command>` (run with `PYTHONPATH=src`). Exit 0 on success, 1 on a handled error (one plain line on stderr, never a traceback for an expected error).
+- `owner-init [--key PATH]`: new owner key pair; private key mode 0600 (default `~/.config/<product name>/owner.key`, folder mode 0700), public key beside it as `owner.pub`. Refuses to overwrite. Prints paths and key id only.
+- `copy-init DIR --name NAME --owner-pub PATH`: `init_copy`.
+- `slip-sign FILE... [--key PATH]`: writes `FILE.sig` for each slip.
+- `slip-install DIR FILE...`: each FILE needs `FILE.sig`; prints where each was stored; non-zero exit if any failed.
+- `serve DIR --helper NAME`: JSON lines. Each non-blank stdin line is one request; each gets exactly one stdout line, `Outcome.to_dict()` as JSON, flushed. The helper comes only from `--helper`. A line that is not JSON or not an object gives an `invalid` line and the loop goes on. End of input closes the gatekeeper and exits 0. Status goes to stderr only.
+- `rebuild DIR`: `Gatekeeper.rebuild`; prints the set-aside folder.
+- `status DIR`: copy name, items by kind, links (read-only open of `graph/`), last change number, each helper's slip version, slip conflicts and errors, number of refusals.
+- `demo-setup DIR --name NAME [--key PATH]`: creates the owner key if missing, makes the copy, signs the two `demo/slips/` slips in a temporary folder and installs them, then submits every `demo_seed.seed_actions()` entry and fails unless all are accepted. Refuses if DIR exists.
