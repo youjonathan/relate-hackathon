@@ -34,6 +34,10 @@ Every name is checked against the schema: the kind exists, fields belong to the 
 
 A link action the schema does not allow (for example `unlink Task APPLIES_TO CodeArea`) is refused with no missing line, because no slip line could grant it.
 
+Removing an item that has an attached link the schema forbids (only possible if something wrote to the store outside the gatekeeper) is refused with the normal remove headline (`<helper> may not remove <Kind>`). The reason names the forbidden link and says no slip line can grant it, and the missing lines list only grants the slip grammar accepts.
+
+A conflict between two signed slips refuses everything, even if a slip is passed to the check alongside it.
+
 Refusals print the missing grant in its canonical form (fields sorted, single spaces), so the line shown is one the owner can paste into the slip.
 
 ## The seven rules

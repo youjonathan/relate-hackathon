@@ -7,7 +7,7 @@ is deny. Nothing here talks to Relate.
 
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import keys
@@ -325,22 +325,39 @@ def _needs(grants, helper, action, facts) -> tuple[list[str], list[str]] | str:
     return matched, missing
 
 
-def _impossible_link(action: Action, facts: Facts) -> str | None:
-    """Text naming a link the schema does not allow, or None. Never offer a slip line for it."""
-    pairs = []
-    if isinstance(action, (AddLink, RemoveLink)):
-        pairs.append((facts.from_kind, action.link, facts.to_kind))
-    elif isinstance(action, RemoveItem):
-        for a in facts.attached_links:
-            ends = (facts.target_kind, a.other_kind) if a.direction == "out" \
-                else (a.other_kind, facts.target_kind)
-            pairs.append((ends[0], a.link, ends[1]))
-    for a, link, b in pairs:
-        if a is None or b is None:
-            continue  # missing kinds are handled by _needs
-        if (a, b) not in LINKS.get(link, frozenset()):
-            return f"{link} cannot join {a} to {b}"
+def _bad_link_text(a: str | None, link: str, b: str | None) -> str | None:
+    if a is None or b is None:
+        return None  # missing kinds are handled by _needs
+    if (a, b) not in LINKS.get(link, frozenset()):
+        return f"{link} cannot join {a} to {b}"
     return None
+
+
+def _impossible_link(action: Action, facts: Facts) -> str | None:
+    """Text naming a link the schema does not allow, or None. Never offer a slip line for it.
+
+    Covers link actions only; a removed item's attached links are `_forbidden_attached`.
+    """
+    if isinstance(action, (AddLink, RemoveLink)):
+        return _bad_link_text(facts.from_kind, action.link, facts.to_kind)
+    return None
+
+
+def _forbidden_attached(action: Action, facts: Facts) -> tuple[str | None, Facts]:
+    """For a removal: text naming an attached link the schema forbids (or None), and the
+    facts with such links left out, so no slip line is ever asked for them."""
+    if not isinstance(action, RemoveItem):
+        return None, facts
+    bad, keep = None, []
+    for a in facts.attached_links:
+        ends = (facts.target_kind, a.other_kind) if a.direction == "out" \
+            else (a.other_kind, facts.target_kind)
+        text = _bad_link_text(ends[0], a.link, ends[1])
+        if text is None:
+            keep.append(a)
+        elif bad is None:
+            bad = text
+    return bad, replace(facts, attached_links=tuple(keep))
 
 
 def check(slip: Slip | None, helper: str, action: Action, facts: Facts,
@@ -349,14 +366,15 @@ def check(slip: Slip | None, helper: str, action: Action, facts: Facts,
 
     `conflict` is the version at which two different signed slips clashed (SlipBook.conflict).
     """
+    if conflict is not None:  # fail closed, whatever slip was passed
+        return _refuse(helper, None, f"{helper}: slips conflict",
+                       f"Two different signed slips claim version {conflict} for {helper}; "
+                       "every write is refused until a newer version arrives.")
     if (bad := _impossible_link(action, facts)) is not None:
         return _refuse(helper, slip.version if slip else None,
                        f"{helper}: impossible link",
                        f"The schema does not allow it ({bad}), so no slip line can grant it.")
-    if slip is None and conflict is not None:
-        return _refuse(helper, None, f"{helper}: slips conflict",
-                       f"Two different signed slips claim version {conflict} for {helper}; "
-                       "every write is refused until a newer version arrives.")
+    forbidden, facts = _forbidden_attached(action, facts)
     grants = slip.grants if slip is not None and slip.helper == helper else ()
     result = _needs(grants, helper, action, facts)
     if isinstance(result, str):
@@ -365,6 +383,11 @@ def check(slip: Slip | None, helper: str, action: Action, facts: Facts,
                        f"The check needs a fact the store did not give: {result}.")
     matched, missing = result
     missing = _dedupe(missing)
+    if forbidden is not None:
+        return _refuse(helper, slip.version if slip else None,
+                       f"{helper} may not remove {facts.target_kind}",
+                       f"{facts.target_kind} has a link the schema does not allow ({forbidden}), "
+                       "so no slip line can grant removing it.", missing)
     if slip is None:
         return _refuse(helper, None, f"{helper} has no slip",
                        f"{helper} has no permission slip, so every write is refused.",

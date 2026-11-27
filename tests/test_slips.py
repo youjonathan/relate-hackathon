@@ -488,6 +488,37 @@ def test_impossible_links_refused_with_no_slip_line(demo_book):
     assert not v.allowed and v.missing == ()
 
 
+def test_conflict_refuses_even_when_a_slip_is_passed(owner):
+    priv, pub = owner
+    book = SlipBook(pub)
+    book.add_bytes(*signed_bytes(priv))
+    slip = book.current("h")
+    action = AddItem("Note", "note-1", {"text": "x"})
+    assert check(slip, "h", action, Facts()).allowed
+    v = check(slip, "h", action, Facts(), conflict=2)
+    assert not v.allowed and v.missing == () and len(v.headline) <= 60
+    assert "two different signed slips claim version 2" in v.reason.lower()
+
+
+def test_remove_with_forbidden_attached_link_gets_the_remove_refusal(demo_book):
+    facts = Facts(target_kind="Task", attached_links=(
+        AttachedLink("APPLIES_TO", "out", "CodeArea", "a-1"),
+        AttachedLink("TOUCHES", "out", "CodeArea", "a-2")))
+    # the slip grants every legal line, yet the forbidden link still blocks the removal
+    v = run(demo_book, "laptop-helper", RemoveItem("task-1"), facts)
+    assert not v.allowed and v.missing == ()
+    assert v.headline == "laptop-helper may not remove Task"
+    assert "APPLIES_TO cannot join Task to CodeArea" in v.reason
+    assert "no slip line can grant" in v.reason
+    # a helper lacking the legal lines is offered those, never the forbidden one
+    v = run(demo_book, "cloud-helper", RemoveItem("task-1"), facts)
+    assert not v.allowed
+    assert v.headline == "cloud-helper may not remove Task" and len(v.headline) <= 60
+    assert "APPLIES_TO cannot join Task to CodeArea" in v.reason
+    assert v.missing == ("remove Task", "unlink Task TOUCHES CodeArea")
+    assert_pasteable(v)
+
+
 def test_sign_slip_refuses_unparsable_slip(tmp_path, owner):
     priv, pub = owner
     p = tmp_path / "bad.toml"

@@ -227,18 +227,31 @@ def test_correct_caller_facts_still_apply(world):
     assert world.apply(rm, H, facts=world.facts_for(rm)).outcome == "applied"
 
 
-def test_write_statement_stats_match_the_notes(store):
-    """The facts docs/relate-notes.md lists under 'Write-action shapes'."""
+def test_write_statement_stats_match_the_notes(tmp_path):
+    """The facts docs/relate-notes.md lists under 'Write-action shapes'.
+
+    Opens its own Relate connection, so it touches no Store internals.
+    """
+    import relate
     from gatekeeper.cypher import statement_for
-    item(store, "Task", "task-1", title="t")
-    item(store, "CodeArea", "area-1", path="src/")
-    for action, key, n in (
-        (EditField("task-1", "status", "todo", None), "properties_set", 1),
-        (EditField("task-1", "status", "todo", "todo"), "properties_set", 1),  # same value still a write
-        (AddLink("TOUCHES", "task-1", "area-1"), "relationships_created", 1),
-        (AddLink("TOUCHES", "task-1", "area-1"), "relationships_created", 0),
-    ):
-        stmt, params = statement_for(action, H, store.facts_for(action))
-        cur = store._conn.execute(stmt, params)
-        cur.fetchall()
-        assert cur.stats[key] == n, (action, cur.stats)
+    from gatekeeper.actions import Facts
+    conn = relate.connect(str(tmp_path / "own-store"))
+    try:
+        def run(action, facts=Facts()):
+            stmt, params = statement_for(action, H, facts)
+            cur = conn.execute(stmt, params)
+            cur.fetchall()
+            return cur.stats
+
+        run(AddItem("Task", "task-1", {"title": "t"}))
+        run(AddItem("CodeArea", "area-1", {"path": "src/"}))
+        for action, key, n in (
+            (EditField("task-1", "status", "todo", None), "properties_set", 1),
+            (EditField("task-1", "status", "todo", "todo"), "properties_set", 1),  # same value still a write
+            (AddLink("TOUCHES", "task-1", "area-1"), "relationships_created", 1),
+            (AddLink("TOUCHES", "task-1", "area-1"), "relationships_created", 0),
+        ):
+            stats = run(action, Facts(target_kind="Task", from_kind="Task", to_kind="CodeArea"))
+            assert stats[key] == n, (action, stats)
+    finally:
+        conn.close()
