@@ -5,7 +5,7 @@ import pytest
 
 from gatekeeper import keys
 from gatekeeper.records import (
-    RecordError, canonical, entry_line, make_record, own_entry, parse_entry,
+    RecordError, canonical, clash_entry, entry_line, is_settlement, make_record, own_entry, parse_entry,
     parse_record, read_entries, received_entry, refused_entry, stale_entry,
     verify_record,
 )
@@ -182,3 +182,120 @@ def test_read_entries_bad_and_unfinished(tmp_path, rec):
     p.write_text(entry_line(own_entry(1, rec))[:-1], encoding="utf-8")
     with pytest.raises(RecordError, match="line 1.*unfinished"):
         read_entries(p)
+
+
+# ---- settlement records and clash entries ------------------------------------
+
+SETTLE = {"action": "settle_clash", "clash_id": "clash-0123456789abcdef", "item_id": "task-12",
+          "field": "status", "value": "done", "winner_copy": "cloud", "winner_seq": 5}
+LOCAL = {"copy": "laptop", "seq": 16, "helper": "laptop-helper", "value": "doing"}
+
+
+@pytest.fixture
+def settle_rec(pair):
+    return make_record(3, "cloud", "owner", AT, SETTLE, pair[0])
+
+
+def test_settlement_round_trip(settle_rec, pair):
+    assert parse_record(settle_rec) is settle_rec
+    assert is_settlement(settle_rec)
+    assert verify_record(settle_rec, pair[1])
+    assert not verify_record(settle_rec, keys.generate_keypair()[1])
+
+
+@pytest.mark.parametrize("change", [
+    lambda r: r.update(seq=4),
+    lambda r: r.update(copy="laptop"),
+    lambda r: r["action"].update(value="doing"),
+    lambda r: r["action"].update(winner_seq=6),
+    lambda r: r["action"].update(clash_id="clash-ffffffffffffffff"),
+])
+def test_edited_settlement_fails_verification(settle_rec, pair, change):
+    r = cp.deepcopy(settle_rec)
+    change(r)
+    assert not verify_record(r, pair[1])
+
+
+def test_ordinary_record_is_not_a_settlement(rec):
+    assert not is_settlement(rec)
+    assert not is_settlement({}) and not is_settlement(None) and not is_settlement("x")
+
+
+def test_only_owner_settles(pair):
+    helper = make_record(1, "cloud", "cloud-helper", AT, SETTLE, pair[0])
+    with pytest.raises(RecordError, match="only the owner"):
+        parse_record(helper)
+
+
+def test_owner_may_only_settle(pair):
+    for action in (ACTION, {"action": "remove_item", "item_id": "task-1"}, "settle_clash", None):
+        r = make_record(1, "cloud", "owner", AT, action, pair[0])
+        with pytest.raises(RecordError):
+            parse_record(r)
+
+
+@pytest.mark.parametrize("change", [
+    lambda a: a.pop("value"),
+    lambda a: a.update(extra=1),
+    lambda a: a.update(clash_id="Clash 1"),
+    lambda a: a.update(clash_id=5),
+    lambda a: a.update(item_id="Task 12"),
+    lambda a: a.update(field="not a field"),
+    lambda a: a.update(winner_copy="Cloud"),
+    lambda a: a.update(winner_seq=0),
+    lambda a: a.update(winner_seq=True),
+    lambda a: a.update(winner_seq="5"),
+    lambda a: a.update(value=None),
+    lambda a: a.update(value=["x"]),
+    lambda a: a.update(value="x" * 2001),
+])
+def test_bad_settlement_shapes_rejected(pair, change):
+    action = dict(SETTLE)
+    change(action)
+    r = make_record(1, "cloud", "owner", AT, action, pair[0])
+    with pytest.raises(RecordError):
+        parse_record(r)
+
+
+def test_settlement_value_may_be_any_value(pair):
+    for v in ("done", 3, 2.5, True, False, ""):
+        parse_record(make_record(1, "cloud", "owner", AT, {**SETTLE, "value": v}, pair[0]))
+
+
+def test_clash_entry_round_trip(settle_rec, rec):
+    e = clash_entry(1, AT, rec, LOCAL)
+    assert e == {"n": 1, "kind": "clash", "at": AT, "record": rec, "local": LOCAL}
+    assert parse_entry(entry_line(e)) == e
+
+
+def test_clash_entries_read_back_from_a_file(tmp_path, rec):
+    path = tmp_path / "changes.jsonl"
+    entries = [own_entry(1, rec), clash_entry(2, AT, rec, LOCAL)]
+    path.write_text("".join(entry_line(e) for e in entries))
+    assert read_entries(path) == entries
+
+
+@pytest.mark.parametrize("local", [
+    None, [], {}, {**LOCAL, "extra": 1},
+    {k: v for k, v in LOCAL.items() if k != "value"},
+    {**LOCAL, "copy": "Laptop"}, {**LOCAL, "helper": 3}, {**LOCAL, "seq": 0},
+    {**LOCAL, "seq": True}, {**LOCAL, "seq": "16"}, {**LOCAL, "value": None},
+    {**LOCAL, "value": [1]}, {**LOCAL, "value": {"a": 1}},
+])
+def test_bad_local_rejected(rec, local):
+    with pytest.raises(RecordError):
+        parse_entry(entry_line({"n": 1, "kind": "clash", "at": AT, "record": rec, "local": local}))
+
+
+def test_clash_entry_needs_exactly_its_keys(rec):
+    good = clash_entry(1, AT, rec, LOCAL)
+    for bad in ({k: v for k, v in good.items() if k != "at"}, {**good, "current_value": "x"},
+                {k: v for k, v in good.items() if k != "local"}, {**good, "at": "yesterday"}):
+        with pytest.raises(RecordError):
+            parse_entry(entry_line(bad))
+
+
+def test_clash_entry_may_carry_a_settlement_record_only_if_valid(rec):
+    bad = dict(rec, action={**SETTLE, "winner_seq": 0})
+    with pytest.raises(RecordError):
+        parse_entry(entry_line(clash_entry(1, AT, bad, LOCAL)))
