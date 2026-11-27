@@ -17,7 +17,7 @@ from .slips import HELPER_NAME
 
 _AT = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
 _RECORD_KEYS = {"seq", "copy", "helper", "at", "action", "sig"}
-_STEPS = ("signature", "slip", "invalid")
+_STEPS = ("slip", "invalid")
 _KIND_KEYS = {
     "own": {"n", "kind", "record"},
     "received": {"n", "kind", "at", "record"},
@@ -107,7 +107,7 @@ def _check_verdict(v) -> None:
     if not isinstance(v, dict) or v.keys() != _VERDICT_KEYS:
         raise RecordError("verdict needs exactly: step, headline, reason, missing, slip_version")
     if v["step"] not in _STEPS:
-        raise RecordError("verdict step must be signature, slip or invalid")
+        raise RecordError("verdict step must be slip or invalid")
     if not isinstance(v["headline"], str) or not isinstance(v["reason"], str):
         raise RecordError("verdict headline and reason must be text")
     if not isinstance(v["missing"], list) or not all(isinstance(m, str) for m in v["missing"]):

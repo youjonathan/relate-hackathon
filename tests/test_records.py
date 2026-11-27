@@ -104,7 +104,7 @@ def entries(rec):
         own_entry(1, rec),
         received_entry(2, AT, rec),
         refused_entry(3, AT, rec, VERDICT),
-        refused_entry(4, AT, rec, {**VERDICT, "step": "signature", "slip_version": None}),
+        refused_entry(4, AT, rec, {**VERDICT, "step": "invalid", "slip_version": None}),
         stale_entry(5, AT, rec, None),
         stale_entry(6, AT, rec, "now"),
     ]

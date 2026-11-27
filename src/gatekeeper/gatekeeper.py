@@ -28,7 +28,7 @@ import relate
 
 from . import actions, keys
 from .actions import InvalidAction
-from .copy import Copy, CopyError, load_helper_keys, load_slipbook
+from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .records import (RecordError, canonical, entry_line, make_record, own_entry,
                       parse_entry, parse_record, received_entry, refused_entry,
                       stale_entry, verify_record)
@@ -143,11 +143,10 @@ def _check_structure(entries: list[dict], copy_name: str, path_name: str) -> Non
 
 
 def _check_signatures(entries: list[dict], book, path_name: str) -> None:
-    """own, received and stale records must verify with the key in the newest slip known
-    for their helper. (Refused ones are not checked: some were refused for a bad signature.)"""
+    """Every entry's record must verify with the key in the newest slip known for its
+    helper, and that slip must name the record's copy (the helper is bound to one copy).
+    Only records with a valid signature are ever logged, refused ones included."""
     for e in entries:
-        if e["kind"] == "refused":
-            continue
         rec = e["record"]
         slip = book.current(rec["helper"])
         where = (f"{path_name} line {e['n']} ({e['kind']} record {rec['seq']} "
@@ -161,6 +160,9 @@ def _check_signatures(entries: list[dict], book, path_name: str) -> None:
             raise GatekeeperError(f"{where}: the signature does not verify with {rec['helper']}'s "
                                   "key in the newest slip (the record was changed, or signed by "
                                   "someone else); not starting.")
+        if slip.copy != rec["copy"]:
+            raise GatekeeperError(f"{where}: the newest slip for {rec['helper']} binds it to "
+                                  f"copy {slip.copy}, not {rec['copy']}; not starting.")
 
 
 def _read_log(copy: Copy) -> tuple[list[dict], object, list[str]]:
@@ -524,9 +526,10 @@ class Gatekeeper:
 
     def _signing_key(self, helper: str):
         """(the helper's private key, None), or (None, why not). The key must be held in
-        keys/ and match the key in the newest slip for the helper."""
+        keys/, match the key in the newest slip for the helper, and the slip must name
+        this copy."""
         try:
-            held = load_helper_keys(self.copy).get(helper)
+            held = load_helper_key(self.copy, helper)
         except CopyError as e:
             return None, f"{e}."
         if held is None:
@@ -536,6 +539,9 @@ class Gatekeeper:
             return None, f"{helper}'s newest slip names no key, so nothing it signs could be checked."
         if slip.key_id != keys.key_id(held.public_key()):
             return None, f"The key held for {helper} is not the key in its slip (version {slip.version})."
+        if slip.copy != self.copy.name:
+            return None, (f"{helper}'s slip (version {slip.version}) binds it to copy "
+                          f"{slip.copy}, not {self.copy.name}.")
         return held, None
 
     def _slip_verdict(self, helper: str, action, facts) -> Verdict:
@@ -595,22 +601,26 @@ class Gatekeeper:
         at = _now()
         slip = self._book.current(helper)
         version = slip.version if slip else None
-        # step 3: the signature, with the key in the newest slip this copy knows
+        # step 3: the signature and the helper's copy, from the newest slip this copy knows.
+        # A record that fails here is not logged and does not move the read position.
+        def forged(headline, reason):
+            return self._stopped(record, headline, reason)
+
+        bad_sig = f"bad signature on record {seq} from {origin}"
         if slip is None:
-            return self._refuse(record, at, _verdict(
-                "signature", f"{helper} has no known slip",
-                f"This copy knows no slip for {helper}, so the signature cannot be checked."))
+            return forged(bad_sig, f"This copy knows no slip for {helper}, so the signature "
+                                   "cannot be checked.")
         if slip.key is None:
-            return self._refuse(record, at, _verdict(
-                "signature", f"{helper}'s slip names no key",
-                f"{helper}'s newest slip (version {version}) has no key, so the signature "
-                "cannot be checked.", slip_version=version))
+            return forged(bad_sig, f"{helper}'s newest slip (version {version}) has no key, "
+                                   "so the signature cannot be checked.")
         if not verify_record(record, slip.key):
-            return self._refuse(record, at, _verdict(
-                "signature", f"signature does not match {helper}'s key",
-                f"The record's signature does not verify with {helper}'s key in its slip "
-                f"(version {version}): it was changed, or signed with another key.",
-                slip_version=version))
+            return forged(bad_sig, f"The record's signature does not verify with {helper}'s key "
+                                   f"in its slip (version {version}): it was changed, or "
+                                   "signed with another key.")
+        if slip.copy != origin:
+            return forged(f"forged record {seq} from {origin}",
+                          f"{helper}'s slip (version {version}) binds it to copy {slip.copy}, "
+                          f"so it cannot write records for {origin}.")
         # step 4 and 5: shape and facts, from THIS copy's store
         try:
             action = actions.from_dict(record["action"])

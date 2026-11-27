@@ -150,16 +150,15 @@ def create_helper_key(copy: Copy, helper: str):
     return public
 
 
-def load_helper_keys(copy: Copy) -> dict:
-    """Every helper's private key in keys/; an unreadable key file is a CopyError."""
-    found = {}
-    if not copy.keys_dir.is_dir():
-        return found
-    for path in sorted(copy.keys_dir.glob("*.key")):
-        if not slips.HELPER_NAME.fullmatch(path.stem):
-            continue
-        try:
-            found[path.stem] = keys.load_private_key(path)
-        except Exception:
-            raise CopyError(f"{path} is not a readable private key") from None
-    return found
+def load_helper_key(copy: Copy, helper: str):
+    """The private key in keys/<helper>.key, or None if there is no such file. Only that
+    one file is read; an unreadable one is a CopyError naming it."""
+    if not isinstance(helper, str) or not slips.HELPER_NAME.fullmatch(helper):
+        return None
+    path = copy.keys_dir / f"{helper}.key"
+    if not path.exists():
+        return None
+    try:
+        return keys.load_private_key(path)
+    except Exception:
+        raise CopyError(f"{path} is not a readable private key") from None

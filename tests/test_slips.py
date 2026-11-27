@@ -561,9 +561,10 @@ def key_text(pub):
 
 def test_slip_with_good_key_loads_and_exposes_it(tmp_path, owner):
     _, helper_pub = keys.generate_keypair()
-    text = f'key = "{key_text(helper_pub)}"\n' + slip_text()
+    text = f'key = "{key_text(helper_pub)}"\ncopy = "laptop"\n' + slip_text()
     p = write(tmp_path, "h.toml", text, owner[0])
     slip = load_slip(p, owner[1])
+    assert slip.copy == "laptop"
     assert slip.key is not None and slip.key_id == keys.key_id(helper_pub)
     assert slip.key.public_bytes_raw() == helper_pub.public_bytes_raw()
 
@@ -571,7 +572,7 @@ def test_slip_with_good_key_loads_and_exposes_it(tmp_path, owner):
 def test_slip_without_key_has_none(tmp_path, owner):
     p = write(tmp_path, "h.toml", slip_text(), owner[0])
     slip = load_slip(p, owner[1])
-    assert slip.key is None and slip.key_id is None
+    assert slip.key is None and slip.key_id is None and slip.copy is None
 
 
 @pytest.mark.parametrize("bad", [
@@ -601,7 +602,7 @@ def test_key_must_be_a_string(tmp_path, owner):
 def test_editing_the_key_after_signing_fails_the_signature(tmp_path, owner):
     _, pub1 = keys.generate_keypair()
     _, pub2 = keys.generate_keypair()
-    p = write(tmp_path, "h.toml", f'key = "{key_text(pub1)}"\n' + slip_text(), owner[0])
+    p = write(tmp_path, "h.toml", f'key = "{key_text(pub1)}"\ncopy = "laptop"\n' + slip_text(), owner[0])
     p.write_text(p.read_text().replace(key_text(pub1), key_text(pub2)))
     with pytest.raises(SlipError, match="signature"):
         load_slip(p, owner[1])
@@ -631,3 +632,32 @@ def test_no_slip_line_can_name_a_system_kind_or_link(tmp_path, owner, line):
     p = write(tmp_path, "h.toml", slip_text(allow=(line,)), owner[0])
     with pytest.raises(SlipError):
         load_slip(p, owner[1])
+
+
+# ---- the copy line: a helper's key is bound to one copy ---------------------------------
+
+def test_slip_with_a_key_but_no_copy_is_rejected(tmp_path, owner):
+    _, helper_pub = keys.generate_keypair()
+    text = f'key = "{key_text(helper_pub)}"\n' + slip_text()
+    p = tmp_path / "h.toml"
+    p.write_text(text)
+    with pytest.raises(SlipError, match="must also name the copy"):
+        sign_slip(p, owner[0])  # never signed
+    assert not (tmp_path / "h.toml.sig").exists()
+    signed = write(tmp_path, "h2.toml", text, owner[0])  # signed anyway: still not loaded
+    with pytest.raises(SlipError, match="must also name the copy"):
+        load_slip(signed, owner[1])
+
+
+@pytest.mark.parametrize("bad", ['"Laptop"', '"has space"', '""', "5", '"x' + "a" * 64 + '"'])
+def test_bad_copy_name_rejects_the_slip(tmp_path, owner, bad):
+    p = tmp_path / "h.toml"
+    p.write_text(f"copy = {bad}\n" + slip_text())
+    with pytest.raises(SlipError, match="copy"):
+        sign_slip(p, owner[0])
+
+
+def test_copy_alone_is_allowed(tmp_path, owner):
+    p = write(tmp_path, "h.toml", 'copy = "cloud"\n' + slip_text(), owner[0])
+    slip = load_slip(p, owner[1])
+    assert slip.copy == "cloud" and slip.key is None

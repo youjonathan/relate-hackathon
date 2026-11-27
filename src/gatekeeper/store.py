@@ -14,7 +14,7 @@ from .actions import (Action, AddItem, AddLink, AttachedLink, EditField, Facts,
 from .cypher import statement_for
 from .schema import INT_MAX, INT_MIN, ITEM_ID, KINDS, SYSTEM_KINDS, SYSTEM_LINKS
 
-REFUSAL_STEPS = ("signature", "slip", "invalid")
+REFUSAL_STEPS = ("slip", "invalid")
 
 
 def _canonical(value) -> str:
@@ -43,7 +43,7 @@ class RefusalItem:
     missing: tuple[str, ...]
     headline: str
     reason: str
-    step: str  # "signature", "slip" or "invalid"
+    step: str  # "slip" or "invalid"
     origin_copy: str
     origin_seq: int
     action_json: str  # the refused action as canonical JSON text
@@ -58,19 +58,22 @@ class DuplicateRefusal(ValueError):
 # ---- fixed ids for system items --------------------------------------------
 
 def _fit(prefix: str, rest: str, hash_basis: str | None = None) -> str:
-    """`<prefix>-<rest>` if that is a valid item id; otherwise a shortened, hashed form.
+    """`<prefix>-<rest>` if `rest` is short and clean enough to never look like a shortened
+    id; otherwise a shortened, hashed form.
 
-    The shortened form keeps what fits of `rest` (lowercased, bad characters turned into
-    hyphens) and ends in 16 hex characters of the sha256 of the full original text, so
-    two different long names stay different.
+    The shortened form is always 64 characters: what fits of `rest` (lowercased, bad
+    characters turned into hyphens, padded with hyphens), a hyphen, then 16 hex characters
+    of the sha256 of the full original text. The plain form is used only when `rest` is no
+    longer than the part the shortened form keeps, so a plain id is always shorter than any
+    shortened one and two different texts never give the same id.
     """
     plain = f"{prefix}-{rest}"
-    if ITEM_ID.fullmatch(plain):
+    room = 64 - len(prefix) - 1 - 1 - 16
+    if ITEM_ID.fullmatch(plain) and len(rest) <= room:
         return plain
     digest = hashlib.sha256((hash_basis or plain).encode("utf-8", "surrogatepass")).hexdigest()[:16]
     clean = re.sub(r"[^a-z0-9-]", "-", rest.lower())
-    room = 64 - len(prefix) - 1 - 1 - len(digest)
-    return f"{prefix}-{clean[:room]}-{digest}"
+    return f"{prefix}-{clean[:room].ljust(room, '-')}-{digest}"
 
 
 def helper_item_id(name: str) -> str:
