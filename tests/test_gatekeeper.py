@@ -267,15 +267,15 @@ def test_lock_retry_succeeds_then_fails_with_one_attempt(copy_dir):
 
 
 def test_second_open_of_open_copy_fails(copy_dir, gk):
-    with pytest.raises(GatekeeperError, match="another program"):
+    with pytest.raises(GatekeeperError, match="another gatekeeper or rebuild"):
         Gatekeeper.open(copy_dir, lock_attempts=3, lock_wait=0.05)
     assert gk.submit(C, {"action": "add_item", "kind": "Task",
                          "fields": {"title": "t"}}).outcome == "accepted"
 
 
 def test_rebuild_refuses_while_running(copy_dir, gk):
-    with pytest.raises(GatekeeperError):
-        Gatekeeper.rebuild(copy_dir)
+    with pytest.raises(GatekeeperError, match="another gatekeeper or rebuild"):
+        Gatekeeper.rebuild(copy_dir, lock_attempts=2, lock_wait=0.05)
     assert not list(copy_dir.glob("graph.*"))
 
 

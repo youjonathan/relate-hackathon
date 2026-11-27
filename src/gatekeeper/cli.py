@@ -123,6 +123,7 @@ def cmd_serve(args) -> int:
             stdin.reconfigure(errors="replace")
         except (AttributeError, ValueError):
             pass
+        noted_failures = 0
         while True:
             line = stdin.readline()
             if line == "":
@@ -134,6 +135,11 @@ def cmd_serve(args) -> int:
             except (ValueError, RecursionError):
                 request = line.strip()  # not JSON: the gatekeeper answers "invalid"
             outcome = gk.submit(args.helper, request)
+            if gk.refusal_log_failures > noted_failures:
+                noted_failures = gk.refusal_log_failures
+                print(f"warning: could not write to {gk.copy.refusals_path.name}; "
+                      f"{noted_failures} refusal(s) are not on record",
+                      file=sys.stderr, flush=True)
             try:
                 sys.stdout.write(json.dumps(outcome.to_dict()) + "\n")
                 sys.stdout.flush()
@@ -176,6 +182,12 @@ def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int]:
 
 def cmd_status(args) -> int:
     copy = Copy.open(args.dir)
+    log = _count_lines(copy.changes_path)
+    try:
+        last = parse_change_record(log[-1])["seq"] if log else 0
+    except ValueError as e:
+        raise CliError(f"the last line of {copy.changes_path.name} is not a finished change "
+                       f"record ({e}); fix or restore the log") from None
     print(f"copy: {copy.name}")
     try:
         kinds, links = _graph_counts(copy.graph_dir)
@@ -186,8 +198,6 @@ def cmd_status(args) -> int:
         by_kind = ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())) or "none"
         print(f"items: {total} ({by_kind})")
         print(f"links: {links}")
-    log = _count_lines(copy.changes_path)
-    last = parse_change_record(log[-1])["seq"] if log else 0
     print(f"last change: {last}")
     book, errors = copy_mod.load_slipbook(copy)
     helpers = sorted({p.name.split(".v")[0] for p in copy.slips_dir.glob("*.toml")})

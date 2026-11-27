@@ -5,6 +5,7 @@ helper's signed slip, applies accepted ones to the store and records them in the
 log. The change log is the truth: the graph can always be rebuilt by replaying it.
 """
 
+import fcntl
 import json
 import os
 import queue
@@ -25,7 +26,7 @@ from . import actions
 from .actions import InvalidAction
 from .copy import Copy, load_slipbook
 from .slips import HELPER_NAME
-from .store import Store
+from .store import Store, same_snapshot
 
 HEADLINE_MAX = 60
 REASON_MAX = 300
@@ -129,6 +130,32 @@ def _is_locked(e: BaseException) -> bool:
     return isinstance(e, relate.OperationalError) and "storage locked" in str(e)
 
 
+def _take_copy_lock(copy: Copy, attempts: int, wait: float) -> int:
+    """Take the copy-level lock (exclusive, non-blocking, retried); returns the open file
+    descriptor, which holds the lock until `_drop_copy_lock`. flock locks belong to the
+    open file, so two openers in one process also exclude each other."""
+    fd = os.open(copy.lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        for attempt in range(1, max(1, attempts) + 1):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return fd
+            except BlockingIOError:
+                if attempt < max(1, attempts):
+                    time.sleep(wait)
+    except BaseException:
+        os.close(fd)
+        raise
+    os.close(fd)
+    raise GatekeeperError(
+        "another gatekeeper or rebuild is using this copy; wait for it to finish and try again")
+
+
+def _drop_copy_lock(fd: int | None) -> None:
+    if fd is not None:
+        os.close(fd)  # closing the descriptor releases the flock
+
+
 def _short(text: str, limit: int) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= limit else text[: limit - 3] + "..."
@@ -149,6 +176,8 @@ class Gatekeeper:
         self._book = None
         self._next_seq = 1
         self._failed: str | None = None
+        self._copy_lock_fd: int | None = None
+        self.refusal_log_failures = 0
 
     @classmethod
     def open(cls, copy_dir, *, lock_attempts: int = 40, lock_wait: float = 0.25) -> "Gatekeeper":
@@ -179,6 +208,8 @@ class Gatekeeper:
             if self._store is not None:
                 self._store.close()
                 self._store = None
+            _drop_copy_lock(self._copy_lock_fd)
+            self._copy_lock_fd = None
             ready.set_exception(e)
             return
         ready.set_result(None)
@@ -195,15 +226,24 @@ class Gatekeeper:
         finally:
             self._store.close()
             self._store = None
+            _drop_copy_lock(self._copy_lock_fd)
+            self._copy_lock_fd = None
 
     def _start(self, attempts: int, wait: float) -> None:
+        # Order matters: the copy lock first, then the store, and only then the log, so
+        # the log is read after any other gatekeeper has finished writing to it.
         c = self.copy
+        self._copy_lock_fd = _take_copy_lock(c, attempts, wait)
+        graph_existed = c.graph_dir.is_dir()  # Store.open creates the folder
+        self._store = self._open_store(attempts, wait)
         records = _read_log(c.changes_path, c.name)
-        if records and not c.graph_dir.is_dir():
+        if records and not graph_existed:
+            self._store.close()  # drop the empty folder Store.open just made
+            self._store = None
+            shutil.rmtree(c.graph_dir, ignore_errors=True)
             raise GatekeeperError(
                 "the graph folder is missing but the change log has entries; "
                 "not starting. Rebuild the graph from the log.")
-        self._store = self._open_store(attempts, wait)
         with tempfile.TemporaryDirectory(prefix="gatekeeper-check-") as tmp:
             with Store.open(Path(tmp) / "graph") as check:
                 try:
@@ -211,7 +251,7 @@ class Gatekeeper:
                 except GatekeeperError as e:
                     raise GatekeeperError(f"{e}; not starting. Rebuild the graph.") from None
                 expected = check.snapshot()
-        if self._store.snapshot() != expected:
+        if not same_snapshot(self._store.snapshot(), expected):
             raise GatekeeperError(
                 "the graph does not match the change log (something changed it outside "
                 "the gatekeeper, or a write was not logged); not starting. "
@@ -361,12 +401,13 @@ class Gatekeeper:
                 "missing": list(out.missing), "slip_version": out.slip_version,
                 "request": logged})
         except Exception:
-            pass  # a refusal that cannot be noted must not turn into a crash
+            # a refusal that cannot be noted must not turn into a crash; it is counted
+            self.refusal_log_failures += 1
 
     # -- rebuild --
 
     @staticmethod
-    def rebuild(copy_dir) -> Path | None:
+    def rebuild(copy_dir, *, lock_attempts: int = 40, lock_wait: float = 0.25) -> Path | None:
         """Rebuild graph/ by replaying changes.jsonl. Run it with no gatekeeper running.
 
         The old graph/ is moved to graph.before-rebuild-<UTC timestamp>/ (never deleted);
@@ -379,6 +420,14 @@ class Gatekeeper:
             copy = Copy.open(copy_dir)
         except CopyError as e:
             raise GatekeeperError(str(e)) from None
+        fd = _take_copy_lock(copy, lock_attempts, lock_wait)
+        try:
+            return Gatekeeper._rebuild_locked(copy)
+        finally:
+            _drop_copy_lock(fd)
+
+    @staticmethod
+    def _rebuild_locked(copy: Copy) -> Path | None:
         records = _read_log(copy.changes_path, copy.name)
         if copy.graph_dir.is_dir():
             try:

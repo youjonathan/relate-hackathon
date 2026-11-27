@@ -33,7 +33,7 @@ def test_add_item_sets_created_by(store):
     r = store.apply(AddItem("Task", "task-1", {"title": "t"}), "cloud-helper")
     assert r.outcome == "applied" and r.current_value is None
     assert store.snapshot() == {"items": [
-        {"kind": "Task", "id": "task-1", "fields": {"created_by": "cloud-helper", "title": "t"}}],
+        {"labels": ["Task"], "id": "task-1", "fields": {"created_by": "cloud-helper", "title": "t"}}],
         "links": []}
     json.dumps(store.snapshot())
 
