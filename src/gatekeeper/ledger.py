@@ -1,10 +1,15 @@
-"""Who last wrote each field, and which clashes exist (docs/clashes.md).
+"""Who wrote each field, and which clashes exist (docs/clashes.md).
 
 Pure Python, no database. A copy keeps one `Ledger`, fed with every entry in log order, so
 the gatekeeper at arrival time and the replay at start-up (and `rebuild`) make exactly the
 same decision about an incoming edit: apply it, call it the same value, move a side of a
-waiting clash, drop it as overtaken by a settlement, or start a clash. The decision uses what
-the record says its sender had seen (`seen`, signed) and nothing else the sender could vary.
+waiting clash, leave it out because a clash is waiting, drop it as overtaken by a settlement,
+or start a clash. The decision uses what the record says its sender had seen (`seen`, signed)
+and nothing else the sender could vary.
+
+A copy's list of **writes** of a field holds every record in its log that wrote the field,
+whatever became of it (applied, the same value, a clash side, overtaken); a refused record is
+not in it. Changes of the field (what the graph holds) are tracked separately in `current`.
 """
 
 from dataclasses import dataclass
@@ -14,9 +19,9 @@ from .store import ClashError, ClashItem, clash_id_for
 
 
 @dataclass
-class Setter:
-    """One applied record that set a field: an add_item that held it, an edit_field on it, or
-    a settlement on it (`kind` is `settle`, and `clash_id` names the clash settled)."""
+class Write:
+    """One record in the log that wrote a field: an add_item that held it, an edit_field on
+    it, or a settlement on it (`kind` is `settle`, and `clash_id` names the clash settled)."""
 
     record: dict
     value: object
@@ -41,7 +46,7 @@ class ClashState:
     clash_id: str
     item_id: str
     field: str
-    base: dict
+    base: list  # the base vector: sorted [copy, seq] pairs
     sides: dict  # copy -> (copy, seq, helper, value), each copy's latest record
     settled: bool = False
     gone: bool = False  # the two sides came to agree; the clash was dropped
@@ -53,12 +58,13 @@ class Decision:
 
     kind: `normal` (apply it), `same` (this copy holds that value already: log stale),
     `update` (move `side` of waiting clash `clash_id`; with `dissolve` the two sides now hold
-    the same value, so the clash is dropped), `superseded` (a settlement,
+    the same value, so the clash is dropped), `frozen` (a clash is waiting on the field
+    between two other copies: log stale, change nothing), `superseded` (a settlement,
     `clash_id`, overtook it) or `clash` (start `clash_id` from `base`, with `sides`)."""
 
     kind: str
     clash_id: str | None = None
-    base: dict | None = None
+    base: list | None = None
     side: tuple | None = None
     sides: tuple | None = None
     dissolve: bool = False
@@ -80,15 +86,12 @@ def value_written(record: dict, item_id: str, field: str):
 
 class Ledger:
     def __init__(self):
-        self.setters: dict[tuple[str, str], list[Setter]] = {}
+        self.writes: dict[tuple[str, str], list[Write]] = {}
+        self.current: dict[tuple[str, str], object] = {}  # the value the graph holds
         self.clashes: dict[str, ClashState] = {}
-        self.known: dict[tuple[str, int], dict] = {}  # (copy, seq) -> record, setters only
+        self.known: dict[tuple[str, int], dict] = {}  # (copy, seq) -> record, writers only
 
     # -- reading --
-
-    def last_setter(self, item_id: str, field: str) -> Setter | None:
-        found = self.setters.get((item_id, field))
-        return found[-1] if found else None
 
     def waiting_on(self, item_id: str, field: str) -> ClashState | None:
         """The waiting clash on this field, if any (the freeze looks here)."""
@@ -97,33 +100,53 @@ class Ledger:
                 return c
         return None
 
+    def base_of(self, record: dict, last: Write, writes: list[Write]) -> list:
+        """The base vector of a concurrent `record` and this copy's last write `last`: for
+        each copy, the newest write of it that both saw. Both copies compute the same one,
+        because every write both saw is in both copies' lists."""
+        saw_r = {(w.copy, w.seq) for w in writes if saw(record, w.record)}
+        saw_l = {(w.copy, w.seq) for w in writes
+                 if w is not last and saw(last.record, w.record)}
+        top: dict[str, int] = {}
+        for copy, seq in saw_r & saw_l:
+            top[copy] = max(top.get(copy, 0), seq)
+        return sorted([copy, seq] for copy, seq in top.items())
+
     def decide(self, record: dict) -> Decision:
         """The one decision about an incoming helper `edit_field` (never a settlement)."""
         act = record["action"]
         item_id, field = act["item_id"], act["field"]
-        setters = self.setters.get((item_id, field))
-        if not setters:
+        key = (item_id, field)
+        writes = self.writes.get(key)
+        if not writes:
             return NORMAL
-        last = setters[-1]
-        if saw(record, last.record):
-            return NORMAL
-        settles = [s for s in setters if s.kind == "settle"]
-        if settles and not saw(record, settles[-1].record):
-            return Decision("superseded", clash_id=settles[-1].clash_id)
+        current = self.current.get(key)
         waiting = self.waiting_on(item_id, field)
-        if waiting is not None and record["copy"] in waiting.sides:
+        if waiting is not None:  # a waiting clash is never bypassed, whatever `seen` says
+            if record["copy"] not in waiting.sides:
+                return Decision("frozen")
             others = [v for c, v in waiting.sides.items() if c != record["copy"]]
             same = len(others) == 1 and canonical(others[0][3]) == canonical(act["value"])
             return Decision("update", clash_id=waiting.clash_id, dissolve=same,
                             side=(record["copy"], record["seq"], record["helper"], act["value"]))
-        if canonical(last.value) == canonical(act["value"]):
+        last = writes[-1]
+        if saw(record, last.record):
+            return NORMAL
+        settles = [w for w in writes if w.kind == "settle"]
+        if settles and not saw(record, settles[-1].record):
+            return Decision("superseded", clash_id=settles[-1].clash_id)
+        if canonical(current) == canonical(act["value"]):
             return Decision("same")
-        base = next((s for s in reversed(setters) if saw(record, s.record)), setters[0])
-        base_ref = {"copy": base.copy, "seq": base.seq}
+        mine = next((w for w in reversed(writes)
+                     if w.copy != record["copy"] and canonical(w.value) == canonical(current)),
+                    None)
+        if mine is None:  # nothing this copy wrote holds the value: nothing to clash with
+            return Decision("same")
+        base = self.base_of(record, last, writes)
         return Decision(
-            "clash", clash_id=clash_id_for(item_id, field, base.copy, base.seq), base=base_ref,
+            "clash", clash_id=clash_id_for(item_id, field, base), base=base,
             sides=((record["copy"], record["seq"], record["helper"], act["value"]),
-                   (last.copy, last.seq, last.helper, last.value)))
+                   (mine.copy, mine.seq, mine.helper, mine.value)))
 
     def clash_item(self, record: dict, d: Decision) -> ClashItem:
         act = record["action"]
@@ -155,40 +178,59 @@ class Ledger:
         if record["action"].get("action") in ("add_item", "edit_field"):
             self.known[(record["copy"], record["seq"])] = record
 
+    def _write(self, record: dict, item_id: str, field: str, value, kind="set",
+               clash_id=None, holds=True) -> None:
+        key = (item_id, field)
+        self.writes.setdefault(key, []).append(Write(record, value, kind, clash_id))
+        if holds:
+            self.current[key] = value
+
     def applied(self, record: dict) -> None:
-        """An add_item or edit_field was applied (own or received), or a settlement was
-        applied with `settled`: it is the latest setter of each field it set."""
+        """An add_item or edit_field was applied (own or received): it is the newest write of
+        each field it set, and the graph holds its value."""
         self.note_known(record)
         act = record["action"]
         match act.get("action"):
             case "add_item":
                 for field, value in act["fields"].items():
-                    self.setters.setdefault((act["item_id"], field), []).append(
-                        Setter(record, value))
+                    self._write(record, act["item_id"], field, value)
             case "edit_field":
-                self.setters.setdefault((act["item_id"], act["field"]), []).append(
-                    Setter(record, act["value"]))
+                self._write(record, act["item_id"], act["field"], act["value"])
+
+    def unapplied(self, record: dict) -> None:
+        """An edit_field that was logged without changing the graph (stale, the same value,
+        a clash side, overtaken): still a write of the field."""
+        self.note_known(record)
+        act = record["action"]
+        if act.get("action") == "edit_field":
+            self._write(record, act["item_id"], act["field"], act["value"], holds=False)
+
+    def removed(self, item_id: str) -> None:
+        """The item was removed: its waiting clashes are closed (settled, no winner)."""
+        for c in self.clashes.values():
+            if c.item_id == item_id and not c.settled and not c.gone:
+                c.settled = True
 
     def clash_made(self, record: dict, d: Decision) -> None:
-        self.note_known(record)
+        self.unapplied(record)
         act = record["action"]
         self.clashes[d.clash_id] = ClashState(
             d.clash_id, act["item_id"], act["field"], d.base, {s[0]: s for s in d.sides})
 
     def clash_updated(self, record: dict, d: Decision) -> None:
-        self.note_known(record)
+        self.unapplied(record)
         state = self.clashes[d.clash_id]
         state.sides[d.side[0]] = d.side
         state.gone = d.dissolve
 
     def settled(self, record: dict, set_field: bool) -> None:
-        """A settlement the store applied. It is a setter only if it set the field."""
+        """A settlement the store applied: a write of the field, and the graph holds its
+        value if the store set it."""
         act = record["action"]
         state = self.clashes.get(act["clash_id"])
         if state is None:  # made from the settlement itself (Store.apply_settlement)
             state = self.clashes[act["clash_id"]] = ClashState(
-                act["clash_id"], act["item_id"], act["field"],
-                {"copy": act["base_copy"], "seq": act["base_seq"]}, {})
+                act["clash_id"], act["item_id"], act["field"], act["base"], {})
         state.settled, state.gone = True, False
         for role in ("winner", "loser"):
             copy, seq = act[f"{role}_copy"], act[f"{role}_seq"]
@@ -196,6 +238,5 @@ class Ledger:
             known = self.known.get((copy, seq))
             helper = known["helper"] if known else state.sides[copy][2]
             state.sides[copy] = (copy, seq, helper, value)
-        if set_field:
-            self.setters.setdefault((act["item_id"], act["field"]), []).append(
-                Setter(record, act["value"], "settle", act["clash_id"]))
+        self._write(record, act["item_id"], act["field"], act["value"], "settle",
+                    act["clash_id"], holds=set_field)

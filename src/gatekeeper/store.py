@@ -134,10 +134,15 @@ def refusal_id_for(origin_copy: str, origin_seq: int) -> str:
     return _fit("refusal", f"{origin_copy}-{origin_seq}")
 
 
-def clash_id_for(item_id: str, field: str, base_copy: str, base_seq: int) -> str:
-    """`clash-` and 16 hex of the sha256 of the canonical JSON of
-    `[item_id, field, base_copy, base_seq]`: the base is the last record both sides had seen."""
-    digest = hashlib.sha256(_canonical_bytes([item_id, field, base_copy, base_seq])).hexdigest()[:16]
+CLOSED_NOTE = "closed: the item was removed"
+
+
+def clash_id_for(item_id: str, field: str, base: list) -> str:
+    """`clash-` and 16 hex of the sha256 of the canonical JSON of `[item_id, field, base]`:
+    `base` is the base vector, a list of `[copy, seq]` pairs (for each copy, the newest write
+    of the field that both sides had seen), sorted by copy."""
+    digest = hashlib.sha256(_canonical_bytes(
+        [item_id, field, sorted([c, n] for c, n in base)])).hexdigest()[:16]
     return f"clash-{digest}"
 
 
@@ -640,11 +645,19 @@ class Store:
         finally:
             conn.autocommit = True
 
+    def close_clashes_on(self, item_id: str) -> None:
+        """The item was removed: every waiting clash on it is closed, marked settled with no
+        winner and a note saying why (a closed clash freezes nothing and a later settlement of
+        it is refused). Both copies do this when the removal record is applied."""
+        self._conn.execute(
+            "MATCH (c:Clash {item_id: $id}) WHERE c.status = 'waiting' "
+            "SET c.status = 'settled', c.note = $note",
+            {"id": item_id, "note": CLOSED_NOTE})
+
     def _write_missing_clash(self, action: dict, helpers: dict) -> None:
         """Inside the settlement's transaction: make the clash a settlement names but this copy
         lacks, from the two sides the settlement states. Raises ClashError."""
-        want = clash_id_for(action["item_id"], action["field"], action["base_copy"],
-                            action["base_seq"])
+        want = clash_id_for(action["item_id"], action["field"], action["base"])
         if want != action["clash_id"]:
             raise ClashError(f"no clash {action['clash_id']}")
         sides = []

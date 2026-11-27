@@ -88,7 +88,7 @@ def test_permission_layer_names_are_system_names_helpers_cannot_use():
 def test_clash_kinds_and_links():
     assert SYSTEM_KINDS["Clash"] == frozenset({
         "item_id", "field", "status", "settled_value", "winner_copy", "winner_seq",
-        "settled_by", "settle_copy", "settle_seq", "settled_at"})
+        "settled_by", "settle_copy", "settle_seq", "settled_at", "note"})
     assert SYSTEM_KINDS["ClashValue"] == frozenset({"value", "copy", "seq", "helper"})
     assert SYSTEM_LINKS["ON"] == frozenset(("Clash", k) for k in KINDS)
     assert SYSTEM_LINKS["OFFERS"] == frozenset({("Clash", "ClashValue")})

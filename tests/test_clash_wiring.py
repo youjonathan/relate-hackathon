@@ -92,7 +92,7 @@ def test_a_clash_is_the_same_item_on_both_copies_and_each_keeps_its_value(world)
     entry = json.loads((world.laptop / "changes.jsonl").read_text().splitlines()[-1])
     assert set(entry) == {"n", "kind", "at", "record", "clash_id", "base"}
     assert entry["clash_id"] == cid and entry["record"]["copy"] == "cloud"
-    assert entry["base"]["seq"] >= 1  # the last record both sides had seen
+    assert entry["base"] and all(n >= 1 for _, n in entry["base"])  # newest shared write per copy
 
 
 def test_the_same_value_on_both_sides_is_not_a_clash(world):
@@ -204,9 +204,9 @@ def settle_action(cid, **over):
     base = {"action": "settle_clash", "clash_id": cid, "item_id": "task-12", "field": "status",
             "value": "done", "winner_copy": "cloud", "winner_seq": CLOUD_SEQ,
             "loser_copy": "laptop", "loser_seq": LAPTOP_SEQ, "loser_value": "doing",
-            "base_copy": "laptop", "base_seq": 2}
+            "base": [["laptop", 2]]}
     if cid in BASES:
-        base.update(base_copy=BASES[cid]["copy"], base_seq=BASES[cid]["seq"])
+        base.update(base=BASES[cid])
     return {**base, **over}
 
 

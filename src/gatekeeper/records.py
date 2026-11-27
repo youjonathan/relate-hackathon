@@ -29,8 +29,7 @@ _KIND_KEYS = {
 }
 _CLASH_KINDS = ("clash", "clash_update", "superseded")
 _SETTLE_KEYS = {"action", "clash_id", "item_id", "field", "value", "winner_copy", "winner_seq",
-                "loser_copy", "loser_seq", "loser_value", "base_copy", "base_seq"}
-_BASE_KEYS = {"copy", "seq"}
+                "loser_copy", "loser_seq", "loser_value", "base"}
 _VERDICT_KEYS = {"step", "headline", "reason", "missing", "slip_version"}
 
 
@@ -130,7 +129,8 @@ def check_settlement(act: dict) -> None:
             raise RecordError(f"bad {key} in settle_clash")
     if not isinstance(act["field"], str) or not schema.IDENTIFIER.fullmatch(act["field"]):
         raise RecordError("bad field in settle_clash")
-    for side in ("winner", "loser", "base"):
+    check_base(act["base"])
+    for side in ("winner", "loser"):
         if not isinstance(act[f"{side}_copy"], str) or not HELPER_NAME.fullmatch(act[f"{side}_copy"]):
             raise RecordError(f"bad {side}_copy in settle_clash")
         if not _is_int(act[f"{side}_seq"]) or act[f"{side}_seq"] < 1:
@@ -169,10 +169,11 @@ def stale_entry(n: int, at: str, record: dict, current_value) -> dict:
             "current_value": current_value}
 
 
-def clash_entry(n: int, at: str, record: dict, clash_id: str, base: dict) -> dict:
-    """The record that arrived and clashed with this copy's own writes; `base` is the
-    `{copy, seq}` of the last record both sides had seen. Everything else (the two sides) is
-    worked out again from the log, never stored."""
+def clash_entry(n: int, at: str, record: dict, clash_id: str, base: list) -> dict:
+    """The record that arrived and clashed with this copy's own writes; `base` is the base
+    vector, a sorted list of `[copy, seq]`: for each copy, the newest write of it that both
+    sides had seen. Everything else (the two sides) is worked out again from the log, never
+    stored."""
     return {"n": n, "kind": "clash", "at": at, "record": record, "clash_id": clash_id,
             "base": base}
 
@@ -204,13 +205,22 @@ def _check_verdict(v) -> None:
         raise RecordError("verdict slip_version must be a whole number or null")
 
 
-def _check_base(v) -> None:
-    if not isinstance(v, dict) or v.keys() != _BASE_KEYS:
-        raise RecordError("base needs exactly: copy, seq")
-    if not isinstance(v["copy"], str) or not HELPER_NAME.fullmatch(v["copy"]):
-        raise RecordError("bad copy name in base")
-    if not _is_int(v["seq"]) or v["seq"] < 1:
-        raise RecordError("base seq must be a whole number, 1 or more")
+def check_base(v) -> None:
+    """A base vector: a list of `[copy, seq]` pairs, one per copy, sorted by copy name."""
+    if not isinstance(v, list):
+        raise RecordError("base must be a list of [copy, seq] pairs")
+    names = []
+    for pair in v:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise RecordError("each base entry must be a [copy, seq] pair")
+        copy, seq = pair
+        if not isinstance(copy, str) or not HELPER_NAME.fullmatch(copy):
+            raise RecordError("bad copy name in base")
+        if not _is_int(seq) or seq < 1:
+            raise RecordError("base seq must be a whole number, 1 or more")
+        names.append(copy)
+    if names != sorted(set(names)):
+        raise RecordError("base must list each copy once, sorted by copy name")
 
 
 def _no_constant(name: str):
@@ -245,7 +255,7 @@ def parse_entry(line: str) -> dict:
         if not isinstance(e["clash_id"], str) or not schema.ITEM_ID.fullmatch(e["clash_id"]):
             raise RecordError("bad clash_id")
     if kind == "clash":
-        _check_base(e["base"])
+        check_base(e["base"])
     if kind == "stale" and e["current_value"] is not None and not _is_value(e["current_value"]):
         raise RecordError("current_value must be a string, number, true/false or null")
     return e

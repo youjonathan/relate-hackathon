@@ -43,7 +43,7 @@ SYSTEM_KINDS: dict[str, frozenset[str]] = {
     # times, so both copies hold identical Clash items.
     "Clash": frozenset({"item_id", "field", "status", "settled_value", "winner_copy",
                         "winner_seq", "settled_by", "settle_copy", "settle_seq",
-                        "settled_at"}),
+                        "settled_at", "note"}),
     "ClashValue": frozenset({"value", "copy", "seq", "helper"}),
 }
 

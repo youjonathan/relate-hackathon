@@ -377,7 +377,7 @@ def test_both_sides_edit_the_same_field_and_each_records_a_clash(world):
     assert log_kinds(world.laptop)[-1] == "clash" and log_kinds(world.cloud)[-1] == "clash"
     clash = lines(world.laptop / "changes.jsonl")[-1]
     assert set(clash) == {"n", "kind", "at", "record", "clash_id", "base"}
-    assert clash["clash_id"].startswith("clash-") and clash["base"]["seq"] >= 1
+    assert clash["clash_id"].startswith("clash-") and clash["base"] and all(n >= 1 for _, n in clash["base"])
     status = lambda gk: next(i for i in gk.snapshot()["items"]
                              if i["id"] == "task-12")["fields"]["status"]
     assert status(laptop) == "doing" and status(cloud) == "done"

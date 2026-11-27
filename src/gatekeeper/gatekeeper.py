@@ -264,6 +264,9 @@ def _replay_applied(e: dict, store: Store, ledger: Ledger, owner_key_id: str) ->
     if result.outcome != "applied":
         raise GatekeeperError(f"{result.outcome}: {result.detail}")
     ledger.applied(rec)
+    if act["action"] == "remove_item":
+        store.close_clashes_on(act["item_id"])
+        ledger.removed(act["item_id"])
 
 
 def _replay_edit_outcome(e: dict, store: Store, ledger: Ledger) -> None:
@@ -273,8 +276,8 @@ def _replay_edit_outcome(e: dict, store: Store, ledger: Ledger) -> None:
     if kind == "stale":
         if act["action"] != "edit_field":
             raise GatekeeperError("a stale entry must hold an edit_field record")
-        if d.kind == "same":
-            current = ledger.last_setter(act["item_id"], act["field"]).value
+        if d.kind in ("same", "frozen"):
+            current = ledger.current.get((act["item_id"], act["field"]))
         elif d.kind == "normal":
             result = store.apply(actions.from_dict(act), rec["helper"])
             if result.outcome != "stale":
@@ -284,7 +287,7 @@ def _replay_edit_outcome(e: dict, store: Store, ledger: Ledger) -> None:
             raise GatekeeperError(f"this record should have been logged as {d.kind}, not stale")
         if canonical(current) != canonical(e["current_value"]):
             raise GatekeeperError("the logged current value is not the value this copy held")
-        ledger.note_known(rec)
+        ledger.unapplied(rec)
         return
     want = {"clash": "clash", "clash_update": "update", "superseded": "superseded"}[kind]
     if d.kind != want:
@@ -300,7 +303,7 @@ def _replay_edit_outcome(e: dict, store: Store, ledger: Ledger) -> None:
         store.apply_clash_update(d.clash_id, d.side, d.dissolve)
         ledger.clash_updated(rec, d)
     else:
-        ledger.note_known(rec)
+        ledger.unapplied(rec)
 
 
 def _utc_stamp() -> str:
@@ -584,7 +587,7 @@ class Gatekeeper:
                   "winner_copy": winner["copy"], "winner_seq": winner["seq"],
                   "loser_copy": loser["copy"], "loser_seq": loser["seq"],
                   "loser_value": loser["value"],
-                  "base_copy": state.base["copy"], "base_seq": state.base["seq"]}
+                  "base": state.base}
         seq, at = self._next_seq, _now()
         try:
             set_field = self._store.apply_settlement(
@@ -719,6 +722,7 @@ class Gatekeeper:
         self._next_n += 1
         self._own_records.append(record)
         self._ledger.applied(record)
+        self._removed(action)
         return out("accepted", helper, f"{helper}: {result.detail}", f"{result.detail}.",
                    seq=seq, item_id=item, slip_version=verdict.slip_version)
 
@@ -858,6 +862,7 @@ class Gatekeeper:
             if not self._log_arrival(entry):
                 return self._stopped(record, "gatekeeper stopped", self._failed)
             self._ledger.applied(record)
+            self._removed(action)
             return done("received", f"{helper}: {result.detail}", f"{result.detail}.",
                         slip_version=verdict.slip_version)
         if result.outcome == "stale":
@@ -866,11 +871,24 @@ class Gatekeeper:
             "invalid", "the change is not valid here", f"{result.detail}.",
             slip_version=verdict.slip_version))
 
+    def _removed(self, action) -> None:
+        """An item was removed (here or by a record that arrived): its waiting clashes are
+        closed (docs/clashes.md). The store is changed first; a failure here stops the
+        gatekeeper like any other write that cannot be finished."""
+        if isinstance(action, actions.RemoveItem):
+            try:
+                self._store.close_clashes_on(action.item_id)
+            except Exception:
+                self._failed = ("A removal was applied but its clashes could not be closed; "
+                                "the gatekeeper has stopped. Restart it and rebuild the graph.")
+                raise
+            self._ledger.removed(action.item_id)
+
     def _stale(self, record, at, current, detail, verdict, done) -> ArrivalOutcome:
         """An edit that changes nothing here: logged as stale, the graph is unchanged."""
         if not self._log_arrival(stale_entry(self._next_n, at, record, current)):
             return self._stopped(record, "gatekeeper stopped", self._failed)
-        self._ledger.note_known(record)
+        self._ledger.unapplied(record)
         return done("stale", f"{record['helper']}: changed here since it was read",
                     f"{detail}.", slip_version=verdict.slip_version)
 
@@ -880,14 +898,15 @@ class Gatekeeper:
         origin, helper = record["copy"], record["helper"]
         version = verdict.slip_version
         field = f"{action.item_id} {action.field}"
-        if d.kind == "same":
-            last = self._ledger.last_setter(action.item_id, action.field)
-            return self._stale(record, at, last.value, f"{field} already holds that value",
-                               verdict, done)
+        if d.kind in ("same", "frozen"):
+            current = self._ledger.current.get((action.item_id, action.field))
+            why = (f"{field} already holds that value" if d.kind == "same" else
+                   f"{field} is waiting in a clash between two other copies")
+            return self._stale(record, at, current, why, verdict, done)
         if d.kind == "superseded":
             if not self._log_arrival(superseded_entry(self._next_n, at, record, d.clash_id)):
                 return self._stopped(record, "gatekeeper stopped", self._failed)
-            self._ledger.note_known(record)
+            self._ledger.unapplied(record)
             return done("superseded", f"{helper}: the owner settled {action.field} meanwhile",
                         f"{field} was settled in {d.clash_id} by the owner without this "
                         "change; the owner's value stands.", slip_version=version,

@@ -19,7 +19,7 @@ AT = "2026-11-26T12:00:00Z"
 
 
 def make_item(sides=(CLOUD, LAPTOP), item_id="task-12", field="status"):
-    return ClashItem(clash_id_for(item_id, field, "laptop", 2), item_id, field, tuple(sides))
+    return ClashItem(clash_id_for(item_id, field, [["laptop", 2]]), item_id, field, tuple(sides))
 
 
 def cv(clash_id, copy):
@@ -48,7 +48,7 @@ def settle_action(clash_id, winner=CLOUD, item_id="task-12", field="status", val
             "field": field, "value": winner[3] if value is None else value,
             "winner_copy": winner[0], "winner_seq": winner[1],
             "loser_copy": loser[0], "loser_seq": loser[1], "loser_value": loser[3],
-            "base_copy": "laptop", "base_seq": 2}
+            "base": [["laptop", 2]]}
 
 
 def settle(store, action, seq=1, helpers=None):
@@ -58,13 +58,14 @@ def settle(store, action, seq=1, helpers=None):
 # ---- ids -------------------------------------------------------------------
 
 def test_clash_id_comes_from_the_item_field_and_base():
-    a = clash_id_for("task-12", "status", "laptop", 2)
+    a = clash_id_for("task-12", "status", [["laptop", 2]])
     assert a.startswith("clash-") and len(a) == len("clash-") + 16 and ITEM_ID.fullmatch(a)
-    assert a == clash_id_for("task-12", "status", "laptop", 2)
-    for other in (clash_id_for("task-13", "status", "laptop", 2),
-                  clash_id_for("task-12", "title", "laptop", 2),
-                  clash_id_for("task-12", "status", "cloud", 2),
-                  clash_id_for("task-12", "status", "laptop", 3)):
+    assert a == clash_id_for("task-12", "status", [["laptop", 2]])
+    for other in (clash_id_for("task-13", "status", [["laptop", 2]]),
+                  clash_id_for("task-12", "title", [["laptop", 2]]),
+                  clash_id_for("task-12", "status", [["cloud", 2]]),
+                  clash_id_for("task-12", "status", [["laptop", 3]]),
+                  clash_id_for("task-12", "status", [["cloud", 2], ["laptop", 2]])):
         assert other != a
 
 
@@ -220,7 +221,7 @@ def test_explain_and_list_while_waiting(seeded):
         "item_title": "Add password reset email", "field": "status", "status": "waiting",
         "values": [{"copy": "cloud", "seq": 5, "helper": "cloud-helper", "value": "done"},
                    {"copy": "laptop", "seq": 16, "helper": "laptop-helper", "value": "doing"}],
-        "winning_value": None, "winner_copy": None, "winner_seq": None, "settled_by": None}
+        "winning_value": None, "winner_copy": None, "winner_seq": None, "settled_by": None, "note": None}
     assert seeded.clashes() == [{
         "id": item.clash_id, "item_id": "task-12", "field": "status", "status": "waiting",
         "values": [{"copy": "cloud", "seq": 5, "helper": "cloud-helper", "value": "done"},
@@ -365,7 +366,7 @@ def test_a_missing_clash_is_not_made_if_a_record_is_unknown_or_the_id_is_wrong(s
         settle(seeded, settle_action(cid))
     helpers = {("cloud", 5): "cloud-helper", ("laptop", 16): "laptop-helper"}
     with pytest.raises(ClashError, match="no clash"):
-        settle(seeded, {**settle_action(cid), "base_seq": 3}, helpers=helpers)
+        settle(seeded, {**settle_action(cid), "base": [["laptop", 3]]}, helpers=helpers)
     with pytest.raises(ClashError, match="no clash"):
         settle(seeded, settle_action("clash-0000000000000000"), helpers=helpers)
     assert same_snapshot(before, seeded.snapshot())
@@ -460,7 +461,7 @@ def test_a_clash_never_blocks_removing_its_item(waiting):
 
 def test_item_with_only_a_clash_attached_is_removable(seeded):
     seeded.apply(AddItem("Note", "note-1", {"text": "t"}), "cloud-helper")
-    note_clash = ClashItem(clash_id_for("note-1", "text", "laptop", 2), "note-1", "text",
+    note_clash = ClashItem(clash_id_for("note-1", "text", [["laptop", 2]]), "note-1", "text",
                            (CLOUD, LAPTOP))
     seeded.apply_clash(note_clash)
     assert [l for l in seeded.snapshot()["links"] if l[1] == "ON"]

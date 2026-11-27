@@ -412,7 +412,9 @@ def cmd_clash(args) -> int:
     for v in c["values"]:
         print(f"value: {_show(v['value'])}, written by {v['helper']} on copy {v['copy']} "
               f"(record {v['seq']})")
-    if c["status"] == "settled":
+    if c["status"] == "settled" and c.get("note"):
+        print(f"closed: {c['note']}; nobody settled it")
+    elif c["status"] == "settled":
         print(f"settled: {_show(c['winning_value'])} won (from copy {c['winner_copy']}, "
               f"record {c['winner_seq']}); settled by the owner key {c['settled_by']}")
     else:

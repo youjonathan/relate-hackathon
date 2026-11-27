@@ -16,7 +16,7 @@ EXPLAIN_CLASH = (
     "c.field AS field, c.status AS status, "
     "collect({copy: v.copy, seq: v.seq, helper: h.name, value: v.value}) AS values, "
     "w.value AS winning_value, w.copy AS winner_copy, w.seq AS winner_seq, "
-    "c.settled_by AS settled_by"
+    "c.settled_by AS settled_by, c.note AS note"
 )
 
 # Every clash (or only the waiting ones) with its offered values.

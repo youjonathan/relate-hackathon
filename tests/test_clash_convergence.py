@@ -9,6 +9,7 @@ import pytest
 
 from gatekeeper import keys
 from gatekeeper.gatekeeper import Gatekeeper, GatekeeperError
+from gatekeeper.ledger import Ledger
 from gatekeeper.records import make_record
 from gatekeeper.store import clash_value_id_for, same_snapshot
 from gatekeeper.sync import export_records, pull, sync
@@ -188,6 +189,133 @@ def test_a_same_value_is_not_a_clash_and_converges(world):
     same_everything(laptop, cloud)
 
 
+def one_identical_clash(world, laptop, cloud):
+    """Swap records; both copies show exactly one clash, and it is the same one."""
+    quiet(world, laptop, cloud)
+    assert len(waiting(laptop)) == len(waiting(cloud)) == 1
+    assert clash_items(laptop) == clash_items(cloud)
+    assert waiting(laptop)[0]["id"] == waiting(cloud)[0]["id"]
+    return waiting(laptop)[0]["id"]
+
+
+def test_s1_same_value_on_both_copies_then_a_new_disagreement(world):
+    """Both copies set `done` while apart (each logs the other's as stale); then the laptop
+    sets `doing` and the cloud `blocked`. One disagreement, one clash, whoever settles it."""
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "done")
+    edit(cloud, C, "done")
+    quiet(world, laptop, cloud)
+    assert "stale" in log_kinds(world.laptop) and "stale" in log_kinds(world.cloud)
+    edit(laptop, L, "doing", last_seen="done")
+    edit(cloud, C, "blocked", last_seen="done")
+    cid = one_identical_clash(world, laptop, cloud)
+    assert laptop.settle(cid, "cloud", world.owner).outcome == "accepted"
+    quiet(world, laptop, cloud)
+    same_everything(laptop, cloud)
+    assert status(laptop) == status(cloud) == "blocked"
+
+
+def test_s3_a_clash_that_dissolves_then_a_new_round_of_edits(world):
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "doing")
+    edit(cloud, C, "review")
+    sync(cloud, world.shared)
+    edit(cloud, C, "doing", last_seen="review")
+    quiet(world, laptop, cloud)
+    assert not waiting(laptop) and not waiting(cloud)
+    same_everything(laptop, cloud)
+    edit(laptop, L, "done", last_seen="doing")
+    edit(cloud, C, "blocked", last_seen="doing")
+    cid = one_identical_clash(world, laptop, cloud)
+    assert laptop.settle(cid, "laptop", world.owner).outcome == "accepted"
+    quiet(world, laptop, cloud)
+    same_everything(laptop, cloud)
+    assert status(laptop) == status(cloud) == "done"
+
+
+def test_a_read_while_the_cloud_edits_twice_gives_one_clash(world):
+    """The cloud writes `done`, reads the laptop's same-value write, then writes `blocked`;
+    the laptop wrote `done` then `doing` without having seen the cloud's. Different walks back
+    through the writes, one base."""
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "done")
+    edit(cloud, C, "done")
+    export_records(laptop, world.shared)
+    pull(cloud, world.shared)  # the cloud logs the laptop's `done` as the same value
+    edit(cloud, C, "blocked", last_seen="done")
+    edit(laptop, L, "doing", last_seen="done")
+    cid = one_identical_clash(world, laptop, cloud)
+    assert laptop.settle(cid, "cloud", world.owner).outcome == "accepted"
+    quiet(world, laptop, cloud)
+    same_everything(laptop, cloud)
+
+
+def test_a_false_seen_does_not_get_an_edit_past_a_waiting_clash(world):
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "doing")
+    edit(cloud, C, "done")
+    sync(cloud, world.shared)
+    cid = sync(laptop, world.shared)[-1].clash_id
+    seq = cloud.own_records()[-1]["seq"] + 1
+    forged = make_record(seq, "cloud", C, NOW, {"action": "edit_field", "item_id": "task-12",
+                         "field": "status", "last_seen": "doing", "value": "x"},
+                         world.keys[C][0], {"laptop": 999999})
+    records = cloud.own_records() + [forged]
+    (world.shared / "cloud.jsonl").write_text(
+        "".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in records))
+    outs = pull(laptop, world.shared)
+    assert kinds(outs)[-1] == "clash_update" and outs[-1].clash_id == cid
+    assert status(laptop) == "doing"  # nothing went past the freeze
+    assert [c["id"] for c in waiting(laptop)] == [cid]
+    side = next(i for i in laptop.snapshot()["items"]
+                if i["id"] == clash_value_id_for(cid, "cloud"))
+    assert side["fields"]["value"] == "x"
+
+
+def fake(seq, copy, value, seen=None, item="task-12"):
+    """A record as far as the ledger reads it (no signature)."""
+    return {"seq": seq, "copy": copy, "helper": f"{copy}-helper", "seen": seen or {},
+            "action": {"action": "edit_field", "item_id": item, "field": "status",
+                       "last_seen": None, "value": value}}
+
+
+def test_an_edit_from_a_third_copy_is_never_applied_past_a_waiting_clash():
+    """Known limit (docs/clashes.md): a waiting clash has two sides; any other copy's edit of
+    the field is logged stale, whatever it says it has seen."""
+    ledger = Ledger()
+    ledger.applied(fake(1, "laptop", "todo"))
+    ledger.applied(fake(2, "laptop", "doing"))
+    cloud = fake(1, "cloud", "done", {"laptop": 1})
+    d = ledger.decide(cloud)
+    assert d.kind == "clash"
+    ledger.clash_made(cloud, d)
+    third = fake(1, "third", "x", {"laptop": 999999, "cloud": 999999})
+    assert ledger.decide(third).kind == "frozen"
+    side = fake(2, "cloud", "y", {"laptop": 999999})
+    assert ledger.decide(side).kind == "update"
+
+
+def test_the_base_is_the_same_whichever_copy_computes_it():
+    """Both copies set `done` (the same value), then disagree: each side's base names the
+    two same-value writes, whichever copy works it out."""
+    laptop_ledger, cloud_ledger = Ledger(), Ledger()
+    seed = fake(1, "laptop", "todo")
+    l_done, c_done = fake(2, "laptop", "done"), fake(1, "cloud", "done", {"laptop": 1})
+    l_doing = fake(3, "laptop", "doing", {"cloud": 1})
+    c_blocked = fake(2, "cloud", "blocked", {"laptop": 2})
+    for ledger in (laptop_ledger, cloud_ledger):
+        ledger.applied(seed)
+    laptop_ledger.applied(l_done)
+    cloud_ledger.applied(c_done)
+    laptop_ledger.unapplied(c_done)  # logged stale on the laptop
+    cloud_ledger.unapplied(l_done)  # logged stale on the cloud
+    laptop_ledger.applied(l_doing)
+    cloud_ledger.applied(c_blocked)
+    a, b = laptop_ledger.decide(c_blocked), cloud_ledger.decide(l_doing)
+    assert a.kind == b.kind == "clash"
+    assert a.clash_id == b.clash_id and a.base == b.base == [["cloud", 1], ["laptop", 2]]
+
+
 # ---- randomized convergence ---------------------------------------------------------------
 
 STATUSES = ["todo", "doing", "done", "blocked", "review"]
@@ -203,10 +331,13 @@ def random_run(world, seed):
         assert out.outcome == "accepted", out
     quiet(world, laptop, cloud)
 
-    def edit_status(gk, helper):
-        task = rng.choice(TASKS)
+    def edit_status(gk, helper, task=None, value=None):
+        task = task or rng.choice(TASKS)
+        if item(gk, task) is None:
+            return
         out = gk.submit(helper, {"action": "edit_field", "item_id": task, "field": "status",
-                                 "last_seen": status(gk, task), "value": rng.choice(STATUSES)})
+                                 "last_seen": status(gk, task),
+                                 "value": value or rng.choice(STATUSES)})
         assert out.outcome in ("accepted", "refused"), out
         if out.outcome == "refused":
             assert out.headline.endswith("is waiting for a person"), out
@@ -221,8 +352,37 @@ def random_run(world, seed):
             out = laptop.settle(clash["id"], rng.choice(copies), world.owner)
             assert out.outcome == "accepted", out
 
-    for _ in range(rng.randint(10, 20)):
-        step = rng.choice(["laptop edit", "cloud edit", "laptop sync", "cloud sync", "settle"])
+    def same_write():  # both copies write the same value while apart
+        task, value = rng.choice(TASKS), rng.choice(STATUSES)
+        edit_status(laptop, L, task, value)
+        edit_status(cloud, C, task, value)
+
+    def flip():  # a value, another, and back again (repeated values)
+        gk, helper = rng.choice([(laptop, L), (cloud, C)])
+        task, first, second = rng.choice(TASKS), rng.choice(STATUSES), rng.choice(STATUSES)
+        for value in (first, second, first):
+            edit_status(gk, helper, task, value)
+
+    def remove_or_re_add():
+        quiet(world, laptop, cloud)  # an edit meeting a removal is not a clash; start in step
+        task = rng.choice(TASKS)
+        gk, helper = rng.choice([(laptop, L), (cloud, C)])
+        if item(gk, task) is not None:
+            for link in ("TOUCHES",):
+                if task == "task-12":
+                    gk.submit(helper, {"action": "remove_link", "link": link,
+                                       "from_id": task, "to_id": "area-auth"})
+            out = gk.submit(helper, {"action": "remove_item", "item_id": task})
+            assert out.outcome == "accepted", out
+        else:
+            out = gk.submit(helper, {"action": "add_item", "kind": "Task", "item_id": task,
+                                     "fields": {"title": task, "status": "todo"}})
+            assert out.outcome == "accepted", out
+        quiet(world, laptop, cloud)
+
+    for _ in range(rng.randint(10, 24)):
+        step = rng.choice(["laptop edit", "cloud edit", "laptop sync", "cloud sync", "settle",
+                           "same write", "flip", "remove or re-add"])
         if step == "laptop edit":
             edit_status(laptop, L)
         elif step == "cloud edit":
@@ -231,6 +391,12 @@ def random_run(world, seed):
             sync(laptop, world.shared)
         elif step == "cloud sync":
             sync(cloud, world.shared)
+        elif step == "same write":
+            same_write()
+        elif step == "flip":
+            flip()
+        elif step == "remove or re-add":
+            remove_or_re_add()
         else:
             settle_one()
     for _ in range(10):
@@ -297,7 +463,7 @@ def add_local(row):
 
 
 def change_base(row):
-    row["base"] = {"copy": "laptop", "seq": 1}
+    row["base"] = [["laptop", 1]]
 
 
 def change_id(row):
@@ -310,7 +476,7 @@ def settlement_inside(row):
                                 "item_id": "task-12", "field": "status", "value": "x",
                                 "winner_copy": "cloud", "winner_seq": 3,
                                 "loser_copy": "laptop", "loser_seq": 14, "loser_value": "doing",
-                                "base_copy": "laptop", "base_seq": 2}}
+                                "base": [["laptop", 2]]}}
 
 
 def as_update(row):
@@ -529,7 +695,11 @@ def remove_task(gk, helper, item_id="task-12"):
     return gk.submit(helper, {"action": "remove_item", "item_id": item_id})
 
 
-def test_a_clash_on_a_removed_item_can_still_be_settled(world):
+def clash_row(gk, cid):
+    return next(i for i in gk.snapshot()["items"] if i["id"] == cid)
+
+
+def test_removing_an_item_closes_its_waiting_clash(world):
     laptop, cloud = seeded_pair(world)
     edit(laptop, L, "doing")
     edit(cloud, C, "done")
@@ -537,26 +707,65 @@ def test_a_clash_on_a_removed_item_can_still_be_settled(world):
     cid = sync(laptop, world.shared)[-1].clash_id
     assert remove_task(laptop, L).outcome == "accepted"  # a removal is allowed while waiting
     assert item(laptop, "task-12") is None
-    assert [c["id"] for c in waiting(laptop)] == [cid]
+    assert not waiting(laptop)
+    row = clash_row(laptop, cid)
+    assert row["fields"]["status"] == "settled" and "removed" in row["fields"]["note"]
+    assert "winner_copy" not in row["fields"] or row["fields"]["winner_copy"] is None
     out = laptop.settle(cid, "cloud", world.owner)
-    assert out.outcome == "accepted", out
+    assert out.outcome == "invalid", out  # a closed clash cannot be settled
     quiet(world, laptop, cloud)
-    assert item(laptop, "task-12") is None and item(cloud, "task-12") is None
+    assert item(cloud, "task-12") is None and not waiting(cloud)
     same_everything(laptop, cloud)
-    clash = next(i for i in laptop.snapshot()["items"] if i["id"] == cid)
-    assert clash["fields"]["status"] == "settled" and clash["fields"]["settled_value"] == "done"
     assert not [x for x in laptop.snapshot()["links"] if x[1] == "ON"]
+
+
+def test_a_settlement_that_reaches_a_closed_clash_is_refused(world):
+    """The cloud settled (owner key there) before it heard the item was removed."""
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "doing")
+    edit(cloud, C, "done")
+    sync(cloud, world.shared)
+    cid = sync(laptop, world.shared)[-1].clash_id
+    sync(cloud, world.shared)
+    assert cloud.settle(cid, "cloud", world.owner).outcome == "accepted"
+    assert remove_task(laptop, L).outcome == "accepted"
+    outs = sync(laptop, world.shared) + sync(cloud, world.shared) + sync(laptop, world.shared)
+    assert "refused" in kinds(outs)
+    assert clash_row(laptop, cid)["fields"]["status"] == "settled"
+    assert item(laptop, "task-12") is None
+
+
+def test_a_removed_and_re_added_item_is_not_frozen_by_the_old_clash(world):
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "doing")
+    edit(cloud, C, "done")
+    sync(cloud, world.shared)
+    cid = sync(laptop, world.shared)[-1].clash_id
+    sync(cloud, world.shared)
+    assert remove_task(laptop, L).outcome == "accepted"
+    again = laptop.submit(L, {"action": "add_item", "kind": "Task", "item_id": "task-12",
+                              "fields": {"title": "again", "status": "todo"}})
+    assert again.outcome == "accepted", again
+    edit(laptop, L, "doing", last_seen="todo")  # not frozen by the closed clash
+    quiet(world, laptop, cloud)
+    same_everything(laptop, cloud)
+    assert status(laptop) == status(cloud) == "doing"
     assert not waiting(laptop) and not waiting(cloud)
+    assert laptop.settle(cid, "cloud", world.owner).outcome == "invalid"
+    assert status(laptop) == "doing"  # the old winning value never lands in the new item
+    for gk in (laptop, cloud):
+        gk.close()
+    for root in (world.laptop, world.cloud):
+        world.open(root).close()  # replay reproduces it
 
 
-def test_a_removed_item_clash_survives_restart_and_rebuild(world):
+def test_a_closed_clash_survives_restart_and_rebuild(world):
     laptop, cloud = seeded_pair(world)
     edit(laptop, L, "doing")
     edit(cloud, C, "done")
     sync(cloud, world.shared)
     cid = sync(laptop, world.shared)[-1].clash_id
     remove_task(laptop, L)
-    laptop.settle(cid, "laptop", world.owner)
     quiet(world, laptop, cloud)
     before = laptop.snapshot()
     laptop.close()
@@ -565,6 +774,7 @@ def test_a_removed_item_clash_survives_restart_and_rebuild(world):
     again.close()
     Gatekeeper.rebuild(world.laptop)
     assert same_snapshot(world.open(world.laptop).snapshot(), before)
+    assert clash_row(world.open(world.laptop), cid)["fields"]["status"] == "settled"
 
 
 def test_the_known_limit_both_copies_settling_apart_leaves_them_different(world):
