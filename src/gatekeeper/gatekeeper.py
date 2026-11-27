@@ -414,6 +414,14 @@ class Gatekeeper:
         """This copy's own records in seq order (never received ones)."""
         return self._call(lambda: list(self._own_records))
 
+    def snapshot(self) -> dict:
+        """The whole graph as `Store.snapshot()` gives it, read on the writer thread."""
+        return self._call(lambda: self._store.snapshot())
+
+    def why_refused(self, refusal_id: str) -> dict | None:
+        """`Store.why_refused`: why a record was refused on arrival (None if unknown id)."""
+        return self._call(lambda: self._store.why_refused(refusal_id))
+
     def reload_slips(self) -> None:
         def run():
             self._book, self.slip_errors = load_slipbook(self.copy)

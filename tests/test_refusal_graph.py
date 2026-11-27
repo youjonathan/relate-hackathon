@@ -121,8 +121,8 @@ def test_duplicate_refusal_id_raises_and_writes_nothing(seeded):
 
 
 def test_refusal_id_taken_by_another_kind_raises_and_writes_nothing(seeded):
-    from gatekeeper.actions import AddItem
-    assert seeded.apply(AddItem("Note", "refusal-shop-b-1", {"text": "x"}), "h").outcome == "applied"
+    # AddItem now rejects these ids, so plant the squatter with a direct statement
+    seeded._conn.execute("CREATE (n:Note {id: 'refusal-shop-b-1', text: 'x'})")
     before = seeded.snapshot()
     with pytest.raises(DuplicateRefusal):
         seeded.apply_refusal(refusal(1))
@@ -130,10 +130,10 @@ def test_refusal_id_taken_by_another_kind_raises_and_writes_nothing(seeded):
 
 
 def test_a_failure_midway_rolls_everything_back(seeded):
-    from gatekeeper.actions import AddItem
     # a Note squatting on the SlipLine id: the failure comes after the Helper was merged
+    # (AddItem rejects such ids now, so plant it with a direct statement)
     squat = slipline_item_id("cloud-helper", 1, LINES[1])
-    assert seeded.apply(AddItem("Note", squat, {"text": "x"}), "h").outcome == "applied"
+    seeded._conn.execute("CREATE (n:Note {id: $id, text: 'x'})", {"id": squat})
     before = seeded.snapshot()
     with pytest.raises(ValueError):
         seeded.apply_refusal(refusal(1))
