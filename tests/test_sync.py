@@ -1,6 +1,7 @@
 """Two copies (laptop, cloud) swapping signed records through a shared folder."""
 
 import json
+import os
 import threading
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from gatekeeper import actions, demo_seed, keys
 from gatekeeper.copy import Copy, init_copy, install_slip
 from gatekeeper.gatekeeper import ArrivalOutcome, Gatekeeper, GatekeeperError
 from gatekeeper.records import canonical, make_record
+from gatekeeper.slips import SlipError
 from gatekeeper.store import Store, refusal_id_for
 from gatekeeper.sync import export_records, pull, sync
 from gatekeeper.tampered import TamperedGatekeeper
@@ -19,8 +21,11 @@ L, C = "laptop-helper", "cloud-helper"
 NOW = "2026-11-26T12:00:00Z"
 
 
-def slip_bytes(helper, public_key, tmp_dir, *, version=None, drop=None):
-    """A demo slip's text with the helper's key line after the version line."""
+HELPER_COPY = {L: "laptop", C: "cloud"}
+
+
+def slip_bytes(helper, public_key, tmp_dir, *, version=None, drop=None, copy=None):
+    """A demo slip's text with the helper's key and copy lines after the version line."""
     text = (DEMO / "slips" / f"{helper}.toml").read_text()
     if drop:
         text = text.replace(f'  "{drop}",\n', "")
@@ -28,7 +33,7 @@ def slip_bytes(helper, public_key, tmp_dir, *, version=None, drop=None):
         text = text.replace("version = 1", f"version = {version}")
     pub = Path(tmp_dir) / f"{helper}.pub"
     keys.save_public_key(public_key, pub)
-    line = f'key = "{pub.read_text().strip()}"\n'
+    line = f'key = "{pub.read_text().strip()}"\ncopy = "{copy or HELPER_COPY[helper]}"\n'
     pub.unlink()
     head, sep, rest = text.partition("\nversion = ")
     version_line, _, tail = rest.partition("\n")
@@ -211,7 +216,7 @@ def test_tampered_cloud_record_is_refused_on_laptop(world):
     json.dumps(o.to_dict())
 
 
-def test_hand_edited_record_is_refused_for_its_signature(world):
+def test_hand_edited_record_is_stopped_for_its_signature_then_the_re_export_is_received(world):
     laptop, cloud = seeded_pair(world)
     assert cloud.submit(C, {"action": "add_item", "kind": "Note", "item_id": "note-9",
                             "fields": {"text": "honest"}}).outcome == "accepted"
@@ -220,15 +225,21 @@ def test_hand_edited_record_is_refused_for_its_signature(world):
     rows = lines(path)
     rows[-1]["action"]["fields"]["text"] = "edited by hand"
     path.write_text("".join(canonical(r).decode() + "\n" for r in rows))
+    before = (log_kinds(world.laptop), laptop.positions())
     outs = pull(laptop, world.shared)
-    assert kinds(outs) == ["skipped", "skipped", "refused"]
-    assert outs[-1].headline == "signature does not match cloud-helper's key"
-    refusal = refusal_id_for("cloud", 3)
-    assert outs[-1].refusal_id == refusal
+    assert kinds(outs) == ["skipped", "skipped", "stopped"]
+    assert outs[-1].headline == "bad signature on record 3 from cloud"
+    assert "signature does not verify" in outs[-1].reason
+    assert (log_kinds(world.laptop), laptop.positions()) == before  # nothing logged
     snap = laptop.snapshot()
     assert not any(i["id"] == "note-9" for i in snap["items"])
-    assert any(i["id"] == refusal for i in snap["items"])
-    assert laptop.why_refused(refusal)["step"] == "signature"
+    assert not any(i["labels"] == ["Refusal"] for i in snap["items"])
+    # the sender re-exports, overwriting the bad file: the genuine record arrives
+    export_records(cloud, world.shared)
+    outs = pull(laptop, world.shared)
+    assert kinds(outs) == ["skipped", "skipped", "received"]
+    note = next(i for i in laptop.snapshot()["items"] if i["id"] == "note-9")
+    assert note["fields"]["text"] == "honest"
 
 
 def test_hand_edited_own_log_refuses_the_next_open(world):
@@ -243,7 +254,7 @@ def test_hand_edited_own_log_refuses_the_next_open(world):
         Gatekeeper.open(world.cloud)
 
 
-def test_forged_identity_and_unknown_helper_are_refused_for_their_signature(world):
+def test_forged_identity_and_unknown_helper_are_stopped_not_logged(world):
     laptop = world.open(world.laptop)
     action = {"action": "add_item", "kind": "Note", "item_id": "note-1", "fields": {"text": "x"}}
     forged = make_record(1, "mallory", L, NOW, action, world.keys[C][0])
@@ -251,12 +262,13 @@ def test_forged_identity_and_unknown_helper_are_refused_for_their_signature(worl
     for name, rec in (("mallory", forged), ("ghost", ghost)):
         (world.shared / f"{name}.jsonl").write_text(canonical(rec).decode() + "\n")
     outs = pull(laptop, world.shared)
-    assert kinds(outs) == ["refused", "refused"]
+    assert kinds(outs) == ["stopped", "stopped"]
     assert [o.origin_copy for o in outs] == ["ghost", "mallory"]
     assert all(o.reason and len(o.headline) <= 60 for o in outs)
-    assert outs[0].headline == "ghost-helper has no known slip" and outs[0].slip_version is None
-    assert laptop.why_refused(refusal_id_for("mallory", 1))["step"] == "signature"
-    assert laptop.why_refused(refusal_id_for("ghost", 1))["slip_version"] is None
+    assert outs[0].headline == "bad signature on record 1 from ghost"
+    assert "no slip for ghost-helper" in outs[0].reason
+    assert outs[1].headline == "bad signature on record 1 from mallory"
+    assert log_kinds(world.laptop) == [] and laptop.positions() == {}
     assert not any(i["id"] == "note-1" for i in laptop.snapshot()["items"])
 
 
@@ -292,13 +304,14 @@ def test_gap_unreadable_line_and_ignored_files(world):
 
 def test_a_long_line_is_unreadable_and_the_next_file_is_still_read(world):
     laptop = world.open(world.laptop)
+    cloud = world.open(world.cloud)
+    assert cloud.submit(C, {"action": "add_item", "kind": "Note", "item_id": "note-1",
+                            "fields": {"text": "x"}}).outcome == "accepted"
+    export_records(cloud, world.shared)
     (world.shared / "aaa.jsonl").write_text("x" * 1_100_000 + "\n")
-    rec = make_record(1, "zzz", C, NOW, {"action": "remove_item", "item_id": "nothing-here"},
-                      world.keys[C][0])
-    (world.shared / "zzz.jsonl").write_text(canonical(rec).decode() + "\n")
     outs = pull(laptop, world.shared)
-    assert kinds(outs) == ["stopped", "refused"]
-    assert [o.origin_copy for o in outs] == ["aaa", "zzz"]
+    assert kinds(outs) == ["stopped", "received"]
+    assert [o.origin_copy for o in outs] == ["aaa", "cloud"]
 
 
 def test_pull_of_a_missing_folder_is_empty(world, tmp_path):
@@ -379,7 +392,7 @@ def test_rebuild_after_received_refused_and_stale(world):
     laptop.submit(L, {"action": "edit_field", "item_id": "task-12", "field": "status",
                       "last_seen": "todo", "value": "doing"})
     outs = pull(laptop, world.shared)
-    assert kinds(outs) == ["skipped", "skipped", "stale", "refused", "refused"]
+    assert kinds(outs) == ["skipped", "skipped", "stale", "refused", "stopped"]  # mallory: forged
     before = laptop.snapshot()
     laptop.close()
     assert sorted(set(log_kinds(world.laptop))) == ["own", "received", "refused", "stale"]
@@ -387,8 +400,8 @@ def test_rebuild_after_received_refused_and_stale(world):
     assert aside is not None
     again = world.open(world.laptop)
     assert again.snapshot() == before
-    assert sum(i["labels"] == ["Refusal"] for i in before["items"]) == 2
-    assert again.positions() == {"cloud": 4, "mallory": 1}
+    assert sum(i["labels"] == ["Refusal"] for i in before["items"]) == 1
+    assert again.positions() == {"cloud": 4}
 
 
 def test_rebuild_refuses_a_log_with_a_bad_signature(world):
@@ -475,3 +488,121 @@ def test_receives_and_submits_from_several_threads(world):
     assert [e["n"] for e in entries] == list(range(1, len(entries) + 1))
     assert len(entries) == 13 + 24 + 10
     world.open(world.laptop)  # the log rules hold on reopen
+
+
+# ---- forged records cannot use up another copy's record numbers -------------------------
+
+def unsigned_note_records(count, claimed_copy="laptop"):
+    return [{"seq": n, "copy": claimed_copy, "helper": L, "at": NOW,
+             "action": {"action": "add_item", "kind": "Note", "item_id": f"note-f{n}",
+                        "fields": {"text": "forged"}}, "sig": "AAAA"}
+            for n in range(1, count + 1)]
+
+
+def test_reviewer_attack_unsigned_records_claiming_laptop_in_cloud_file(world):
+    laptop = world.open(world.laptop)
+    submit_all(laptop, L)
+    export_records(laptop, world.shared)
+    third = world.open(world.make_copy("third"))
+    (world.shared / "cloud.jsonl").write_text(
+        "".join(canonical(r).decode() + "\n" for r in unsigned_note_records(13)))
+    outs = pull(third, world.shared)
+    assert kinds(outs) == ["stopped"] + ["received"] * 13  # cloud.jsonl stops at line 1
+    assert outs[0].origin_copy == "cloud" and "claims to be from another copy" in outs[0].reason
+    assert third.positions() == {"laptop": 13}  # laptop's real records all arrived
+    assert log_kinds(world.tmp / "third") == ["received"] * 13
+    assert not any(i["id"].startswith("note-f") for i in third.snapshot()["items"])
+
+
+def test_wrong_copy_line_is_stopped_with_nothing_logged(world):
+    third = world.open(world.make_copy("third"))
+    (world.shared / "cloud.jsonl").write_text(
+        "".join(canonical(r).decode() + "\n" for r in unsigned_note_records(3)))
+    outs = pull(third, world.shared)
+    assert kinds(outs) == ["stopped"]
+    assert log_kinds(world.tmp / "third") == [] and third.positions() == {}
+
+
+def test_cloud_helper_signed_records_claiming_laptop_in_laptop_file(world):
+    laptop = world.open(world.laptop)
+    submit_all(laptop, L)
+    third = world.open(world.make_copy("third"))
+    forged = [make_record(n, "laptop", C, NOW,
+                          {"action": "add_item", "kind": "Note", "item_id": f"note-f{n}",
+                           "fields": {"text": "forged"}}, world.keys[C][0])
+              for n in range(1, 14)]  # genuinely signed by cloud-helper, claiming to be laptop
+    (world.shared / "laptop.jsonl").write_text(
+        "".join(canonical(r).decode() + "\n" for r in forged))
+    outs = pull(third, world.shared)
+    assert kinds(outs) == ["stopped"]
+    assert outs[0].headline == "forged record 1 from laptop"
+    assert "binds it to copy cloud" in outs[0].reason
+    assert third.positions() == {} and log_kinds(world.tmp / "third") == []
+    # laptop exports its real records over the bad file: all of them are received
+    export_records(laptop, world.shared)
+    outs = pull(third, world.shared)
+    assert kinds(outs) == ["received"] * 13
+    assert third.positions() == {"laptop": 13}
+    assert not any(i["id"].startswith("note-f") for i in third.snapshot()["items"])
+
+
+def test_a_slip_with_a_key_but_no_copy_is_rejected(world):
+    text = (DEMO / "slips" / f"{L}.toml").read_text()
+    pub = world.tmp / "k.pub"
+    keys.save_public_key(world.keys[L][1], pub)
+    head, sep, rest = text.partition("\nversion = ")
+    version_line, _, tail = rest.partition("\n")
+    data = f'{head}{sep}{version_line}\nkey = "{pub.read_text().strip()}"\n{tail}'.encode()
+    with pytest.raises(SlipError, match="must also name the copy"):
+        install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
+
+
+def test_local_write_refused_when_the_slip_names_another_copy(world):
+    wrong_place = world.make_copy("third", extra_keys={C: world.keys[C][0]})
+    gk = world.open(wrong_place)  # holds cloud-helper's real key, but its slip says "cloud"
+    out = gk.submit(C, {"action": "add_item", "kind": "Note", "fields": {"text": "x"}})
+    assert out.outcome == "refused" and out.headline == "cloud-helper cannot sign on this copy"
+    assert "binds it to copy cloud, not third" in out.reason
+    assert (wrong_place / "changes.jsonl").read_text() == ""
+
+
+def test_open_refuses_a_log_whose_slip_names_another_copy(world):
+    laptop, cloud = seeded_pair(world)
+    laptop.close()
+    world.install(world.laptop, C, version=2, copy="elsewhere")
+    with pytest.raises(GatekeeperError, match="binds it to copy elsewhere, not cloud"):
+        Gatekeeper.open(world.laptop)
+
+
+def test_open_checks_the_signature_of_refused_entries_too(world):
+    laptop, cloud, out = tampered_removal(world)
+    assert kinds(pull(laptop, world.shared)) == ["refused"]
+    laptop.close()
+    path = world.laptop / "changes.jsonl"
+    rows = lines(path)
+    refused = next(r for r in rows if r["kind"] == "refused")
+    refused["record"]["action"]["item_id"] = "decision-other"
+    path.write_text("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
+    with pytest.raises(GatekeeperError, match="signature does not verify"):
+        Gatekeeper.open(world.laptop)
+
+
+# ---- special files in the shared folder -------------------------------------------------
+
+def test_a_named_pipe_in_the_shared_folder_is_skipped_not_waited_on(world):
+    laptop = world.open(world.laptop)
+    cloud = world.open(world.cloud)
+    assert cloud.submit(C, {"action": "add_item", "kind": "Note", "item_id": "note-1",
+                            "fields": {"text": "x"}}).outcome == "accepted"
+    export_records(cloud, world.shared)
+    os.mkfifo(world.shared / "aaa.jsonl")
+    os.symlink(world.shared / "aaa.jsonl", world.shared / "bbb.jsonl")  # a link to a pipe
+    warnings, result = [], []
+    t = threading.Thread(target=lambda: result.extend(
+        sync(laptop, world.shared, warn=warnings.append)), daemon=True)
+    t.start()
+    t.join(timeout=15)
+    assert not t.is_alive(), "sync hung on a named pipe"
+    assert kinds(result) == ["received"]
+    assert len(warnings) == 2 and all("not a regular file" in w for w in warnings)
+    assert "aaa.jsonl" in warnings[0] and "bbb.jsonl" in warnings[1]

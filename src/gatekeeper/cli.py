@@ -176,7 +176,7 @@ def cmd_rebuild(args) -> int:
 
 def _count_lines(path: Path) -> list[str]:
     try:
-        return [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        return [ln for ln in path.read_text(encoding="utf-8").split("\n") if ln.strip()]
     except (OSError, UnicodeDecodeError):
         return []
 
@@ -206,7 +206,10 @@ def _read_log_summary(path: Path) -> tuple[dict[str, int], int, dict[str, int]]:
                        f"({UNFINISHED_LINE}); fix or restore the log")
     counts = {"own": 0, "received": 0, "refused": 0, "stale": 0}
     last, positions = 0, {}
-    for number, line in enumerate(raw.splitlines(keepends=True), 1):
+    # split on "\n" only, exactly as the log reader does: str.splitlines would also split
+    # at U+2028, U+2029 and U+0085, which the log writes raw inside a line
+    log_lines = [part + "\n" for part in raw[:-1].split("\n")] if raw else []
+    for number, line in enumerate(log_lines, 1):
         try:
             e = parse_entry(line)
         except RecordError as ex:
@@ -239,7 +242,7 @@ def cmd_status(args) -> int:
     print("log entries: " + ", ".join(f"{k} {n}" for k, n in counts.items()))
     print("read positions: " + (", ".join(f"{c} {n}" for c, n in sorted(positions.items()))
                                 or "none"))
-    print(f"refusal items: {refusal_items}")
+    print(f"refused on arrival (items in the graph): {refusal_items}")
     book, errors = copy_mod.load_slipbook(copy)
     helpers = sorted({p.name.split(".v")[0] for p in copy.slips_dir.glob("*.toml")})
     for h in helpers:
@@ -251,7 +254,7 @@ def cmd_status(args) -> int:
         print(f"slip {h}: {text}")
     for e in errors:
         print(f"slip error: {e}")
-    print(f"refusals: {len(_count_lines(copy.refusals_path))}")
+    print(f"local refusals: {len(_count_lines(copy.refusals_path))}")
     return 0
 
 
@@ -318,12 +321,12 @@ def cmd_why(args) -> int:
 
 # ---- demo-setup -----------------------------------------------------------------------
 
-def _slip_text_with_key(src: Path, helper_pub: Path) -> str:
+def _slip_text_with_key(src: Path, helper_pub: Path, copy_name: str) -> str:
     try:
         text = src.read_text(encoding="utf-8")
     except OSError as e:
         raise CliError(f"cannot read demo slip {src}: {e.strerror}") from None
-    key_line = f'key = "{helper_pub.read_text().strip()}"\n'
+    key_line = f'key = "{helper_pub.read_text().strip()}"\ncopy = "{copy_name}"\n'
     head, sep, rest = text.partition("\nversion = ")
     version_line, nl, tail = rest.partition("\n")
     return f"{head}{sep}{version_line}\n{key_line}{tail}"
@@ -344,6 +347,7 @@ def cmd_demo_setup(args) -> int:
     public = private.public_key()
     copy_dirs = {"laptop": root / "laptop", "cloud": root / "cloud"}
     own_helper = {"laptop": "laptop-helper", "cloud": "cloud-helper"}
+    helper_copy = {helper: name for name, helper in own_helper.items()}
     shared = root / "shared"
     try:
         root.mkdir(parents=True)
@@ -365,7 +369,8 @@ def cmd_demo_setup(args) -> int:
             for helper in DEMO_HELPERS:
                 src = DEMO_SLIPS / f"{helper}.toml"
                 dest = tmp_dir / src.name
-                dest.write_text(_slip_text_with_key(src, helper_pubs[helper]), encoding="utf-8")
+                dest.write_text(_slip_text_with_key(src, helper_pubs[helper], helper_copy[helper]),
+                                encoding="utf-8")
                 slips.sign_slip(dest, private)
                 for copy in copies.values():
                     copy_mod.install_slip(copy, dest.read_bytes(),

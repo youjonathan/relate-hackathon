@@ -114,7 +114,7 @@ def test_status_and_rebuild(demo, home):
     assert "links: 8" in s.stdout and "last change: 7" in s.stdout
     assert "slip cloud-helper: version 1" in s.stdout
     assert "slip laptop-helper: version 1" in s.stdout
-    assert int(re.search(r"refusals: (\d+)", s.stdout).group(1)) >= 2
+    assert int(re.search(r"local refusals: (\d+)", s.stdout).group(1)) >= 2
 
     rb = run(home, "rebuild", demo)
     assert rb.returncode == 0, rb.stderr

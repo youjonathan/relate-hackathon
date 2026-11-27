@@ -67,6 +67,7 @@ class Slip:
     signer_key_id: str
     key: Ed25519PublicKey | None = None  # the helper's public key, if the slip names one
     key_id: str | None = None
+    copy: str | None = None  # the one copy this helper's key is bound to (a key needs it)
 
 
 @dataclass(frozen=True)
@@ -148,8 +149,9 @@ def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise SlipError(f"slip is not valid TOML: {e}") from None
     required = {"helper", "version", "allow"}
-    if not required <= data.keys() or not data.keys() <= required | {"key"}:
-        missing, extra = sorted(required - data.keys()), sorted(data.keys() - required - {"key"})
+    optional = {"key", "copy"}
+    if not required <= data.keys() or not data.keys() <= required | optional:
+        missing, extra = sorted(required - data.keys()), sorted(data.keys() - required - optional)
         raise SlipError(f"slip keys wrong: missing {missing}, unexpected {extra}")
     helper, version, allow = data["helper"], data["version"], data["allow"]
     if not isinstance(helper, str) or not HELPER_NAME.fullmatch(helper):
@@ -160,8 +162,14 @@ def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
         raise SlipError("slip: allow must be a list of strings")
     grants = tuple(parse_grant(line) for line in allow)
     key = _parse_key(data["key"]) if "key" in data else None
+    copy = data.get("copy")
+    if "copy" in data and (not isinstance(copy, str) or not HELPER_NAME.fullmatch(copy)):
+        raise SlipError("slip: copy must be a lowercase copy name like \"cloud\"")
+    if key is not None and copy is None:
+        raise SlipError("slip: a slip with a key must also name the copy the key signs for "
+                        "(copy = \"...\")")
     return Slip(helper, version, grants, source, signer_key_id, key,
-                keys.key_id(key) if key is not None else None)
+                keys.key_id(key) if key is not None else None, copy)
 
 
 # ---- signing and loading ---------------------------------------------------

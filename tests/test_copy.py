@@ -147,7 +147,7 @@ def test_init_makes_keys_dir(copy):
 
 
 def test_create_helper_key(copy):
-    from gatekeeper.copy import create_helper_key, load_helper_keys
+    from gatekeeper.copy import create_helper_key, load_helper_key
     pub = create_helper_key(copy, "cloud-helper")
     path = copy.keys_dir / "cloud-helper.key"
     assert path.stat().st_mode & 0o777 == 0o600
@@ -155,30 +155,31 @@ def test_create_helper_key(copy):
         create_helper_key(copy, "cloud-helper")
     with pytest.raises(CopyError):
         create_helper_key(copy, "Bad Name")
-    assert keys.key_id(load_helper_keys(copy)["cloud-helper"].public_key()) == keys.key_id(pub)
+    assert keys.key_id(load_helper_key(copy, "cloud-helper").public_key()) == keys.key_id(pub)
 
 
-def test_load_helper_keys(copy):
-    from gatekeeper.copy import create_helper_key, load_helper_keys
-    assert load_helper_keys(copy) == {}
+def test_load_helper_key_reads_only_that_file(copy):
+    from gatekeeper.copy import create_helper_key, load_helper_key
+    assert load_helper_key(copy, "a-helper") is None
     create_helper_key(copy, "a-helper")
-    create_helper_key(copy, "b-helper")
-    (copy.keys_dir / "Not Valid.key").write_text("ignored")
-    assert set(load_helper_keys(copy)) == {"a-helper", "b-helper"}
+    (copy.keys_dir / "b-helper.key").write_text("junk that must not be read")
+    assert load_helper_key(copy, "a-helper") is not None
+    assert load_helper_key(copy, "c-helper") is None
+    assert load_helper_key(copy, "../keys/a-helper") is None  # not a helper name
 
 
 def test_junk_key_file_named_not_shown(copy):
-    from gatekeeper.copy import load_helper_keys
+    from gatekeeper.copy import load_helper_key
     (copy.keys_dir / "bad-helper.key").write_text("SECRET-JUNK-CONTENT")
     with pytest.raises(CopyError) as ei:
-        load_helper_keys(copy)
+        load_helper_key(copy, "bad-helper")
     assert "bad-helper.key" in str(ei.value)
     assert "SECRET-JUNK-CONTENT" not in str(ei.value)
 
 
 def test_old_copy_without_keys_dir(copy):
     import shutil
-    from gatekeeper.copy import load_helper_keys
+    from gatekeeper.copy import load_helper_key
     shutil.rmtree(copy.keys_dir)
     c = Copy.open(copy.root)
-    assert load_helper_keys(c) == {}
+    assert load_helper_key(c, "a-helper") is None

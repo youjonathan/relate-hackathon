@@ -27,12 +27,12 @@ def owner(tmp_path):
     return priv, tmp_path / "owner.pub"
 
 
-def keyed_slip(helper, public_key, tmp_dir=None):
-    """The demo slip's text with the helper's `key = "..."` line after the version line."""
+def keyed_slip(helper, public_key, tmp_dir=None, copy_name="test-copy"):
+    """The demo slip's text with the helper's `key` and `copy` lines after the version line."""
     text = (DEMO / f"{helper}.toml").read_text()
     pub = Path(tmp_dir or ".") / f"{helper}.pub"
     keys.save_public_key(public_key, pub)
-    line = f'key = "{pub.read_text().strip()}"\n'
+    line = f'key = "{pub.read_text().strip()}"\ncopy = "{copy_name}"\n'
     pub.unlink()
     head, sep, rest = text.partition("\nversion = ")
     version, _, tail = rest.partition("\n")
@@ -186,6 +186,7 @@ def test_reload_slips_after_install(tmp_path, copy_dir, owner, gk):
     pub = create_helper_key(Copy.open(copy_dir), "new-helper")
     keys.save_public_key(pub, tmp_path / "nh.pub")
     data = (f'helper = "new-helper"\nversion = 1\nkey = "{(tmp_path / "nh.pub").read_text().strip()}"\n'
+            'copy = "test-copy"\n'
             'allow = ["add Note (text)"]\n').encode()
     install_slip(Copy.open(copy_dir), data, keys.sign(owner[0], data))
     assert gk.submit("new-helper", req).outcome == "refused"  # not read yet

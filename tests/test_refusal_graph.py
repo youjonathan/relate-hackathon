@@ -69,8 +69,8 @@ def test_why_refused_is_the_constant_query(seeded):
     assert seeded.why_refused("refusal-nobody-9") is None
 
 
-def test_signature_refusal_links_by_and_touched_only(seeded):
-    seeded.apply_refusal(refusal(2, slip_version=None, missing=(), step="signature"))
+def test_refusal_without_a_slip_links_by_and_touched_only(seeded):
+    seeded.apply_refusal(refusal(2, slip_version=None, missing=(), step="invalid"))
     snap = seeded.snapshot()
     mine = {tuple(l) for l in snap["links"] if l[0] == "refusal-shop-b-2"}
     assert mine == {("refusal-shop-b-2", "BY", "helper-cloud-helper"),
@@ -80,7 +80,7 @@ def test_signature_refusal_links_by_and_touched_only(seeded):
     assert not any(i["labels"] in (["Slip"], ["SlipLine"]) for i in snap["items"])
     assert seeded.why_refused("refusal-shop-b-2") == {
         "headline": "cloud-helper may not remove Decision", "reason": "r",
-        "step": "signature", "helper": "cloud-helper", "slip_version": None,
+        "step": "invalid", "helper": "cloud-helper", "slip_version": None,
         "missing_lines": [], "touched_id": TARGET, "touched_kind": "Decision"}
 
 
@@ -176,7 +176,7 @@ def test_same_refusals_same_order_give_identical_snapshots(make_store):
     for s in (a, b):
         seed(s)
         s.apply_refusal(refusal(1))
-        s.apply_refusal(refusal(2, slip_version=None, missing=(), step="signature"))
+        s.apply_refusal(refusal(2, slip_version=None, missing=(), step="invalid"))
         s.apply_refusal(refusal(3, helper="laptop-helper", slip_version=2,
                                 missing=("add Note (text)",), target="task-12"))
     assert same_snapshot(a.snapshot(), b.snapshot())
