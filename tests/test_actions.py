@@ -188,3 +188,14 @@ def test_system_items_are_never_writable(action, facts):
 def test_every_action_type_is_covered_by_system_cases():
     assert {type(a) for a, _ in SYSTEM_FACTS} == {AddItem, EditField, AddLink, RemoveLink,
                                                   RemoveItem}
+
+
+@pytest.mark.parametrize("item_id", ["refusal-x", "helper-x", "slip-x", "slipline-x"])
+def test_gatekeeper_only_id_prefixes_are_rejected(item_id):
+    with pytest.raises(InvalidAction, match="only the gatekeeper writes"):
+        validate(AddItem("Task", item_id, {"title": "t"}))
+
+
+def test_similar_ids_are_still_fine():
+    for item_id in ("helpers-x", "slipper-1", "refusals", "task-helper-1"):
+        validate(AddItem("Task", item_id, {"title": "t"}))

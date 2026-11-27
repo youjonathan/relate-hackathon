@@ -10,9 +10,10 @@ import pytest
 import relate
 
 from gatekeeper import actions, demo_seed, keys
-from gatekeeper.copy import Copy, init_copy, install_slip
-from gatekeeper.gatekeeper import (Gatekeeper, GatekeeperError, change_record,
-                                   parse_change_record)
+from gatekeeper.copy import Copy, create_helper_key, init_copy, install_slip
+from gatekeeper.gatekeeper import Gatekeeper, GatekeeperError
+from gatekeeper.records import parse_entry, verify_record
+from gatekeeper.slips import load_slip
 from gatekeeper.store import Store
 
 DEMO = Path(__file__).resolve().parent.parent / "demo" / "slips"
@@ -26,12 +27,24 @@ def owner(tmp_path):
     return priv, tmp_path / "owner.pub"
 
 
+def keyed_slip(helper, public_key, tmp_dir=None):
+    """The demo slip's text with the helper's `key = "..."` line after the version line."""
+    text = (DEMO / f"{helper}.toml").read_text()
+    pub = Path(tmp_dir or ".") / f"{helper}.pub"
+    keys.save_public_key(public_key, pub)
+    line = f'key = "{pub.read_text().strip()}"\n'
+    pub.unlink()
+    head, sep, rest = text.partition("\nversion = ")
+    version, _, tail = rest.partition("\n")
+    return f"{head}{sep}{version}\n{line}{tail}".encode()
+
+
 @pytest.fixture
 def copy_dir(tmp_path, owner):
     root = init_copy(tmp_path / "copy", "test-copy", owner[1])
     copy = Copy.open(root)
-    for f in sorted(DEMO.glob("*.toml")):
-        data = f.read_bytes()
+    for helper in (L, C):
+        data = keyed_slip(helper, create_helper_key(copy, helper), tmp_path)
         install_slip(copy, data, keys.sign(owner[0], data))
     return root
 
@@ -48,10 +61,10 @@ def snapshot_of(graph_dir):
 
 
 def replay_snapshot(tmp_path, copy_dir):
-    lines = (Path(copy_dir) / "changes.jsonl").read_text().splitlines()
+    lines = (Path(copy_dir) / "changes.jsonl").read_text().splitlines(keepends=True)
     with Store.open(tmp_path / "replay-check") as s:
         for line in lines:
-            rec = parse_change_record(line)
+            rec = parse_entry(line)["record"]
             assert s.apply(actions.from_dict(rec["action"]), rec["helper"]).outcome == "applied"
         return s.snapshot()
 
@@ -76,14 +89,16 @@ def test_seed_matches_direct_seed(tmp_path, copy_dir, gk):
     assert snapshot_of(Path(copy_dir) / "graph") == direct
 
 
-def test_record_functions_roundtrip():
-    rec = change_record(3, "c", "cloud-helper", "2026-11-26T10:00:00Z",
-                        {"action": "remove_item", "item_id": "task-1"})
-    assert parse_change_record(json.dumps(rec)) == rec
-    for bad in ('{"seq":1}', "[]", "nope", json.dumps({**rec, "sig": "x"}),
-                json.dumps({**rec, "seq": 0}), json.dumps({**rec, "at": "yesterday"})):
-        with pytest.raises(ValueError):
-            parse_change_record(bad)
+def test_log_entries_are_signed_own_records(copy_dir, gk):
+    seed(gk)
+    entries = jsonl(copy_dir / "changes.jsonl")
+    assert [e["n"] for e in entries] == list(range(1, 16))
+    assert {e["kind"] for e in entries} == {"own"}
+    slip = load_slip(next((copy_dir / "slips").glob("cloud-helper.v1.*.toml")),
+                     keys.load_public_key(copy_dir / "owner.pub"))
+    cloud = [e["record"] for e in entries if e["record"]["helper"] == C]
+    assert cloud and all(verify_record(r, slip.key) for r in cloud)
+    assert all(r["copy"] == "test-copy" for r in (e["record"] for e in entries))
 
 
 def test_cloud_helper_scenarios(copy_dir, gk):
@@ -115,6 +130,7 @@ def test_cloud_helper_scenarios(copy_dir, gk):
     assert out.seq is None
 
     changes, refusals = jsonl(copy_dir / "changes.jsonl"), jsonl(copy_dir / "refusals.jsonl")
+    changes = [c["record"] for c in changes]
     assert [c["seq"] for c in changes] == list(range(1, n + 3))
     assert [c["helper"] for c in changes][-2:] == [C, C]
     assert changes[-1]["action"]["value"] == "done"
@@ -159,15 +175,18 @@ def test_garbage_requests_are_invalid_and_never_raise(copy_dir, gk):
 
 def test_helper_with_no_slip_refused(copy_dir, gk):
     out = gk.submit("stranger", {"action": "add_item", "kind": "Note", "fields": {"text": "hi"}})
-    assert out.outcome == "refused" and "no slip" in out.headline
+    assert out.outcome == "refused" and out.headline == "stranger cannot sign on this copy"
     assert (copy_dir / "changes.jsonl").read_text() == ""
     assert len(jsonl(copy_dir / "refusals.jsonl")) == 1
 
 
-def test_reload_slips_after_install(copy_dir, owner, gk):
+def test_reload_slips_after_install(tmp_path, copy_dir, owner, gk):
     req = {"action": "add_item", "kind": "Note", "fields": {"text": "hi"}}
     assert gk.submit("new-helper", req).outcome == "refused"
-    data = b'helper = "new-helper"\nversion = 1\nallow = ["add Note (text)"]\n'
+    pub = create_helper_key(Copy.open(copy_dir), "new-helper")
+    keys.save_public_key(pub, tmp_path / "nh.pub")
+    data = (f'helper = "new-helper"\nversion = 1\nkey = "{(tmp_path / "nh.pub").read_text().strip()}"\n'
+            'allow = ["add Note (text)"]\n').encode()
     install_slip(Copy.open(copy_dir), data, keys.sign(owner[0], data))
     assert gk.submit("new-helper", req).outcome == "refused"  # not read yet
     gk.reload_slips()
@@ -299,7 +318,7 @@ def test_concurrent_submits(tmp_path, copy_dir, gk):
     assert all(r.outcome == "accepted" for r in results)
     assert sorted(r.seq for r in results) == list(range(1, 51))
     gk.close()
-    assert [c["seq"] for c in jsonl(copy_dir / "changes.jsonl")] == list(range(1, 51))
+    assert [c["record"]["seq"] for c in jsonl(copy_dir / "changes.jsonl")] == list(range(1, 51))
     with Gatekeeper.open(copy_dir):
         pass
 
@@ -423,7 +442,7 @@ def test_second_gatekeeper_waits_then_gets_the_right_next_seq(copy_dir):
         assert out.outcome == "accepted" and out.seq == n + 3
     finally:
         b.close()
-    assert [c["seq"] for c in jsonl(copy_dir / "changes.jsonl")] == list(range(1, n + 4))
+    assert [c["record"]["seq"] for c in jsonl(copy_dir / "changes.jsonl")] == list(range(1, n + 4))
 
 
 # ---- finding 6: a refusal that cannot be written is counted -------------------------------
@@ -560,3 +579,63 @@ def test_failed_start_with_a_store_that_will_not_close_raises_not_hangs(copy_dir
     assert "malformed" in str(errors[0])
     monkeypatch.setattr(Store, "close", real_close)
     assert lock_is_free(copy_dir)
+
+
+# ---- signed log: structure and signatures checked on open -------------------------------
+
+def edit_line(copy_dir, index, change):
+    path = copy_dir / "changes.jsonl"
+    lines = path.read_text().splitlines()
+    entry = json.loads(lines[index])
+    change(entry)
+    lines[index] = json.dumps(entry, separators=(",", ":"))
+    path.write_text("\n".join(lines) + "\n")
+
+
+def test_hand_edited_own_record_refuses_start(copy_dir, gk):
+    seed(gk)
+    gk.close()
+    edit_line(copy_dir, 0, lambda e: e["record"]["action"]["fields"].update(title="Edited"))
+    with pytest.raises(GatekeeperError, match=r"line 1 .*signature does not verify"):
+        Gatekeeper.open(copy_dir)
+    with pytest.raises(GatekeeperError, match="signature"):
+        Gatekeeper.rebuild(copy_dir)
+    assert lock_is_free(copy_dir)
+
+
+def test_own_record_signed_with_another_key_refuses_start(copy_dir, gk):
+    seed(gk)
+    gk.close()
+    stranger, _ = keys.generate_keypair()
+    from gatekeeper.records import make_record
+    edit_line(copy_dir, 2, lambda e: e.update(record=make_record(
+        3, "test-copy", L, "2026-11-26T10:00:00Z", e["record"]["action"], stranger)))
+    with pytest.raises(GatekeeperError, match=r"line 3 .*signature"):
+        Gatekeeper.open(copy_dir)
+
+
+@pytest.mark.parametrize("change", [
+    lambda e: e.update(n=5),
+    lambda e: e["record"].update(copy="other-copy"),
+    lambda e: e["record"].update(seq=2),
+])
+def test_structure_breaks_refuse_start(copy_dir, gk, change):
+    seed(gk)
+    gk.close()
+    edit_line(copy_dir, 0, change)
+    with pytest.raises(GatekeeperError, match="line 1 is malformed"):
+        Gatekeeper.open(copy_dir)
+
+
+def test_missing_slip_refuses_start(tmp_path, copy_dir, gk):
+    import shutil
+    seed(gk)
+    gk.close()
+    keep = tmp_path / "slips-away"
+    shutil.move(str(copy_dir / "slips"), keep)
+    (copy_dir / "slips").mkdir()
+    with pytest.raises(GatekeeperError, match="no slip is known"):
+        Gatekeeper.open(copy_dir)
+    shutil.rmtree(copy_dir / "slips")
+    shutil.move(str(keep), copy_dir / "slips")
+    Gatekeeper.open(copy_dir).close()
