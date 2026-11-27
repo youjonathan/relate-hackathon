@@ -19,7 +19,12 @@ AT = "2026-11-26T12:00:00Z"
 
 
 def make_item(sides=(CLOUD, LAPTOP), item_id="task-12", field="status"):
-    return ClashItem(item_id, field, tuple(sides))
+    return ClashItem(clash_id_for(item_id, field, "laptop", 2), item_id, field, tuple(sides))
+
+
+def cv(clash_id, copy):
+    """The id of one side's ClashValue."""
+    return clash_value_id_for(clash_id, copy)
 
 
 @pytest.fixture
@@ -36,29 +41,37 @@ def links(snap, *types):
     return [l for l in snap["links"] if l[1] in types]
 
 
-def settle_action(clash_id, winner=CLOUD, item_id="task-12", field="status", value=None):
+def settle_action(clash_id, winner=CLOUD, item_id="task-12", field="status", value=None,
+                  loser=None):
+    loser = loser or (LAPTOP if winner[0] == "cloud" else CLOUD)
     return {"action": "settle_clash", "clash_id": clash_id, "item_id": item_id,
             "field": field, "value": winner[3] if value is None else value,
-            "winner_copy": winner[0], "winner_seq": winner[1]}
+            "winner_copy": winner[0], "winner_seq": winner[1],
+            "loser_copy": loser[0], "loser_seq": loser[1], "loser_value": loser[3]}
 
 
-def settle(store, action, seq=1):
-    store.apply_settlement(action, KEY_ID, "cloud", seq, AT)
+def settle(store, action, seq=1, helpers=None):
+    return store.apply_settlement(action, KEY_ID, "cloud", seq, AT, helpers)
 
 
 # ---- ids -------------------------------------------------------------------
 
-def test_clash_id_is_order_independent_and_fits():
-    a = clash_id_for(("cloud", 5), ("laptop", 16))
-    assert a == clash_id_for(("laptop", 16), ("cloud", 5))
-    assert a.startswith("clash-") and len(a) == len("clash-") + 16
-    assert ITEM_ID.fullmatch(a)
-    assert a != clash_id_for(("cloud", 5), ("laptop", 17))
+def test_clash_id_comes_from_the_item_field_and_base():
+    a = clash_id_for("task-12", "status", "laptop", 2)
+    assert a.startswith("clash-") and len(a) == len("clash-") + 16 and ITEM_ID.fullmatch(a)
+    assert a == clash_id_for("task-12", "status", "laptop", 2)
+    for other in (clash_id_for("task-13", "status", "laptop", 2),
+                  clash_id_for("task-12", "title", "laptop", 2),
+                  clash_id_for("task-12", "status", "cloud", 2),
+                  clash_id_for("task-12", "status", "laptop", 3)):
+        assert other != a
 
 
 def test_clash_value_id():
-    assert clash_value_id_for("cloud", 5) == "clashvalue-cloud-5"
-    long = clash_value_id_for("c" * 60, 12345)
+    cid = "clash-0123456789abcdef"
+    assert clash_value_id_for(cid, "cloud") == f"clashvalue-{cid}-cloud"
+    assert clash_value_id_for(cid, "cloud") != clash_value_id_for(cid, "laptop")
+    long = clash_value_id_for(cid, "c" * 60)
     assert ITEM_ID.fullmatch(long) and len(long) == 64
 
 
@@ -72,13 +85,13 @@ def test_clash_items_and_links(seeded):
     cid = item.clash_id
     assert node(snap, cid) == {"labels": ["Clash"], "id": cid, "fields": {
         "item_id": "task-12", "field": "status", "status": "waiting"}}
-    assert node(snap, "clashvalue-cloud-5")["fields"] == {
+    assert node(snap, cv(cid, "cloud"))["fields"] == {
         "value": "done", "copy": "cloud", "seq": 5, "helper": "cloud-helper"}
-    assert node(snap, "clashvalue-laptop-16")["fields"]["value"] == "doing"
+    assert node(snap, cv(cid, "laptop"))["fields"]["value"] == "doing"
     assert sorted(links(snap, "OFFERS", "WRITTEN_BY", "ON", "WON")) == sorted([
-        [cid, "OFFERS", "clashvalue-cloud-5"], [cid, "OFFERS", "clashvalue-laptop-16"],
-        ["clashvalue-cloud-5", "WRITTEN_BY", "helper-cloud-helper"],
-        ["clashvalue-laptop-16", "WRITTEN_BY", "helper-laptop-helper"],
+        [cid, "OFFERS", cv(cid, "cloud")], [cid, "OFFERS", cv(cid, "laptop")],
+        [cv(cid, "cloud"), "WRITTEN_BY", "helper-cloud-helper"],
+        [cv(cid, "laptop"), "WRITTEN_BY", "helper-laptop-helper"],
         [cid, "ON", "task-12"]])
     # the item keeps its own value
     assert node(snap, "task-12") == node(before, "task-12")
@@ -108,6 +121,7 @@ def test_duplicate_clash_raises_and_writes_nothing(seeded):
     make_item(sides=(CLOUD, ("laptop", 16, "laptop-helper", None))),
     make_item(sides=(CLOUD, ("laptop", 16, "laptop-helper", float("nan")))),
     make_item(sides=(CLOUD, ("laptop", 16, "laptop-helper", "done"))),
+    make_item(sides=(CLOUD, ("cloud", 6, "cloud-helper", "doing"))),
     make_item(sides=(CLOUD, ("cloud", 5, "cloud-helper", "doing"))),
 ])
 def test_bad_clash_raises_and_writes_nothing(seeded, bad):
@@ -119,7 +133,7 @@ def test_bad_clash_raises_and_writes_nothing(seeded, bad):
 
 def test_a_clash_needs_two_sides():
     with pytest.raises(ValueError):
-        ClashItem("task-12", "status", (CLOUD,))
+        ClashItem("clash-0123456789abcdef", "task-12", "status", (CLOUD,))
 
 
 def test_failure_midway_rolls_everything_back(seeded):
@@ -131,22 +145,54 @@ def test_failure_midway_rolls_everything_back(seeded):
     assert same_snapshot(before, seeded.snapshot())
 
 
-def test_same_record_in_a_second_clash_reuses_its_value(seeded):
+def test_a_second_clash_on_other_sides_has_its_own_values(seeded):
     seeded.apply_clash(make_item())
-    other = ("laptop", 20, "laptop-helper", "blocked")
-    seeded.apply_clash(make_item(sides=(CLOUD, other)))
-    snap = seeded.snapshot()
-    assert len([i for i in snap["items"] if i["id"] == "clashvalue-cloud-5"]) == 1
+    other = make_item(sides=(CLOUD, ("laptop", 20, "laptop-helper", "blocked")), field="title")
+    seeded.apply_clash(other)
     assert len(seeded.clashes()) == 2
+    assert len([i for i in seeded.snapshot()["items"] if "ClashValue" in i["labels"]]) == 4
 
 
-def test_clash_value_id_with_different_content_raises(seeded):
-    seeded.apply_clash(make_item())
+# ---- a side moving to a newer record -----------------------------------------
+
+def test_a_side_moves_to_a_newer_record(seeded):
+    item = make_item()
+    seeded.apply_clash(item)
     before = seeded.snapshot()
-    with pytest.raises(ValueError):
-        seeded.apply_clash(make_item(sides=(("cloud", 5, "cloud-helper", "other"),
-                                            ("laptop", 20, "laptop-helper", "blocked"))))
+    seeded.apply_clash_update(item.clash_id, ("cloud", 9, "other-helper", "blocked"))
+    snap = seeded.snapshot()
+    assert node(snap, cv(item.clash_id, "cloud"))["fields"] == {
+        "value": "blocked", "copy": "cloud", "seq": 9, "helper": "other-helper"}
+    assert node(snap, "task-12") == node(before, "task-12")  # the item's own field is not touched
+    assert node(snap, item.clash_id) == node(before, item.clash_id)
+    writers = [l for l in links(snap, "WRITTEN_BY") if l[0] == cv(item.clash_id, "cloud")]
+    assert writers == [[cv(item.clash_id, "cloud"), "WRITTEN_BY", "helper-other-helper"]]
+    assert node(snap, cv(item.clash_id, "laptop")) == node(before, cv(item.clash_id, "laptop"))
+
+
+@pytest.mark.parametrize("side", [
+    ("mars", 9, "cloud-helper", "x"), ("cloud", 0, "cloud-helper", "x"),
+    ("cloud", 9, "Cloud Helper", "x"), ("cloud", 9, "cloud-helper", None),
+    ("Cloud", 9, "cloud-helper", "x"),
+])
+def test_a_bad_side_update_writes_nothing(seeded, side):
+    item = make_item()
+    seeded.apply_clash(item)
+    before = seeded.snapshot()
+    with pytest.raises(ClashError):
+        seeded.apply_clash_update(item.clash_id, side)
     assert same_snapshot(before, seeded.snapshot())
+
+
+def test_only_a_waiting_can_be_updated(waiting):
+    store, cid = waiting
+    with pytest.raises(ClashError, match="no clash"):
+        store.apply_clash_update("clash-0000000000000000", ("cloud", 9, "cloud-helper", "x"))
+    settle(store, settle_action(cid))
+    before = store.snapshot()
+    with pytest.raises(ClashError, match="already settled"):
+        store.apply_clash_update(cid, ("cloud", 9, "cloud-helper", "x"))
+    assert same_snapshot(before, store.snapshot())
 
 
 # ---- sides in either order -------------------------------------------------
@@ -213,7 +259,7 @@ def test_settle_with_the_cloud_side(seeded):
         "item_id": "task-12", "field": "status", "status": "settled", "settled_value": "done",
         "winner_copy": "cloud", "winner_seq": 5, "settled_by": KEY_ID, "settle_copy": "cloud",
         "settle_seq": 9, "settled_at": AT}
-    assert links(snap, "WON") == [[item.clash_id, "WON", "clashvalue-cloud-5"]]
+    assert links(snap, "WON") == [[item.clash_id, "WON", cv(item.clash_id, "cloud")]]
     ex = seeded.explain_clash(item.clash_id)
     assert (ex["status"], ex["winning_value"], ex["winner_copy"], ex["winner_seq"],
             ex["settled_by"]) == ("settled", "done", "cloud", 5, KEY_ID)
@@ -236,7 +282,7 @@ def test_settle_a_non_text_value(seeded):
     # 1 and True are different values: the winner's value is the number 1, not true
     with pytest.raises(ClashError):
         settle(seeded, settle_action(item.clash_id, one, value=True))
-    settle(seeded, settle_action(item.clash_id, one))
+    settle(seeded, settle_action(item.clash_id, one, loser=("laptop", 16, "laptop-helper", True)))
     assert node(seeded.snapshot(), "task-12")["fields"]["status"] == 1
 
 
@@ -249,7 +295,12 @@ def waiting(seeded):
 
 BAD = {
     "unknown clash": lambda cid: settle_action("clash-0000000000000000"),
-    "side not offered": lambda cid: settle_action(cid, ("laptop", 99, "laptop-helper", "doing")),
+    "record not known here": lambda cid: settle_action(
+        cid, ("laptop", 99, "laptop-helper", "doing")),
+    "loser record not known here": lambda cid: settle_action(
+        cid, CLOUD, loser=("laptop", 99, "laptop-helper", "doing")),
+    "loser value is not what the record wrote": lambda cid: settle_action(
+        cid, CLOUD, loser=("laptop", 16, "laptop-helper", "blocked")),
     "copy not offered": lambda cid: settle_action(cid, ("other", 5, "cloud-helper", "done")),
     "value not the winner's": lambda cid: settle_action(cid, CLOUD, value="doing"),
     "value not offered": lambda cid: settle_action(cid, CLOUD, value="blocked"),
@@ -274,17 +325,51 @@ def test_settling_twice_raises(waiting):
     settle(store, settle_action(cid))
     before = store.snapshot()
     with pytest.raises(ClashError, match="already settled"):
-        settle(store, settle_action(cid, LAPTOP))
+        settle(store, settle_action(cid, LAPTOP), seq=2)
     assert same_snapshot(before, store.snapshot())
 
 
-def test_item_removed_before_settlement_raises(waiting):
+def test_item_removed_before_settlement_still_settles_and_sets_nothing(waiting):
     store, cid = waiting
     assert store.apply(RemoveItem("task-12"), "cloud-helper").outcome == "applied"
+    assert settle(store, settle_action(cid)) is False  # the field was not set
+    snap = store.snapshot()
+    assert node(snap, "task-12") is None
+    assert node(snap, cid)["fields"]["status"] == "settled"
+    assert links(snap, "WON") == [[cid, "WON", cv(cid, "cloud")]]
+    assert not links(snap, "ON")
+
+
+def test_settling_returns_whether_the_field_was_set(waiting):
+    store, cid = waiting
+    assert settle(store, settle_action(cid)) is True
+
+
+def test_the_same_settlement_again_is_a_no_op_and_another_is_refused(waiting):
+    store, cid = waiting
+    settle(store, settle_action(cid), seq=9)
     before = store.snapshot()
-    with pytest.raises(ClashError, match="does not exist"):
-        settle(store, settle_action(cid))
+    assert settle(store, settle_action(cid), seq=9) is False
     assert same_snapshot(before, store.snapshot())
+    with pytest.raises(ClashError, match="already settled"):
+        settle(store, settle_action(cid), seq=10)
+    assert same_snapshot(before, store.snapshot())
+
+
+def test_a_settlement_moves_both_sides_to_the_settlers_view(waiting):
+    """The copy that reads a settlement may hold newer records for a side; both sides end as
+    the settling copy saw them, so the two copies' graphs agree."""
+    store, cid = waiting
+    store.apply_clash_update(cid, ("cloud", 9, "cloud-helper", "blocked"))  # this copy's view
+    newer = ("cloud", 4, "other-helper", "todo")  # the settler saw an older cloud record
+    settle(store, settle_action(cid, LAPTOP, loser=newer), helpers={("cloud", 4): "other-helper"})
+    snap = store.snapshot()
+    assert node(snap, cv(cid, "cloud"))["fields"] == {
+        "value": "todo", "copy": "cloud", "seq": 4, "helper": "other-helper"}
+    assert node(snap, "task-12")["fields"]["status"] == "doing"
+    assert links(snap, "WON") == [[cid, "WON", cv(cid, "laptop")]]
+    assert [l for l in links(snap, "WRITTEN_BY") if l[0] == cv(cid, "cloud")] == [
+        [cv(cid, "cloud"), "WRITTEN_BY", "helper-other-helper"]]
 
 
 def test_bad_settlement_details_raise(waiting):
@@ -313,7 +398,7 @@ def test_hostile_text_is_stored_literally(seeded):
     evil = "x'}) DETACH DELETE n // $id \" \\ \n`"
     item = make_item(sides=(("cloud", 5, "cloud-helper", evil), LAPTOP))
     seeded.apply_clash(item)
-    assert node(seeded.snapshot(), "clashvalue-cloud-5")["fields"]["value"] == evil
+    assert node(seeded.snapshot(), cv(item.clash_id, "cloud"))["fields"]["value"] == evil
     assert seeded.explain_clash(item.clash_id)["values"][0]["value"] == evil
     settle(seeded, settle_action(item.clash_id, ("cloud", 5, "cloud-helper", evil)))
     assert node(seeded.snapshot(), "task-12")["fields"]["status"] == evil
@@ -333,11 +418,13 @@ def test_a_clash_never_blocks_removing_its_item(waiting):
 
 def test_item_with_only_a_clash_attached_is_removable(seeded):
     seeded.apply(AddItem("Note", "note-1", {"text": "t"}), "cloud-helper")
-    seeded.apply_clash(ClashItem("note-1", "text", (CLOUD, LAPTOP)))
+    note_clash = ClashItem(clash_id_for("note-1", "text", "laptop", 2), "note-1", "text",
+                           (CLOUD, LAPTOP))
+    seeded.apply_clash(note_clash)
     assert [l for l in seeded.snapshot()["links"] if l[1] == "ON"]
     r = seeded.apply(RemoveItem("note-1"), "cloud-helper")
     assert r.outcome == "applied", r
-    ex = seeded.explain_clash(ClashItem("note-1", "text", (CLOUD, LAPTOP)).clash_id)
+    ex = seeded.explain_clash(note_clash.clash_id)
     assert ex["item_id"] == "note-1" and ex["item_kind"] is None
 
 

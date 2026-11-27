@@ -232,14 +232,14 @@ def test_sync_receives_honest_records_and_prints_a_summary(two, home):
     cloud = sync_cmd(home, two, "cloud")
     assert cloud.returncode == 0, cloud.stderr
     assert cloud.stdout == ""  # laptop's 13 records were all handled already: skipped, not printed
-    assert "synced cloud: exported 7; received 0, refused 0, stale 0, clashes 0, stopped 0" in cloud.stderr
+    assert "synced cloud: exported 7; received 0, refused 0, stale 0, clashes 0, stopped 0, clash updates 0, superseded 0" in cloud.stderr
     laptop = sync_cmd(home, two, "laptop")
     assert laptop.returncode == 0, laptop.stderr
     outs = outcomes(laptop)
     assert [o["outcome"] for o in outs] == ["received"] * 5
     assert [o["origin_seq"] for o in outs] == [3, 4, 5, 6, 7]
     assert all(o["origin_copy"] == "cloud" and o["helper"] == "cloud-helper" for o in outs)
-    assert laptop.stderr.strip() == "synced laptop: exported 13; received 5, refused 0, stale 0, clashes 0, stopped 0"
+    assert laptop.stderr.strip() == "synced laptop: exported 13; received 5, refused 0, stale 0, clashes 0, stopped 0, clash updates 0, superseded 0"
     again = sync_cmd(home, two, "laptop")  # nothing new: nothing printed
     assert again.returncode == 0 and again.stdout == ""
     assert "received 0" in again.stderr

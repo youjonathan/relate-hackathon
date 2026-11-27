@@ -12,7 +12,7 @@ from gatekeeper.copy import Copy, install_slip
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.records import canonical, make_record
 from gatekeeper.slips import SlipError
-from gatekeeper.store import same_snapshot
+from gatekeeper.store import clash_value_id_for, same_snapshot
 from gatekeeper.sync import export_records, pull, sync
 from gatekeeper.tampered import TamperedGatekeeper
 
@@ -81,10 +81,13 @@ def test_a_clash_is_the_same_item_on_both_copies_and_each_keeps_its_value(world)
     assert clash["id"] == cid and clash["fields"]["status"] == "waiting"
     assert sorted(i["fields"]["value"] for i in items if i["labels"] == ["ClashValue"]) \
         == ["doing", "done"]
+    assert sorted(i["id"] for i in items if i["labels"] == ["ClashValue"]) == sorted(
+        [clash_value_id_for(cid, "cloud"), clash_value_id_for(cid, "laptop")])
     assert log_kinds(world.laptop)[-1] == "clash" and log_kinds(world.cloud)[-1] == "clash"
     entry = json.loads((world.laptop / "changes.jsonl").read_text().splitlines()[-1])
-    assert entry["local"] == {"copy": "laptop", "seq": LAPTOP_SEQ, "helper": L, "value": "doing"}
-    assert entry["record"]["copy"] == "cloud"
+    assert set(entry) == {"n", "kind", "at", "record", "clash_id", "base"}
+    assert entry["clash_id"] == cid and entry["record"]["copy"] == "cloud"
+    assert entry["base"]["seq"] >= 1  # the last record both sides had seen
 
 
 def test_the_same_value_on_both_sides_is_not_a_clash(world):
@@ -148,7 +151,7 @@ def test_settle_on_the_laptop_then_the_cloud_receives_it(world):
     owner_id = keys.key_id(keys.load_public_key(world.tmp / "owner.pub"))
     assert clash["fields"]["status"] == "settled" and clash["fields"]["settled_value"] == "done"
     assert clash["fields"]["winner_copy"] == "cloud" and clash["fields"]["settled_by"] == owner_id
-    assert [cid, "WON", f"clashvalue-cloud-{CLOUD_SEQ}"] in links
+    assert [cid, "WON", clash_value_id_for(cid, "cloud")] in links
     last = json.loads((world.laptop / "changes.jsonl").read_text().splitlines()[-1])
     assert last["kind"] == "own" and last["record"]["helper"] == "owner"
 
@@ -194,7 +197,8 @@ def forge_into_shared(world, laptop, record):
 
 def settle_action(cid, **over):
     base = {"action": "settle_clash", "clash_id": cid, "item_id": "task-12", "field": "status",
-            "value": "done", "winner_copy": "cloud", "winner_seq": CLOUD_SEQ}
+            "value": "done", "winner_copy": "cloud", "winner_seq": CLOUD_SEQ,
+            "loser_copy": "laptop", "loser_seq": LAPTOP_SEQ, "loser_value": "doing"}
     return {**base, **over}
 
 
@@ -226,9 +230,10 @@ def test_a_helper_named_record_with_a_settle_action_is_stopped(world):
 
 @pytest.mark.parametrize("why, over, reason", [
     ("unknown clash", {"clash_id": "clash-ffffffffffffffff"}, "no clash"),
-    ("a value that was not offered", {"value": "bogus"}, "not the winner's value"),
-    ("a winner that was not offered", {"winner_seq": 99}, "not one of the clash's two values"),
-    ("a copy that was not offered", {"winner_copy": "mars"}, "not one of the clash's two values"),
+    ("a value that was not offered", {"value": "bogus"}, "did not write that value"),
+    ("a winner that was not read here", {"winner_seq": 99}, "is not known here"),
+    ("a loser that was not read here", {"loser_seq": 99}, "is not known here"),
+    ("a copy that was not offered", {"winner_copy": "mars"}, "not one of the clash's two copies"),
     ("another field", {"field": "title", "value": "x"}, "different item or field"),
 ])
 def test_a_signed_settlement_that_does_not_fit_is_refused_as_invalid(world, why, over, reason):
@@ -250,9 +255,9 @@ def test_a_signed_settlement_that_does_not_fit_is_refused_as_invalid(world, why,
 
 def test_a_second_settlement_of_a_settled_clash_is_refused(world):
     laptop, cloud, cid = settled_pair(world)
-    second = next_laptop_record(world, laptop, settle_action(cid, value="doing",
-                                                             winner_copy="laptop",
-                                                             winner_seq=LAPTOP_SEQ), world.owner)
+    second = next_laptop_record(world, laptop, settle_action(
+        cid, value="doing", winner_copy="laptop", winner_seq=LAPTOP_SEQ, loser_copy="cloud",
+        loser_seq=CLOUD_SEQ, loser_value="done"), world.owner)
     forge_into_shared(world, laptop, second)
     outs = pull(cloud, world.shared)
     assert kinds(outs)[-1] == "refused" and status(cloud) == "done"
