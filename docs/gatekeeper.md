@@ -1,0 +1,41 @@
+# The gatekeeper
+
+The one program that writes to a copy's graph. Helpers never write; they call `Gatekeeper.submit(helper, request)`. One writer thread owns the Relate store for its whole life (a Relate connection belongs to the thread that opened it) and handles requests strictly one at a time.
+
+## Who is asking
+The helper's name is an argument to `submit`, set by the channel the helper talks through, never read from the request. A request with a `helper` key is invalid. (A `created_by` field is invalid too: the gatekeeper sets it.)
+
+## Steps per request, in order
+1. `from_dict` and `validate`: invalid on failure. (For `add_item`, a missing `item_id` is filled with `new_item_id(kind)` first.)
+2. `store.facts_for`.
+3. `validate_with_facts`: invalid on failure.
+4. `slipbook.check(helper, action, facts)`: refused, with the slip's headline, reason, missing lines and version.
+5. `store.apply(action, helper, facts)`: stale (with the current value) or invalid, or applied.
+6. Applied: append the change record and return accepted.
+
+Nothing in a request can make `submit` raise; bad input becomes an `invalid` outcome. If a write was applied but the change log could not be written, the gatekeeper stops accepting requests (restart and rebuild).
+
+## Copy folder
+```
+copy.toml       name = "<copy name>"
+owner.pub       the owner's public key
+graph/          the Relate store
+slips/          <helper>.v<version>.<12 hex of sha256>.toml and .toml.sig, never overwritten
+changes.jsonl   the change log
+refusals.jsonl  every request that was not accepted
+```
+A slip is verified and parsed before anything is written. Every received slip is kept, so two different signed slips at the same version clash again on every load until a higher version is installed. After installing a slip while running, call `reload_slips()`.
+
+## Log formats
+`changes.jsonl`, one line per accepted request, written after the store commit and fsynced:
+`{"seq", "copy", "helper", "at", "action"}`. `seq` starts at 1 with no gaps and continues across restarts; `at` is UTC, e.g. `2026-11-26T17:00:00Z`; `action` is the `actions.to_dict` form. The reader is strict (no extra keys). `change_record(...)` and `parse_change_record(line)` are the one place a later `sig` field is added.
+
+`refusals.jsonl`: `{"at", "helper", "outcome", "headline", "reason", "missing", "slip_version", "request"}`. `request` is the request as received; if it is not JSON-safe it is `{"unreadable": true}`, and if its JSON is over 10,000 characters it is `{"truncated": true, "start": <first 2,000 characters>}`.
+
+## The log is the truth
+On open, the gatekeeper replays `changes.jsonl` into a temporary store and compares its snapshot with the real graph. If they differ (something wrote to `graph/` behind its back, a write was not logged, or `graph/` is missing while the log has entries), or any log line is malformed or out of sequence, it refuses to start and says to rebuild.
+
+`Gatekeeper.rebuild(copy_dir)`, with no gatekeeper running: builds a new graph from the log, moves the old `graph/` to `graph.before-rebuild-<UTC timestamp>/` (never deleted) and puts the new one in place. It returns the set-aside folder (None if there was no `graph/`). A replay of the copy's own log does not re-check slips: each entry was checked when it was accepted.
+
+## Lock retry
+Relate allows one writing connection per store. Opening retries while Relate says "storage locked" (matched by its text, since Relate marks the error not retryable), waiting `lock_wait` seconds, up to `lock_attempts` times, then raises `GatekeeperError` saying another program holds the store. Any other open error is raised at once.
