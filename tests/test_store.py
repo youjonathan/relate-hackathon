@@ -255,3 +255,29 @@ def test_write_statement_stats_match_the_notes(tmp_path):
             assert stats[key] == n, (action, stats)
     finally:
         conn.close()
+
+
+# ---- the snapshot sees every outside change ------------------------------------------
+
+def test_snapshot_records_all_labels_link_properties_and_unkeyed_nodes(world):
+    conn = world._conn
+    conn.execute("MATCH (n {id: 'task-1'}) SET n:Decision")
+    conn.execute("MATCH ()-[r:TOUCHES]->() SET r.planted = 'x'")
+    conn.execute("CREATE (n:Note {text: 'no id'})")
+    snap = world.snapshot()
+    assert by_id(snap, "task-1")["labels"] == ["Decision", "Task"]
+    assert ["task-1", "TOUCHES", "area-1", {"planted": "x"}] in snap["links"]
+    unkeyed = [i for i in snap["items"] if i.get("no_id")]
+    assert unkeyed == [{"labels": ["Note"], "id": None, "fields": {"text": "no id"},
+                        "no_id": True}]
+    json.dumps(snap)
+
+
+def test_same_snapshot_tells_true_from_one(make_store):
+    snaps = []
+    for value in ("true", "1"):
+        s = make_store()
+        s._conn.execute(f"CREATE (n:Task {{id: 'task-1', done: {value}}})")
+        snaps.append(s.snapshot())
+    assert not store_mod.same_snapshot(*snaps)
+    assert store_mod.same_snapshot(snaps[0], snaps[0])

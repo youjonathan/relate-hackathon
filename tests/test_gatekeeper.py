@@ -1,4 +1,6 @@
+import fcntl
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -300,3 +302,183 @@ def test_concurrent_submits(tmp_path, copy_dir, gk):
     assert [c["seq"] for c in jsonl(copy_dir / "changes.jsonl")] == list(range(1, 51))
     with Gatekeeper.open(copy_dir):
         pass
+
+
+# ---- finding 2: outside changes the open-time check must catch -------------------------
+
+def plant(copy_dir, statement):
+    conn = relate.connect(str(copy_dir / "graph"))
+    conn.execute(statement)
+    conn.close()
+
+
+@pytest.mark.parametrize("statement", [
+    "MATCH ()-[r:TOUCHES]->() SET r.planted = 'x'",
+    "MATCH (n {id: 'task-7'}) SET n:Decision",
+    "CREATE (n:Task {text: 'no id'})",
+])
+def test_open_refuses_each_outside_change(copy_dir, gk, statement):
+    seed(gk)
+    gk.close()
+    plant(copy_dir, statement)
+    with pytest.raises(GatekeeperError, match="does not match the change log.*Rebuild"):
+        Gatekeeper.open(copy_dir)
+
+
+def test_open_refuses_true_changed_to_one(copy_dir, gk):
+    out = gk.submit(C, {"action": "add_item", "kind": "Task", "item_id": "task-1",
+                        "fields": {"title": True}})
+    assert out.outcome == "accepted", out
+    gk.close()
+    plant(copy_dir, "MATCH (n {id: 'task-1'}) SET n.title = 1")
+    with pytest.raises(GatekeeperError, match="does not match the change log"):
+        Gatekeeper.open(copy_dir)
+
+
+# ---- finding 3: the copy lock ------------------------------------------------------------
+
+def hold_copy_lock(copy_dir):
+    fd = os.open(copy_dir / ".gatekeeper.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return fd
+
+
+def lock_is_free(copy_dir):
+    fd = os.open(copy_dir / ".gatekeeper.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def test_gatekeeper_refuses_while_rebuild_holds_the_lock(copy_dir):
+    fd = hold_copy_lock(copy_dir)
+    try:
+        with pytest.raises(GatekeeperError, match="another gatekeeper or rebuild"):
+            Gatekeeper.open(copy_dir, lock_attempts=2, lock_wait=0.05)
+        with pytest.raises(GatekeeperError, match="another gatekeeper or rebuild"):
+            Gatekeeper.rebuild(copy_dir, lock_attempts=2, lock_wait=0.05)
+    finally:
+        os.close(fd)
+    assert lock_is_free(copy_dir)
+    Gatekeeper.open(copy_dir).close()
+
+
+def test_copy_lock_released_on_close_and_after_failed_open(copy_dir, gk):
+    assert not lock_is_free(copy_dir)
+    gk.close()
+    assert lock_is_free(copy_dir)
+    seed_gk = Gatekeeper.open(copy_dir)
+    seed(seed_gk)
+    seed_gk.close()
+    tamper(copy_dir)
+    with pytest.raises(GatekeeperError, match="does not match"):
+        Gatekeeper.open(copy_dir)
+    assert lock_is_free(copy_dir)
+    Gatekeeper.rebuild(copy_dir)
+    assert lock_is_free(copy_dir)
+
+
+def test_graph_missing_with_log_still_refuses_and_frees_lock(copy_dir, gk):
+    import shutil
+    seed(gk)
+    gk.close()
+    shutil.rmtree(copy_dir / "graph")
+    with pytest.raises(GatekeeperError, match="graph folder is missing"):
+        Gatekeeper.open(copy_dir)
+    assert lock_is_free(copy_dir)
+
+
+# ---- finding 1: a second gatekeeper waiting while the first writes ---------------------------
+
+def test_second_gatekeeper_waits_then_gets_the_right_next_seq(copy_dir):
+    a = Gatekeeper.open(copy_dir)
+    seed(a)
+    n = len(demo_seed.seed_actions())
+    box = {}
+
+    def start_b():
+        try:
+            box["b"] = Gatekeeper.open(copy_dir, lock_attempts=400, lock_wait=0.05)
+        except BaseException as e:  # pragma: no cover
+            box["err"] = e
+
+    t = threading.Thread(target=start_b)
+    t.start()
+    t.join(timeout=0.5)
+    assert t.is_alive()  # B is waiting; with the old order it had already read the log
+    for value, seen in (("done", "todo"), ("todo", "done")):
+        out = a.submit(C, {"action": "edit_field", "item_id": "task-12", "field": "status",
+                           "value": value, "last_seen": seen})
+        assert out.outcome == "accepted", out
+    a.close()
+    t.join(timeout=20)
+    assert not t.is_alive() and "err" not in box, box
+    b = box["b"]
+    try:
+        out = b.submit(C, {"action": "add_item", "kind": "Task", "fields": {"title": "late"}})
+        assert out.outcome == "accepted" and out.seq == n + 3
+    finally:
+        b.close()
+    assert [c["seq"] for c in jsonl(copy_dir / "changes.jsonl")] == list(range(1, n + 4))
+
+
+# ---- finding 6: a refusal that cannot be written is counted -------------------------------
+
+def test_refusal_log_failure_is_counted(copy_dir, gk):
+    (copy_dir / "refusals.jsonl").chmod(0o444)
+    try:
+        out = gk.submit(C, {"action": "nope"})
+        assert out.outcome == "invalid"
+        assert gk.refusal_log_failures == 1
+    finally:
+        (copy_dir / "refusals.jsonl").chmod(0o644)
+    gk.submit(C, {"action": "nope"})
+    assert gk.refusal_log_failures == 1 and len(jsonl(copy_dir / "refusals.jsonl")) == 1
+
+
+# ---- finding 8: unfinished last line, change-log write failure ----------------------------
+
+def test_unfinished_last_line_refuses_start(copy_dir, gk):
+    seed(gk)
+    gk.close()
+    path = copy_dir / "changes.jsonl"
+    text = path.read_text()
+    path.write_text(text[:-1])  # the last record loses its newline
+    with pytest.raises(GatekeeperError, match="not finished"):
+        Gatekeeper.open(copy_dir)
+    path.write_text(text + text.splitlines()[-1][:20])  # a half-written extra line
+    with pytest.raises(GatekeeperError, match="line 16 is malformed"):
+        Gatekeeper.open(copy_dir)
+
+
+def test_change_log_write_failure_stops_restart_refuses_rebuild_recovers(
+        tmp_path, copy_dir, gk, monkeypatch):
+    seed(gk)
+    n = len(demo_seed.seed_actions())
+    real = Gatekeeper._append
+
+    def failing(path, record):
+        if path.name == "changes.jsonl":
+            raise OSError("disk full")
+        real(path, record)
+
+    monkeypatch.setattr(Gatekeeper, "_append", staticmethod(failing))
+    req = {"action": "add_item", "kind": "Task", "fields": {"title": "lost"}}
+    out = gk.submit(C, req)
+    assert out.outcome == "invalid" and out.headline == "gatekeeper stopped"
+    again = gk.submit(C, {"action": "add_item", "kind": "Task", "fields": {"title": "x"}})
+    assert again.headline == "gatekeeper stopped"
+    gk.close()
+    monkeypatch.undo()
+    assert len(jsonl(copy_dir / "changes.jsonl")) == n
+    with pytest.raises(GatekeeperError, match="(?i)rebuild"):
+        Gatekeeper.open(copy_dir)
+    Gatekeeper.rebuild(copy_dir)
+    with Gatekeeper.open(copy_dir) as g2:
+        out = g2.submit(C, req)
+        assert out.outcome == "accepted" and out.seq == n + 1
+    assert snapshot_of(copy_dir / "graph") == replay_snapshot(tmp_path, copy_dir)

@@ -147,3 +147,34 @@ def test_bad_paths_are_plain_errors(tmp_path, home):
 
 def test_demo_slips_folder_stays_unsigned():
     assert list((REPO / "demo" / "slips").glob("*.sig")) == []
+
+
+def test_status_on_half_written_last_line_is_one_plain_line(demo, home):
+    with open(demo / "changes.jsonl", "a") as f:
+        f.write('{"seq":16,"copy":"corner-sh')
+    r = run(home, "status", demo)
+    assert r.returncode == 1
+    assert r.stderr.startswith("error: ") and "Traceback" not in r.stderr
+    assert len(r.stderr.strip().splitlines()) == 1 and r.stdout == ""
+
+
+def test_serve_on_node_without_id_is_a_plain_refusal(demo, home):
+    import relate
+    conn = relate.connect(str(demo / "graph"))
+    conn.execute("CREATE (n:Task {title: 'planted, no id'})")
+    conn.close()
+    r = run(home, "serve", demo, "--helper", "cloud-helper", stdin=SCENE.read_text())
+    assert r.returncode == 1 and r.stdout == ""
+    assert "does not match the change log" in r.stderr and "rebuild" in r.stderr.lower()
+    assert "Traceback" not in r.stderr and "KeyError" not in r.stderr
+
+
+def test_serve_warns_when_a_refusal_cannot_be_written(demo, home):
+    (demo / "refusals.jsonl").chmod(0o444)
+    try:
+        r = run(home, "serve", demo, "--helper", "cloud-helper", stdin='{"action": "nope"}\n')
+    finally:
+        (demo / "refusals.jsonl").chmod(0o644)
+    assert r.returncode == 0, r.stderr
+    assert outcomes(r)[0]["outcome"] == "invalid"
+    assert "warning: could not write to refusals.jsonl" in r.stderr
