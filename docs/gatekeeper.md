@@ -16,7 +16,7 @@ The helper's name is an argument to `submit`, set by the channel the helper talk
 
 A helper may not add an item whose id starts `helper-`, `slip-`, `slipline-` or `refusal-` (the gatekeeper's own items; `actions.validate`).
 
-Records from other copies come in through `receive` (see `docs/sync.md`).
+Records from other copies come in through `receive` (see `docs/sync.md`). The owner settles a clash with `settle(clash_id, winner_copy, owner_private_key)` (see `docs/clashes.md`); no helper channel reaches it, and `owner` is not a valid helper name for `submit`.
 
 Nothing in a request can make `submit` raise; bad input becomes an `invalid` outcome. If a write was applied but the change log could not be written, the gatekeeper stops accepting requests (restart and rebuild).
 
@@ -38,7 +38,10 @@ A slip is verified and parsed before anything is written. Every received slip is
 - `own`: `{"n", "kind", "record"}`, a change this copy accepted from a helper. The record is `{"seq", "copy", "helper", "at", "action", "sig"}`, signed with the helper's private key; `seq` counts this copy's own records from 1.
 - `received`: `{"n", "kind", "at", "record"}`, another copy's record that was checked and replayed, kept exactly as received (never re-signed).
 - `refused`: `{"n", "kind", "at", "record", "verdict"}`, a received record with a valid signature that failed the validity or slip check; it becomes a Refusal item in the graph. (A record whose signature or copy binding fails is never logged.)
-- `stale`: `{"n", "kind", "at", "record", "current_value"}`, a received record whose edit no longer fits; nothing is changed.
+- `stale`: `{"n", "kind", "at", "record", "current_value"}`, a received record whose edit no longer fits and is not a clash (this copy holds the same value, or no record here set the field); nothing is changed.
+- `clash`: `{"n", "kind", "at", "record", "local"}`, a received edit that clashed with this copy's own change to the same field; `local` is `{"copy", "seq", "helper", "value"}` for the record here that last set it. It becomes a Clash item (`docs/clashes.md`).
+
+A settlement is an `own` or `received` entry whose record has helper `owner` and a `settle_clash` action, signed with the owner's key.
 
 `at` is UTC, e.g. `2026-11-26T17:00:00Z`; `action` is the `actions.to_dict` form.
 
@@ -61,11 +64,11 @@ Step 6 comes before the comparison on purpose (so a refused start has already re
 ## The log is the truth
 On open, the gatekeeper first checks the log, then replays it.
 
-Structure (a break refuses to start, naming the line): `n` has no gaps; `own` records name this copy and their `seq` has no gaps from 1; `received`, `refused` and `stale` records name another copy, and for each other copy their `seq` values have no gaps from 1 in log order.
+Structure (a break refuses to start, naming the line): `n` has no gaps; `own` records name this copy and their `seq` has no gaps from 1; `received`, `refused`, `stale` and `clash` records name another copy, and for each other copy their `seq` values have no gaps from 1 in log order.
 
-Signatures: every entry's record (`own`, `received`, `refused` and `stale`) must verify with the key in the newest slip this copy knows for `record.helper`, and that slip's `copy` must equal `record.copy`. No slip, no key, a bad signature or another copy refuses to start, naming the entry; this is how a hand-edited log is caught. (Only records with a valid signature are ever logged, refused ones included.) A newer slip with a different key or copy line would stop older records verifying, so a helper's key and copy are meant to stay fixed.
+Signatures: every entry's record (`own`, `received`, `refused`, `stale` and `clash`) must verify with the key in the newest slip this copy knows for `record.helper`, and that slip's `copy` must equal `record.copy`. A record whose helper is `owner` (a settlement) must verify with the copy's owner public key; no slip is involved. No slip, no key, a bad signature or another copy refuses to start, naming the entry; this is how a hand-edited log is caught. (Only records with a valid signature are ever logged, refused ones included.) A newer slip with a different key or copy line would stop older records verifying, so a helper's key and copy are meant to stay fixed.
 
-The permission layer is not in the change log, so it is projected into the replay copy too (start order, step 6). Replay, in log order, into a temporary store: `own` and `received` entries are applied (each must apply), `refused` entries write their Refusal item exactly as at arrival, `stale` entries do nothing. The gatekeeper compares its snapshot with the real graph. If they differ (something wrote to `graph/` behind its back, a write was not logged, a value the replayed log can never hold such as a date, or `graph/` is missing while the log has entries), or any log line is malformed (including a last line that was not finished) or out of sequence, it refuses to start and says to rebuild.
+The permission layer is not in the change log, so it is projected into the replay copy too (start order, step 6). Replay, in log order, into a temporary store: `own` and `received` entries are applied (each must apply; a settlement with `apply_settlement`), `clash` entries write their Clash with `apply_clash`, `refused` entries write their Refusal item exactly as at arrival, `stale` entries do nothing. The gatekeeper compares its snapshot with the real graph. If they differ (something wrote to `graph/` behind its back, a write was not logged, a value the replayed log can never hold such as a date, or `graph/` is missing while the log has entries), or any log line is malformed (including a last line that was not finished) or out of sequence, it refuses to start and says to rebuild.
 
 The snapshot (`Store.snapshot()`) holds every node (one with no `id` is kept and marked `"no_id": true`), all its labels sorted, every property, and every link with its properties (a link with properties has them as a fourth element). Two snapshots are equal only if their canonical JSON (`json.dumps(..., sort_keys=True)`) is equal, so `true` and `1` differ (`same_snapshot`).
 
@@ -84,4 +87,8 @@ Relate allows one writing connection per store. Opening retries while Relate say
 - `rebuild DIR`: `Gatekeeper.rebuild`; prints the set-aside folder.
 - `status DIR`: (a last line in the change log that lacks its newline is a one-line error, exit 1, the same rule as the gatekeeper's log reader; lines are split on `\n` only, exactly as the log reader does, because the log writes U+2028, U+2029 and U+0085 raw) copy name, items by kind and links (read-only open of `graph/`; what the projection owns is left out and counted on one `permission layer: N items, M links` line, see `docs/permissions.md`; refusal items stay in the main counts), last own change number, log entry counts by kind, read positions by origin copy, `refused on arrival (items in the graph)` (the number of Refusal items), each helper's slip version, slip conflicts and errors, `local refusals` (the number of lines in `refusals.jsonl`).
 - `why DIR [REFUSAL_ID] [--show-query]`, `may DIR HELPER [--show-query]` and `who-may DIR ITEM_ID [--show-query]`: read-only opens of `graph/`; the last two are in `docs/permissions.md`.
+- `clashes DIR [--all]`: the waiting clashes (all with `--all`), one line each: id, item, field, the two values with copy and helper. Read-only.
+- `clash DIR CLASH_ID [--show-query]`: one clash in plain lines: item and title, field, each value with its helper, copy and record, waiting or settled (and then the winning value and the owner key id). Read-only.
+- `settle DIR CLASH_ID --pick COPY [--key PATH]`: the owner settles a clash (`Gatekeeper.settle`; key default as `owner-init`); prints the outcome as JSON; one plain error line and exit 1 if not settled.
+- `compare DIR1 DIR2`: opens both graphs read-only; exit 0 and `identical` if the snapshots are equal, else exit 1 with how many items and links differ and a short list.
 - `demo-setup ROOT [--key PATH]`: creates the owner key if missing, then makes two copies, `ROOT/laptop` and `ROOT/cloud`, and the shared folder `ROOT/shared`. Each copy gets a key for its own helper only (`laptop-helper` in `laptop`, `cloud-helper` in `cloud`), never the other's. Each helper's public key goes as a `key = "..."` line and its copy name as a `copy = "..."` line (after `version`) in a temporary copy of its `demo/slips/` slip; both signed slips are installed in both copies. The demo data (`demo_seed.seed_actions()`) is then seeded through sync: each copy submits its own helper's entries, the copies swap records, and the command fails unless every write is accepted, every arrival is received and the two graphs end up equal. Refuses if ROOT exists.
