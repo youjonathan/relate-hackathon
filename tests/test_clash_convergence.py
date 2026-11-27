@@ -2,6 +2,7 @@
 randomized convergence test, the replay check, three copies and removed items."""
 
 import json
+import os
 import random
 
 import pytest
@@ -202,7 +203,10 @@ def random_run(world, seed):
     return laptop, cloud
 
 
-@pytest.mark.parametrize("seed", range(40))
+SEEDS = int(os.environ.get("CONVERGENCE_SEEDS", "40"))  # more seeds when hunting a bug
+
+
+@pytest.mark.parametrize("seed", range(SEEDS))
 def test_random_schedules_always_converge(world, seed):
     laptop, cloud = random_run(world, seed)
     try:

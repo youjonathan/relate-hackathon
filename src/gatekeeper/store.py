@@ -469,10 +469,12 @@ class Store:
             {"v": value_id, "value": value, "seq": seq, "helper": helper})
         self._link_writer(value_id, helper)
 
-    def apply_clash_update(self, clash_id: str, side: tuple) -> None:
+    def apply_clash_update(self, clash_id: str, side: tuple, dissolve: bool = False) -> None:
         """A newer record from one side's copy: the Clash (which must be waiting) keeps that
         side's `(copy, seq, helper, value)` as the latest. The item's own field is not
-        changed. Raises ClashError, nothing written."""
+        changed. With `dissolve` the newer value is the other side's value, so there is
+        nothing left to settle: the Clash and its two ClashValues are deleted instead.
+        Raises ClashError, nothing written."""
         copy, seq, helper, value = side
         if not isinstance(copy, str) or not HELPER_NAME.fullmatch(copy):
             raise ClashError("bad copy name in a clash side")
@@ -491,7 +493,13 @@ class Store:
                 raise ClashError(f"no clash {clash_id}")
             if clash[0]["status"] != "waiting":
                 raise ClashError(f"clash {clash_id} is already settled")
-            self._set_side(clash_id, copy, seq, helper, value)
+            if dissolve:
+                self._set_side(clash_id, copy, seq, helper, value)  # checks the side exists
+                conn.execute("MATCH (:Clash {id: $c})-[:OFFERS]->(v:ClashValue) DETACH DELETE v",
+                             {"c": clash_id})
+                conn.execute("MATCH (c:Clash {id: $c}) DETACH DELETE c", {"c": clash_id})
+            else:
+                self._set_side(clash_id, copy, seq, helper, value)
             conn.commit()
         except BaseException:
             conn.rollback()

@@ -44,6 +44,7 @@ class ClashState:
     base: dict
     sides: dict  # copy -> (copy, seq, helper, value), each copy's latest record
     settled: bool = False
+    gone: bool = False  # the two sides came to agree; the clash was dropped
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,8 @@ class Decision:
     """What to do with an incoming helper `edit_field`.
 
     kind: `normal` (apply it), `same` (this copy holds that value already: log stale),
-    `update` (move `side` of waiting clash `clash_id`), `superseded` (a settlement,
+    `update` (move `side` of waiting clash `clash_id`; with `dissolve` the two sides now hold
+    the same value, so the clash is dropped), `superseded` (a settlement,
     `clash_id`, overtook it) or `clash` (start `clash_id` from `base`, with `sides`)."""
 
     kind: str
@@ -59,6 +61,7 @@ class Decision:
     base: dict | None = None
     side: tuple | None = None
     sides: tuple | None = None
+    dissolve: bool = False
 
 
 NORMAL = Decision("normal")
@@ -90,7 +93,7 @@ class Ledger:
     def waiting_on(self, item_id: str, field: str) -> ClashState | None:
         """The waiting clash on this field, if any (the freeze looks here)."""
         for c in self.clashes.values():
-            if (c.item_id, c.field) == (item_id, field) and not c.settled:
+            if (c.item_id, c.field) == (item_id, field) and not c.settled and not c.gone:
                 return c
         return None
 
@@ -109,7 +112,9 @@ class Ledger:
             return Decision("superseded", clash_id=settles[-1].clash_id)
         waiting = self.waiting_on(item_id, field)
         if waiting is not None and record["copy"] in waiting.sides:
-            return Decision("update", clash_id=waiting.clash_id,
+            others = [v for c, v in waiting.sides.items() if c != record["copy"]]
+            same = len(others) == 1 and canonical(others[0][3]) == canonical(act["value"])
+            return Decision("update", clash_id=waiting.clash_id, dissolve=same,
                             side=(record["copy"], record["seq"], record["helper"], act["value"]))
         if canonical(last.value) == canonical(act["value"]):
             return Decision("same")
@@ -172,7 +177,9 @@ class Ledger:
 
     def clash_updated(self, record: dict, d: Decision) -> None:
         self.note_known(record)
-        self.clashes[d.clash_id].sides[d.side[0]] = d.side
+        state = self.clashes[d.clash_id]
+        state.sides[d.side[0]] = d.side
+        state.gone = d.dissolve
 
     def settled(self, record: dict, set_field: bool) -> None:
         """A settlement the store applied. It is a setter only if it set the field."""

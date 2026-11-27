@@ -297,7 +297,7 @@ def _replay_edit_outcome(e: dict, store: Store, ledger: Ledger) -> None:
         store.apply_clash(ledger.clash_item(rec, d))
         ledger.clash_made(rec, d)
     elif kind == "clash_update":
-        store.apply_clash_update(d.clash_id, d.side)
+        store.apply_clash_update(d.clash_id, d.side, d.dissolve)
         ledger.clash_updated(rec, d)
     else:
         ledger.note_known(rec)
@@ -889,7 +889,7 @@ class Gatekeeper:
                         clash_id=d.clash_id)
         try:
             if d.kind == "update":
-                self._store.apply_clash_update(d.clash_id, d.side)
+                self._store.apply_clash_update(d.clash_id, d.side, d.dissolve)
             else:
                 self._store.apply_clash(self._ledger.clash_item(record, d))
         except Exception as e:  # a duplicate clash or any other error: nothing is logged
@@ -899,6 +899,11 @@ class Gatekeeper:
             if not self._log_arrival(clash_update_entry(self._next_n, at, record, d.clash_id)):
                 return self._stopped(record, "gatekeeper stopped", self._failed)
             self._ledger.clash_updated(record, d)
+            if d.dissolve:
+                return done("clash_update", f"{helper}: {action.field} now agrees",
+                            f"{origin} changed {field} again before it knew of {d.clash_id}, "
+                            "and the two sides now hold the same value; the clash is dropped.",
+                            slip_version=version, clash_id=d.clash_id)
             return done("clash_update", f"{helper}: newer {action.field} in a clash",
                         f"{origin} changed {field} again before it knew of {d.clash_id}; "
                         "its side of the clash now holds the newer value.",
