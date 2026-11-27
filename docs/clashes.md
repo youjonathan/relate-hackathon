@@ -1,75 +1,94 @@
 # Clashes
 
-A clash is two copies changing the same field of the same item while they were apart. Each copy keeps its own value; the clash is its own item in the graph, holding both values, until the owner settles it with one command.
+A clash is two copies changing the same field of the same item while they were apart, each without having heard of the other's change. Each copy keeps its own value; the clash is its own item in the graph, holding both values, until the owner settles it with one command. Once both copies have swapped records they show the same clash, and once the settlement has travelled their graphs are equal.
 
 A clash is not:
-- the same value on both sides (nothing to settle; `apply_clash` refuses it);
+- the same value on both sides (nothing to settle; the incoming edit is logged `stale`);
 - edits to different fields of one item (those never clash);
-- a refusal. A refused record is a `Refusal` (`docs/refusals.md`); a stale one is only logged, and a clash is the stale case made into an item.
+- an edit made after the writer had read the other copy's change (it saw it, so it is an ordinary edit);
+- a refusal. A refused record is a `Refusal` (`docs/refusals.md`); a stale one is only logged.
 
 No helper can settle a clash. The kinds and links are system ones: no slip line can name them and every helper action on them is invalid.
+
+## What "since it last heard from the sender" means: `seen`
+
+Every record, helper writes and owner settlements alike, carries a signed field `seen`: `{<other copy name>: <highest seq of that copy this copy had read when it wrote the record>}`. It is the copy's read positions (`docs/sync.md`) at write time, never holding the copy's own name; an empty map is allowed. The signature covers it, so nobody can change it in a shared record (the receiver stops at a bad signature).
+
+Record R **saw** record X if `X.copy == R.copy` and `X.seq < R.seq`, or `R.seen[X.copy] >= X.seq` (`records.saw`). This is the whole meaning of "R heard of X": a clash is an incoming edit whose sender had not seen this copy's latest write to the field.
 
 ## Items and links
 
 Kinds (`schema.SYSTEM_KINDS`):
 - `Clash`: `item_id`, `field`, `status` (`waiting` or `settled`). Once settled also `settled_value`, `winner_copy`, `winner_seq`, `settled_by` (the owner key id), `settle_copy`, `settle_seq` (the settlement record), `settled_at`.
-- `ClashValue`: `value`, `copy`, `seq`, `helper`: the record on a copy that set the value.
+- `ClashValue`: `value`, `copy`, `seq`, `helper`: one per side, the latest record that side's copy wrote for the field.
 
 Links (`schema.SYSTEM_LINKS`):
-- `ON`: Clash to the item, if it exists and is a helper kind. History only: `facts_for` skips it, so a clash never blocks removing its item. A removed item leaves the Clash with its `item_id`.
+- `ON`: Clash to the item, if it exists and is a helper kind. History only: `facts_for` skips it, so a clash never blocks removing its item.
 - `OFFERS`: Clash to each of its two ClashValues.
-- `WRITTEN_BY`: ClashValue to the Helper that set it.
+- `WRITTEN_BY`: ClashValue to the Helper that wrote its record.
 - `WON`: Clash to the winning ClashValue, once settled.
 
 The permission projection (`docs/permissions.md`) never touches these.
 
 ## Ids
 
-- Clash: `clash-<first 16 hex of sha256 of the canonical JSON of the two (copy, seq) pairs, sorted>` (`store.clash_id_for`). Either order gives the same id.
-- ClashValue: `clashvalue-<copy>-<seq>` through the id-fitting rule in `docs/refusals.md` (`store.clash_value_id_for`). A record that clashes twice (two different partners) is one ClashValue offered by both Clashes; `apply_clash` reuses it if identical and raises if the id holds something else.
+- Clash: `clash-<first 16 hex of sha256 of the canonical JSON of [item_id, field, base copy, base seq]>` (`store.clash_id_for`). The base is the last record both sides had seen (below), so both copies compute the same id.
+- ClashValue: `clashvalue-<clash id>-<copy>` through the id-fitting rule in `docs/refusals.md` (`store.clash_value_id_for`). It is named by the clash and the side's copy, so it stays the same when the side moves to a newer record.
 - Both prefixes are reserved (`actions.SYSTEM_ID_PREFIXES`).
 
-## Why a Clash holds no arrival time
+A Clash holds no arrival time: everything in it comes from the records, so the two copies' items are identical. The time a record arrived is in the receiving copy's own log, not in the graph.
 
-Both copies must end with identical Clash items, and the two copies see the clash arrive at different times (one sees the other's record, the other sees this one's). Everything in a Clash comes from the two records themselves, so the same clash is the same item on both copies, and two copies that apply the same clash and the same settlement have identical snapshots. The time the clash arrived is in the receiving copy's own log (the `clash` log entry), not in the graph.
+## The ledger and the setters
+
+`ledger.py` keeps, in plain Python, what the log says: for each (item, field) the copy's **field setters** in log order (every applied entry whose action set that field: an `add_item` that held it, an `edit_field` on it, or a settlement on it), and the clashes. The gatekeeper feeds it as it logs; the startup check and `rebuild` feed it the same way from the log, so replay makes exactly the decision the arrival made. Let L be the last setter of the field on this copy when a record R arrives.
+
+## When a record arrives: the decision
+
+For an incoming helper `edit_field` R, after the signature, validation and slip checks (`docs/sync.md`) pass, `Ledger.decide` gives one of:
+
+1. **Normal**, if there is no L, or R saw L. R is applied as any record. If the store still says stale (its last-seen value no longer fits), a `stale` entry is logged, as before.
+2. **Superseded**, if R did not see L and the latest settlement among this field's setters is one R did not see. R is overtaken by the owner's decision: a `superseded` entry (the record and the settled clash id) is logged and the graph does not change.
+3. **Update**, if a waiting clash on this (item, field) has a side for R's copy. R becomes that copy's side (value, seq and helper of R): a `clash_update` entry (record, clash id) is logged and the ClashValue moves. The item's own field does not change. This is a sender that wrote again before it knew of the clash.
+4. **Same**, if R's value equals the value L set. Not a clash: a `stale` entry, the graph unchanged.
+5. **Clash** otherwise. The **base** B is found by walking back this copy's field setters from L to the first one R saw (if none, the first setter). The clash id comes from `[item_id, field, B.copy, B.seq]`. Its two sides are R's copy (R's seq, helper and value) and L's copy (L's seq, helper and value). The gatekeeper writes it with `Store.apply_clash` and logs a `clash` entry holding the record, the clash id and the base `{copy, seq}`; nothing else is stored in the entry. The item keeps this copy's value until the owner settles.
+
+Worked through the three cases the reviewer found:
+- (A) The cloud edits a field twice (C1, C2) while the laptop edits it once (L1). The laptop gets C1: clash (base: the last write both had seen), then C2: update, so its cloud side is C2. The cloud gets L1: L is C2, which L1 did not see; walking back, C1 is not seen either; the seeded value is. Same base, same id, sides L1 and C2. Both copies show the identical clash.
+- (B) After the clash a local edit of the field is refused (the freeze, below). A remote edit the sender made before it heard of the clash is an update, so both copies' sides agree.
+- (C) The owner settles on the laptop while the cloud, which has not heard yet, made one more edit. On the laptop that edit is superseded; on the cloud it sits in the clash (as the cloud's side) until the settlement arrives and overwrites it. Both copies end with the settlement's value.
+
+Edit meeting removal is not a clash: an incoming edit to an item this copy removed is refused as invalid (the item is gone, so the check against this copy's facts fails; a Refusal item records it), and an incoming removal of an item this copy edited is applied. A clash on an item that is removed stays in the graph (the `ON` link drops, as it does for refusals) and can still be settled.
+
+## The freeze
+
+While a waiting clash exists on (item, field) on this copy, a local helper edit of that field is refused with a plain headline (for example `task-13 status is waiting for a person`; 60 characters at most). The gatekeeper checks it after the slip check, so it holds for `tampered-serve` too. A local removal of the item is still allowed.
 
 ## Writing
 
-- `Store.apply_clash(ClashItem)`: one transaction. Creates the Clash (`waiting`), merges each Helper, creates each ClashValue, links `OFFERS`, `WRITTEN_BY`, `ON`. The item's own field is not changed. An existing Clash id raises `DuplicateClash`, nothing written.
-- `Store.apply_settlement(action, settled_by_key_id, settle_copy, settle_seq, settled_at)`: one transaction. The Clash must exist and be waiting; the item must exist; `item_id` and `field` must match the Clash; `(winner_copy, winner_seq)` must be one of the two ClashValues and its value must equal the action's `value` (a number 1 is not `true`). Then it sets the item's field directly (not a compare-and-set), marks the Clash settled and links `WON`. Anything wrong raises `ClashError`, nothing written.
+- `Store.apply_clash(ClashItem)`: one transaction. Creates the Clash (`waiting`), merges each Helper, creates each ClashValue, links `OFFERS`, `WRITTEN_BY`, `ON`. The item's own field is not changed. An existing Clash id raises `DuplicateClash`, nothing written. The two sides must come from different copies and hold different values.
+- `Store.apply_clash_update(clash_id, side)`: one transaction. The Clash must exist and be waiting; the side's ClashValue takes the new `(copy, seq, helper, value)` and its `WRITTEN_BY` link follows the helper.
+- `Store.apply_settlement(action, settled_by_key_id, settle_copy, settle_seq, settled_at, helpers)`: see Settling.
 
 ## The settlement record
 
 A settlement is a signed change record (`records.py`) like any other, so the other copy re-checks it on arrival:
 
-- `helper` is the reserved name `owner` (`slips.OWNER`; a slip naming a helper `owner` is rejected). It is signed with the owner's key, the same key that signs slips; the receiving copy verifies it against the owner public key it already holds.
-- `action` is exactly `{"action": "settle_clash", "clash_id", "item_id", "field", "value", "winner_copy", "winner_seq"}`.
+- `helper` is the reserved name `owner` (`slips.OWNER`; a slip naming a helper `owner` is rejected). It is signed with the owner's key, the same key that signs slips; the receiving copy verifies it against the owner public key it already holds. It carries `seen` like every record.
+- `action` is exactly `{"action": "settle_clash", "clash_id", "item_id", "field", "value", "winner_copy", "winner_seq", "loser_copy", "loser_seq", "loser_value"}`: both sides of the clash as the settling copy saw them (the winner's value is `value`).
 - `parse_record` accepts a `settle_clash` only from `owner`, and `owner` only for a `settle_clash`. `records.is_settlement(record)` tells them apart. No helper's signature can make a settlement, whatever its slip says.
-- The log entry for a clash arriving is kind `clash`: `{"n", "kind": "clash", "at", "record", "local"}`, where `local` is `{"copy", "seq", "helper", "value"}` for the record on this copy that last set the field.
-
-## The query
-
-`clashes.EXPLAIN_CLASH`, run by `Store.explain_clash(clash_id)` (or `clashes.read_explain_clash(conn, id)` on any Relate connection, read-only too), with `$id`. It returns the item (id, kind, title if any), the field, the status, each offered value with its copy, seq and helper (sorted by copy, seq), and, if settled, the winning value, winner copy and seq and who settled it (key id). `None` for an unknown id.
-
-`Store.clashes(waiting_only=True)` / `clashes.read_clashes(conn, waiting_only)` lists clashes: id, item, field, status, the two values.
-
-## When the gatekeeper makes a clash
-
-On arrival (`docs/sync.md`, step 6), an incoming `edit_field` that comes back stale (its `last_seen` no longer matches this copy's value) is one of three things:
-- This copy holds the same value as the incoming edit: not a clash. A `stale` entry is logged and the graph is unchanged.
-- No record on this copy is known to have set that field: a `stale` entry, as before.
-- Otherwise both copies changed the field while apart. The gatekeeper finds the LOCAL record that last set that field of that item on this copy (the latest applied entry, own, received or a settlement, whose action was an `edit_field` on it, an `add_item` that included it, or a `settle_clash` on it; the gatekeeper keeps this as it logs and rebuilds it from the log at start). It builds the Clash from the incoming record's side and the local side (this copy's current value), writes it with `apply_clash`, appends a `clash` entry (fsynced) and returns the arrival outcome `clash` with the clash id (`ArrivalOutcome.clash_id`; the `sync` command counts them). This copy keeps its own value until the clash is settled. A duplicate clash or any other write error is `stopped`: nothing is logged.
-
-Both copies end with the same Clash, ClashValues and links once both have swapped records (the cloud sees the laptop's record clash with its own, and the laptop sees the cloud's).
-
-Edit meeting removal is not a clash and behaves as before: an incoming edit to an item this copy removed is refused as invalid (the item is gone, so the check against this copy's facts fails; a Refusal item records it), and an incoming removal of an item this copy edited is applied.
 
 ## Settling
 
 A person runs `python -m gatekeeper settle DIR CLASH_ID --pick COPY [--key PATH]` (the key defaults as `owner-init`; `clashes DIR` lists the waiting clashes and `clash DIR CLASH_ID` explains one). The command opens the copy, calls `Gatekeeper.settle(clash_id, winner_copy, owner_private_key)` and prints the outcome as JSON. That method (a plain method on the writer thread, so a viewer page can call it from Python later):
 - refuses a key whose id is not the id of this copy's `owner.pub` (`not the owner's key`);
-- finds the Clash and requires it to exist and be waiting, and `winner_copy` to be the copy of one of its two values (otherwise `invalid`);
-- applies `apply_settlement` with this record's own copy and next own seq, then signs a record from `owner` with the owner key and appends it as an `own` entry (fsynced). The item's field now holds the picked value on this copy.
+- finds the Clash and requires it to exist and be waiting, and `winner_copy` to be the copy of one of its two sides (otherwise `invalid`);
+- builds the action from this copy's clash (the winning side's copy, latest seq and value, and the other side the same way), applies it, then signs a record from `owner` with the owner key and appends it as an `own` entry (fsynced).
+
+On every copy, local and on arrival, applying a settlement to a waiting clash does the same, and is deterministic:
+- SET the item's field to the settlement's value, if the item exists (a direct set, not a compare-and-set). If the item was removed, nothing is set and the clash is still marked settled.
+- SET both ClashValues to exactly the settlement's sides (copy, seq, value; the helper comes from the record this copy read, found through the ledger), so two copies that read different records meanwhile still hold identical ClashValues. A record the settlement names that this copy did not read, or that did not write the stated value, is refused as invalid.
+- Mark the Clash settled (winner, value, owner key id, the settlement's copy and seq, and its `at`) and link `WON`.
+- A clash already settled by the same settlement record is left alone; by a different one, the settlement is refused as invalid (known limit 1).
 
 Nothing a helper can reach calls it: `serve`, `tampered-serve` and `submit` never settle (a `settle_clash` request is invalid, and the name `owner` as the helper is invalid), and a slip naming `owner` is rejected.
 
@@ -77,13 +96,16 @@ Nothing a helper can reach calls it: `serve`, `tampered-serve` and `submit` neve
 
 The settlement travels in the settling copy's shared file like any own record. On arrival the receiving copy does steps 1 and 2 as for any record, then, for a settlement (`records.is_settlement`):
 - step 3: the signature must verify with this copy's own `owner.pub` (not a slip key, no slip-copy binding; the record's `copy` must still match the file it was read from). A helper's signature, or any other key, is `stopped`: nothing logged, the position does not move.
-- steps 4 to 6: `apply_settlement` with the owner key id, the record's copy, seq and `at`. A settlement for an unknown or already settled clash, for another item or field than the clash, or naming a value or winner the clash did not offer, is refused as invalid (a Refusal item whose helper is `owner`). The settlement never goes through the slip check or `actions.from_dict`.
+- then `apply_settlement` as above. A settlement for an unknown or already settled clash, for another item or field than the clash, or naming a side this copy cannot match, is refused as invalid (a Refusal item whose helper is `owner`). The settlement never goes through the slip check or `actions.from_dict`.
 - applied: a `received` entry.
-
-Replay (the startup check and `rebuild`) applies `clash` entries with `apply_clash` and settlement records with `apply_settlement`, with the arguments they had at the time, so both reproduce clashes and settlements exactly. Every `owner` record in the log is verified with the owner public key at start.
 
 After the settlement has travelled both graphs are equal (`python -m gatekeeper compare DIR1 DIR2` says so) and the clash reads as settled, with the winning value and the owner key id that settled it.
 
-## Known limit
+## Replay is the check
 
-If two copies each settle the same clash while apart (possibly with different picks), each refuses the other's settlement as already settled and the graphs stay different. A clash is meant to be settled on one copy, then swapped.
+The startup check and `rebuild` replay the log in order and recompute, for every `stale`, `clash`, `clash_update` and `superseded` entry, what the gatekeeper would have decided from the log up to that entry: the classification, the clash id, the base, the sides, the move. If an entry disagrees the copy refuses to start with a plain error naming the entry (`log entry N cannot be replayed: ...`), and `rebuild` refuses the same way. A `clash`, `clash_update` or `superseded` entry must hold a helper `edit_field` record (`parse_entry` refuses a settlement or any other action in one), and carries no unsigned values: the sides are recomputed, never read. An own record's `seen` must equal the copy's read positions at that point, and an own edit of a field must not fall inside a waiting clash on it. So a hand-edited `clash` entry (a changed base, an extra `local` value, a settlement inside) stops the copy; nothing in the log can make the owner sign a value nobody wrote.
+
+## Known limits
+
+1. If two copies each settle the same clash while apart (possibly with different picks), each refuses the other's settlement as already settled and the graphs stay different. A clash is meant to be settled on one copy, then swapped. The owner key lives on one machine, so this is expected to be rare.
+2. With three or more copies, a settlement that reaches a copy before the records of its clash (the copy has not read the clash's records yet) is refused as invalid, and stays refused: the clash is not there, or the record the settlement names is not known. A clash has exactly two sides; a third copy's edit to a field with a waiting clash between two other copies is not moved into it. (A copy can no longer clash with its own earlier record: R always saw its own copy's earlier records.)
