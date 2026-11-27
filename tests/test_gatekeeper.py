@@ -640,3 +640,13 @@ def test_missing_slip_refuses_start(tmp_path, copy_dir, gk):
     shutil.rmtree(copy_dir / "slips")
     shutil.move(str(keep), copy_dir / "slips")
     Gatekeeper.open(copy_dir).close()
+
+
+def test_a_junk_key_file_for_another_helper_does_not_stop_a_write(copy_dir, gk):
+    (copy_dir / "keys" / "old-helper.key").write_text("not a key at all")
+    out = gk.submit(C, {"action": "add_item", "kind": "Note", "fields": {"text": "still works"}})
+    assert out.outcome == "accepted", out
+    # a junk file for the helper that is asking is still a plain, named refusal
+    (copy_dir / "keys" / "laptop-helper.key").write_text("junk")
+    out = gk.submit(L, {"action": "add_item", "kind": "Note", "fields": {"text": "x"}})
+    assert out.outcome == "refused" and "laptop-helper.key" in out.reason

@@ -218,3 +218,17 @@ def test_long_helper_refusal_round_trips(seeded):
     longest = "a" * 64
     seeded.apply_refusal(refusal(1, helper=longest))
     assert seeded.why_refused("refusal-shop-b-1")["helper"] == longest
+
+
+def test_a_long_name_and_the_shortened_form_of_another_never_share_an_id():
+    long_name = "a" * 60  # its Helper id is shortened: 40 characters of it, then a digest
+    shortened = helper_item_id(long_name).removeprefix("helper-")
+    assert len(shortened) == 57  # the reviewer's pair: a 57-character name that looks the same
+    assert helper_item_id(shortened) != helper_item_id(long_name)
+    assert ITEM_ID.fullmatch(helper_item_id(shortened))
+    # the same holds for every kind of id built from a helper name
+    assert slip_item_id(long_name, 1) != slip_item_id(
+        slip_item_id(long_name, 1).removeprefix("slip-"), 1)
+    # plain ids stay shorter than any shortened id, so they cannot collide with one
+    assert len(helper_item_id("a" * 40)) < len(helper_item_id("a" * 41)) == 64
+    assert helper_item_id("a" * 40) == "helper-" + "a" * 40

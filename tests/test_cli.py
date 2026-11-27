@@ -207,3 +207,141 @@ def test_status_on_a_last_line_without_its_newline_is_one_plain_line(demo, home)
     assert r.stderr.startswith("error: ") and "not finished" in r.stderr
     assert len(r.stderr.strip().splitlines()) == 1
     assert run(home, "serve", demo, "--helper", "cloud-helper").returncode == 1
+
+
+# ---- sync, tampered-serve, why: the real commands, end to end --------------------------
+
+TAMPERED = REPO / "demo" / "scenes" / "cloud-tampered.jsonl"
+BREAK_IN = "cloud-helper may not remove Decision"
+
+
+def sync_cmd(home, two, name):
+    return run(home, "sync", two / name, "--shared", two / "shared")
+
+
+def refusal_id_from(r):
+    refused = [o for o in outcomes(r) if o["outcome"] == "refused"]
+    assert len(refused) == 1, r.stdout
+    return refused[0]["refusal_id"]
+
+
+def test_sync_receives_honest_records_and_prints_a_summary(two, home):
+    served = run(home, "serve", two / "cloud", "--helper", "cloud-helper", stdin=SCENE.read_text())
+    assert served.returncode == 0, served.stderr
+    cloud = sync_cmd(home, two, "cloud")
+    assert cloud.returncode == 0, cloud.stderr
+    assert cloud.stdout == ""  # laptop's 13 records were all handled already: skipped, not printed
+    assert "synced cloud: exported 7; received 0, refused 0, stale 0, stopped 0" in cloud.stderr
+    laptop = sync_cmd(home, two, "laptop")
+    assert laptop.returncode == 0, laptop.stderr
+    outs = outcomes(laptop)
+    assert [o["outcome"] for o in outs] == ["received"] * 5
+    assert [o["origin_seq"] for o in outs] == [3, 4, 5, 6, 7]
+    assert all(o["origin_copy"] == "cloud" and o["helper"] == "cloud-helper" for o in outs)
+    assert laptop.stderr.strip() == "synced laptop: exported 13; received 5, refused 0, stale 0, stopped 0"
+    again = sync_cmd(home, two, "laptop")  # nothing new: nothing printed
+    assert again.returncode == 0 and again.stdout == ""
+    assert "received 0" in again.stderr
+
+
+def test_tampered_serve_then_the_laptop_refuses_and_why_explains(two, home):
+    cloud = two / "cloud"
+    t = run(home, "tampered-serve", cloud, "--helper", "cloud-helper", stdin=TAMPERED.read_text())
+    assert t.returncode == 0, t.stderr
+    assert t.stderr.splitlines()[0].startswith("DEMO ONLY")
+    assert "DEMO ONLY" not in t.stdout
+    removal = outcomes(t)
+    assert [o["outcome"] for o in removal] == ["accepted"]  # cloud's own gatekeeper let it through
+    assert sync_cmd(home, two, "cloud").returncode == 0
+    laptop = sync_cmd(home, two, "laptop")
+    assert laptop.returncode == 0, laptop.stderr  # exit 0 even though a record was refused
+    [refused] = outcomes(laptop)
+    assert refused["outcome"] == "refused" and refused["headline"] == BREAK_IN
+    assert refused["missing"] == ["remove Decision", "unlink Decision APPLIES_TO CodeArea"]
+    assert "refused 1" in laptop.stderr
+    entries = [json.loads(x) for x in (two / "laptop" / "changes.jsonl").read_text().split("\n") if x]
+    assert entries[-1]["kind"] == "refused" and entries[-1]["verdict"]["step"] == "slip"
+    # why, with the id
+    rid = refused["refusal_id"]
+    why = run(home, "why", two / "laptop", rid)
+    assert why.returncode == 0, why.stderr
+    assert f"refused: {BREAK_IN}" in why.stdout
+    assert "helper: cloud-helper" in why.stdout and "slip version: 1" in why.stdout
+    assert "missing slip line: remove Decision" in why.stdout
+    assert "missing slip line: unlink Decision APPLIES_TO CodeArea" in why.stdout
+    assert "decision-email-login" in why.stdout
+    # why, without an id: the list
+    listing = run(home, "why", two / "laptop")
+    assert listing.returncode == 0 and listing.stdout.strip() == f"{rid}: {BREAK_IN}"
+    # why --show-query prints the question first
+    shown = run(home, "why", two / "laptop", rid, "--show-query")
+    assert shown.returncode == 0 and shown.stdout.startswith("MATCH (r:Refusal {id: $id})")
+    assert f"refused: {BREAK_IN}" in shown.stdout
+    # an unknown id is a plain error
+    missing = run(home, "why", two / "laptop", "refusal-nope-1")
+    assert missing.returncode == 1 and missing.stderr.startswith("error: ")
+    # status labels
+    status = run(home, "status", two / "laptop")
+    assert "refused on arrival (items in the graph): 1" in status.stdout
+    assert "local refusals: 0" in status.stdout
+
+
+def test_why_with_no_refusals(two, home):
+    r = run(home, "why", two / "laptop")
+    assert r.returncode == 0 and r.stdout.strip() == "no refusals"
+
+
+def test_sync_while_a_serve_holds_the_copy_is_a_plain_error(two, home):
+    env = {**os.environ, "HOME": str(home), "PYTHONPATH": str(REPO / "src"),
+           "DO_NOT_TRACK": "1"}
+    server = subprocess.Popen(
+        [sys.executable, "-m", "gatekeeper", "serve", str(two / "cloud"),
+         "--helper", "cloud-helper"],
+        cwd=REPO, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, text=True)
+    try:
+        assert server.stderr.readline().startswith("serving copy cloud")  # it holds the copy now
+        r = sync_cmd(home, two, "cloud")
+        assert r.returncode == 1 and r.stdout == ""
+        assert r.stderr.startswith("error: ") and "in use by a running serve" in r.stderr
+        assert "Traceback" not in r.stderr and len(r.stderr.strip().splitlines()) == 1
+    finally:
+        server.stdin.close()
+        try:
+            server.wait(timeout=30)
+        except subprocess.TimeoutExpired:  # pragma: no cover
+            server.kill()
+            server.wait()
+        server.stdout.close()
+        server.stderr.close()
+    assert server.returncode == 0
+    assert sync_cmd(home, two, "cloud").returncode == 0  # the copy is free again
+
+
+def test_status_works_after_text_with_unicode_line_separators_is_synced(two, home):
+    text = "a b\x85c d"
+    request = {"action": "add_item", "kind": "Note", "item_id": "note-sep", "fields": {"text": text}}
+    served = run(home, "serve", two / "laptop", "--helper", "laptop-helper",
+                 stdin=json.dumps(request) + "\n")
+    assert served.returncode == 0, served.stderr
+    assert outcomes(served)[0]["outcome"] == "accepted", served.stdout
+    assert sync_cmd(home, two, "laptop").returncode == 0
+    cloud = sync_cmd(home, two, "cloud")
+    assert cloud.returncode == 0, cloud.stderr
+    assert [o["outcome"] for o in outcomes(cloud)] == ["received"]
+    for name, (own, received) in {"laptop": (14, 2), "cloud": (2, 14)}.items():
+        r = run(home, "status", two / name)
+        assert r.returncode == 0, r.stderr
+        assert f"log entries: own {own}, received {received}, refused 0, stale 0" in r.stdout
+        assert "Note 1" in r.stdout
+
+
+def test_two_copies_script_runs_the_whole_story(tmp_path, home):
+    env = {**os.environ, "HOME": str(home), "TMPDIR": str(tmp_path), "DO_NOT_TRACK": "1"}
+    r = subprocess.run(["bash", str(REPO / "demo" / "two-copies.sh")], cwd=REPO, env=env,
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr
+    assert BREAK_IN in r.stdout and "decision-email-login" in r.stdout
+    assert "DEMO ONLY" in r.stderr
+    assert not (home / ".config").exists()
+    assert list(tmp_path.glob("tmp.*")) == []  # the script removed its own temp folder
