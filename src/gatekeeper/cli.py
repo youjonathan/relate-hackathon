@@ -22,10 +22,6 @@ from .schema import KINDS
 from .slips import HELPER_NAME, SlipError
 
 DEMO_SLIPS = Path(__file__).resolve().parents[2] / "demo" / "slips"
-# The permission layer (docs/permissions.md): `status` counts it on its own line.
-LAYER_KINDS = frozenset({"Helper", "Slip", "SlipLine", "Kind", "Field"})
-LAYER_LINKS = ("ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD", "HAS_FIELD",
-               "HAS_SLIP", "LACKS")
 DEMO_HELPERS = ("laptop-helper", "cloud-helper")
 
 
@@ -95,7 +91,7 @@ def cmd_slip_sign(args) -> int:
 
 def cmd_slip_install(args) -> int:
     copy = Copy.open(args.dir)
-    failed = False
+    failed = installed = False
     for f in args.files:
         sig_file = Path(str(f) + ".sig")
         try:
@@ -112,7 +108,24 @@ def cmd_slip_install(args) -> int:
             failed = True
             continue
         print(f"{f} stored at {stored}")
+        installed = True
+    if installed:
+        _show_new_slips_in_graph(copy)
     return 1 if failed else 0
+
+
+def _show_new_slips_in_graph(copy: Copy) -> None:
+    """Make the graph show the slips just installed (docs/permissions.md): open and close a
+    gatekeeper, which remakes the permission layer. If one holds the copy, say so."""
+    try:
+        Gatekeeper.open(copy.root, lock_attempts=2, lock_wait=0.1).close()
+    except GatekeeperError as e:
+        if "another gatekeeper or rebuild is using this copy" in str(e):
+            print("a gatekeeper is running on this copy: the graph will show the new slip "
+                  "when that gatekeeper reloads its slips or next starts")
+        else:
+            print(f"the slips are installed, but the graph was not updated ({e})",
+                  file=sys.stderr)
 
 
 # ---- serve ----------------------------------------------------------------------------
@@ -186,21 +199,28 @@ def _count_lines(path: Path) -> list[str]:
         return []
 
 
-def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int, int]:
+def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int, int, int]:
+    """(main items by kind, main links, permission layer items, permission layer links);
+    the layer is what the projection owns (`permissions.LAYER_NODE_COUNTS`)."""
     import relate
     conn = relate.connect(str(graph_dir), read_only=True)
     try:
-        kinds = {}
-        for row in conn.execute(
-                "MATCH (n) RETURN labels(n)[0] AS kind, count(n) AS c").fetchall():
-            kinds[row["kind"]] = row["c"]
-        links = conn.execute("MATCH ()-[r]->() RETURN count(r) AS c").fetchall()[0]["c"]
-        layer_links = conn.execute(
-            "MATCH ()-[r]->() WHERE type(r) IN $types RETURN count(r) AS c",
-            {"types": list(LAYER_LINKS)}).fetchall()[0]["c"]
+        kinds: dict[str, int] = {}
+        layer_items = 0
+        for row in conn.execute(permissions.LAYER_NODE_COUNTS).fetchall():
+            if row["layer"]:
+                layer_items += row["c"]
+            else:
+                kinds[row["kind"]] = kinds.get(row["kind"], 0) + row["c"]
+        links = layer_links = 0
+        for row in conn.execute(permissions.LAYER_LINK_COUNTS).fetchall():
+            if row["layer"]:
+                layer_links += row["c"]
+            else:
+                links += row["c"]
     finally:
         conn.close()
-    return kinds, links, layer_links
+    return kinds, links, layer_items, layer_links
 
 
 def _read_log_summary(path: Path) -> tuple[dict[str, int], int, dict[str, int]]:
@@ -236,19 +256,17 @@ def cmd_status(args) -> int:
     counts, last, positions = _read_log_summary(copy.changes_path)
     print(f"copy: {copy.name}")
     try:
-        kinds, links, layer_links = _graph_counts(copy.graph_dir)
+        kinds, links, layer_items, layer_links = _graph_counts(copy.graph_dir)
     except Exception as e:
         refusal_items = "unknown"
         print(f"items: cannot read the graph ({type(e).__name__})")
     else:
         refusal_items = kinds.get("Refusal", 0)
-        layer = {k: n for k, n in kinds.items() if k in LAYER_KINDS}
-        kinds = {k: n for k, n in kinds.items() if k not in LAYER_KINDS}
         total = sum(kinds.values())
         by_kind = ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())) or "none"
         print(f"items: {total} ({by_kind})")
-        print(f"links: {links - layer_links}")
-        print(f"permission layer: {sum(layer.values())} items, {layer_links} links")
+        print(f"links: {links}")
+        print(f"permission layer: {layer_items} items, {layer_links} links")
     print(f"last change: {last}")
     print("log entries: " + ", ".join(f"{k} {n}" for k, n in counts.items()))
     print("read positions: " + (", ".join(f"{c} {n}" for c, n in sorted(positions.items()))
@@ -381,7 +399,7 @@ def cmd_who_may(args) -> int:
     for helper, grants in sorted(by_helper.items()):
         print(f"{helper} (slip version {grants[0]['slip_version']}) may:")
         for g in sorted(grants, key=lambda g: (_VERB_ORDER.get(g["verb"], 9), g["text"])):
-            print(f"  {permissions.describe_line(permissions.safe_line_props(g['text']))}")
+            print(f"  {permissions.describe_line(g)}")
             if g["verb"] == "remove":
                 removers.append(helper)
     if not by_helper:

@@ -3,6 +3,7 @@ import math
 
 import pytest
 
+from gatekeeper import permissions
 from gatekeeper.actions import (AddItem, AddLink, AttachedLink, EditField, Facts,
                                 InvalidAction, RemoveItem, RemoveLink, from_dict,
                                 new_item_id, to_dict, validate, validate_with_facts)
@@ -209,8 +210,7 @@ def test_similar_ids_are_still_fine():
         validate(AddItem("Task", item_id, {"title": "t"}))
 
 
-@pytest.mark.parametrize("link", ["ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD",
-                                  "HAS_FIELD"])
+@pytest.mark.parametrize("link", permissions.PROJECTED_LINKS)
 def test_a_helper_cannot_name_a_permission_link(link):
     for action in (AddLink(link, "a-1", "b-1"), RemoveLink(link, "a-1", "b-1")):
         with pytest.raises(InvalidAction):

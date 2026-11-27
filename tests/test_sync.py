@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import actions, demo_seed, keys
+from gatekeeper import actions, demo_seed, keys, permissions
 from gatekeeper.copy import Copy, init_copy, install_slip
 from gatekeeper.gatekeeper import ArrivalOutcome, Gatekeeper, GatekeeperError
 from gatekeeper.records import canonical, make_record
@@ -40,9 +40,8 @@ def slip_bytes(helper, public_key, tmp_dir, *, version=None, drop=None, copy=Non
     return f"{head}{sep}{version_line}\n{line}{tail}".encode()
 
 
-LAYER_LABELS = {"Helper", "Slip", "SlipLine", "Kind", "Field"}
-LAYER_LINK_TYPES = {"ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD", "HAS_FIELD",
-                    "HAS_SLIP", "LACKS"}
+LAYER_LABELS = set(permissions.LAYER_LABELS)
+LAYER_LINK_TYPES = set(permissions.LAYER_LINKS)
 
 
 def memory_only(snap):

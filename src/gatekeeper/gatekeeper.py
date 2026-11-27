@@ -365,10 +365,10 @@ class Gatekeeper:
                 expected = check.snapshot()
         # The layer is a copy of the signed slip files, so it is remade into the real graph
         # before the comparison: a hand edit to it is undone, anything else still stops us.
-        self._store.project_permissions(views)
         try:
+            self._store.project_permissions(views)  # e.g. an id a hand edit gave another kind
             matches = same_snapshot(self._store.snapshot(), expected)
-        except Exception:  # e.g. a date value a replayed log can never hold
+        except Exception:  # or a date value a replayed log can never hold
             matches = False
         if not matches:
             raise GatekeeperError(

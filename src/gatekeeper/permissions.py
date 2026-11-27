@@ -7,11 +7,38 @@ helper sends and no slip line can touch it; editing it by hand changes no decisi
 """
 
 from . import store  # ids and the Store; used only inside functions (store imports this module)
-from .schema import KINDS
+from .schema import KINDS, SYSTEM_KINDS, SYSTEM_LINKS
 from .slips import SlipError, SlipView, parse_grant
+
+# Labels the layer and the refusal items share (`status` tells them apart with
+# LAYER_NODE_COUNTS; tests use these to set both aside from the helpers' items).
+LAYER_LABELS = ("Helper", "Slip", "SlipLine", "Kind", "Field")
 
 # Links this layer owns; step 1 of a projection deletes them all and step 2 to 4 remake them.
 PROJECTED_LINKS = ("ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD", "HAS_FIELD")
+
+# Every link type that belongs to the layer or to the refusal items around it.
+LAYER_LINKS = PROJECTED_LINKS + ("HAS_SLIP", "LACKS")
+
+# What `status` counts as "permission layer": only what the projection owns. A Slip with
+# `blocked` set exists because of a known slip (a refusal never sets it); a SlipLine with an
+# ALLOWS link and a Helper with such a Slip likewise. Items and links that only a refusal
+# made stay in the main counts.
+LAYER_NODE_COUNTS = (
+    "MATCH (n) RETURN labels(n)[0] AS kind, CASE "
+    "WHEN n:Kind OR n:Field THEN true "
+    "WHEN n:Slip THEN n.blocked IS NOT NULL "
+    "WHEN n:SlipLine THEN EXISTS { MATCH ()-[:ALLOWS]->(n) } "
+    "WHEN n:Helper THEN EXISTS { MATCH (n)-[:HAS_SLIP]->(s:Slip) WHERE s.blocked IS NOT NULL } "
+    "ELSE false END AS layer, count(n) AS c"
+)
+LAYER_LINK_COUNTS = (
+    "MATCH (a)-[r]->(b) RETURN CASE "
+    "WHEN type(r) IN ['ALLOWS', 'CURRENT_SLIP', 'HAS_FIELD'] THEN true "
+    "WHEN type(r) IN ['COVERS', 'FROM', 'TO', 'FIELD'] THEN EXISTS { MATCH ()-[:ALLOWS]->(a) } "
+    "WHEN type(r) = 'HAS_SLIP' THEN b.blocked IS NOT NULL "
+    "ELSE false END AS layer, count(r) AS c"
+)
 
 _DELETE_LINK = {
     "ALLOWS": "MATCH ()-[r:ALLOWS]->() DELETE r",
@@ -37,18 +64,37 @@ WHAT_MAY_CHANGE = (
     "fk.name AS from_kind, tk.name AS to_kind"
 )
 
+# The links attached to an item, as the real check counts them (`Store.facts_for`): any link
+# whose type is not a system link and whose other end is not a system kind. History links
+# (a Refusal's TOUCHED, say) do not count.
+_SYSTEM_LINKS = "[" + ", ".join(f"'{n}'" for n in sorted(SYSTEM_LINKS)) + "]"
+_SYSTEM_KINDS = "[" + ", ".join(f"'{n}'" for n in sorted(SYSTEM_KINDS)) + "]"
+
+# A remove line counts only when the same slip also has an unlink line for every link attached
+# to the item, in both directions (`slips._needs`, RemoveItem); that is the NOT EXISTS pair.
 WHO_MAY_CHANGE = (
     "MATCH (i {id: $id}) "
-    "OPTIONAL MATCH (k:Kind {name: labels(i)[0]}) "
+    "OPTIONAL MATCH (ik:Kind {name: labels(i)[0]}) "
     "OPTIONAL MATCH (h:Helper)-[:CURRENT_SLIP]->(s:Slip)-[:ALLOWS]->(l:SlipLine) "
-    "WHERE (l.verb IN ['edit', 'remove'] AND (l)-[:COVERS]->(k) "
-    "AND (NOT l.own OR i.created_by = h.name)) "
-    "OR (l.verb IN ['link', 'unlink'] AND ((l)-[:FROM]->(k) OR (l)-[:TO]->(k))) "
+    "WHERE (l.verb IN ['edit', 'remove'] AND (l)-[:COVERS]->(ik) "
+    "AND (NOT l.own OR i.created_by = h.name) "
+    "AND (l.verb = 'edit' OR NOT EXISTS { "
+    f"MATCH (i)-[r]-(m) WHERE NOT type(r) IN {_SYSTEM_LINKS} "
+    f"AND NOT labels(m)[0] IN {_SYSTEM_KINDS} "
+    "AND NOT EXISTS { "
+    "MATCH (s)-[:ALLOWS]->(u:SlipLine {verb: 'unlink', link: type(r)}), "
+    "(u)-[:FROM]->(uf:Kind), (u)-[:TO]->(ut:Kind) "
+    "WHERE uf.name = CASE WHEN startNode(r) = i THEN labels(i)[0] ELSE labels(m)[0] END "
+    "AND ut.name = CASE WHEN startNode(r) = i THEN labels(m)[0] ELSE labels(i)[0] END } })) "
+    "OR (l.verb IN ['link', 'unlink'] AND ((l)-[:FROM]->(ik) OR (l)-[:TO]->(ik))) "
+    "OPTIONAL MATCH (l)-[:COVERS]->(ck:Kind) "
+    "OPTIONAL MATCH (l)-[:FROM]->(fk:Kind) "
+    "OPTIONAL MATCH (l)-[:TO]->(tk:Kind) "
     "OPTIONAL MATCH (l)-[:FIELD]->(f:Field) "
     "RETURN labels(i)[0] AS item_kind, i.title AS item_title, i.created_by AS created_by, "
-    "h.name AS helper, "
-    "s.version AS slip_version, l.verb AS verb, collect(DISTINCT f.name) AS fields, "
-    "l.own AS own, l.text AS text"
+    "h.name AS helper, s.version AS slip_version, l.text AS text, l.verb AS verb, "
+    "ck.name AS kind, collect(DISTINCT f.name) AS fields, l.own AS own, l.link AS link, "
+    "fk.name AS from_kind, tk.name AS to_kind"
 )
 
 
@@ -239,7 +285,9 @@ def read_who_may_change(conn, item_id: str) -> dict:
             continue
         out["grants"].append({
             "helper": r["helper"], "slip_version": r["slip_version"], "verb": r["verb"],
-            "fields": sorted(r["fields"]), "own": bool(r["own"]), "text": r["text"]})
+            "kind": r["kind"], "fields": sorted(r["fields"]), "own": bool(r["own"]),
+            "link": r["link"], "from_kind": r["from_kind"], "to_kind": r["to_kind"],
+            "text": r["text"]})
     out["grants"].sort(key=lambda g: (g["helper"], g["text"]))
     if not out["grants"]:
         out["note"] = (f"{item_id} is not an item helpers can change" if out["kind"] not in KINDS

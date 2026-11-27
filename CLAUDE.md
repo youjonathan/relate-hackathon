@@ -30,7 +30,7 @@ Run as `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper <command>`;
 - `owner-init [--key PATH]`: make the owner's key pair (refuses to overwrite).
 - `copy-init DIR --name NAME --owner-pub PATH`: make a new copy folder.
 - `slip-sign FILE... [--key PATH]`: the owner signs slips, writing `FILE.sig`.
-- `slip-install DIR FILE...`: install signed slips (each needs `FILE.sig`) in a copy.
+- `slip-install DIR FILE...`: install signed slips (each needs `FILE.sig`) in a copy, then remake the copy's permission layer (or say a running gatekeeper will on reload).
 - `serve DIR --helper NAME`: one JSON request per stdin line, one outcome per stdout line; the helper is whoever `--helper` says, never the request.
 - `rebuild DIR`: rebuild the graph from the change log (old graph set aside).
 - `status DIR`: name, item and link counts, last change number, slip versions, refused-on-arrival items and local refusals.
@@ -38,7 +38,7 @@ Run as `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper <command>`;
 - `sync DIR --shared SHARED`: export this copy's records, receive the others'; one JSON line per arrival that was not skipped (a record with a bad signature or a forged origin is `stopped`, not logged), a summary on stderr, a warning for any non-file in the shared folder; exit 0 even when some are refused.
 - `why DIR [REFUSAL_ID] [--show-query]`: why a record was refused on arrival (headline, helper, slip version, missing slip lines, touched item, reason); without an id, lists the Refusal items.
 - `may DIR HELPER [--show-query]`: what the helper may change, from the permissions in the copy's graph (`docs/permissions.md`).
-- `who-may DIR ITEM_ID [--show-query]`: who may change the item, and whether any helper may remove it.
+- `who-may DIR ITEM_ID [--show-query]`: who may change the item, and whether any helper may remove it (only if its slip also allows unlinking every link on the item).
 - `demo-setup ROOT [--key PATH]`: make the owner key if missing, then `ROOT/laptop`, `ROOT/cloud` and `ROOT/shared`, both signed demo slips in both copies, and the demo data seeded through sync (refuses if ROOT exists).
 
 ## Copy folder and owner key

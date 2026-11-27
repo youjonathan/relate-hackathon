@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import relate
 
-from gatekeeper import actions, demo_seed, keys
+from gatekeeper import actions, demo_seed, keys, permissions
 from gatekeeper.copy import Copy, create_helper_key, init_copy, install_slip, load_slipbook
 from gatekeeper.gatekeeper import Gatekeeper, GatekeeperError
 from gatekeeper.records import parse_entry, verify_record
@@ -71,9 +71,8 @@ def replay_snapshot(tmp_path, copy_dir):
         return s.snapshot()
 
 
-LAYER_LABELS = {"Helper", "Slip", "SlipLine", "Kind", "Field"}
-LAYER_LINK_TYPES = {"ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD", "HAS_FIELD",
-                    "HAS_SLIP", "LACKS"}
+LAYER_LABELS = set(permissions.LAYER_LABELS)
+LAYER_LINK_TYPES = set(permissions.LAYER_LINKS)
 
 
 def memory_only(snap):
