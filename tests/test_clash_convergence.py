@@ -411,8 +411,11 @@ def test_every_record_carries_the_read_positions_at_write_time(world):
     edit(cloud, C, "done")
     sync(cloud, world.shared)
     sync(laptop, world.shared)
-    assert laptop.own_records()[-1]["seen"] == {"cloud": cloud.own_records()[-1]["seq"]}
     assert out.seq == laptop.own_records()[-1]["seq"]
+    assert laptop.own_records()[-1]["seen"] == {"cloud": 2}  # fixed when it was written
+    later = edit(laptop, L, "New title", field="title", last_seen="Add password reset email")
+    assert laptop.own_records()[-1]["seq"] == later.seq
+    assert laptop.own_records()[-1]["seen"] == {"cloud": cloud.own_records()[-1]["seq"]}
 
 
 # ---- three copies --------------------------------------------------------------------------
