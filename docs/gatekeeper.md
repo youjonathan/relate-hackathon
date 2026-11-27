@@ -31,7 +31,7 @@ changes.jsonl   the change log: signed entries (see below)
 refusals.jsonl  every request that was not accepted
 .gatekeeper.lock  the copy lock (see below); the file stays, the lock does not
 ```
-A slip is verified and parsed before anything is written. Every received slip is kept, so two different signed slips at the same version clash again on every load until a higher version is installed. After installing a slip while running, call `reload_slips()`.
+A slip is verified and parsed before anything is written. Every received slip is kept, so two different signed slips at the same version clash again on every load until a higher version is installed. After installing a slip while running, call `reload_slips()`; it reloads the slip files and remakes the permission layer in the graph.
 
 ## Log formats
 `changes.jsonl` is a list of log entries (the formats are in `records.py`), one per line, written after the store commit and fsynced. `n` is the entry number, from 1 with no gaps. The kinds:
@@ -51,8 +51,12 @@ A file `.gatekeeper.lock` in the copy folder, held with `fcntl.flock` (exclusive
 1. Take the copy lock.
 2. Note whether `graph/` existed (opening the store creates the folder).
 3. Open the store (the "storage locked" retry below).
-4. Read the log.
-5. Check, then ready (next `seq` is the log's length plus one).
+4. Read and verify the log (structure and signatures).
+5. Replay the log into a temporary store.
+6. Project the permission layer from this copy's slip files (`slip_views(SlipBook)`) into that temporary store, then into the real store (one transaction, on the writer thread). See `docs/permissions.md`.
+7. Compare the two snapshots, then ready (next `seq` is the log's length plus one).
+
+Step 6 comes before the comparison on purpose: the layer is a copy of the signed slip files, so it is remade from them whenever the two differ. A hand edit to a projection-owned link, `Kind` item or `Field` item is undone at every start. Anything else that differs from the log (an extra Task, an extra `Helper`, `Slip` or `SlipLine` item, a changed property) still stops the start.
 
 ## The log is the truth
 On open, the gatekeeper first checks the log, then replays it.
@@ -61,11 +65,11 @@ Structure (a break refuses to start, naming the line): `n` has no gaps; `own` re
 
 Signatures: every entry's record (`own`, `received`, `refused` and `stale`) must verify with the key in the newest slip this copy knows for `record.helper`, and that slip's `copy` must equal `record.copy`. No slip, no key, a bad signature or another copy refuses to start, naming the entry; this is how a hand-edited log is caught. (Only records with a valid signature are ever logged, refused ones included.) A newer slip with a different key or copy line would stop older records verifying, so a helper's key and copy are meant to stay fixed.
 
-Replay, in log order, into a temporary store: `own` and `received` entries are applied (each must apply), `refused` entries write their Refusal item exactly as at arrival, `stale` entries do nothing. The gatekeeper compares its snapshot with the real graph. If they differ (something wrote to `graph/` behind its back, a write was not logged, a value the replayed log can never hold such as a date, or `graph/` is missing while the log has entries), or any log line is malformed (including a last line that was not finished) or out of sequence, it refuses to start and says to rebuild.
+The permission layer is not in the change log, so it is projected into the replay copy too (start order, step 6). Replay, in log order, into a temporary store: `own` and `received` entries are applied (each must apply), `refused` entries write their Refusal item exactly as at arrival, `stale` entries do nothing. The gatekeeper compares its snapshot with the real graph. If they differ (something wrote to `graph/` behind its back, a write was not logged, a value the replayed log can never hold such as a date, or `graph/` is missing while the log has entries), or any log line is malformed (including a last line that was not finished) or out of sequence, it refuses to start and says to rebuild.
 
 The snapshot (`Store.snapshot()`) holds every node (one with no `id` is kept and marked `"no_id": true`), all its labels sorted, every property, and every link with its properties (a link with properties has them as a fourth element). Two snapshots are equal only if their canonical JSON (`json.dumps(..., sort_keys=True)`) is equal, so `true` and `1` differ (`same_snapshot`).
 
-`Gatekeeper.rebuild(copy_dir)`, with no gatekeeper running: takes the copy lock, builds a new graph from the log, moves the old `graph/` to `graph.before-rebuild-<UTC timestamp>/` (never deleted) and puts the new one in place. It returns the set-aside folder (None if there was no `graph/`). It refuses a log that fails the structure or signature rules, and replays refusal items too. Slips are not re-checked: each entry was checked when it was accepted or arrived.
+`Gatekeeper.rebuild(copy_dir)`, with no gatekeeper running: takes the copy lock, builds a new graph from the log, moves the old `graph/` to `graph.before-rebuild-<UTC timestamp>/` (never deleted) and puts the new one in place. It returns the set-aside folder (None if there was no `graph/`). It refuses a log that fails the structure or signature rules, and replays refusal items too. Slips are not re-checked: each entry was checked when it was accepted or arrived. The permission layer is made in the new graph after the replay, so a rebuilt copy has it.
 
 ## Lock retry
 Relate allows one writing connection per store. Opening retries while Relate says "storage locked" (matched by its text, since Relate marks the error not retryable), waiting `lock_wait` seconds, up to `lock_attempts` times, then raises `GatekeeperError` saying another program holds the store. Any other open error is raised at once.
@@ -78,5 +82,6 @@ Relate allows one writing connection per store. Opening retries while Relate say
 - `slip-install DIR FILE...`: each FILE needs `FILE.sig`; prints where each was stored; non-zero exit if any failed.
 - `serve DIR --helper NAME`: JSON lines (a warning goes to stderr if a refusal could not be recorded). Each non-blank stdin line is one request; each gets exactly one stdout line, `Outcome.to_dict()` as JSON, flushed. The helper comes only from `--helper`. A line that is not JSON or not an object gives an `invalid` line and the loop goes on. End of input closes the gatekeeper and exits 0. Status goes to stderr only.
 - `rebuild DIR`: `Gatekeeper.rebuild`; prints the set-aside folder.
-- `status DIR`: (a last line in the change log that lacks its newline is a one-line error, exit 1, the same rule as the gatekeeper's log reader; lines are split on `\n` only, exactly as the log reader does, because the log writes U+2028, U+2029 and U+0085 raw) copy name, items by kind, links (read-only open of `graph/`), last own change number, log entry counts by kind, read positions by origin copy, `refused on arrival (items in the graph)` (the number of Refusal items), each helper's slip version, slip conflicts and errors, `local refusals` (the number of lines in `refusals.jsonl`).
+- `status DIR`: (a last line in the change log that lacks its newline is a one-line error, exit 1, the same rule as the gatekeeper's log reader; lines are split on `\n` only, exactly as the log reader does, because the log writes U+2028, U+2029 and U+0085 raw) copy name, items by kind and links (read-only open of `graph/`; the permission layer's items and links are left out and counted on one `permission layer: N items, M links` line), last own change number, log entry counts by kind, read positions by origin copy, `refused on arrival (items in the graph)` (the number of Refusal items), each helper's slip version, slip conflicts and errors, `local refusals` (the number of lines in `refusals.jsonl`).
+- `why DIR [REFUSAL_ID] [--show-query]`, `may DIR HELPER [--show-query]` and `who-may DIR ITEM_ID [--show-query]`: read-only opens of `graph/`; the last two are in `docs/permissions.md`.
 - `demo-setup ROOT [--key PATH]`: creates the owner key if missing, then makes two copies, `ROOT/laptop` and `ROOT/cloud`, and the shared folder `ROOT/shared`. Each copy gets a key for its own helper only (`laptop-helper` in `laptop`, `cloud-helper` in `cloud`), never the other's. Each helper's public key goes as a `key = "..."` line and its copy name as a `copy = "..."` line (after `version`) in a temporary copy of its `demo/slips/` slip; both signed slips are installed in both copies. The demo data (`demo_seed.seed_actions()`) is then seeded through sync: each copy submits its own helper's entries, the copies swap records, and the command fails unless every write is accepted, every arrival is received and the two graphs end up equal. Refuses if ROOT exists.

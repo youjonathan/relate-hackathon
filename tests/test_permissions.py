@@ -385,3 +385,9 @@ def test_read_only_connection_can_run_the_queries(tmp_path, owner, book):
         assert {g["helper"] for g in who["grants"]} == {"cloud-helper", "laptop-helper"}
     finally:
         ro.close()
+
+
+
+def test_who_may_change_gives_the_item_title(projected):
+    assert projected.who_may_change("decision-email-login")["title"] == "Use email login"
+    assert projected.who_may_change("task-12")["title"] == "Add password reset email"
