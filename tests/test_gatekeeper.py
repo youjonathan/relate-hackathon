@@ -10,10 +10,10 @@ import pytest
 import relate
 
 from gatekeeper import actions, demo_seed, keys
-from gatekeeper.copy import Copy, create_helper_key, init_copy, install_slip
+from gatekeeper.copy import Copy, create_helper_key, init_copy, install_slip, load_slipbook
 from gatekeeper.gatekeeper import Gatekeeper, GatekeeperError
 from gatekeeper.records import parse_entry, verify_record
-from gatekeeper.slips import load_slip
+from gatekeeper.slips import load_slip, slip_views
 from gatekeeper.store import Store
 
 DEMO = Path(__file__).resolve().parent.parent / "demo" / "slips"
@@ -66,7 +66,20 @@ def replay_snapshot(tmp_path, copy_dir):
         for line in lines:
             rec = parse_entry(line)["record"]
             assert s.apply(actions.from_dict(rec["action"]), rec["helper"]).outcome == "applied"
+        book, _ = load_slipbook(Copy.open(copy_dir))
+        s.project_permissions(slip_views(book))
         return s.snapshot()
+
+
+LAYER_LABELS = {"Helper", "Slip", "SlipLine", "Kind", "Field"}
+LAYER_LINK_TYPES = {"ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD", "HAS_FIELD",
+                    "HAS_SLIP", "LACKS"}
+
+
+def memory_only(snap):
+    """A snapshot without the permission layer (its items and links)."""
+    return {"items": [i for i in snap["items"] if not LAYER_LABELS & set(i["labels"])],
+            "links": [x for x in snap["links"] if x[1] not in LAYER_LINK_TYPES]}
 
 
 def jsonl(path):
@@ -86,7 +99,7 @@ def test_seed_matches_direct_seed(tmp_path, copy_dir, gk):
     with Store.open(tmp_path / "direct") as s:
         demo_seed.seed(s)
         direct = s.snapshot()
-    assert snapshot_of(Path(copy_dir) / "graph") == direct
+    assert memory_only(snapshot_of(Path(copy_dir) / "graph")) == direct
 
 
 def test_log_entries_are_signed_own_records(copy_dir, gk):

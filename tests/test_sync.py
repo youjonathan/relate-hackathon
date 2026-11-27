@@ -40,6 +40,17 @@ def slip_bytes(helper, public_key, tmp_dir, *, version=None, drop=None, copy=Non
     return f"{head}{sep}{version_line}\n{line}{tail}".encode()
 
 
+LAYER_LABELS = {"Helper", "Slip", "SlipLine", "Kind", "Field"}
+LAYER_LINK_TYPES = {"ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD", "HAS_FIELD",
+                    "HAS_SLIP", "LACKS"}
+
+
+def memory_only(snap):
+    """A snapshot without the permission layer (its items and links)."""
+    return {"items": [i for i in snap["items"] if not LAYER_LABELS & set(i["labels"])],
+            "links": [x for x in snap["links"] if x[1] not in LAYER_LINK_TYPES]}
+
+
 class World:
     def __init__(self, tmp_path):
         self.tmp = tmp_path
@@ -129,8 +140,9 @@ def log_kinds(root):
 def test_seeding_through_sync_matches_a_direct_seed(world, tmp_path):
     laptop, cloud = seeded_pair(world)
     direct = direct_snapshot(tmp_path)
-    assert laptop.snapshot() == direct
-    assert cloud.snapshot() == direct
+    assert memory_only(laptop.snapshot()) == direct
+    assert memory_only(cloud.snapshot()) == direct
+    assert laptop.snapshot() == cloud.snapshot()  # the permission layers match too
     assert laptop.positions() == {"cloud": 2} and cloud.positions() == {"laptop": 13}
     assert log_kinds(world.laptop).count("own") == 13
     assert log_kinds(world.laptop).count("received") == 2

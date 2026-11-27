@@ -21,6 +21,10 @@ from .store import WHY_REFUSED, same_snapshot
 from .slips import HELPER_NAME, SlipError
 
 DEMO_SLIPS = Path(__file__).resolve().parents[2] / "demo" / "slips"
+# The permission layer (docs/permissions.md): `status` counts it on its own line.
+LAYER_KINDS = frozenset({"Helper", "Slip", "SlipLine", "Kind", "Field"})
+LAYER_LINKS = ("ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD", "HAS_FIELD",
+               "HAS_SLIP", "LACKS")
 DEMO_HELPERS = ("laptop-helper", "cloud-helper")
 
 
@@ -181,7 +185,7 @@ def _count_lines(path: Path) -> list[str]:
         return []
 
 
-def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int]:
+def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int, int]:
     import relate
     conn = relate.connect(str(graph_dir), read_only=True)
     try:
@@ -190,9 +194,12 @@ def _graph_counts(graph_dir: Path) -> tuple[dict[str, int], int]:
                 "MATCH (n) RETURN labels(n)[0] AS kind, count(n) AS c").fetchall():
             kinds[row["kind"]] = row["c"]
         links = conn.execute("MATCH ()-[r]->() RETURN count(r) AS c").fetchall()[0]["c"]
+        layer_links = conn.execute(
+            "MATCH ()-[r]->() WHERE type(r) IN $types RETURN count(r) AS c",
+            {"types": list(LAYER_LINKS)}).fetchall()[0]["c"]
     finally:
         conn.close()
-    return kinds, links
+    return kinds, links, layer_links
 
 
 def _read_log_summary(path: Path) -> tuple[dict[str, int], int, dict[str, int]]:
@@ -228,16 +235,19 @@ def cmd_status(args) -> int:
     counts, last, positions = _read_log_summary(copy.changes_path)
     print(f"copy: {copy.name}")
     try:
-        kinds, links = _graph_counts(copy.graph_dir)
+        kinds, links, layer_links = _graph_counts(copy.graph_dir)
     except Exception as e:
         refusal_items = "unknown"
         print(f"items: cannot read the graph ({type(e).__name__})")
     else:
         refusal_items = kinds.get("Refusal", 0)
+        layer = {k: n for k, n in kinds.items() if k in LAYER_KINDS}
+        kinds = {k: n for k, n in kinds.items() if k not in LAYER_KINDS}
         total = sum(kinds.values())
         by_kind = ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())) or "none"
         print(f"items: {total} ({by_kind})")
-        print(f"links: {links}")
+        print(f"links: {links - layer_links}")
+        print(f"permission layer: {sum(layer.values())} items, {layer_links} links")
     print(f"last change: {last}")
     print("log entries: " + ", ".join(f"{k} {n}" for k, n in counts.items()))
     print("read positions: " + (", ".join(f"{c} {n}" for c, n in sorted(positions.items()))
