@@ -39,6 +39,12 @@ SYSTEM_KINDS: dict[str, frozenset[str]] = {
     "Field": frozenset({"kind", "name"}),
     "Refusal": frozenset({"headline", "reason", "step", "origin_copy", "origin_seq",
                           "slip_version", "action", "target_id", "at"}),
+    # a clash: two copies changed the same field while apart (docs/clashes.md). No arrival
+    # times, so both copies hold identical Clash items.
+    "Clash": frozenset({"item_id", "field", "status", "settled_value", "winner_copy",
+                        "winner_seq", "settled_by", "settle_copy", "settle_seq",
+                        "settled_at"}),
+    "ClashValue": frozenset({"value", "copy", "seq", "helper"}),
 }
 
 SYSTEM_LINKS: dict[str, frozenset[tuple[str, str]]] = {
@@ -57,6 +63,11 @@ SYSTEM_LINKS: dict[str, frozenset[tuple[str, str]]] = {
     "TO": frozenset({("SlipLine", "Kind")}),
     "FIELD": frozenset({("SlipLine", "Field")}),
     "HAS_FIELD": frozenset({("Kind", "Field")}),
+    # clashes
+    "ON": frozenset(("Clash", k) for k in KINDS),
+    "OFFERS": frozenset({("Clash", "ClashValue")}),
+    "WRITTEN_BY": frozenset({("ClashValue", "Helper")}),
+    "WON": frozenset({("Clash", "ClashValue")}),
 }
 
 # Set only by the gatekeeper, never by a helper.

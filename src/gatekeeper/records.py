@@ -12,8 +12,8 @@ import json
 import re
 from pathlib import Path
 
-from . import actions, keys
-from .slips import HELPER_NAME
+from . import actions, keys, schema
+from .slips import HELPER_NAME, OWNER
 
 _AT = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
 _RECORD_KEYS = {"seq", "copy", "helper", "at", "action", "sig"}
@@ -23,7 +23,10 @@ _KIND_KEYS = {
     "received": {"n", "kind", "at", "record"},
     "refused": {"n", "kind", "at", "record", "verdict"},
     "stale": {"n", "kind", "at", "record", "current_value"},
+    "clash": {"n", "kind", "at", "record", "local"},
 }
+_SETTLE_KEYS = {"action", "clash_id", "item_id", "field", "value", "winner_copy", "winner_seq"}
+_LOCAL_KEYS = {"copy", "seq", "helper", "value"}
 _VERDICT_KEYS = {"step", "headline", "reason", "missing", "slip_version"}
 
 
@@ -73,11 +76,44 @@ def parse_record(obj) -> dict:
         raise RecordError("at must be a UTC time like 2026-11-26T12:00:00Z")
     if not isinstance(obj["sig"], str):
         raise RecordError("sig must be text")
+    act = obj["action"]
+    is_settle = isinstance(act, dict) and act.get("action") == "settle_clash"
+    if obj["helper"] == OWNER and not is_settle:
+        raise RecordError("a record signed as owner must be a settle_clash")
+    if is_settle:
+        if obj["helper"] != OWNER:
+            raise RecordError("only the owner can settle a clash")
+        check_settlement(act)
+        return obj
     try:
-        actions.from_dict(obj["action"])
+        actions.from_dict(act)
     except actions.InvalidAction as e:
         raise RecordError(f"bad action: {e}") from None
     return obj
+
+
+def check_settlement(act: dict) -> None:
+    if act.keys() != _SETTLE_KEYS:
+        raise RecordError("a settle_clash needs exactly: " + ", ".join(sorted(_SETTLE_KEYS)))
+    for key in ("clash_id", "item_id"):
+        if not isinstance(act[key], str) or not schema.ITEM_ID.fullmatch(act[key]):
+            raise RecordError(f"bad {key} in settle_clash")
+    if not isinstance(act["field"], str) or not schema.IDENTIFIER.fullmatch(act["field"]):
+        raise RecordError("bad field in settle_clash")
+    if not isinstance(act["winner_copy"], str) or not HELPER_NAME.fullmatch(act["winner_copy"]):
+        raise RecordError("bad winner_copy in settle_clash")
+    if not _is_int(act["winner_seq"]) or act["winner_seq"] < 1:
+        raise RecordError("winner_seq must be a whole number, 1 or more")
+    if not schema.is_value(act["value"]):
+        raise RecordError("value in settle_clash must be a string, number or true/false")
+
+
+def is_settlement(record) -> bool:
+    """True for a record whose action is a settle_clash (shape is checked by parse_record)."""
+    try:
+        return record["action"]["action"] == "settle_clash"
+    except (TypeError, KeyError):
+        return False
 
 
 # ---- log entries -----------------------------------------------------------
@@ -99,6 +135,12 @@ def stale_entry(n: int, at: str, record: dict, current_value) -> dict:
             "current_value": current_value}
 
 
+def clash_entry(n: int, at: str, record: dict, local: dict) -> dict:
+    """The record that arrived and clashed, and `local`: the record on this copy that last
+    set the field (`copy`, `seq`, `helper`, `value` as it stood on arrival)."""
+    return {"n": n, "kind": "clash", "at": at, "record": record, "local": local}
+
+
 def entry_line(entry: dict) -> str:
     return canonical(entry).decode("utf-8") + "\n"
 
@@ -116,6 +158,18 @@ def _check_verdict(v) -> None:
         raise RecordError("verdict slip_version must be a whole number or null")
 
 
+def _check_local(v) -> None:
+    if not isinstance(v, dict) or v.keys() != _LOCAL_KEYS:
+        raise RecordError("local needs exactly: copy, seq, helper, value")
+    for key in ("copy", "helper"):
+        if not isinstance(v[key], str) or not HELPER_NAME.fullmatch(v[key]):
+            raise RecordError(f"bad {key} name in local")
+    if not _is_int(v["seq"]) or v["seq"] < 1:
+        raise RecordError("local seq must be a whole number, 1 or more")
+    if not schema.is_value(v["value"]):
+        raise RecordError("local value must be a string, number or true/false")
+
+
 def _no_constant(name: str):
     raise RecordError(f"{name} is not allowed")
 
@@ -131,7 +185,7 @@ def parse_entry(line: str) -> dict:
         raise RecordError("an entry must be an object")
     kind = e.get("kind")
     if not isinstance(kind, str) or kind not in _KIND_KEYS:
-        raise RecordError("kind must be own, received, refused or stale")
+        raise RecordError("kind must be own, received, refused, stale or clash")
     if e.keys() != _KIND_KEYS[kind]:
         raise RecordError(f"a {kind} entry needs exactly: {', '.join(sorted(_KIND_KEYS[kind]))}")
     if not _is_int(e["n"]) or e["n"] < 1:
@@ -141,6 +195,8 @@ def parse_entry(line: str) -> dict:
     parse_record(e["record"])
     if kind == "refused":
         _check_verdict(e["verdict"])
+    if kind == "clash":
+        _check_local(e["local"])
     if kind == "stale" and e["current_value"] is not None and not _is_value(e["current_value"]):
         raise RecordError("current_value must be a string, number, true/false or null")
     return e

@@ -21,6 +21,10 @@ from .actions import (
 from .schema import KINDS, LINKS, RESERVED_FIELDS
 
 HELPER_NAME = re.compile(r"\A[a-z][a-z0-9-]{0,63}\Z")
+
+# The signer name of the owner's own records (settlements). No helper may be called this:
+# a slip naming it is rejected.
+OWNER = "owner"
 HEADLINE_MAX = 60
 
 _NAME = r"[A-Za-z][A-Za-z0-9_]*"
@@ -157,6 +161,9 @@ def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
     helper, version, allow = data["helper"], data["version"], data["allow"]
     if not isinstance(helper, str) or not HELPER_NAME.fullmatch(helper):
         raise SlipError("slip: helper must be a lowercase name like \"cloud-helper\"")
+    if helper == OWNER:
+        raise SlipError(f"slip: helper cannot be called {OWNER!r}; that name is reserved "
+                        "for the owner's own records")
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise SlipError("slip: version must be a whole number, 1 or more")
     if not isinstance(allow, list):
