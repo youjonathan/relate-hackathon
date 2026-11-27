@@ -364,7 +364,7 @@ def test_local_key_rules(world):
 
 # ---- stale ------------------------------------------------------------------------------
 
-def test_both_sides_edit_the_same_field_and_each_records_a_stale_entry(world):
+def test_both_sides_edit_the_same_field_and_each_records_a_clash(world):
     laptop, cloud = seeded_pair(world)
     edit = lambda value: {"action": "edit_field", "item_id": "task-12", "field": "status",
                           "last_seen": "todo", "value": value}
@@ -373,10 +373,11 @@ def test_both_sides_edit_the_same_field_and_each_records_a_stale_entry(world):
     sync(cloud, world.shared)
     laptop_outs = sync(laptop, world.shared)
     cloud_outs = sync(cloud, world.shared)
-    assert kinds(laptop_outs)[-1] == "stale" and kinds(cloud_outs)[-1] == "stale"
-    assert log_kinds(world.laptop)[-1] == "stale" and log_kinds(world.cloud)[-1] == "stale"
-    stale = lines(world.laptop / "changes.jsonl")[-1]
-    assert stale["current_value"] == "doing"
+    assert kinds(laptop_outs)[-1] == "clash" and kinds(cloud_outs)[-1] == "clash"
+    assert log_kinds(world.laptop)[-1] == "clash" and log_kinds(world.cloud)[-1] == "clash"
+    clash = lines(world.laptop / "changes.jsonl")[-1]
+    assert set(clash) == {"n", "kind", "at", "record", "clash_id", "base"}
+    assert clash["clash_id"].startswith("clash-") and clash["base"] and all(n >= 1 for _, n in clash["base"])
     status = lambda gk: next(i for i in gk.snapshot()["items"]
                              if i["id"] == "task-12")["fields"]["status"]
     assert status(laptop) == "doing" and status(cloud) == "done"
@@ -403,10 +404,10 @@ def test_rebuild_after_received_refused_and_stale(world):
     laptop.submit(L, {"action": "edit_field", "item_id": "task-12", "field": "status",
                       "last_seen": "todo", "value": "doing"})
     outs = pull(laptop, world.shared)
-    assert kinds(outs) == ["skipped", "skipped", "stale", "refused", "stopped"]  # mallory: forged
+    assert kinds(outs) == ["skipped", "skipped", "clash", "refused", "stopped"]  # mallory: forged
     before = laptop.snapshot()
     laptop.close()
-    assert sorted(set(log_kinds(world.laptop))) == ["own", "received", "refused", "stale"]
+    assert sorted(set(log_kinds(world.laptop))) == ["clash", "own", "received", "refused"]
     aside = Gatekeeper.rebuild(world.laptop)
     assert aside is not None
     again = world.open(world.laptop)

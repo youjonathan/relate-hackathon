@@ -8,7 +8,7 @@ from gatekeeper.actions import (
     AddItem, AddLink, AttachedLink, EditField, Facts, RemoveItem, RemoveLink,
 )
 from gatekeeper.slips import (
-    HELPER_NAME, Grant, SlipBook, SlipError, SlipView, Verdict, check, load_slip, parse_grant,
+    HELPER_NAME, OWNER, Grant, SlipBook, SlipError, SlipView, Verdict, check, load_slip, parse_grant,
     sign_slip, slip_views,
 )
 
@@ -130,6 +130,16 @@ def test_bad_top_level_rejects(tmp_path, owner, text):
     p = write(tmp_path, "s.toml", text, priv)
     with pytest.raises(SlipError):
         load_slip(p, pub)
+
+
+def test_helper_called_owner_is_rejected(tmp_path, owner):
+    priv, pub = owner
+    assert OWNER == "owner" and HELPER_NAME.fullmatch(OWNER)
+    p = write(tmp_path, "s.toml", slip_text(helper="owner"), priv)
+    with pytest.raises(SlipError, match="reserved"):
+        load_slip(p, pub)
+    ok = write(tmp_path, "t.toml", slip_text(helper="owner-helper"), priv)
+    assert load_slip(ok, pub).helper == "owner-helper"
 
 
 def test_empty_allow_is_fine_and_denies(tmp_path, owner):

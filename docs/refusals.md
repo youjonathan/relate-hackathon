@@ -10,6 +10,8 @@ These live in `schema.SYSTEM_KINDS` and `schema.SYSTEM_LINKS`, outside `KINDS` a
 - `HAS_SLIP` Helper to Slip, `LACKS` Slip to SlipLine (the permission layer adds `Kind`, `Field` and more links: `docs/permissions.md`), `BY` Refusal to Helper, `UNDER` Refusal to Slip, `NEEDED` Refusal to SlipLine, `TOUCHED` Refusal to any helper kind of item.
 - `step` is `slip` or `invalid`. A record whose signature or copy binding fails is never refused into the graph: it is `stopped` on arrival (`docs/sync.md`), so every Refusal item comes from a record with a valid signature. `action` is the refused action as canonical JSON text. `slip_version` is left off when no slip applied.
 
+`Clash` and `ClashValue` (with `ON`, `OFFERS`, `WRITTEN_BY`, `WON`) are system kinds and links too: `docs/clashes.md`.
+
 Any action whose item is of a system kind is invalid ("system items are written only by the gatekeeper").
 
 ## Ids

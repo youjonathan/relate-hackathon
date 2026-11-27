@@ -3,7 +3,7 @@ import math
 import pytest
 
 from gatekeeper.schema import (IDENTIFIER, ITEM_ID, KINDS, LINKS, MAX_TEXT,
-                               RESERVED_FIELDS, is_value)
+                               RESERVED_FIELDS, SYSTEM_KINDS, SYSTEM_LINKS, is_value)
 
 
 def test_every_name_is_an_identifier():
@@ -83,3 +83,22 @@ def test_permission_layer_names_are_system_names_helpers_cannot_use():
         <= SYSTEM_KINDS["SlipLine"]
     assert "blocked" in SYSTEM_KINDS["Slip"]
     assert SYSTEM_KINDS["Kind"] == {"name"} and SYSTEM_KINDS["Field"] == {"kind", "name"}
+
+
+def test_clash_kinds_and_links():
+    assert SYSTEM_KINDS["Clash"] == frozenset({
+        "item_id", "field", "status", "settled_value", "winner_copy", "winner_seq",
+        "settled_by", "settle_copy", "settle_seq", "settled_at", "note"})
+    assert SYSTEM_KINDS["ClashValue"] == frozenset({"value", "copy", "seq", "helper"})
+    assert SYSTEM_LINKS["ON"] == frozenset(("Clash", k) for k in KINDS)
+    assert SYSTEM_LINKS["OFFERS"] == frozenset({("Clash", "ClashValue")})
+    assert SYSTEM_LINKS["WRITTEN_BY"] == frozenset({("ClashValue", "Helper")})
+    assert SYSTEM_LINKS["WON"] == frozenset({("Clash", "ClashValue")})
+
+
+def test_system_names_are_disjoint_from_helper_names():
+    assert not set(SYSTEM_KINDS) & set(KINDS)
+    assert not set(SYSTEM_LINKS) & set(LINKS)
+    for kind in SYSTEM_KINDS.values():
+        for f in kind:
+            assert IDENTIFIER.match(f)

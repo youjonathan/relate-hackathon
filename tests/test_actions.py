@@ -185,7 +185,26 @@ SYSTEM_FACTS = [
     (RemoveItem("field-task-title"), Facts(target_kind="Field")),
     (AddLink("TOUCHES", "task-1", "kind-task"), Facts(from_kind="Task", to_kind="Kind")),
     (RemoveLink("ABOUT", "field-note-text", "task-1"), Facts(from_kind="Field", to_kind="Task")),
+    (AddItem("Clash", "note-3", {}), Facts()),
+    (AddItem("ClashValue", "note-4", {"value": "x"}), Facts()),
+    (EditField("clash-0123456789abcdef", "status", "settled", None), Facts(target_kind="Clash")),
+    (EditField("clashvalue-cloud-5", "value", "x", None), Facts(target_kind="ClashValue")),
+    (RemoveItem("clash-0123456789abcdef"), Facts(target_kind="Clash")),
+    (RemoveItem("clashvalue-cloud-5"), Facts(target_kind="ClashValue")),
+    (AddLink("ABOUT", "note-1", "clash-0123456789abcdef"), Facts(from_kind="Note", to_kind="Clash")),
+    (AddLink("TOUCHES", "clash-0123456789abcdef", "area-1"),
+     Facts(from_kind="Clash", to_kind="CodeArea")),
+    (RemoveLink("ABOUT", "note-1", "clash-0123456789abcdef"),
+     Facts(from_kind="Note", to_kind="Clash")),
+    (RemoveLink("ABOUT", "clashvalue-cloud-5", "task-1"),
+     Facts(from_kind="ClashValue", to_kind="Task")),
 ]
+
+
+@pytest.mark.parametrize("item_id", ["clash-abc", "clashvalue-cloud-5"])
+def test_clash_ids_are_reserved(item_id):
+    with pytest.raises(InvalidAction):
+        validate(AddItem("Note", item_id, {"text": "t"}))
 
 
 @pytest.mark.parametrize("action,facts", SYSTEM_FACTS)

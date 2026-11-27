@@ -12,12 +12,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import actions, permissions, copy as copy_mod, demo_seed, keys, slips, sync as sync_mod
+from . import actions, clashes, permissions, copy as copy_mod, demo_seed, keys, slips, sync as sync_mod
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
 from .records import RecordError, parse_entry
 from .name import PRODUCT_NAME
-from .store import WHY_REFUSED, same_snapshot
+from .store import WHY_REFUSED, Store, same_snapshot
 from .schema import KINDS
 from .slips import HELPER_NAME, SlipError
 
@@ -232,7 +232,8 @@ def _read_log_summary(path: Path) -> tuple[dict[str, int], int, dict[str, int]]:
     if raw and not raw.endswith("\n"):
         raise CliError(f"the last line of {path.name} is not a finished log entry "
                        f"({UNFINISHED_LINE}); fix or restore the log")
-    counts = {"own": 0, "received": 0, "refused": 0, "stale": 0}
+    counts = {"own": 0, "received": 0, "refused": 0, "stale": 0, "clash": 0,
+              "clash_update": 0, "superseded": 0}
     last, positions = 0, {}
     # split on "\n" only, exactly as the log reader does: str.splitlines would also split
     # at U+2028, U+2029 and U+0085, which the log writes raw inside a line
@@ -300,14 +301,17 @@ def cmd_sync(args) -> int:
     with gk:
         outs = sync_mod.sync(gk, args.shared)
         exported = len(gk.own_records())
-    counts = {k: 0 for k in ("received", "refused", "stale", "skipped", "stopped")}
+    counts = {k: 0 for k in ("received", "refused", "stale", "clash", "clash_update",
+                             "superseded", "skipped", "stopped")}
     for o in outs:
         counts[o.outcome] += 1
         if o.outcome != "skipped":
             print(json.dumps(o.to_dict()), flush=True)
     print(f"synced {gk.copy.name}: exported {exported}; received {counts['received']}, "
           f"refused {counts['refused']}, stale {counts['stale']}, "
-          f"stopped {counts['stopped']}", file=sys.stderr)
+          f"clashes {counts['clash']}, stopped {counts['stopped']}, "
+          f"clash updates {counts['clash_update']}, superseded {counts['superseded']}",
+          file=sys.stderr)
     return 0
 
 
@@ -346,6 +350,133 @@ def cmd_why(args) -> int:
         print(f"touched: {r['touched_id']} ({r['touched_kind']})")
     print(f"reason: {r['reason']}")
     return 0
+
+
+# ---- clashes, clash, settle and compare -----------------------------------------------
+
+def _open_read_only(copy: Copy):
+    import relate
+    try:
+        return relate.connect(str(copy.graph_dir), read_only=True)
+    except Exception as e:
+        raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                       "is something else using it?") from None
+
+
+def _show(value) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _side(v: dict) -> str:
+    return f"{_show(v['value'])} ({v['copy']}, {v['helper']})"
+
+
+def cmd_clashes(args) -> int:
+    copy = Copy.open(args.dir)
+    conn = _open_read_only(copy)
+    try:
+        rows = clashes.read_clashes(conn, waiting_only=not args.all)
+    except Exception as e:
+        raise CliError(f"cannot read the clashes in the graph of {copy.name} "
+                       f"({type(e).__name__})") from None
+    finally:
+        conn.close()
+    if not rows:
+        print("no clashes" if args.all else "no clashes waiting")
+    for r in rows:
+        status = f" [{r['status']}]" if args.all else ""
+        print(f"{r['id']}: {r['item_id']} {r['field']}: "
+              + " vs ".join(_side(v) for v in r["values"]) + status)
+    return 0
+
+
+def cmd_clash(args) -> int:
+    copy = Copy.open(args.dir)
+    if args.show_query:
+        print(clashes.EXPLAIN_CLASH)
+    conn = _open_read_only(copy)
+    try:
+        c = clashes.read_explain_clash(conn, args.clash_id)
+    except Exception as e:
+        raise CliError(f"cannot read the clash in the graph of {copy.name} "
+                       f"({type(e).__name__})") from None
+    finally:
+        conn.close()
+    if c is None:
+        raise CliError(f"no clash {args.clash_id} in copy {copy.name}")
+    title = f', "{c["item_title"]}"' if c["item_title"] else ""
+    kind = f" ({c['item_kind']}{title})" if c["item_kind"] else " (no longer in the graph)"
+    print(f"clash {c['id']}")
+    print(f"item: {c['item_id']}{kind}")
+    print(f"field: {c['field']}")
+    for v in c["values"]:
+        print(f"value: {_show(v['value'])}, written by {v['helper']} on copy {v['copy']} "
+              f"(record {v['seq']})")
+    if c["status"] == "settled" and c.get("note"):
+        print(f"closed: {c['note']}; nobody settled it")
+    elif c["status"] == "settled":
+        print(f"settled: {_show(c['winning_value'])} won (from copy {c['winner_copy']}, "
+              f"record {c['winner_seq']}); settled by the owner key {c['settled_by']}")
+    else:
+        print("waiting: nobody has settled it yet; "
+              f"settle with: settle DIR {c['id']} --pick COPY")
+    return 0
+
+
+def cmd_settle(args) -> int:
+    private = _load_owner_key(Path(args.key) if args.key else default_key_path())
+    try:
+        gk = Gatekeeper.open(args.dir, lock_attempts=4)
+    except GatekeeperError as e:
+        if "another gatekeeper" in str(e):
+            raise CliError(f"{args.dir} is in use by a running serve or another gatekeeper; "
+                           "stop it, then settle again") from None
+        raise
+    with gk:
+        out = gk.settle(args.clash_id, args.pick, private)
+    print(json.dumps(out.to_dict()), flush=True)
+    if out.outcome != "accepted":
+        raise CliError(f"not settled: {out.headline}: {out.reason}")
+    return 0
+
+
+def _items_by_id(snap: dict) -> dict:
+    return {json.dumps(i["id"]) + ("" if i["id"] is not None else json.dumps(i)): i
+            for i in snap["items"]}
+
+
+def cmd_compare(args) -> int:
+    snaps = []
+    for d in (args.dir1, args.dir2):
+        copy = Copy.open(d)
+        conn = _open_read_only(copy)
+        try:
+            snaps.append(Store(conn).snapshot())
+        except Exception as e:
+            raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__})") from None
+        finally:
+            conn.close()
+    a, b = snaps
+    if same_snapshot(a, b):
+        print("identical: the two graphs hold the same items and links")
+        return 0
+    ia, ib = _items_by_id(a), _items_by_id(b)
+    only_a, only_b = sorted(set(ia) - set(ib)), sorted(set(ib) - set(ia))
+    changed = sorted(k for k in set(ia) & set(ib) if ia[k] != ib[k])
+    la = {json.dumps(x, sort_keys=True) for x in a["links"]}
+    lb = {json.dumps(x, sort_keys=True) for x in b["links"]}
+    n_items, n_links = len(only_a) + len(only_b) + len(changed), len(la ^ lb)
+    print(f"different: {n_items} item(s) and {n_links} link(s) differ")
+    lines = ([f"only in {args.dir1}: item {ia[k]['id']}" for k in only_a]
+             + [f"only in {args.dir2}: item {ib[k]['id']}" for k in only_b]
+             + [f"item {ia[k]['id']} differs" for k in changed]
+             + [f"only in {args.dir1}: link {x}" for x in sorted(la - lb)]
+             + [f"only in {args.dir2}: link {x}" for x in sorted(lb - la)])
+    for line in lines[:10]:
+        print(f"  {line}")
+    if len(lines) > 10:
+        print(f"  ... and {len(lines) - 10} more")
+    return 1
 
 
 # ---- may and who-may ------------------------------------------------------------------
@@ -570,6 +701,29 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("dir")
     sp.add_argument("refusal_id", nargs="?")
     sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
+    sp = add("clashes", cmd_clashes,
+             "list the clashes waiting for the owner (--all: settled ones too)")
+    sp.add_argument("dir")
+    sp.add_argument("--all", action="store_true", help="include settled clashes")
+
+    sp = add("clash", cmd_clash, "explain one clash: the item, field, both values, who won")
+    sp.add_argument("dir")
+    sp.add_argument("clash_id", metavar="CLASH_ID")
+    sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
+    sp = add("settle", cmd_settle,
+             "the owner settles a clash, keeping the value written on one copy")
+    sp.add_argument("dir")
+    sp.add_argument("clash_id", metavar="CLASH_ID")
+    sp.add_argument("--pick", required=True, metavar="COPY",
+                    help="the copy whose value wins")
+    sp.add_argument("--key", help="the owner's private key (default as owner-init)")
+
+    sp = add("compare", cmd_compare,
+             "are two copies' graphs identical? (exit 0 if so, 1 if not)")
+    sp.add_argument("dir1", metavar="DIR1")
+    sp.add_argument("dir2", metavar="DIR2")
 
     sp = add("may", cmd_may, "what may this helper change? (from the permissions in the graph)")
     sp.add_argument("dir")
