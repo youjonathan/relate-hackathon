@@ -176,6 +176,14 @@ SYSTEM_FACTS = [
     (RemoveLink("ABOUT", "note-1", "refusal-x-1"), Facts(from_kind="Note", to_kind="Refusal")),
     (RemoveLink("ABOUT", "refusal-x-1", "task-1"), Facts(from_kind="Refusal", to_kind="Task")),
     (RemoveItem("slipline-h-v1-abc"), Facts(target_kind="SlipLine")),
+    (AddItem("Kind", "note-1", {"name": "x"}), Facts()),
+    (AddItem("Field", "note-2", {"name": "x"}), Facts()),
+    (EditField("kind-task", "name", "x", None), Facts(target_kind="Kind")),
+    (EditField("field-task-title", "name", "x", None), Facts(target_kind="Field")),
+    (RemoveItem("kind-task"), Facts(target_kind="Kind")),
+    (RemoveItem("field-task-title"), Facts(target_kind="Field")),
+    (AddLink("TOUCHES", "task-1", "kind-task"), Facts(from_kind="Task", to_kind="Kind")),
+    (RemoveLink("ABOUT", "field-note-text", "task-1"), Facts(from_kind="Field", to_kind="Task")),
 ]
 
 
@@ -190,12 +198,20 @@ def test_every_action_type_is_covered_by_system_cases():
                                                   RemoveItem}
 
 
-@pytest.mark.parametrize("item_id", ["refusal-x", "helper-x", "slip-x", "slipline-x"])
+@pytest.mark.parametrize("item_id", ["refusal-x", "helper-x", "slip-x", "slipline-x", "kind-x", "field-x"])
 def test_gatekeeper_only_id_prefixes_are_rejected(item_id):
     with pytest.raises(InvalidAction, match="only the gatekeeper writes"):
         validate(AddItem("Task", item_id, {"title": "t"}))
 
 
 def test_similar_ids_are_still_fine():
-    for item_id in ("helpers-x", "slipper-1", "refusals", "task-helper-1"):
+    for item_id in ("helpers-x", "slipper-1", "refusals", "task-helper-1", "kinds-1", "fields-1"):
         validate(AddItem("Task", item_id, {"title": "t"}))
+
+
+@pytest.mark.parametrize("link", ["ALLOWS", "CURRENT_SLIP", "COVERS", "FROM", "TO", "FIELD",
+                                  "HAS_FIELD"])
+def test_a_helper_cannot_name_a_permission_link(link):
+    for action in (AddLink(link, "a-1", "b-1"), RemoveLink(link, "a-1", "b-1")):
+        with pytest.raises(InvalidAction):
+            validate_with_facts(action, Facts(from_kind="Task", to_kind="CodeArea"))

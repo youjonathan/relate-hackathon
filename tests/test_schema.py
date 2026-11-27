@@ -67,3 +67,19 @@ def test_system_links_join_system_kinds_or_touch_helper_kinds():
         for a, b in pairs:
             assert a in SYSTEM_KINDS and (b in SYSTEM_KINDS or b in KINDS)
     assert SYSTEM_LINKS["TOUCHED"] == {("Refusal", k) for k in KINDS}
+
+
+def test_permission_layer_names_are_system_names_helpers_cannot_use():
+    from gatekeeper.schema import SYSTEM_KINDS, SYSTEM_LINKS
+    for kind in ("Kind", "Field"):
+        assert kind in SYSTEM_KINDS and kind not in KINDS
+    new = {"ALLOWS": ("Slip", "SlipLine"), "CURRENT_SLIP": ("Helper", "Slip"),
+           "COVERS": ("SlipLine", "Kind"), "FROM": ("SlipLine", "Kind"),
+           "TO": ("SlipLine", "Kind"), "FIELD": ("SlipLine", "Field"),
+           "HAS_FIELD": ("Kind", "Field")}
+    for link, pair in new.items():
+        assert SYSTEM_LINKS[link] == {pair} and link not in LINKS
+    assert {"verb", "kind", "fields", "own", "link", "from_kind", "to_kind", "text"} \
+        <= SYSTEM_KINDS["SlipLine"]
+    assert "blocked" in SYSTEM_KINDS["Slip"]
+    assert SYSTEM_KINDS["Kind"] == {"name"} and SYSTEM_KINDS["Field"] == {"kind", "name"}
