@@ -8,7 +8,7 @@ These live in `schema.SYSTEM_KINDS` and `schema.SYSTEM_LINKS`, outside `KINDS` a
 
 - `Helper` (name), `Slip` (helper, version), `SlipLine` (text), `Refusal` (headline, reason, step, origin_copy, origin_seq, slip_version, action, target_id, at).
 - `HAS_SLIP` Helper to Slip, `LACKS` Slip to SlipLine, `BY` Refusal to Helper, `UNDER` Refusal to Slip, `NEEDED` Refusal to SlipLine, `TOUCHED` Refusal to any helper kind of item.
-- `step` is `signature`, `slip` or `invalid`. `action` is the refused action as canonical JSON text. `slip_version` is left off when no slip applied.
+- `step` is `slip` or `invalid`. A record whose signature or copy binding fails is never refused into the graph: it is `stopped` on arrival (`docs/sync.md`), so every Refusal item comes from a record with a valid signature. `action` is the refused action as canonical JSON text. `slip_version` is left off when no slip applied.
 
 Any action whose item is of a system kind is invalid ("system items are written only by the gatekeeper").
 
@@ -21,7 +21,7 @@ Ids are fixed, so the same refusal on two copies is the same item, and Helper, S
 - SlipLine `slipline-<helper>-v<version>-<first 12 hex of sha256 of the line text>`
 - Refusal `refusal-<origin copy>-<origin seq>` (`store.refusal_id_for`)
 
-An id that would not fit an item id (64 characters, lowercase letters, digits, hyphens) is shortened: what fits of the name, then 16 hex characters of the sha256 of the full text, so long names stay distinct. Ids share one namespace with helper items; writing a refusal whose id is already used by another kind of item raises and writes nothing.
+An id is used as written only if it is a valid item id (64 characters, lowercase letters, digits, hyphens) and the part after the prefix is at most `64 - len(prefix) - 18` characters. Anything else is shortened to exactly 64 characters: what fits of the name (padded with hyphens), a hyphen, then 16 hex characters of the sha256 of the full text. So a plain id is always shorter than a shortened one, and two different names never give the same id (a 57-character name cannot equal the shortened form of a 60-character one). Ids share one namespace with helper items; writing a refusal whose id is already used by another kind of item raises and writes nothing.
 
 ## The query
 

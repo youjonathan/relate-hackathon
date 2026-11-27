@@ -21,7 +21,7 @@ Check the download against `SHA256` in the release's `SHA256SUMS` (expected `b1d
 - `src/gatekeeper/` code: `schema.py` (kinds, links, value limits), `actions.py` (the five typed actions and their checks), `cypher.py` (one parameterized statement per action), `store.py` (the single writer and the graph snapshot), `copy.py` (a copy folder: layout, slip install, the copy lock path), `gatekeeper.py` (the gatekeeper itself: the copy lock, the signed change log, receiving other copies' records, replay check, rebuild), `records.py` (signed records and log entries), `sync.py` (export and pull through a shared folder; see `docs/sync.md`), `tampered.py` (demo only: a gatekeeper that skips the slip check), `cli.py` (the `python -m gatekeeper` commands), `demo_seed.py` (demo data), `keys.py` (signing and verifying; `copy.py` also keeps the helpers' private keys in `keys/`), `slips.py` (permission slips); `tests/` tests; `checks/` Relate database checks and their saved output; `demo/slips/` the two unsigned demo slips; `demo/scenes/` request files to pipe into `serve`; `demo/project/` the made-up shop's code; `docs/relate-notes.md` verified Relate facts; `docs/gatekeeper.md` how the gatekeeper works; `DISCLOSURES.md` AI use and reused code (contest rule).
 
 ## Slips and keys
-- The slip format is in `docs/slips.md`.
+- The slip format is in `docs/slips.md`. A slip with a `key` line must also carry a `copy` line (the copy that helper signs for); demo setup writes both.
 - The demo slips in `demo/slips/` are unsigned text; sign each with an owner key (`sign_slip`) before use.
 - Private keys (`*.key`) never go in the repo; tests make temporary keys.
 
@@ -33,9 +33,9 @@ Run as `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper <command>`;
 - `slip-install DIR FILE...`: install signed slips (each needs `FILE.sig`) in a copy.
 - `serve DIR --helper NAME`: one JSON request per stdin line, one outcome per stdout line; the helper is whoever `--helper` says, never the request.
 - `rebuild DIR`: rebuild the graph from the change log (old graph set aside).
-- `status DIR`: name, item and link counts, last change number, slip versions, refusals.
+- `status DIR`: name, item and link counts, last change number, slip versions, refused-on-arrival items and local refusals.
 - `tampered-serve DIR --helper NAME`: DEMO ONLY, like `serve` but the gatekeeper skips the slip check (it still signs); prints a banner on stderr first.
-- `sync DIR --shared SHARED`: export this copy's records, receive the others'; one JSON line per arrival that was not skipped, a summary on stderr; exit 0 even when some are refused.
+- `sync DIR --shared SHARED`: export this copy's records, receive the others'; one JSON line per arrival that was not skipped (a record with a bad signature or a forged origin is `stopped`, not logged), a summary on stderr, a warning for any non-file in the shared folder; exit 0 even when some are refused.
 - `why DIR [REFUSAL_ID] [--show-query]`: why a record was refused on arrival (headline, helper, slip version, missing slip lines, touched item, reason); without an id, lists the Refusal items.
 - `demo-setup ROOT [--key PATH]`: make the owner key if missing, then `ROOT/laptop`, `ROOT/cloud` and `ROOT/shared`, both signed demo slips in both copies, and the demo data seeded through sync (refuses if ROOT exists).
 

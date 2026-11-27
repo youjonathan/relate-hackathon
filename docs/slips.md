@@ -18,15 +18,18 @@ allow = [
 ]
 ```
 
-A slip may also carry the helper's public key, as a top-level line before the `allow` list:
+A slip may also carry the helper's public key and the copy that helper signs for, as top-level lines before the `allow` list:
 
 ```toml
 key = "<base64 of the helper's raw 32-byte Ed25519 public key>"
+copy = "laptop"
 ```
 
-This is the text `keys.save_public_key` writes, without the newline. The owner's signature covers the exact bytes, so the key line is signed too: edit it after signing and the slip is refused. A loaded slip exposes `key` (the public key) and `key_id` (its short fingerprint), both `None` when the slip has no key line. A key that is not base64 or not 32 bytes rejects the whole slip.
+`copy` is a copy name (lowercase letters, digits and hyphens, starting with a letter, at most 64 characters). A slip with a `key` line must also carry a `copy` line, otherwise the slip is rejected (fail closed). This binds the helper to one copy through the owner's signature: a copy accepts a record only if the newest slip for its helper names the record's `copy`, and signs for a helper locally only if the slip names this copy. So a copy that holds only its own helper's key cannot pass records off as another copy's. A slip with `copy` and no `key` is allowed (it binds nothing yet). A loaded slip exposes `copy` (`None` when absent). A helper's key and copy are meant to stay fixed: a newer slip that changes them stops older records verifying or matching.
 
-Only four keys are allowed: `helper` (lowercase name, letters, digits, hyphens), `version` (whole number, 1 or more), `allow` (list of strings) and, optionally, `key`. Any other key, a missing required key or a wrong type rejects the whole slip. No slip line can name the gatekeeper's own kinds and links (Helper, Slip, SlipLine, Refusal; see `docs/refusals.md`): they are not in the schema the grammar checks against.
+The `key` text is what `keys.save_public_key` writes, without the newline. The owner's signature covers the exact bytes, so the key and copy lines are signed too: edit them after signing and the slip is refused. A loaded slip exposes `key` (the public key) and `key_id` (its short fingerprint), both `None` when the slip has no key line. A key that is not base64 or not 32 bytes rejects the whole slip.
+
+Only five keys are allowed: `helper` (lowercase name, letters, digits, hyphens), `version` (whole number, 1 or more), `allow` (list of strings) and, optionally, `key` and `copy`. Any other key, a missing required key or a wrong type rejects the whole slip. No slip line can name the gatekeeper's own kinds and links (Helper, Slip, SlipLine, Refusal; see `docs/refusals.md`): they are not in the schema the grammar checks against.
 
 ## Grammar
 

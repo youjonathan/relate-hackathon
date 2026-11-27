@@ -3,21 +3,21 @@
 Copies swap their changes through a shared folder. Nothing a sender writes is trusted: the receiving copy checks every record itself.
 
 ## The shared folder
-Each copy writes one file there, `<copy name>.jsonl`, and reads the others. Only files whose name (before `.jsonl`) is a valid copy name, other than this copy's own, are read; anything else is ignored.
+Each copy writes one file there, `<copy name>.jsonl`, and reads the others. Only files whose name (before `.jsonl`) is a valid copy name, other than this copy's own, are read; anything else is ignored. Only regular files are read: the file is opened without blocking and its type checked on the open file, so a named pipe (or a link to a pipe or a device) in the shared folder cannot hang a sync. Such a file is skipped with a plain warning (`warning: NAME in the shared folder is not a regular file; skipped`, on stderr from the `sync` command).
 
 ## Export
 `sync.export_records(gatekeeper, shared_dir)` writes this copy's own records, one canonical JSON line each, in seq order, to a temporary file and then swaps it in (`os.replace`), so a reader never sees half a file. Received records are never written, so a record can never travel back to the copy it came from (no echoes). It reads the list on the gatekeeper's writer thread. It returns how many records it wrote.
 
 ## Pull
-`sync.pull(gatekeeper, shared_dir)` reads the other files in name order and hands each line, in order, to `Gatekeeper.receive`. A line that is not JSON, or is over 1 MB, counts as `stopped`. A file stops at its first `stopped`; the next file is still read. `sync.sync` is export, then pull. Slips installed while the gatekeeper runs need `reload_slips()` first; the newest slip the copy knows is the one used.
+`sync.pull(gatekeeper, shared_dir)` reads the other files in name order and hands each line, in order, to `Gatekeeper.receive`. A line that is not JSON, or is over 1 MB, counts as `stopped`. A line whose `copy` is not the file's name is `stopped` too (nothing logged, position unchanged): a copy writes only its own file, so the line is a forgery, or the file was edited. A file stops at its first `stopped`; the next file is still read. `sync.sync` is export, then pull. Slips installed while the gatekeeper runs need `reload_slips()` first; the newest slip the copy knows is the one used.
 
 ## Read positions
-A copy's read position for another copy is the highest record seq it has handled from it (received, refused or stale), worked out from the log, so it survives restarts. A record at or below the position is `skipped`; one more than position plus one is `stopped` ("record N from <copy> is missing"); nothing after a gap is logged.
+A copy's read position for another copy is the highest record seq it has handled from it (received, refused or stale), worked out from the log, so it survives restarts. Only a record with a valid signature, made by a helper bound to that copy, is ever logged, so only such a record can move a position: nobody can use up another copy's record numbers with forged lines. A record at or below the position is `skipped`; one more than position plus one is `stopped` ("record N from <copy> is missing"); nothing after a gap is logged.
 
 ## Arrival steps, in order
 1. Read the record's shape. Unreadable: `stopped`.
 2. Own copy or already handled: `skipped`. A gap: `stopped`.
-3. Signature: the newest slip this copy knows for the record's helper must exist, carry a key, and the record must verify with it. Otherwise refused, step `signature`.
+3. Signature and identity: the newest slip this copy knows for the record's helper must exist, carry a key, and the record must verify with it; and the slip's `copy` line must name the record's `copy` (the owner-signed slip binds each helper to one copy). Otherwise `stopped`: nothing is logged, nothing enters the graph, the read position does not move, and reading that sender stops until the bad line is gone. The outcome says why (headline `bad signature on record N from COPY`, or `forged record N from COPY` for a helper that is bound to another copy); the `sync` command prints it.
 4. The action must be valid, and valid against this copy's own store (facts from this copy). Otherwise refused, step `invalid`.
 5. The slip check, with the same newest slip. Otherwise refused, step `slip`, with the slip's headline, reason, missing lines and version.
 6. Apply. Applied: `received`. Not applicable any more (an edit whose last-seen value changed): `stale`. Invalid: refused, step `invalid`.
@@ -35,10 +35,10 @@ Checks use the newest slip this copy knows, not the one the sender had. If a new
 `tampered.TamperedGatekeeper` skips the slip check on local writes but still validates, applies and signs. It exists only to show that another copy refuses such a record on arrival; nothing else imports it.
 
 ## A hand-edited record
-Any change to a record's text breaks its signature. The receiver refuses it at step 3 and keeps a Refusal item. A hand-edited record in a copy's own log stops that copy opening (its signature is checked on open).
+Any change to a record's text breaks its signature. The receiver stops at it (step 3): nothing is logged and the edited value is never applied. When the sender exports again, the bad file is overwritten and the genuine record is received. A hand-edited record in a copy's own log stops that copy opening (every entry's signature and copy binding are checked on open).
 
 ## Commands
-- `python -m gatekeeper sync DIR --shared SHARED`: opens the copy, runs `sync.sync`, prints one JSON line on stdout for every arrival that was not `skipped`, and a summary on stderr (exported; received, refused, stale, stopped). Exit 0 even when records are refused; exit 1 if the copy is in use by a running `serve`.
+- `python -m gatekeeper sync DIR --shared SHARED`: opens the copy, runs `sync.sync`, prints one JSON line on stdout for every arrival that was not `skipped`, and a summary on stderr (exported; received, refused, stale, stopped), and a plain warning for each file in the shared folder that is not a regular file. Exit 0 even when records are refused; exit 1 if the copy is in use by a running `serve`.
 - `python -m gatekeeper tampered-serve DIR --helper NAME`: `serve` with `TamperedGatekeeper` (demo only), after a loud banner on stderr.
 - `python -m gatekeeper why DIR [REFUSAL_ID] [--show-query]`: runs `WHY_REFUSED` on a read-only connection and prints a plain answer; with no id, lists the Refusal items.
-- `python -m gatekeeper demo-setup ROOT [--key PATH]`: makes the laptop and cloud copies and the shared folder, installs both signed demo slips in both, and seeds the data through sync. `bash demo/two-copies.sh` runs the whole story.
+- `python -m gatekeeper demo-setup ROOT [--key PATH]`: makes the laptop and cloud copies and the shared folder (each copy holds only its own helper's key), installs both signed demo slips (each with the helper's `key` and `copy` lines) in both, and seeds the data through sync. `bash demo/two-copies.sh` runs the whole story.
