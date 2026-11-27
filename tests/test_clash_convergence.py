@@ -338,6 +338,34 @@ def test_a_hand_edited_clash_entry_stops_the_copy_and_rebuild(world, change, why
         Gatekeeper.rebuild(world.laptop, lock_attempts=2, lock_wait=0.05)
 
 
+@pytest.mark.parametrize("kind", ["superseded", "clash_update"])
+def test_a_hand_edited_superseded_or_update_entry_stops_the_copy(world, kind):
+    laptop, cloud = seeded_pair(world)
+    edit(laptop, L, "doing")
+    edit(cloud, C, "done")
+    sync(cloud, world.shared)
+    edit(cloud, C, "blocked", last_seen="done")
+    cid = sync(laptop, world.shared)[-1].clash_id
+    if kind == "superseded":
+        assert laptop.settle(cid, "laptop", world.owner).outcome == "accepted"
+    sync(laptop, world.shared)
+    sync(cloud, world.shared)
+    sync(laptop, world.shared)
+    assert kind in log_kinds(world.laptop)
+    laptop.close()
+    path = world.laptop / "changes.jsonl"
+    rows = [json.loads(x) for x in path.read_text().splitlines()]
+    for row in rows:
+        if row["kind"] == kind:
+            row["clash_id"] = "clash-0000000000000000"
+    path.write_text("".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n"
+                            for r in rows))
+    with pytest.raises(GatekeeperError, match="the clash is clash-"):
+        Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05)
+    with pytest.raises(GatekeeperError, match="the clash is clash-"):
+        Gatekeeper.rebuild(world.laptop, lock_attempts=2, lock_wait=0.05)
+
+
 def test_the_startup_message_names_the_line(world):
     path = clash_world(world)
     rewrite(path, change_base)
