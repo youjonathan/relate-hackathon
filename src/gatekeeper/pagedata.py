@@ -15,6 +15,7 @@ import tomllib
 from pathlib import Path
 
 from . import sorting
+from .records import RecordError, parse_entry
 from .kinds import loads as load_kinds
 from .kinds import shop as shop_kinds
 
@@ -104,6 +105,7 @@ class ReadOnlyConnection:
         self._session = None
         self._stop: asyncio.Event | None = None
         self._closed = False
+        self.broken = False  # the server died or stopped answering; the next request restarts it
         self._thread = threading.Thread(target=self._run, name="relate-read-only", daemon=True)
         self._thread.start()
         if not self._ready.wait(START_WAIT) or self._error is not None:
@@ -139,12 +141,21 @@ class ReadOnlyConnection:
 
     async def _call(self, statement: str, params: dict) -> list[dict]:
         if self._session is None:
+            self.broken = True
             raise PageDataError("the read-only server is not running")
-        res = await self._session.call_tool("read_cypher", {"statement": statement, "parameters": params})
-        text = "".join(getattr(x, "text", "") for x in res.content)
-        if res.is_error:
+        try:
+            res = await self._session.call_tool("read_cypher", {"statement": statement, "parameters": params})
+            text = "".join(getattr(x, "text", "") for x in res.content)
+            if res.is_error:
+                refused = True
+            else:
+                refused = False
+                return json.loads(text)["rows"]
+        except Exception as e:  # Relate died, the pipe closed, or the answer was not JSON
+            self.broken = True
+            raise PageDataError(f"the read-only server stopped answering ({type(e).__name__}: {str(e)[:100]})") from None
+        if refused:
             raise PageDataError(f"the read-only server refused a query: {text[:200]}")
-        return json.loads(text)["rows"]
 
     def execute(self, statement: str, params: dict | None = None) -> _Cursor:
         if self._closed:
@@ -154,12 +165,14 @@ class ReadOnlyConnection:
             return _Cursor(future.result(timeout=QUERY_WAIT))
         except TimeoutError:
             future.cancel()
+            self.broken = True
             raise PageDataError("the read-only server did not answer in time") from None
 
     def close(self) -> None:
         if self._closed:
             return
         self._closed = True
+        self.broken = True
         if self._stop is not None:
             self._loop.call_soon_threadsafe(self._stop.set)
         self._thread.join(timeout=15)
@@ -201,8 +214,39 @@ class PageData:
         except (OSError, ValueError) as e:
             raise PageDataError(f"{self.root}/kinds.toml cannot be read: {e}") from None
         self.conn = ReadOnlyConnection(self.root / "graph")
+        self._graph_id = self._graph_identity()
+        self._closed = False
+
+    def _graph_identity(self) -> tuple[int, int]:
+        try:
+            st = os.stat(self.root / "graph")
+        except OSError:
+            raise PageDataError(f"{self.root}/graph is missing") from None
+        return st.st_dev, st.st_ino
+
+    def _restart(self) -> None:
+        """Start a new read-only server on the copy's graph folder as it is now."""
+        self.conn.close()
+        self._graph_id = self._graph_identity()
+        self.conn = ReadOnlyConnection(self.root / "graph")
+
+    def _read(self, ask):
+        """Run one answer. A graph folder that was replaced (a rebuild) or a read-only server
+        that died is restarted, once, before or during the request."""
+        if self._closed:
+            raise PageDataError("the data layer is closed")
+        if self._graph_identity() != self._graph_id or self.conn.broken:
+            self._restart()
+        try:
+            return ask()
+        except PageDataError:
+            if not self.conn.broken:
+                raise
+            self._restart()
+            return ask()
 
     def close(self) -> None:
+        self._closed = True
         self.conn.close()
 
     def __enter__(self) -> "PageData":
@@ -217,10 +261,11 @@ class PageData:
     # ---- the copies and their sync status (from changes.jsonl, read only) ----
 
     def _log_entries(self) -> tuple[list[dict], int]:
-        """Every readable entry of changes.jsonl, and how many lines could not be read.
+        """Every entry of changes.jsonl the gatekeeper accepts (`records.parse_entry`), and how
+        many lines it would call malformed.
 
-        Lines are split on newline only. A last line without its newline is ignored, as the
-        gatekeeper's reader does; the file is never written."""
+        Lines are split on newline only. A last line without its newline is ignored here
+        (the gatekeeper itself refuses to start on one); the file is never written."""
         try:
             raw = (self.root / "changes.jsonl").read_bytes().decode("utf-8")
         except FileNotFoundError:
@@ -230,14 +275,9 @@ class PageData:
         lines = raw.split("\n")[:-1]
         entries, bad = [], 0
         for line in lines:
-            if not line.strip():
-                continue
             try:
-                e = json.loads(line)
-                if not isinstance(e, dict) or not isinstance(e.get("record"), dict):
-                    raise ValueError
-                entries.append(e)
-            except ValueError:
+                entries.append(parse_entry(line + "\n"))
+            except RecordError:
                 bad += 1
         return entries, bad
 
@@ -277,26 +317,32 @@ class PageData:
         rows = self._rows(CHANGES)
         forked = {}
         for r in rows:
-            if r["current"]:
+            if r["current"] and r["idea_id"] is not None:
                 forked[r["idea_id"]] = forked.get(r["idea_id"], 0) + 1
         out = []
         for r in rows:
             out.append({"id": r["id"], "sentence": r["sentence"], "reason": r["reason"],
                         "signer": r["signer"], "at": r["at"], "replaces": sorted(r["replaces"]),
                         "current": bool(r["current"]), "idea": r["idea"], "idea_id": r["idea_id"],
-                        "idea_forked": forked.get(r["idea_id"], 0) > 1})
+                        "idea_forked": r["idea_id"] is not None and forked.get(r["idea_id"], 0) > 1})
         out.sort(key=lambda v: (v["at"] or "", v["id"]), reverse=True)
         return out
 
     def changes(self) -> dict:
+        return self._read(self._changes)
+
+    def _changes(self) -> dict:
         versions = self._versions()
         current = sum(1 for v in versions if v["current"])
-        forks = sorted({v["idea_id"] for v in versions if v["idea_forked"] and v["current"]})
+        forks = sorted({v["idea_id"] for v in versions if v["idea_forked"] and v["current"] and v["idea_id"]})
         fork_note = f"; {_plural(len(forks), 'idea')} with more than one current version" if forks else ""
         return {"changes": versions, "forked_ideas": forks,
                 "coverage": f"all {_plural(len(versions), 'version')}, newest first ({current} current{fork_note})"}
 
     def change(self, version_id: str) -> dict:
+        return self._read(lambda: self._change(version_id))
+
+    def _change(self, version_id: str) -> dict:
         try:
             res = sorting.sort_version(self.conn, version_id)
         except ValueError as e:
@@ -329,6 +375,9 @@ class PageData:
     # ---- helpers ----
 
     def helpers(self) -> dict:
+        return self._read(self._helpers)
+
+    def _helpers(self) -> dict:
         agents = self._rows(AGENTS)
         works: dict[str, dict[str, dict]] = {}
         for r in sorting.run(self.conn, sorting.WORKS):
@@ -340,7 +389,8 @@ class PageData:
                 w["choices"].append({"id": r["choice"], "title": r["choice_title"]})
         seen: dict[str, str | None] = {}
         for r in self._rows(WORK_TIMES):
-            works[r["agent"]][r["work"]]["at"] = r["at"]
+            if r["work"] in works.get(r["agent"], {}):  # a work written since the first query shows next read
+                works[r["agent"]][r["work"]]["at"] = r["at"]
             seen[r["agent"]] = _newest(seen.get(r["agent"]), r["at"])
         for r in self._rows(HEARD_TIMES):
             seen[r["agent"]] = _newest(seen.get(r["agent"]), r["at"])
@@ -351,9 +401,8 @@ class PageData:
             out.append({
                 "id": a["id"], "name": a["name"], "tool": a["tool"], "person": a["person"],
                 "works": list(works.get(a["id"], {}).values()),
-                "heard": [{"version": v, "heard": bool(heard[v][a["id"]]["heard"]),
-                           "at": heard[v][a["id"]]["at"] if heard[v][a["id"]]["heard"] else None}
-                          for v in current],
+                "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None}
+                          for v in current for h in [heard[v].get(a["id"])]],
                 "last_seen": seen.get(a["id"])})
         counts = ", ".join(
             f"{sum(1 for h in out if h['heard'][i]['heard'])} of {len(out)} have heard {v}"
@@ -366,6 +415,9 @@ class PageData:
     # ---- the graph ----
 
     def graph(self, version_id: str | None = None) -> dict:
+        return self._read(lambda: self._graph(version_id))
+
+    def _graph(self, version_id: str | None) -> dict:
         kinds = sorted(self.kinds.fields)
         links = sorted(self.kinds.links)
         item_rows = self._rows(GRAPH_ITEMS, {"kinds": kinds})

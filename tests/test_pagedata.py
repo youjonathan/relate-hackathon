@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 import relate
 
-from gatekeeper import sorting
+from gatekeeper import keys, records, sorting
+from gatekeeper import pagedata as pagedata_queries
 from gatekeeper.pagedata import NotFound, PageData, PageDataError
 from gatekeeper.team_example import example_actions, write_example
 
@@ -36,11 +37,26 @@ def make_copy(root: Path, log: str = "") -> Path:
     return root
 
 
+KEY, _ = keys.generate_keypair()
+ACTION = {"action": "add_item", "kind": "Task", "item_id": "task-x-aaaaaaaa", "fields": {"title": "t"}}
+
+
 def entry(n, kind, copy, seq, at, received=None):
-    e = {"n": n, "kind": kind, "record": {"seq": seq, "copy": copy, "helper": "h", "at": at}}
-    if received:
-        e["at"] = received
-    return json.dumps(e) + "\n"
+    """One real log line, as the gatekeeper writes it (so `records.parse_entry` accepts it)."""
+    rec = records.make_record(seq, copy, "helper-a", at, ACTION, KEY)
+    if kind == "own":
+        e = records.own_entry(n, rec)
+    elif kind == "received":
+        e = records.received_entry(n, received, rec)
+    else:
+        e = records.stale_entry(n, received, rec, None)
+    return records.entry_line(e)
+
+
+def relate_pids(graph: Path) -> list[str]:
+    """The processes running `relate serve` on this graph folder (`--` so the pattern is not an option)."""
+    out = subprocess.run(["pgrep", "-f", "--", f"--database {graph}"], capture_output=True, text=True)
+    return out.stdout.split()
 
 
 @pytest.fixture
@@ -184,9 +200,10 @@ def test_copies_from_the_change_log(tmp_path):
            + entry(2, "own", "maya-laptop", 2, "2026-11-28T10:05:00Z")
            + entry(3, "received", "theo-laptop", 1, "2026-11-28T09:00:00Z", "2026-11-28T10:06:00Z")
            + entry(4, "received", "theo-laptop", 2, "2026-11-28T09:30:00Z", "2026-11-28T10:07:00Z")
-           + entry(5, "refused", "priya-laptop", 1, "2026-11-28T09:45:00Z", "2026-11-28T10:08:00Z"))
+           + entry(5, "stale", "priya-laptop", 1, "2026-11-28T09:45:00Z", "2026-11-28T10:08:00Z"))
+    malformed = '{"n": 6, "kind": "received", "record": {"seq": 3, "copy": "theo-laptop", "at": "2027-01-01T00:00:00Z"}}\n'
     unfinished = '{"n": 6, "kind": "received", "record": {"seq": 3, "copy": "theo-laptop", "at": "2027-01-01T00:00:00Z"}}'
-    d = make_copy(tmp_path / "copy", log + unfinished)  # the last line has no newline
+    d = make_copy(tmp_path / "copy", log + malformed + unfinished)  # the last line has no newline
     before = (d / "changes.jsonl").read_bytes()
     with PageData(d) as data:
         got = data.copies()
@@ -197,7 +214,7 @@ def test_copies_from_the_change_log(tmp_path):
          "last_received_at": "2026-11-28T10:08:00Z"},
         {"copy": "theo-laptop", "highest_seq": 2, "records": 2, "newest_record_at": "2026-11-28T09:30:00Z",
          "last_received_at": "2026-11-28T10:07:00Z"}]
-    assert got["coverage"].startswith("all 5 log entries")
+    assert got["coverage"].startswith("all 5 log entries") and "1 unreadable line skipped" in got["coverage"]
     assert (d / "changes.jsonl").read_bytes() == before  # read only
 
 
@@ -240,13 +257,113 @@ def test_not_a_copy_folder(tmp_path):
 def test_close_stops_the_read_only_server(copy_dir):
     d = PageData(copy_dir)
     d.graph()
+    assert len(relate_pids(copy_dir / "graph")) == 1  # the check can see a running server
     d.close()
     deadline = time.time() + 10
     while time.time() < deadline:
-        out = subprocess.run(["pgrep", "-f", f"--database {copy_dir / 'graph'}"], capture_output=True, text=True)
-        if not out.stdout.strip():
+        if not relate_pids(copy_dir / "graph"):
             break
         time.sleep(0.2)
-    assert out.stdout.strip() == "", "the read-only server is still running"
+    assert relate_pids(copy_dir / "graph") == [], "the read-only server is still running"
     with pytest.raises(PageDataError):
         d.graph()
+
+
+def add_versions(d: Path, extra_fork: bool):
+    """The reviewer's cases: two current versions with no idea, and optionally a real fork beside them."""
+    c = relate.connect(str(d / "graph"))
+    try:
+        for v in ("version-3", "version-4"):
+            c.execute(f"CREATE (:Version {{id: '{v}', sentence: 's', at: '2026-11-28T11:3{v[-1]}:00Z'}})")
+        if extra_fork:
+            c.execute("CREATE (:Version {id: 'version-5', sentence: 'phone', at: '2026-11-28T11:40:00Z'})")
+            c.execute("MATCH (a:Version {id: 'version-5'}), (b:Version {id: 'version-1'}) CREATE (a)-[:REPLACES]->(b)")
+            c.execute("MATCH (a:Version {id: 'version-5'}), (b:Idea {id: 'shift-app'}) CREATE (a)-[:OF]->(b)")
+    finally:
+        c.close()
+
+
+def test_versions_with_no_idea_are_not_a_fork(tmp_path):
+    d = make_copy(tmp_path / "no-idea")
+    add_versions(d, extra_fork=False)
+    with PageData(d) as data:
+        got = data.changes()
+    assert got["forked_ideas"] == [] and "more than one" not in got["coverage"]
+    assert not any(c["idea_forked"] for c in got["changes"])
+    assert len(got["changes"]) == 4
+
+
+def test_a_real_fork_beside_versions_with_no_idea(tmp_path):
+    d = make_copy(tmp_path / "no-idea-fork")
+    add_versions(d, extra_fork=True)
+    with PageData(d) as data:
+        got = data.changes()  # used to crash sorting a missing idea against a real one
+    assert got["forked_ideas"] == ["shift-app"]
+    forked = {c["id"]: c["idea_forked"] for c in got["changes"]}
+    assert forked == {"version-5": True, "version-4": False, "version-3": False, "version-2": True, "version-1": True}  # the flag belongs to the idea
+
+
+def test_helpers_tolerates_items_that_appear_between_queries(data):
+    real = data._rows
+
+    def racing(statement, params=None):
+        rows = real(statement, params)
+        if statement == pagedata_queries.AGENTS:
+            rows = rows + [{"id": "new-agent", "name": "New", "tool": "codex", "person": None}]
+        if statement == pagedata_queries.WORK_TIMES:
+            rows = rows + [{"agent": "priya-claude-1", "work": "work-new", "at": "2026-11-28T12:00:00Z"},
+                           {"agent": "ghost", "work": "work-ghost", "at": "2026-11-28T12:00:00Z"}]
+        if statement == pagedata_queries.HEARD_TIMES:
+            rows = rows + [{"agent": "ghost", "at": "2026-11-28T12:00:01Z"}]
+        return rows
+
+    data._rows = racing
+    got = data.helpers()
+    by = {h["id"]: h for h in got["helpers"]}
+    assert "new-agent" in by and by["new-agent"]["heard"] == [{"version": "version-2", "heard": False, "at": None}]
+    assert by["priya-claude-1"]["last_seen"] == "2026-11-28T12:00:00Z"
+    assert len(by["priya-claude-1"]["works"]) == 1  # the unknown work shows on the next read
+
+
+def test_a_replaced_graph_folder_is_followed(tmp_path):
+    d = make_copy(tmp_path / "copy")
+    with PageData(d) as data:
+        assert len(data.graph()["items"]) == 41
+        old = d / "graph"
+        old.rename(d / "graph.before-rebuild")  # what the gatekeeper's rebuild does
+        c = relate.connect(str(d / "graph"))
+        try:
+            write_example(c)
+            c.execute("CREATE (:Choice {id: 'choice-rebuilt', title: 'after rebuild'})")
+        finally:
+            c.close()
+        deadline = time.time() + 10
+        ids = set()
+        while time.time() < deadline and "choice-rebuilt" not in ids:
+            ids = {i["id"] for i in data.graph()["items"]}
+            time.sleep(0.25)
+        assert "choice-rebuilt" in ids, "the data layer kept reading the old folder"
+    deadline = time.time() + 10
+    while time.time() < deadline and relate_pids(d / "graph"):
+        time.sleep(0.2)
+    assert relate_pids(d / "graph") == []
+
+
+def test_a_dead_read_only_server_is_restarted(copy_dir):
+    import os
+    import signal
+    with PageData(copy_dir) as data:
+        data.graph()
+        pids = relate_pids(copy_dir / "graph")
+        assert len(pids) == 1
+        os.kill(int(pids[0]), signal.SIGKILL)  # the child this test's data layer started, by its id
+        time.sleep(0.5)
+        assert len(data.graph()["items"]) == 41  # restarted on the next request
+        assert len(relate_pids(copy_dir / "graph")) == 1
+
+
+def test_a_failure_inside_a_query_is_a_plain_error(copy_dir):
+    with PageData(copy_dir) as data:
+        with pytest.raises(PageDataError):
+            data.conn.execute("MATCH (n RETURN")  # a refused statement is a plain error, not a crash
+        assert data.conn.broken is False

@@ -49,7 +49,8 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _json(self, code: int, obj, extra: dict | None = None) -> None:
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), extra=extra)
@@ -89,9 +90,17 @@ class Handler(BaseHTTPRequestHandler):
         except NotFound as e:
             self._json(404, {"ok": False, "reason": str(e)})
         except PageDataError as e:
-            self._json(503, {"ok": False, "reason": str(e)})
+            log(f"{self.command} {self.path} could not be answered: {e}")
+            self._json(503, {"ok": False, "reason": f"the read-only server could not answer: {e}"})
+        except Exception as e:  # never leave a request without an answer
+            log(f"{self.command} {self.path} failed: {type(e).__name__}: {e}")
+            self._json(500, {"ok": False, "reason": "the server hit an unexpected error; see its output"})
 
-    do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = do_GET
+    def __getattr__(self, name):
+        """Every method other than GET (HEAD, TRACE, CONNECT, made-up ones) gets the 405 after the Host check."""
+        if name.startswith("do_"):
+            return self.do_GET
+        raise AttributeError(name)
 
 
 def make_server(copy_dir, port: int = DEFAULT_PORT) -> HTTPServer:
