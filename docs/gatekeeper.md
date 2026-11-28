@@ -21,13 +21,18 @@ Records from other copies come in through `receive` (see `docs/sync.md`). The ow
 
 Nothing in a request can make `submit` raise; bad input becomes an `invalid` outcome. If a write was applied but the change log could not be written, the gatekeeper stops accepting requests (restart and rebuild).
 
+## The owner's key
+The owner's private key signs slips and settles clashes. A helper on the same laptop as the same user can read every file that user can read, so an unencrypted key file protects nothing from it. `owner-init` therefore asks for a passphrase and stores the key encrypted: a 32-byte key from the passphrase with scrypt (n = 2^15, r = 8, p = 1, a random 16-byte salt) and AES-GCM (a random 12-byte nonce, the format name and scrypt settings as associated data). The file is JSON holding the format name (`relate-encrypted-key-v1`), the scrypt settings, the salt, the nonce and the ciphertext; mode 0600; never overwritten. (The library's own PEM encryption is not used: it runs only 2,048 rounds of PBKDF2.) `keys.load_private_key(path, passphrase)` opens it; a wrong passphrase raises `WrongPassphrase`, none at all raises `PassphraseNeeded`, and an unencrypted file loads as it always did.
+
+Every command that loads the key (`slip-sign`, `settle`, and `demo-setup` when the key exists) asks for the passphrase on the terminal when the key is encrypted, and prints one plain line and exits 1 on a wrong one. A passphrase is never printed, logged, written to a file or taken from a command-line argument. A passphrase stops a helper that only reads files; it does not stop one that reads what the owner types, nor guess-proof a weak passphrase.
+
 ## Copy folder
 ```
 copy.toml       name = "<copy name>" and kinds_sha256 = "<sha256 of kinds.toml>"
 kinds.toml      the kinds file this copy checks by (`docs/kinds.md`); a copy folder made before kinds files has none and uses the shop's kinds
 owner.pub       the owner's public key
 graph/          the Relate store
-keys/           (mode 0700) <helper>.key: the private keys of the helpers this copy signs for; the helper never holds one
+keys/           (mode 0700) <helper>.key: the private keys of the helpers (and the people's carrier keys) this copy signs for; the helper never holds one
 slips/          <helper>.v<version>.<12 hex of sha256>.toml and .toml.sig, never overwritten
 changes.jsonl   the change log: signed entries (see below)
 refusals.jsonl  every request that was not accepted
@@ -86,9 +91,10 @@ Relate allows one writing connection per store. Opening retries while Relate say
 
 ## Commands
 `python -m gatekeeper <command>` (run with `PYTHONPATH=src`). Exit 0 on success, 1 on a handled error (one plain line on stderr, never a traceback for an expected error).
-- `owner-init [--key PATH]`: new owner key pair; private key mode 0600 (default `~/.config/<product name>/owner.key`, folder mode 0700), public key beside it as `owner.pub`. Refuses to overwrite. Prints paths and key id only.
+- `owner-init [--key PATH] [--no-passphrase]`: new owner key pair; private key mode 0600 (default `~/.config/<product name>/owner.key`, folder mode 0700), public key beside it as `owner.pub`. Refuses to overwrite (before it asks for anything). It asks for a passphrase twice on the terminal without showing it and stores the private key encrypted (next section); `--no-passphrase` keeps an unencrypted key, for tests and the demo. Prints paths and key id only.
 - `copy-init DIR --name NAME --owner-pub PATH [--kinds PATH]`: `init_copy`; the kinds file (default `kinds/shop.toml`) is copied in as `kinds.toml`. A copy name longer than 30 characters is refused.
-- `slip-sign FILE... [--key PATH] [--kinds PATH]`: writes `FILE.sig` for each slip; each slip must parse against the kinds file (default `kinds/shop.toml`).
+- `slip-sign FILE... [--key PATH] [--kinds PATH]`: writes `FILE.sig` for each slip; each slip must parse against the kinds file (default `kinds/shop.toml`). Asks for the owner key's passphrase if the key is encrypted. For each person's slip it prints the passkey's fingerprint.
+- `person-slip DIR NAME --passkey B64URL --credential B64URL --origin ORIGIN OUT`: admit a person (`docs/slips.md`): makes NAME's carrier key in the copy's `keys/` and writes the unsigned person slip to OUT.
 - `slip-install DIR FILE...`: each FILE needs `FILE.sig`; prints where each was stored; non-zero exit if any failed. Then remakes the permission layer by opening and closing a gatekeeper (a short wait for the copy lock); if a gatekeeper holds the copy it prints one line saying the graph shows the new slip when that gatekeeper reloads its slips or next starts.
 - `serve DIR --helper NAME`: JSON lines (a warning goes to stderr if a refusal could not be recorded). Each non-blank stdin line is one request; each gets exactly one stdout line, `Outcome.to_dict()` as JSON, flushed. The helper comes only from `--helper`. A line that is not JSON or not an object gives an `invalid` line and the loop goes on. End of input closes the gatekeeper and exits 0. Status goes to stderr only.
 - `rebuild DIR`: `Gatekeeper.rebuild`; prints the set-aside folder.
@@ -96,6 +102,6 @@ Relate allows one writing connection per store. Opening retries while Relate say
 - `why DIR [REFUSAL_ID] [--show-query]`, `may DIR HELPER [--show-query]` and `who-may DIR ITEM_ID [--show-query]`: read-only opens of `graph/`; the last two are in `docs/permissions.md`.
 - `clashes DIR [--all]`: the waiting clashes (all with `--all`), one line each: id, item, field, the two values with copy and helper. Read-only.
 - `clash DIR CLASH_ID [--show-query]`: one clash in plain lines: item and title, field, each value with its helper, copy and record, waiting or settled (and then the winning value and the owner key id). Read-only.
-- `settle DIR CLASH_ID --pick COPY [--key PATH]`: the owner settles a clash (`Gatekeeper.settle`; key default as `owner-init`); prints the outcome as JSON; one plain error line and exit 1 if not settled.
+- `settle DIR CLASH_ID --pick COPY [--key PATH]`: the owner settles a clash (`Gatekeeper.settle`; key default as `owner-init`; asks for the passphrase if the key is encrypted); prints the outcome as JSON; one plain error line and exit 1 if not settled.
 - `compare DIR1 DIR2`: opens both graphs read-only; exit 0 and `identical` if the snapshots are equal, else exit 1 with how many items and links differ and a short list.
-- `demo-setup ROOT [--key PATH]`: creates the owner key if missing, then makes two copies, `ROOT/laptop` and `ROOT/cloud`, and the shared folder `ROOT/shared`. Each copy gets a key for its own helper only (`laptop-helper` in `laptop`, `cloud-helper` in `cloud`), never the other's. Each helper's public key goes as a `key = "..."` line and its copy name as a `copy = "..."` line (after `version`) in a temporary copy of its `demo/slips/` slip; both signed slips are installed in both copies. The demo data (`demo_seed.seed_actions()`) is then seeded through sync: each copy submits its own helper's entries, the copies swap records, and the command fails unless every write is accepted, every arrival is received and the two graphs end up equal. Refuses if ROOT exists.
+- `demo-setup ROOT [--key PATH]`: creates the owner key if missing (with no passphrase, and says so on one stderr line; an existing encrypted key asks for its passphrase), then makes two copies, `ROOT/laptop` and `ROOT/cloud`, and the shared folder `ROOT/shared`. Each copy gets a key for its own helper only (`laptop-helper` in `laptop`, `cloud-helper` in `cloud`), never the other's. Each helper's public key goes as a `key = "..."` line and its copy name as a `copy = "..."` line (after `version`) in a temporary copy of its `demo/slips/` slip; both signed slips are installed in both copies. The demo data (`demo_seed.seed_actions()`) is then seeded through sync: each copy submits its own helper's entries, the copies swap records, and the command fails unless every write is accepted, every arrival is received and the two graphs end up equal. Refuses if ROOT exists.

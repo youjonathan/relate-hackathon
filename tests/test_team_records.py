@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import unsigned_team_kinds
 from gatekeeper import actions, keys
 from gatekeeper.actions import InvalidAction
 from gatekeeper.copy import Copy, init_copy, install_slip
@@ -18,7 +19,7 @@ from gatekeeper.slips import SlipError, parse_grant
 from gatekeeper.sync import export_records, pull, sync
 from gatekeeper.store import Store, refusal_id_for
 
-KINDS = Path(__file__).resolve().parent.parent / "kinds" / "team.toml"
+KINDS = unsigned_team_kinds()  # the team's kinds without [signed]; see conftest
 TEAM_TEXT = KINDS.read_text()
 TEAM = load(KINDS)
 L, C = "laptop-agent", "cloud-agent"

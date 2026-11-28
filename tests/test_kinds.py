@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import unsigned_team_kinds
 from gatekeeper import actions, keys, kinds, schema, sync
 from gatekeeper.copy import Copy, CopyError, create_helper_key, init_copy, install_slip
 from gatekeeper.gatekeeper import Gatekeeper, GatekeeperError
@@ -17,7 +18,8 @@ from gatekeeper.store import same_snapshot
 
 REPO = Path(__file__).resolve().parent.parent
 SHOP_FILE = REPO / "kinds" / "shop.toml"
-TEAM_FILE = REPO / "kinds" / "team.toml"
+REAL_TEAM_FILE = REPO / "kinds" / "team.toml"
+TEAM_FILE = unsigned_team_kinds()  # the team's kinds without [signed]; see conftest
 
 GOOD = """
 name = "tiny"
@@ -60,10 +62,12 @@ def test_shop_file_loads_as_the_schema_constants():
 
 
 def test_team_file_loads():
-    team = kinds.load(TEAM_FILE)
+    team = kinds.load(REAL_TEAM_FILE)
     assert team.name == "team" and team.add_only is True
     assert len(team.fields) == 8 and len(team.links) == 11
-    assert team.named_by == {"File": "path"}
+    assert team.named_by == {"File": "path", "Person": "name"}
+    assert team.signed_kinds == {"Idea", "Version", "Person"}
+    assert len(team.signed_links) == 6
 
 
 def test_schema_lists_no_shop_kind():
@@ -295,7 +299,8 @@ def test_team_copy_serves_team_kinds_and_refuses_shop_kinds(team):
         wrong = gk.submit(LAPTOP, link("PART_OF", "version-laptop-1", "choice-laptop-1"))
         assert wrong.outcome == "invalid"
         # a Choice's slip has no grant for a Person: refused by the slip, not invalid
-        assert gk.submit(LAPTOP, add("person-laptop-1", "Person", name="Maya")).outcome == "refused"
+        assert gk.submit(LAPTOP, {"action": "add_if_absent", "kind": "Person",
+                                  "fields": {"name": "Maya"}}).outcome == "refused"
         before = gk.snapshot()
     assert {i["id"] for i in before["items"] if "Choice" in i["labels"]} == {"choice-laptop-1"}
 
@@ -371,11 +376,11 @@ def test_cli_team_copy_end_to_end(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
     key = tmp_path / "k" / "owner.key"
-    assert cli(home, "owner-init", "--key", key).returncode == 0
+    assert cli(home, "owner-init", "--key", key, "--no-passphrase").returncode == 0
     pub = key.parent / "owner.pub"
     copy_dir = tmp_path / "copy"
     r = cli(home, "copy-init", copy_dir, "--name", "laptop", "--owner-pub", pub,
-            "--kinds", "kinds/team.toml")
+            "--kinds", TEAM_FILE)
     assert r.returncode == 0, r.stderr
     copy = Copy.open(copy_dir)
     keys.save_private_key(HELPER_KEYS[LAPTOP][0], copy.keys_dir / f"{LAPTOP}.key")
@@ -383,7 +388,7 @@ def test_cli_team_copy_end_to_end(tmp_path):
     slip.write_text(team_slip(LAPTOP))
     # the shop's kinds refuse to sign it; the team's file signs it
     assert cli(home, "slip-sign", slip, "--key", key).returncode == 1
-    r = cli(home, "slip-sign", slip, "--key", key, "--kinds", "kinds/team.toml")
+    r = cli(home, "slip-sign", slip, "--key", key, "--kinds", TEAM_FILE)
     assert r.returncode == 0, r.stderr
     r = cli(home, "slip-install", copy_dir, slip)
     assert r.returncode == 0, r.stderr

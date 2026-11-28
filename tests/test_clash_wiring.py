@@ -430,7 +430,7 @@ def test_the_clash_commands(two, home, tmp_path):
 
     # bad settles: wrong key, wrong copy, unknown clash, missing key file
     other = tmp_path / "other" / "owner.key"
-    assert run(home, "owner-init", "--key", other).returncode == 0
+    assert run(home, "owner-init", "--key", other, "--no-passphrase").returncode == 0
     bad = run(home, "settle", two / "laptop", cid, "--pick", "cloud", "--key", other)
     assert bad.returncode == 1 and json.loads(bad.stdout)["outcome"] == "refused"
     assert bad.stderr.startswith("error: ") and len(bad.stderr.strip().splitlines()) == 1
