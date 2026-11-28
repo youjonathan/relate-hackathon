@@ -735,6 +735,7 @@ def test_a_third_copy_never_clashes_with_its_own_sender_earlier_record(world):
     assert kinds(outs) == ["received", "waiting"]
     assert not clash_parts(third.snapshot())[0]
     pull(third, world.shared)  # now the cloud's records are there: the edit is taken in
+    assert status(third) == "blocked"
     assert not clash_parts(third.snapshot())[0]
     assert "clash" not in log_kinds(world.tmp / "third")
 
@@ -751,7 +752,7 @@ def test_a_third_copy_updates_a_side_when_one_sender_edits_twice(world):
     assert len(clash_parts(third.snapshot())[0]) == 3  # one Clash, two ClashValues
 
 
-def test_a_settlement_that_reaches_a_third_copy_before_its_clash_is_refused(world):
+def test_a_settlement_that_reaches_a_third_copy_before_its_clash_waits_and_is_then_taken(world):
     """The settlement had read the cloud's records, which the third copy has not read yet: it
     waits (it is not refused), and is taken in once the cloud's records have come."""
     laptop, cloud, third = three(world)
