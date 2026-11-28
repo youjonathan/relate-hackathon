@@ -396,6 +396,32 @@ def _drop_copy_lock(fd: int | None) -> None:
         os.close(fd)  # closing the descriptor releases the flock
 
 
+def _set_aside_torn_tail(path: Path) -> Path | None:
+    """After a killed run: an unfinished last line in the change log is a write nobody was
+    told about. It is cut off the log and kept, as it was, in changes.torn-<UTC time>.txt
+    beside it (never deleted). Returns that file, or None if the log ends cleanly."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if not data or data.endswith(b"\n"):
+        return None
+    cut = data.rfind(b"\n") + 1
+    aside, n = path.with_name(f"changes.torn-{_utc_stamp()}.txt"), 1
+    while aside.exists():
+        n += 1
+        aside = path.with_name(f"changes.torn-{_utc_stamp()}-{n}.txt")
+    with open(aside, "wb") as f:
+        f.write(data[cut:])
+        f.flush()
+        os.fsync(f.fileno())
+    with open(path, "r+b") as f:
+        f.truncate(cut)
+        f.flush()
+        os.fsync(f.fileno())
+    return aside
+
+
 def _short(text: str, limit: int) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= limit else text[: limit - 3] + "..."
@@ -425,6 +451,10 @@ class Gatekeeper:
         self._graph_existed: bool | None = None  # None until the copy lock is held
         self._close_error: BaseException | None = None
         self.refusal_log_failures = 0
+        self.crashed = False  # the last run did not close cleanly (the marker was there)
+        self.rebuilt_aside: Path | None = None  # the old graph, if this start rebuilt it
+        self.rebuilt = False  # this start rebuilt the graph from the log
+        self.torn_tail: Path | None = None  # an unfinished last log line, set aside
 
     @classmethod
     def open(cls, copy_dir, *, lock_attempts: int = 40, lock_wait: float = 0.25) -> "Gatekeeper":
@@ -477,6 +507,7 @@ class Gatekeeper:
         finally:
             try:
                 self._release_store()
+                self.copy.marker_path.unlink(missing_ok=True)  # closed cleanly
             except BaseException as e:
                 self._close_error = e
             finally:
@@ -493,10 +524,21 @@ class Gatekeeper:
         # the log is read after any other gatekeeper has finished writing to it.
         c = self.copy
         self._copy_lock_fd = _take_copy_lock(c, attempts, wait)
+        # The marker is written once a start succeeds and removed on a clean close, so finding
+        # it now means the last run was killed: the log is the truth and the graph is rebuilt
+        # from it if they differ. Without it, a difference still stops the start.
+        crashed = self.crashed = c.marker_path.exists()
+        if crashed:
+            self.torn_tail = _set_aside_torn_tail(c.changes_path)
         graph_existed = self._graph_existed = c.graph_dir.is_dir()  # Store.open creates it
-        self._store = self._open_store(attempts, wait)
+        try:
+            self._store = self._open_store(attempts, wait)
+        except Exception as e:
+            if not crashed or isinstance(e, GatekeeperError):
+                raise
+            self._store = None  # a graph the kill left unreadable: rebuilt below
         entries, book, slip_errors = _read_log(c)
-        if entries and not graph_existed:
+        if entries and not graph_existed and not crashed:
             raise GatekeeperError(
                 "the graph folder is missing but the change log has entries; "
                 "not starting. Rebuild the graph from the log.")
@@ -520,11 +562,20 @@ class Gatekeeper:
                 expected = check.snapshot()
         # The layer is a copy of the signed slip files, so it is remade into the real graph
         # before the comparison: a hand edit to it is undone, anything else still stops us.
-        try:
-            self._store.project_permissions(views)  # e.g. an id a hand edit gave another kind
-            matches = same_snapshot(self._store.snapshot(), expected)
-        except Exception:  # or a date value a replayed log can never hold
-            matches = False
+        def graph_matches() -> bool:
+            try:
+                self._store.project_permissions(views)  # e.g. an id a hand edit gave another kind
+                return same_snapshot(self._store.snapshot(), expected)
+            except Exception:  # or a date value a replayed log can never hold
+                return False
+
+        matches = graph_matches()
+        if not matches and crashed:
+            self._release_store()
+            self.rebuilt_aside = Gatekeeper._rebuild_locked(c)  # the old graph is set aside
+            self.rebuilt = True
+            self._store = self._open_store(attempts, wait)
+            matches = graph_matches()
         if not matches:
             raise GatekeeperError(
                 "the graph does not match the change log (something changed it outside "
@@ -540,6 +591,7 @@ class Gatekeeper:
         self._ledger = ledger
         self._next_seq = len(self._own_records) + 1
         self._book, self.slip_errors = book, slip_errors
+        c.marker_path.write_text(f"{os.getpid()}\n", encoding="utf-8")
 
     def _open_store(self, attempts: int, wait: float) -> Store:
         for attempt in range(1, max(1, attempts) + 1):
@@ -610,6 +662,45 @@ class Gatekeeper:
     def own_records(self) -> list[dict]:
         """This copy's own records in seq order (never received ones)."""
         return self._call(lambda: list(self._own_records))
+
+    def recovery_lines(self) -> list[str]:
+        """What a start after a killed run did, in one or two plain lines (none if the last
+        run closed cleanly): the unfinished log line cut off, and the graph rebuilt."""
+        if not self.crashed:
+            return []
+        lines = []
+        if self.torn_tail is not None:
+            lines.append("the last run did not close cleanly; an unfinished last line of the "
+                         f"change log was set aside at {self.torn_tail}")
+        if self.rebuilt and self._graph_existed is False:
+            lines.append("the last run did not close cleanly and the graph was missing, so it "
+                         "was rebuilt from the log")
+        elif self.rebuilt_aside is not None:
+            lines.append("the last run did not close cleanly and the graph did not match the "
+                         "change log, so it was rebuilt from the log; the old graph is set "
+                         f"aside at {self.rebuilt_aside}")
+        elif self.rebuilt:
+            lines.append("the last run did not close cleanly and the graph did not match the "
+                         "change log, so it was rebuilt from the log")
+        elif not lines:
+            lines.append("the last run did not close cleanly; the graph matches the change log")
+        return lines
+
+    def info(self) -> dict:
+        """Where the log stands: the last change number, how many own records there are, and
+        the highest record read from each other copy."""
+        return self._call(lambda: {"last_change": self._next_n - 1,
+                                   "own_records": len(self._own_records),
+                                   "positions": dict(self._positions)})
+
+    def refuse_outside(self, helper: str, request, headline: str, reason: str) -> Outcome:
+        """Note a request that a channel refused before it reached `submit` (it is written to
+        refusals.jsonl like any refusal) and return the refused outcome."""
+        def run():
+            out = self._outcome("refused", helper, headline, reason)
+            self._log_refusal(helper, request, out)
+            return out
+        return self._call(run)
 
     def snapshot(self) -> dict:
         """The whole graph as `Store.snapshot()` gives it, read on the writer thread."""

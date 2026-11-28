@@ -222,7 +222,8 @@ def _show_new_slips_in_graph(copy: Copy) -> None:
     """Make the graph show the slips just installed (docs/permissions.md): open and close a
     gatekeeper, which remakes the permission layer. If one holds the copy, say so."""
     try:
-        Gatekeeper.open(copy.root, lock_attempts=2, lock_wait=0.1).close()
+        with _open_gatekeeper(copy.root, lock_attempts=2, lock_wait=0.1):
+            pass
     except GatekeeperError as e:
         if "another gatekeeper or rebuild is using this copy" in str(e):
             print("a gatekeeper is running on this copy: the graph will show the new slip "
@@ -233,6 +234,15 @@ def _show_new_slips_in_graph(copy: Copy) -> None:
 
 
 # ---- serve ----------------------------------------------------------------------------
+
+def _open_gatekeeper(copy_dir, gatekeeper_class=Gatekeeper, **kw) -> Gatekeeper:
+    """Open a gatekeeper; if the last run was killed, say what the start did about it (one or
+    two lines on stderr)."""
+    gk = gatekeeper_class.open(copy_dir, **kw)
+    for line in gk.recovery_lines():
+        print(line, file=sys.stderr, flush=True)
+    return gk
+
 
 def cmd_serve(args) -> int:
     return _serve(args, Gatekeeper)
@@ -250,7 +260,7 @@ def cmd_tampered_serve(args) -> int:
 def _serve(args, gatekeeper_class) -> int:
     if not HELPER_NAME.fullmatch(args.helper):
         raise CliError(f"bad helper name {args.helper!r}: like \"cloud-helper\"")
-    with gatekeeper_class.open(args.dir) as gk:
+    with _open_gatekeeper(args.dir, gatekeeper_class) as gk:
         print(f"serving copy {gk.copy.name} for {args.helper}; one JSON request per line",
               file=sys.stderr, flush=True)
         for e in gk.slip_errors:
@@ -283,6 +293,15 @@ def _serve(args, gatekeeper_class) -> int:
             except BrokenPipeError:
                 break
     return 0
+
+
+def cmd_up(args) -> int:
+    from . import always_on
+    if not HELPER_NAME.fullmatch(args.helper):
+        raise CliError(f"bad helper name {args.helper!r}: like \"laptop-helper\"")
+    if not args.every > 0:
+        raise CliError("--every must be more than 0 seconds")
+    return always_on.run(args.dir, args.shared, args.helper, args.every)
 
 
 def cmd_rebuild(args) -> int:
@@ -399,7 +418,7 @@ def cmd_status(args) -> int:
 
 def cmd_sync(args) -> int:
     try:
-        gk = Gatekeeper.open(args.dir, lock_attempts=4)
+        gk = _open_gatekeeper(args.dir, lock_attempts=4)
     except GatekeeperError as e:
         if "another gatekeeper" in str(e):
             raise CliError(f"{args.dir} is in use by a running serve or another gatekeeper; "
@@ -533,7 +552,7 @@ def cmd_clash(args) -> int:
 def cmd_settle(args) -> int:
     private = _load_owner_key(Path(args.key) if args.key else default_key_path())
     try:
-        gk = Gatekeeper.open(args.dir, lock_attempts=4)
+        gk = _open_gatekeeper(args.dir, lock_attempts=4)
     except GatekeeperError as e:
         if "another gatekeeper" in str(e):
             raise CliError(f"{args.dir} is in use by a running serve or another gatekeeper; "
@@ -899,6 +918,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("dir")
     sp.add_argument("--helper", required=True,
                     help="who is asking; set by whoever starts the channel, never by a request")
+
+    sp = add("up", cmd_up,
+             "keep a copy's gatekeeper running: syncs on a timer and answers a local socket")
+    sp.add_argument("dir")
+    sp.add_argument("--shared", required=True, help="the shared folder")
+    sp.add_argument("--helper", required=True,
+                    help="this laptop's one helper identity; every helper request on the "
+                         "socket is signed as it")
+    sp.add_argument("--every", type=float, default=5.0, metavar="SECONDS",
+                    help="seconds between syncs (default 5)")
 
     sp = add("rebuild", cmd_rebuild, "rebuild a copy's graph from its change log")
     sp.add_argument("dir")
