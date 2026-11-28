@@ -19,3 +19,6 @@ class TamperedGatekeeper(Gatekeeper):
         version = slip.version if slip else None
         return Verdict(True, helper, version, "slip check skipped (demo only)",
                        "The tampered gatekeeper does not check slips.")
+
+    def _change_problem(self, helper, copy_name, action, st, slip):
+        return None  # demo only: no person, credential or passkey signature is required

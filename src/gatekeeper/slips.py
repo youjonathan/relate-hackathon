@@ -14,7 +14,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import keys
+from . import keys, passkeys
 from .actions import (
     Action, AddIfAbsent, AddItem, AddLink, EditField, Facts, RemoveItem, RemoveLink,
 )
@@ -74,6 +74,15 @@ class Slip:
     key_id: str | None = None
     copy: str | None = None  # the one copy this helper's key is bound to (a key needs it)
     blocked: bool = False  # only in `SlipBook.history`: two different slips share this version
+    passkey: str | None = None  # a person's passkey public key (SPKI DER, base64url)
+    credential: str | None = None  # that passkey's credential id (base64url)
+    origin: str | None = None  # the page origin the person signs from
+    passkey_fingerprint: str | None = None  # `passkeys.key_fingerprint` of the passkey
+
+    @property
+    def is_person(self) -> bool:
+        """True for a person's slip: it carries a passkey."""
+        return self.passkey is not None
 
 
 @dataclass(frozen=True)
@@ -108,6 +117,17 @@ def _need_kind(kind: str, line: str, kinds: Kinds) -> None:
         raise SlipError(f'bad line "{line}": unknown kind "{kind}"')
 
 
+def _a(noun: str) -> str:
+    """`noun` with "a" or "an" before it."""
+    return f"{'an' if noun[:1].lower() in 'aeiou' else 'a'} {noun}"
+
+
+def _not_signed_kind(kind: str, line: str, kinds: Kinds) -> None:
+    if kind in kinds.signed_kinds:
+        raise SlipError(f'bad line "{line}": only a person\'s signed change may add {_a(kind)}, '
+                        "so no slip line can grant it")
+
+
 def parse_grant(line: str, kinds: Kinds = SHOP) -> Grant:
     """Parse one grant string; any problem raises SlipError naming the line."""
     if not isinstance(line, str):
@@ -117,6 +137,7 @@ def parse_grant(line: str, kinds: Kinds = SHOP) -> Grant:
                         f'so no slip can grant "{m[1]}"')
     if m := _ADD.fullmatch(line):
         _need_kind(m[1], line, kinds)
+        _not_signed_kind(m[1], line, kinds)
         return Grant("add", kind=m[1], fields=_parse_fields(m[1], m[2], line, kinds))
     if m := _EDIT.fullmatch(line):
         _need_kind(m[2], line, kinds)
@@ -133,6 +154,9 @@ def parse_grant(line: str, kinds: Kinds = SHOP) -> Grant:
             raise SlipError(f'bad line "{line}": unknown link type "{link}"')
         if (a, b) not in kinds.links[link]:
             raise SlipError(f'bad line "{line}": {link} cannot join {a} to {b}')
+        if (link, a, b) in kinds.signed_links:
+            raise SlipError(f'bad line "{line}": only a person\'s signed change may {verb} '
+                            f'{link} from {a} to {b}, so no slip line can grant it')
         return Grant(verb, from_kind=a, link=link, to_kind=b)
     raise SlipError(f'bad line "{line}": not a grant in the slip grammar')
 
@@ -151,6 +175,40 @@ def _parse_key(text: object) -> Ed25519PublicKey:
             "slip: key is not the base64 of a 32-byte Ed25519 public key") from None
 
 
+_ORIGIN = re.compile(r"\Ahttps?://localhost(?::([1-9][0-9]{0,4}))?\Z")
+
+
+def _parse_passkey_lines(data: dict) -> tuple[str, str, str, str]:
+    """The three person lines, checked: (passkey, credential, origin, fingerprint)."""
+    names = ("passkey", "credential", "origin")
+    present = [n for n in names if n in data]
+    if present and len(present) != len(names):
+        raise SlipError("slip: passkey, credential and origin go together; missing "
+                        f"{[n for n in names if n not in data]}")
+    for n in names:
+        if not isinstance(data[n], str) or not data[n]:
+            raise SlipError(f"slip: {n} must be text")
+    try:
+        der = passkeys.b64u_decode(data["passkey"], "passkey")
+        credential = passkeys.b64u_decode(data["credential"], "credential")
+    except passkeys.PasskeyError as e:
+        raise SlipError(f"slip: {e}") from None
+    if not passkeys.is_p256_key(der):
+        raise SlipError("slip: passkey is not a P-256 public key in SubjectPublicKeyInfo form")
+    if not 1 <= len(credential) <= 1023:
+        raise SlipError("slip: credential must be 1 to 1023 bytes")
+    m = _ORIGIN.fullmatch(data["origin"])
+    if m is None or (m[1] is not None and int(m[1]) > 65535):
+        raise SlipError("slip: origin must be exactly the page's origin on localhost, such as "
+                        "\"http://localhost:8765\" (no path, no trailing slash)")
+    if (data["origin"].startswith("http:") and m[1] == "80") or \
+            (data["origin"].startswith("https:") and m[1] == "443"):
+        raise SlipError("slip: origin must leave out a default port (browsers never write "
+                        ":80 for http or :443 for https in an origin), or the person could "
+                        "never sign")
+    return data["passkey"], data["credential"], data["origin"], passkeys.key_fingerprint(der)
+
+
 def parse_slip(source: bytes, signer_key_id: str = "", kinds: Kinds = SHOP) -> Slip:
     """Parse slip bytes (signature NOT checked here)."""
     try:
@@ -158,7 +216,7 @@ def parse_slip(source: bytes, signer_key_id: str = "", kinds: Kinds = SHOP) -> S
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         raise SlipError(f"slip is not valid TOML: {e}") from None
     required = {"helper", "version", "allow"}
-    optional = {"key", "copy"}
+    optional = {"key", "copy", "passkey", "credential", "origin"}
     if not required <= data.keys() or not data.keys() <= required | optional:
         missing, extra = sorted(required - data.keys()), sorted(data.keys() - required - optional)
         raise SlipError(f"slip keys wrong: missing {missing}, unexpected {extra}")
@@ -180,8 +238,37 @@ def parse_slip(source: bytes, signer_key_id: str = "", kinds: Kinds = SHOP) -> S
     if key is not None and copy is None:
         raise SlipError("slip: a slip with a key must also name the copy the key signs for "
                         "(copy = \"...\")")
+    person = _parse_passkey_lines(data) if data.keys() & {"passkey", "credential", "origin"} \
+        else (None, None, None, None)
+    if person[0] is not None and (key is None or copy is None):
+        raise SlipError("slip: a person's slip (with a passkey) must also carry the key and "
+                        "copy lines: the carrier key and the laptop the person signs on")
     return Slip(helper, version, grants, source, signer_key_id, key,
-                keys.key_id(key) if key is not None else None, copy)
+                keys.key_id(key) if key is not None else None, copy, False, *person)
+
+
+PERSON_ALLOW = ("add Choice (text, title)", "link Choice NEEDS Choice")
+
+
+def person_slip_text(name: str, key_b64: str, copy: str, passkey: str, credential: str,
+                     origin: str, kinds: Kinds = SHOP) -> str:
+    """The unsigned text of a new person's slip (version 1): the carrier key, the copy the
+    person signs on, the passkey lines, and only what a person adds beside a signed change.
+    Parsed here, so a text that no copy could use is never returned (SlipError)."""
+    if not isinstance(name, str) or not HELPER_NAME.fullmatch(name):
+        raise SlipError("a person's name here is a lowercase name like \"maya\" (letters, "
+                        "digits and hyphens)")
+    for value in (key_b64, copy, passkey, credential, origin):
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_=:/.+-]*", value):
+            raise SlipError("a slip line holds a character that is not allowed there")
+    allow = "".join(f'  "{g}",\n' for g in PERSON_ALLOW)
+    text = (f'helper = "{name}"\nversion = 1\nkey = "{key_b64}"\ncopy = "{copy}"\n'
+            f'passkey = "{passkey}"\ncredential = "{credential}"\norigin = "{origin}"\n'
+            f"allow = [\n{allow}]\n")
+    slip = parse_slip(text.encode("utf-8"), kinds=kinds)
+    if not slip.is_person:
+        raise SlipError("a person's slip needs a passkey")
+    return text
 
 
 # ---- signing and loading ---------------------------------------------------
@@ -431,6 +518,16 @@ def _impossible_link(action: Action, facts: Facts, kinds: Kinds) -> str | None:
     return None
 
 
+def _signed_only(action: Action, facts: Facts, kinds: Kinds) -> str | None:
+    """Text naming what an action writes if only a signed change may write it, else None."""
+    if isinstance(action, (AddItem, AddIfAbsent)) and action.kind in kinds.signed_kinds:
+        return _a(action.kind)
+    if isinstance(action, AddLink) and (action.link, facts.from_kind,
+                                        facts.to_kind) in kinds.signed_links:
+        return f"{action.link} from {facts.from_kind} to {facts.to_kind}"
+    return None
+
+
 def _forbidden_attached(action: Action, facts: Facts, kinds: Kinds) -> tuple[str | None, Facts]:
     """For a removal: text naming an attached link the schema forbids (or None), and the
     facts with such links left out, so no slip line is ever asked for them."""
@@ -462,6 +559,11 @@ def check(slip: Slip | None, helper: str, action: Action, facts: Facts,
         return _refuse(helper, slip.version if slip else None,
                        f"{helper}: impossible link",
                        f"The schema does not allow it ({bad}), so no slip line can grant it.")
+    if (signed := _signed_only(action, facts, kinds)) is not None:
+        return _refuse(helper, slip.version if slip else None,
+                       f"{helper}: only a signed change",
+                       f"Only a person's signed change may write {signed}, so no slip line "
+                       "can grant it.")
     forbidden, facts = _forbidden_attached(action, facts, kinds)
     grants = slip.grants if slip is not None and slip.helper == helper else ()
     result = _needs(grants, helper, action, facts, kinds)

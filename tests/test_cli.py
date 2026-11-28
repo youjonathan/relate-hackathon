@@ -52,7 +52,7 @@ def outcomes(r):
 
 
 def test_owner_init_default_path_and_refuses_overwrite(home):
-    r = run(home, "owner-init")
+    r = run(home, "owner-init", "--no-passphrase")
     assert r.returncode == 0, r.stderr
     key = home / ".config" / PRODUCT_NAME / "owner.key"
     pub = key.parent / "owner.pub"
@@ -62,7 +62,7 @@ def test_owner_init_default_path_and_refuses_overwrite(home):
     secret = key.read_text()
     body = "".join(secret.strip().splitlines()[1:-1])
     assert body not in r.stdout + r.stderr and "PRIVATE" not in r.stdout + r.stderr
-    again = run(home, "owner-init")
+    again = run(home, "owner-init", "--no-passphrase")
     assert again.returncode == 1
     assert again.stderr.startswith("error: ") and "Traceback" not in again.stderr
     assert key.read_text() == secret
@@ -129,7 +129,7 @@ def test_status_and_rebuild(demo, home):
 
 def test_slip_sign_and_install(tmp_path, home):
     key = tmp_path / "owner.key"
-    assert run(home, "owner-init", "--key", key).returncode == 0
+    assert run(home, "owner-init", "--key", key, "--no-passphrase").returncode == 0
     copy = tmp_path / "copy"
     assert run(home, "copy-init", copy, "--name", "my-copy",
                "--owner-pub", tmp_path / "owner.pub").returncode == 0

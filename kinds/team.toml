@@ -30,6 +30,7 @@ fields = ["at"]
 # a teammate who can sign
 [kinds.Person]
 fields = ["name"]
+named_by = "name"
 
 # an AI coding helper at work; not the gatekeeper's own Helper kind
 [kinds.Agent]
@@ -47,3 +48,15 @@ CHANGED   = [["Work", "File"]]
 HEARD     = [["Agent", "Heard"]]
 SIGNED_BY = [["Version", "Person"]]
 WORKS_FOR = [["Agent", "Person"]]
+
+# what only a person's signed change of mind may write: no permission slip can grant these
+[signed]
+kinds = ["Idea", "Version", "Person"]
+links = [
+  ["OF", "Version", "Idea"],
+  ["REPLACES", "Version", "Version"],
+  ["PART_OF", "Choice", "Version"],
+  ["PART_OF", "Choice", "Choice"],
+  ["DROPS", "Version", "Choice"],
+  ["SIGNED_BY", "Version", "Person"],
+]

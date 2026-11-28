@@ -16,6 +16,8 @@ from . import actions, keys, schema
 from .slips import HELPER_NAME, OWNER
 
 _AT = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
+MAX_RECORD_LINE = 1_000_000  # bytes: the longest line a sync reader takes (`sync.py`)
+_SIG_LENGTH = 88  # a signature is the base64 of 64 bytes
 _RECORD_KEYS = {"seq", "copy", "helper", "at", "action", "seen", "sig"}
 _STEPS = ("slip", "invalid")
 _KIND_KEYS = {
@@ -59,6 +61,25 @@ def make_record(seq: int, copy: str, helper: str, at: str, action_dict: dict,
     body = {"seq": seq, "copy": copy, "helper": helper, "at": at, "action": action_dict,
             "seen": dict(seen or {})}
     return {**body, "sig": keys.sign(private_key, canonical(body))}
+
+
+def export_size(seq: int, copy: str, helper: str, at: str, action_dict: dict,
+                seen: dict | None = None) -> int:
+    """The bytes of the line `sync` writes for this record, newline included, signature
+    included (a signature always has the same length)."""
+    body = {"seq": seq, "copy": copy, "helper": helper, "at": at, "action": action_dict,
+            "seen": dict(seen or {}), "sig": "x" * _SIG_LENGTH}
+    return len(canonical(body)) + 1
+
+
+def too_big_reason(size: int) -> str | None:
+    """Plain words if a record line of `size` bytes is more than a sync can carry, else None."""
+    if size <= MAX_RECORD_LINE:
+        return None
+    return (f"Written out, the record would be {size:,} bytes, and a copy reads at most "
+            f"{MAX_RECORD_LINE:,} bytes in a line, so no other copy could take it (and it "
+            "would block every later record from this copy). Make it smaller: fewer or "
+            "shorter choices, or a shorter sentence or reason.")
 
 
 def verify_record(record, public_key) -> bool:

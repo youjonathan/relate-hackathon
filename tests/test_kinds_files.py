@@ -26,7 +26,7 @@ def data(request):
 
 
 def test_top_level_keys(data):
-    assert set(data) <= {"name", "add_only", "kinds", "links"}
+    assert set(data) <= {"name", "add_only", "kinds", "links", "signed"}
     assert isinstance(data["name"], str) and data["name"] == data["name"].lower()
     assert isinstance(data["add_only"], bool)
     assert isinstance(data["kinds"], dict) and isinstance(data["links"], dict)
@@ -123,7 +123,33 @@ def test_team_content():
     assert data["add_only"] is True
     assert {k: t["fields"] for k, t in data["kinds"].items()} == TEAM_KINDS
     assert {k: t["named_by"] for k, t in data["kinds"].items() if "named_by" in t} == {
-        "File": "path"
+        "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
     assert len(data["kinds"]) == 8 and len(data["links"]) == 11
+
+
+TEAM_SIGNED_KINDS = {"Idea", "Version", "Person"}
+TEAM_SIGNED_LINKS = {
+    ("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
+    ("PART_OF", "Choice", "Version"), ("PART_OF", "Choice", "Choice"),
+    ("DROPS", "Version", "Choice"), ("SIGNED_BY", "Version", "Person"),
+}
+
+
+def test_team_signed_table():
+    signed = load("team")["signed"]
+    assert set(signed) == {"kinds", "links"}
+    assert set(signed["kinds"]) == TEAM_SIGNED_KINDS
+    assert {tuple(t) for t in signed["links"]} == TEAM_SIGNED_LINKS
+
+
+def test_signed_names_exist_in_the_file(data):
+    signed = data.get("signed", {"kinds": [], "links": []})
+    assert all(k in data["kinds"] for k in signed["kinds"])
+    for link, a, b in signed["links"]:
+        assert [a, b] in data["links"][link]
+
+
+def test_shop_has_no_signed_table():
+    assert "signed" not in load("shop")

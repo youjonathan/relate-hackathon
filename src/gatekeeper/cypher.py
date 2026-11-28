@@ -6,8 +6,9 @@ Nothing here talks to Relate.
 """
 
 from . import actions
-from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField, Facts, InvalidAction,
-                      RemoveItem, RemoveLink)
+from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField, Facts,
+                       InvalidAction, RemoveItem, RemoveLink)
+from .changes import Statement
 from .kinds import Kinds
 from .schema import IDENTIFIER, SHOP
 
@@ -96,3 +97,41 @@ def statement_for(action: Action, helper: str, facts: Facts, kinds: Kinds = SHOP
             kind = _kind(facts.target_kind, kinds)
             return (f"MATCH (n:{kind} {{id: $id}}) DETACH DELETE n", {"id": action.item_id})
     raise InvalidAction(f"not an action: {action!r}")
+
+
+def statements_for_change(st: Statement, person: str, person_id: str, at: str,
+                          kinds: Kinds) -> list[tuple[str, dict, int]]:
+    """The statements that write one change of mind, in order, each as `(statement,
+    parameters, items and links it must create)`. The caller runs them in one transaction.
+    Names go in backticks after the kinds file's own check; every value is a parameter."""
+    kind = {k: _kind(k, kinds) for k in ("Idea", "Version", "Choice", "Person")}
+    out: list[tuple[str, dict, int]] = []
+
+    def item(k: str, item_id: str, fields: dict) -> None:
+        out.append((f"CREATE (n:{kind[k]} {{id: $id, created_by: $by}}) SET n += $fields",
+                    {"id": item_id, "by": person, "fields": fields}, 1))
+
+    def link(name: str, a: str, a_id: str, b: str, b_id: str) -> None:
+        out.append((f"MATCH (a:{kind[a]} {{id: $from_id}}), (b:{kind[b]} {{id: $to_id}}) "
+                    f"CREATE (a)-[r:{_link(name, kinds)}]->(b)",
+                    {"from_id": a_id, "to_id": b_id}, 1))
+
+    if st.idea_title is not None:
+        item("Idea", st.idea, {"title": st.idea_title})
+    item("Version", st.version, {"sentence": st.sentence, "reason": st.reason, "at": at})
+    link("OF", "Version", st.version, "Idea", st.idea)
+    if st.replaces:
+        link("REPLACES", "Version", st.version, "Version", st.replaces)
+    for cid in sorted(st.stays):
+        link("PART_OF", "Choice", cid, "Version", st.version)
+    for cid in sorted(st.goes):
+        link("DROPS", "Version", st.version, "Choice", cid)
+    kinds_of = {st.version: "Version", **{c: "Choice" for c in st.stays},
+                **{a.id: "Choice" for a in st.adds}}
+    for a in st.adds:
+        item("Choice", a.id, {"title": a.title})
+        link("PART_OF", "Choice", a.id, kinds_of[a.parent], a.parent)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": person}, 0))
+    link("SIGNED_BY", "Version", st.version, "Person", person_id)
+    return out

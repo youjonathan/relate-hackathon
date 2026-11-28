@@ -16,6 +16,7 @@ from typing import Mapping
 SHOP_PATH = Path(__file__).resolve().parents[2] / "kinds" / "shop.toml"
 
 _TOP_KEYS = {"name", "add_only", "kinds", "links"}
+_OPTIONAL_TOP_KEYS = {"signed"}
 
 
 class KindsError(Exception):
@@ -30,6 +31,8 @@ class Kinds:
     named_by: Mapping[str, str]  # kind -> the field with one item per value (some kinds only)
     links: Mapping[str, frozenset[tuple[str, str]]]  # link -> allowed (from kind, to kind)
     sha256: str  # of the file's bytes
+    signed_kinds: frozenset[str] = frozenset()  # kinds only a signed change of mind may add
+    signed_links: frozenset[tuple[str, str, str]] = frozenset()  # (link, from, to) likewise
 
     def system_links(self) -> dict[str, frozenset[tuple[str, str]]]:
         """The gatekeeper's own links that depend on this file's kinds: a Refusal TOUCHED
@@ -49,8 +52,8 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
         data = tomllib.loads(source.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         bad(f"not valid TOML ({e})")
-    if set(data) - _TOP_KEYS:
-        bad(f"unexpected top-level keys {sorted(set(data) - _TOP_KEYS)}")
+    if set(data) - _TOP_KEYS - _OPTIONAL_TOP_KEYS:
+        bad(f"unexpected top-level keys {sorted(set(data) - _TOP_KEYS - _OPTIONAL_TOP_KEYS)}")
     if _TOP_KEYS - set(data):
         bad(f"missing top-level keys {sorted(_TOP_KEYS - set(data))}")
     name, add_only = data["name"], data["add_only"]
@@ -123,8 +126,43 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
             seen.add(tuple(pair))
         links[link] = frozenset(seen)
 
+    signed_kinds, signed_links = _read_signed(data.get("signed"), fields, links, bad)
     return Kinds(name, add_only, MappingProxyType(fields), MappingProxyType(named_by),
-                 MappingProxyType(links), hashlib.sha256(source).hexdigest())
+                 MappingProxyType(links), hashlib.sha256(source).hexdigest(),
+                 signed_kinds, signed_links)
+
+
+def _read_signed(table, fields, links, bad):
+    """The optional `[signed]` table: `kinds` (a list of kind names) and `links` (a list of
+    [link, from kind, to kind]); every name must be in the file and every link triple one of
+    the file's pairs."""
+    if table is None:
+        return frozenset(), frozenset()
+    if not isinstance(table, dict) or set(table) - {"kinds", "links"}:
+        bad("signed may hold only kinds and links")
+    kind_names = table.get("kinds", [])
+    if not isinstance(kind_names, list) or not all(isinstance(k, str) for k in kind_names):
+        bad("signed kinds must be a list of kind names")
+    for k in kind_names:
+        if k not in fields:
+            bad(f"signed kinds names {k!r}, which is not a kind in this file")
+    if len(set(kind_names)) != len(kind_names):
+        bad("signed kinds lists a kind twice")
+    triples = table.get("links", [])
+    if not isinstance(triples, list):
+        bad("signed links must be a list of [link, from kind, to kind]")
+    seen: set[tuple[str, str, str]] = set()
+    for t in triples:
+        if not isinstance(t, list) or len(t) != 3 or not all(isinstance(x, str) for x in t):
+            bad(f"signed links has {t!r}, which is not a [link, from kind, to kind] triple")
+        if t[0] not in links:
+            bad(f"signed links names {t[0]!r}, which is not a link in this file")
+        if (t[1], t[2]) not in links[t[0]]:
+            bad(f"signed links has {t[0]} from {t[1]} to {t[2]}, which this file does not allow")
+        if tuple(t) in seen:
+            bad(f"signed links lists {t[0]} from {t[1]} to {t[2]} twice")
+        seen.add(tuple(t))
+    return frozenset(kind_names), frozenset(seen)
 
 
 def load(path: str | Path) -> Kinds:

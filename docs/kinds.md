@@ -9,6 +9,7 @@ Top-level keys, and only these:
 - `add_only`: true or false. True means items of these kinds are only ever added, never edited or removed.
 - `[kinds.<Kind>]` tables, each with `fields` (a list of field names) and, optionally, `named_by` (one of that kind's fields: one item per value of that field).
 - `[links]`: each key is a link name, each value a list of `[from kind, to kind]` pairs.
+- `[signed]` (optional): what only a person's signed change may write. `kinds` is a list of kind names; `links` is a list of `[link, from kind, to kind]` triples.
 
 Rules the test checks:
 
@@ -20,6 +21,7 @@ Rules the test checks:
 - A kind name is letters and digits only (no underscore, so the kind part of an id has no hyphen) and at most 20 characters. A copy name is at most 30 characters (`copy-init` refuses a longer one), so an id always fits the 64 characters of an id.
 - A kind name does not match one of the gatekeeper's own kinds once capitals are ignored (`HELPER`), and its lowercase name followed by a hyphen does not start a reserved id prefix (`schema.SYSTEM_ID_PREFIXES`).
 - A kind with `named_by` has that field and no other.
+- In `[signed]`, every kind name is a kind in the file, every link triple is a pair the file allows under that link, and nothing is listed twice; no other key is allowed.
 - No two kinds have names that match when capitals are ignored, no two fields of a kind do, and every kind has at least one field.
 
 ## Only added, named, timed
@@ -29,6 +31,9 @@ These rules apply on a copy whose kinds file has `add_only = true` (the team's);
 - **Ids carry the laptop's name.** On every copy, a new id the gatekeeper makes is `<lowercase kind>-<copy name>-<8 random hex>`. Only the check below is team-only: on an add-only copy, an `add_item` (a request, or a record arriving) is invalid unless its id starts with that prefix for the record's copy and ends in letters and digits only (no hyphen), so two laptops never pick the same name and no copy's ids can fall inside another's. A request may give its own `item_id` if it passes. The shop's copies accept any valid id, as before.
 - **A kind with `named_by` is named by that field.** `add_item` is invalid for it. `{"action": "add_if_absent", "kind": ..., "fields": {...}}` takes no `item_id`: the id is the lowercase kind, a hyphen and the first 16 hex characters of the sha256 of the named field's text (for File, `file-` and 16 hex characters of the path's hash), the same on every copy. If no item has that id the item is added; if one does, nothing changes and the action is still accepted (the outcome says it was already there). It is valid only for a kind with `named_by`, and is granted by the line that grants adding the kind (`add File (path)`). It is signed and logged like any action. Items of such a kind carry no `created_by`, so two copies that each add the same path and then sync hold identical graphs whichever record arrived first.
 - **Times come from the record.** A field named `at` is set by the gatekeeper to the record's own `at` (the signed time); a request that sets it is invalid, as with `created_by`. Every copy therefore holds the same time for the same item.
+
+## What only a signed change may write
+The team's file marks `Idea`, `Version` and `Person` as signed kinds and these links as signed pairs: `OF` from Version to Idea, `REPLACES` from Version to Version, `PART_OF` from Choice to Version and from Choice to Choice, `DROPS` from Version to Choice, and `SIGNED_BY` from Version to Person. No slip line may grant adding a signed kind or linking a signed pair: the slip grammar refuses the line, naming it, for a helper's slip and a person's slip alike (`docs/slips.md`), and a request for one is refused with no line to paste. So no ordinary record can write them. `Person` is named by `name`, so a person is added with `add_if_absent`. The shop's file has no `[signed]` table.
 
 ## How a copy gets its kinds
 A copy checks everything by its own kinds file, not by the repo's.
@@ -57,7 +62,7 @@ A copy checks everything by its own kinds file, not by the repo's.
 | Work | title, at | a task an agent took, under a choice |
 | File | path | a file a piece of work changed, recorded the first time; one item per path (`named_by = "path"`) |
 | Heard | at | an agent heard a version |
-| Person | name | a teammate who can sign |
+| Person | name | a teammate who can sign; one item per name (`named_by = "name"`) |
 | Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
 
 ## The team's links
@@ -80,10 +85,10 @@ A copy checks everything by its own kinds file, not by the repo's.
 Work hangs under a choice by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
 
 ## A change of mind
-A change of mind adds a new Version. It has a REPLACES link to the version it replaces, a PART_OF link from each choice that stays, and a DROPS link to each choice that goes.
+A change of mind adds a new Version. It has a REPLACES link to the version it replaces, a PART_OF link from each choice that stays, and a DROPS link to each choice that goes. Only a person's signed change writes them (`docs/changes.md`).
 
 - A version is current when no version replaces it.
-- A choice is live when it has a PART_OF path (through any parent choices) to a current version and no current version DROPS it or any choice on that path. A choice nested under a dropped choice goes with it.
+- When an idea has more than one current version (a fork), a choice is live if it is live under at least one current version: it has a PART_OF path (through any parent choices) to that version, and that same version drops neither it nor any choice on the path. A choice nested under a dropped choice goes with it.
 
 ## How an agent's work shows
 An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time.

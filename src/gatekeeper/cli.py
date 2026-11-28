@@ -5,6 +5,8 @@ carries only outcome lines; every status message goes to stderr.
 """
 
 import argparse
+import base64
+import getpass
 import json
 import os
 import shutil
@@ -12,8 +14,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import (actions, clashes, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
-               slips, sync as sync_mod)
+from . import (actions, changes, clashes, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
+               passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
 from .records import RecordError, parse_entry
@@ -37,34 +39,72 @@ def default_key_path() -> Path:
 
 # ---- owner keys -----------------------------------------------------------------------
 
-def _make_owner_key(key_path: Path) -> tuple[Path, Path]:
+def _check_owner_key_free(key_path: Path) -> Path:
     pub_path = key_path.parent / "owner.pub"
     if key_path.exists() or pub_path.exists():
         raise CliError(f"{key_path if key_path.exists() else pub_path} already exists; "
                        "not overwriting")
+    return pub_path
+
+
+def _make_owner_key(key_path: Path, passphrase: str | None = None) -> tuple[Path, Path]:
+    """Make the owner's key pair; with a passphrase the private key file is encrypted."""
+    pub_path = _check_owner_key_free(key_path)
     folder = key_path.parent
     if not folder.exists():
         folder.mkdir(mode=0o700, parents=True)
         os.chmod(folder, 0o700)
     private, public = keys.generate_keypair()
-    keys.save_private_key(private, key_path)
+    keys.save_private_key(private, key_path, passphrase)
     keys.save_public_key(public, pub_path)
     return key_path, pub_path
 
 
+def _ask_passphrase(prompt: str) -> str:
+    """Ask on the terminal without showing the typing."""
+    try:
+        return getpass.getpass(prompt)
+    except (EOFError, KeyboardInterrupt):
+        raise CliError("no passphrase was typed") from None
+
+
+def _new_passphrase(ask=None) -> str:
+    ask = ask or _ask_passphrase
+    first = ask("New passphrase for the owner key: ")
+    if not first:
+        raise CliError("the passphrase is empty; pick one, or use --no-passphrase")
+    if ask("Same passphrase again: ") != first:
+        raise CliError("the two passphrases differ; no key made")
+    return first
+
+
 def cmd_owner_init(args) -> int:
-    key_path, pub_path = _make_owner_key(Path(args.key) if args.key else default_key_path())
-    print(f"private key: {key_path}")
+    key_path = Path(args.key) if args.key else default_key_path()
+    _check_owner_key_free(key_path)  # before asking for anything
+    passphrase = None if args.no_passphrase else _new_passphrase()
+    key_path, pub_path = _make_owner_key(key_path, passphrase)
+    print(f"private key: {key_path}" + ("" if passphrase else " (no passphrase)"))
     print(f"public key:  {pub_path}")
     print(f"key id:      {keys.key_id(keys.load_public_key(pub_path))}")
     return 0
 
 
-def _load_owner_key(path: Path):
+def _load_owner_key(path: Path, ask=None):
+    """The owner's private key; asks for the passphrase (on the terminal, or by `ask`) when
+    the key file is encrypted. One plain error line for a wrong passphrase or an unreadable
+    key."""
+    unreadable = CliError(f"cannot read an owner private key at {path}")
     try:
-        return keys.load_private_key(path)
+        encrypted = keys.is_encrypted(path)
+    except (OSError, keys.KeyFileError):
+        raise unreadable from None
+    passphrase = (ask or _ask_passphrase)("Owner key passphrase: ") if encrypted else None
+    try:
+        return keys.load_private_key(path, passphrase)
+    except keys.WrongPassphrase:
+        raise CliError(f"wrong passphrase for the owner key at {path}") from None
     except Exception:
-        raise CliError(f"cannot read an owner private key at {path}") from None
+        raise unreadable from None
 
 
 # ---- copies and slips -----------------------------------------------------------------
@@ -92,7 +132,65 @@ def cmd_slip_sign(args) -> int:
             failed = True
             continue
         print(f"{f} signed by {signer}")
+        person = slips.parse_slip(Path(f).read_bytes(), kinds=kinds)
+        if person.is_person:
+            print(f"  {person.helper}'s passkey fingerprint: {person.passkey_fingerprint} "
+                  "(compare it with the one the person's page shows)")
     return 1 if failed else 0
+
+
+def _person_lines(args) -> tuple[str, str, str]:
+    """The passkey, credential and origin: from `--from FILE` (a JSON object with exactly
+    those three texts) or from the three options."""
+    given = (args.passkey, args.credential, args.origin)
+    if args.from_file is None:
+        if None in given:
+            raise CliError("give --passkey=VALUE, --credential=VALUE and --origin, or --from FILE")
+        return given
+    if any(g is not None for g in given):
+        raise CliError("give --from FILE or the three options, not both")
+    try:
+        data = json.loads(Path(args.from_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise CliError(f"{args.from_file} is not a readable JSON file") from None
+    names = ("passkey", "credential", "origin")
+    if (not isinstance(data, dict) or set(data) != set(names)
+            or not all(isinstance(data[n], str) for n in names)):
+        raise CliError(f"{args.from_file} must be a JSON object with exactly: passkey, "
+                       "credential, origin (each text)")
+    return data["passkey"], data["credential"], data["origin"]
+
+
+def cmd_person_slip(args) -> int:
+    copy = Copy.open(args.dir)
+    out = Path(args.out)
+    if out.exists():
+        raise CliError(f"{out} already exists; not overwriting")
+    args.passkey, args.credential, args.origin = _person_lines(args)
+    try:
+        der = passkeys.b64u_decode(args.passkey, "passkey")
+    except passkeys.PasskeyError as e:
+        raise CliError(str(e)) from None
+    if not passkeys.is_p256_key(der):
+        raise CliError("the passkey is not a P-256 public key in SubjectPublicKeyInfo form")
+    private, public = keys.generate_keypair()
+    # check the whole slip before any key is kept, so a refusal leaves nothing behind
+    text = slips.person_slip_text(args.name, keys.public_key_b64(public),
+                                  copy.name, args.passkey, args.credential, args.origin,
+                                  copy.kinds)
+    copy_mod.store_helper_key(copy, args.name, private)
+    try:
+        with open(out, "x", encoding="utf-8") as f:
+            f.write(text)
+    except OSError:
+        (copy.keys_dir / f"{args.name}.key").unlink(missing_ok=True)
+        raise
+    print(f"{args.name}'s slip (unsigned) is at {out}; the carrier key is in {copy.keys_dir}")
+    print(f"passkey fingerprint: {passkeys.key_fingerprint(der)} "
+          "(compare it with the one on the person's page)")
+    print(f"next: 1. python -m gatekeeper slip-sign {out} --kinds {copy.kinds_path}")
+    print(f"      2. python -m gatekeeper slip-install DIR {out} on every copy")
+    return 0
 
 
 def cmd_slip_install(args) -> int:
@@ -575,7 +673,7 @@ def cmd_demo_setup(args) -> int:
     else:
         _make_owner_key(key_path)
         private = _load_owner_key(key_path)
-        print(f"made an owner key at {key_path}", file=sys.stderr)
+        print(f"made an owner key at {key_path} with no passphrase (demo only)", file=sys.stderr)
     public = private.public_key()
     copy_dirs = {"laptop": root / "laptop", "cloud": root / "cloud"}
     own_helper = {"laptop": "laptop-helper", "cloud": "cloud-helper"}
@@ -652,6 +750,94 @@ def _seed_through_sync(copy_dirs: dict, shared: Path) -> None:
             raise CliError("the laptop and cloud demo copies do not match after syncing")
 
 
+# ---- change-draft ---------------------------------------------------------------------
+
+def _preview_lines(result: dict, version: str) -> list[str]:
+    """The sorting `what_if` gives for a draft, as plain lines that say how much they cover."""
+    cov = result["coverage"]
+    lines = [f"preview, nothing saved: {cov['sorted']} of {cov['with_work']} helpers with work "
+             f"sorted for a draft that replaces {version}"]
+    for a in result["agents"]:
+        lines.append(f"  {a['name']}: {a['answer'] or 'no answer'}")
+    return lines
+
+
+def _preview_on_a_scratch_copy(copy: Copy, version: str, sentence: str, goes: list[str]) -> dict:
+    """`sorting.what_if` on a scratch copy of the graph folder, so the real graph is never
+    opened for writing."""
+    from . import sorting
+    with tempfile.TemporaryDirectory(prefix="change-preview-") as tmp:
+        scratch = Path(tmp) / "graph"
+        shutil.copytree(copy.graph_dir, scratch)
+        with Store.open(scratch, copy.kinds) as store:
+            return sorting.what_if(store.connection, version, sentence, goes)
+
+
+def cmd_change_draft(args) -> int:
+    import relate
+    copy = Copy.open(args.dir)
+    try:
+        changes.require_kinds(copy.kinds)
+        if not HELPER_NAME.fullmatch(args.person):
+            raise CliError(f"bad person name {args.person!r}")
+        if args.replaces and args.idea_title:
+            raise CliError("an idea's first version replaces nothing: give --idea-title or "
+                           "--replaces, not both")
+        if not args.replaces and not args.idea_title and not args.idea:
+            raise CliError("give --idea-title (a new idea's first version) or --replaces")
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+        try:
+            store = Store(conn, copy.kinds)
+            idea = args.idea
+            if not idea:
+                if args.replaces:
+                    rows = conn.execute("MATCH (:Version {id: $v})-[:OF]->(i:Idea) "
+                                        "RETURN i.id AS id", {"v": args.replaces}).fetchall()
+                    if len(rows) != 1:
+                        raise CliError(f"there is no version {args.replaces} here to replace")
+                    idea = rows[0]["id"]
+                else:
+                    idea = actions.new_item_id("Idea", copy.name)
+            version = actions.new_item_id("Version", copy.name)
+            goes = list(args.goes or [])
+            stays = ([c for c in store.top_choices(args.replaces) if c not in goes]
+                     if args.replaces else [])
+            adds = [(actions.new_item_id("Choice", copy.name), version, t)
+                    for t in args.add or []]
+            adds += [(actions.new_item_id("Choice", copy.name), parent, t)
+                     for parent, t in args.add_under or []]
+            text = changes.build_statement(
+                args.person, copy.name, version, idea, args.sentence, args.reason,
+                args.replaces or "", stays, goes, adds, args.idea_title or None)
+            st = changes.parse_statement(text)
+            changes.check_facts(st, store.change_facts(st), copy.name)
+            if (big := changes.size_problem(text, args.person, copy.name)) is not None:
+                raise CliError(big)
+        finally:
+            conn.close()
+    except actions.InvalidAction as e:
+        raise CliError(str(e)) from None
+    drafts = copy.root / "drafts"
+    drafts.mkdir(exist_ok=True)
+    path = drafts / f"{version}.json"
+    with open(path, "x", encoding="utf-8") as f:
+        f.write(json.dumps({"statement": text}, indent=2) + "\n")
+    print(f"unsigned draft written to {path}")
+    print("the exact text a person signs with a passkey:")
+    print(text)
+    if not st.replaces:
+        print("no preview: an idea's first version replaces nothing to compare with")
+        return 0
+    try:
+        result = _preview_on_a_scratch_copy(copy, st.replaces, st.sentence, list(st.goes))
+    except (ValueError, ImportError, OSError) as e:
+        print(f"no preview: {e}")
+        return 0
+    for line in _preview_lines(result, st.replaces):
+        print(line)
+    return 0
+
+
 # ---- argument parsing -----------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -670,6 +856,8 @@ def build_parser() -> argparse.ArgumentParser:
              f"make the owner's key pair (default ~/.config/{PRODUCT_NAME}/owner.key)")
     sp.add_argument("--key", help="where to write the private key; the public key goes "
                                   "beside it as owner.pub")
+    sp.add_argument("--no-passphrase", action="store_true",
+                    help="keep the private key unencrypted (tests and the demo only)")
 
     sp = add("copy-init", cmd_copy_init, "make a new copy folder")
     sp.add_argument("dir")
@@ -683,6 +871,23 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--key", help="the owner's private key (default as owner-init)")
     sp.add_argument("--kinds", metavar="PATH",
                     help="the kinds file the slips are written for (default kinds/shop.toml)")
+
+    sp = add("person-slip", cmd_person_slip,
+             "admit a person: make their carrier key in the copy and write their unsigned slip")
+    sp.add_argument("dir")
+    sp.add_argument("name", metavar="NAME", help="the person's name, such as maya")
+    sp.add_argument("--passkey", metavar="B64URL",
+                    help="the passkey's public key (SubjectPublicKeyInfo DER, base64url); write "
+                         "it as --passkey=VALUE, since base64url can start with '-'")
+    sp.add_argument("--credential", metavar="B64URL",
+                    help="the passkey's credential id (base64url); write it as "
+                         "--credential=VALUE, since an id can start with '-'")
+    sp.add_argument("--origin", metavar="ORIGIN",
+                    help="the page origin the person signs from, such as http://localhost:8765")
+    sp.add_argument("--from", dest="from_file", metavar="FILE",
+                    help="a JSON file holding passkey, credential and origin (the page writes "
+                         "one at admission), instead of the three options")
+    sp.add_argument("out", metavar="OUT", help="where to write the unsigned slip")
 
     sp = add("slip-install", cmd_slip_install, "install signed slips (FILE and FILE.sig) in a copy")
     sp.add_argument("dir")
@@ -750,6 +955,23 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("dir")
     sp.add_argument("item_id", metavar="ITEM_ID")
     sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
+    sp = add("change-draft", cmd_change_draft,
+             "write an unsigned change of mind to DIR/drafts/ and show its text and the preview")
+    sp.add_argument("dir")
+    sp.add_argument("--person", required=True, metavar="NAME", help="who will sign it")
+    sp.add_argument("--idea", metavar="ID", help="the idea the version is of")
+    sp.add_argument("--idea-title", metavar="TITLE",
+                    help="a new idea's title: this is its first version")
+    sp.add_argument("--replaces", metavar="VERSION_ID", help="the version this one replaces")
+    sp.add_argument("--sentence", required=True)
+    sp.add_argument("--reason", required=True)
+    sp.add_argument("--goes", action="append", metavar="CHOICE_ID",
+                    help="a choice of the replaced version that goes (every other stays)")
+    sp.add_argument("--add", action="append", metavar="TITLE",
+                    help="a new choice, part of the new version")
+    sp.add_argument("--add-under", action="append", nargs=2, metavar=("PARENT_ID", "TITLE"),
+                    help="a new choice, part of a choice that stays")
 
     sp = add("demo-setup", cmd_demo_setup,
              "make the two-copy demo (laptop, cloud, shared); makes an owner key if there is none")

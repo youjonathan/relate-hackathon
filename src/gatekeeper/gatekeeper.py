@@ -26,14 +26,14 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, keys
+from . import actions, changes, keys, passkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
 from .records import (RecordError, canonical, clash_entry, clash_update_entry, entry_line,
-                      is_settlement, make_record, own_entry, parse_entry, parse_record,
-                      received_entry, refused_entry, stale_entry, superseded_entry,
-                      verify_record)
+                      export_size, is_settlement, make_record, own_entry, parse_entry,
+                      parse_record, received_entry, refused_entry, stale_entry,
+                      superseded_entry, too_big_reason, verify_record)
 from .slips import HELPER_NAME, OWNER, Verdict, slip_views
 from .store import ClashError, RefusalItem, Store, refusal_id_for, same_snapshot
 
@@ -46,6 +46,11 @@ UNFINISHED_LINE = "the line is not finished"
 
 class GatekeeperError(Exception):
     """The gatekeeper cannot start or cannot do what was asked; the message says why."""
+
+
+class ChangeReplayError(GatekeeperError):
+    """A change of mind in the log whose passkey signature no slip backs. Rebuilding cannot
+    help, so the message never says to."""
 
 
 @dataclass(frozen=True)
@@ -190,6 +195,11 @@ def _read_log(copy: Copy) -> tuple[list[dict], object, list[str]]:
 
 def _target_id(action_dict: dict, kinds) -> str | None:
     t = action_dict.get("item_id", action_dict.get("from_id"))
+    if t is None and action_dict.get("action") == "change_of_mind":
+        try:  # a refused change touches the version it meant to replace, if there is one
+            t = changes.parse_statement(action_dict.get("statement")).replaces or None
+        except Exception:
+            t = None
     if t is None and action_dict.get("action") == "add_if_absent":
         try:  # the id the named field gives, the same on every copy
             t = actions.named_item_id(action_dict.get("kind"), action_dict.get("fields"), kinds)
@@ -215,7 +225,7 @@ def _refusal_item(record: dict, verdict: dict, at: str, kinds) -> RefusalItem:
         target_id=_target_id(record["action"], kinds), at=at)
 
 
-def _replay(entries: list[dict], store: Store, owner_key_id: str) -> Ledger:
+def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledger:
     """Replay in log order, and check every entry against what the gatekeeper would decide.
 
     Own and received entries are applied (a settlement with `apply_settlement`, as it was);
@@ -224,7 +234,9 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str) -> Ledger:
     (the clash id, the base, the sides and the moves are worked out again, never read from the
     entry), or the replay stops. An own record's `seen` must be what the copy had read at that
     point. Slips are NOT re-checked here: each entry was checked when it arrived, and the
-    signatures are checked separately. Returns the ledger the log leads to."""
+    signatures are checked separately. The one exception is a change of mind: its passkey
+    signature is checked again against the passkey, credential and origin of any slip this copy holds for the person (`_replay_change`).
+    Returns the ledger the log leads to."""
     ledger = Ledger()
     positions: dict[str, int] = {}
     for e in entries:
@@ -234,20 +246,57 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str) -> Ledger:
                 raise GatekeeperError("the record's `seen` is not what this copy had read "
                                       f"then ({positions})")
             if kind in ("own", "received"):
-                _replay_applied(e, store, ledger, owner_key_id)
+                _replay_applied(e, store, ledger, owner_key_id, book)
             elif kind == "refused":
                 store.apply_refusal(_refusal_item(rec, e["verdict"], e["at"], store.kinds))
             else:
                 _replay_edit_outcome(e, store, ledger)
             if kind != "own":
                 positions[rec["copy"]] = rec["seq"]
+        except ChangeReplayError as ex:
+            raise ChangeReplayError(f"log entry {e['n']} cannot be replayed: {ex}") from None
         except Exception as ex:  # a bad entry must stop the replay, whatever it is
             raise GatekeeperError(f"log entry {e['n']} cannot be replayed: {ex}") from None
     return ledger
 
 
-def _replay_applied(e: dict, store: Store, ledger: Ledger, owner_key_id: str) -> None:
+def _replay_change(rec: dict, store: Store, book) -> None:
+    """Replay one change of mind: its passkey signature must verify against the passkey,
+    credential and origin of some owner-signed person slip this copy holds for the signer (a
+    newer slip that changes them does not stop earlier changes replaying), then the whole
+    change is applied in one batch."""
+    action = actions.from_dict(rec["action"], store.kinds)
+    actions.validate(action, store.kinds, rec["copy"])
+    st = changes.parse_statement(action.statement)
+    if st.person != rec["helper"]:
+        raise GatekeeperError(f"the statement names {st.person}, not {rec['helper']}")
+    for slip in book.history(rec["helper"]):
+        if slip.is_person and not slip.blocked and slip.credential == action.credential \
+                and _assertion_problem(action, slip) is None:
+            break
+    else:
+        raise ChangeReplayError("the passkey signature does not match the passkey, credential "
+                                f"and origin of any slip this copy holds for {rec['helper']}")
+    result = store.apply_change(st, rec["at"], rec["copy"])
+    if result.outcome != "applied":
+        raise GatekeeperError(f"{result.outcome}: {result.detail}")
+
+
+def _assertion_problem(action, slip) -> str | None:
+    """None if the passkey in the person's slip signed exactly the statement; else why not."""
+    try:
+        passkeys.verify_assertion(action.statement.encode("utf-8"), action.assertion,
+                                  passkeys.b64u_decode(slip.passkey, "passkey"), {slip.origin})
+    except passkeys.PasskeyError as e:
+        return str(e)
+    return None
+
+
+def _replay_applied(e: dict, store: Store, ledger: Ledger, owner_key_id: str, book) -> None:
     rec = e["record"]
+    if rec["action"].get("action") == "change_of_mind":
+        _replay_change(rec, store, book)
+        return
     if is_settlement(rec):
         helpers = ledger.settlement_helpers(rec["action"])
         set_field = store.apply_settlement(rec["action"], owner_key_id, rec["copy"],
@@ -454,7 +503,11 @@ class Gatekeeper:
         with tempfile.TemporaryDirectory(prefix="gatekeeper-check-") as tmp:
             with Store.open(Path(tmp) / "graph", c.kinds) as check:
                 try:
-                    ledger = _replay(entries, check, self._owner_key_id)
+                    ledger = _replay(entries, check, self._owner_key_id, book)
+                except ChangeReplayError as e:
+                    raise ChangeReplayError(f"{e}; not starting. A slip that names the passkey "
+                                            "the change was signed with has to be installed "
+                                            "first.") from None
                 except GatekeeperError as e:
                     raise GatekeeperError(f"{e}; not starting. Rebuild the graph.") from None
                 views = slip_views(book)
@@ -515,6 +568,35 @@ class Gatekeeper:
         """Check and, if allowed, apply one request. Blocks until done; never raises
         because of what the request contains."""
         return self._call(lambda: self._handle(helper, request))
+
+    def submit_change(self, person: str, statement_text: str, assertion: dict,
+                      credential: str) -> Outcome:
+        """Check and, if allowed, apply a person's signed change of mind (`docs/changes.md`).
+        The channel names the person, never the request. The gatekeeper signs the record with
+        that person's carrier key from `keys/` (refused if this copy holds none, as for a
+        helper). Blocks until done; never raises because of what the arguments contain."""
+        return self.submit(person, {"action": "change_of_mind", "statement": statement_text,
+                                    "assertion": assertion, "credential": credential})
+
+    def preview_change(self, statement_text: str) -> dict:
+        """What a statement would do, without making it: `sorting.what_if` for the statement's
+        stays and goes on this copy's graph, which saves nothing. Raises `ChangeError` if the
+        text is not a change of mind that fits this graph, or is an idea's first version (it
+        replaces nothing to compare with). The statement is not signed or checked for a
+        signature."""
+        return self._call(lambda: self._preview(statement_text))
+
+    def _preview(self, statement_text) -> dict:
+        from . import sorting  # a read-only question; imported here so the writer needs it only now
+        changes.require_kinds(self.copy.kinds)
+        st = changes.parse_statement(statement_text)
+        changes.check_facts(st, self._store.change_facts(st), self.copy.name)
+        if (big := changes.size_problem(statement_text, st.person, self.copy.name)) is not None:
+            raise changes.ChangeError(big)
+        if not st.replaces:
+            raise changes.ChangeError("an idea's first version replaces nothing, so there is "
+                                      "nothing to compare it with")
+        return sorting.what_if(self._store.connection, st.replaces, st.sentence, list(st.goes))
 
     def receive(self, obj) -> ArrivalOutcome:
         """Check and, if allowed, replay one record that came from another copy. Blocks
@@ -686,6 +768,8 @@ class Gatekeeper:
             slip = self._book.current(helper)
             return out("refused", helper, f"{helper} cannot sign on this copy", why_not,
                        slip_version=slip.version if slip else None)
+        if request.get("action") == "change_of_mind":
+            return self._decide_change(helper, request, private)
         try:
             action = actions.from_dict(request, self.copy.kinds)
             actions.validate(action, self.copy.kinds, self.copy.name)
@@ -709,6 +793,9 @@ class Gatekeeper:
                        f"Both copies changed {action.field} on {item} while apart, and the "
                        "owner has not settled it yet, so nothing can edit it on this copy.",
                        item_id=item, slip_version=verdict.slip_version)
+        if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
+            return out("invalid", helper, "the record is too big to share", big, item_id=item,
+                       slip_version=verdict.slip_version)
         at = _now()  # the record's own time: the item's `at` on an add-only copy is this
         result = self._store.apply(action, helper, facts, at=at, origin=self.copy.name)
         if result.outcome == "stale":
@@ -718,22 +805,91 @@ class Gatekeeper:
         if result.outcome != "applied":
             return out("invalid", helper, "request is not valid", f"{result.detail}.",
                        item_id=item, slip_version=verdict.slip_version)
+        outcome, record = self._record_own(helper, private, actions.to_dict(action), at,
+                                           result.detail, item, verdict.slip_version)
+        if record is not None:
+            self._ledger.applied(record)
+            self._removed(action)
+        return outcome
+
+    def _size_problem(self, helper, action_dict) -> str | None:
+        """Plain words if the record this copy would sign for the action is longer than a sync
+        line holds, else None. Checked before anything is applied, signed or logged."""
+        return too_big_reason(export_size(self._next_seq, self.copy.name, helper, _now(),
+                                          action_dict, self._seen()))
+
+    def _record_own(self, helper, private, action_dict, at, detail, item, slip_version):
+        """Sign and log an action the store has applied: `(accepted outcome, record)`, or, if
+        the log cannot be written, `(invalid outcome, None)` and the gatekeeper stops."""
+        out = self._outcome
         seq = self._next_seq
         try:
-            record = make_record(seq, self.copy.name, helper, at,
-                                 actions.to_dict(action), private, self._seen())
+            record = make_record(seq, self.copy.name, helper, at, action_dict, private,
+                                 self._seen())
             self._append(self.copy.changes_path, own_entry(self._next_n, record))
         except Exception:
             self._failed = ("A change was applied but could not be written to the change log; "
                             "the gatekeeper has stopped. Restart it and rebuild the graph.")
-            return out("invalid", helper, "gatekeeper stopped", self._failed, item_id=item)
+            return out("invalid", helper, "gatekeeper stopped", self._failed, item_id=item), None
         self._next_seq = seq + 1
         self._next_n += 1
         self._own_records.append(record)
-        self._ledger.applied(record)
-        self._removed(action)
-        return out("accepted", helper, f"{helper}: {result.detail}", f"{result.detail}.",
-                   seq=seq, item_id=item, slip_version=verdict.slip_version)
+        return out("accepted", helper, f"{helper}: {detail}", f"{detail}.", seq=seq,
+                   item_id=item, slip_version=slip_version), record
+
+    def _decide_change(self, helper, request, private) -> Outcome:
+        """A person's signed change of mind: checked like an arriving one (`_change_problem`),
+        then applied in one batch, signed with the person's carrier key and logged."""
+        out = self._outcome
+        slip = self._book.current(helper)
+        version = slip.version if slip else None
+        try:
+            action = actions.from_dict(request, self.copy.kinds)
+            actions.validate(action, self.copy.kinds, self.copy.name)
+            st = changes.parse_statement(action.statement)
+        except Exception as e:
+            return out("invalid", helper, "request is not valid", f"{e}.", slip_version=version)
+        problem = self._change_problem(helper, self.copy.name, action, st, slip)
+        if problem is not None:
+            step, headline, reason = problem
+            return out("refused" if step == "slip" else "invalid", helper, headline, reason,
+                       item_id=st.version, slip_version=version)
+        if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
+            return out("invalid", helper, "the record is too big to share", big,
+                       item_id=st.version, slip_version=version)
+        at = _now()
+        result = self._store.apply_change(st, at, self.copy.name)
+        if result.outcome != "applied":
+            return out("invalid", helper, "request is not valid", f"{result.detail}.",
+                       item_id=st.version, slip_version=version)
+        outcome, _ = self._record_own(helper, private, actions.to_dict(action), at,
+                                      result.detail, st.version, version)
+        return outcome
+
+    def _change_problem(self, helper, copy_name, action, st, slip) -> tuple[str, str, str] | None:
+        """`(step, headline, reason)` for what is wrong with a change of mind's signer or
+        passkey signature, or None. Step is `slip` (the person's slip does not back it) or
+        `invalid`. (The demo-only tampered gatekeeper overrides this for local writes.)"""
+        if slip is None or not slip.is_person:
+            return ("slip", "a helper cannot sign a change of mind",
+                    f"{helper} is not a person: its slip holds no passkey, so nothing it signs "
+                    "can be a person's change of mind.")
+        if st.person != helper:
+            return ("invalid", "the statement names another person",
+                    f"The statement is for {st.person}, but {helper} signed the record.")
+        if st.copy != copy_name:
+            return ("invalid", "the statement names another copy",
+                    f"The statement is for copy {st.copy}, but the record is from {copy_name}.")
+        if action.credential != slip.credential:
+            return ("slip", "the passkey is not the one in the slip",
+                    f"The credential sent is not the one in {helper}'s slip "
+                    f"(version {slip.version}).")
+        why = _assertion_problem(action, slip)
+        if why is not None:
+            return ("slip", "the passkey signature does not match this change",
+                    f"{why[:1].upper()}{why[1:]}; {helper}'s passkey did not sign exactly this "
+                    "statement.")
+        return None
 
     def _seen(self) -> dict:
         """What this copy has read of the other copies right now, for the next record it
@@ -844,6 +1000,8 @@ class Gatekeeper:
             return forged(f"forged record {seq} from {origin}",
                           f"{helper}'s slip (version {version}) binds it to copy {slip.copy}, "
                           f"so it cannot write records for {origin}.")
+        if record["action"].get("action") == "change_of_mind":
+            return self._arrive_change(record, slip, at, done)
         # step 4 and 5: shape and facts, from THIS copy's store
         try:
             action = actions.from_dict(record["action"], self.copy.kinds)
@@ -879,6 +1037,33 @@ class Gatekeeper:
         return self._refuse(record, at, _verdict(
             "invalid", "the change is not valid here", f"{result.detail}.",
             slip_version=verdict.slip_version))
+
+    def _arrive_change(self, record: dict, slip, at: str, done) -> ArrivalOutcome:
+        """A change of mind whose carrier signature has been checked: it must be a person's
+        (a slip with a passkey), the passkey must have signed exactly its statement, and the
+        statement must fit this copy's graph; then all of it is applied in one batch."""
+        origin, helper, version = record["copy"], record["helper"], slip.version
+        try:
+            action = actions.from_dict(record["action"], self.copy.kinds)
+            actions.validate(action, self.copy.kinds, origin)
+            st = changes.parse_statement(action.statement)
+        except InvalidAction as e:
+            return self._refuse(record, at, _verdict(
+                "invalid", "the change is not valid here", f"{e}.", slip_version=version))
+        problem = self._change_problem(helper, origin, action, st, slip)
+        if problem is not None:
+            step, headline, reason = problem
+            return self._refuse(record, at, _verdict(step, headline, reason,
+                                                     slip_version=version))
+        result = self._store.apply_change(st, record["at"], origin)
+        if result.outcome != "applied":
+            return self._refuse(record, at, _verdict(
+                "invalid", "the change is not valid here", f"{result.detail}.",
+                slip_version=version))
+        if not self._log_arrival(received_entry(self._next_n, at, record)):
+            return self._stopped(record, "gatekeeper stopped", self._failed)
+        return done("received", f"{helper}: {result.detail}", f"{result.detail}.",
+                    slip_version=version)
 
     def _removed(self, action) -> None:
         """An item was removed (here or by a record that arrived): its waiting clashes are
@@ -1056,7 +1241,7 @@ class Gatekeeper:
             shutil.rmtree(fresh)  # only ever our own half-built folder
         try:
             with Store.open(fresh, copy.kinds) as store:
-                _replay(entries, store, keys.key_id(copy.owner_public_key))
+                _replay(entries, store, keys.key_id(copy.owner_public_key), book)
                 store.project_permissions(slip_views(book))
         except BaseException:
             shutil.rmtree(fresh, ignore_errors=True)

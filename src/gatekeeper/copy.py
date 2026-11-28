@@ -187,17 +187,22 @@ def load_slipbook(copy: Copy) -> tuple[SlipBook, list[str]]:
 
 def create_helper_key(copy: Copy, helper: str):
     """Make a key pair for a helper, keep the private key in keys/, return the public key."""
+    private, public = keys.generate_keypair()
+    store_helper_key(copy, helper, private)
+    return public
+
+
+def store_helper_key(copy: Copy, helper: str, private) -> None:
+    """Keep a helper's private key in keys/<helper>.key (mode 0600); refuses to overwrite."""
     if not isinstance(helper, str) or not slips.HELPER_NAME.fullmatch(helper):
         raise CopyError(f"bad helper name {helper!r}")
     copy.keys_dir.mkdir(exist_ok=True)
     os.chmod(copy.keys_dir, 0o700)
     path = copy.keys_dir / f"{helper}.key"
-    private, public = keys.generate_keypair()
     try:
         keys.save_private_key(private, path)
     except FileExistsError:
         raise CopyError(f"{helper} already has a key in this copy") from None
-    return public
 
 
 def load_helper_key(copy: Copy, helper: str):

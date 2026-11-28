@@ -29,7 +29,31 @@ copy = "laptop"
 
 The `key` text is what `keys.save_public_key` writes, without the newline. The owner's signature covers the exact bytes, so the key and copy lines are signed too: edit them after signing and the slip is refused. A loaded slip exposes `key` (the public key) and `key_id` (its short fingerprint), both `None` when the slip has no key line. A key that is not base64 or not 32 bytes rejects the whole slip.
 
-Only five keys are allowed: `helper` (lowercase name, letters, digits, hyphens), `version` (whole number, 1 or more), `allow` (list of strings) and, optionally, `key` and `copy`. Any other key, a missing required key or a wrong type rejects the whole slip. No slip line can name the gatekeeper's own kinds and links (Helper, Slip, SlipLine, Refusal; see `docs/refusals.md`): they are not in the kinds the grammar checks against.
+Only eight keys are allowed: `helper` (lowercase name, letters, digits, hyphens), `version` (whole number, 1 or more), `allow` (list of strings) and, optionally, `key`, `copy` and the three person lines (next section). Any other key, a missing required key or a wrong type rejects the whole slip. No slip line can name the gatekeeper's own kinds and links (Helper, Slip, SlipLine, Refusal; see `docs/refusals.md`): they are not in the kinds the grammar checks against.
+
+## A person's slip
+A slip for a person carries three more top-level lines, all together or none:
+
+```toml
+passkey = "<base64url of the passkey's public key in SubjectPublicKeyInfo DER>"
+credential = "<the passkey's credential id, base64url>"
+origin = "http://localhost:8765"
+```
+
+- `passkey` is what a browser's `getPublicKey()` returns, in unpadded base64url. It must be a P-256 key (`passkeys.is_p256_key`); any other key is refused.
+- `credential` is the passkey's credential id in unpadded base64url, 1 to 1,023 bytes.
+- `origin` is the exact page origin the person signs from: `http` or `https`, host `localhost`, an optional port (1 to 65535, no leading zero, and never `:80` on `http` or `:443` on `https`, which browsers leave out of an origin), no path and no trailing slash.
+- A slip with `passkey` must also carry `key` and `copy`: the carrier key (the person's gatekeeper-side signing key, as for a helper) and the laptop the person signs on. Without them the slip is refused.
+- A missing line, a wrong type or a malformed value rejects the whole slip with a plain reason.
+
+A loaded slip exposes `passkey`, `credential`, `origin`, `passkey_fingerprint` (`passkeys.key_fingerprint`, four groups of four hex characters) and `is_person` (true when the slip carries a passkey); all are `None` or false on a helper's slip. A newer slip that changes `key` stops older records verifying (the signature check uses the newest slip's key). A newer slip that changes `passkey`, `credential` or `origin` does not stop a person's earlier changes of mind replaying: on replay each is checked against any owner-signed slip of the person this copy holds whose passkey, credential and origin match it. A new change arriving from another copy is checked against the person's newest slip.
+
+### Admitting a person
+`person-slip DIR NAME --passkey=B64URL --credential=B64URL --origin ORIGIN OUT` (or `--from FILE`, a JSON file holding exactly `passkey`, `credential` and `origin` as text, instead of the three options; write the two ids with `=` because base64url can start with `-`) checks the lines, makes a carrier key for NAME in copy DIR's `keys/` (as for a helper) and writes the unsigned slip to OUT: `helper = NAME`, `version = 1`, the `key`, `copy`, `passkey`, `credential` and `origin` lines and an `allow` list of only what a person adds beside a signed change: `add Choice (text, title)` and `link Choice NEEDS Choice`. It prints the passkey's fingerprint and the next two steps: `slip-sign` (with the copy's kinds file), then `slip-install` on every copy. It refuses a name that is not a lowercase name, a bad passkey line, a slip the copy's kinds cannot hold (the shop's kinds have no Choice), an OUT that exists and a NAME that already has a key; a refusal leaves no key behind.
+
+`slip-sign` prints one line per person slip with the passkey's fingerprint. The owner compares it with the fingerprint the person's page shows, since the page and the command work it out separately from the same key; a difference means the slip holds a different key than the person made.
+
+Admit people while no helper runs. A helper that runs on the laptop can read the passkey and `key` the owner is about to sign from any file they sit in, and could swap its own key into the slip before it is signed. Nothing in a passkey proves it lives in a fingerprint reader, so the owner's check at admission, with the person present, is the step that binds a person to a key.
 
 ## Grammar
 
@@ -40,6 +64,8 @@ One grant per string:
 - `remove [own] <Kind>`
 - `link <FromKind> <LINK> <ToKind>`
 - `unlink <FromKind> <LINK> <ToKind>`
+
+On a copy whose kinds file marks kinds and links as signed (`[signed]`, `docs/kinds.md`), no line can grant adding a signed kind (`add Idea (title)`) or linking a signed pair (`link Version REPLACES Version`): the grammar refuses it, naming the line and saying only a person's signed change may write it. This holds for a helper's slip and a person's slip alike. A request for one of these is refused at the check with the same reason and no line to paste, because no slip line could grant it.
 
 On a copy whose kinds file is add-only (`docs/kinds.md`), `edit`, `remove` and `unlink` lines are refused by the grammar, naming the line, because records there are only ever added. Adding an item of a kind with `named_by` (`add File (path)`) is what grants `add_if_absent` for that kind.
 
@@ -65,7 +91,7 @@ Refusals print the missing grant in its canonical form (fields sorted, single sp
 
 ## How signing works
 
-The owner signs a slip (`sign_slip`), which first parses it (a slip that does not parse is never signed, so no `.sig` is written) and then writes the `.sig` file. A copy loads a slip only if the signature verifies against the owner's public key. Edit one byte after signing and the slip is refused. A slip book keeps the newest valid version per helper; an older version arriving later is ignored. Two different signed slips with the same helper and version make that helper unusable (everything refused) until a higher version arrives. The refusal says so (two different signed slips claim that version), not that the helper has no slip.
+The owner signs a slip (`sign_slip`; the owner's key may be protected by a passphrase, `docs/gatekeeper.md`), which first parses it (a slip that does not parse is never signed, so no `.sig` is written) and then writes the `.sig` file. A copy loads a slip only if the signature verifies against the owner's public key. Edit one byte after signing and the slip is refused. A slip book keeps the newest valid version per helper; an older version arriving later is ignored. Two different signed slips with the same helper and version make that helper unusable (everything refused) until a higher version arrives. The refusal says so (two different signed slips claim that version), not that the helper has no slip.
 
 ## A refused example
 
