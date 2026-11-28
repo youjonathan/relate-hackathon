@@ -347,10 +347,47 @@ def test_notes_made_in_one_run_wait_for_the_next_sync_of_a_running_up(world, ups
     client.note(world.laptop, {"op": "submit", "request": {
         "action": "add_item", "kind": "Agent", "item_id": "agent-laptop-9",
         "fields": {"name": "late", "tool": "t"}}})
-    wait_for(lambda: not (world.laptop / "pending.jsonl").exists(), "the note to be taken in")
-    assert up.call({"op": "status"})["status"]["notes"]["taken"] == 1
+    wait_for(lambda: up.call({"op": "status"})["status"]["notes"]["taken"] == 1,
+             "the note to be counted as taken in")
+    assert not (world.laptop / "pending.jsonl").exists()
+    wait_for(lambda: not up.call({"op": "status"})["status"]["taking_notes"], "the file to be done")
     up.stop()
     assert len(list(world.laptop.glob("pending.done-*.jsonl"))) == 1
+
+
+def test_status_shows_notes_being_taken_in_while_it_happens(world):
+    """The count rises as each note is taken in, and `taking_notes` is true until the file is
+    done and moved aside (so a status call between the rename and the end is never read as
+    nothing taken)."""
+    from gatekeeper.always_on import AlwaysOn
+    for n in (1, 2):
+        client.note(world.laptop, {"op": "submit", "request": {
+            "action": "add_item", "kind": "Agent", "item_id": f"agent-laptop-n{n}",
+            "fields": {"name": f"note {n}", "tool": "t"}}})
+    with Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05) as gk:
+        on = AlwaysOn(gk, world.shared, L, 60)
+        first_done, go, calls = threading.Event(), threading.Event(), []
+        real = on._take_one
+
+        def slow(raw):
+            if calls:  # the second note: the first is counted by now
+                first_done.set()
+                go.wait(10)
+            calls.append(1)
+            return real(raw)
+        on._take_one = slow
+        runner = threading.Thread(target=on.take_in_notes)
+        runner.start()
+        try:
+            assert first_done.wait(10)
+            seen = on.state()
+            assert seen["taking_notes"] is True and seen["notes"]["taken"] == 1
+            assert not (world.laptop / "pending.jsonl").exists()  # already renamed, not yet done
+        finally:
+            go.set()
+            runner.join(10)
+        after = on.state()
+        assert after["taking_notes"] is False and after["notes"]["taken"] == 2
 
 
 # ---- 2. heard survives a crash ------------------------------------------------------------

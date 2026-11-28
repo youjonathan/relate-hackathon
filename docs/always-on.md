@@ -9,7 +9,7 @@ python -m gatekeeper up DIR --shared SHARED --helper NAME [--every SECONDS]
 
 ## What `up` does
 - Starts in this order: open the copy (`docs/gatekeeper.md`, start order, with crash recovery), take in any notes (below), make the socket, write `state.json`, then start syncing and answering.
-- Syncs on the timer: `sync.sync` exports this copy's own records and pulls everyone else's through the shared folder (`docs/sync.md`). A sync that fails (a full disk, a bad shared folder) is warned about on stderr, shown in `state.json` and tried again at the next round.
+- Syncs on the timer: `sync.sync` exports this copy's own records and pulls everyone else's through the shared folder, going round the files again until a round brings nothing new (`docs/sync.md`). A record that waits for one this copy has not read is counted under `waiting` in the sync's `brought` and listed in `state.json`; the next sync reads it again. A sync that fails (a full disk, a bad shared folder) is warned about on stderr, shown in `state.json` and tried again at the next round.
 - Syncs straight after any accepted person's change, so it reaches the other copy without waiting for the timer. Helper records wait for the timer.
 - On `SIGTERM` or Ctrl-C it stops taking new requests, finishes the ones in hand, closes the gatekeeper cleanly (which removes the marker), removes the socket, writes `state.json` once more with `"up": false` and exits 0.
 
@@ -69,7 +69,9 @@ last_sync    null before the first sync; {"at", "exported", "brought": {outcome:
 last_change  the number of the last log entry
 own_records  how many records this copy has signed
 positions    the highest record read from each other copy
-notes        counts of notes taken in, refused and unreadable since start
+waiting      the records the last sync left waiting: [{"copy", "seq", "waits_for": {copy: record number}}] (`docs/sync.md`, the waiting rule); empty when none
+notes        counts of notes taken in, refused and unreadable since start, rising as each note is taken in
+taking_notes true while a pending file is being taken in (the counts above are rising), false otherwise
 ```
 A state file with `"up": true` whose process is gone belongs to a run that was killed; check the process id.
 

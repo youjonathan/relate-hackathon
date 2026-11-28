@@ -421,7 +421,8 @@ class Summary:
 
     @property
     def ok(self) -> bool:
-        return not self.count("refused") and not self.count("stopped")
+        return (not self.count("refused") and not self.count("stopped")
+                and not self.count("waiting"))
 
     def lines(self) -> list[str]:
         accepted, refused, stopped = self.count("received"), self.count("refused"), self.count("stopped")
@@ -536,34 +537,82 @@ def play(folder, root, *, copy: str | None = None, pace="instant", out=None,
     except GatekeeperError as e:
         raise SessionError(str(e)) from None
     started, first = clock(), items[0][0] if items else None
+    pending: list = []  # (stamp, origin, what, item) for records still waiting, in play order
+
+    def stamp_of(when):
+        stamp = when.strftime("%H:%M:%S") if when != datetime.min else "--:--:--"
+        if offset is not None and when != datetime.min:
+            stamp += f" (camera {(when + offset).strftime('%H:%M:%S')})"
+        return stamp
+
+    def settle(stamp, origin, what, res, note=""):
+        """A record's final answer (anything but waiting): counted, shown, and a refusal or
+        stop is a problem."""
+        word = _verdict(res.outcome)
+        summary.total += 1
+        summary.counts[res.outcome] = summary.count(res.outcome) + 1
+        line = f"{stamp}  {origin:<{width}}  {what}  {word}{note}"
+        if res.outcome in ("refused", "stopped"):
+            line += f": {res.headline}"
+            summary.problems.append((stamp, origin, what, res.headline))
+        if out is not None:
+            out(line)
+
+    def go_round_again():
+        """Offer every waiting record again, until a round takes nothing new. A record behind
+        a waiting one from the same copy is not offered: it waits behind it."""
+        again = True
+        while again and pending:
+            again, blocked, still = False, set(), []
+            for entry in pending:
+                stamp, origin, what, item = entry
+                if origin in blocked:
+                    still.append(entry)
+                    continue
+                res = gk.receive(item)
+                if res.outcome == "waiting":
+                    blocked.add(origin)
+                    still.append(entry)
+                    continue
+                again = again or res.outcome not in ("stopped", "skipped")
+                settle(stamp, origin, what, res, " (after waiting)")
+            pending[:] = still
+
     try:
         for when, _, _, item, origin in items:
             wait = pace.wall(first, when) - (clock() - started)
             if wait > 0:
                 sleep(wait)
+            stamp = stamp_of(when)
             if isinstance(item, dict):
                 what = describe(item)
                 if item.get("copy") != origin:
                     res = ArrivalOutcome("stopped", origin, None, None, f"wrong copy in {origin}.jsonl",
                                          f"A line in {origin}.jsonl claims to be from another copy.")
+                elif any(o == origin for _, o, _, _ in pending):
+                    res = ArrivalOutcome("waiting", origin, item.get("seq"), None, "waits behind "
+                                         "an earlier record", "A record before it from this copy is waiting.")
                 else:
                     res = gk.receive(item)
             else:
                 what = "an unreadable line"
                 res = ArrivalOutcome("stopped", origin, None, None, "unreadable line",
                                      f"A line in {origin}.jsonl {item}.")
-            word = _verdict(res.outcome)
+            if res.outcome == "waiting":
+                pending.append((stamp, origin, what, item))
+                if out is not None:
+                    out(f"{stamp}  {origin:<{width}}  {what}  waiting")
+                continue
+            settle(stamp, origin, what, res)
+            if res.outcome not in ("stopped", "skipped"):
+                go_round_again()
+        go_round_again()
+        for stamp, origin, what, _ in pending:  # still waiting at the end: a problem
             summary.total += 1
-            summary.counts[res.outcome] = summary.count(res.outcome) + 1
-            stamp = when.strftime("%H:%M:%S") if when != datetime.min else "--:--:--"
-            if offset is not None and when != datetime.min:
-                stamp += f" (camera {(when + offset).strftime('%H:%M:%S')})"
-            line = f"{stamp}  {origin:<{width}}  {what}  {word}"
-            if res.outcome in ("refused", "stopped"):
-                line += f": {res.headline}"
-                summary.problems.append((stamp, origin, what, res.headline))
+            summary.counts["waiting"] = summary.count("waiting") + 1
+            summary.problems.append((stamp, origin, what, "still waiting for a record that never came"))
             if out is not None:
-                out(line)
+                out(f"{stamp}  {origin:<{width}}  {what}  still waiting")
     finally:
         gk.close()
     return summary

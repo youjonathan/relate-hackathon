@@ -187,9 +187,43 @@ class Store:
         self.kinds = kinds
 
     @classmethod
-    def open(cls, path: str | os.PathLike, kinds: Kinds = SHOP) -> "Store":
+    def open(cls, path: str | os.PathLike, kinds: Kinds = SHOP, *, index: bool = True) -> "Store":
+        """Open the graph at `path`. It makes the indexes unless `index` is False (a look at a
+        graph that must not be changed)."""
         os.makedirs(path, exist_ok=True)
-        return cls(relate.connect(str(path)), kinds)
+        store = cls(relate.connect(str(path)), kinds)
+        try:
+            if index:
+                store.ensure_index()  # every start and every rebuild opens the graph this way
+        except BaseException:
+            store._conn.close()
+            raise
+        return store
+
+    # ---- the index on item names -------------------------------------------
+
+    def index_kinds(self) -> list[str]:
+        """The kinds that get an index on `id`: the copy's own kinds, then the gatekeeper's."""
+        return [*self.kinds.fields, *(k for k in SYSTEM_KINDS if k not in self.kinds.fields)]
+
+    @staticmethod
+    def _index_name(kind: str) -> str:
+        return f"item_id_{kind}"
+
+    def ensure_index(self) -> None:
+        """Make an index on `id` for every kind, if it is not there (it is kept for the life
+        of the graph folder, and filled from the items already there). Relate 1.3.0 uses an
+        index only when the query names the label, so `find_item` asks each kind in turn."""
+        for kind in self.index_kinds():
+            if not IDENTIFIER.match(kind):
+                raise ValueError(f"bad kind name {kind!r}")
+            self._conn.execute(f"CREATE INDEX `{self._index_name(kind)}` IF NOT EXISTS "
+                               f"FOR (n:`{kind}`) ON (n.id)")
+
+    def index_names(self) -> list[str]:
+        """The names of the item-name indexes the graph holds (sorted), for a check."""
+        rows = self._conn.execute("SHOW INDEXES").fetchall()
+        return sorted(r["name"] for r in rows if str(r["name"]).startswith("item_id_"))
 
     @property
     def connection(self):
@@ -208,12 +242,23 @@ class Store:
     # ---- reading -----------------------------------------------------------
 
     def _kind_and_creator(self, item_id: str) -> tuple[str | None, str | None]:
-        rows = self._conn.execute(
-            "MATCH (n {id: $id}) RETURN labels(n) AS labels, n.created_by AS created_by",
-            {"id": item_id}).fetchall()
+        rows = self._find_rows(item_id)
         if not rows:
             return None, None
         return rows[0]["labels"][0], rows[0]["created_by"]
+
+    def _find_rows(self, item_id: str, indexed: bool = True) -> list:
+        """Rows (`labels`, `created_by`) for the items with this id, by the index on each kind's
+        `id`. `indexed=False` asks as the code did before the index (a look at every item); it
+        is for the timing in `docs/sync.md` only."""
+        if not indexed:
+            return self._conn.execute(
+                "MATCH (n {id: $id}) RETURN labels(n) AS labels, n.created_by AS created_by",
+                {"id": item_id}).fetchall()
+        query = " UNION ALL ".join(
+            f"MATCH (n:`{k}` {{id: $id}}) RETURN labels(n) AS labels, n.created_by AS created_by"
+            for k in self.index_kinds())
+        return self._conn.execute(query, {"id": item_id}).fetchall()
 
     def _kind(self, item_id: str) -> str | None:
         return self._kind_and_creator(item_id)[0]
@@ -233,7 +278,7 @@ class Store:
                 attached: tuple[AttachedLink, ...] = ()
                 if isinstance(action, RemoveItem) and kind is not None:
                     rows = self._conn.execute(
-                        "MATCH (n {id: $id})-[r]-(m) RETURN type(r) AS type, "
+                        f"MATCH (n:`{kind}` {{id: $id}})-[r]-(m) RETURN type(r) AS type, "
                         "CASE WHEN startNode(r) = n THEN 'out' ELSE 'in' END AS direction, "
                         "labels(m) AS labels, m.id AS other_id",
                         {"id": action.item_id}).fetchall()

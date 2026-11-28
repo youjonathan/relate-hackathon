@@ -1,3 +1,5 @@
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+addopts = "-m 'not realtime'"
+markers = ["realtime: measures the real clock, so a busy machine can fail it; run with -m realtime"]

@@ -266,11 +266,12 @@ def _big_graph(conn, versions=1):
 
 
 def _timed(conn, version, label):
-    start = time.perf_counter()
+    # CPU time of this process (Relate's engine runs in it), so other programs on a busy machine do not fail it
+    wall, cpu = time.perf_counter(), time.process_time()
     res = sorting.sort_version(conn, version)
-    elapsed = time.perf_counter() - start
-    print(f"\nwhole sorting, {label}: {elapsed:.2f} s")
-    assert elapsed < 2.0, (label, elapsed)
+    wall, cpu = time.perf_counter() - wall, time.process_time() - cpu
+    print(f"\nwhole sorting, {label}: {cpu:.2f} s of CPU, {wall:.2f} s on the clock")
+    assert cpu < 2.0, (label, cpu, wall)
     return res
 
 

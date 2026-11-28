@@ -26,7 +26,7 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, changes, keys, passkeys
+from . import actions, changes, keys, labels as labels_mod, passkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
@@ -75,7 +75,7 @@ class Outcome:
 @dataclass(frozen=True)
 class ArrivalOutcome:
     outcome: Literal["received", "refused", "stale", "clash", "clash_update", "superseded",
-                     "skipped", "stopped"]
+                     "skipped", "stopped", "waiting"]
     origin_copy: str | None
     origin_seq: int | None
     helper: str | None
@@ -85,13 +85,15 @@ class ArrivalOutcome:
     slip_version: int | None = None
     refusal_id: str | None = None
     clash_id: str | None = None
+    waiting_for: tuple[tuple[str, int], ...] = ()  # (copy, record number) still to be read
 
     def to_dict(self) -> dict:
         return {"outcome": self.outcome, "origin_copy": self.origin_copy,
                 "origin_seq": self.origin_seq, "helper": self.helper,
                 "headline": self.headline, "reason": self.reason,
                 "missing": list(self.missing), "slip_version": self.slip_version,
-                "refusal_id": self.refusal_id, "clash_id": self.clash_id}
+                "refusal_id": self.refusal_id, "clash_id": self.clash_id,
+                "waiting_for": {c: n for c, n in self.waiting_for}}
 
 
 # ---- the change log ------------------------------------------------------------------
@@ -663,6 +665,19 @@ class Gatekeeper:
         """This copy's own records in seq order (never received ones)."""
         return self._call(lambda: list(self._own_records))
 
+    def label(self, work_id: str, version_id: str) -> str:
+        """How the piece of work stands against the signed version: "built before the change",
+        "built before it heard" or "built after it heard" (`docs/labels.md`). Worked out now from
+        the change log's records. Raises `labels.LabelError` if the version is not signed there
+        or the work is not a piece of work there."""
+        return self._call(lambda: labels_mod.label_of(
+            labels_mod.read_log(self.copy.changes_path), work_id, version_id))
+
+    def labels(self, version_id: str) -> "labels_mod.Labelled":
+        """A label for every piece of work under the version's idea, with how many there are."""
+        return self._call(lambda: labels_mod.labels_of(
+            labels_mod.read_log(self.copy.changes_path), version_id))
+
     def recovery_lines(self) -> list[str]:
         """What a start after a killed run did, in one or two plain lines (none if the last
         run closed cleanly): the unfinished log line cut off, and the graph rebuilt."""
@@ -1072,7 +1087,7 @@ class Gatekeeper:
             if not verify_record(record, self.copy.owner_public_key):
                 return forged(bad_sig, "The settlement's signature does not verify with the "
                                        "owner's key: it was changed, or signed with another key.")
-            return self._arrive_settlement(record, at, done)
+            return self._waiting(record) or self._arrive_settlement(record, at, done)
         slip = self._book.current(helper)
         version = slip.version if slip else None
         # step 3: the signature and the helper's copy, from the newest slip this copy knows.
@@ -1091,6 +1106,10 @@ class Gatekeeper:
             return forged(f"forged record {seq} from {origin}",
                           f"{helper}'s slip (version {version}) binds it to copy {slip.copy}, "
                           f"so it cannot write records for {origin}.")
+        # a signed record waits until this copy has read all its writer had read (docs/sync.md)
+        waiting = self._waiting(record)
+        if waiting is not None:
+            return waiting
         if record["action"].get("action") == "change_of_mind":
             return self._arrive_change(record, slip, at, done)
         # step 4 and 5: shape and facts, from THIS copy's store
@@ -1128,6 +1147,32 @@ class Gatekeeper:
         return self._refuse(record, at, _verdict(
             "invalid", "the change is not valid here", f"{result.detail}.",
             slip_version=verdict.slip_version))
+
+    def _waiting(self, record: dict) -> ArrivalOutcome | None:
+        """`waiting` if the record's signed `seen` names a record of a third copy that this copy
+        has not read yet; otherwise None. A waiting record is not logged and the read position
+        does not move: the next pull reads it again. A record that claims to have read more of
+        this copy's own records than this copy has written is stopped: it could never be
+        satisfied, and would hold back every record that depends on it."""
+        own = self.copy.name
+        claimed = record["seen"].get(own, 0)
+        if claimed > self._next_seq - 1:
+            return self._stopped(
+                record, f"record {record['seq']} from {record['copy']} reads what was never written",
+                f"It claims to have read records this copy never wrote: its writer says it had read "
+                f"{own} record {claimed}; this copy has written {self._next_seq - 1}.")
+        need =tuple(sorted((c, n) for c, n in record["seen"].items()
+                            if c != self.copy.name and self._positions.get(c, 0) < n))
+        if not need:
+            return None
+        what = ", ".join(f"record {n} from {c}" for c, n in need)
+        origin, seq = record["copy"], record["seq"]
+        return ArrivalOutcome(
+            "waiting", origin, seq, record["helper"],
+            _short(f"record {seq} from {origin} is waiting", HEADLINE_MAX),
+            _short(f"Its writer had read {what}; this copy has not. It waits, and the records "
+                   f"after it from {origin} wait behind it.", REASON_MAX),
+            waiting_for=need)
 
     def _arrive_change(self, record: dict, slip, at: str, done) -> ArrivalOutcome:
         """A change of mind whose carrier signature has been checked: it must be a person's
@@ -1319,7 +1364,7 @@ class Gatekeeper:
         entries, book, _ = _read_log(copy)
         if copy.graph_dir.is_dir():
             try:
-                Store.open(copy.graph_dir, copy.kinds).close()  # is anything holding it?
+                Store.open(copy.graph_dir, copy.kinds, index=False).close()  # is anything holding it?
             except relate.OperationalError as e:
                 if _is_locked(e):
                     raise GatekeeperError(

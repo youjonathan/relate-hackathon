@@ -78,7 +78,9 @@ class AlwaysOn:
         self._threads: list[threading.Thread] = []
         self._started_at = _now()
         self._last_sync: dict | None = None
+        self._waiting: list[dict] = []  # records the last sync left waiting
         self._notes = {"taken": 0, "refused": 0, "unreadable": 0}
+        self._taking_notes = False  # True while a pending file is being taken in
         self._info = {"last_change": 0, "own_records": 0, "positions": {}}
         self._ops = {"status": self._op_status, "submit": self._op_submit,
                      "change": self._op_change, "preview": self._op_preview,
@@ -95,7 +97,8 @@ class AlwaysOn:
                 "shared": str(self.shared), "every": self.every,
                 "last_sync": self._last_sync, "last_change": self._info["last_change"],
                 "own_records": self._info["own_records"], "positions": self._info["positions"],
-                "notes": dict(self._notes)}
+                "waiting": list(self._waiting), "notes": dict(self._notes),
+                "taking_notes": self._taking_notes}
 
     def write_state(self, up: bool = True) -> None:
         with self._state_lock:
@@ -116,6 +119,13 @@ class AlwaysOn:
         as pending.done-<UTC time>.jsonl, never deleted; a line that cannot be read is counted
         and stays in that file. A file half taken in when a run was killed carries on from the
         line it had reached. Returns the counts, or None if there was nothing."""
+        self._taking_notes = True
+        try:
+            return self._take_in_notes()
+        finally:
+            self._taking_notes = False
+
+    def _take_in_notes(self) -> dict | None:
         root = self.copy.root
         working, progress = root / WORKING_NAME, root / PROGRESS_NAME
         total = {"taken": 0, "refused": 0, "unreadable": 0}
@@ -138,11 +148,7 @@ class AlwaysOn:
             counts = self._process_working(working, progress)
             for k, v in counts.items():
                 total[k] += v
-        if not found:
-            return None
-        for k, v in total.items():
-            self._notes[k] += v
-        return total
+        return total if found else None
 
     def _process_working(self, working: Path, progress: Path) -> dict:
         counts = {"taken": 0, "refused": 0, "unreadable": 0}
@@ -154,7 +160,9 @@ class AlwaysOn:
         for index, raw in enumerate(lines):
             if index < done or not raw.strip():
                 continue
-            counts[self._take_one(raw)] += 1
+            result = self._take_one(raw)
+            counts[result] += 1
+            self._notes[result] += 1  # shown by `status` as each note is taken in
             _atomic_write(progress, f"{index + 1}\n")
         aside = working.with_name(f"pending.done-{_stamp()}.jsonl")
         n = 1
@@ -197,6 +205,9 @@ class AlwaysOn:
                 if o.outcome != "skipped":
                     counts[o.outcome] = counts.get(o.outcome, 0) + 1
                     arrivals.append(o.to_dict())
+            self._waiting = [{"copy": o.origin_copy, "seq": o.origin_seq,
+                              "waits_for": {c: n for c, n in o.waiting_for}}
+                             for o in outs if o.outcome == "waiting"]
             self._info = self.gk.info()
             self._last_sync = {"at": _now(), "exported": self._info["own_records"],
                                "brought": counts, "arrivals": sum(counts.values())}
