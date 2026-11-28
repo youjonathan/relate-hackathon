@@ -1,0 +1,253 @@
+"""Make the saved example session, `demo/sessions/example/`, again (docs/replay.md).
+
+    PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/sessions/make_example.py [--to FOLDER]
+
+The scripted weekend of `team_example.py` is played through real gatekeepers on three copies,
+one per laptop: Maya's, Theo's and Priya's. Each laptop's helpers go through that laptop's
+one helper identity; Maya signs versions 1 and 2 with a passkey. The copies swap records
+through a temporary shared folder, and the three copies' own records are saved.
+
+EVERYTHING SECRET HERE IS MADE FOR THE EXAMPLE. The owner key, the helper keys, Maya's
+carrier key and Maya's passkey are made from fixed words in this file, and the clock is a
+fixed script, so two runs give the same records byte for byte. The passkey is a software
+passkey (`passkeys.SoftwarePasskey`): its private key is an ordinary object any program
+can read, so it protects nothing. None of these private keys is ever written to the saved
+session. The first sentence and reason of version 1, and the reason of version 2, are
+written for the example: `team_example.py` only gives version 2's sentence.
+"""
+
+import argparse
+import hashlib
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from unittest import mock
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from gatekeeper import changes, gatekeeper as gk_module, keys, passkeys, session, slips, team_example as ex
+from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
+from gatekeeper.gatekeeper import Gatekeeper
+from gatekeeper.kinds import load as load_kinds
+from gatekeeper.sync import sync
+
+REPO = Path(__file__).resolve().parents[2]
+TEAM_KINDS = REPO / "kinds" / "team.toml"
+DEFAULT_TARGET = Path(__file__).resolve().parent / "example"
+ORIGIN = "http://localhost:8765"
+DAY = "2026-11-28"
+COPIES = ("maya", "theo", "priya")
+HELPERS = {"maya": "maya-helper", "theo": "theo-helper", "priya": "priya-helper"}
+NOTE = ("A scripted session made for the example. Its keys are fixed words made for the "
+        "example and Maya's passkey is a software key; they protect nothing, and no private "
+        "key is saved here.")
+HELPER_ALLOW = [
+    "add Work (title)", "add File (path)", "add Heard (at)", "add Agent (name, tool)",
+    "link Work SERVES Choice", "link Work CHANGED File", "link Heard OF Version",
+    "link Agent HEARD Heard", "link Agent TOOK Work", "link Choice NEEDS Choice",
+]
+IDEA_TITLE = "volunteer shift app"  # as team_example.py writes it
+V1_SENTENCE = "build the volunteer shift app"  # made for the example
+V1_REASON = "the first plan"  # made for the example
+V2_REASON = "volunteers are reached by text message"  # made for the example
+# who runs which agent's work, and the id each laptop gives the ids it makes
+OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
+                  "theo-codex-2": "theo", "maya-opencode": "maya"}
+
+
+def _fixed(label: str) -> bytes:
+    return hashlib.sha256(f"relate example, made for the example only: {label}".encode()).digest()
+
+
+def fixed_ed25519(label: str):
+    private = Ed25519PrivateKey.from_private_bytes(_fixed(label))
+    return private, private.public_key()
+
+
+class ExamplePasskey(passkeys.SoftwarePasskey):
+    """A software passkey with a fixed key and credential id, and signatures that are the
+    same every time (deterministic ECDSA), so the example can be made again byte for byte."""
+
+    def __init__(self, label: str) -> None:
+        number = int.from_bytes(_fixed(label), "big") % (2 ** 255) + 1
+        self._private = ec.derive_private_key(number, ec.SECP256R1())
+        self.credential_id = _fixed(label + " credential")[:16]
+        self.counter = 0
+
+    def assertion(self, statement: bytes, origin: str, flags: int = 0x05) -> dict:
+        import json
+        import struct
+        self.counter += 1
+        cdata = json.dumps({"type": "webauthn.get",
+                            "challenge": passkeys.b64u_encode(passkeys.challenge_for(statement)),
+                            "origin": origin, "crossOrigin": False}).encode("utf-8")
+        auth = (hashlib.sha256(passkeys.RP_ID.encode("ascii")).digest() + bytes([flags])
+                + struct.pack(">I", self.counter))
+        sig = self._private.sign(auth + hashlib.sha256(cdata).digest(),
+                                 ec.ECDSA(hashes.SHA256(), deterministic_signing=True))
+        return {"authenticator_data": passkeys.b64u_encode(auth),
+                "client_data_json": passkeys.b64u_encode(cdata),
+                "signature": passkeys.b64u_encode(sig)}
+
+
+def private_material() -> list[bytes]:
+    """Every private number this script makes, as raw bytes: the saved session must hold none."""
+    out = [_fixed(label) for label in ("owner", "maya carrier", *HELPERS.values())]
+    out.append(_fixed("maya passkey"))
+    return out
+
+
+class Script:
+    def __init__(self, work: Path):
+        self.work = work
+        self.clock = f"{DAY}T11:00:00Z"
+        self.kinds = load_kinds(TEAM_KINDS)
+        self.owner, owner_pub = fixed_ed25519("owner")
+        keys.save_public_key(owner_pub, work / "owner.pub")
+        self.passkey = ExamplePasskey("maya passkey")
+        self.carrier, carrier_pub = fixed_ed25519("maya carrier")
+        self.helper_keys = {c: fixed_ed25519(HELPERS[c]) for c in COPIES}
+        self.shared = work / "shared"
+        self.shared.mkdir()
+        self.roots = {c: init_copy(work / c, c, work / "owner.pub", TEAM_KINDS) for c in COPIES}
+        texts = [slips.person_slip_text(
+            "maya", keys.public_key_b64(carrier_pub), "maya",
+            passkeys.b64u_encode(self.passkey.public_key_spki_der),
+            passkeys.b64u_encode(self.passkey.credential_id), ORIGIN, self.kinds).encode()]
+        for c in COPIES:
+            allow = "".join(f'  "{a}",\n' for a in HELPER_ALLOW)
+            texts.append((f'helper = "{HELPERS[c]}"\nversion = 1\n'
+                          f'key = "{keys.public_key_b64(self.helper_keys[c][1])}"\ncopy = "{c}"\n'
+                          f"allow = [\n{allow}]\n").encode())
+        for c in COPIES:
+            copy = Copy.open(self.roots[c])
+            for data in texts:
+                install_slip(copy, data, keys.sign(self.owner, data))
+            store_helper_key(copy, HELPERS[c], self.helper_keys[c][0])
+        store_helper_key(Copy.open(self.roots["maya"]), "maya", self.carrier)
+        self.gk = {c: Gatekeeper.open(self.roots[c], lock_attempts=2, lock_wait=0.05) for c in COPIES}
+
+    def at(self, hms: str) -> None:
+        self.clock = f"{DAY}T{hms}Z"
+
+    def tick(self, second: int) -> None:
+        self.clock = f"{DAY}T{self.clock[11:17]}{second:02d}Z"
+
+    def do(self, copy: str, action: dict) -> str | None:
+        out = self.gk[copy].submit(HELPERS[copy], action)
+        assert out.outcome == "accepted", (copy, action, out)
+        return out.item_id
+
+    def sign(self, statement: str):
+        out = self.gk["maya"].submit_change(
+            "maya", statement, self.passkey.assertion(statement.encode("utf-8"), ORIGIN),
+            passkeys.b64u_encode(self.passkey.credential_id))
+        assert out.outcome == "accepted", out
+        return out
+
+    def swap(self) -> None:
+        """Every copy shares its records and reads the others', twice, so all of them arrive."""
+        for _ in range(2):
+            for c in COPIES:
+                outcomes = sync(self.gk[c], self.shared)
+                bad = [o for o in outcomes if o.outcome not in ("received", "skipped")]
+                assert not bad, (c, bad)
+
+    def close(self) -> None:
+        for gk in self.gk.values():
+            gk.close()
+
+
+def _cid(choice: str, copy: str = "maya") -> str:
+    return f"choice-{copy}-{choice.replace('-', '')}"
+
+
+def build(work: Path, target: Path) -> Path:
+    """Play the weekend on three copies in `work`, then save the three copies as `target`."""
+    s = Script(work)
+    titles = dict(ex.CHOICES)
+    v1, v2, idea = "version-maya-1", "version-maya-2", "idea-maya-shiftapp"
+    try:
+        with mock.patch.object(gk_module, "_now", lambda: s.clock):
+            # 11:00:00 Maya signs version 1 with her passkey
+            adds = [(_cid(c), v1, titles[c]) for c, p in ex.PART_OF if p == ex.VERSION_1]
+            adds += [(_cid(c), _cid(p), titles[c]) for c, p in ex.PART_OF if p in titles]
+            s.sign(changes.build_statement("maya", "maya", v1, idea, V1_SENTENCE, V1_REASON, "", (), (),
+                                           adds, IDEA_TITLE))
+            s.swap()
+            ids = {}  # agent id -> item id; file path -> item id
+            for copy, start in (("theo", 5), ("priya", 6), ("maya", 7)):
+                seconds = iter(range(start, 59, 2))
+
+                def run(action, copy=copy, seconds=seconds):
+                    s.tick(next(seconds))
+                    return s.do(copy, action)
+
+                s.at("11:00:00")
+                mine = [a for a in ex.AGENTS if OWNER_OF_AGENT[a[0]] == copy]
+                for aid, name, tool, _person in mine:
+                    ids[aid] = run({"action": "add_item", "kind": "Agent", "item_id": f"agent-{copy}-{aid.split('-', 1)[1].replace('-', '')}",
+                                    "fields": {"name": name, "tool": tool}})
+                for wid, title, agent, choice, paths in ex.WORK:
+                    if OWNER_OF_AGENT[agent] != copy:
+                        continue
+                    work_id = run({"action": "add_item", "kind": "Work", "item_id": f"work-{copy}-{wid[5:].replace('-', '')}",
+                                   "fields": {"title": title}})
+                    run({"action": "add_link", "link": "SERVES", "from_id": work_id, "to_id": _cid(choice)})
+                    run({"action": "add_link", "link": "TOOK", "from_id": ids[agent], "to_id": work_id})
+                    for path in paths:
+                        file_id = run({"action": "add_if_absent", "kind": "File", "fields": {"path": path}})
+                        run({"action": "add_link", "link": "CHANGED", "from_id": work_id, "to_id": file_id})
+                if copy == "maya":
+                    run({"action": "add_link", "link": "NEEDS", "from_id": _cid("reminders"),
+                         "to_id": _cid("google-sign-in")})
+                for aid, *_ in mine:
+                    heard = run({"action": "add_item", "kind": "Heard", "fields": {},
+                                 "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v1"})
+                    run({"action": "add_link", "link": "OF", "from_id": heard, "to_id": v1})
+                    run({"action": "add_link", "link": "HEARD", "from_id": ids[aid], "to_id": heard})
+            s.swap()
+            # 11:02:00 Maya signs version 2: the choices the helpers' work serves are the same
+            s.at("11:02:00")
+            stays = [_cid(c) for c in ("shift-matching", "dashboard", "reminders", "groundwork")]
+            goes = [_cid(c) for c in ("calendar-view", "google-sign-in")]
+            s.sign(changes.build_statement("maya", "maya", v2, idea, ex.VERSION_2_SENTENCE, V2_REASON, v1,
+                                           stays, goes, [(_cid("texts"), v2, titles["texts"])]))
+            s.swap()
+            # seven seconds later the helpers that hear version 2 do so (Theo's first one does not)
+            s.at("11:02:07")
+            for copy in COPIES:
+                for aid, *_ in ex.AGENTS:
+                    if OWNER_OF_AGENT[aid] == copy and aid != "theo-codex-1":
+                        heard = s.do(copy, {"action": "add_item", "kind": "Heard", "fields": {},
+                                            "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v2"})
+                        s.do(copy, {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})
+                        s.do(copy, {"action": "add_link", "link": "HEARD", "from_id": ids[aid], "to_id": heard})
+            s.swap()
+    finally:
+        s.close()
+    return session.save([s.roots[c] for c in COPIES], target, name="example", note=NOTE)
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="Make the saved example session again.")
+    p.add_argument("--to", default=str(DEFAULT_TARGET), metavar="FOLDER",
+                   help="where to save it (default demo/sessions/example; never overwrites)")
+    args = p.parse_args(argv)
+    work = Path(tempfile.mkdtemp(prefix="make-example-"))
+    try:
+        target = build(work, Path(args.to))
+    except session.SessionError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print(f"Saved the example session to {target}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
