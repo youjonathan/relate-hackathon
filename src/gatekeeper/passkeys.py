@@ -41,12 +41,22 @@ def b64u_decode(text: str, what: str = "value") -> bytes:
     if not isinstance(text, str) or not _B64U.fullmatch(text) or len(text) % 4 == 1:
         raise PasskeyError(f"the {what} is not valid base64url")
     try:
-        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+        data = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
     except ValueError:
         raise PasskeyError(f"the {what} is not valid base64url") from None
+    if b64u_encode(data) != text:  # unused trailing bits must be zero: one text per value
+        raise PasskeyError(f"the {what} is not valid base64url")
+    return data
 
 
 def _check_plain(obj) -> None:
+    try:
+        _check_plain_inner(obj)
+    except RecursionError:
+        raise PasskeyError("a statement is nested too deeply") from None
+
+
+def _check_plain_inner(obj) -> None:
     if isinstance(obj, str):
         return
     if isinstance(obj, list):
@@ -58,7 +68,7 @@ def _check_plain(obj) -> None:
         for key, value in obj.items():
             if not isinstance(key, str):
                 raise PasskeyError("a statement's keys must be text")
-            _check_plain(value)
+            _check_plain_inner(value)
         return
     raise PasskeyError("a statement holds only text, lists of text and dicts of those")
 
@@ -71,6 +81,8 @@ def canonical_statement(obj) -> bytes:
         return text.encode("utf-8")
     except UnicodeEncodeError:
         raise PasskeyError("a statement's text is not valid Unicode") from None
+    except RecursionError:
+        raise PasskeyError("a statement is nested too deeply") from None
 
 
 def is_canonical(text: bytes) -> bool:
@@ -129,6 +141,11 @@ def verify_assertion(
     origins: Collection[str],
 ) -> None:
     """Return nothing if the passkey signed exactly this statement; else raise PasskeyError."""
+    if isinstance(origins, (str, bytes)):
+        raise PasskeyError("origins must be a collection of origin strings, not one string")
+    origins = frozenset(origins)
+    if not all(isinstance(o, str) for o in origins):
+        raise PasskeyError("origins must all be strings")
     if not is_canonical(statement):
         raise PasskeyError("the statement is not in canonical form")
     key = _load_p256(public_key_spki_der)

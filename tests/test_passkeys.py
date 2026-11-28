@@ -234,3 +234,51 @@ def test_fingerprint_is_four_groups_of_four_and_stable(pk):
     assert len(groups) == 4 and all(len(g) == 4 for g in groups)
     assert fp.replace(" ", "") == hashlib.sha256(pk.public_key_spki_der).hexdigest()[:16]
     assert fp != key_fingerprint(SoftwarePasskey().public_key_spki_der)
+
+
+def test_origins_as_one_string_refused(pk, statement):
+    a = pk.assertion(statement, "http://localhost:876")
+    refused(statement, a, pk, "not one string", origins="http://localhost:8765")
+    refused(statement, a, pk, "not one string", origins=b"http://localhost:8765")
+
+
+def test_origins_as_a_list_or_tuple_work(pk, statement):
+    a = pk.assertion(statement, ORIGIN)
+    verify_assertion(statement, a, pk.public_key_spki_der, [ORIGIN])
+    verify_assertion(statement, a, pk.public_key_spki_der, (ORIGIN,))
+
+
+def test_origins_with_a_non_string_refused(pk, statement):
+    refused(statement, pk.assertion(statement, ORIGIN), pk, "strings", origins=[ORIGIN, 5])
+
+
+@pytest.mark.parametrize("field", ["authenticator_data", "signature", "client_data_json"])
+def test_base64url_with_nonzero_unused_bits_refused(pk, statement, field):
+    a = pk.assertion(statement, ORIGIN)
+    while field == "signature" and len(a[field]) % 4 == 0:  # a signature's length varies; try again until it has unused bits
+        a = pk.assertion(statement, ORIGIN)
+    assert len(a[field]) % 4 != 0, "this field always has unused bits"
+    text = a[field]
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    # the last letter's lowest bit is unused here, so flipping it must not give a second valid text
+    other = alphabet[alphabet.index(text[-1]) ^ 1]
+    a[field] = text[:-1] + other
+    refused(statement, a, pk, "base64url")
+
+
+def test_base64url_rejects_standard_alphabet_characters():
+    with pytest.raises(PasskeyError, match="base64url"):
+        b64u_decode("AA+A")
+    with pytest.raises(PasskeyError, match="base64url"):
+        b64u_decode("AA/A")
+    assert b64u_decode("AA-A") == b"\x00\x0f\x80"
+
+
+def test_deeply_nested_statement_is_a_passkey_error():
+    deep = {}
+    cur = deep
+    for _ in range(100000):
+        cur["a"] = {}
+        cur = cur["a"]
+    with pytest.raises(PasskeyError, match="nested"):
+        canonical_statement(deep)

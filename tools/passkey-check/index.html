@@ -40,10 +40,6 @@ function b64u(buf) {
   for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function unb64u(text) {
-  const s = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from(s, (c) => c.charCodeAt(0));
-}
 async function fingerprint(spki) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", spki));
   const hex = Array.from(h.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -67,9 +63,16 @@ let credentialId = null;
 let statement = null;
 
 async function loadStatement() {
-  const r = await fetch("/statement");
-  statement = (await r.json()).statement;
-  $("statement").textContent = statement;
+  try {
+    const r = await fetch("/statement");
+    const got = (await r.json()).statement;
+    if (typeof got !== "string") throw new Error("no statement in the reply");
+    statement = got;
+    $("statement").textContent = statement;
+  } catch (e) {
+    statement = null;
+    $("statement").textContent = "Could not load the statement: " + e.message;
+  }
 }
 
 $("make").onclick = async () => {
@@ -102,6 +105,7 @@ $("make").onclick = async () => {
 };
 
 async function signAndSend(text, outId) {
+  if (typeof text !== "string") { show(outId, "The statement did not load; reload the page.", false); return; }
   if (!credentialId) { show(outId, "Make a passkey first (step 1).", false); return; }
   try {
     const challenge = await crypto.subtle.digest("SHA-256", enc.encode(text));
@@ -133,7 +137,7 @@ $("sign").onclick = async () => {
 };
 
 $("tamper").onclick = async () => {
-  const changed = statement.replace("jonathan", "jonathen");
+  const changed = typeof statement === "string" ? statement.replace("jonathan", "jonathen") : null;
   const reply = await signAndSend(changed, "tampered");
   if (reply) show("tampered",
     reply.ok ? "NOT REFUSED (this is wrong)" : "refused, as it should be: " + reply.reason, !reply.ok);

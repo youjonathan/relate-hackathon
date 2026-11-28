@@ -7,7 +7,7 @@ A statement is the one exact text a person signs. It is a JSON object (or list o
 
 `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`
 
-`canonical_statement(obj)` returns those bytes and raises `PasskeyError` for anything else. `is_canonical(text)` is true when the text parses and re-encodes to exactly the same bytes. The browser hashes the same bytes that Python checks. The passkey's challenge is `challenge_for(statement)`: the SHA-256 of the statement.
+`canonical_statement(obj)` returns those bytes and raises `PasskeyError` for anything else. `is_canonical(text)` is true when the text parses and re-encodes to exactly the same bytes. The browser and Python hash the same bytes only when the page hashes exactly the text it was given. The passkey's challenge is `challenge_for(statement)`: the SHA-256 of the statement.
 
 ## What `verify_assertion` checks
 `verify_assertion(statement, assertion, public_key_spki_der, origins)` returns nothing on success and raises `PasskeyError` with a plain reason on the first failure. The assertion is a dict of unpadded base64url strings: `authenticator_data`, `client_data_json`, `signature`. In this order:
@@ -40,24 +40,10 @@ ECDSA has a second valid form of every signature (`s` replaced by the curve orde
 PYTHONPATH=src .venv/bin/python tools/passkey-check/serve.py
 ```
 
-It listens on `localhost` only, on port 8765 (`--port` changes it), prints one line per event, keeps the public key in memory and writes nothing to disk. It refuses any request whose `Host` or `Origin` is not `localhost:<its port>`. Open `http://localhost:8765/` in a browser. The page has three buttons:
+It listens on `localhost` only, on port 8765 (`--port` changes it), prints one line per event, keeps the public key in memory and writes nothing to disk. It refuses any request whose `Host` is not `localhost:<its port>` or whose `Origin` is not `http://localhost:<its port>`. This stops other websites only, not programs on the laptop, which can send any header. Open `http://localhost:8765/` in a browser. The page has three buttons:
 
 1. Make a passkey (relying party `localhost`, user verification required, ES256). It shows the credential id and the key fingerprint, computed in the page and by the server.
 2. Sign the test statement. The page shows the exact text, hashes it in the browser, asks the passkey to sign that hash, and the server shows "verified" or the reason it refused.
 3. Sign the statement with one letter changed. The server refuses it.
 
-## What it stops
-- A helper signing a change of mind on its own: every copy accepts one only with a signature from the person's passkey, checked against the key in their owner-signed slip. The passkey's private key is in no file on the laptop, and each use needs the person's fingerprint, device password or PIN.
-- Moving or reusing a signature: it covers the exact change; sending it twice changes nothing.
-- A changed record: one changed character and every copy refuses it.
-- Use from other websites: the passkey works only on pages at `localhost`.
-
-## What it does not stop
-- A helper that changes what the person sees or signs, by editing the page or the program that serves it, or by running its own page on any localhost port. The fingerprint prompt does not show the sentence, and the result carries a real signature every copy accepts.
-- A helper on a laptop that holds the owner's key as a plain file: it can admit a made-up person and sign as them, and settle clashes.
-- A helper running while a person is admitted: the slip may hold the helper's key instead of the passkey. Nothing in a passkey proves it is in a fingerprint reader.
-- Anyone else who can pass the person's device check: someone else enrolled on the device, the device password, or the person's other devices if the passkey syncs.
-- On a laptop where a helper changed the gatekeeper, that laptop's page and helpers can be shown changes nobody signed (other laptops refuse them).
-- A copied passkey: the counter is not checked.
-- The example team's passkeys are software keys made for the example.
-- A helper stopping the copy from working.
+The gatekeeper does not call this check yet.
