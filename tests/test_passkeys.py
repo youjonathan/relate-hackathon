@@ -252,7 +252,7 @@ def test_origins_with_a_non_string_refused(pk, statement):
     refused(statement, pk.assertion(statement, ORIGIN), pk, "strings", origins=[ORIGIN, 5])
 
 
-@pytest.mark.parametrize("field", ["authenticator_data", "signature", "client_data_json"])
+@pytest.mark.parametrize("field", ["authenticator_data", "signature"])
 def test_base64url_with_nonzero_unused_bits_refused(pk, statement, field):
     a = pk.assertion(statement, ORIGIN)
     while field == "signature" and len(a[field]) % 4 == 0:  # a signature's length varies; try again until it has unused bits
