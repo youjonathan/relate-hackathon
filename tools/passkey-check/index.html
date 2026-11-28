@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Passkey device check</title>
+<style>
+  body { font-family: sans-serif; max-width: 42em; margin: 2em auto; padding: 0 1em; line-height: 1.5; }
+  button { font-size: 1em; padding: 0.5em 1em; margin: 0.3em 0; display: block; }
+  pre { background: #eee; padding: 0.6em; white-space: pre-wrap; word-break: break-all; }
+  .ok { color: #060; font-weight: bold; }
+  .no { color: #900; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Passkey device check</h1>
+<p>This page checks that your browser and fingerprint reader (or device password) make a passkey this program accepts. Nothing leaves this computer and nothing is saved.</p>
+
+<h2>1. Make a passkey</h2>
+<button id="make">Make a passkey</button>
+<p id="made"></p>
+
+<h2>2. Sign the test statement</h2>
+<p>The exact text you are about to sign:</p>
+<pre id="statement">(not loaded yet)</pre>
+<button id="sign">Sign it</button>
+<p id="signed"></p>
+
+<h2>3. Sign it changed by one letter</h2>
+<p>This signs a copy with one letter changed. The check should refuse it.</p>
+<button id="tamper">Sign the changed text</button>
+<p id="tampered"></p>
+
+<script>
+"use strict";
+const enc = new TextEncoder();
+const $ = (id) => document.getElementById(id);
+
+function b64u(buf) {
+  let s = "";
+  for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unb64u(text) {
+  const s = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+async function fingerprint(spki) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", spki));
+  const hex = Array.from(h.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+  return hex.match(/.{4}/g).join(" ");
+}
+function show(id, text, good) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = good === undefined ? "" : good ? "ok" : "no";
+}
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return r.json();
+}
+
+let credentialId = null;
+let statement = null;
+
+async function loadStatement() {
+  const r = await fetch("/statement");
+  statement = (await r.json()).statement;
+  $("statement").textContent = statement;
+}
+
+$("make").onclick = async () => {
+  try {
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        rp: { id: "localhost", name: "Passkey device check" },
+        user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "device-check", displayName: "Device check" },
+        challenge: crypto.getRandomValues(new Uint8Array(32)),
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+        authenticatorSelection: { userVerification: "required" },
+        attestation: "none",
+      },
+    });
+    const spki = cred.response.getPublicKey();
+    if (!spki) { show("made", "The browser gave no public key.", false); return; }
+    credentialId = new Uint8Array(cred.rawId);
+    const mine = await fingerprint(spki);
+    const reply = await post("/register", { public_key: b64u(spki) });
+    if (!reply.ok) { show("made", "The server refused the key: " + reply.reason, false); return; }
+    show("made",
+      "Passkey made. Credential id: " + b64u(credentialId) +
+      "\nKey fingerprint here: " + mine + "\nKey fingerprint on the server: " + reply.fingerprint +
+      (mine === reply.fingerprint ? "\nThe two fingerprints match." : "\nThe two fingerprints DIFFER."),
+      mine === reply.fingerprint);
+    $("made").style.whiteSpace = "pre-wrap";
+  } catch (e) {
+    show("made", "Could not make a passkey: " + e.name + ": " + e.message, false);
+  }
+};
+
+async function signAndSend(text, outId) {
+  if (!credentialId) { show(outId, "Make a passkey first (step 1).", false); return; }
+  try {
+    const challenge = await crypto.subtle.digest("SHA-256", enc.encode(text));
+    const got = await navigator.credentials.get({
+      publicKey: {
+        rpId: "localhost",
+        challenge,
+        allowCredentials: [{ type: "public-key", id: credentialId }],
+        userVerification: "required",
+      },
+    });
+    const r = got.response;
+    const reply = await post("/verify", {
+      assertion: {
+        authenticator_data: b64u(r.authenticatorData),
+        client_data_json: b64u(r.clientDataJSON),
+        signature: b64u(r.signature),
+      },
+    });
+    return reply;
+  } catch (e) {
+    show(outId, "Could not sign: " + e.name + ": " + e.message, false);
+  }
+}
+
+$("sign").onclick = async () => {
+  const reply = await signAndSend(statement, "signed");
+  if (reply) show("signed", reply.ok ? "verified" : "refused: " + reply.reason, reply.ok);
+};
+
+$("tamper").onclick = async () => {
+  const changed = statement.replace("jonathan", "jonathen");
+  const reply = await signAndSend(changed, "tampered");
+  if (reply) show("tampered",
+    reply.ok ? "NOT REFUSED (this is wrong)" : "refused, as it should be: " + reply.reason, !reply.ok);
+};
+
+loadStatement();
+</script>
+</body>
+</html>
