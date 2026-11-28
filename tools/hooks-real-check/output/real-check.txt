@@ -1,3 +1,6 @@
+NOTE (2026-11-28): the last run of run.sh failed at login, not in the hooks: `claude -p` answered "Failed to authenticate: OAuth session expired and could not be refreshed" even in an empty folder. No helper ran a step, so this check has not yet shown a real helper hearing a signed change. Run it again once Claude Code is logged in on this Mac; it overwrites this file.
+
+--- output of that failed run, kept as it was ---
 started the gatekeeper (up) with process id 7723
 signed version 1 (a person, with a software passkey): volunteers use an app
 /private/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/hooks-real-check.z0CGN8/proj: hooks installed (tell mode)

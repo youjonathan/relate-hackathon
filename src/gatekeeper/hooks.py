@@ -43,6 +43,7 @@ SESSION_ENV = "RELATE_HOOKS_SESSION"
 NAME_MAX = 40  # a choice, file or task name shown to a helper is cut here
 SENTENCE_MAX = 1500  # a signed sentence longer than this is cut, and says so
 LIVE_SHOWN = 12
+CONTEXT_MAX = 9000  # the most characters one hook adds to a helper's context
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # the events this program is installed for; PreToolUse only in stop mode
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
@@ -236,7 +237,7 @@ def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool
     why, what the version drops), the choices that are live, and whether the Person exists.
     Only unheard versions are sorted unless `all_versions` (stop mode needs every answer)."""
     from . import sorting
-    from .pagedata import ReadOnlyConnection, _why_text
+    from .pagedata import ReadOnlyConnection
     conn = ReadOnlyConnection(Path(copy_dir) / "graph")
     try:
         have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
@@ -247,14 +248,17 @@ def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool
             mine = {r["agent"]: r for r in sorting.heard(conn, v["id"])}.get(agent_id)
             heard = bool(mine and mine["heard"])
             entry = {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
-                     "heard": heard, "answer": None, "why": "", "dropped": []}
+                     "heard": heard, "answer": None, "why": [], "dropped": []}
             if all_versions or not heard:
                 res = sorting.sort_version(conn, v["id"])
                 me = next((a for a in res["agents"] if a["id"] == agent_id), None)
                 entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
                 if me is not None:
                     entry["answer"] = me["answer"]
-                    entry["why"] = _why_text(me["why"])
+                    entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
+                                     "file": w.get("file"), "needed_title": w.get("needed_title"),
+                                     "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                                    for w in me["why"]]
             versions[v["id"]] = entry
         live = sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})
         return {"agent_exists": agent_id in have, "person": person, "versions": versions,
@@ -275,15 +279,30 @@ def read_choice(copy_dir, choice_id: str) -> bool:
 
 # ---- what a helper is told -----------------------------------------------------------------
 
+def why_text(why: list) -> str:
+    """The sorting's reasons as one plain line. Every title and file path was written by a helper,
+    so each is shown as a quoted name: one line, control characters gone, cut short."""
+    parts = []
+    for w in why:
+        if w.get("way") == "dropped choice":
+            parts.append(f"its work serves {quoted(w.get('choice_title'))}, which is no longer live")
+        elif w.get("way") == "shared file":
+            names = ", ".join(quoted(t) for t in (w.get("dropped_titles") or [])[:3])
+            parts.append(f"its work changed {quoted(w.get('file'))}, which work for {names} also changed")
+        else:
+            parts.append(f"{quoted(w.get('choice_title'))} needs {quoted(w.get('needed_title'))}, "
+                         "which is no longer live")
+    return "; ".join(dict.fromkeys(parts))
+
+
 def meaning(entry: dict) -> str:
-    """What one version means for this Agent's work, in the sorting's own words."""
+    """What one version means for this Agent's work, from the sorting's fields."""
     answer = entry["answer"]
     if answer is None:
         return "this helper has no recorded work under a choice, so the sorting has no answer for it."
     if answer == "carry on":
-        return f"nothing changes for this helper's work ({entry['why'] or 'its work serves a choice the version keeps'})." \
-            if entry["why"] else "nothing changes for this helper's work: its work serves a choice the version keeps."
-    return f"{answer}: {entry['why']}."
+        return "nothing changes for this helper's work: its work serves a choice the version keeps."
+    return f"{answer}: {why_text(entry['why'])}."
 
 
 def dropped_text(entry: dict) -> str:
@@ -295,7 +314,8 @@ def dropped_text(entry: dict) -> str:
 
 
 def sentence_text(sentence) -> str:
-    text = sentence or ""
+    """The signer's own words, on one line: line breaks and control characters shown as spaces."""
+    text = re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", sentence or "")
     if len(text) > SENTENCE_MAX:
         return f"{text[:SENTENCE_MAX]} (the first {SENTENCE_MAX} of {len(text)} characters)"
     return text
@@ -304,7 +324,7 @@ def sentence_text(sentence) -> str:
 def version_facts(entry: dict, agent_name: str) -> str:
     signer = plain(entry["signer"] or "someone", 60)
     lines = [f"A change of mind is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
-             f"{signer}'s signed sentence, word for word: \"{sentence_text(entry['sentence'])}\"",
+             f"Signed sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
              dropped_text(entry),
              f"For this helper ({plain(agent_name, 60)}): {meaning(entry)}"]
     return "\n".join(lines)
@@ -313,7 +333,7 @@ def version_facts(entry: dict, agent_name: str) -> str:
 def deny_reason(entry: dict) -> str:
     signer = plain(entry["signer"] or "someone", 60)
     return (f"The gatekeeper's sorting stops this helper. Version {plain(entry['id'], 64)} was signed by {signer} "
-            f"at {entry['at'] or 'an unknown time'}. {signer}'s signed sentence, word for word: "
+            f"at {entry['at'] or 'an unknown time'}. Signed sentence from {signer}, word for word: "
             f"\"{sentence_text(entry['sentence'])}\" {dropped_text(entry)} "
             f"For this helper: {meaning(entry)}")
 
@@ -361,15 +381,20 @@ class Run:
         ag = self.st.agent(self.key)
         ag.setdefault("id", self.agent_id)
         if not ag.get("registered"):
-            outcome = add_item(self.gate, "Agent", self.agent_id, {"name": self.agent_name, "tool": TOOL})
+            request = {"action": "add_item", "kind": "Agent", "item_id": self.agent_id,
+                       "fields": {"name": self.agent_name, "tool": TOOL}}
+            outcome = self.gate.submit(request, note=False)
             if settled(outcome) or (outcome and "taken" in outcome.get("reason", "")):
                 ag["registered"] = True
+            elif outcome is None and not ag.get("noted"):
+                client.note(self.copy, {"op": "submit", "request": request})  # once per session
+                self.gate.noted += 1
+                ag["noted"] = True
         work = self.st.data.get("work")
         if self.inner and work and ag.get("registered") and work["id"] not in ag.setdefault("took", []):
             # an inner helper works on the session's current task, which several Agents may take
             add_link(self.gate, "TOOK", self.agent_id, work["id"])
-            if not self.gate.down:
-                ag["took"].append(work["id"])
+            ag["took"].append(work["id"])  # when down it is noted, once
 
     def link_person(self, view: dict) -> None:
         ag = self.st.agent(self.key)
@@ -424,14 +449,24 @@ class Run:
         self.link_person(view)
         if self.mode == "record":
             return None
-        entries = self.pending(view)
-        parts = []
-        if intro:
-            parts.append(intro_text(self.copy, view["live"], self.st.data.get("work")))
-        parts += [version_facts(e, self.agent_name) for e in entries]
-        if entries and not self.gate.down:
-            self.record_heard(entries)
-        return "\n\n".join(parts) if parts else None
+        entries = sorted(self.pending(view), key=lambda e: (e["at"] or "", e["id"]), reverse=True)  # newest first
+        parts = [intro_text(self.copy, view["live"], self.st.data.get("work"))] if intro else []
+        used = len(parts[0]) if parts else 0
+        told = []
+        for e in entries:
+            facts = version_facts(e, self.agent_name)
+            if used + len(facts) + 2 > CONTEXT_MAX and (told or parts):
+                break  # the rest follow at the next step
+            parts.append(facts)
+            told.append(e)
+            used += len(facts) + 2
+        text = "\n\n".join(parts) if parts else None
+        if told and not self.gate.down:
+            try:  # the text is built first, so a Heard record that is lost never loses it
+                self.record_heard(told)
+            except Abandon:
+                pass
+        return text
 
     # -- files
     def changed_paths(self) -> list[str]:
@@ -525,15 +560,20 @@ def handle(run: Run) -> dict | None:
         if reason is None:
             e = run.stopped()
             reason = deny_reason(e) if e else None
+            if e and e in run.pending(run.view() or {"versions": {}}):
+                with contextlib.suppress(Abandon):  # the refusal carried the sentence: it was heard
+                    run.record_heard([e])
         if reason is None:
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
     if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
         return None
-    run.register()
+    with contextlib.suppress(Abandon):
+        run.register()
     if ev == "PostToolUse":
-        run.record_files()
+        with contextlib.suppress(Abandon):
+            run.record_files()
     text = run.hear(intro=(ev == "SessionStart"))
     if ev == "SessionStart":
         env_file = os.environ.get("CLAUDE_ENV_FILE")
@@ -657,11 +697,22 @@ def read_settings(path: Path) -> tuple[dict, str | None]:
     return data, text
 
 
-def write_settings(path: Path, data: dict) -> None:
+def detect_format(text: str | None) -> tuple:
+    """The indent (a number of spaces, a tab, or None for a one-line file) and whether the file
+    ended with a newline, so a rewrite keeps the file's own look. A new file gets 2 and a newline."""
+    if text is None or text.strip() in ("", "{}"):
+        return 2, True if text is None else text.endswith("\n")
+    m = re.search(r"\n([ \t]+)\S", text)
+    indent = None if m is None else ("\t" if m.group(1).startswith("\t") else len(m.group(1)))
+    return indent, text.endswith("\n")
+
+
+def write_settings(path: Path, data: dict, text: str | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    indent, newline = detect_format(text)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(json.dumps(data, indent=2) + "\n")
+        f.write(json.dumps(data, indent=indent) + ("\n" if newline else ""))
     os.replace(tmp, path)
 
 
@@ -677,6 +728,7 @@ def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
         groups = hooks[event]
         if not isinstance(groups, list):
             continue
+        changed = False
         for group in list(groups):
             handlers = group.get("hooks") if isinstance(group, dict) else None
             if not isinstance(handlers, list):
@@ -684,18 +736,23 @@ def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
             keep = [h for h in handlers if not (is_ours(h) and (copy_dir is None or f"--copy {shlex.quote(copy_dir)} " in h["command"]))]
             if len(keep) != len(handlers):
                 removed += len(handlers) - len(keep)
+                changed = True
                 if keep:
                     group["hooks"] = keep
                 else:
                     groups.remove(group)
-        if not groups:
-            del hooks[event]
+        if changed and not groups:
+            del hooks[event]  # only an event whose last group we took out; another's empty list stays
     return removed
 
 
 def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
     path = folder / SETTINGS
-    data, _ = read_settings(path)
+    data, text = read_settings(path)
+    marker = folder / STATE_DIR / "install.json"
+    if not marker.exists():  # whether the file had a hooks entry before we came, so uninstall can tell
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps({"had_hooks_entry": "hooks" in data}), encoding="utf-8")
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person)
@@ -706,7 +763,7 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
         if event in ("SessionStart", "UserPromptSubmit"):
             group = {"hooks": group["hooks"]}
         hooks.setdefault(event, []).append(group)
-    write_settings(path, data)
+    write_settings(path, data, text)
     ex = exclude_file(folder)
     if ex is not None:
         ex.parent.mkdir(parents=True, exist_ok=True)
@@ -721,19 +778,22 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
 
 
 def uninstall_one(folder: Path) -> str:
+    """Take out our entries and nothing else. The file is never deleted, an entry or an empty list
+    that is not ours is never touched, and the file keeps its own indentation."""
     path = folder / SETTINGS
     if not path.exists():
         return f"{folder}: no settings file; nothing to remove"
-    data, _ = read_settings(path)
+    data, text = read_settings(path)
     hooks = data.get("hooks", {})
     removed = strip_ours(hooks)
-    if "hooks" in data and not hooks:
-        del data["hooks"]
     if removed:
-        if data:
-            write_settings(path, data)
-        else:
-            path.unlink()
+        had = True
+        with contextlib.suppress(OSError, ValueError):
+            had = json.loads((folder / STATE_DIR / "install.json").read_text(encoding="utf-8"))["had_hooks_entry"]
+        if not hooks and not had:
+            del data["hooks"]  # we made the entry, so it goes with our last handler
+        write_settings(path, data, text)
+        (folder / STATE_DIR / "install.json").unlink(missing_ok=True)
     return f"{folder}: removed {removed} hook entries" if removed else f"{folder}: no hook entries of ours"
 
 
