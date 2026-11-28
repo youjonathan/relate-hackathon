@@ -7,7 +7,7 @@ From a fresh clone on a Mac or on Linux:
 ./try
 ```
 
-`./setup` needs no sudo and installs nothing system-wide. It writes only two folders inside the clone, `.venv/` and `.tools/`, both ignored by git. It needs `curl`, and either `uv` or a Python 3.11, 3.12 or 3.13 (with its `venv` module; on Debian or Ubuntu that is `apt install python3-venv`).
+`./setup` needs no sudo and installs nothing system-wide. It writes only inside the clone: two folders, `.venv/` and `.tools/`, both ignored by git. The one exception is the download cache of `pip` or `uv`, which lives in the user's home folder: `uv` keeps its packages in its cache folder (`uv cache dir` shows where; on this Mac it is `~/.cache/uv`), and `pip` in its default cache folder (`~/Library/Caches/pip` on macOS, `~/.cache/pip` on Linux). `./setup` never downloads a Python. It needs `curl`, and either `uv` or a Python 3.11, 3.12 or 3.13 (with its `venv` module; on Debian or Ubuntu that is `apt install python3-venv`).
 
 ## What `./setup` does, step by step
 1. Works out the platform from `uname` and picks the `relate` 1.3.0 release file for it:
@@ -20,10 +20,10 @@ From a fresh clone on a Mac or on Linux:
    | Linux arm64 | `relate-linux-arm64` |
 
    Any other machine stops with one line saying so. Windows has a release file but is not supported here.
-2. Makes `.venv`. With `uv` on the path it uses `uv venv` with a Python from 3.11 to 3.13 already on the machine (a managed Python download is the last resort); without `uv` it uses the first of `python3.12`, `python3.13`, `python3.11`, `python3` on the path that is 3.11 to 3.13 and runs `python -m venv`. If none is found it says what to install and stops.
+2. Makes `.venv`. With `uv` on the path it uses `uv venv --no-python-downloads` with a Python from 3.11 to 3.13 already on the machine; if there is none, it stops with one line saying so. Without `uv` it uses the first of `python3.12`, `python3.13`, `python3.11`, `python3` on the path that is 3.11 to 3.13 and runs `python -m venv`. If none is found it says what to install and stops.
 3. Installs `requirements.txt` into `.venv` (every package pinned) with `uv pip install`, or with `pip` when there is no `uv`. Python wheels for `relate-db==1.3.0` exist for macOS arm64 and x86_64 and Linux x86_64 and arm64 (`cp39-abi3`, so any Python from 3.9 up), so nothing is compiled.
-4. Downloads `SHA256SUMS` from the release, then the `relate` file for this machine, into `.tools/relate.part`.
-5. Checks the file's SHA256 against the line for that file in `SHA256SUMS`. If they differ, it deletes the downloaded file and stops with one line (`setup stopped: the downloaded relate-... does not match SHA256SUMS (expected ..., got ...); it was deleted.`). If they match, it makes the file executable and moves it to `.tools/relate`.
+4. Downloads `SHA256SUMS` from the release. If `.tools/relate` is not already a file that matches, it deletes any `.tools/relate` there is, then downloads the `relate` file for this machine into `.tools/relate.part`.
+5. Checks the file's SHA256 against the line for that file in `SHA256SUMS`. If they differ, it deletes the download and stops with one line (`setup stopped: the downloaded relate-... does not match SHA256SUMS (expected ..., got ...); the download and any older .tools/relate were deleted.`), so no program is left in `.tools/`. If they match, it makes the file executable and moves it to `.tools/relate`. A failed download also leaves no `.tools/relate`.
 6. Prints how long it took and ends with `Run ./try`.
 
 `DO_NOT_TRACK=1` is set for everything `./setup` runs. `./try` sets it too.
@@ -50,7 +50,9 @@ Dates and runs are from `checks/fresh_clone.sh`, whose output is saved in `check
 | 2026-11-28 | Linux x86_64: `python:3.12-slim` container (emulated on the Apple silicon Mac), `git`, `curl`, `ca-certificates` added with `apt-get`, no `uv` | 3.12.16 | 62 s | 2 s, nothing changed | exit 0; output identical |
 | 2026-11-28 | Linux arm64: the same image, arm64 | 3.12.16 | 36 s | 0 s, nothing changed | exit 0; output identical |
 
-Also run by hand on 2026-11-28: a wrong SHA256 in a local copy of the release (stops with one line, no file left in `.tools/`), and `./try` on macOS arm64 under Python 3.12.8 and 3.13.2 (identical output). The test suite (`tests/test_setup_script.py`) repeats the wrong-SHA256 and second-run checks without a network.
+Also run by hand on 2026-11-28: a wrong SHA256 in a local copy of the release (stops with one line, no file left in `.tools/`), and `./try` on macOS arm64 under Python 3.12.8 and 3.13.2 (identical output). The test suite (`tests/test_setup_script.py`) repeats the wrong-SHA256 and second-run checks without a network, and checks that a wrong old `.tools/relate` plus a failed or mismatched download leaves no `.tools/relate`.
+
+`checks/fresh_clone.sh` compares the answers. It runs `./try` once in the checkout it is started from, then, in each fresh clone, compares that clone's `./try` output with it. Each run prints the Python version it used and then either `IDENTICAL` or `FAILED: the answers differ` followed by the difference; a difference makes the script exit 1.
 
 ## Not tested
 - Windows (a `relate` release file exists, but `./setup` does not handle it and nothing was run).

@@ -50,7 +50,7 @@ else
         say "making .venv with uv"
         rm -rf .venv
         uv venv --quiet --python ">=3.11,<3.14" --no-python-downloads .venv 2>/dev/null \
-            || uv venv --quiet --python 3.12 .venv \
+            || uv venv --quiet --python 3.12 --no-python-downloads .venv \
             || die "uv could not make .venv with Python 3.11, 3.12 or 3.13."
         uv pip install --quiet --python .venv/bin/python -r requirements.txt
     else
@@ -82,12 +82,12 @@ if [ -f .tools/relate ] && [ "$(hash_of .tools/relate)" = "$EXPECTED" ]; then
     say ".tools/relate is already there and matches SHA256SUMS; skipped"
 else
     say "downloading $ASSET"
-    rm -f .tools/relate.part
+    rm -f .tools/relate .tools/relate.part
     curl -sSfL --retry 3 --max-time 900 -o .tools/relate.part "$RELEASE_URL/$ASSET" || { rm -f .tools/relate.part; die "could not download $ASSET from $RELEASE_URL."; }
     GOT=$(hash_of .tools/relate.part)
     if [ "$GOT" != "$EXPECTED" ]; then
         rm -f .tools/relate.part
-        die "the downloaded $ASSET does not match SHA256SUMS (expected $EXPECTED, got $GOT); it was deleted."
+        die "the downloaded $ASSET does not match SHA256SUMS (expected $EXPECTED, got $GOT); the download and any older .tools/relate were deleted."
     fi
     chmod +x .tools/relate.part
     mv -f .tools/relate.part .tools/relate

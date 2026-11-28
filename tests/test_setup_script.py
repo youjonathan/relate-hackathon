@@ -69,6 +69,28 @@ def test_wrong_sha256_stops_with_one_line_and_leaves_no_file(tmp_path):
     assert list((work / ".tools").iterdir()) == []
 
 
+def test_wrong_old_file_and_failed_download_leaves_no_relate(tmp_path):
+    work, release = _clone_with_fake_release(tmp_path, None)
+    (work / ".tools").mkdir()
+    (work / ".tools" / "relate").write_bytes(b"an old program that does not match\n")
+    for f in release.iterdir():
+        if f.name != "SHA256SUMS":
+            f.unlink()
+    r = _run(work, release)
+    assert r.returncode == 1
+    assert list((work / ".tools").iterdir()) == []
+
+
+def test_wrong_old_file_and_mismatched_download_leaves_no_relate(tmp_path):
+    work, release = _clone_with_fake_release(tmp_path, "0" * 64)
+    (work / ".tools").mkdir()
+    (work / ".tools" / "relate").write_bytes(b"an old program that does not match\n")
+    r = _run(work, release)
+    assert r.returncode == 1
+    assert "does not match SHA256SUMS" in r.stderr
+    assert list((work / ".tools").iterdir()) == []
+
+
 def test_right_sha256_installs_and_second_run_skips(tmp_path):
     work, release = _clone_with_fake_release(tmp_path, None)
     first = _run(work, release)
