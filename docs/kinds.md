@@ -1,12 +1,12 @@
 # Kinds files
 
-A kinds file lists the kinds of item a project has, the fields of each kind and the links allowed between kinds. It is a TOML file in `kinds/`, read with Python's `tomllib`. `tests/test_kinds_files.py` checks every file there.
+A kinds file lists the kinds of item a project has, the fields of each kind and the links allowed between kinds. It is a TOML file, read with Python's `tomllib` by `kinds.load`. The two in `kinds/` are checked by `tests/test_kinds_files.py`; `tests/test_kinds.py` checks that `kinds.load` refuses each file that breaks a rule.
 
 ## Format
 Top-level keys, and only these:
 
 - `name`: the file's name, lowercase (`"shop"`, `"team"`).
-- `add_only`: true or false. True means records of these kinds are only ever added, never edited or removed.
+- `add_only`: true or false. True means items of these kinds are only ever added, never edited or removed.
 - `[kinds.<Kind>]` tables, each with `fields` (a list of field names) and, optionally, `named_by` (one of that kind's fields: one item per value of that field).
 - `[links]`: each key is a link name, each value a list of `[from kind, to kind]` pairs.
 
@@ -16,11 +16,35 @@ Rules the test checks:
 - No field is a reserved field (`schema.RESERVED_FIELDS`) and no field repeats within a kind.
 - `named_by` is one of its kind's fields.
 - No kind name is one of the gatekeeper's own kinds (`schema.SYSTEM_KINDS`) and no link name is one of its own links (`schema.SYSTEM_LINKS`). The permission queries tell system links apart by name, so a kinds file never reuses those names.
-- Every link pair is two kinds defined in the same file, and no pair repeats under one link.
+- Every link pair is two kind names (text) defined in the same file, and no pair repeats under one link.
+- A kind name is letters and digits only (no underscore, so the kind part of an id has no hyphen) and at most 20 characters. A copy name is at most 30 characters (`copy-init` refuses a longer one), so an id always fits the 64 characters of an id.
+- A kind name does not match one of the gatekeeper's own kinds once capitals are ignored (`HELPER`), and its lowercase name followed by a hyphen does not start a reserved id prefix (`schema.SYSTEM_ID_PREFIXES`).
+- A kind with `named_by` has that field and no other.
+- No two kinds have names that match when capitals are ignored, no two fields of a kind do, and every kind has at least one field.
+
+## Only added, named, timed
+These rules apply on a copy whose kinds file has `add_only = true` (the team's); the shop's kinds behave as they always did.
+
+- **Records are only ever added.** `edit_field`, `remove_item` and `remove_link` are invalid, with one plain reason ("team records are only ever added"). The slip grammar refuses `edit`, `remove` and `unlink` lines, naming the line. A record from another copy that tries one is refused on arrival (step `invalid`) and shows as a Refusal item.
+- **Ids carry the laptop's name.** On every copy, a new id the gatekeeper makes is `<lowercase kind>-<copy name>-<8 random hex>`. Only the check below is team-only: on an add-only copy, an `add_item` (a request, or a record arriving) is invalid unless its id starts with that prefix for the record's copy and ends in letters and digits only (no hyphen), so two laptops never pick the same name and no copy's ids can fall inside another's. A request may give its own `item_id` if it passes. The shop's copies accept any valid id, as before.
+- **A kind with `named_by` is named by that field.** `add_item` is invalid for it. `{"action": "add_if_absent", "kind": ..., "fields": {...}}` takes no `item_id`: the id is the lowercase kind, a hyphen and the first 16 hex characters of the sha256 of the named field's text (for File, `file-` and 16 hex characters of the path's hash), the same on every copy. If no item has that id the item is added; if one does, nothing changes and the action is still accepted (the outcome says it was already there). It is valid only for a kind with `named_by`, and is granted by the line that grants adding the kind (`add File (path)`). It is signed and logged like any action. Items of such a kind carry no `created_by`, so two copies that each add the same path and then sync hold identical graphs whichever record arrived first.
+- **Times come from the record.** A field named `at` is set by the gatekeeper to the record's own `at` (the signed time); a request that sets it is invalid, as with `created_by`. Every copy therefore holds the same time for the same item.
+
+## How a copy gets its kinds
+A copy checks everything by its own kinds file, not by the repo's.
+
+- `copy-init DIR --name NAME --owner-pub PATH [--kinds PATH]` checks the kinds file (default `kinds/shop.toml`), copies it into the copy folder as `kinds.toml` and writes its sha256 in `copy.toml` as `kinds_sha256`. A file that breaks a rule above makes no copy; the error names the file and the problem.
+- Every start of a copy (`serve`, `sync`, `rebuild`, `slip-install`) and every read-only command (`status`, `why`, `may`, `who-may`, `clashes`, `clash`, `compare`) loads `kinds.toml` first. If its sha256 is not the one in `copy.toml`, the command stops with one line saying the kinds file changed after the copy was made.
+- A copy folder made before kinds files has no `kinds.toml` and no `kinds_sha256`, and uses the shop's kinds.
+- `demo-setup` makes both copies with the shop's kinds.
+- `slip-sign` reads slips against `--kinds PATH` (default `kinds/shop.toml`), so a slip for a copy on the team's kinds is signed with `--kinds kinds/team.toml`.
+- Two copies that sync can hold different kinds files. Each checks every arriving record by its own file.
+
+`kinds.load(path)` reads a file into an immutable `kinds.Kinds` (name, `add_only`, the fields of each kind, `named_by`, the links and their pairs, and the file's sha256). `schema.KINDS` and `schema.LINKS` are the shop's, loaded from `kinds/shop.toml`; functions that check names take a `kinds` argument that defaults to the shop's.
 
 ## The two files
-- `kinds/shop.toml` is the made-up shop in the existing demo: Decision, Rule, Task, Note and CodeArea, exactly the `KINDS` and `LINKS` in `schema.py`. `add_only` is false.
-- `kinds/team.toml` is the team's: ideas, their versions, the choices in each version and the work helpers do under a choice. `add_only` is true.
+- `kinds/shop.toml` is the made-up shop in the existing demo: Decision, Rule, Task, Note and CodeArea, the kinds `schema.KINDS` and `schema.LINKS` hold. `add_only` is false.
+- `kinds/team.toml` is the team's: ideas, their versions, the choices in each version and the work agents do under a choice. `add_only` is true.
 
 ## The team's kinds
 `at` fields hold a UTC time as text, for example `2026-11-28T17:00:00Z` (the same form the change log uses).
@@ -30,11 +54,11 @@ Rules the test checks:
 | Idea | title, text | what the team is building |
 | Version | sentence, reason, at | one version of an idea: a person's signed sentence and the reason; may replace an earlier version |
 | Choice | title, text | a design choice: part of a version, or part of another choice |
-| Work | title, at | a task a helper took, under a choice |
+| Work | title, at | a task an agent took, under a choice |
 | File | path | a file a piece of work changed, recorded the first time; one item per path (`named_by = "path"`) |
-| Heard | at | a helper heard a version |
+| Heard | at | an agent heard a version |
 | Person | name | a teammate who can sign |
-| Agent | name, tool | an AI coding helper at work (the gatekeeper's own Helper kind is the signer on a laptop) |
+| Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
 
 ## The team's links
 | Link | From | To | What it means |
@@ -61,7 +85,7 @@ A change of mind adds a new Version. It has a REPLACES link to the version it re
 - A version is current when no version replaces it.
 - A choice is live when it has a PART_OF path (through any parent choices) to a current version and no current version DROPS it or any choice on that path. A choice nested under a dropped choice goes with it.
 
-## How a helper's work shows
+## How an agent's work shows
 An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time.
 
 ## Example

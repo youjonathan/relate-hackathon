@@ -16,9 +16,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import keys
 from .actions import (
-    Action, AddItem, AddLink, EditField, Facts, RemoveItem, RemoveLink,
+    Action, AddIfAbsent, AddItem, AddLink, EditField, Facts, RemoveItem, RemoveLink,
 )
-from .schema import KINDS, LINKS, RESERVED_FIELDS
+from .kinds import Kinds
+from .schema import RESERVED_FIELDS, SHOP
 
 HELPER_NAME = re.compile(r"\A[a-z][a-z0-9-]{0,63}\Z")
 
@@ -88,7 +89,7 @@ class Verdict:
 
 # ---- parsing ---------------------------------------------------------------
 
-def _parse_fields(kind: str, raw: str, line: str) -> tuple[str, ...]:
+def _parse_fields(kind: str, raw: str, line: str, kinds: Kinds) -> tuple[str, ...]:
     names = [n.strip() for n in raw.split(",")]
     if not raw.strip() or any(not n for n in names):
         raise SlipError(f'bad line "{line}": field list is empty or has a blank name')
@@ -97,37 +98,40 @@ def _parse_fields(kind: str, raw: str, line: str) -> tuple[str, ...]:
     for n in names:
         if n in RESERVED_FIELDS:
             raise SlipError(f'bad line "{line}": field "{n}" is set only by the gatekeeper')
-        if n not in KINDS[kind]:
+        if n not in kinds.fields[kind]:
             raise SlipError(f'bad line "{line}": {kind} has no field "{n}"')
     return tuple(sorted(names))
 
 
-def _need_kind(kind: str, line: str) -> None:
-    if kind not in KINDS:
+def _need_kind(kind: str, line: str, kinds: Kinds) -> None:
+    if kind not in kinds.fields:
         raise SlipError(f'bad line "{line}": unknown kind "{kind}"')
 
 
-def parse_grant(line: str) -> Grant:
+def parse_grant(line: str, kinds: Kinds = SHOP) -> Grant:
     """Parse one grant string; any problem raises SlipError naming the line."""
     if not isinstance(line, str):
         raise SlipError(f"bad line {line!r}: a grant must be a string")
+    if kinds.add_only and (m := re.match(r"(edit|remove|unlink)\b", line)):
+        raise SlipError(f'bad line "{line}": {kinds.name} records are only ever added, '
+                        f'so no slip can grant "{m[1]}"')
     if m := _ADD.fullmatch(line):
-        _need_kind(m[1], line)
-        return Grant("add", kind=m[1], fields=_parse_fields(m[1], m[2], line))
+        _need_kind(m[1], line, kinds)
+        return Grant("add", kind=m[1], fields=_parse_fields(m[1], m[2], line, kinds))
     if m := _EDIT.fullmatch(line):
-        _need_kind(m[2], line)
-        return Grant("edit", kind=m[2], fields=_parse_fields(m[2], m[3], line),
+        _need_kind(m[2], line, kinds)
+        return Grant("edit", kind=m[2], fields=_parse_fields(m[2], m[3], line, kinds),
                      own=m[1] is not None)
     if m := _REMOVE.fullmatch(line):
-        _need_kind(m[2], line)
+        _need_kind(m[2], line, kinds)
         return Grant("remove", kind=m[2], own=m[1] is not None)
     if m := _LINK.fullmatch(line):
         verb, a, link, b = m.groups()
-        _need_kind(a, line)
-        _need_kind(b, line)
-        if link not in LINKS:
+        _need_kind(a, line, kinds)
+        _need_kind(b, line, kinds)
+        if link not in kinds.links:
             raise SlipError(f'bad line "{line}": unknown link type "{link}"')
-        if (a, b) not in LINKS[link]:
+        if (a, b) not in kinds.links[link]:
             raise SlipError(f'bad line "{line}": {link} cannot join {a} to {b}')
         return Grant(verb, from_kind=a, link=link, to_kind=b)
     raise SlipError(f'bad line "{line}": not a grant in the slip grammar')
@@ -147,7 +151,7 @@ def _parse_key(text: object) -> Ed25519PublicKey:
             "slip: key is not the base64 of a 32-byte Ed25519 public key") from None
 
 
-def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
+def parse_slip(source: bytes, signer_key_id: str = "", kinds: Kinds = SHOP) -> Slip:
     """Parse slip bytes (signature NOT checked here)."""
     try:
         data = tomllib.loads(source.decode("utf-8"))
@@ -168,7 +172,7 @@ def parse_slip(source: bytes, signer_key_id: str = "") -> Slip:
         raise SlipError("slip: version must be a whole number, 1 or more")
     if not isinstance(allow, list):
         raise SlipError("slip: allow must be a list of strings")
-    grants = tuple(parse_grant(line) for line in allow)
+    grants = tuple(parse_grant(line, kinds) for line in allow)
     key = _parse_key(data["key"]) if "key" in data else None
     copy = data.get("copy")
     if "copy" in data and (not isinstance(copy, str) or not HELPER_NAME.fullmatch(copy)):
@@ -187,23 +191,24 @@ def _sig_path(toml_path: str | Path) -> Path:
     return p.with_name(p.name + ".sig")
 
 
-def sign_slip(toml_path: str | Path, owner_private_key) -> Path:
+def sign_slip(toml_path: str | Path, owner_private_key, kinds: Kinds = SHOP) -> Path:
     """The owner's action: write `<toml_path>.sig` over the exact file bytes."""
     try:
         source = Path(toml_path).read_bytes()
     except OSError as e:
         raise SlipError(f"cannot read slip {Path(toml_path).name}: {e.strerror}") from None
-    parse_slip(source)  # never sign a slip that no copy could use
+    parse_slip(source, kinds=kinds)  # never sign a slip that no copy could use
     sig = keys.sign(owner_private_key, source)
     out = _sig_path(toml_path)
     out.write_text(sig + "\n")
     return out
 
 
-def _load_bytes(source: bytes, signature_b64: str, owner_public_key) -> Slip:
+def _load_bytes(source: bytes, signature_b64: str, owner_public_key,
+                kinds: Kinds = SHOP) -> Slip:
     if not keys.verify(owner_public_key, source, signature_b64.strip()):
         raise SlipError("slip signature does not verify against the owner's key")
-    return parse_slip(source, keys.key_id(owner_public_key))
+    return parse_slip(source, keys.key_id(owner_public_key), kinds)
 
 
 def _read_pair(toml_path: str | Path) -> tuple[bytes, str]:
@@ -218,16 +223,17 @@ def _read_pair(toml_path: str | Path) -> tuple[bytes, str]:
         raise SlipError(f"cannot read the .sig file of slip {p.name}: not valid text") from None
 
 
-def load_slip(toml_path: str | Path, owner_public_key) -> Slip:
+def load_slip(toml_path: str | Path, owner_public_key, kinds: Kinds = SHOP) -> Slip:
     source, sig = _read_pair(toml_path)
-    return _load_bytes(source, sig, owner_public_key)
+    return _load_bytes(source, sig, owner_public_key, kinds)
 
 
 class SlipBook:
     """The newest valid slip per helper, and every valid slip seen as history."""
 
-    def __init__(self, owner_public_key):
+    def __init__(self, owner_public_key, kinds: Kinds = SHOP):
         self._owner = owner_public_key
+        self._kinds = kinds
         self._slips: dict[str, Slip] = {}
         self._broken: dict[str, int] = {}  # helper -> version that conflicted
         # history: helper -> version -> {slip bytes: slip}; never read by a decision
@@ -239,7 +245,7 @@ class SlipBook:
 
     def add_bytes(self, toml_bytes: bytes, signature_b64: str) -> bool:
         """True if the slip was stored; False if ignored (older or identical)."""
-        slip = _load_bytes(toml_bytes, signature_b64, self._owner)
+        slip = _load_bytes(toml_bytes, signature_b64, self._owner, self._kinds)
         h = slip.helper
         self._seen.setdefault(h, {}).setdefault(slip.version, {})[slip.source] = slip
         if h in self._broken:
@@ -285,7 +291,7 @@ class SlipBook:
 
     def check(self, helper: str, action: Action, facts: Facts) -> "Verdict":
         return check(self.current(helper), helper, action, facts,
-                     conflict=self.conflict(helper))
+                     conflict=self.conflict(helper), kinds=self._kinds)
 
     def load_dir(self, path: str | Path) -> list[str]:
         """Add every *.toml in a folder; returns one error text per bad file."""
@@ -342,7 +348,7 @@ def _own_ok(g: Grant, helper: str, facts: Facts) -> bool:
     return not g.own or facts.target_created_by == helper
 
 
-def _needs(grants, helper, action, facts) -> tuple[list[str], list[str]] | str:
+def _needs(grants, helper, action, facts, kinds: Kinds) -> tuple[list[str], list[str]] | str:
     """(matched, missing) lines, or a string saying which facts are missing."""
     matched: list[str] = []
     missing: list[str] = []
@@ -355,8 +361,8 @@ def _needs(grants, helper, action, facts) -> tuple[list[str], list[str]] | str:
         missing.append(Grant(verb, from_kind=a, link=link, to_kind=b).line())
 
     match action:
-        case AddItem():
-            if action.kind not in KINDS:
+        case AddItem() | AddIfAbsent():
+            if action.kind not in kinds.fields:
                 return f"unknown kind {action.kind!r}"
             wanted = set(action.fields)
             adds = [g for g in grants if g.verb == "add" and g.kind == action.kind]
@@ -364,7 +370,7 @@ def _needs(grants, helper, action, facts) -> tuple[list[str], list[str]] | str:
                 if adds:
                     matched.append(adds[0].line())
                 else:
-                    first = sorted(KINDS[action.kind])[0]
+                    first = sorted(kinds.fields[action.kind])[0]
                     missing.append(Grant("add", kind=action.kind, fields=(first,)).line())
             else:
                 covered = set().union(*(g.fields for g in adds)) if adds else set()
@@ -407,25 +413,25 @@ def _needs(grants, helper, action, facts) -> tuple[list[str], list[str]] | str:
     return matched, missing
 
 
-def _bad_link_text(a: str | None, link: str, b: str | None) -> str | None:
+def _bad_link_text(a: str | None, link: str, b: str | None, kinds: Kinds) -> str | None:
     if a is None or b is None:
         return None  # missing kinds are handled by _needs
-    if (a, b) not in LINKS.get(link, frozenset()):
+    if (a, b) not in kinds.links.get(link, frozenset()):
         return f"{link} cannot join {a} to {b}"
     return None
 
 
-def _impossible_link(action: Action, facts: Facts) -> str | None:
+def _impossible_link(action: Action, facts: Facts, kinds: Kinds) -> str | None:
     """Text naming a link the schema does not allow, or None. Never offer a slip line for it.
 
     Covers link actions only; a removed item's attached links are `_forbidden_attached`.
     """
     if isinstance(action, (AddLink, RemoveLink)):
-        return _bad_link_text(facts.from_kind, action.link, facts.to_kind)
+        return _bad_link_text(facts.from_kind, action.link, facts.to_kind, kinds)
     return None
 
 
-def _forbidden_attached(action: Action, facts: Facts) -> tuple[str | None, Facts]:
+def _forbidden_attached(action: Action, facts: Facts, kinds: Kinds) -> tuple[str | None, Facts]:
     """For a removal: text naming an attached link the schema forbids (or None), and the
     facts with such links left out, so no slip line is ever asked for them."""
     if not isinstance(action, RemoveItem):
@@ -434,7 +440,7 @@ def _forbidden_attached(action: Action, facts: Facts) -> tuple[str | None, Facts
     for a in facts.attached_links:
         ends = (facts.target_kind, a.other_kind) if a.direction == "out" \
             else (a.other_kind, facts.target_kind)
-        text = _bad_link_text(ends[0], a.link, ends[1])
+        text = _bad_link_text(ends[0], a.link, ends[1], kinds)
         if text is None:
             keep.append(a)
         elif bad is None:
@@ -443,7 +449,7 @@ def _forbidden_attached(action: Action, facts: Facts) -> tuple[str | None, Facts
 
 
 def check(slip: Slip | None, helper: str, action: Action, facts: Facts,
-          conflict: int | None = None) -> Verdict:
+          conflict: int | None = None, kinds: Kinds = SHOP) -> Verdict:
     """Decide whether `helper` may do `action`. Assumes validate() passed; fails closed.
 
     `conflict` is the version at which two different signed slips clashed (SlipBook.conflict).
@@ -452,13 +458,13 @@ def check(slip: Slip | None, helper: str, action: Action, facts: Facts,
         return _refuse(helper, None, f"{helper}: slips conflict",
                        f"Two different signed slips claim version {conflict} for {helper}; "
                        "every write is refused until a newer version arrives.")
-    if (bad := _impossible_link(action, facts)) is not None:
+    if (bad := _impossible_link(action, facts, kinds)) is not None:
         return _refuse(helper, slip.version if slip else None,
                        f"{helper}: impossible link",
                        f"The schema does not allow it ({bad}), so no slip line can grant it.")
-    forbidden, facts = _forbidden_attached(action, facts)
+    forbidden, facts = _forbidden_attached(action, facts, kinds)
     grants = slip.grants if slip is not None and slip.helper == helper else ()
-    result = _needs(grants, helper, action, facts)
+    result = _needs(grants, helper, action, facts, kinds)
     if isinstance(result, str):
         return _refuse(helper, slip.version if slip else None,
                        f"{helper} cannot be checked",
