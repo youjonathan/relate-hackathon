@@ -19,11 +19,11 @@ def _live(var: str) -> str:
     """A choice is live: a PART_OF path to a current version, and no current version DROPS it
     or any choice on that path."""
     return (f"(EXISTS {{ MATCH ({var})-[:PART_OF*1..]->(cv:Version) WHERE {_CURRENT % 'cv'} }} "
-            f"AND NOT EXISTS {{ MATCH ({var})-[:PART_OF*0..]->(:Choice)<-[:DROPS]-(dv:Version) "
-            f"WHERE {_CURRENT % 'dv'} }})")
+            f"AND NOT EXISTS {{ MATCH ({var})-[:PART_OF*0..]->(:Choice)<-[:DROPS]-(xv:Version) "
+            f"WHERE {_CURRENT % 'xv'} }})")
 
 
-# how one path is returned: its items from the version to the helper, and each link with its real direction
+# how a path is returned: its items from the version to the helper, and each link with its real direction
 _PATH = ("[n IN nodes(p) | {id: n.id, kind: labels(n)[0], name: coalesce(n.title, n.name, n.path, n.id)}] AS items, "
          "[r IN relationships(p) | {link: type(r), from: startNode(r).id, to: endNode(r).id}] AS links")
 
@@ -55,25 +55,54 @@ WORKS = (
     "RETURN a.id AS agent, a.name AS agent_name, a.tool AS tool, w.id AS work, w.title AS work_title, "
     "c.id AS choice, c.title AS choice_title ORDER BY agent, work, choice")
 
+# how a choice went out: from the version back through REPLACES to the version that DROPS it
+# (or a choice above it); `dv` is that version. Not every non-live choice has such a path.
+_DROP_PATH = "(:Version {id: $v})-[:REPLACES*0..]->(dv:Version)-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(%s)"
+_NODE = "{id: n.id, kind: labels(n)[0], name: coalesce(n.title, n.name, n.path, n.id)}"
+_REL = "{link: type(r), from: startNode(r).id, to: endNode(r).id}"
+
+
+def _joined(*tail: str) -> str:
+    """The path's items and links followed by the given tail items and links (a null path stays null)."""
+    items = ", ".join(t for t in tail[0::2])
+    links = ", ".join(t for t in tail[1::2])
+    return (f"[n IN nodes(p) | {_NODE}] + [{items}] AS items, "
+            f"[r IN relationships(p) | {_REL}] + [{links}] AS links")
+
+
+def _item(var: str, kind: str, name: str) -> str:
+    return f"{{id: {var}.id, kind: '{kind}', name: {name}}}"
+
+
 STOPS = (
-    "MATCH p = (:Version {id: $v})-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(c:Choice)<-[:SERVES]-(w:Work)<-[:TOOK]-(a:Agent) "
-    f"RETURN a.id AS agent, w.id AS work, c.id AS choice, {_PATH} ORDER BY agent, work, choice")
+    "MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) "
+    f"WHERE NOT {_live('c')} "
+    f"OPTIONAL MATCH p = {_DROP_PATH % 'c'} "
+    "RETURN a.id AS agent, w.id AS work, c.id AS choice, dv.id AS dropped_by, "
+    + _joined(_item("w", "Work", "w.title"), "{link: 'SERVES', from: w.id, to: c.id}",
+              _item("a", "Agent", "a.name"), "{link: 'TOOK', from: a.id, to: w.id}")
+    + " ORDER BY agent, work, choice, dropped_by")
 
 WARNINGS_SHARED_FILE = (
-    "MATCH p = (:Version {id: $v})-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(dc:Choice)<-[:SERVES]-(dw:Work)"
-    "-[:CHANGED]->(f:File)<-[:CHANGED]-(w:Work)<-[:TOOK]-(a:Agent) "
+    "MATCH (dw:Work)-[:SERVES]->(dc:Choice) "
+    f"WHERE NOT {_live('dc')} "
+    "MATCH (dw)-[:CHANGED]->(f:File)<-[:CHANGED]-(w:Work)<-[:TOOK]-(a:Agent) "
     "MATCH (w)-[:SERVES]->(lc:Choice) "
     f"WHERE w <> dw AND {_live('lc')} "
+    f"OPTIONAL MATCH p = {_DROP_PATH % 'dc'}<-[:SERVES]-(dw)-[:CHANGED]->(f)<-[:CHANGED]-(w)<-[:TOOK]-(a) "
     "RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.path AS file, dw.title AS dropped_work, "
-    f"dc.id AS dropped_choice, dc.title AS dropped_title, {_PATH} "
-    "ORDER BY agent, work, file, dropped_choice")
+    "dc.id AS dropped_choice, dc.title AS dropped_title, dv.id AS dropped_by, "
+    f"[n IN nodes(p) | {_NODE}] AS items, [r IN relationships(p) | {_REL}] AS links "
+    "ORDER BY agent, work, file, dropped_choice, dropped_by")
 
 WARNINGS_NEEDS = (
-    "MATCH p = (:Version {id: $v})-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(dc:Choice)<-[:NEEDS*1..]-(lc:Choice)"
-    "<-[:SERVES]-(w:Work)<-[:TOOK]-(a:Agent) "
-    f"WHERE {_live('lc')} "
+    "MATCH (dc:Choice)<-[:NEEDS*1..]-(lc:Choice)<-[:SERVES]-(w:Work)<-[:TOOK]-(a:Agent) "
+    f"WHERE NOT {_live('dc')} AND {_live('lc')} "
+    f"OPTIONAL MATCH p = {_DROP_PATH % 'dc'}<-[:NEEDS*1..]-(lc)<-[:SERVES]-(w)<-[:TOOK]-(a) "
     "RETURN a.id AS agent, w.id AS work, lc.id AS choice, lc.title AS choice_title, "
-    f"dc.id AS needed, dc.title AS needed_title, {_PATH} ORDER BY agent, work, needed")
+    f"dc.id AS needed, dc.title AS needed_title, dv.id AS dropped_by, "
+    f"[n IN nodes(p) | {_NODE}] AS items, [r IN relationships(p) | {_REL}] AS links "
+    "ORDER BY agent, work, needed, dropped_by")
 
 CARRY_ON = (
     "MATCH p = (:Version {id: $v})<-[:PART_OF*1..]-(lc:Choice)<-[:SERVES]-(w:Work)<-[:TOOK]-(a:Agent) "
@@ -179,20 +208,21 @@ def sort_version(conn, version_id: str) -> dict:
             w["answer"] = answer
         if why is not None:
             reasons.setdefault(row["work"], []).append(why)
-        paths.setdefault(row["agent"], {}).setdefault(answer, []).append(row)
+        if row["items"] is not None:
+            paths.setdefault(row["agent"], {}).setdefault(answer, []).append(row)
 
     for r in stops(conn, version_id):
         title = next((c["title"] for c in works[r["work"]]["choices"] if c["id"] == r["choice"]), None)
         note("stop", r, {"answer": "stop", "way": "dropped choice", "choice": r["choice"],
-                         "choice_title": title})
+                         "choice_title": title, "dropped_by": r["dropped_by"]})
     for r in warnings_shared_file(conn, version_id):
         note("warning", r, {"answer": "warning", "way": "shared file", "file": r["file"],
                             "dropped_choice": r["dropped_choice"], "dropped_title": r["dropped_title"],
-                            "dropped_work": r["dropped_work"]})
+                            "dropped_work": r["dropped_work"], "dropped_by": r["dropped_by"]})
     for r in warnings_needs(conn, version_id):
         note("warning", r, {"answer": "warning", "way": "needs", "choice": r["choice"],
                             "choice_title": r["choice_title"], "needed": r["needed"],
-                            "needed_title": r["needed_title"]})
+                            "needed_title": r["needed_title"], "dropped_by": r["dropped_by"]})
     for r in carry_on(conn, version_id):
         note("carry on", r, None)
 
@@ -205,7 +235,7 @@ def sort_version(conn, version_id: str) -> dict:
             w["why"] = reasons.get(w["id"], [])
         why = [x for w in ag["works"] if w["answer"] == answer for x in w["why"]] if answer else []
         path = None
-        if answer:
+        if answer and paths.get(ag["id"], {}).get(answer):
             best = _shortest(paths[ag["id"]][answer])
             path = {"items": best["items"], "links": best["links"]}
         h = hear.get(ag["id"], {"heard": False, "at": None})

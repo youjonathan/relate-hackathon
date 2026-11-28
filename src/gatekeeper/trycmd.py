@@ -29,7 +29,7 @@ def _name(item: dict) -> str:
     """An item as a plain name: its kind and its name, cut short."""
     kind, name = item["kind"], short(item["name"])
     if kind == "Version":
-        return _label(item["id"])
+        return "draft" if item["id"] == sorting.DRAFT_ID else _label(item["id"])
     if kind == "Agent":
         return name
     return f'{kind.lower()} {name}' if kind == "File" else f'{kind.lower()} "{name}"'
@@ -47,15 +47,21 @@ def _light(path: dict) -> str:
     return " ".join(parts)
 
 
+def _by(version_id: str | None) -> str:
+    if version_id is None:
+        return "not part of the current version"
+    return "dropped by this draft" if version_id == sorting.DRAFT_ID else f"dropped by {_label(version_id)}"
+
+
 def _why(a: dict) -> str:
     ways, files = [], {}
     for w in a["why"]:
         if w["way"] == "dropped choice":
-            ways.append(f'its work serves "{short(w["choice_title"])}", which the version drops')
+            ways.append(f'its work serves "{short(w["choice_title"])}", {_by(w["dropped_by"])}')
         elif w["way"] == "shared file":
-            files.setdefault(w["file"], []).append(f'"{short(w["dropped_title"])}"')
+            files.setdefault(w["file"], []).append(f'"{short(w["dropped_title"])}" ({_by(w["dropped_by"])})')
         else:
-            ways.append(f'"{short(w["choice_title"])}" needs "{short(w["needed_title"])}", which the version drops')
+            ways.append(f'"{short(w["choice_title"])}" needs "{short(w["needed_title"])}", {_by(w["dropped_by"])}')
     for file, titles in files.items():
         ways.append(f"its work changed {short(file)}, which work for the dropped "
                     + " and ".join(dict.fromkeys(titles)) + " also changed")

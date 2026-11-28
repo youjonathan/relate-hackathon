@@ -130,12 +130,17 @@ def test_what_if_leaves_the_graph_exactly_as_it_was(conn):
     assert snapshot(conn) == before
     assert conn.autocommit is True
     assert res["draft"] and res["version"]["id"] == sorting.DRAFT_ID
-    a = answers(res)
-    assert a["priya-claude-2"] == "stop"          # the dashboard's own helper
-    assert a["theo-codex-2"] == "carry on"
-    # the draft only names choices of version 2; the two helpers under choices version 2 dropped have no answer
-    assert a["theo-codex-1"] is None and a["priya-claude-1"] is None
-    assert res["coverage"] == {"with_work": 5, "sorted": 3, "heard": 0}
+    assert answers(res) == {
+        "priya-claude-1": "stop", "theo-codex-1": "stop", "priya-claude-2": "stop",
+        "maya-opencode": "warning", "theo-codex-2": "carry on"}
+    by = {x["id"]: x for x in res["agents"]}
+    assert by["priya-claude-1"]["why"][0]["dropped_by"] == "version-2"
+    assert by["priya-claude-2"]["why"][0]["dropped_by"] == sorting.DRAFT_ID
+    assert [(w["way"], w["needed"]) for w in by["maya-opencode"]["why"]] == [("needs", "google-sign-in")]
+    assert [i["id"] for i in by["theo-codex-1"]["path"]["items"]] == [
+        sorting.DRAFT_ID, "version-2", "google-sign-in", "work-google-sign-in", "theo-codex-1"]
+    assert [l["link"] for l in by["theo-codex-1"]["path"]["links"]] == ["REPLACES", "DROPS", "SERVES", "TOOK"]
+    assert res["coverage"] == {"with_work": 5, "sorted": 5, "heard": 0}
     # still usable, and the real answers are unchanged
     assert answers(sorting.sort_version(conn, "version-2")) == EXPECTED
 

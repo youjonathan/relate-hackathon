@@ -45,7 +45,12 @@ def test_whatif_with_flags_says_nothing_was_saved():
     assert r.returncode == 0
     assert 'Sentence: "no dashboard for now"' in r.stdout
     assert "Nothing was saved" in r.stdout
-    assert "3 of 5 helpers with work sorted; 0 of 5 have heard the draft" in r.stdout
+    assert "5 of 5 helpers with work sorted; 0 of 5 have heard the draft" in r.stdout
+    out = r.stdout
+    assert "STOP: 3 of 5" in out and "WARNING: 1 of 5" in out and "CARRY ON: 1 of 5" in out
+    assert out.count("dropped by version 2") >= 3 and 'serves "dashboard", dropped by this draft' in out
+    assert 'draft -REPLACES-> version 2 -DROPS-> choice "Google sign-in"' in out
+    assert '"reminders" needs "Google sign-in"' in out
 
 
 def test_whatif_asks_by_name_or_number():
