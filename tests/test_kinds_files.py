@@ -1,0 +1,124 @@
+"""The kinds files in kinds/ (docs/kinds.md): format, names, and what each must hold."""
+
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import schema
+
+KINDS_DIR = Path(__file__).parent.parent / "kinds"
+FILES = ["shop", "team"]
+
+
+def load(name: str) -> dict:
+    with open(KINDS_DIR / f"{name}.toml", "rb") as f:
+        return tomllib.load(f)
+
+
+@pytest.fixture(params=FILES)
+def data(request):
+    return load(request.param)
+
+
+def test_top_level_keys(data):
+    assert set(data) <= {"name", "add_only", "kinds", "links"}
+    assert isinstance(data["name"], str) and data["name"] == data["name"].lower()
+    assert isinstance(data["add_only"], bool)
+    assert isinstance(data["kinds"], dict) and isinstance(data["links"], dict)
+
+
+def test_name_matches_file(data):
+    assert data["name"] in FILES
+
+
+def test_kind_tables(data):
+    for kind, table in data["kinds"].items():
+        assert set(table) <= {"fields", "named_by"}, kind
+        assert isinstance(table["fields"], list), kind
+        assert all(isinstance(f, str) for f in table["fields"]), kind
+        if "named_by" in table:
+            assert table["named_by"] in table["fields"], kind
+
+
+def test_names_are_identifiers(data):
+    for kind, table in data["kinds"].items():
+        assert schema.IDENTIFIER.match(kind), kind
+        for field in table["fields"]:
+            assert schema.IDENTIFIER.match(field), (kind, field)
+    for link in data["links"]:
+        assert schema.IDENTIFIER.match(link), link
+
+
+def test_fields_not_reserved_or_repeated(data):
+    for kind, table in data["kinds"].items():
+        fields = table["fields"]
+        assert not set(fields) & schema.RESERVED_FIELDS, kind
+        assert len(fields) == len(set(fields)), kind
+
+
+def test_no_system_names(data):
+    assert not set(data["kinds"]) & set(schema.SYSTEM_KINDS)
+    assert not set(data["links"]) & set(schema.SYSTEM_LINKS)
+
+
+def test_link_pairs(data):
+    for link, pairs in data["links"].items():
+        assert isinstance(pairs, list), link
+        seen = set()
+        for pair in pairs:
+            assert isinstance(pair, list) and len(pair) == 2, (link, pair)
+            assert all(k in data["kinds"] for k in pair), (link, pair)
+            assert tuple(pair) not in seen, (link, pair)
+            seen.add(tuple(pair))
+
+
+def test_shop_equals_schema():
+    data = load("shop")
+    assert data["name"] == "shop"
+    assert data["add_only"] is False
+    assert all("named_by" not in t for t in data["kinds"].values())
+    assert {k: set(t["fields"]) for k, t in data["kinds"].items()} == {
+        k: set(v) for k, v in schema.KINDS.items()
+    }
+    assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == {
+        k: set(v) for k, v in schema.LINKS.items()
+    }
+
+
+TEAM_KINDS = {
+    "Idea": ["title", "text"],
+    "Version": ["sentence", "reason", "at"],
+    "Choice": ["title", "text"],
+    "Work": ["title", "at"],
+    "File": ["path"],
+    "Heard": ["at"],
+    "Person": ["name"],
+    "Agent": ["name", "tool"],
+}
+
+TEAM_LINKS = {
+    "OF": {("Version", "Idea"), ("Heard", "Version")},
+    "REPLACES": {("Version", "Version")},
+    "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
+    "DROPS": {("Version", "Choice")},
+    "NEEDS": {("Choice", "Choice")},
+    "SERVES": {("Work", "Choice")},
+    "TOOK": {("Agent", "Work")},
+    "CHANGED": {("Work", "File")},
+    "HEARD": {("Agent", "Heard")},
+    "SIGNED_BY": {("Version", "Person")},
+    "WORKS_FOR": {("Agent", "Person")},
+}
+
+
+def test_team_content():
+    data = load("team")
+    assert data["name"] == "team"
+    assert data["add_only"] is True
+    assert {k: t["fields"] for k, t in data["kinds"].items()} == TEAM_KINDS
+    assert {k: t["named_by"] for k, t in data["kinds"].items() if "named_by" in t} == {
+        "File": "path"
+    }
+    assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
+    assert len(data["kinds"]) == 8 and len(data["links"]) == 11

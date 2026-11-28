@@ -1,0 +1,49 @@
+# The team's kinds and links: ideas, versions, choices and the work done under them.
+name = "team"
+add_only = true
+
+# what the team is building
+[kinds.Idea]
+fields = ["title", "text"]
+
+# one version of an idea: a person's signed sentence and the reason; may replace an earlier version
+[kinds.Version]
+fields = ["sentence", "reason", "at"]
+
+# a design choice: part of a version, or part of another choice
+[kinds.Choice]
+fields = ["title", "text"]
+
+# a task a helper took, under a choice
+[kinds.Work]
+fields = ["title", "at"]
+
+# a file a piece of work changed, recorded the first time; one item per path
+[kinds.File]
+fields = ["path"]
+named_by = "path"
+
+# a helper heard a version
+[kinds.Heard]
+fields = ["at"]
+
+# a teammate who can sign
+[kinds.Person]
+fields = ["name"]
+
+# an AI coding helper at work (the gatekeeper's own Helper kind is the signer on a laptop)
+[kinds.Agent]
+fields = ["name", "tool"]
+
+[links]
+OF        = [["Version", "Idea"], ["Heard", "Version"]]
+REPLACES  = [["Version", "Version"]]
+PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
+DROPS     = [["Version", "Choice"]]
+NEEDS     = [["Choice", "Choice"]]
+SERVES    = [["Work", "Choice"]]
+TOOK      = [["Agent", "Work"]]
+CHANGED   = [["Work", "File"]]
+HEARD     = [["Agent", "Heard"]]
+SIGNED_BY = [["Version", "Person"]]
+WORKS_FOR = [["Agent", "Person"]]
