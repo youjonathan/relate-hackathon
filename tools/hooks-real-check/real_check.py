@@ -115,7 +115,10 @@ def run_session(world, folder, label, choice, title, next_text, next_version):
         if sentence in text.replace("\\\"", "\"") or sentence in text:
             carrying.append((i, kind))
     result = next((e for e in events if e.get("type") == "result"), {})
-    say(f"[{label}] the person signed {next_version} at {signed.get('at')} (after one.txt appeared)")
+    say(f"[{label}] the person signed {next_version} at {signed['at']} (after one.txt appeared)" if signed
+        else f"[{label}] one.txt never appeared, so nothing was signed")
+    if result.get("is_error") or not order:
+        say(f"[{label}] the helper did not run its steps: {(result.get('result') or out.stderr or '').strip()[:200]!r}")
     say(f"[{label}] tool calls in order: " + "; ".join(f"#{i} {name}" for i, name in order))
     say(f"[{label}] events in the session's own output that carry the signer's words: "
         + (", ".join(f"#{i} {k}" for i, k in carrying) or "none"))

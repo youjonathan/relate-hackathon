@@ -1,0 +1,28 @@
+started the gatekeeper (up) with process id 7723
+signed version 1 (a person, with a software passkey): volunteers use an app
+/private/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/hooks-real-check.z0CGN8/proj: hooks installed (tell mode)
+/private/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/hooks-real-check.z0CGN8/proj-two: hooks installed (tell mode)
+installed in 2 of 2 working folders
+/private/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/hooks-real-check.z0CGN8/proj: hooks installed (tell mode, copy /private/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/hooks-real-check.z0CGN8/world/laptop, person maya, 3 entries)
+/private/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/hooks-real-check.z0CGN8/proj-two: hooks installed (tell mode, copy /private/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/hooks-real-check.z0CGN8/world/laptop, person maya, 3 entries)
+2 of 2 working folders have the hooks
+[folder 1] starting a real Claude Code helper (haiku) in proj, session c031586d
+[folder 1] the person signed version-laptop-v2 at None (after one.txt appeared)
+[folder 1] tool calls in order: 
+[folder 1] events in the session's own output that carry the signer's words: none
+[folder 1] the helper's final reply: 'Failed to authenticate: OAuth session expired and could not be refreshed'
+[folder 1] graph: Agent {'name': 'proj c031586d', 'tool': 'claude-code'}
+[folder 1] graph: took []
+[folder 1] graph: Heard items [{'version': 'version-laptop-v1', 'at': '2026-11-28T21:25:55Z'}]
+[folder 1] RESULT: FAIL: Heard item for version-laptop-v2 is missing; the signer's sentence is not in its output
+[folder 2] starting a real Claude Code helper (haiku) in proj-two, session ea177d06
+[folder 2] the person signed version-laptop-v3 at None (after one.txt appeared)
+[folder 2] tool calls in order: 
+[folder 2] events in the session's own output that carry the signer's words: none
+[folder 2] the helper's final reply: 'Failed to authenticate: OAuth session expired and could not be refreshed'
+[folder 2] graph: Agent {'name': 'proj-two ea177d06', 'tool': 'claude-code'}
+[folder 2] graph: took []
+[folder 2] graph: Heard items [{'version': 'version-laptop-v1', 'at': '2026-11-28T21:27:07Z'}]
+[folder 2] RESULT: FAIL: Heard item for version-laptop-v3 is missing; the signer's sentence is not in its output
+OVERALL: FAIL: 0 of 2 working folders showed a real helper hearing a signed change
+stopped the gatekeeper (process id 7723), exit code 0

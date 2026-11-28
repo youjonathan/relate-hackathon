@@ -236,7 +236,7 @@ def test_a_prompt_hears_a_change_too_and_a_warning_names_its_reason(world, ups):
     out, _, _ = hook(world, "UserPromptSubmit", session=other, extra={"prompt": "hi"})
     text = context(out)
     assert "by text message; no app for volunteers" in text
-    assert "warning:" in text and '"shared.py"' in text and '"drag-to-swap"' in text
+    assert "warning:" in text and 'its work changed shared.py' in text and '"drag-to-swap"' in text
     assert heard_versions(world, other)[-1] == "version-laptop-v2"
 
 
