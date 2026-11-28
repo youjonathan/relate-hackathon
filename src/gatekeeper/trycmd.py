@@ -47,24 +47,33 @@ def _light(path: dict) -> str:
     return " ".join(parts)
 
 
-def _by(version_id: str | None) -> str:
-    if version_id is None:
-        return "not part of the current version"
-    return "dropped by this draft" if version_id == sorting.DRAFT_ID else f"dropped by {_label(version_id)}"
+def _vname(version_id: str) -> str:
+    return "this draft" if version_id == sorting.DRAFT_ID else _label(version_id)
+
+
+def _by(fate: dict) -> str:
+    if fate["kind"] == "dropped":
+        return f"dropped by {_vname(fate['version'])}"
+    if fate["kind"] == "left out":
+        return f"left out of {_vname(fate['version'])}"
+    return "not part of any version"
 
 
 def _why(a: dict) -> str:
     ways, files = [], {}
     for w in a["why"]:
         if w["way"] == "dropped choice":
-            ways.append(f'its work serves "{short(w["choice_title"])}", {_by(w["dropped_by"])}')
+            ways.append(f'its work serves "{short(w["choice_title"])}", {_by(w["fate"])}')
         elif w["way"] == "shared file":
-            files.setdefault(w["file"], []).append(f'"{short(w["dropped_title"])}" ({_by(w["dropped_by"])})')
+            files.setdefault(w["file"], []).extend(
+                f'"{short(d["title"])}" ({_by(d["fate"])})' for d in w["dropped"])
         else:
-            ways.append(f'"{short(w["choice_title"])}" needs "{short(w["needed_title"])}", {_by(w["dropped_by"])}')
+            more = f" (through {w['through']} other choice{'s' if w['through'] > 1 else ''})" if w["through"] else ""
+            ways.append(f'"{short(w["choice_title"])}" needs "{short(w["needed_title"])}"{more}, {_by(w["fate"])}')
     for file, titles in files.items():
-        ways.append(f"its work changed {short(file)}, which work for the dropped "
-                    + " and ".join(dict.fromkeys(titles)) + " also changed")
+        titles = list(dict.fromkeys(titles))
+        shown = " and ".join(titles) if len(titles) <= 3 else ", ".join(titles[:3]) + f" and {len(titles) - 3} more"
+        ways.append(f"its work changed {short(file)}, which work for the dropped {shown} also changed")
     return "; ".join(dict.fromkeys(ways))
 
 
@@ -72,9 +81,15 @@ def _heard(a: dict, label: str) -> str:
     return f"heard {label} at {a['heard_at']}" if a["heard"] else f"has not heard {label}"
 
 
-def _query(text: str, version_id: str) -> list[str]:
-    note = f" (with $v = {version_id!r})" if "$v" in text else ""
-    return [f"  The query{note}:"] + [f"    {line}" for line in _clauses(text)]
+_PARAMS = {"$live": "the ids of the live choices", "$frontier": "the choices just found",
+           "$ids": "the choices asked about", "$versions": "the versions back from the current ones"}
+
+
+def _query(text: str, version_id: str, after: str = "") -> list[str]:
+    given = ([f"$v = {version_id!r}"] if "$v" in text else []) + [
+        f"{n} = {what}" for n, what in _PARAMS.items() if n in text]
+    note = " (with " + ", ".join(given) + ")" if given else ""
+    return [f"  The query{note}:"] + [f"    {line}" for line in _clauses(text)] + ([f"  {after}"] if after else [])
 
 
 def _clauses(text: str) -> list[str]:
@@ -95,6 +110,12 @@ def report(res: dict) -> list[str]:
     v = res["version"]
     label = "the draft" if res.get("draft") else _label(v["id"])
     out = []
+    if res.get("fork"):
+        cur = "; ".join(f'{_label(c["id"])} (signed by {c["signer"]}: "{short(c["sentence"], 60)}")'
+                        for c in res["current_versions"])
+        out += [f"FORK: this idea has {len(res['current_versions'])} current versions, and no version replaces "
+                f"them: {cur}.", "A person must pick one. The sorting below is for "
+                f"{_vname(v['id'])}; a choice counts as live if it is live under any current version.", ""]
     if res.get("draft"):
         out.append(f'The draft (a what-if) replaces the current version. Sentence: "{v["sentence"]}"')
     else:
@@ -104,8 +125,8 @@ def report(res: dict) -> list[str]:
     out.append("It drops: " + (", ".join(dropped) if dropped else "nothing") + ".")
     agents = res["agents"]
     blocks = [
-        ("STOP", "stop", [sorting.STOPS]),
-        ("WARNING", "warning", [sorting.WARNINGS_SHARED_FILE, sorting.WARNINGS_NEEDS]),
+        ("STOP", "stop", [sorting.LIVE_CHOICES, sorting.STOPS]),
+        ("WARNING", "warning", [sorting.FILES_OF_NON_LIVE, sorting.FILES_OF_LIVE, sorting.NEEDS_STEP]),
         ("CARRY ON", "carry on", [sorting.CARRY_ON])]
     for title, answer, queries in blocks:
         mine = [a for a in agents if a["answer"] == answer]
@@ -116,15 +137,17 @@ def report(res: dict) -> list[str]:
             if answer != "carry on":
                 line += f": {_why(a)}"
             out.append(line)
-            out.append(f"    {_light(a['path'])}")
+            out.append(f"    {_light(a['path'])}" if a["path"] else "    (no path found)")
         if not mine:
             out.append("  nobody")
         for query in queries:
-            out += _query(query, v["id"])
+            after = (f"It asks one link at a time and ran {res['needs_runs']} time"
+                     f"{'' if res['needs_runs'] == 1 else 's'}, each time on the choices just found, until nothing new "
+                     "turned up." if query == sorting.NEEDS_STEP else "")
+            out += _query(query, v["id"], after)
     unsorted = [a for a in agents if not a["answer"]]
     if unsorted:
-        out += ["", "NOT SORTED (their work serves a choice this version neither keeps nor drops): "
-                + ", ".join(a["name"] for a in unsorted)]
+        out += ["", "NOT SORTED (their work serves no choice at all): " + ", ".join(a["name"] for a in unsorted)]
     late = [a for a in agents if not a["heard"]]
     out += ["", f"NOT HEARD {label}: {len(late)} of {len(agents)} helpers"]
     for a in late:
