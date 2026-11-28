@@ -8,7 +8,7 @@ import pytest
 from gatekeeper import schema
 
 KINDS_DIR = Path(__file__).parent.parent / "kinds"
-FILES = ["shop", "team"]
+PATHS = sorted(KINDS_DIR.glob("*.toml"))
 
 
 def load(name: str) -> dict:
@@ -16,9 +16,13 @@ def load(name: str) -> dict:
         return tomllib.load(f)
 
 
-@pytest.fixture(params=FILES)
+def test_files_found():
+    assert {p.stem for p in PATHS} >= {"shop", "team"}
+
+
+@pytest.fixture(params=PATHS, ids=lambda p: p.stem)
 def data(request):
-    return load(request.param)
+    return load(request.param.stem)
 
 
 def test_top_level_keys(data):
@@ -28,8 +32,9 @@ def test_top_level_keys(data):
     assert isinstance(data["kinds"], dict) and isinstance(data["links"], dict)
 
 
-def test_name_matches_file(data):
-    assert data["name"] in FILES
+@pytest.mark.parametrize("path", PATHS, ids=lambda p: p.stem)
+def test_name_matches_file(path):
+    assert load(path.stem)["name"] == path.stem
 
 
 def test_kind_tables(data):

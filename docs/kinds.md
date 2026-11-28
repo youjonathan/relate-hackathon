@@ -6,7 +6,7 @@ A kinds file lists the kinds of item a project has, the fields of each kind and 
 Top-level keys, and only these:
 
 - `name`: the file's name, lowercase (`"shop"`, `"team"`).
-- `add_only`: true or false. True means records of these kinds are only ever added, never edited or removed.
+- `add_only`: true or false. True means items of these kinds are only ever added, never edited or removed.
 - `[kinds.<Kind>]` tables, each with `fields` (a list of field names) and, optionally, `named_by` (one of that kind's fields: one item per value of that field).
 - `[links]`: each key is a link name, each value a list of `[from kind, to kind]` pairs.
 
@@ -32,7 +32,7 @@ A copy checks everything by its own kinds file, not by the repo's.
 
 ## The two files
 - `kinds/shop.toml` is the made-up shop in the existing demo: Decision, Rule, Task, Note and CodeArea, the kinds `schema.KINDS` and `schema.LINKS` hold. `add_only` is false.
-- `kinds/team.toml` is the team's: ideas, their versions, the choices in each version and the work helpers do under a choice. `add_only` is true.
+- `kinds/team.toml` is the team's: ideas, their versions, the choices in each version and the work agents do under a choice. `add_only` is true.
 
 ## The team's kinds
 `at` fields hold a UTC time as text, for example `2026-11-28T17:00:00Z` (the same form the change log uses).
@@ -42,11 +42,11 @@ A copy checks everything by its own kinds file, not by the repo's.
 | Idea | title, text | what the team is building |
 | Version | sentence, reason, at | one version of an idea: a person's signed sentence and the reason; may replace an earlier version |
 | Choice | title, text | a design choice: part of a version, or part of another choice |
-| Work | title, at | a task a helper took, under a choice |
+| Work | title, at | a task an agent took, under a choice |
 | File | path | a file a piece of work changed, recorded the first time; one item per path (`named_by = "path"`) |
-| Heard | at | a helper heard a version |
+| Heard | at | an agent heard a version |
 | Person | name | a teammate who can sign |
-| Agent | name, tool | an AI coding helper at work (the gatekeeper's own Helper kind is the signer on a laptop) |
+| Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
 
 ## The team's links
 | Link | From | To | What it means |
@@ -73,7 +73,7 @@ A change of mind adds a new Version. It has a REPLACES link to the version it re
 - A version is current when no version replaces it.
 - A choice is live when it has a PART_OF path (through any parent choices) to a current version and no current version DROPS it or any choice on that path. A choice nested under a dropped choice goes with it.
 
-## How a helper's work shows
+## How an agent's work shows
 An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time.
 
 ## Example

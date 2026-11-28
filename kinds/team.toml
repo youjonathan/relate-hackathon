@@ -31,7 +31,7 @@ fields = ["at"]
 [kinds.Person]
 fields = ["name"]
 
-# an AI coding helper at work (the gatekeeper's own Helper kind is the signer on a laptop)
+# an AI coding helper at work; not the gatekeeper's own Helper kind
 [kinds.Agent]
 fields = ["name", "tool"]
 
