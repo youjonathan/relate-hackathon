@@ -399,17 +399,8 @@ def run(copy_dir, shared, helper: str, every: float) -> int:
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: up.stop_event.set())
     try:
-        if gk.crashed:
-            if gk.torn_tail is not None:
-                print(f"the last run did not close cleanly; an unfinished last line of the "
-                      f"change log was set aside at {gk.torn_tail}", file=sys.stderr, flush=True)
-            if gk.rebuilt_aside is not None:
-                print("the last run did not close cleanly and the graph did not match the "
-                      "change log, so it was rebuilt from the log; the old graph is set aside "
-                      f"at {gk.rebuilt_aside}", file=sys.stderr, flush=True)
-            else:
-                print("the last run did not close cleanly; the graph matches the change log",
-                      file=sys.stderr, flush=True)
+        for line in gk.recovery_lines():
+            print(line, file=sys.stderr, flush=True)
         for e in gk.slip_errors:
             print(f"slip problem: {e}", file=sys.stderr, flush=True)
         up.start()

@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import cli, client
-from gatekeeper.client import GatekeeperDown
+from gatekeeper.client import GatekeeperDown, NoAnswer
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.records import parse_entry
 from test_changes import World, first, second, L, C, MAYA
@@ -302,7 +302,7 @@ def test_client_says_down_when_there_is_no_socket_or_no_answer(world, tmp_path):
     quiet.listen(1)
     try:
         started = time.monotonic()
-        with pytest.raises(GatekeeperDown):
+        with pytest.raises(NoAnswer):  # it was sent, so it may have been applied
             client.call(world.laptop, {"op": "ping"}, timeout=0.4)
         assert time.monotonic() - started < 3
     finally:
@@ -371,7 +371,7 @@ def test_heard_survives_a_kill_five_times(world, ups):
     agents = [f"agent-laptop-{n}" for n in range(6)]
     for n, agent in enumerate(agents):
         assert add_agent(up, n)["outcome"] == "accepted"
-    acked_heard, acked_items = set(), set()
+    acked_heard, sent_heard, acked_items = set(), set(), set()
     for rnd in range(5):
         steps = []
         for k, agent in enumerate(agents):
@@ -382,36 +382,41 @@ def test_heard_survives_a_kill_five_times(world, ups):
                       ({"action": "add_link", "link": "HEARD", "from_id": agent, "to_id": hid},
                        agent)]
         stop_at = 4 + 3 * rnd  # kill after this many answers, with a request in the air
-        inflight = None
         for i, (request, heard_agent) in enumerate(steps):
             if i == stop_at:
                 raw = socket.socket(socket.AF_UNIX)
                 with client.socket_address(world.laptop / "gatekeeper.sock") as address:
                     raw.connect(address)
                 raw.sendall(json.dumps({"op": "submit", "request": request}).encode() + b"\n")
-                inflight = heard_agent if request["action"] == "add_link" else None
+                if heard_agent:
+                    sent_heard.add(heard_agent)  # sent, answer unknown
                 up.kill()
                 raw.close()
                 break
+            if heard_agent:
+                sent_heard.add(heard_agent)
             out = up.submit(request)["outcome"]
             assert out["outcome"] == "accepted", out
             acked_items.add(request.get("item_id"))
             if heard_agent:
                 acked_heard.add(heard_agent)
         assert (world.laptop / ".gatekeeper.running").exists()
-        up = ups(world.laptop, world.shared, L, every="60").ready()
-        assert up.proc.poll() is None
-        status = up.call({"op": "status"})["status"]
-        assert status["last_change"] >= 1 + 6 + stop_at - 1
-    assert up.stop() == 0
-    found = heard_by_agent(world.laptop, "version-laptop-v1")
-    for agent in agents:
-        if agent in acked_heard:
-            assert found[agent] is True, agent
-    assert set(found) == set(agents)
-    ids = set(items_of(world.laptop, "Heard"))
-    assert {i for i in acked_items if i and i.startswith("heard-")} <= ids
-    assert not (world.laptop / ".gatekeeper.running").exists()
+        up = ups(world.laptop, world.shared, L, every="60").ready()  # recovers
+        assert up.call({"op": "status"})["status"]["last_change"] >= 1 + 6 + stop_at - 1
+        assert up.stop() == 0  # closed cleanly: the graph can be read now
+        found = heard_by_agent(world.laptop, "version-laptop-v1")
+        assert set(found) == set(agents)
+        for agent in agents:
+            if agent in acked_heard:
+                assert found[agent] is True, (rnd, agent)  # heard stays heard
+            if agent not in sent_heard:
+                assert found[agent] is False, (rnd, agent)  # never sent, not heard
+        ids = set(items_of(world.laptop, "Heard"))
+        assert {i for i in acked_items if i and i.startswith("heard-")} <= ids
+        assert not (world.laptop / ".gatekeeper.running").exists()
+        if rnd < 4:
+            up = ups(world.laptop, world.shared, L, every="60").ready()
+    assert acked_heard < set(agents)  # the test really leaves some agents not heard
 
 
 # ---- 5. crash recovery ----------------------------------------------------------------------
@@ -472,3 +477,105 @@ def test_the_marker_is_removed_by_a_clean_close_of_any_gatekeeper(world):
     assert (world.laptop / ".gatekeeper.running").exists()
     gk.close()
     assert not (world.laptop / ".gatekeeper.running").exists()
+
+
+def test_a_slow_answer_is_no_answer_and_noting_it_still_makes_one_item(world, ups):
+    up = ups(world.laptop, world.shared, L).ready()
+    request = {"op": "submit", "request": {"action": "add_item", "kind": "Agent",
+                                           "fields": {"name": "slow", "tool": "t"}}}
+    try:
+        client.call(world.laptop, request, timeout=0.0005)
+    except NoAnswer:
+        pass  # sent, so it may have been applied
+    except GatekeeperDown:
+        pytest.fail("a request that was sent is not 'down'")
+    item_id = request["request"]["item_id"]  # given before it was sent
+    assert item_id.startswith("agent-laptop-")
+    client.note(world.laptop, request)  # a caller that notes anyway
+    wait_for(lambda: not (world.laptop / "pending.jsonl").exists(), "the note to be taken in")
+    assert up.stop() == 0
+    assert items_of(world.laptop, "Agent") == [item_id]
+
+
+def test_nothing_delivered_is_down_and_the_noted_request_has_its_id(world):
+    request = {"op": "submit", "request": {"action": "add_item", "kind": "Agent",
+                                           "fields": {"name": "x", "tool": "t"}}}
+    with pytest.raises(GatekeeperDown):
+        client.call(world.laptop, request)
+    client.note(world.laptop, request)
+    note = json.loads((world.laptop / "pending.jsonl").read_text().splitlines()[0])
+    assert note["request"]["request"]["item_id"].startswith("agent-laptop-")
+    other = {"op": "submit", "request": {"action": "add_item", "kind": "Agent",
+                                         "item_id": "agent-laptop-mine",
+                                         "fields": {"name": "x", "tool": "t"}}}
+    assert client.with_item_id(world.laptop, other)["request"]["item_id"] == "agent-laptop-mine"
+    assert client.with_item_id(world.laptop, {"op": "ping"}) == {"op": "ping"}
+
+
+def test_a_note_taken_in_twice_after_a_kill_repeats_as_documented(world, ups):
+    for request in (
+            {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-a",
+             "fields": {"name": "a", "tool": "t"}},
+            {"action": "add_item", "kind": "Heard", "item_id": "heard-laptop-h", "fields": {}},
+            {"action": "add_link", "link": "HEARD", "from_id": "agent-laptop-a",
+             "to_id": "heard-laptop-h"},
+            {"action": "add_if_absent", "kind": "File", "fields": {"path": "a.txt"}}):
+        client.note(world.laptop, {"op": "submit", "request": request})
+    up = ups(world.laptop, world.shared, L).ready()
+    assert up.call({"op": "status"})["status"]["notes"]["taken"] == 4
+    up.stop()
+    assert len(log_entries(world.laptop)) == 4
+    done = list(world.laptop.glob("pending.done-*.jsonl"))[0]
+    # the state a kill leaves after the notes were applied but before the progress was written
+    (world.laptop / "pending.working.jsonl").write_bytes(done.read_bytes())
+    (world.laptop / "pending.working.progress").write_text("0\n")
+    again = ups(world.laptop, world.shared, L).ready()
+    assert again.call({"op": "status"})["status"]["notes"] == {"taken": 1, "refused": 3,
+                                                               "unreadable": 0}
+    again.stop()
+    assert len(log_entries(world.laptop)) == 5  # only add_if_absent signed one more record
+    refusals = [json.loads(x) for x in (world.laptop / "refusals.jsonl").read_text().splitlines()]
+    assert [r["outcome"] for r in refusals].count("invalid") >= 2
+    assert any("already" in r["reason"] for r in refusals)
+    assert len(items_of(world.laptop, "Agent")) == 1 and len(items_of(world.laptop, "Heard")) == 1
+
+
+def test_other_commands_say_when_they_recovered_from_a_kill(world, ups):
+    up = ups(world.laptop, world.shared, L).ready()
+    add_agent(up, 1)
+    up.kill()
+    plant(world.laptop, "MATCH (n {id: 'agent-laptop-1'}) SET n.name = 'changed behind its back'")
+    r = subprocess.run([sys.executable, "-m", "gatekeeper", "serve", str(world.laptop),
+                        "--helper", L], env=ENV, input=b"", capture_output=True, timeout=120)
+    assert r.returncode == 0, r.stderr
+    err = r.stderr.decode()
+    assert "did not close cleanly" in err and "rebuilt from the log" in err
+    assert len(list(world.laptop.glob("graph.before-rebuild-*"))) == 1
+    clean = subprocess.run([sys.executable, "-m", "gatekeeper", "sync", str(world.laptop),
+                            "--shared", str(world.shared)], env=ENV, capture_output=True,
+                           timeout=120)
+    assert clean.returncode == 0 and b"did not close cleanly" not in clean.stderr
+
+
+def test_a_kill_between_the_rebuild_renames_restarts_by_itself(world, ups):
+    up = ups(world.laptop, world.shared, L).ready()
+    for n in range(3):
+        add_agent(up, n)
+    up.kill()
+    # the state between the two renames: the old graph is aside, graph/ is not there yet
+    os.rename(world.laptop / "graph", world.laptop / "graph.before-rebuild-20261128T000000Z")
+    again = ups(world.laptop, world.shared, L).ready()
+    assert "graph was missing" in again.stderr() and "rebuilt from the log" in again.stderr()
+    again.stop()
+    assert len(items_of(world.laptop, "Agent")) == 3
+    assert (world.laptop / "graph.before-rebuild-20261128T000000Z").is_dir()
+
+
+def test_a_missing_graph_without_the_marker_still_refuses(world, ups):
+    up = ups(world.laptop, world.shared, L).ready()
+    add_agent(up, 1)
+    assert up.stop() == 0
+    os.rename(world.laptop / "graph", world.laptop / "graph.moved")
+    refused = ups(world.laptop, world.shared, L)
+    assert refused.proc.wait(timeout=60) == 1
+    assert "graph folder is missing" in refused.stderr()

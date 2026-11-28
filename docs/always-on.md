@@ -32,7 +32,9 @@ Every answer has `"ok"`. A failed answer is `{"ok": false, "error": "<plain reas
 
 ## The client
 `src/gatekeeper/client.py` is all a hook uses.
-- `call(copy_dir, request, timeout=2.0)` sends one request and returns the answer (a dict). It raises `GatekeeperDown` when the socket is missing, refuses the connection or does not answer within `timeout` seconds. A `sync` can take longer than 2 seconds; give it a longer `timeout`.
+- `call(copy_dir, request, timeout=2.0)` sends one request and returns the answer (a dict). It raises `GatekeeperDown` only when nothing was delivered: the socket is missing, the connection is refused, or it closed before the request was sent. If the request was sent and no answer came within `timeout` seconds (or the answer could not be read) it raises `NoAnswer`: the gatekeeper may have applied the request. A `sync` can take longer than 2 seconds; give it a longer `timeout`.
+- Never `note` a request after `NoAnswer`. Ask `status` again, or look for the result, instead.
+- An `add_item` with no `item_id` is given one by `call` and by `note` before it is sent or written, in the caller's own request: `<lowercase kind>-<copy name>-<8 hex>`, the copy name read from `copy.toml`. A request that is applied and then repeated is refused the second time (the id is already taken) instead of making a second item.
 - `note(copy_dir, request)` is for when `call` raised `GatekeeperDown`: it appends the request to `DIR/pending.jsonl` as one line `{"noted_at": "<UTC time>", "request": <the request>}`, flushed to disk before it returns.
 
 A socket path longer than about 100 bytes is reached through a short-lived link in `/tmp` to the copy folder.
@@ -44,14 +46,20 @@ Before `up` serves anything and before every sync it takes in `pending.jsonl`:
 3. A line that cannot be parsed is counted as unreadable and stays, as it was, in the file set aside.
 4. The file is moved aside as `pending.done-<UTC time>.jsonl` and never deleted. The counts (`taken`, `refused`, `unreadable`) are in `state.json` under `notes`.
 
-`pending.working.progress` holds how many lines of the file in hand are done, so a run killed half way carries on from the next line. At most the one note in hand when it was killed can be taken in twice.
+`pending.working.progress` holds how many lines of the file in hand are done. It is written after each note is applied and before the next one is, so a run killed half way carries on from the next line. Only the one note in hand when the kill came can be taken in twice, and then a repeat does this for each kind of action:
+
+| action | the second time |
+|---|---|
+| `add_item` with an `item_id` (every noted one has one) | `invalid`: the id is already taken; no second item, a line in `refusals.jsonl` |
+| `add_if_absent` | `accepted` again: "was already there", the graph is unchanged, one extra signed record in the log |
+| `add_link` | refused: already linked; a line in `refusals.jsonl` |
 
 ## The state file
 `DIR/state.json` is written after every submit, every change, every sync and at start and stop, by writing a temporary file in the same folder and `os.replace`, so a reader sees the old text or the new, never half.
 ```
 copy         the copy's name
 up           true while running; false after a clean stop
-pid          the process id of `up` (stop it with `kill <pid>`)
+pid          the process id of `up` (see `CLAUDE.md` for how to stop it safely)
 helper       the --helper identity
 started_at   UTC time
 socket       the socket's path
@@ -66,4 +74,4 @@ notes        counts of notes taken in, refused and unreadable since start
 A state file with `"up": true` whose process is gone belongs to a run that was killed; check the process id.
 
 ## A crash loses nothing
-Every accepted request is in the change log (written and flushed to disk) before its answer is sent. The graph is only checkpointed when it is closed, so a `SIGKILL` can leave it behind or ahead of the log. A marker file `.gatekeeper.running` is written when a gatekeeper has started and removed when it closes cleanly. At the next start, if the marker is there and the graph does not match the log, the graph is rebuilt from the log (the old graph is set aside as `graph.before-rebuild-<UTC time>/`, never deleted), `up` says so in one line and carries on. The log is the truth, and every entry's signature is checked as on any start. Who has heard is a signed Heard record in the change log, so it comes back when the log is replayed; it is never held only in memory. A last log line the kill left unfinished is cut off and kept in `changes.torn-<UTC time>.txt`. Without the marker a difference still refuses the start: someone wrote to the graph behind the gatekeeper's back.
+Every accepted request is in the change log (written and flushed to disk) before its answer is sent. The graph is only checkpointed when it is closed, so a `SIGKILL` can leave it behind or ahead of the log. A marker file `.gatekeeper.running` is written when a gatekeeper has started and removed when it closes cleanly. At the next start, if the marker is there and the graph does not match the log, the graph is rebuilt from the log (the old graph is set aside as `graph.before-rebuild-<UTC time>/`, never deleted), `up` says so in one line and carries on. The log is the truth, and every entry's signature is checked as on any start. Who has heard is a signed Heard record in the change log, so it comes back when the log is replayed; it is never held only in memory. A last log line the kill left unfinished is cut off and kept in `changes.torn-<UTC time>.txt`. With the marker there and `graph/` missing (a kill between the two renames of a rebuild), the start rebuilds from the log too; nothing is deleted, so the half-made `graph.rebuilding-<UTC time>/` and the old `graph.before-rebuild-<UTC time>/` stay. Any command that opens the gatekeeper (`serve`, `sync`, `slip-install`, `settle` and the rest) prints the same one or two lines on stderr when its start recovered from a killed run. Without the marker a difference still refuses the start: someone wrote to the graph behind the gatekeeper's back.

@@ -453,6 +453,7 @@ class Gatekeeper:
         self.refusal_log_failures = 0
         self.crashed = False  # the last run did not close cleanly (the marker was there)
         self.rebuilt_aside: Path | None = None  # the old graph, if this start rebuilt it
+        self.rebuilt = False  # this start rebuilt the graph from the log
         self.torn_tail: Path | None = None  # an unfinished last log line, set aside
 
     @classmethod
@@ -537,7 +538,7 @@ class Gatekeeper:
                 raise
             self._store = None  # a graph the kill left unreadable: rebuilt below
         entries, book, slip_errors = _read_log(c)
-        if entries and not graph_existed:
+        if entries and not graph_existed and not crashed:
             raise GatekeeperError(
                 "the graph folder is missing but the change log has entries; "
                 "not starting. Rebuild the graph from the log.")
@@ -572,6 +573,7 @@ class Gatekeeper:
         if not matches and crashed:
             self._release_store()
             self.rebuilt_aside = Gatekeeper._rebuild_locked(c)  # the old graph is set aside
+            self.rebuilt = True
             self._store = self._open_store(attempts, wait)
             matches = graph_matches()
         if not matches:
@@ -660,6 +662,29 @@ class Gatekeeper:
     def own_records(self) -> list[dict]:
         """This copy's own records in seq order (never received ones)."""
         return self._call(lambda: list(self._own_records))
+
+    def recovery_lines(self) -> list[str]:
+        """What a start after a killed run did, in one or two plain lines (none if the last
+        run closed cleanly): the unfinished log line cut off, and the graph rebuilt."""
+        if not self.crashed:
+            return []
+        lines = []
+        if self.torn_tail is not None:
+            lines.append("the last run did not close cleanly; an unfinished last line of the "
+                         f"change log was set aside at {self.torn_tail}")
+        if self.rebuilt and self._graph_existed is False:
+            lines.append("the last run did not close cleanly and the graph was missing, so it "
+                         "was rebuilt from the log")
+        elif self.rebuilt_aside is not None:
+            lines.append("the last run did not close cleanly and the graph did not match the "
+                         "change log, so it was rebuilt from the log; the old graph is set "
+                         f"aside at {self.rebuilt_aside}")
+        elif self.rebuilt:
+            lines.append("the last run did not close cleanly and the graph did not match the "
+                         "change log, so it was rebuilt from the log")
+        elif not lines:
+            lines.append("the last run did not close cleanly; the graph matches the change log")
+        return lines
 
     def info(self) -> dict:
         """Where the log stands: the last change number, how many own records there are, and
