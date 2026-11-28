@@ -188,8 +188,13 @@ def _read_log(copy: Copy) -> tuple[list[dict], object, list[str]]:
     return entries, book, errors
 
 
-def _target_id(action_dict: dict) -> str | None:
+def _target_id(action_dict: dict, kinds) -> str | None:
     t = action_dict.get("item_id", action_dict.get("from_id"))
+    if t is None and action_dict.get("action") == "add_if_absent":
+        try:  # the id the named field gives, the same on every copy
+            t = actions.named_item_id(action_dict.get("kind"), action_dict.get("fields"), kinds)
+        except Exception:
+            t = None
     return t if isinstance(t, str) else None
 
 
@@ -199,7 +204,7 @@ def _verdict(step: str, headline: str, reason: str, missing=(), slip_version=Non
             "slip_version": slip_version}
 
 
-def _refusal_item(record: dict, verdict: dict, at: str) -> RefusalItem:
+def _refusal_item(record: dict, verdict: dict, at: str, kinds) -> RefusalItem:
     """The one place a Refusal item is built, at arrival and in replay alike."""
     return RefusalItem(
         refusal_id=refusal_id_for(record["copy"], record["seq"]), helper=record["helper"],
@@ -207,7 +212,7 @@ def _refusal_item(record: dict, verdict: dict, at: str) -> RefusalItem:
         headline=verdict["headline"], reason=verdict["reason"], step=verdict["step"],
         origin_copy=record["copy"], origin_seq=record["seq"],
         action_json=canonical(record["action"]).decode("utf-8"),
-        target_id=_target_id(record["action"]), at=at)
+        target_id=_target_id(record["action"], kinds), at=at)
 
 
 def _replay(entries: list[dict], store: Store, owner_key_id: str) -> Ledger:
@@ -231,7 +236,7 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str) -> Ledger:
             if kind in ("own", "received"):
                 _replay_applied(e, store, ledger, owner_key_id)
             elif kind == "refused":
-                store.apply_refusal(_refusal_item(rec, e["verdict"], e["at"]))
+                store.apply_refusal(_refusal_item(rec, e["verdict"], e["at"], store.kinds))
             else:
                 _replay_edit_outcome(e, store, ledger)
             if kind != "own":
@@ -260,7 +265,8 @@ def _replay_applied(e: dict, store: Store, ledger: Ledger, owner_key_id: str) ->
             if d.kind != "normal":
                 raise GatekeeperError(f"this record should have been logged as {d.kind}, "
                                       "not as applied")
-    result = store.apply(actions.from_dict(act), rec["helper"])
+    result = store.apply(actions.from_dict(act, store.kinds), rec["helper"],
+                         at=rec["at"], origin=rec["copy"])
     if result.outcome != "applied":
         raise GatekeeperError(f"{result.outcome}: {result.detail}")
     ledger.applied(rec)
@@ -279,7 +285,8 @@ def _replay_edit_outcome(e: dict, store: Store, ledger: Ledger) -> None:
         if d.kind in ("same", "frozen"):
             current = ledger.current.get((act["item_id"], act["field"]))
         elif d.kind == "normal":
-            result = store.apply(actions.from_dict(act), rec["helper"])
+            result = store.apply(actions.from_dict(act, store.kinds), rec["helper"],
+                                 at=rec["at"], origin=rec["copy"])
             if result.outcome != "stale":
                 raise GatekeeperError(f"this record was {result.outcome}, not stale")
             current = result.current_value
@@ -672,15 +679,16 @@ class Gatekeeper:
                        "A request may not carry a helper key; the channel sets who is asking.")
         if (request.get("action") == "add_item" and "item_id" not in request
                 and isinstance(request.get("kind"), str)):
-            request = {**request, "item_id": actions.new_item_id(request["kind"])}
+            request = {**request, "item_id": actions.new_item_id(request["kind"],
+                                                                 self.copy.name)}
         private, why_not = self._signing_key(helper)
         if private is None:
             slip = self._book.current(helper)
             return out("refused", helper, f"{helper} cannot sign on this copy", why_not,
                        slip_version=slip.version if slip else None)
         try:
-            action = actions.from_dict(request)
-            actions.validate(action, self.copy.kinds)
+            action = actions.from_dict(request, self.copy.kinds)
+            actions.validate(action, self.copy.kinds, self.copy.name)
         except Exception as e:
             return out("invalid", helper, "request is not valid", f"{e}.")
         item = None if isinstance(action, (actions.AddLink, actions.RemoveLink)) \
@@ -701,7 +709,8 @@ class Gatekeeper:
                        f"Both copies changed {action.field} on {item} while apart, and the "
                        "owner has not settled it yet, so nothing can edit it on this copy.",
                        item_id=item, slip_version=verdict.slip_version)
-        result = self._store.apply(action, helper, facts)
+        at = _now()  # the record's own time: the item's `at` on an add-only copy is this
+        result = self._store.apply(action, helper, facts, at=at, origin=self.copy.name)
         if result.outcome == "stale":
             return out("stale", helper, f"{item} changed since you read it",
                        f"{result.detail}.", item_id=item, slip_version=verdict.slip_version,
@@ -711,7 +720,7 @@ class Gatekeeper:
                        item_id=item, slip_version=verdict.slip_version)
         seq = self._next_seq
         try:
-            record = make_record(seq, self.copy.name, helper, _now(),
+            record = make_record(seq, self.copy.name, helper, at,
                                  actions.to_dict(action), private, self._seen())
             self._append(self.copy.changes_path, own_entry(self._next_n, record))
         except Exception:
@@ -837,8 +846,8 @@ class Gatekeeper:
                           f"so it cannot write records for {origin}.")
         # step 4 and 5: shape and facts, from THIS copy's store
         try:
-            action = actions.from_dict(record["action"])
-            actions.validate(action, self.copy.kinds)
+            action = actions.from_dict(record["action"], self.copy.kinds)
+            actions.validate(action, self.copy.kinds, origin)
             facts = self._store.facts_for(action)
             actions.validate_with_facts(action, facts, self.copy.kinds)
         except InvalidAction as e:
@@ -856,7 +865,7 @@ class Gatekeeper:
         if decision is not None and decision.kind != "normal":
             return self._arrive_concurrent(record, action, at, decision, verdict, done)
         # step 8: apply
-        result = self._store.apply(action, helper, facts)
+        result = self._store.apply(action, helper, facts, at=record["at"], origin=origin)
         if result.outcome == "applied":
             entry = received_entry(self._next_n, at, record)
             if not self._log_arrival(entry):
@@ -961,7 +970,7 @@ class Gatekeeper:
     def _refuse(self, record: dict, at: str, verdict: dict) -> ArrivalOutcome:
         """Write the Refusal item, then log the refusal. A failure writing the item means
         nothing was logged and the caller stops reading that sender."""
-        item = _refusal_item(record, verdict, at)
+        item = _refusal_item(record, verdict, at, self.copy.kinds)
         try:
             self._store.apply_refusal(item)
         except Exception as e:  # a duplicate id or any other error

@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import keys
 from .actions import (
-    Action, AddItem, AddLink, EditField, Facts, RemoveItem, RemoveLink,
+    Action, AddIfAbsent, AddItem, AddLink, EditField, Facts, RemoveItem, RemoveLink,
 )
 from .kinds import Kinds
 from .schema import RESERVED_FIELDS, SHOP
@@ -112,6 +112,9 @@ def parse_grant(line: str, kinds: Kinds = SHOP) -> Grant:
     """Parse one grant string; any problem raises SlipError naming the line."""
     if not isinstance(line, str):
         raise SlipError(f"bad line {line!r}: a grant must be a string")
+    if kinds.add_only and (m := re.match(r"(edit|remove|unlink)\b", line)):
+        raise SlipError(f'bad line "{line}": {kinds.name} records are only ever added, '
+                        f'so no slip can grant "{m[1]}"')
     if m := _ADD.fullmatch(line):
         _need_kind(m[1], line, kinds)
         return Grant("add", kind=m[1], fields=_parse_fields(m[1], m[2], line, kinds))
@@ -358,7 +361,7 @@ def _needs(grants, helper, action, facts, kinds: Kinds) -> tuple[list[str], list
         missing.append(Grant(verb, from_kind=a, link=link, to_kind=b).line())
 
     match action:
-        case AddItem():
+        case AddItem() | AddIfAbsent():
             if action.kind not in kinds.fields:
                 return f"unknown kind {action.kind!r}"
             wanted = set(action.fields)

@@ -6,7 +6,7 @@ Nothing here talks to Relate.
 """
 
 from . import actions
-from .actions import (Action, AddItem, AddLink, EditField, Facts, InvalidAction,
+from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField, Facts, InvalidAction,
                       RemoveItem, RemoveLink)
 from .kinds import Kinds
 from .schema import IDENTIFIER, SHOP
@@ -30,17 +30,39 @@ def _link(name: str, kinds: Kinds) -> str:
     return f"`{name}`"
 
 
-def statement_for(action: Action, helper: str, facts: Facts,
-                  kinds: Kinds = SHOP) -> tuple[str, dict]:
-    """Return (statement, parameters) for the action; raise InvalidAction if it is not allowed."""
-    actions.validate(action, kinds)
+def _fields_with_time(action: AddItem | AddIfAbsent, kinds: Kinds, at: str | None) -> dict:
+    """The new item's fields. On an add-only copy a field named `at` is the record's own
+    time, never the request's."""
+    fields = dict(action.fields)
+    if kinds.add_only and AT_FIELD in kinds.fields[action.kind]:
+        if at is None:
+            raise InvalidAction("the record's time is needed to set the item's time")
+        fields[AT_FIELD] = at
+    return fields
+
+
+def statement_for(action: Action, helper: str, facts: Facts, kinds: Kinds = SHOP,
+                  at: str | None = None, origin: str | None = None) -> tuple[str, dict]:
+    """Return (statement, parameters) for the action; raise InvalidAction if it is not allowed.
+
+    `at` and `origin` are the record's own time and copy (see `actions.validate`)."""
+    actions.validate(action, kinds, origin)
     actions.validate_with_facts(action, facts, kinds)
     match action:
         case AddItem():
             kind = _kind(action.kind, kinds)
             return (
                 f"CREATE (n:{kind} {{id: $id, created_by: $created_by}}) SET n += $fields",
-                {"id": action.item_id, "created_by": helper, "fields": dict(action.fields)},
+                {"id": action.item_id, "created_by": helper,
+                 "fields": _fields_with_time(action, kinds, at)},
+            )
+        case AddIfAbsent():
+            if facts.target_kind is not None:
+                raise InvalidAction(f"{action.item_id} is already there; nothing to write")
+            kind = _kind(action.kind, kinds)
+            return (
+                f"CREATE (n:{kind} {{id: $id}}) SET n += $fields",
+                {"id": action.item_id, "fields": _fields_with_time(action, kinds, at)},
             )
         case EditField():
             kind, field = _kind(facts.target_kind, kinds), _field(action.field, kinds)

@@ -9,7 +9,7 @@ from typing import Literal
 
 import relate
 
-from .actions import (Action, AddItem, AddLink, AttachedLink, EditField, Facts,
+from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, EditField, Facts,
                       InvalidAction, RemoveItem, RemoveLink, validate, validate_with_facts)
 from .cypher import statement_for
 from .kinds import Kinds
@@ -221,7 +221,7 @@ class Store:
         item's id in its `target_id` field.
         """
         match action:
-            case AddItem() | EditField() | RemoveItem():
+            case AddItem() | AddIfAbsent() | EditField() | RemoveItem():
                 kind, creator = self._kind_and_creator(action.item_id)
                 attached: tuple[AttachedLink, ...] = ()
                 if isinstance(action, RemoveItem) and kind is not None:
@@ -274,8 +274,13 @@ class Store:
 
     # ---- writing -----------------------------------------------------------
 
-    def apply(self, action: Action, helper: str, facts: Facts | None = None) -> ApplyResult:
-        """Apply one action as one statement in one transaction; never a partial write."""
+    def apply(self, action: Action, helper: str, facts: Facts | None = None,
+              at: str | None = None, origin: str | None = None) -> ApplyResult:
+        """Apply one action as one statement in one transaction; never a partial write.
+
+        `at` and `origin` are the record's own time and copy: an add-only copy sets an item's
+        `at` field from the first and checks the new item's id against the second. An
+        `add_if_absent` for an item already there writes nothing and is `applied`."""
         try:
             actual = self.facts_for(action)
         except InvalidAction as e:
@@ -284,9 +289,11 @@ class Store:
             return ApplyResult("invalid", "the facts passed in are out of date; nothing written")
         facts = actual
         try:
-            validate(action, self.kinds)
+            validate(action, self.kinds, origin)
             validate_with_facts(action, facts, self.kinds)
-            statement, params = statement_for(action, helper, facts, self.kinds)
+            if isinstance(action, AddIfAbsent) and facts.target_kind is not None:
+                return ApplyResult("applied", f"{action.item_id} was already there")
+            statement, params = statement_for(action, helper, facts, self.kinds, at, origin)
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
 
@@ -705,7 +712,7 @@ class Store:
     @staticmethod
     def _judge(action: Action, rows, stats) -> ApplyResult:
         match action:
-            case AddItem():
+            case AddItem() | AddIfAbsent():
                 if stats["nodes_created"] != 1:
                     return ApplyResult("invalid", "the item was not created")
                 return ApplyResult("applied", f"added {action.item_id}")

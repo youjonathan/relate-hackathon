@@ -299,7 +299,8 @@ def read_who_may_change(conn, item_id: str, kinds: Kinds = SHOP) -> dict:
 # ---- plain English ---------------------------------------------------------
 
 _PLURAL = {"Decision": "decisions", "Rule": "rules", "Task": "tasks", "Note": "notes",
-           "CodeArea": "code areas"}
+           "CodeArea": "code areas", "Work": "pieces of work", "Heard": "heard records",
+           "Person": "people"}
 
 
 def _plural(kind: str | None) -> str:
