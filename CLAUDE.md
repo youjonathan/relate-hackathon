@@ -4,13 +4,9 @@ A "gatekeeper" for a Relate (Neo4j's embedded graph database) directory store: t
 
 ## Install from a clean checkout
 ```
-/opt/homebrew/bin/uv venv --python /usr/local/bin/python3.12 .venv
-/opt/homebrew/bin/uv pip install --python .venv/bin/python -r requirements.txt
-mkdir -p .tools
-curl -sSfL -o .tools/relate https://github.com/relatedb/relate/releases/download/v1.3.0/relate-darwin-arm64
-chmod +x .tools/relate
+./setup
 ```
-Check the download against `SHA256` in the release's `SHA256SUMS` (expected `b1d2d2f59fca696b0c2df35364c8a198a317b6fa733f0b8ff21b8fdcb7e30bc6`). No sudo, nothing system-wide. Do not install the project in editable mode.
+Then `./try`. `./setup` makes `.venv` (with `uv`, or a Python 3.11 to 3.13 on the path; it never downloads a Python), installs `requirements.txt`, and downloads the `relate` 1.3.0 program for this machine (macOS arm64 or x86_64, Linux x86_64 or arm64) into `.tools/relate`, checking its SHA256 against the release's `SHA256SUMS`; a mismatch or a failed download leaves no `.tools/relate`. No sudo, nothing system-wide; running it twice changes nothing. Do not install the project in editable mode. Steps, platforms tested and not tested: `docs/install.md`; repeat the checks with `checks/fresh_clone.sh` (it downloads and uses Docker). In a git worktree whose `.venv` and `.tools` are links to the main checkout's, never run `./setup`.
 
 ## Run
 - Checks: `.venv/bin/python checks/<name>.py 2>&1 | tee checks/output/<name>.txt` (see `checks/README.md`).
