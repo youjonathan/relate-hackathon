@@ -32,7 +32,7 @@ from test_changes import World, first, second, b64, L, MAYA  # noqa: E402
 MAIN = Path("/Users/jonathanyou/Projects/relate-hackathon")
 PYTHON = str(MAIN / ".venv" / "bin" / "python")
 ENV = {**os.environ, "PYTHONPATH": str(MAIN / "src"), "DO_NOT_TRACK": "1"}
-WATCH_SECONDS = 30 * 60
+WATCH_SECONDS = int(os.environ.get("WATCH_MINUTES", "30")) * 60
 CHOICE, TITLE = "choice-laptop-drag", "drag handles"
 
 
@@ -79,7 +79,7 @@ def watch(world, root):
             return
         time.sleep(0.03)
     (root / "signed.json").write_text(json.dumps({"at": time.strftime("%H:%M:%S"),
-                                                  "error": "one.txt never appeared in 30 minutes"}, indent=2))
+                                                  "error": f"one.txt never appeared in {WATCH_SECONDS // 60} minutes"}, indent=2))
 
 
 def setup(root: Path) -> int:
