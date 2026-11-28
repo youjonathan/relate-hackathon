@@ -41,6 +41,8 @@ One grant per string:
 - `link <FromKind> <LINK> <ToKind>`
 - `unlink <FromKind> <LINK> <ToKind>`
 
+On a copy whose kinds file is add-only (`docs/kinds.md`), `edit`, `remove` and `unlink` lines are refused by the grammar, naming the line, because records there are only ever added. Adding an item of a kind with `named_by` (`add File (path)`) is what grants `add_if_absent` for that kind.
+
 Every name is checked against the copy's kinds file (`docs/kinds.md`): the kind exists, fields belong to the kind and are not reserved (`id`, `created_by`), the link type exists and allows that pair. No wildcards. One bad line rejects the whole slip, and the error names the line. `own` limits a grant to items the helper itself created.
 
 A link action the schema does not allow (for example `unlink Task APPLIES_TO CodeArea`) is refused with no missing line, because no slip line could grant it.

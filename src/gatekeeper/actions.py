@@ -1,4 +1,4 @@
-"""The five typed write actions a helper can ask for, and their checks.
+"""The six typed write actions a helper can ask for, and their checks.
 
 Checks here need only the schema (`validate`) or the schema plus facts the store
 reports (`validate_with_facts`). Nothing here talks to Relate.

@@ -18,6 +18,14 @@ Rules the test checks:
 - No kind name is one of the gatekeeper's own kinds (`schema.SYSTEM_KINDS`) and no link name is one of its own links (`schema.SYSTEM_LINKS`). The permission queries tell system links apart by name, so a kinds file never reuses those names.
 - Every link pair is two kinds defined in the same file, and no pair repeats under one link.
 
+## Only added, named, timed
+These rules apply on a copy whose kinds file has `add_only = true` (the team's); the shop's kinds behave as they always did.
+
+- **Records are only ever added.** `edit_field`, `remove_item` and `remove_link` are invalid, with one plain reason ("team records are only ever added"). The slip grammar refuses `edit`, `remove` and `unlink` lines, naming the line. A record from another copy that tries one is refused on arrival (step `invalid`) and shows as a Refusal item.
+- **Ids carry the laptop's name.** A new id the gatekeeper makes is `<lowercase kind>-<copy name>-<8 random hex>`, always within the id rule (`[a-z][a-z0-9-]{0,63}`). A copy name longer than 24 characters appears as its first 15 characters, a hyphen and 8 hex characters of the sha256 of the whole name; a kind name longer than 30 characters is cut to 30, and characters outside `a-z0-9-` become hyphens. An `add_item` (a request, or a record arriving) whose id does not start with that prefix for the record's copy is invalid, so two laptops never pick the same name. A request may give its own `item_id` if it carries the prefix.
+- **A kind with `named_by` is named by that field.** `add_item` is invalid for it. `{"action": "add_if_absent", "kind": ..., "fields": {...}}` takes no `item_id`: the id is the lowercase kind, a hyphen and the first 16 hex characters of the sha256 of the named field's text (for File, `file-` and 16 hex characters of the path's hash), the same on every copy. If no item has that id the item is added; if one does, nothing changes and the action is still accepted (the outcome says it was already there). It is valid only for a kind with `named_by`, and is granted by the line that grants adding the kind (`add File (path)`). It is signed and logged like any action. Items of such a kind carry no `created_by`, so two copies that each add the same path and then sync hold identical graphs whichever record arrived first.
+- **Times come from the record.** A field named `at` is set by the gatekeeper to the record's own `at` (the signed time); a request that sets it is invalid, as with `created_by`. Every copy therefore holds the same time for the same item.
+
 ## How a copy gets its kinds
 A copy checks everything by its own kinds file, not by the repo's.
 
