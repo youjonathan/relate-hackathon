@@ -1,0 +1,4 @@
+#!/bin/sh
+# Load the team example into an in-memory Relate store and print who a signed change stops, warns and leaves alone.
+cd "$(dirname "$0")" || exit 1
+PYTHONPATH=src DO_NOT_TRACK=1 exec .venv/bin/python -m gatekeeper.trycmd "$@"
