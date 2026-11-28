@@ -57,7 +57,7 @@ MATCH (a:Agent) OPTIONAL MATCH (a)-[:TOOK]->(w:Work) OPTIONAL MATCH (w)-[:SERVES
 
 - An Agent with several Works gets the most serious answer (stop, then warning, then carry on), and every Work is listed under it.
 - Stop and warning are measured against what is live, not only against what this version drops. The same rule serves the real version and the preview.
-- A Work that serves a choice with no Choice at all has no answer. It is counted as not sorted.
+- A Work that serves no Choice has no answer. It is counted as not sorted.
 - The path of the light is the items and links in order from the version to the Agent, each link with its real direction. Stop paths run from the version back through REPLACES (none, when the version itself drops the choice) to the version that DROPS the choice, then through DROPS and any PART_OF to the Work and the Agent. Warning paths run through the shared File or the NEEDS chain. Carry-on paths run through the kept choice's PART_OF to the version. With several paths the shortest is shown, ties broken by item ids, so the answer is the same every time.
 
 ## The example
