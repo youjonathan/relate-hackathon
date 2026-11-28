@@ -39,10 +39,12 @@ for what in "$@"; do
             echo "commit $(git -C "$ROOT" rev-parse --short HEAD)"
             for p in $PLATFORMS; do
                 echo "=== $p"
+                docker pull -q --platform "$p" "$IMAGE" >/dev/null
                 docker run --rm --platform "$p" -v "$TMP/src:/src:ro" "$IMAGE" sh -c '
                     set -e
-                    apt-get update -qq >/dev/null
-                    apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null
+                    export DEBIAN_FRONTEND=noninteractive
+                    apt-get update -qq >/dev/null 2>&1
+                    apt-get install -y -qq --no-install-recommends git curl ca-certificates >/dev/null 2>&1
                     git config --global --add safe.directory "*"
                     git clone -q /src /work
                     cd /work
