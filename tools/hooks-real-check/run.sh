@@ -1,7 +1,8 @@
 #!/bin/bash
 # The real check for the hooks: a real headless Claude Code helper (haiku) hears a signed change of
 # mind at its next step, from two working folders of one throwaway repo. It costs model use, so it is
-# not part of the test suite. Saves its output to tools/hooks-real-check/output/real-check.txt.
+# not part of the test suite. When `claude -p` is not logged in, `desktop_check.py` (setup, check, stop)
+# prepares the same check for a session started in the desktop app. Saves its output to tools/hooks-real-check/output/real-check.txt.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
