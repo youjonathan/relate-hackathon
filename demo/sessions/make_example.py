@@ -53,7 +53,7 @@ HELPER_ALLOW = [
 IDEA_TITLE = "volunteer shift app"  # as team_example.py writes it
 V1_SENTENCE = "Shift Match: an app where volunteers pick food-bank shifts"  # the team setup plan
 V1_REASON = ""  # an idea's first version may have no reason
-V2_REASON = ("most of the food bank's volunteers are over 60 and will not install an app; "
+V2_REASON = ("most of their volunteers are over 60 and will not install an app; "
              "they answer text messages")  # the team setup plan
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
@@ -98,7 +98,8 @@ class ExamplePasskey(passkeys.SoftwarePasskey):
 def private_material() -> list[bytes]:
     """Every private number this script makes, as raw bytes: the saved session must hold none."""
     out = [_fixed(label) for label in ("owner", "maya carrier", *HELPERS.values())]
-    out.append(_fixed("maya passkey"))
+    out.append(_fixed("maya passkey"))  # the seed; the real private number is below
+    out.append(ExamplePasskey("maya passkey")._private.private_numbers().private_value.to_bytes(32, "big"))
     return out
 
 

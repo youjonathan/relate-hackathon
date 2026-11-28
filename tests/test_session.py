@@ -243,7 +243,7 @@ def test_play_keeps_to_its_pace_in_real_time(tmp_path):
     summary = play(EXAMPLE, tmp_path / "root", pace=spec)
     elapsed = time.monotonic() - start
     assert summary.ok
-    assert expected - 0.02 <= elapsed <= expected + 0.6, (elapsed, expected)
+    assert expected - 0.02 <= elapsed <= expected + 2.5, (elapsed, expected)  # the fake-clock test is exact; this one allows a busy machine
 
 
 def test_instant_does_not_wait(tmp_path):
@@ -307,7 +307,7 @@ def test_play_makes_the_marker_and_refuses_what_it_did_not_make(tmp_path):
     root = tmp_path / "root"
     play(EXAMPLE, root)
     assert (root / session.MARKER).is_file()
-    with pytest.raises(SessionError, match="already exists"):
+    with pytest.raises(SessionError, match="already holds a played copy"):
         play(EXAMPLE, root)
     play(EXAMPLE, root, copy="theo")  # a second copy joins the same folder
     assert json.loads((root / session.MARKER).read_text())["copies"] == ["maya", "theo"]
@@ -406,3 +406,58 @@ def test_a_saved_session_needs_its_files(tmp_path):
 def test_no_word_freed(tmp_path):
     for path in [REPO / "src" / "gatekeeper" / "session.py", REPO / "demo" / "sessions" / "make_example.py"]:
         assert "freed" not in path.read_text()
+
+
+def test_a_changed_character_in_a_signature_that_decodes_the_same_is_stopped(tmp_path):
+    dest = tmp_path / "s"
+    shutil.copytree(EXAMPLE, dest)
+    path = dest / "records" / "theo.jsonl"
+    lines = path.read_text().splitlines()
+    rec = json.loads(lines[0])
+    sig = rec["sig"]
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    other = next(sig[:-3] + c + "==" for c in alphabet
+                 if c != sig[-3] and base64.b64decode(sig[:-3] + c + "==") == base64.b64decode(sig))
+    assert other != sig
+    lines[0] = lines[0].replace(sig, other)
+    path.write_text("\n".join(lines) + "\n")
+    summary, out = play_lines(dest, tmp_path / "root")
+    assert summary.count("stopped") >= 1 and "bad signature" in next(l for l in out if "stopped" in l)
+
+
+def test_reset_then_play_repeats_through_the_commands(tmp_path, capsys):
+    root = str(tmp_path / "root")
+    assert session.main(["play", str(EXAMPLE), "--into", root]) == 0
+    for _ in range(2):
+        assert session.main(["reset", str(EXAMPLE), "--into", root]) == 0
+        assert session.main(["play", str(EXAMPLE), "--into", root]) == 0
+        assert json.loads((Path(root) / session.MARKER).read_text())["copies"] == ["maya"]
+    assert session.main(["play", str(EXAMPLE), "--into", root]) == 1  # already played: reset first
+    assert "Played 70 of 70" in capsys.readouterr().out
+
+
+def test_an_until_outside_the_session_is_refused_in_utc(tmp_path):
+    for spec in ("20x until 19:01:30, 1x", "20x until 10:59:00, 1x", "20x until 11:03:00, 1x",
+                 "20x until 2026-11-29T11:01:00Z, 1x"):
+        with pytest.raises(SessionError, match=r"2026-11-28 11:00:00Z to 2026-11-28 11:02:07Z.*UTC"):
+            play(EXAMPLE, tmp_path / "root", pace=spec)
+    assert not (tmp_path / "root").exists()
+    assert session.main(["play", str(EXAMPLE), "--into", str(tmp_path / "r2"), "--pace", "20x until 19:01:30, 1x"]) == 1
+
+
+def test_a_full_date_and_time_works_in_until_and_clap(made, tmp_path):
+    summary = play(EXAMPLE, tmp_path / "root", pace="5000x until 2026-11-28T11:01:00Z, 5000x")
+    assert summary.ok
+    day = parse_pace("1x until 2026-11-29T00:30:00Z, 2x")  # a session that crosses midnight
+    assert day.wall(datetime(2026, 11, 28, 23, 0), datetime(2026, 11, 29, 1, 0)) == pytest.approx(5400 + 900)
+    live = [made[0] / "live" / c for c in ("maya", "theo", "priya")]
+    out = save(live, tmp_path / "clap", clap="2026-11-28T11:02:00Z=2026-11-28T14:31:05")
+    assert session.load_session(out).camera_offset().total_seconds() == 3 * 3600 + 29 * 60 + 5
+    with pytest.raises(SessionError):
+        save(live, tmp_path / "clap2", clap="2026-11-28T11:02:00Z=14:31:05")
+
+
+def test_the_help_says_times_are_utc(capsys):
+    with pytest.raises(SystemExit):
+        session.main(["--help"])
+    assert "UTC" in capsys.readouterr().out

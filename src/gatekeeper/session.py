@@ -79,6 +79,16 @@ class Pace:
             out.append((until, speed))
         return out
 
+    def check(self, first: datetime, last: datetime) -> None:
+        """Refuse an `until` outside the session's first-to-last record times (all UTC)."""
+        for until, _ in self._bounds(first):
+            if until is not None and not first <= until <= last:
+                raise SessionError(
+                    f"the pace has an `until` at {until.strftime('%Y-%m-%d %H:%M:%S')}Z, outside "
+                    f"the session, which runs from {first.strftime('%Y-%m-%d %H:%M:%S')}Z to "
+                    f"{last.strftime('%Y-%m-%d %H:%M:%S')}Z (every time is UTC, as play prints "
+                    "them; a full date and time like 2026-11-28T11:01:30Z also works)")
+
     def wall(self, a: datetime, b: datetime) -> float:
         """Seconds of real time the session time from `a` to `b` takes at this pace."""
         if b <= a:
@@ -376,10 +386,24 @@ def _prepare_root(root: Path, session: Session, copy: str) -> list[str]:
     else:
         root.mkdir(parents=True)
         held = []
-    if copy in held or (root / copy).exists():
-        raise SessionError(f"{root / copy} already exists; `reset` puts the folder back "
-                           "to its starting point")
+    dest = root / copy
+    if copy in held and _is_fresh(dest, copy):
+        return held  # made by `reset` and still without records: play fills it
+    if copy in held or dest.exists():
+        raise SessionError(f"{dest} already holds a played copy; `reset` puts the folder "
+                           "back to its starting point")
     return held + [copy]
+
+
+def _is_fresh(dest: Path, copy: str) -> bool:
+    """A copy folder this program made that holds no records, refusals or graph yet."""
+    try:
+        return (Copy.open(dest).name == replay_name(copy)
+                and (dest / "changes.jsonl").stat().st_size == 0
+                and (dest / "refusals.jsonl").stat().st_size == 0
+                and not any((dest / "graph").iterdir()))
+    except (CopyError, OSError):
+        return False
 
 
 # ---- play ---------------------------------------------------------------------------
@@ -496,11 +520,14 @@ def play(folder, root, *, copy: str | None = None, pace="instant", out=None,
         raise SessionError(f"{copy!r} is not a copy of this session ({', '.join(session.copies)})")
     pace = pace if isinstance(pace, Pace) else parse_pace(pace)
     root = Path(root)
+    items = _ordered(session)
+    if items:
+        pace.check(items[0][0], items[-1][0])
     held = _prepare_root(root, session, copy)
     dest = root / copy
-    _make_copy(session, dest, copy)
+    if not (dest / "copy.toml").exists():
+        _make_copy(session, dest, copy)
     _write_marker(root, session, held)
-    items = _ordered(session)
     summary = Summary(path=dest, copy_name=replay_name(copy))
     offset = session.camera_offset()
     width = max(len(c) for c in session.copies)
@@ -602,19 +629,25 @@ def reset(folder, root) -> Path:
 # ---- the command ----------------------------------------------------------------------
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m gatekeeper.session", description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(
+        prog="python -m gatekeeper.session", description=__doc__.split("\n")[0],
+        epilog="Every time (in --pace, --clap and the lines play prints) is UTC, as the records "
+               "hold it: a laptop on Pacific time 11:00 holds 19:00. A time may be HH:MM:SS or a "
+               "full 2026-11-28T11:01:30Z.")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("save", help="save a session from live copy folders (read only)")
     s.add_argument("copies", nargs="+", metavar="COPY_DIR")
     s.add_argument("--to", required=True, metavar="FOLDER")
     s.add_argument("--name")
-    s.add_argument("--clap", metavar="LAPTOP_TIME=CAMERA_TIME")
+    s.add_argument("--clap", metavar="LAPTOP_TIME=CAMERA_TIME",
+                   help="one laptop time (UTC, as the records hold it) and the matching camera time")
     s.add_argument("--note")
     q = sub.add_parser("play", help="play a saved session into a fresh copy")
     q.add_argument("folder")
     q.add_argument("--into", required=True, metavar="ROOT")
     q.add_argument("--copy", help="which copy name to make (default: the first)")
-    q.add_argument("--pace", default="instant", metavar="SPEC")
+    q.add_argument("--pace", default="instant", metavar="SPEC",
+                   help="instant, a number, or stretches like \"20x until 11:01:30, 1x\"; times are UTC")
     r = sub.add_parser("reset", help="put a play folder back to its starting point")
     r.add_argument("folder")
     r.add_argument("--into", required=True, metavar="ROOT")
