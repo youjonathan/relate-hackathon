@@ -203,7 +203,7 @@ def test_a_missing_kinds_file_or_missing_sha_refuses(tmp_path, owner):
 
 LAPTOP, CLOUD = "laptop-helper", "cloud-helper"
 
-ALLOW = ['add Choice (title, text)', 'add Version (sentence, reason, at)', 'edit Choice (text)',
+ALLOW = ['add Choice (title, text)', 'add Version (sentence, reason)',
          'link Choice PART_OF Version', 'link Choice PART_OF Choice']
 HELPER_KEYS = {LAPTOP: keys.generate_keypair(), CLOUD: keys.generate_keypair()}
 HELPER_COPY = {LAPTOP: "laptop", CLOUD: "cloud"}
@@ -270,27 +270,26 @@ def test_team_slip_lines_parse():
 def test_team_copy_serves_team_kinds_and_refuses_shop_kinds(team):
     with Gatekeeper.open(team) as gk:
         assert gk.slip_errors == []
-        out = gk.submit(LAPTOP, add("version-1", "Version", sentence="by text", reason="r",
-                                    at="2026-11-28T17:00:00Z"))
+        out = gk.submit(LAPTOP, add("version-laptop-1", "Version", sentence="by text", reason="r"))
         assert out.outcome == "accepted", out
-        assert gk.submit(LAPTOP, add("choice-1", "Choice", title="reminders",
+        assert gk.submit(LAPTOP, add("choice-laptop-1", "Choice", title="reminders",
                                      text="t")).outcome == "accepted"
-        assert gk.submit(LAPTOP, link("PART_OF", "choice-1", "version-1")).outcome == "accepted"
-        task = gk.submit(LAPTOP, add("task-1", "Task", title="x"))
+        assert gk.submit(LAPTOP, link("PART_OF", "choice-laptop-1", "version-laptop-1")).outcome == "accepted"
+        task = gk.submit(LAPTOP, add("task-laptop-1", "Task", title="x"))
         assert task.outcome == "invalid" and "unknown kind" in task.reason
-        wrong = gk.submit(LAPTOP, link("PART_OF", "version-1", "choice-1"))
+        wrong = gk.submit(LAPTOP, link("PART_OF", "version-laptop-1", "choice-laptop-1"))
         assert wrong.outcome == "invalid"
         # a Choice's slip has no grant for a Person: refused by the slip, not invalid
-        assert gk.submit(LAPTOP, add("p-1", "Person", name="Maya")).outcome == "refused"
+        assert gk.submit(LAPTOP, add("person-laptop-1", "Person", name="Maya")).outcome == "refused"
         before = gk.snapshot()
-    assert {i["id"] for i in before["items"] if "Choice" in i["labels"]} == {"choice-1"}
+    assert {i["id"] for i in before["items"] if "Choice" in i["labels"]} == {"choice-laptop-1"}
 
 
 def test_rebuild_and_restart_give_the_same_graph(team):
     with Gatekeeper.open(team) as gk:
-        gk.submit(LAPTOP, add("version-1", "Version", sentence="s", reason="r", at="a"))
-        gk.submit(LAPTOP, add("choice-1", "Choice", title="t", text="x"))
-        gk.submit(LAPTOP, link("PART_OF", "choice-1", "version-1"))
+        gk.submit(LAPTOP, add("version-laptop-1", "Version", sentence="s", reason="r"))
+        gk.submit(LAPTOP, add("choice-laptop-1", "Choice", title="t", text="x"))
+        gk.submit(LAPTOP, link("PART_OF", "choice-laptop-1", "version-laptop-1"))
         before = gk.snapshot()
     with Gatekeeper.open(team) as gk:  # a restart replays the log and must agree
         assert same_snapshot(gk.snapshot(), before)
@@ -305,20 +304,19 @@ def test_two_team_copies_sync_both_ways(tmp_path, owner):
     shared = tmp_path / "shared"
     shared.mkdir()
     with Gatekeeper.open(laptop) as a, Gatekeeper.open(cloud) as b:
-        assert a.submit(LAPTOP, add("version-1", "Version", sentence="s", reason="r",
-                                    at="a")).outcome == "accepted"
-        assert b.submit(CLOUD, add("choice-1", "Choice", title="t", text="x")).outcome == "accepted"
+        assert a.submit(LAPTOP, add("version-laptop-1", "Version", sentence="s", reason="r")).outcome == "accepted"
+        assert b.submit(CLOUD, add("choice-cloud-1", "Choice", title="t", text="x")).outcome == "accepted"
         for gk in (a, b, a):
             for o in sync.sync(gk, shared):
                 assert o.outcome in ("received", "skipped"), o
-        assert b.submit(CLOUD, link("PART_OF", "choice-1", "version-1")).outcome == "accepted"
+        assert b.submit(CLOUD, link("PART_OF", "choice-cloud-1", "version-laptop-1")).outcome == "accepted"
         for gk in (b, a):
             for o in sync.sync(gk, shared):
                 assert o.outcome in ("received", "skipped"), o
         assert same_snapshot(a.snapshot(), b.snapshot())
         ids = {i["id"] for i in a.snapshot()["items"] if "Version" in i["labels"]
                or "Choice" in i["labels"]}
-        assert ids == {"version-1", "choice-1"}
+        assert ids == {"version-laptop-1", "choice-cloud-1"}
 
 
 def test_a_copy_checks_arrivals_by_its_own_kinds_file(tmp_path, owner):
@@ -330,18 +328,18 @@ def test_a_copy_checks_arrivals_by_its_own_kinds_file(tmp_path, owner):
     assert narrow.read_text() != TEAM_FILE.read_text()
     laptop = team_copy(tmp_path, owner, "laptop")
     cloud = team_copy(tmp_path, owner, "cloud", narrow,
-                      ["add Choice (title)", "add Version (sentence, reason, at)"])
+                      ["add Choice (title)", "add Version (sentence, reason)"])
     shared = tmp_path / "shared"
     shared.mkdir()
     with Gatekeeper.open(laptop) as a, Gatekeeper.open(cloud) as b:
-        assert a.submit(LAPTOP, add("choice-1", "Choice", title="t",
+        assert a.submit(LAPTOP, add("choice-laptop-1", "Choice", title="t",
                                     text="x")).outcome == "accepted"
-        assert a.submit(LAPTOP, add("choice-2", "Choice", title="t")).outcome == "accepted"
+        assert a.submit(LAPTOP, add("choice-laptop-2", "Choice", title="t")).outcome == "accepted"
         sync.export_records(a, shared)
         outcomes = sync.pull(b, shared)
         assert [o.outcome for o in outcomes] == ["refused", "received"]
         ids = {i["id"] for i in b.snapshot()["items"] if "Choice" in i["labels"]}
-        assert ids == {"choice-2"}
+        assert ids == {"choice-laptop-2"}
 
 
 # ---- the command line ------------------------------------------------------------
@@ -376,10 +374,10 @@ def test_cli_team_copy_end_to_end(tmp_path):
     assert r.returncode == 0, r.stderr
 
     requests = "\n".join(json.dumps(x) for x in [
-        add("version-1", "Version", sentence="s", reason="r", at="a"),
-        add("choice-1", "Choice", title="t", text="x"),
-        link("PART_OF", "choice-1", "version-1"),
-        add("task-1", "Task", title="x")]) + "\n"
+        add("version-laptop-1", "Version", sentence="s", reason="r"),
+        add("choice-laptop-1", "Choice", title="t", text="x"),
+        link("PART_OF", "choice-laptop-1", "version-laptop-1"),
+        add("task-laptop-1", "Task", title="x")]) + "\n"
     r = cli(home, "serve", copy_dir, "--helper", LAPTOP, stdin=requests)
     assert r.returncode == 0, r.stderr
     outcomes = [json.loads(line)["outcome"] for line in r.stdout.splitlines()]
@@ -392,9 +390,9 @@ def test_cli_team_copy_end_to_end(tmp_path):
     assert may.returncode == 0, may.stderr
     assert "add choices (text, title)" in may.stdout
     assert "link choices to versions (PART_OF)" in may.stdout
-    who = cli(home, "who-may", copy_dir, "choice-1")
+    who = cli(home, "who-may", copy_dir, "choice-laptop-1")
     assert who.returncode == 0, who.stderr
-    assert "choice-1 (Choice" in who.stdout
+    assert "choice-laptop-1 (Choice" in who.stdout
     assert cli(home, "rebuild", copy_dir).returncode == 0
     assert cli(home, "compare", copy_dir, copy_dir).returncode == 0
 
