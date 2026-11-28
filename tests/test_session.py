@@ -173,7 +173,9 @@ def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
     assert "stopped" in text and "was not taken" in text and "Not every record was taken" in text
     assert summary.count("received") < 70
     # nothing of the changed line reached the graph; the other copies' records still arrived
-    assert summary.count("received") + summary.count("stopped") + summary.count("refused") == 70
+    # (a record whose writer had read the changed one waits for it: it is not refused)
+    assert (summary.count("received") + summary.count("stopped") + summary.count("refused")
+            + summary.count("waiting")) == 70
 
 
 def test_the_command_exits_1_when_a_record_is_not_taken(tmp_path, capsys):
