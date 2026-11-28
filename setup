@@ -51,7 +51,7 @@ else
         rm -rf .venv
         uv venv --quiet --python ">=3.11,<3.14" --no-python-downloads .venv 2>/dev/null \
             || uv venv --quiet --python 3.12 --no-python-downloads .venv \
-            || die "uv could not make .venv with Python 3.11, 3.12 or 3.13."
+            || die "uv found no Python 3.11, 3.12 or 3.13 and does not download one here. Install Python 3.12 (python.org, or 'brew install python@3.12', or 'apt install python3'), then run ./setup again."
         uv pip install --quiet --python .venv/bin/python -r requirements.txt
     else
         PY=""
