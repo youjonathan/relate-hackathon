@@ -333,12 +333,13 @@ def test_a_false_seen_does_not_get_an_edit_past_a_waiting_clash(world):
     (world.shared / "cloud.jsonl").write_text(
         "".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in records))
     outs = pull(laptop, world.shared)
-    assert kinds(outs)[-1] == "clash_update" and outs[-1].clash_id == cid
+    # a claim to have read laptop records the laptop never wrote is stopped (docs/sync.md)
+    assert kinds(outs)[-1] == "stopped" and "never written" in outs[-1].headline
     assert status(laptop) == "doing"  # nothing went past the freeze
     assert [c["id"] for c in waiting(laptop)] == [cid]
     side = next(i for i in laptop.snapshot()["items"]
                 if i["id"] == clash_value_id_for(cid, "cloud"))
-    assert side["fields"]["value"] == "x"
+    assert side["fields"]["value"] == "done"  # the clash's side is unchanged
 
 
 def fake(seq, copy, value, seen=None, item="task-12"):
