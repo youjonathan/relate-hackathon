@@ -1,0 +1,77 @@
+fresh clone on Darwin arm64, 2026-11-28 14:13
+commit edef629
+--- ./setup
+setup: platform Darwin arm64, relate file relate-darwin-arm64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-darwin-arm64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- second ./setup
+setup: platform Darwin arm64, relate file relate-darwin-arm64
+setup: .venv is already there with the pinned packages; skipped
+setup: .tools/relate is already there and matches SHA256SUMS; skipped
+setup done in 4 s. Run ./try
+--- ./try
+Version 2 (the current version of the volunteer shift app), signed by Maya: "by text message; no app for volunteers"
+It drops: calendar view, drag-to-swap, Google sign-in.
+
+STOP: 2 of 5 helpers
+  Priya's first Claude Code helper (work: "drag-to-swap"): its work serves "drag-to-swap", dropped by version 2
+    version 2 -DROPS-> choice "calendar view" <-PART_OF- choice "drag-to-swap" <-SERVES- work "drag-to-swap" <-TOOK- Priya's first Claude Code helper
+  Theo's first Codex helper (work: "Google sign-in"): its work serves "Google sign-in", dropped by version 2
+    version 2 -DROPS-> choice "Google sign-in" <-SERVES- work "Google sign-in" <-TOOK- Theo's first Codex helper
+  The query (with $v = 'version-maya-2', $frontier = the choices just found):
+    MATCH (c:Choice)-[:PART_OF]->(p)
+    WHERE p.id IN $frontier AND NOT EXISTS { MATCH (:Version {id: $v})-[:DROPS]->(c) }
+    RETURN DISTINCT c.id AS id, c.title AS title, p.id AS parent
+    ORDER BY id, parent
+  It asks one link at a time and ran 2 times, each time on the choices just found, until nothing new turned up.
+  The query (with $live = the ids of the live choices):
+    MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice)
+    WHERE NOT c.id IN $live
+    RETURN a.id AS agent, w.id AS work, c.id AS choice
+    ORDER BY agent, work, choice
+
+WARNING: 2 of 5 helpers
+  Maya's OpenCode helper (work: "reminders"): "reminders" needs "Google sign-in", dropped by version 2
+    version 2 -DROPS-> choice "Google sign-in" <-NEEDS- choice "reminders" <-SERVES- work "reminders" <-TOOK- Maya's OpenCode helper
+  Priya's second Claude Code helper (work: "dashboard"): its work changed app.py, which work for the dropped "drag-to-swap" (dropped by version 2) and "Google sign-in" (dropped by version 2) also changed
+    version 2 -DROPS-> choice "Google sign-in" <-SERVES- work "Google sign-in" -CHANGED-> file app.py <-CHANGED- work "dashboard" <-TOOK- Priya's second Claude Code helper
+  The query (with $live = the ids of the live choices):
+    MATCH (dw:Work)-[:SERVES]->(dc:Choice)
+    WHERE NOT dc.id IN $live
+    MATCH (dw)-[:CHANGED]->(f:File)
+    RETURN f.id AS file_id, collect(DISTINCT [dc.id, dw.id, dw.title]) AS dropped
+    ORDER BY file_id
+  The query (with $live = the ids of the live choices):
+    MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice)
+    WHERE lc.id IN $live
+    MATCH (w)-[:CHANGED]->(f:File)
+    RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.id AS file_id, f.path AS file
+    ORDER BY agent, work, file_id
+  The query (with $frontier = the choices just found):
+    MATCH (x:Choice)-[:NEEDS]->(y:Choice)
+    WHERE y.id IN $frontier
+    RETURN DISTINCT x.id AS id, x.title AS title, y.id AS parent
+    ORDER BY id, parent
+  It asks one link at a time and ran 2 times, each time on the choices just found, until nothing new turned up.
+
+CARRY ON: 1 of 5 helpers
+  Theo's second Codex helper (work: "shift matching")
+    version 2 <-PART_OF- choice "shift matching" <-SERVES- work "shift matching" <-TOOK- Theo's second Codex helper
+  The query (with $live = the ids of the live choices):
+    MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice)
+    WHERE c.id IN $live
+    RETURN a.id AS agent, w.id AS work, c.id AS choice
+    ORDER BY agent, work, choice
+
+NOT HEARD version 2: 1 of 5 helpers
+  Theo's first Codex helper
+  The query (with $v = 'version-maya-2'):
+    MATCH (a:Agent)
+    OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v})
+    RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at
+    ORDER BY agent
+
+5 of 5 helpers with work sorted; 4 of 5 have heard version 2
