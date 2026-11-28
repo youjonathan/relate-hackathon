@@ -1,0 +1,97 @@
+#!/bin/sh
+# Set up a fresh clone: .venv with the pinned packages, and the relate program in .tools/relate (checked against the release's SHA256SUMS). No sudo, nothing system-wide. Safe to run twice.
+set -eu
+cd "$(dirname "$0")"
+
+RELATE_VERSION=1.3.0
+RELEASE_URL="${RELATE_SETUP_RELEASE_URL:-https://github.com/relatedb/relate/releases/download/v$RELATE_VERSION}"
+export DO_NOT_TRACK=1
+START=$(date +%s)
+
+die() { echo "setup stopped: $*" >&2; exit 1; }
+say() { echo "setup: $*"; }
+
+# The release file for this machine (kept in step with docs/install.md).
+asset_for() {
+    case "$1 $2" in
+        "Darwin arm64") echo relate-darwin-arm64 ;;
+        "Darwin x86_64") echo relate-darwin-amd64 ;;
+        "Linux x86_64") echo relate-linux-amd64 ;;
+        "Linux aarch64" | "Linux arm64") echo relate-linux-arm64 ;;
+        *) return 1 ;;
+    esac
+}
+
+hash_of() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+    elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+    else die "no sha256sum or shasum found to check the download."
+    fi
+}
+
+if [ "${1:-}" = "--print-asset" ]; then   # for tests: setup --print-asset Linux aarch64
+    asset_for "$2" "$3" || { echo unsupported; exit 1; }
+    exit 0
+fi
+
+OS=$(uname -s)
+ARCH=$(uname -m)
+ASSET=$(asset_for "$OS" "$ARCH") || die "no relate $RELATE_VERSION program exists for $OS $ARCH (it exists for macOS arm64 and x86_64, Linux x86_64 and arm64)."
+say "platform $OS $ARCH, relate file $ASSET"
+
+# --- Python environment -------------------------------------------------------
+REQ_HASH=$(hash_of requirements.txt)
+STAMP=.venv/.requirements-sha256
+if [ -x .venv/bin/python ] && [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$REQ_HASH" ] && .venv/bin/python -c "import relate" >/dev/null 2>&1; then
+    say ".venv is already there with the pinned packages; skipped"
+else
+    # Python 3.11, 3.12 and 3.13 are the versions the pinned packages were checked on (docs/install.md).
+    if command -v uv >/dev/null 2>&1; then
+        say "making .venv with uv"
+        rm -rf .venv
+        uv venv --quiet --python ">=3.11,<3.14" --no-python-downloads .venv 2>/dev/null \
+            || uv venv --quiet --python 3.12 .venv \
+            || die "uv could not make .venv with Python 3.11, 3.12 or 3.13."
+        uv pip install --quiet --python .venv/bin/python -r requirements.txt
+    else
+        PY=""
+        for cand in python3.12 python3.13 python3.11 python3; do
+            if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(0 if (3, 11) <= sys.version_info[:2] <= (3, 13) else 1)' 2>/dev/null; then
+                PY=$cand
+                break
+            fi
+        done
+        [ -n "$PY" ] || die "no Python 3.11, 3.12 or 3.13 found. Install Python 3.12 (python.org, or 'brew install python@3.12', or 'apt install python3') or install uv (https://docs.astral.sh/uv/), then run ./setup again."
+        say "making .venv with $PY"
+        rm -rf .venv
+        "$PY" -m venv .venv || die "$PY could not make a virtual environment (on Debian or Ubuntu: apt install python3-venv)."
+        .venv/bin/python -m pip install --quiet --disable-pip-version-check -r requirements.txt
+    fi
+    echo "$REQ_HASH" > "$STAMP"
+    say "installed requirements.txt into .venv"
+fi
+
+# --- The relate program -------------------------------------------------------
+command -v curl >/dev/null 2>&1 || die "curl is needed to download the relate program; install curl and run ./setup again."
+mkdir -p .tools
+SUMS=$(curl -sSfL --retry 3 --max-time 60 "$RELEASE_URL/SHA256SUMS") || die "could not download SHA256SUMS from $RELEASE_URL."
+EXPECTED=$(printf '%s\n' "$SUMS" | awk -v f="$ASSET" '$2 == f { print $1 }')
+[ -n "$EXPECTED" ] || die "SHA256SUMS has no line for $ASSET."
+
+if [ -f .tools/relate ] && [ "$(hash_of .tools/relate)" = "$EXPECTED" ]; then
+    say ".tools/relate is already there and matches SHA256SUMS; skipped"
+else
+    say "downloading $ASSET"
+    rm -f .tools/relate.part
+    curl -sSfL --retry 3 --max-time 900 -o .tools/relate.part "$RELEASE_URL/$ASSET" || { rm -f .tools/relate.part; die "could not download $ASSET from $RELEASE_URL."; }
+    GOT=$(hash_of .tools/relate.part)
+    if [ "$GOT" != "$EXPECTED" ]; then
+        rm -f .tools/relate.part
+        die "the downloaded $ASSET does not match SHA256SUMS (expected $EXPECTED, got $GOT); it was deleted."
+    fi
+    chmod +x .tools/relate.part
+    mv -f .tools/relate.part .tools/relate
+    say "checked the SHA256 and saved .tools/relate"
+fi
+
+echo "setup done in $(( $(date +%s) - START )) s. Run ./try"
