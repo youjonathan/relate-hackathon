@@ -6,7 +6,7 @@ Every slip a copy knows is also written into that copy's graph, so anyone can se
 All of these are system kinds and links (`schema.SYSTEM_KINDS`, `SYSTEM_LINKS`), outside the copy's kinds and links.
 
 - `Helper` (name), `Slip` (helper, version, blocked), `SlipLine` (text, verb, kind, fields, own, link, from_kind, to_kind): the same kinds and ids as the refusal items (`docs/refusals.md`).
-- `Kind` (name): one per kind of item (`Decision`, `Rule`, `Task`, `Note`, `CodeArea`). `Field` (kind, name): one per field of a kind.
+- `Kind` (name): one per kind in the copy's kinds file (for the shop: `Decision`, `Rule`, `Task`, `Note`, `CodeArea`). `Field` (kind, name): one per field of a kind.
 - `ALLOWS` Slip to SlipLine; `CURRENT_SLIP` Helper to Slip; `COVERS` SlipLine to Kind (add, edit and remove lines); `FROM` and `TO` SlipLine to Kind (link and unlink lines); `FIELD` SlipLine to Field; `HAS_FIELD` Kind to Field. `HAS_SLIP` and `LACKS` work as before.
 
 ## Ids

@@ -386,3 +386,28 @@ def test_plurals_read_naturally_for_the_teams_kinds():
     assert say("Choice") == "add choices (x)"
     assert say("Idea") == "add ideas (x)"
     assert say("Task") == "add tasks (x)"
+
+
+# ---- the refusal's missing lines use the copy's own kinds ----------------------------------
+
+def test_a_refusal_on_arrival_matches_the_graph_after_a_restart(world):
+    from gatekeeper.store import same_snapshot
+    # the laptop's slip for the cloud agent lacks "add Idea (title, text)"
+    narrow = [a for a in ALLOW if a != "add Idea (title, text)"]
+    data = slip_text(C, "cloud", world.keys[C][1], world.tmp, narrow)
+    data = data.replace(b"version = 1", b"version = 2")
+    install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
+    cloud = Gatekeeper.open(world.cloud, lock_attempts=2, lock_wait=0.05)
+    world._open.append(cloud)
+    # (the cloud's own gatekeeper accepts it; the laptop's newer slip does not)
+    assert add_idea(cloud, C).outcome == "accepted"
+    sync(cloud, world.shared)
+    laptop = world.open(world.laptop)
+    outs = pull(laptop, world.shared)
+    assert [o.outcome for o in outs] == ["refused"] and outs[0].missing
+    running = laptop.snapshot()
+    line = next(i for i in running["items"] if i["fields"].get("text") == outs[0].missing[0])
+    assert line["fields"].get("verb") == "add" and line["fields"].get("kind") == "Idea"
+    laptop.close()
+    again = world.open(world.laptop)
+    assert same_snapshot(again.snapshot(), running)

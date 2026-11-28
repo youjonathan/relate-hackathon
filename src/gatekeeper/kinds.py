@@ -66,6 +66,8 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
     for kind, table in data["kinds"].items():
         if not schema.IDENTIFIER.fullmatch(kind):
             bad(f"kind name {kind!r} is not a valid name")
+        if kind.lower() in {k.lower() for k in fields}:
+            bad(f"kind {kind} repeats another kind's name (capitals are ignored)")
         if kind in schema.SYSTEM_KINDS:
             bad(f"kind {kind} is one of the gatekeeper's own kinds")
         if not isinstance(table, dict) or set(table) - {"fields", "named_by"}:
@@ -73,13 +75,15 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
         names = table.get("fields")
         if not isinstance(names, list) or not all(isinstance(f, str) for f in names):
             bad(f"kind {kind} needs fields, a list of field names")
+        if not names:
+            bad(f"kind {kind} needs at least one field")
         for field in names:
             if not schema.IDENTIFIER.fullmatch(field):
                 bad(f"field name {field!r} on {kind} is not a valid name")
             if field in schema.RESERVED_FIELDS:
                 bad(f"field {field!r} on {kind} is set only by the gatekeeper")
-        if len(names) != len(set(names)):
-            bad(f"kind {kind} lists a field twice")
+        if len({n.lower() for n in names}) != len(names):
+            bad(f"kind {kind} lists a field twice (capitals are ignored)")
         if "named_by" in table:
             if table["named_by"] not in names:
                 bad(f"named_by on {kind} must be one of its fields")
@@ -99,6 +103,9 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
             if not isinstance(pair, list) or len(pair) != 2:
                 bad(f"link {link} has {pair!r}, which is not a [from kind, to kind] pair")
             for k in pair:
+                if not isinstance(k, str):
+                    bad(f"link {link} has {pair!r}, which is not a [from kind, to kind] pair "
+                        "of names")
                 if k not in fields:
                     bad(f"link {link} names {k!r}, which is not a kind in this file")
             if tuple(pair) in seen:

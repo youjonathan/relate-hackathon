@@ -353,7 +353,7 @@ class Store:
                      "version": item.slip_version})
                 for line in missing:
                     line_id = slipline_item_id(item.helper, item.slip_version, line)
-                    props = permissions.safe_line_props(line)
+                    props = permissions.safe_line_props(line, self.kinds)
                     conn.execute(
                         "MATCH (s:Slip {id: $s}) MERGE (l:SlipLine {id: $id}) "
                         "SET l += $props MERGE (s)-[:LACKS]->(l)",
