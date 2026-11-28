@@ -132,7 +132,17 @@ def test_a_work_with_no_record_of_its_own_is_counted_but_not_labelled():
                          v2({})]
     # the work item itself is not in the log: it cannot be labelled, and the coverage says so
     found = labels.labels_of(log, V2)
-    assert found.labels == () and found.total == 0 or found.coverage().startswith("0 of")
+    assert found.labels == () and found.total == 1
+    assert found.coverage() == "0 of 1 pieces of work"
+
+
+def test_one_work_with_a_record_and_one_without_show_a_gap_in_the_coverage():
+    log = base(AGENT) + work_records(3) + [
+        rec("laptop", 5, link("SERVES", "work-laptop-lost", "choice-laptop-matching")),
+        v2({"laptop": 5})]
+    found = labels.labels_of(log, V2)
+    assert [w.work for w in found.labels] == ["work-laptop-w3"] and found.total == 2
+    assert found.coverage() == "1 of 2 pieces of work"
 
 
 def test_a_version_no_signed_change_made_cannot_be_labelled():

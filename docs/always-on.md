@@ -70,7 +70,8 @@ last_change  the number of the last log entry
 own_records  how many records this copy has signed
 positions    the highest record read from each other copy
 waiting      the records the last sync left waiting: [{"copy", "seq", "waits_for": {copy: record number}}] (`docs/sync.md`, the waiting rule); empty when none
-notes        counts of notes taken in, refused and unreadable since start
+notes        counts of notes taken in, refused and unreadable since start, rising as each note is taken in
+taking_notes true while a pending file is being taken in (the counts above are rising), false otherwise
 ```
 A state file with `"up": true` whose process is gone belongs to a run that was killed; check the process id.
 

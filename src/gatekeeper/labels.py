@@ -173,8 +173,11 @@ def labels_of(entries: list[dict], version_id: str) -> Labelled:
     rs = _Records(entries)
     idea = _idea_of(rs, version_id)
     choices = _choices_under(rs, idea)
+    # every Work under the idea counts, labelled or not: a work's id says it is a Work (ids
+    # begin with the lower-case kind) even when its own record is not in the log
     works = sorted({w for ln, w, c, _ in rs.links
-                    if ln == "SERVES" and c in choices and rs.kind_of.get(w) == "Work"})
+                    if ln == "SERVES" and c in choices
+                    and rs.kind_of.get(w, "Work" if w.startswith("work-") else None) == "Work"})
     out = [_label(rs, w, version_id) for w in works if w in rs.added]
     return Labelled(version_id, tuple(out), len(works))
 

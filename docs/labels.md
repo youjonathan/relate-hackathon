@@ -14,7 +14,7 @@ The labels are checked in this order, so each piece of work has exactly one.
 ## What they are worked out from
 The records in the copy's change log that were applied, its own and the received ones. A refused record, a stale edit and a clash side say nothing about who built what and are left out. Because the labels read the change log, they need the copy folder, not only the graph: the graph holds no record numbers and no `seen`. Two copies that hold the same records give the same labels, whatever order the records arrived in (`tests/test_three_copies.py` checks this on three copies in 24 orders, and `tests/test_labels.py` one case for each label).
 
-"Every piece of work under the version's idea" means every Work that `SERVES` a choice with a `PART_OF` path to any version of the same idea, including the choices the version drops. A piece of work whose own record is not in the log cannot be labelled; the coverage line says how many could.
+"Every piece of work under the version's idea" means every Work that `SERVES` a choice with a `PART_OF` path to any version of the same idea, including the choices the version drops. A piece of work counts here when a `SERVES` link names it and its id is a Work's (`work-<copy>-...`), whether or not its own record is in the log. One whose own record is not in the log cannot be labelled, so it is counted and not listed, and the coverage line says how many could be labelled (`1 of 2 pieces of work`).
 
 ## Asking
 - `Gatekeeper.label(work_id, version_id)`: the label (text, one of the three above). Raises `labels.LabelError` if the version is not signed by a change in the log or the work is not a Work in it.
