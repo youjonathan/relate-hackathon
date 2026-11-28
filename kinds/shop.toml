@@ -1,0 +1,24 @@
+# The made-up shop's kinds and links (the demo project).
+name = "shop"
+add_only = false
+
+[kinds.Decision]
+fields = ["title", "text", "status"]
+
+[kinds.Rule]
+fields = ["title", "text"]
+
+[kinds.Task]
+fields = ["title", "status", "assignee"]
+
+[kinds.Note]
+fields = ["text"]
+
+[kinds.CodeArea]
+fields = ["path", "summary"]
+
+[links]
+APPLIES_TO = [["Decision", "CodeArea"], ["Rule", "CodeArea"]]
+TOUCHES    = [["Task", "CodeArea"]]
+ABOUT      = [["Note", "Task"], ["Note", "Decision"], ["Note", "Rule"], ["Note", "CodeArea"]]
+REPLACES   = [["Decision", "Decision"]]
