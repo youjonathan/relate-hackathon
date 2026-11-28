@@ -238,6 +238,7 @@ def test_play_keeps_to_its_pace_on_a_fake_clock(tmp_path):
     assert now[0] == pytest.approx(15.85)  # 90/20 + 10 + 27/20 = 4.5 + 10 + 1.35 (the last record is at 11:02:07)
 
 
+@pytest.mark.realtime  # measures the real clock: run with `pytest -m realtime`
 def test_play_keeps_to_its_pace_in_real_time(tmp_path):
     spec = "200x until 11:01:00, 100x until 11:02:00, 100x"
     expected = 60 / 200 + 60 / 100 + 7 / 100

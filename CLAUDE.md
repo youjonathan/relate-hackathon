@@ -15,6 +15,7 @@ Check the download against `SHA256` in the release's `SHA256SUMS` (expected `b1d
 ## Run
 - Checks: `.venv/bin/python checks/<name>.py 2>&1 | tee checks/output/<name>.txt` (see `checks/README.md`).
 - Tests: `.venv/bin/python -m pytest`
+- Real-time tests (they measure the real clock, so run them on a quiet machine): `.venv/bin/python -m pytest -m realtime`
 - Run the `relate` program with `DO_NOT_TRACK=1` in its environment (it sends anonymous usage metrics otherwise; see `docs/relate-notes.md`).
 
 ## Where things live

@@ -423,10 +423,10 @@ def test_a_lookup_by_item_name_uses_the_index_and_is_much_faster_at_10000_items(
         ids = [f"{names[i % len(names)].lower()}-laptop-{i}" for i in range(0, 10_000, 100)]
 
         def per_lookup(indexed):
-            t = time.perf_counter()
+            t = time.process_time()  # CPU time, so a busy machine does not tip the comparison
             for item_id in ids:
                 assert len(store._find_rows(item_id, indexed)) == 1
-            return (time.perf_counter() - t) / len(ids)
+            return (time.process_time() - t) / len(ids)
 
         assert store._find_rows("no-such-item") == []
         assert per_lookup(True) * 3 < per_lookup(False)
