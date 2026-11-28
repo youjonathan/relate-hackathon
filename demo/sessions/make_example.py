@@ -13,8 +13,8 @@ fixed script, so two runs give the same records byte for byte. The passkey is a 
 passkey (`passkeys.SoftwarePasskey`): its private key is an ordinary object any program
 can read, so it protects nothing. None of these private keys is ever written to the saved
 session. Where each text comes from is in `docs/replay.md`: version 1's sentence and version
-2's reason are the team setup plan's own words; version 1's reason is a stand-in, because a
-signed change needs a reason and the plan gives none.
+2's reason are the team setup plan's own words; version 1 has no reason, as the plan
+gives none and an idea's first version may have none.
 """
 
 import argparse
@@ -52,7 +52,7 @@ HELPER_ALLOW = [
 ]
 IDEA_TITLE = "volunteer shift app"  # as team_example.py writes it
 V1_SENTENCE = "Shift Match: an app where volunteers pick food-bank shifts"  # the team setup plan
-V1_REASON = "the first plan"  # STAND-IN: a signed change cannot have an empty reason and the plan gives none
+V1_REASON = ""  # an idea's first version may have no reason
 V2_REASON = ("most of the food bank's volunteers are over 60 and will not install an app; "
              "they answer text messages")  # the team setup plan
 # who runs which agent's work, and the id each laptop gives the ids it makes

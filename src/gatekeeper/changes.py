@@ -133,8 +133,11 @@ def parse_statement(text) -> Statement:
     if replaces and not ITEM_ID.fullmatch(replaces):
         raise ChangeError(f"the replaced version id {replaces!r} is not a valid id")
     sentence, reason = _text(d["sentence"], "the sentence"), _text(d["reason"], "the reason")
-    if not sentence.strip() or not reason.strip():
-        raise ChangeError("a change of mind needs a sentence and a reason")
+    if not sentence.strip():
+        raise ChangeError("a change of mind needs a sentence")
+    if replaces and not reason.strip():
+        raise ChangeError("a change of mind needs a reason (only an idea's first version may "
+                          "have none)")
     idea_title = None
     if "idea_title" in d:
         idea_title = _text(d["idea_title"], "idea_title")
