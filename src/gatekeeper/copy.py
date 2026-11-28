@@ -13,6 +13,12 @@ Layout of a copy folder:
   changes.jsonl    the change log (the truth; the graph can be rebuilt from it)
   refusals.jsonl   every request that was not accepted
   .gatekeeper.lock held (flock) for the whole life of a gatekeeper or a rebuild
+  .gatekeeper.running  the marker: written when a gatekeeper has started, removed when it
+                   closes cleanly; found at the next start, it means the last run was killed
+  gatekeeper.sock  (mode 0600) the local command channel of a running `up`
+  state.json       what a running (or last) `up` is doing, written atomically
+  pending.jsonl    requests noted while `up` was down, one JSON line each
+  pending.done-<UTC time>.jsonl  a pending file after `up` took it in (never deleted)
 """
 
 import hashlib
@@ -69,6 +75,22 @@ class Copy:
     @property
     def lock_path(self) -> Path:
         return self.root / ".gatekeeper.lock"
+
+    @property
+    def marker_path(self) -> Path:
+        return self.root / ".gatekeeper.running"
+
+    @property
+    def socket_path(self) -> Path:
+        return self.root / "gatekeeper.sock"
+
+    @property
+    def state_path(self) -> Path:
+        return self.root / "state.json"
+
+    @property
+    def pending_path(self) -> Path:
+        return self.root / "pending.jsonl"
 
     @classmethod
     def open(cls, copy_dir: str | os.PathLike) -> "Copy":

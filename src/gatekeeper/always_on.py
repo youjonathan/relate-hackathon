@@ -1,0 +1,427 @@
+"""The gatekeeper that stays running: `python -m gatekeeper up` (docs/always-on.md).
+
+One `up` per laptop opens the copy once and keeps it (and the copy lock) for its whole life.
+It syncs through the shared folder on a timer, answers one JSON request per line on the Unix
+socket `gatekeeper.sock` in the copy folder (every call goes through the gatekeeper's one
+writer thread), and keeps `state.json` current for anything that wants to look without asking.
+"""
+
+import contextlib
+import fcntl
+import json
+import os
+import signal
+import socket
+import stat
+import sys
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import changes
+from . import sync as sync_mod
+from .client import MAX_LINE, PENDING_LOCK_NAME, socket_address
+from .gatekeeper import Gatekeeper, GatekeeperError, Outcome
+
+IDLE_SECONDS = 300  # a connection that sends nothing for this long is closed
+STOP_WAIT = 30.0  # how long a stop waits for the requests in hand
+WORKING_NAME = "pending.working.jsonl"
+PROGRESS_NAME = "pending.working.progress"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _stamp() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    """Write a file so a reader sees the old text or the new, never half: a temporary file in
+    the same folder, flushed to disk, then `os.replace`."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def _error(text: str) -> dict:
+    return {"ok": False, "error": text}
+
+
+def _shown(text, limit: int = 40) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+class AlwaysOn:
+    def __init__(self, gk: Gatekeeper, shared, helper: str, every: float):
+        self.gk, self.copy = gk, gk.copy
+        self.shared, self.helper, self.every = Path(shared), helper, every
+        self.stop_event = threading.Event()
+        self.sync_now = threading.Event()
+        self._stopping = False
+        self._busy = 0
+        self._cond = threading.Condition()
+        self._sync_lock = threading.Lock()  # one sync round (and note intake) at a time
+        self._state_lock = threading.Lock()
+        self._listener: socket.socket | None = None
+        self._threads: list[threading.Thread] = []
+        self._started_at = _now()
+        self._last_sync: dict | None = None
+        self._notes = {"taken": 0, "refused": 0, "unreadable": 0}
+        self._info = {"last_change": 0, "own_records": 0, "positions": {}}
+        self._ops = {"status": self._op_status, "submit": self._op_submit,
+                     "change": self._op_change, "preview": self._op_preview,
+                     "sync": self._op_sync, "ping": self._op_ping}
+
+    # -- state file --
+
+    def state(self, up: bool = True) -> dict:
+        if up:
+            with contextlib.suppress(GatekeeperError):
+                self._info = self.gk.info()
+        return {"copy": self.copy.name, "up": up, "pid": os.getpid(), "helper": self.helper,
+                "started_at": self._started_at, "socket": str(self.copy.socket_path),
+                "shared": str(self.shared), "every": self.every,
+                "last_sync": self._last_sync, "last_change": self._info["last_change"],
+                "own_records": self._info["own_records"], "positions": self._info["positions"],
+                "notes": dict(self._notes)}
+
+    def write_state(self, up: bool = True) -> None:
+        with self._state_lock:
+            _atomic_write(self.copy.state_path, json.dumps(self.state(up), indent=1) + "\n")
+
+    def _write_state_quietly(self) -> None:
+        try:
+            self.write_state()
+        except Exception as e:  # a state file that cannot be written must not stop a request
+            print(f"warning: could not write state.json ({type(e).__name__})", file=sys.stderr,
+                  flush=True)
+
+    # -- notes taken while down --
+
+    def take_in_notes(self) -> dict | None:
+        """Take in `pending.jsonl`, in order, through the same checks as `submit`; refused
+        ones are in refusals.jsonl (the gatekeeper writes them there). The file is moved aside
+        as pending.done-<UTC time>.jsonl, never deleted; a line that cannot be read is counted
+        and stays in that file. A file half taken in when a run was killed carries on from the
+        line it had reached. Returns the counts, or None if there was nothing."""
+        root = self.copy.root
+        working, progress = root / WORKING_NAME, root / PROGRESS_NAME
+        total = {"taken": 0, "refused": 0, "unreadable": 0}
+        found = False
+        while True:
+            if not working.exists():
+                lock = os.open(root / PENDING_LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX)  # `client.note` appends under this lock
+                    if not self.copy.pending_path.exists():
+                        break
+                    if self.copy.pending_path.stat().st_size == 0:
+                        self.copy.pending_path.unlink()
+                        break
+                    _atomic_write(progress, "0\n")
+                    os.rename(self.copy.pending_path, working)
+                finally:
+                    os.close(lock)
+            found = True
+            counts = self._process_working(working, progress)
+            for k, v in counts.items():
+                total[k] += v
+        if not found:
+            return None
+        for k, v in total.items():
+            self._notes[k] += v
+        return total
+
+    def _process_working(self, working: Path, progress: Path) -> dict:
+        counts = {"taken": 0, "refused": 0, "unreadable": 0}
+        try:
+            done = int(progress.read_text().strip())
+        except (OSError, ValueError):
+            done = 0
+        lines = working.read_bytes().split(b"\n")
+        for index, raw in enumerate(lines):
+            if index < done or not raw.strip():
+                continue
+            counts[self._take_one(raw)] += 1
+            _atomic_write(progress, f"{index + 1}\n")
+        aside = working.with_name(f"pending.done-{_stamp()}.jsonl")
+        n = 1
+        while aside.exists():
+            n += 1
+            aside = working.with_name(f"pending.done-{_stamp()}-{n}.jsonl")
+        os.rename(working, aside)
+        with contextlib.suppress(OSError):
+            progress.unlink()
+        return counts
+
+    def _take_one(self, raw: bytes) -> str:
+        try:
+            note = json.loads(raw.decode("utf-8"))
+        except (ValueError, RecursionError):
+            return "unreadable"
+        if not isinstance(note, dict) or "request" not in note:
+            return "unreadable"
+        request = note["request"]
+        if not (isinstance(request, dict) and request.get("op") == "submit"
+                and "request" in request):
+            self.gk.refuse_outside(
+                self.helper, request, "a note that is not a helper request",
+                "Only helper requests are taken in from a note; a person's signed change needs "
+                "the person present.")
+            return "refused"
+        return "taken" if self._submit(request["request"]).outcome == "accepted" else "refused"
+
+    # -- one sync round --
+
+    def sync_round(self) -> dict:
+        """Take in any notes, then export and pull as `sync.sync` does. Returns what it
+        brought. One round at a time."""
+        with self._sync_lock:
+            self.take_in_notes()
+            outs = sync_mod.sync(self.gk, self.shared)
+            counts: dict[str, int] = {}
+            arrivals = []
+            for o in outs:
+                if o.outcome != "skipped":
+                    counts[o.outcome] = counts.get(o.outcome, 0) + 1
+                    arrivals.append(o.to_dict())
+            self._info = self.gk.info()
+            self._last_sync = {"at": _now(), "exported": self._info["own_records"],
+                               "brought": counts, "arrivals": sum(counts.values())}
+            self._write_state_quietly()
+            return {"exported": self._info["own_records"], "brought": counts,
+                    "arrivals": arrivals}
+
+    def _sync_loop(self) -> None:
+        while not self.stop_event.is_set():
+            try:
+                self.sync_round()
+            except Exception as e:
+                if self.stop_event.is_set():
+                    return
+                self._last_sync = {"at": _now(), "error": f"{type(e).__name__}: {e}"}
+                print(f"warning: sync did not finish ({type(e).__name__}: {e})",
+                      file=sys.stderr, flush=True)
+                self._write_state_quietly()
+            self.sync_now.wait(self.every)
+            self.sync_now.clear()
+
+    # -- the socket --
+
+    def bind(self) -> None:
+        path = self.copy.socket_path
+        try:
+            mode = os.lstat(path).st_mode
+        except FileNotFoundError:
+            mode = None
+        if mode is not None:
+            if not stat.S_ISSOCK(mode):
+                raise GatekeeperError(f"{path.name} in the copy folder is not a socket; "
+                                      "not starting")
+            os.unlink(path)  # left by a run that was killed: we hold the copy lock
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        old = os.umask(0o177)
+        try:
+            with socket_address(path) as address:
+                listener.bind(address)
+        finally:
+            os.umask(old)
+        os.chmod(path, 0o600)
+        listener.listen(64)
+        self._listener = listener
+
+    def _accept_loop(self) -> None:
+        while True:
+            try:
+                conn, _ = self._listener.accept()
+            except OSError:
+                return  # closed by stop
+            threading.Thread(target=self._serve_connection, args=(conn,), daemon=True,
+                             name="gatekeeper-conn").start()
+
+    def _serve_connection(self, conn: socket.socket) -> None:
+        with conn:
+            conn.settimeout(IDLE_SECONDS)
+            reader = conn.makefile("rb")
+            try:
+                while True:
+                    raw = reader.readline(MAX_LINE + 1)
+                    if raw == b"":
+                        return
+                    if not raw.endswith(b"\n") and len(raw) > MAX_LINE:
+                        while True:  # throw the rest of the long line away
+                            rest = reader.readline(65536)
+                            if rest == b"" or rest.endswith(b"\n"):
+                                break
+                        answer = _error("the request is longer than 1 MB")
+                    else:
+                        answer = self._answer(raw)
+                    try:
+                        data = json.dumps(answer, allow_nan=False, default=str)
+                    except (ValueError, TypeError, RecursionError):
+                        data = json.dumps(_error("the answer could not be written as JSON"))
+                    conn.sendall(data.encode("utf-8") + b"\n")
+            except OSError:
+                return  # the caller went away
+
+    def _answer(self, raw: bytes) -> dict:
+        try:
+            request = json.loads(raw.decode("utf-8"))
+        except (ValueError, RecursionError):
+            return _error("the request is not JSON")
+        if not isinstance(request, dict) or not isinstance(request.get("op"), str):
+            return _error('a request is a JSON object with an "op"')
+        handler = self._ops.get(request["op"])
+        if handler is None:
+            return _error(f"unknown op {_shown(request['op'])!r}")
+        with self._cond:
+            if self._stopping:
+                return _error("the gatekeeper is stopping")
+            self._busy += 1
+        try:
+            return handler(request)
+        except changes.ChangeError as e:
+            return _error(str(e))
+        except GatekeeperError as e:
+            return _error(str(e))
+        except Exception as e:  # nothing a caller sends may stop the channel
+            return _error(f"the request could not be handled ({type(e).__name__})")
+        finally:
+            with self._cond:
+                self._busy -= 1
+                self._cond.notify_all()
+
+    # -- the operations --
+
+    def _submit(self, request) -> Outcome:
+        """A helper request, signed as the laptop's one helper; never a person's change."""
+        if isinstance(request, dict) and request.get("action") == "change_of_mind":
+            return self.gk.refuse_outside(
+                self.helper, request, "a person's change does not go this way",
+                "A person's signed change goes through the change operation, with the "
+                "person's own passkey.")
+        return self.gk.submit(self.helper, request)
+
+    def _op_ping(self, request) -> dict:
+        return {"ok": True, "pong": True, "copy": self.copy.name}
+
+    def _op_status(self, request) -> dict:
+        return {"ok": True, "status": self.state()}
+
+    def _op_submit(self, request) -> dict:
+        if "request" not in request:
+            return _error('a submit needs a "request"')
+        out = self._submit(request["request"])
+        self._write_state_quietly()
+        return {"ok": True, "outcome": out.to_dict()}
+
+    def _op_change(self, request) -> dict:
+        person, statement = request.get("person"), request.get("statement")
+        assertion, credential = request.get("assertion"), request.get("credential")
+        if not (isinstance(person, str) and isinstance(statement, str)
+                and isinstance(assertion, dict) and isinstance(credential, str)):
+            return _error("a change needs a person, a statement and a credential (text) and "
+                          "an assertion (an object)")
+        out = self.gk.submit_change(person, statement, assertion, credential)
+        if out.outcome == "accepted":
+            self.sync_now.set()  # share it straight away
+        self._write_state_quietly()
+        return {"ok": True, "outcome": out.to_dict()}
+
+    def _op_preview(self, request) -> dict:
+        statement = request.get("statement")
+        if not isinstance(statement, str):
+            return _error("a preview needs a statement (text)")
+        return {"ok": True, "preview": self.gk.preview_change(statement)}
+
+    def _op_sync(self, request) -> dict:
+        return {"ok": True, "sync": self.sync_round()}
+
+    # -- life --
+
+    def start(self) -> None:
+        """Take in notes, open the socket, write the state file, start the threads."""
+        with self._sync_lock:
+            self.take_in_notes()
+        self.bind()
+        self._write_state_quietly()
+        for target, name in ((self._accept_loop, "gatekeeper-accept"),
+                             (self._sync_loop, "gatekeeper-sync")):
+            t = threading.Thread(target=target, name=name, daemon=True)
+            t.start()
+            self._threads.append(t)
+
+    def stop(self) -> None:
+        """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
+        write the state file once more with `up` false."""
+        with self._cond:
+            self._stopping = True
+        self.stop_event.set()
+        self.sync_now.set()
+        if self._listener is not None:
+            with contextlib.suppress(OSError):
+                self._listener.close()
+            with contextlib.suppress(OSError):
+                os.unlink(self.copy.socket_path)
+        with self._cond:
+            self._cond.wait_for(lambda: self._busy == 0, STOP_WAIT)
+        for t in self._threads:
+            if t.name == "gatekeeper-sync":
+                t.join(STOP_WAIT)
+        error = None
+        try:
+            self.gk.close()
+        except GatekeeperError as e:
+            error = e
+        with contextlib.suppress(OSError):
+            self.write_state(up=False)
+        if error is not None:
+            raise error
+
+
+def run(copy_dir, shared, helper: str, every: float) -> int:
+    """Run `up` until SIGTERM or Ctrl-C; returns 0 after a clean close."""
+    root = Path(copy_dir).resolve()
+    gk = Gatekeeper.open(root, lock_attempts=4)
+    up = AlwaysOn(gk, shared, helper, every)
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(signum, lambda *_: up.stop_event.set())
+    try:
+        if gk.crashed:
+            if gk.torn_tail is not None:
+                print(f"the last run did not close cleanly; an unfinished last line of the "
+                      f"change log was set aside at {gk.torn_tail}", file=sys.stderr, flush=True)
+            if gk.rebuilt_aside is not None:
+                print("the last run did not close cleanly and the graph did not match the "
+                      "change log, so it was rebuilt from the log; the old graph is set aside "
+                      f"at {gk.rebuilt_aside}", file=sys.stderr, flush=True)
+            else:
+                print("the last run did not close cleanly; the graph matches the change log",
+                      file=sys.stderr, flush=True)
+        for e in gk.slip_errors:
+            print(f"slip problem: {e}", file=sys.stderr, flush=True)
+        up.start()
+    except BaseException:
+        with contextlib.suppress(Exception):
+            gk.close()
+        raise
+    print(f"up: copy {gk.copy.name}, helper {helper}, socket {gk.copy.socket_path}, syncing "
+          f"every {every:g} s with {up.shared}, process id {os.getpid()}",
+          file=sys.stderr, flush=True)
+    while not up.stop_event.wait(1.0):
+        pass
+    up.stop()
+    print(f"up: copy {gk.copy.name} closed cleanly", file=sys.stderr, flush=True)
+    return 0

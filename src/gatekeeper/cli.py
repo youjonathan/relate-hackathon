@@ -285,6 +285,15 @@ def _serve(args, gatekeeper_class) -> int:
     return 0
 
 
+def cmd_up(args) -> int:
+    from . import always_on
+    if not HELPER_NAME.fullmatch(args.helper):
+        raise CliError(f"bad helper name {args.helper!r}: like \"laptop-helper\"")
+    if not args.every > 0:
+        raise CliError("--every must be more than 0 seconds")
+    return always_on.run(args.dir, args.shared, args.helper, args.every)
+
+
 def cmd_rebuild(args) -> int:
     aside = Gatekeeper.rebuild(args.dir)
     if aside is None:
@@ -899,6 +908,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("dir")
     sp.add_argument("--helper", required=True,
                     help="who is asking; set by whoever starts the channel, never by a request")
+
+    sp = add("up", cmd_up,
+             "keep a copy's gatekeeper running: syncs on a timer and answers a local socket")
+    sp.add_argument("dir")
+    sp.add_argument("--shared", required=True, help="the shared folder")
+    sp.add_argument("--helper", required=True,
+                    help="this laptop's one helper identity; every helper request on the "
+                         "socket is signed as it")
+    sp.add_argument("--every", type=float, default=5.0, metavar="SECONDS",
+                    help="seconds between syncs (default 5)")
 
     sp = add("rebuild", cmd_rebuild, "rebuild a copy's graph from its change log")
     sp.add_argument("dir")
