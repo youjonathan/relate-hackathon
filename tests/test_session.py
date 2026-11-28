@@ -463,3 +463,50 @@ def test_the_help_says_times_are_utc(capsys):
     with pytest.raises(SystemExit):
         session.main(["--help"])
     assert "UTC" in capsys.readouterr().out
+
+
+# ---- records that wait ------------------------------------------------------------------
+
+def _cloud_read_laptop_then_wrote(tmp_path):
+    from test_three_copies import Trio
+    from gatekeeper.sync import export_records, pull
+    (tmp_path / "t").mkdir()
+    t = Trio(tmp_path / "t")
+    t.item("laptop", "Agent", "agent-laptop-a1", name="L", tool="x")
+    export_records(t.gk["laptop"], t.shared)
+    pull(t.gk["cloud"], t.shared)
+    t.item("cloud", "Agent", "agent-cloud-a1", name="C", tool="x")
+    t.item("cloud", "Agent", "agent-cloud-a2", name="C2", tool="x")
+    t.close()
+    return t
+
+
+def test_play_takes_a_record_that_waited_once_what_it_needs_has_come(tmp_path, capsys):
+    """Cloud read laptop's record and wrote two; saved with cloud listed first, so cloud's
+    records come first in the play order (equal times go by the order of the copies)."""
+    t = _cloud_read_laptop_then_wrote(tmp_path)
+    saved = tmp_path / "saved"
+    assert session.main(["save", str(t.dirs["cloud"]), str(t.dirs["laptop"]), "--to", str(saved)]) == 0
+    capsys.readouterr()
+    lines = []
+    summary = play(saved, tmp_path / "play", copy="laptop", out=lines.append)
+    assert summary.count("received") == 3 and summary.ok, summary.lines()
+    assert summary.total == 3 and not summary.count("waiting")
+    assert any("waiting" in l for l in lines) and any("(after waiting)" in l for l in lines)
+    assert session.main(["reset", str(saved), "--into", str(tmp_path / "play")]) == 0
+    assert session.main(["play", str(saved), "--into", str(tmp_path / "play")]) == 0
+
+
+def test_a_record_still_waiting_at_the_end_is_a_problem_and_play_exits_1(tmp_path, capsys):
+    t = _cloud_read_laptop_then_wrote(tmp_path)
+    saved = tmp_path / "saved"
+    session.main(["save", str(t.dirs["cloud"]), "--to", str(saved)])  # laptop's record is missing
+    capsys.readouterr()
+    lines = []
+    summary = play(saved, tmp_path / "play", out=lines.append)
+    assert not summary.ok and summary.count("waiting") == 2 and summary.total == 2
+    text = "\n".join(summary.lines())
+    assert "still waiting" in text and "2 waiting" in text and "Not every record" in text
+    # the second cloud record is shown as waiting behind the first, not as a missing record
+    assert not any("missing" in l for l in lines)
+    assert session.main(["play", str(saved), "--into", str(tmp_path / "play2")]) == 1
