@@ -1,21 +1,23 @@
-"""The five typed write actions a helper can ask for, and their checks.
+"""The six typed write actions a helper can ask for, and their checks.
 
 Checks here need only the schema (`validate`) or the schema plus facts the store
 reports (`validate_with_facts`). Nothing here talks to Relate.
 """
 
+import hashlib
+import re
 import secrets
 from dataclasses import dataclass
 from typing import Literal
 
-from .schema import ITEM_ID, KINDS, LINKS, RESERVED_FIELDS, SYSTEM_KINDS, is_value
+from .kinds import Kinds
+from .schema import (ITEM_ID, RESERVED_FIELDS, SHOP, SYSTEM_ID_PREFIXES, SYSTEM_KINDS,
+                     is_value)
 
 Value = str | int | float | bool
 
-# ids of items only the gatekeeper writes (see docs/refusals.md); a helper item with one of
-# these could make a later refusal fail
-SYSTEM_ID_PREFIXES = ("helper-", "slip-", "slipline-", "refusal-", "kind-", "field-",
-                      "clash-", "clashvalue-")
+# the field the gatekeeper sets from the record's own time on add-only copies
+AT_FIELD = "at"
 
 
 class InvalidAction(ValueError):
@@ -27,6 +29,17 @@ class AddItem:
     kind: str
     item_id: str
     fields: dict[str, Value]
+
+
+@dataclass(frozen=True)
+class AddIfAbsent:
+    """Add an item of a kind with `named_by` unless an item with that id exists. The id is
+    worked out from the named field (`named_item_id`), the same on every copy; `item_id` is
+    empty only for an action read without kinds (a shape check)."""
+
+    kind: str
+    fields: dict[str, Value]
+    item_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -56,7 +69,7 @@ class RemoveItem:
     item_id: str
 
 
-Action = AddItem | EditField | AddLink | RemoveLink | RemoveItem
+Action = AddItem | AddIfAbsent | EditField | AddLink | RemoveLink | RemoveItem
 
 
 @dataclass(frozen=True)
@@ -78,14 +91,40 @@ class Facts:
     attached_links: tuple[AttachedLink, ...] = ()
 
 
-def new_item_id(kind: str) -> str:
-    return f"{kind.lower()}-{secrets.token_hex(4)}"
+_SUFFIX = re.compile(r"[a-z0-9]+")
+
+
+def id_prefix(kind: str, copy_name: str) -> str:
+    """What every id made by `copy_name` for an item of `kind` starts with. A kind name is
+    letters and digits only (so the kind part has no hyphen) and a suffix has no hyphen, so
+    the kind, the copy and the suffix can always be told apart: no two copies' ids overlap."""
+    return f"{kind.lower()}-{copy_name}-"
+
+
+def new_item_id(kind: str, copy_name: str) -> str:
+    """A new id: `<lowercase kind>-<copy name>-<8 random hex>`. Kind names hold at most 20
+    characters and copy names at most 30, so it always fits the 64 characters of an id."""
+    return f"{id_prefix(kind, copy_name)}{secrets.token_hex(4)}"
+
+
+def named_item_id(kind: str, fields: dict, kinds: Kinds) -> str:
+    """The id of the one item of a `named_by` kind with these fields: the lowercase kind and
+    the first 16 hex characters of the sha256 of the named field's value."""
+    by = kinds.named_by.get(kind)
+    if by is None:
+        raise InvalidAction(f"{kind} is not named by one of its fields")
+    value = fields.get(by)
+    if not isinstance(value, str) or not value:
+        raise InvalidAction(f"{kind} is named by {by}, so {by} must be some text")
+    digest = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+    return f"{kind.lower()}-{digest}"
 
 
 # ---- dict form -------------------------------------------------------------
 
 _KEYS = {
     "add_item": ("kind", "item_id", "fields"),
+    "add_if_absent": ("kind", "fields"),
     "edit_field": ("item_id", "field", "value", "last_seen"),
     "add_link": ("link", "from_id", "to_id"),
     "remove_link": ("link", "from_id", "to_id"),
@@ -98,6 +137,9 @@ def to_dict(action: Action) -> dict:
         case AddItem():
             return {"action": "add_item", "kind": action.kind,
                     "item_id": action.item_id, "fields": dict(action.fields)}
+        case AddIfAbsent():
+            return {"action": "add_if_absent", "kind": action.kind,
+                    "fields": dict(action.fields)}
         case EditField():
             return {"action": "edit_field", "item_id": action.item_id,
                     "field": action.field, "value": action.value,
@@ -117,7 +159,9 @@ def _is_plain_value(v: object) -> bool:
     return isinstance(v, (str, int, float, bool))
 
 
-def from_dict(d: object) -> Action:
+def from_dict(d: object, kinds: Kinds | None = None) -> Action:
+    """The action a dict says. With `kinds`, an `add_if_absent` also gets its id; without,
+    this is a shape check only."""
     if not isinstance(d, dict):
         raise InvalidAction("an action must be a dict")
     name = d.get("action")
@@ -144,14 +188,18 @@ def from_dict(d: object) -> Action:
             raise InvalidAction(f"{name}: {key} must be a string, number or true/false")
         return v
 
-    if name == "add_item":
+    if name in ("add_item", "add_if_absent"):
         fields = d["fields"]
         if not isinstance(fields, dict):
-            raise InvalidAction("add_item: fields must be a dict")
+            raise InvalidAction(f"{name}: fields must be a dict")
         for k, v in fields.items():
             if not isinstance(k, str) or not _is_plain_value(v):
-                raise InvalidAction(f"add_item: bad field {k!r}")
-        return AddItem(need_str("kind"), need_str("item_id"), dict(fields))
+                raise InvalidAction(f"{name}: bad field {k!r}")
+        if name == "add_item":
+            return AddItem(need_str("kind"), need_str("item_id"), dict(fields))
+        kind = need_str("kind")
+        item_id = named_item_id(kind, fields, kinds) if kinds is not None else ""
+        return AddIfAbsent(kind, dict(fields), item_id)
     if name == "edit_field":
         return EditField(need_str("item_id"), need_str("field"),
                          need_value("value"), need_value("last_seen", allow_none=True))
@@ -169,8 +217,27 @@ def _check_id(item_id: str) -> None:
         raise InvalidAction(f"{item_id!r} is not a valid item id")
 
 
-def validate(action: Action) -> None:
-    """Checks that need only the schema."""
+def _check_new_fields(action: AddItem | AddIfAbsent, kinds: Kinds) -> None:
+    if action.kind not in kinds.fields:
+        raise InvalidAction(f"unknown kind {action.kind!r}")
+    for name, value in action.fields.items():
+        if name in RESERVED_FIELDS:
+            raise InvalidAction(f"field {name!r} is set only by the gatekeeper")
+        if name == AT_FIELD and kinds.add_only:
+            raise InvalidAction(f"field {name!r} is set only by the gatekeeper, from the "
+                                "time the record is signed")
+        if name not in kinds.fields[action.kind]:
+            raise InvalidAction(f"{action.kind} has no field {name!r}")
+        if not is_value(value):
+            raise InvalidAction(f"bad value for field {name!r}")
+
+
+def validate(action: Action, kinds: Kinds = SHOP, origin: str | None = None) -> None:
+    """Checks that need only the kinds. `origin` is the copy the record is from (this copy
+    for a request); on a copy whose kinds are add-only, a new item's id must carry it. Pass
+    it wherever a record's copy is known."""
+    if kinds.add_only and isinstance(action, (EditField, RemoveItem, RemoveLink)):
+        raise InvalidAction(f"{kinds.name} records are only ever added")
     match action:
         case AddItem():
             _check_id(action.item_id)
@@ -178,20 +245,34 @@ def validate(action: Action) -> None:
                 raise InvalidAction(
                     f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only the "
                     "gatekeeper writes")
-            if action.kind not in KINDS:
-                raise InvalidAction(f"unknown kind {action.kind!r}")
-            for name, value in action.fields.items():
-                if name in RESERVED_FIELDS:
-                    raise InvalidAction(f"field {name!r} is set only by the gatekeeper")
-                if name not in KINDS[action.kind]:
-                    raise InvalidAction(f"{action.kind} has no field {name!r}")
-                if not is_value(value):
-                    raise InvalidAction(f"bad value for field {name!r}")
+            _check_new_fields(action, kinds)
+            if action.kind in kinds.named_by:
+                raise InvalidAction(f"{action.kind} items are named by their "
+                                    f"{kinds.named_by[action.kind]}; use add_if_absent")
+            if kinds.add_only and origin is not None:
+                prefix = id_prefix(action.kind, origin)
+                suffix = action.item_id[len(prefix):]
+                if not action.item_id.startswith(prefix) or not _SUFFIX.fullmatch(suffix):
+                    raise InvalidAction(
+                        f"a {action.kind} id made on {origin} is {prefix} and then letters "
+                        "and digits only, so two copies never pick the same name")
+        case AddIfAbsent():
+            _check_new_fields(action, kinds)
+            if action.kind not in kinds.named_by:
+                raise InvalidAction(f"add_if_absent is only for kinds named by a field; "
+                                    f"{action.kind} is not")
+            if action.item_id.startswith(SYSTEM_ID_PREFIXES):
+                raise InvalidAction(
+                    f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only the "
+                    "gatekeeper writes")
+            if action.item_id != named_item_id(action.kind, action.fields, kinds):
+                raise InvalidAction("the item's id is not the one its "
+                                    f"{kinds.named_by[action.kind]} gives")
         case EditField():
             _check_id(action.item_id)
             if action.field in RESERVED_FIELDS:
                 raise InvalidAction(f"field {action.field!r} is set only by the gatekeeper")
-            if not any(action.field in f for f in KINDS.values()):
+            if not any(action.field in f for f in kinds.fields.values()):
                 raise InvalidAction(f"no kind has a field {action.field!r}")
             if not is_value(action.value):
                 raise InvalidAction("bad new value")
@@ -200,7 +281,7 @@ def validate(action: Action) -> None:
         case AddLink() | RemoveLink():
             _check_id(action.from_id)
             _check_id(action.to_id)
-            if action.link not in LINKS:
+            if action.link not in kinds.links:
                 raise InvalidAction(f"unknown link type {action.link!r}")
             if action.from_id == action.to_id:
                 raise InvalidAction("a link cannot join an item to itself")
@@ -210,9 +291,9 @@ def validate(action: Action) -> None:
             raise InvalidAction(f"not an action: {action!r}")
 
 
-def validate_with_facts(action: Action, facts: Facts) -> None:
+def validate_with_facts(action: Action, facts: Facts, kinds: Kinds = SHOP) -> None:
     """Checks that need what the store says about the items touched."""
-    if isinstance(action, AddItem) and action.kind in SYSTEM_KINDS:
+    if isinstance(action, (AddItem, AddIfAbsent)) and action.kind in SYSTEM_KINDS:
         raise InvalidAction("system items are written only by the gatekeeper")
     if any(k in SYSTEM_KINDS for k in (facts.target_kind, facts.from_kind, facts.to_kind)):
         raise InvalidAction("system items are written only by the gatekeeper")
@@ -220,17 +301,21 @@ def validate_with_facts(action: Action, facts: Facts) -> None:
         case AddItem():
             if facts.target_kind is not None:
                 raise InvalidAction(f"id {action.item_id} is already taken")
+        case AddIfAbsent():
+            if facts.target_kind is not None and facts.target_kind != action.kind:
+                raise InvalidAction(f"id {action.item_id} is already taken by a "
+                                    f"{facts.target_kind}")
         case EditField():
             if facts.target_kind is None:
                 raise InvalidAction(f"no item {action.item_id}")
-            if action.field not in KINDS.get(facts.target_kind, frozenset()):
+            if action.field not in kinds.fields.get(facts.target_kind, frozenset()):
                 raise InvalidAction(f"{facts.target_kind} has no field {action.field!r}")
         case AddLink():
             if facts.from_kind is None:
                 raise InvalidAction(f"no item {action.from_id}")
             if facts.to_kind is None:
                 raise InvalidAction(f"no item {action.to_id}")
-            if (facts.from_kind, facts.to_kind) not in LINKS.get(action.link, frozenset()):
+            if (facts.from_kind, facts.to_kind) not in kinds.links.get(action.link, frozenset()):
                 raise InvalidAction(
                     f"{action.link} cannot join {facts.from_kind} to {facts.to_kind}")
         case RemoveLink():
@@ -238,7 +323,7 @@ def validate_with_facts(action: Action, facts: Facts) -> None:
                 raise InvalidAction(f"no item {action.from_id}")
             if facts.to_kind is None:
                 raise InvalidAction(f"no item {action.to_id}")
-            if (facts.from_kind, facts.to_kind) not in LINKS.get(action.link, frozenset()):
+            if (facts.from_kind, facts.to_kind) not in kinds.links.get(action.link, frozenset()):
                 raise InvalidAction(
                     f"{action.link} cannot join {facts.from_kind} to {facts.to_kind}")
         case RemoveItem():

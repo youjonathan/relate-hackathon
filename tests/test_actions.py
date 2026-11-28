@@ -53,9 +53,9 @@ def test_from_dict_rejects(d):
 
 def test_new_item_id():
     for kind in ["Task", "CodeArea", "Note"]:
-        i = new_item_id(kind)
-        assert ITEM_ID.match(i) and i.startswith(kind.lower() + "-")
-    assert new_item_id("Task") != new_item_id("Task")
+        i = new_item_id(kind, "laptop")
+        assert ITEM_ID.match(i) and i.startswith(kind.lower() + "-laptop-")
+    assert new_item_id("Task", "laptop") != new_item_id("Task", "laptop")
 
 
 @pytest.mark.parametrize("a", ALL)

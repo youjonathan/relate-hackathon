@@ -1,7 +1,9 @@
 """One copy's folder: its name, the owner's public key, the graph, slips and logs.
 
 Layout of a copy folder:
-  copy.toml        name = "<copy name>"
+  copy.toml        name = "<copy name>" and kinds_sha256 = "<sha256 of kinds.toml>"
+  kinds.toml       the kinds file this copy checks everything by (docs/kinds.md); a copy
+                   folder made before kinds files has none and uses the shop's kinds
   owner.pub        the owner's public key (keys.save_public_key format)
   graph/           the Relate directory store (only the gatekeeper opens it)
   keys/            (mode 0700) private keys of the helpers this copy signs for,
@@ -21,7 +23,9 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import keys, slips
+from . import keys, kinds as kinds_mod, slips
+from .kinds import Kinds, KindsError
+from .schema import COPY_NAME_MAX, SHOP
 from .slips import SlipBook, SlipError
 
 COPY_NAME = re.compile(r"\A[a-z][a-z0-9-]{0,63}\Z")
@@ -36,6 +40,11 @@ class Copy:
     root: Path
     name: str
     owner_public_key: object
+    kinds: Kinds = SHOP
+
+    @property
+    def kinds_path(self) -> Path:
+        return self.root / "kinds.toml"
 
     @property
     def graph_dir(self) -> Path:
@@ -69,21 +78,51 @@ class Copy:
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             raise CopyError(f"{root} is not a copy folder (no readable copy.toml)") from None
         name = data.get("name")
-        if data.keys() != {"name"} or not isinstance(name, str) or not COPY_NAME.fullmatch(name):
-            raise CopyError(f"{root}/copy.toml must hold only a valid name")
+        recorded = data.get("kinds_sha256")
+        if (not data.keys() <= {"name", "kinds_sha256"} or not isinstance(name, str)
+                or not COPY_NAME.fullmatch(name)
+                or (recorded is not None and not isinstance(recorded, str))):
+            raise CopyError(f"{root}/copy.toml must hold only a valid name and kinds_sha256")
         try:
             owner = keys.load_public_key(root / "owner.pub")
         except Exception:
             raise CopyError(f"{root} has no readable owner.pub") from None
-        return cls(root, name, owner)
+        return cls(root, name, owner, _open_kinds(root, recorded))
+
+
+def _open_kinds(root: Path, recorded: str | None) -> Kinds:
+    """The copy's kinds: `kinds.toml`, which must match the sha256 `copy.toml` recorded; the
+    shop's kinds for a copy folder made before kinds files (neither is there)."""
+    path = root / "kinds.toml"
+    if recorded is None and not path.exists():
+        return SHOP
+    changed = CopyError(f"{path} changed after this copy was made (its sha256 no longer "
+                        "matches copy.toml); not starting")
+    try:
+        source = path.read_bytes()
+    except OSError:
+        raise changed from None
+    if recorded is None or hashlib.sha256(source).hexdigest() != recorded:
+        raise changed
+    try:
+        return kinds_mod.loads(source, str(path))
+    except KindsError as e:
+        raise CopyError(str(e)) from None
 
 
 def init_copy(copy_dir: str | os.PathLike, name: str,
-              owner_public_key_path: str | os.PathLike) -> Path:
-    """Create a new copy folder; refuses if one is already there or the name is bad."""
+              owner_public_key_path: str | os.PathLike,
+              kinds_path: str | os.PathLike | None = None) -> Path:
+    """Create a new copy folder; refuses if one is already there or the name is bad.
+
+    The kinds file (the shop's by default) is checked, copied in as `kinds.toml` and its
+    sha256 written to `copy.toml`."""
     if not isinstance(name, str) or not COPY_NAME.fullmatch(name):
         raise CopyError(f"bad copy name {name!r}: lowercase letters, digits and hyphens, "
                         "starting with a letter, at most 64 characters")
+    if len(name) > COPY_NAME_MAX:
+        raise CopyError(f"bad copy name {name!r}: at most {COPY_NAME_MAX} characters, so ids "
+                        "made on the copy fit")
     root = Path(copy_dir)
     if (root / "copy.toml").exists():
         raise CopyError(f"{root} is already a copy")
@@ -91,15 +130,26 @@ def init_copy(copy_dir: str | os.PathLike, name: str,
         keys.load_public_key(owner_public_key_path)
     except Exception:
         raise CopyError(f"{owner_public_key_path} is not a readable public key") from None
+    source_path = Path(kinds_path if kinds_path is not None else kinds_mod.SHOP_PATH)
+    try:
+        kinds_bytes = source_path.read_bytes()
+    except OSError as e:
+        raise CopyError(f"{source_path}: cannot read the kinds file ({e.strerror})") from None
+    try:
+        kinds_file = kinds_mod.loads(kinds_bytes, str(source_path))
+    except KindsError as e:
+        raise CopyError(str(e)) from None
     root.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(owner_public_key_path, root / "owner.pub")
+    (root / "kinds.toml").write_bytes(kinds_bytes)
     (root / "slips").mkdir(exist_ok=True)
     (root / "keys").mkdir(exist_ok=True)
     os.chmod(root / "keys", 0o700)
     (root / "graph").mkdir(exist_ok=True)
     for log in ("changes.jsonl", "refusals.jsonl"):
         (root / log).touch()
-    (root / "copy.toml").write_text(f'name = "{name}"\n', encoding="utf-8")
+    (root / "copy.toml").write_text(
+        f'name = "{name}"\nkinds_sha256 = "{kinds_file.sha256}"\n', encoding="utf-8")
     return root
 
 
@@ -113,7 +163,7 @@ def install_slip(copy: Copy, toml_bytes: bytes, signature_b64: str) -> Path:
         raise SlipError("a slip is bytes and its signature is text")
     if not keys.verify(copy.owner_public_key, toml_bytes, signature_b64.strip()):
         raise SlipError("slip signature does not verify against the owner's key")
-    slip = slips.parse_slip(toml_bytes, keys.key_id(copy.owner_public_key))
+    slip = slips.parse_slip(toml_bytes, keys.key_id(copy.owner_public_key), copy.kinds)
     digest = hashlib.sha256(toml_bytes).hexdigest()[:12]
     copy.slips_dir.mkdir(exist_ok=True)
     path = copy.slips_dir / f"{slip.helper}.v{slip.version}.{digest}.toml"
@@ -129,7 +179,7 @@ def install_slip(copy: Copy, toml_bytes: bytes, signature_b64: str) -> Path:
 
 
 def load_slipbook(copy: Copy) -> tuple[SlipBook, list[str]]:
-    book = SlipBook(copy.owner_public_key)
+    book = SlipBook(copy.owner_public_key, copy.kinds)
     if not copy.slips_dir.is_dir():
         return book, []
     return book, book.load_dir(copy.slips_dir)

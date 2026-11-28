@@ -3,10 +3,10 @@
 Every slip a copy knows is also written into that copy's graph, so anyone can see what a helper may change before it runs. It is a copy made from the signed slip files. The files decide: the gatekeeper's permission check reads only the signed slip files (`SlipBook`), never this layer. Only the gatekeeper writes the layer; no helper action and no slip line can touch it, and editing it by hand changes no decision (the next remake overwrites it).
 
 ## What is in it
-All of these are system kinds and links (`schema.SYSTEM_KINDS`, `SYSTEM_LINKS`), outside `KINDS` and `LINKS`.
+All of these are system kinds and links (`schema.SYSTEM_KINDS`, `SYSTEM_LINKS`), outside the copy's kinds and links.
 
 - `Helper` (name), `Slip` (helper, version, blocked), `SlipLine` (text, verb, kind, fields, own, link, from_kind, to_kind): the same kinds and ids as the refusal items (`docs/refusals.md`).
-- `Kind` (name): one per kind of item (`Decision`, `Rule`, `Task`, `Note`, `CodeArea`). `Field` (kind, name): one per field of a kind.
+- `Kind` (name): one per kind in the copy's kinds file (for the shop: `Decision`, `Rule`, `Task`, `Note`, `CodeArea`). `Field` (kind, name): one per field of a kind.
 - `ALLOWS` Slip to SlipLine; `CURRENT_SLIP` Helper to Slip; `COVERS` SlipLine to Kind (add, edit and remove lines); `FROM` and `TO` SlipLine to Kind (link and unlink lines); `FIELD` SlipLine to Field; `HAS_FIELD` Kind to Field. `HAS_SLIP` and `LACKS` work as before.
 
 ## Ids
@@ -21,7 +21,7 @@ Every valid slip version a copy has seen is in the graph. The Slip that the copy
 If two different signed slips claim the same version, that version is one Slip with `blocked` true, no `ALLOWS` lines and no `CURRENT_SLIP`: the helper is refused everything until a higher version arrives, and the graph says so (`what_may_change` answers that the helper has no current slip).
 
 ## The two queries
-Each is one statement (`read_who_may_change` also returns the item `title`); they walk links to `Kind` and `Field` and never parse text. `permissions.read_what_may_change(conn, helper)` and `read_who_may_change(conn, item_id)` run them on any Relate connection (a read-only one too) and return plain dicts; `Store.what_may_change` and `Store.who_may_change` wrap them. `describe_line` turns a line into plain English (`edit status on tasks it created`).
+Each is one statement (`read_who_may_change` also returns the item `title`); they walk links to `Kind` and `Field` and never parse text. `permissions.read_what_may_change(conn, helper)` and `read_who_may_change(conn, item_id, kinds)` (`kinds` is the copy's kinds; it defaults to the shop's) run them on any Relate connection (a read-only one too) and return plain dicts; `Store.what_may_change` and `Store.who_may_change` wrap them. `describe_line` turns a line into plain English (`edit status on tasks it created`).
 
 `permissions.WHAT_MAY_CHANGE` (`$helper`):
 ```
