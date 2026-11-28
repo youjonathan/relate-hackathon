@@ -19,6 +19,7 @@ from gatekeeper.sync import export_records, pull, sync
 from gatekeeper.store import Store, refusal_id_for
 
 KINDS = Path(__file__).resolve().parent.parent / "kinds" / "team.toml"
+TEAM_TEXT = KINDS.read_text()
 TEAM = load(KINDS)
 L, C = "laptop-agent", "cloud-agent"
 ALLOW = [
@@ -170,14 +171,46 @@ def test_new_ids_carry_the_copy_name_and_fit_the_id_rule():
     one = actions.new_item_id("Idea", "laptop")
     assert re.fullmatch(r"idea-laptop-[0-9a-f]{8}", one)
     assert one != actions.new_item_id("Idea", "laptop")
-    long_a = "x" * 64
-    long_b = "x" * 63 + "y"
-    for kind in ("Idea", "Heard", "A" * 40):
-        for name in ("a", "laptop", long_a, long_b):
+    longest_kind, longest_copy = "A" * 20, "x" * 30
+    for kind in ("Idea", "Heard", longest_kind):
+        for name in ("a", "laptop", longest_copy, "a-b-c"):
             made = actions.new_item_id(kind, name)
-            assert ITEM_ID.fullmatch(made) and made.startswith(actions.id_prefix(kind, name))
-    assert actions.id_prefix("Idea", long_a) != actions.id_prefix("Idea", long_b)
+            assert ITEM_ID.fullmatch(made) and made.startswith(f"{kind.lower()}-{name}-")
     assert actions.new_item_id("Work", "laptop") != actions.new_item_id("Heard", "laptop")
+
+
+def test_a_copy_name_over_30_characters_is_refused_by_copy_init(tmp_path):
+    from gatekeeper.copy import CopyError
+    _, pub = keys.generate_keypair()
+    keys.save_public_key(pub, tmp_path / "owner.pub")
+    init_copy(tmp_path / "ok", "x" * 30, tmp_path / "owner.pub", KINDS)
+    with pytest.raises(CopyError, match="at most 30"):
+        init_copy(tmp_path / "long", "x" * 31, tmp_path / "owner.pub", KINDS)
+
+
+def test_the_three_collisions_are_closed():
+    # kind part has no hyphen: `Work_log` on `x` and `Work` on `log-x` once both made work-log-x-...
+    with pytest.raises(Exception, match="letters and digits"):
+        from gatekeeper.kinds import loads
+        loads(TEAM_TEXT.replace("[kinds.Work]", "[kinds.Work_log]").replace(
+            '["Work", "Choice"]', '["Work_log", "Choice"]').replace(
+            '["Agent", "Work"]', '["Agent", "Work_log"]').replace(
+            '["Work", "File"]', '["Work_log", "File"]').encode(), "t.toml")
+    # the suffix has no hyphen: copy `laptop` cannot make an id that belongs to `laptop-a`
+    act = actions.AddItem("Idea", "idea-laptop-a-1234", {"title": "t"})
+    with pytest.raises(InvalidAction):
+        actions.validate(act, TEAM, "laptop")
+    actions.validate(act, TEAM, "laptop-a")
+    # and the other copy's own names are still refused
+    with pytest.raises(InvalidAction):
+        actions.validate(actions.AddItem("Idea", "idea-laptop-1", {"title": "t"}), TEAM,
+                         "laptop-a")
+
+
+def test_add_if_absent_for_a_kind_clashing_with_a_reserved_prefix_is_refused():
+    act = actions.AddIfAbsent("File", {"path": "p"}, "helper-" + "0" * 16)
+    with pytest.raises(InvalidAction):
+        actions.validate(act, TEAM, "laptop")
 
 
 def test_made_ids_carry_each_copys_name(world):
@@ -406,7 +439,9 @@ def test_a_refusal_on_arrival_matches_the_graph_after_a_restart(world):
     outs = pull(laptop, world.shared)
     assert [o.outcome for o in outs] == ["refused"] and outs[0].missing
     running = laptop.snapshot()
-    line = next(i for i in running["items"] if i["fields"].get("text") == outs[0].missing[0])
+    from gatekeeper.store import slipline_item_id
+    line_id = slipline_item_id(outs[0].helper, outs[0].slip_version, outs[0].missing[0])
+    line = next(i for i in running["items"] if i["id"] == line_id)  # the slip version it names
     assert line["fields"].get("verb") == "add" and line["fields"].get("kind") == "Idea"
     laptop.close()
     again = world.open(world.laptop)

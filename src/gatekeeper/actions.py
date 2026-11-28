@@ -11,17 +11,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .kinds import Kinds
-from .schema import ITEM_ID, RESERVED_FIELDS, SHOP, SYSTEM_KINDS, is_value
+from .schema import (ITEM_ID, RESERVED_FIELDS, SHOP, SYSTEM_ID_PREFIXES, SYSTEM_KINDS,
+                     is_value)
 
 Value = str | int | float | bool
 
 # the field the gatekeeper sets from the record's own time on add-only copies
 AT_FIELD = "at"
-
-# ids of items only the gatekeeper writes (see docs/refusals.md); a helper item with one of
-# these could make a later refusal fail
-SYSTEM_ID_PREFIXES = ("helper-", "slip-", "slipline-", "refusal-", "kind-", "field-",
-                      "clash-", "clashvalue-")
 
 
 class InvalidAction(ValueError):
@@ -95,31 +91,19 @@ class Facts:
     attached_links: tuple[AttachedLink, ...] = ()
 
 
-_COPY_PART_MAX = 24  # a longer copy name is shortened in ids
-_KIND_PART_MAX = 30  # so `<kind>-<copy>-<8 hex>` always fits the 64 characters of an id
-
-
-def _kind_part(kind: str) -> str:
-    return re.sub(r"[^a-z0-9-]", "-", kind.lower())[:_KIND_PART_MAX]
-
-
-def _copy_part(copy_name: str) -> str:
-    """The copy's name as it appears in ids it makes: whole if short, else its first 15
-    characters, a hyphen and 8 hex characters of the sha256 of the whole name, so two long
-    names that start alike still differ."""
-    if len(copy_name) <= _COPY_PART_MAX:
-        return copy_name
-    digest = hashlib.sha256(copy_name.encode("utf-8")).hexdigest()[:8]
-    return f"{copy_name[:15]}-{digest}"
+_SUFFIX = re.compile(r"[a-z0-9]+")
 
 
 def id_prefix(kind: str, copy_name: str) -> str:
-    """What every id made by `copy_name` for an item of `kind` starts with."""
-    return f"{_kind_part(kind)}-{_copy_part(copy_name)}-"
+    """What every id made by `copy_name` for an item of `kind` starts with. A kind name is
+    letters and digits only (so the kind part has no hyphen) and a suffix has no hyphen, so
+    the kind, the copy and the suffix can always be told apart: no two copies' ids overlap."""
+    return f"{kind.lower()}-{copy_name}-"
 
 
 def new_item_id(kind: str, copy_name: str) -> str:
-    """A new id: `<lowercase kind>-<copy name>-<8 random hex>`, always a valid item id."""
+    """A new id: `<lowercase kind>-<copy name>-<8 random hex>`. Kind names hold at most 20
+    characters and copy names at most 30, so it always fits the 64 characters of an id."""
     return f"{id_prefix(kind, copy_name)}{secrets.token_hex(4)}"
 
 
@@ -133,7 +117,7 @@ def named_item_id(kind: str, fields: dict, kinds: Kinds) -> str:
     if not isinstance(value, str) or not value:
         raise InvalidAction(f"{kind} is named by {by}, so {by} must be some text")
     digest = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:16]
-    return f"{_kind_part(kind)}-{digest}"
+    return f"{kind.lower()}-{digest}"
 
 
 # ---- dict form -------------------------------------------------------------
@@ -267,15 +251,20 @@ def validate(action: Action, kinds: Kinds = SHOP, origin: str | None = None) -> 
                                     f"{kinds.named_by[action.kind]}; use add_if_absent")
             if kinds.add_only and origin is not None:
                 prefix = id_prefix(action.kind, origin)
-                if not action.item_id.startswith(prefix):
+                suffix = action.item_id[len(prefix):]
+                if not action.item_id.startswith(prefix) or not _SUFFIX.fullmatch(suffix):
                     raise InvalidAction(
-                        f"a {action.kind} id made on {origin} starts {prefix}, so two copies "
-                        "never pick the same name")
+                        f"a {action.kind} id made on {origin} is {prefix} and then letters "
+                        "and digits only, so two copies never pick the same name")
         case AddIfAbsent():
             _check_new_fields(action, kinds)
             if action.kind not in kinds.named_by:
                 raise InvalidAction(f"add_if_absent is only for kinds named by a field; "
                                     f"{action.kind} is not")
+            if action.item_id.startswith(SYSTEM_ID_PREFIXES):
+                raise InvalidAction(
+                    f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only the "
+                    "gatekeeper writes")
             if action.item_id != named_item_id(action.kind, action.fields, kinds):
                 raise InvalidAction("the item's id is not the one its "
                                     f"{kinds.named_by[action.kind]} gives")

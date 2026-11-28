@@ -23,7 +23,7 @@ GOOD = """
 name = "tiny"
 add_only = false
 [kinds.Thing]
-fields = ["title", "note"]
+fields = ["title"]
 named_by = "title"
 [kinds.Other]
 fields = ["text"]
@@ -37,7 +37,7 @@ POINTS_AT = [["Thing", "Other"], ["Thing", "Thing"]]
 def test_load_a_good_file():
     k = kinds.loads(GOOD.encode(), "tiny.toml")
     assert k.name == "tiny" and k.add_only is False
-    assert k.fields == {"Thing": {"title", "note"}, "Other": {"text"}}
+    assert k.fields == {"Thing": {"title"}, "Other": {"text"}}
     assert k.named_by == {"Thing": "title"}
     assert k.links == {"POINTS_AT": {("Thing", "Other"), ("Thing", "Thing")}}
     assert len(k.sha256) == 64
@@ -102,6 +102,13 @@ BAD_FILES = {
     "kind with an unknown key": bad(('[kinds.Other]\nfields = ["text"]',
                                      '[kinds.Other]\nfields = ["text"]\ncolour = "red"')),
     "kind without fields": bad(('[kinds.Other]\nfields = ["text"]', "[kinds.Other]")),
+    "named kind with a second field": bad(('fields = ["title"]\nnamed_by', 'fields = ["title", "note"]\nnamed_by')),
+    "kind name with an underscore": bad(("[kinds.Other]", "[kinds.Oth_er]"),
+                                        ('["Thing", "Other"]', '["Thing", "Oth_er"]')),
+    "kind name over 20 characters": bad(("[kinds.Other]", "[kinds.Aaaaaaaaaabbbbbbbbbbc]"),
+                                        ('["Thing", "Other"]', '["Thing", "Aaaaaaaaaabbbbbbbbbbc"]')),
+    "kind name matching a system kind by capitals": bad(("[kinds.Other]", "[kinds.HELPER]"),
+                                                        ('["Thing", "Other"]', '["Thing", "HELPER"]')),
     "field name not an identifier": bad(('["text"]', '["a b"]')),
     "reserved field id": bad(('["text"]', '["id"]')),
     "reserved field created_by": bad(('["text"]', '["created_by"]')),

@@ -52,6 +52,15 @@ FIXED_SYSTEM_LINKS: dict[str, frozenset[tuple[str, str]]] = {
     "WON": frozenset({("Clash", "ClashValue")}),
 }
 
+# ids of items only the gatekeeper writes (docs/refusals.md); a helper item with one of
+# these could make a later refusal fail
+SYSTEM_ID_PREFIXES = ("helper-", "slip-", "slipline-", "refusal-", "kind-", "field-",
+                      "clash-", "clashvalue-")
+
+# The most a kind name and a copy name may hold, so `<kind>-<copy>-<8 hex>` fits an id's 64.
+KIND_NAME_MAX = 20
+COPY_NAME_MAX = 30
+
 # Set only by the gatekeeper, never by a helper.
 RESERVED_FIELDS = frozenset({"id", "created_by"})
 

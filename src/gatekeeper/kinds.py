@@ -6,6 +6,7 @@ Nothing here talks to Relate.
 """
 
 import hashlib
+import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,6 +67,13 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
     for kind, table in data["kinds"].items():
         if not schema.IDENTIFIER.fullmatch(kind):
             bad(f"kind name {kind!r} is not a valid name")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", kind):
+            bad(f"kind name {kind!r} must be letters and digits only")
+        if len(kind) > schema.KIND_NAME_MAX:
+            bad(f"kind name {kind!r} is longer than {schema.KIND_NAME_MAX} characters")
+        if (kind.lower() in {k.lower() for k in schema.SYSTEM_KINDS}
+                or f"{kind.lower()}-".startswith(schema.SYSTEM_ID_PREFIXES)):
+            bad(f"kind {kind} matches one of the gatekeeper's own kinds (capitals are ignored)")
         if kind.lower() in {k.lower() for k in fields}:
             bad(f"kind {kind} repeats another kind's name (capitals are ignored)")
         if kind in schema.SYSTEM_KINDS:
@@ -87,6 +95,8 @@ def loads(source: bytes, filename: str = "kinds file") -> Kinds:
         if "named_by" in table:
             if table["named_by"] not in names:
                 bad(f"named_by on {kind} must be one of its fields")
+            if names != [table["named_by"]]:
+                bad(f"kind {kind} is named by {table['named_by']}, so that is its only field")
             named_by[kind] = table["named_by"]
         fields[kind] = frozenset(names)
 

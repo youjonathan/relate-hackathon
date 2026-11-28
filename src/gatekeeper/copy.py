@@ -25,7 +25,7 @@ from pathlib import Path
 
 from . import keys, kinds as kinds_mod, slips
 from .kinds import Kinds, KindsError
-from .schema import SHOP
+from .schema import COPY_NAME_MAX, SHOP
 from .slips import SlipBook, SlipError
 
 COPY_NAME = re.compile(r"\A[a-z][a-z0-9-]{0,63}\Z")
@@ -120,6 +120,9 @@ def init_copy(copy_dir: str | os.PathLike, name: str,
     if not isinstance(name, str) or not COPY_NAME.fullmatch(name):
         raise CopyError(f"bad copy name {name!r}: lowercase letters, digits and hyphens, "
                         "starting with a letter, at most 64 characters")
+    if len(name) > COPY_NAME_MAX:
+        raise CopyError(f"bad copy name {name!r}: at most {COPY_NAME_MAX} characters, so ids "
+                        "made on the copy fit")
     root = Path(copy_dir)
     if (root / "copy.toml").exists():
         raise CopyError(f"{root} is already a copy")
