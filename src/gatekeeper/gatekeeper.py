@@ -1151,8 +1151,17 @@ class Gatekeeper:
     def _waiting(self, record: dict) -> ArrivalOutcome | None:
         """`waiting` if the record's signed `seen` names a record of a third copy that this copy
         has not read yet; otherwise None. A waiting record is not logged and the read position
-        does not move: the next pull reads it again."""
-        need = tuple(sorted((c, n) for c, n in record["seen"].items()
+        does not move: the next pull reads it again. A record that claims to have read more of
+        this copy's own records than this copy has written is stopped: it could never be
+        satisfied, and would hold back every record that depends on it."""
+        own = self.copy.name
+        claimed = record["seen"].get(own, 0)
+        if claimed > self._next_seq - 1:
+            return self._stopped(
+                record, f"record {record['seq']} from {record['copy']} reads what was never written",
+                f"It claims to have read records this copy never wrote: its writer says it had read "
+                f"{own} record {claimed}; this copy has written {self._next_seq - 1}.")
+        need =tuple(sorted((c, n) for c, n in record["seen"].items()
                             if c != self.copy.name and self._positions.get(c, 0) < n))
         if not need:
             return None

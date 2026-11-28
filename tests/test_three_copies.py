@@ -330,6 +330,43 @@ def test_twenty_orders_of_single_records_end_identical(tmp_path):
         trio.close()
 
 
+def _phone_claims_cloud_record_50(trio):
+    from gatekeeper.records import canonical, make_record
+    bad = make_record(1, "phone", HELPER["phone"], "2026-11-28T00:00:00Z",
+                      {"action": "add_item", "kind": "Agent", "item_id": "agent-phone-a1",
+                       "fields": {"name": "P", "tool": "x"}},
+                      trio.helper_key["phone"][0], seen={"cloud": 50})
+    (trio.shared / "phone.jsonl").write_text(canonical(bad).decode() + "\n")
+
+
+def test_a_record_claiming_the_receivers_future_records_is_stopped_not_waited_for(tmp_path):
+    """Phone's helper signs a record saying it had read cloud record 50 when cloud wrote 2.
+    Cloud stops it, so cloud's own later records do not depend on it, and the laptop takes them."""
+    (tmp_path / "t").mkdir()
+    trio = Trio(tmp_path / "t")
+    try:
+        trio.item("laptop", "Agent", "agent-laptop-a1", name="L", tool="x")
+        trio.item("cloud", "Agent", "agent-cloud-a1", name="C", tool="x")
+        trio.item("cloud", "Agent", "agent-cloud-a2", name="C2", tool="x")
+        trio.export_all()
+        _phone_claims_cloud_record_50(trio)
+        told = [o for o in pull(trio.gk["cloud"], trio.shared) if o.outcome == "stopped"]
+        assert [(o.origin_copy, o.origin_seq) for o in told] == [("phone", 1)]
+        assert "never written" in told[0].headline and "never wrote" in told[0].reason
+        assert trio.gk["cloud"].positions().get("phone", 0) == 0  # stopped: not logged
+        trio.item("cloud", "Agent", "agent-cloud-a3", name="C3", tool="x")
+        export_records(trio.gk["cloud"], trio.shared)
+        assert "phone" not in trio.gk["cloud"].own_records()[2]["seen"]
+        outs = pull(trio.gk["laptop"], trio.shared)
+        assert not [o for o in outs if o.origin_copy == "cloud" and o.outcome != "received"]
+        assert trio.gk["laptop"].positions()["cloud"] == 3
+        # a claim about a third copy's future only waits, and holds back only its own sender
+        waiting = [o for o in outs if o.outcome == "waiting"]
+        assert [(o.origin_copy, o.origin_seq) for o in waiting] == [("phone", 1)]
+    finally:
+        trio.close()
+
+
 # ---- the index on item names ----------------------------------------------------------------
 
 def test_the_index_exists_after_start_and_after_rebuild(tmp_path):
