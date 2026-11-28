@@ -103,6 +103,7 @@ def private_material() -> list[bytes]:
 class Script:
     def __init__(self, work: Path):
         self.work = work
+        work.mkdir(parents=True, exist_ok=True)
         self.clock = f"{DAY}T11:00:00Z"
         self.kinds = load_kinds(TEAM_KINDS)
         self.owner, owner_pub = fixed_ed25519("owner")

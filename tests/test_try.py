@@ -66,3 +66,36 @@ def test_bad_arguments_give_one_line_and_exit_1():
         r = try_cmd(*args)
         assert r.returncode == 1, args
         assert len(r.stdout.strip().splitlines()) == 1, (args, r.stdout)
+
+
+def test_try_plays_the_saved_example_and_removes_the_copy(tmp_path):
+    env = dict(os.environ, TMPDIR=str(tmp_path))
+    r = subprocess.run([str(ROOT / "try")], capture_output=True, text=True, env=env, timeout=120)
+    assert r.returncode == 0 and r.stderr == ""
+    assert r.stdout.startswith('Version 2 (the current version of the volunteer shift app), signed by Maya: ')
+    assert list(tmp_path.iterdir()) == []  # the fresh copy is gone
+
+
+def test_try_keeps_the_copy_with_keep_1(tmp_path):
+    env = dict(os.environ, TMPDIR=str(tmp_path), KEEP="1")
+    r = subprocess.run([str(ROOT / "try")], capture_output=True, text=True, env=env, timeout=120)
+    assert r.returncode == 0 and "kept: " in r.stderr
+    kept = list(tmp_path.iterdir())
+    assert len(kept) == 1 and (kept[0] / "maya" / "changes.jsonl").stat().st_size > 0
+
+
+def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
+    plain = try_cmd()
+    paced = try_cmd("--pace", "5000")
+    assert paced.returncode == 0 and paced.stderr == ""
+    head, _, report = paced.stdout.partition("Played 70 of 70 saved records")
+    assert head.count("\n") == 70 and "accepted" in head
+    assert "70 accepted, 0 refused, 0 stopped" in paced.stdout
+    assert paced.stdout.endswith(plain.stdout)
+    assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
+
+
+def test_try_refuses_a_bad_pace_in_one_line():
+    for args in (("--pace",), ("--pace", "fast"), ("--pace", "20x until 11:01:00")):
+        r = try_cmd(*args)
+        assert r.returncode == 1 and len(r.stdout.strip().splitlines()) == 1
