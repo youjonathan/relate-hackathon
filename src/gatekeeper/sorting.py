@@ -31,22 +31,30 @@ VERSION = (
     "RETURN v.id AS id, v.sentence AS sentence, v.at AS at, s.name AS signer, i.title AS idea, "
     f"{_CURRENT % 'v'} AS current")
 
-# a choice is live under a current version when a PART_OF path reaches it from that version and the
-# version drops neither the choice nor any choice on the path; one row per choice and version.
-# The queries below take the live ids as $live.
-LIVE_CHOICES = (
-    f"MATCH (cv:Version) WHERE {_CURRENT % 'cv'} "
-    "MATCH lp = (cv)<-[:PART_OF*1..]-(ch:Choice) "
-    "WHERE NOT EXISTS { MATCH (cv)-[:DROPS]->(x:Choice) WHERE x IN nodes(lp) } "
-    "RETURN DISTINCT ch.id AS id, ch.title AS title, cv.id AS version, "
-    "EXISTS { MATCH (ch)-[:PART_OF]->(cv) } AS top ORDER BY id, version")
+# A choice is live under a current version when a PART_OF path reaches it from that version and the
+# version drops neither the choice nor any choice on the path. It is found one link at a time: start
+# from the version, then repeat LIVE_STEP on the choices just found until nothing new turns up.
+LIVE_STEP = (
+    "MATCH (c:Choice)-[:PART_OF]->(p) WHERE p.id IN $frontier "
+    "AND NOT EXISTS { MATCH (:Version {id: $v})-[:DROPS]->(c) } "
+    "RETURN DISTINCT c.id AS id, c.title AS title, p.id AS parent ORDER BY id, parent")
 
 NON_LIVE_CHOICES = (
     "MATCH (c:Choice) WHERE NOT c.id IN $live RETURN c.id AS id, c.title AS title ORDER BY id")
 
-DROPPED_CHOICES = (
-    "MATCH (:Version {id: $v})-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(c:Choice) "
-    "RETURN DISTINCT c.id AS id, c.title AS title ORDER BY id")
+# the choices a version drops, and then (DROPPED_STEP, one link at a time) every choice nested under one
+DROPS_OF = (
+    "MATCH (u:Version {id: $v})-[:DROPS]->(d:Choice) "
+    "RETURN d.id AS id, d.title AS title, u.id AS parent ORDER BY id")
+
+DROPPED_STEP = (
+    "MATCH (c:Choice)-[:PART_OF]->(p:Choice) WHERE p.id IN $frontier "
+    "RETURN DISTINCT c.id AS id, c.title AS title, p.id AS parent ORDER BY id, parent")
+
+# the versions back from the current ones, one REPLACES link at a time
+REPLACES_STEP = (
+    "MATCH (n:Version)-[:REPLACES]->(o:Version) WHERE n.id IN $frontier "
+    "RETURN DISTINCT o.id AS id, o.id AS title, n.id AS parent ORDER BY id, parent")
 
 WORKS = (
     "MATCH (a:Agent) OPTIONAL MATCH (a)-[:TOOK]->(w:Work) "
@@ -78,23 +86,7 @@ FILES_OF_LIVE = (
 # warning (b): the choices that NEED any of the given choices, one link only; run again on what it finds
 NEEDS_STEP = (
     "MATCH (x:Choice)-[:NEEDS]->(y:Choice) WHERE y.id IN $frontier "
-    "RETURN DISTINCT x.id AS id, x.title AS title, y.id AS needs ORDER BY id, needs")
-
-# the versions back from each current version through REPLACES
-CHAIN = (
-    f"MATCH p = (cv:Version)-[:REPLACES*0..]->(u:Version) WHERE {_CURRENT % 'cv'} "
-    "RETURN [n IN nodes(p) | n.id] AS ids ORDER BY ids")
-
-# how a choice went out: the drops that reach it, and the versions it is part of
-FATE_DROPS = (
-    "MATCH p = (u:Version)-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(c:Choice) "
-    "WHERE c.id IN $ids AND u.id IN $versions "
-    "RETURN c.id AS choice, u.id AS version, [n IN nodes(p) | n.id] AS ids ORDER BY choice, version")
-
-FATE_PART_OF = (
-    "MATCH p = (c:Choice)-[:PART_OF*1..]->(u:Version) "
-    "WHERE c.id IN $ids AND u.id IN $versions "
-    "RETURN c.id AS choice, u.id AS version, [n IN nodes(p) | n.id] AS ids ORDER BY choice, version")
+    "RETURN DISTINCT x.id AS id, x.title AS title, y.id AS parent ORDER BY id, parent")
 
 HEARD = (
     "MATCH (a:Agent) "
@@ -102,10 +94,10 @@ HEARD = (
     "RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at ORDER BY agent")
 
 READ_QUERIES = {
-    "current_versions": CURRENT_VERSIONS, "version": VERSION, "live_choices": LIVE_CHOICES,
-    "non_live_choices": NON_LIVE_CHOICES, "dropped_choices": DROPPED_CHOICES, "works": WORKS,
-    "stops": STOPS, "carry_on": CARRY_ON, "files_of_non_live": FILES_OF_NON_LIVE, "files_of_live": FILES_OF_LIVE,
-    "needs_step": NEEDS_STEP, "chain": CHAIN, "fate_drops": FATE_DROPS, "fate_part_of": FATE_PART_OF,
+    "current_versions": CURRENT_VERSIONS, "version": VERSION, "live_step": LIVE_STEP,
+    "non_live_choices": NON_LIVE_CHOICES, "drops_of": DROPS_OF, "dropped_step": DROPPED_STEP,
+    "replaces_step": REPLACES_STEP, "works": WORKS, "stops": STOPS, "carry_on": CARRY_ON,
+    "files_of_non_live": FILES_OF_NON_LIVE, "files_of_live": FILES_OF_LIVE, "needs_step": NEEDS_STEP,
     "heard": HEARD,
 }
 
@@ -128,12 +120,58 @@ def current_versions(conn) -> list[dict]:
     return run(conn, CURRENT_VERSIONS)
 
 
-def live_choices(conn) -> list[dict]:
-    return run(conn, LIVE_CHOICES)
+def _spread(conn, step: str, params: dict, roots: list[str], first: str | None = None):
+    """Spread one link at a time: run the one-link query on the choices just found until nothing new
+    turns up. Returns ({id: {"title", "parent"}} for everything found, how many times a query ran).
+    Each item keeps the parent it was first found through (nearest first, ties broken by ids), so the
+    shortest path is rebuilt from the parents; a path never has to be listed."""
+    found: dict[str, dict] = {}
+    runs = 0
+    if first is not None:
+        for r in run(conn, first, params):
+            found.setdefault(r["id"], {"title": r["title"], "parent": r["parent"]})
+        runs += 1
+        frontier = sorted(found)
+    else:
+        frontier = sorted(roots)
+    seen = set(roots) | set(found)
+    while frontier and runs < MAX_NEEDS_STEPS:
+        new: dict[str, dict] = {}
+        for r in run(conn, step, {**params, "frontier": frontier}):
+            if r["id"] not in seen and r["id"] not in new:
+                new[r["id"]] = {"title": r["title"], "parent": r["parent"]}
+        runs += 1
+        seen.update(new)
+        found.update(new)
+        frontier = sorted(new)
+    return found, runs
 
 
-def dropped_choices(conn, version_id: str) -> list[dict]:
-    return run(conn, DROPPED_CHOICES, {"v": version_id})
+def live_under(conn, version_id: str) -> tuple[dict[str, dict], int]:
+    """The choices live under one version: {id: {"title", "parent"}} and how many queries ran."""
+    return _spread(conn, LIVE_STEP, {"v": version_id}, [version_id])
+
+
+def live_choices(conn, spreads: dict | None = None) -> list[dict]:
+    """One row per choice and current version it is live under; `top` says it is part of the version itself."""
+    rows = []
+    for v in current_versions(conn):
+        found = live_under(conn, v["id"])[0] if spreads is None else spreads[v["id"]]
+        rows += [{"id": c, "title": f["title"], "version": v["id"], "top": f["parent"] == v["id"]}
+                 for c, f in found.items()]
+    return sorted(rows, key=lambda r: (r["id"], r["version"]))
+
+
+def dropped_under(conn, version_id: str) -> dict[str, dict]:
+    """The choices a version drops and every choice nested under one: {id: {"title", "parent"}}."""
+    return _spread(conn, DROPPED_STEP, {"v": version_id}, [], first=DROPS_OF)[0]
+
+
+def dropped_choices(conn, version_id: str, live: list[str] | None = None) -> list[dict]:
+    """The choices the version drops that are not live after it (one still part of a kept choice stays out)."""
+    gone = set(_live_ids(conn) if live is None else live)
+    return [{"id": c, "title": f["title"]} for c, f in sorted(dropped_under(conn, version_id).items())
+            if c not in gone]
 
 
 def _live_ids(conn) -> list[str]:
@@ -164,25 +202,11 @@ def warnings_shared_file(conn, live: list[str] | None = None) -> list[dict]:
 def needs_reach(conn, start: list[str]) -> tuple[dict[str, dict], int]:
     """Spread against NEEDS one link at a time from the given choices.
 
-    Returns {choice id: {"title", "needs"}} for every choice that needs, through any number of
-    links, one of the start choices (`needs` is the choice it needs first, on a shortest chain,
+    Returns {choice id: {"title", "parent"}} for every choice that needs, through any number of
+    links, one of the start choices (`parent` is the choice it needs first, on a shortest chain,
     ties broken by ids), and how many times the one-link query ran.
     """
-    seen = set(start)
-    found: dict[str, dict] = {}
-    frontier = sorted(start)
-    runs = 0
-    while frontier and runs < MAX_NEEDS_STEPS:
-        rows = run(conn, NEEDS_STEP, {"frontier": frontier})
-        runs += 1
-        new: dict[str, dict] = {}
-        for r in rows:
-            if r["id"] not in seen and r["id"] not in new:
-                new[r["id"]] = {"title": r["title"], "needs": r["needs"]}
-        seen.update(new)
-        found.update(new)
-        frontier = sorted(new)
-    return found, runs
+    return _spread(conn, NEEDS_STEP, {}, sorted(start))
 
 
 def warnings_needs(conn, live: list[str] | None = None) -> list[dict]:
@@ -195,7 +219,7 @@ def warnings_needs(conn, live: list[str] | None = None) -> list[dict]:
         if c in live:
             via, cur = [], c
             while cur in found:
-                cur = found[cur]["needs"]
+                cur = found[cur]["parent"]
                 via.append(cur)
             out.append({"choice": c, "needed": via[-1], "via": via[:-1]})
     return out
@@ -218,37 +242,65 @@ def _link(link: str, from_id: str, to_id: str) -> dict:
     return {"link": link, "from": from_id, "to": to_id}
 
 
+def _up(found: dict, start: str) -> list[str]:
+    """start, its parent, that one's parent, ... up to the root a spread began from."""
+    ids = [start]
+    while ids[-1] in found:
+        ids.append(found[ids[-1]]["parent"])
+    return ids
+
+
 def _part_of_path(ids: list[str], titles: dict) -> dict:
-    """The path c, ..., version of a PART_OF row, each link in its real direction."""
+    """The path c, ..., version, each link in its real direction."""
     items = [_item(i, "Choice", titles.get(i)) for i in ids[:-1]] + [_item(ids[-1], "Version", None)]
     return {"items": items, "links": [_link("PART_OF", ids[i], ids[i + 1]) for i in range(len(ids) - 1)]}
 
 
 def _drop_path(ids: list[str], titles: dict) -> dict:
-    """The path version, DROPS, choice, ..., c of a DROPS row."""
+    """The path version, DROPS, choice, ..., c from ids [c, ..., d, version]."""
+    ids = ids[::-1]
     items = [_item(ids[0], "Version", None)] + [_item(i, "Choice", titles.get(i)) for i in ids[1:]]
     return {"items": items, "links": [_link("DROPS", ids[0], ids[1])]
             + [_link("PART_OF", ids[i + 1], ids[i]) for i in range(1, len(ids) - 1)]}
 
 
 class _Fates:
-    """For choices that are not live: which version dropped each, or left it out, and the path back."""
+    """For choices that are not live: which version dropped each, or left it out, and the path back.
 
-    def __init__(self, conn, ids: list[str], chains: list[list[str]], first: str, titles: dict):
-        versions = sorted({v for c in chains for v in c})
-        params = {"ids": sorted(ids), "versions": versions}
-        self.titles = titles
-        self.drops: dict[tuple[str, str], list[list[str]]] = {}
-        self.parts: dict[tuple[str, str], list[list[str]]] = {}
-        if ids:
-            for r in run(conn, FATE_DROPS, params):
-                self.drops.setdefault((r["choice"], r["version"]), []).append(r["ids"])
-            for r in run(conn, FATE_PART_OF, params):
-                self.parts.setdefault((r["choice"], r["version"]), []).append(r["ids"])
-        # every (current version, version back from it) on the chains, nearest first; V's own chain first
-        self.entries = sorted(((c[0] != first, k, c[: k + 1]) for c in chains for k in range(len(c))),
-                              key=lambda e: (e[0], e[1], e[2]))
+    Walks the REPLACES history from the current versions one link at a time. A version's drop counts
+    only if the choice was not live under that version; a choice that was live under it and is gone
+    from the newer version was left out of that newer version.
+    """
+
+    def __init__(self, conn, current: list[str], first: str, titles: dict, live: dict[str, dict]):
+        self.conn, self.titles = conn, titles
+        self.runs = 0
+        self.live = dict(live)  # version -> {choice: {"title", "parent"}}; filled in as the walk needs it
+        self.drops: dict[str, dict] = {}
+        entries = []
+        for cv in current:
+            parents, n = _spread(conn, REPLACES_STEP, {}, [cv])
+            self.runs += n
+            for u in [cv] + sorted(parents):
+                ids = _up(parents, u)[::-1]  # cv, ..., u
+                entries.append((cv != first, len(ids) - 1, ids))
+        self.entries = sorted(entries)
         self.cache: dict[str, dict | None] = {}
+
+    def _live(self, u: str) -> dict:
+        if u not in self.live:
+            self.live[u] = live_under(self.conn, u)[0]
+        return self.live[u]
+
+    def _repeated(self, u: str, choice: str) -> bool:
+        """The draft repeats the drops of the version it replaces; those belong to that version."""
+        return u == DRAFT_ID and any(len(e[2]) == 2 and e[2][0] == DRAFT_ID and choice in self._drops(e[2][1])
+                                     for e in self.entries)
+
+    def _drops(self, u: str) -> dict:
+        if u not in self.drops:
+            self.drops[u] = dropped_under(self.conn, u)
+        return self.drops[u]
 
     def of(self, choice: str) -> dict | None:
         if choice not in self.cache:
@@ -260,17 +312,17 @@ class _Fates:
             u = ids[-1]
             chain_items = [_item(v, "Version", None) for v in ids]
             chain_links = [_link("REPLACES", ids[i], ids[i + 1]) for i in range(k)]
-            drops = self.drops.get((choice, u))
-            if drops:
-                best = _drop_path(min(drops, key=lambda x: (len(x), x)), self.titles)
-                return {"kind": "dropped", "version": u,
-                        "items": chain_items + best["items"][1:], "links": chain_links + best["links"]}
-            parts = self.parts.get((choice, u))
-            if parts and k >= 1:
-                best = _part_of_path(min(parts, key=lambda x: (len(x), x)), self.titles)
+            if choice in self._live(u):
+                if k == 0:
+                    continue
+                best = _part_of_path(_up(self._live(u), choice), self.titles)
                 return {"kind": "left out", "version": ids[k - 1],
                         "items": chain_items + best["items"][::-1][1:],
                         "links": chain_links + best["links"][::-1]}
+            if choice in self._drops(u) and not self._repeated(u, choice):
+                best = _drop_path(_up(self._drops(u), choice), self.titles)
+                return {"kind": "dropped", "version": u,
+                        "items": chain_items + best["items"][1:], "links": chain_links + best["links"]}
         return None
 
     def info(self, choice: str) -> dict:
@@ -293,10 +345,15 @@ def sort_version(conn, version_id: str) -> dict:
         raise ValueError(f"version {version_id!r} is replaced, so it is not current")
     version = {k: info[0][k] for k in ("id", "sentence", "at", "signer", "idea")}
     current = current_versions(conn)
-    dropped = dropped_choices(conn, version_id)
-
-    live_rows = live_choices(conn)
+    cur_ids = [v["id"] for v in current]
+    spreads = {}
+    live_runs = 0
+    for v in cur_ids:
+        spreads[v], n = live_under(conn, v)
+        live_runs += n
+    live_rows = live_choices(conn, spreads)
     live = sorted({r["id"] for r in live_rows})
+    dropped = dropped_choices(conn, version_id, live)
     nonlive = {r["id"]: r["title"] for r in run(conn, NON_LIVE_CHOICES, {"live": live})}
     titles = dict(nonlive)
     titles.update({r["id"]: r["title"] for r in live_rows})
@@ -327,22 +384,15 @@ def sort_version(conn, version_id: str) -> dict:
     needs_rows = [r for r in carry_rows if r["choice"] in reach]
 
     # how each choice that is not live went out, and the paths back from the current versions
-    chains = [r["ids"] for r in run(conn, CHAIN)]
+    fates = _Fates(conn, cur_ids, version_id, titles, spreads)
     need_fate = {r["choice"] for r in stop_rows}
     for r in file_rows:
         need_fate.update(d[0] for d in non_files[r["file_id"]])
     for r in needs_rows:
         cur = r["choice"]
         while cur in reach:
-            cur = reach[cur]["needs"]
+            cur = reach[cur]["parent"]
         need_fate.add(cur)
-    fates = _Fates(conn, sorted(need_fate), chains, version_id, titles)
-    carry_ids = sorted({r["choice"] for r in carry_rows})
-    cur_ids = [v["id"] for v in current]
-    up: dict[str, list[dict]] = {}
-    if carry_ids:
-        for r in run(conn, FATE_PART_OF, {"ids": carry_ids, "versions": cur_ids}):
-            up.setdefault(r["choice"], []).append(r)
 
     paths: dict[str, dict[str, list[dict]]] = {}  # agent -> answer -> candidate paths
     seen_why: set[tuple] = set()
@@ -404,7 +454,7 @@ def sort_version(conn, version_id: str) -> dict:
     for r in needs_rows:
         chain, cur = [], r["choice"]
         while cur in reach:
-            cur = reach[cur]["needs"]
+            cur = reach[cur]["parent"]
             chain.append(cur)
         end = chain[-1]
         head = fates.of(end)
@@ -421,10 +471,11 @@ def sort_version(conn, version_id: str) -> dict:
               "needed_title": titles[end], "through": len(chain) - 1, "fate": fates.info(end)}, path)
 
     for r in carry_rows:
-        cands = sorted(up.get(r["choice"], []), key=lambda x: (x["version"] != version_id, len(x["ids"]), x["ids"]))
+        under = sorted((v for v in cur_ids if r["choice"] in spreads[v]),
+                       key=lambda v: (v != version_id, len(_up(spreads[v], r["choice"])), v))
         path = None
-        if cands:
-            best = _part_of_path(cands[0]["ids"], titles)
+        if under:
+            best = _part_of_path(_up(spreads[under[0]], r["choice"]), titles)
             wi, wl = tail(r["agent"], r["work"], r["choice"])
             path = {"items": best["items"][::-1] + wi, "links": best["links"][::-1] + wl}
         note("carry on", r["agent"], r["work"], None, path)
@@ -451,7 +502,8 @@ def sort_version(conn, version_id: str) -> dict:
     coverage = {"with_work": len(out), "sorted": sum(1 for a in out if a["answer"]),
                 "heard": sum(1 for a in out if a["heard"])}
     return {"version": version, "current_versions": current, "fork": len(current) > 1, "dropped": dropped,
-            "agents": out, "coverage": coverage, "needs_runs": needs_runs}
+            "agents": out, "coverage": coverage, "needs_runs": needs_runs, "live_runs": live_runs,
+            "history_runs": fates.runs}
 
 
 def _roll_back(conn) -> None:
@@ -489,10 +541,14 @@ def what_if(conn, current_id: str, sentence: str, drop_ids: list[str]) -> dict:
                      "CREATE (d)-[:SIGNED_BY]->(p)", {"d": DRAFT_ID, "c": current_id})
         conn.execute("MATCH (d:Version {id: $d}) UNWIND $ids AS cid MATCH (c:Choice {id: cid}) "
                      "CREATE (c)-[:PART_OF]->(d)", {"d": DRAFT_ID, "ids": stay})
+        # the draft repeats every DROPS link the version has, so a draft that drops nothing new answers as it does
+        conn.execute("MATCH (d:Version {id: $d}), (c:Version {id: $c})-[:DROPS]->(x:Choice) "
+                     "CREATE (d)-[:DROPS]->(x)", {"d": DRAFT_ID, "c": current_id})
         conn.execute("MATCH (d:Version {id: $d}) UNWIND $ids AS cid MATCH (c:Choice {id: cid}) "
                      "CREATE (d)-[:DROPS]->(c)", {"d": DRAFT_ID, "ids": list(drop_ids)})
         result = sort_version(conn, DRAFT_ID)
     finally:
         _roll_back(conn)
     result["draft"] = True
+    result["dropped"] = [{"id": d, "title": own[d]["title"]} for d in sorted(drop_ids)]
     return result

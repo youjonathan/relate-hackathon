@@ -125,7 +125,7 @@ def report(res: dict) -> list[str]:
     out.append("It drops: " + (", ".join(dropped) if dropped else "nothing") + ".")
     agents = res["agents"]
     blocks = [
-        ("STOP", "stop", [sorting.LIVE_CHOICES, sorting.STOPS]),
+        ("STOP", "stop", [sorting.LIVE_STEP, sorting.STOPS]),
         ("WARNING", "warning", [sorting.FILES_OF_NON_LIVE, sorting.FILES_OF_LIVE, sorting.NEEDS_STEP]),
         ("CARRY ON", "carry on", [sorting.CARRY_ON])]
     for title, answer, queries in blocks:
@@ -141,9 +141,9 @@ def report(res: dict) -> list[str]:
         if not mine:
             out.append("  nobody")
         for query in queries:
-            after = (f"It asks one link at a time and ran {res['needs_runs']} time"
-                     f"{'' if res['needs_runs'] == 1 else 's'}, each time on the choices just found, until nothing new "
-                     "turned up." if query == sorting.NEEDS_STEP else "")
+            runs = {sorting.NEEDS_STEP: res["needs_runs"], sorting.LIVE_STEP: res["live_runs"]}.get(query)
+            after = (f"It asks one link at a time and ran {runs} time{'' if runs == 1 else 's'}, each time on the "
+                     "choices just found, until nothing new turned up." if runs is not None else "")
             out += _query(query, v["id"], after)
     unsorted = [a for a in agents if not a["answer"]]
     if unsorted:

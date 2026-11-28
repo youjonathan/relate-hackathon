@@ -598,3 +598,155 @@ def test_the_doc_shows_every_query():
         if name != "version":
             assert text in doc, name
     assert "freed" not in doc
+
+
+# ---- second review: the draft, nested parents, long histories, and what is named ----
+
+def _two_parents(c, version="v1"):
+    """C nested under both P1 and P2, which are both part of the version."""
+    x(c, "CREATE (:Version {id: $v})", {"v": version})
+    for p in ("P1", "P2"):
+        x(c, "CREATE (:Choice {id: $p, title: $p})", {"p": p})
+        x(c, "MATCH (p:Choice {id: $p}), (v:Version {id: $v}) CREATE (p)-[:PART_OF]->(v)", {"p": p, "v": version})
+    add_choice(c, "C", "P1")
+    x(c, "MATCH (a:Choice {id: 'C'}), (b:Choice {id: 'P2'}) CREATE (a)-[:PART_OF]->(b)")
+
+
+def _answers(res):
+    return {a["id"]: (a["answer"], [w["fate"] for w in a["why"] if "fate" in w]) for a in res["agents"]}
+
+
+def test_a_draft_that_drops_nothing_new_gives_the_versions_own_answers(conn):
+    own = sorting.sort_version(conn, "version-2")
+    draft = sorting.what_if(conn, "version-2", "same", [])
+    assert {k: v[0] for k, v in _answers(draft).items()} == {k: v[0] for k, v in _answers(own).items()} == EXPECTED
+    # and the stop lines still name version 2, not the draft
+    assert {w["fate"]["version"] for a in draft["agents"] if a["answer"] == "stop" for w in a["why"]} == {"version-2"}
+
+
+def test_a_draft_keeps_a_nested_drop_of_the_version(conn):
+    c = relate.connect(":memory:")
+    try:
+        x(c, "CREATE (:Version {id: 'v1'}), (:Choice {id: 'P', title: 'P'})")
+        x(c, "MATCH (p:Choice {id: 'P'}), (v:Version {id: 'v1'}) CREATE (p)-[:PART_OF]->(v)")
+        add_choice(c, "S", "P")
+        add_version(c, "v2", "v1", keeps=["P"], drops=["S"])
+        add_helper(c, "hS", "wS", "S")
+        before = snapshot(c)
+        assert by_id(sorting.sort_version(c, "v2"))["hS"]["answer"] == "stop"
+        assert by_id(sorting.what_if(c, "v2", "same", []))["hS"]["answer"] == "stop"
+        assert snapshot(c) == before
+    finally:
+        c.close()
+
+
+def test_a_drop_counts_only_if_the_choice_was_not_live_under_that_version():
+    c = relate.connect(":memory:")
+    try:
+        _two_parents(c, "u2")
+        add_version(c, "u1", "u2", keeps=["P1"], drops=["P2"])
+        x(c, "CREATE (:Choice {id: 'Q', title: 'Q'})")
+        add_version(c, "V", "u1", keeps=["Q"])
+        add_helper(c, "hC", "wC", "C")
+        res = sorting.sort_version(c, "V")
+        a = by_id(res)["hC"]
+        assert a["why"][0]["fate"] == {"kind": "left out", "version": "V"}
+        assert "left out of V" in "\n".join(trycmd.report(res))
+        assert "dropped by u1" not in "\n".join(trycmd.report(res))
+        assert [i["id"] for i in a["path"]["items"]] == ["V", "u1", "P1", "C", "wC", "hC"]
+    finally:
+        c.close()
+
+
+def test_it_drops_lists_only_choices_that_are_not_live():
+    c = relate.connect(":memory:")
+    try:
+        _two_parents(c, "v1")
+        add_version(c, "v2", "v1", keeps=["P1", "P2"], drops=["P2"])
+        add_helper(c, "hC", "wC", "C")
+        res = sorting.sort_version(c, "v2")
+        assert [d["id"] for d in res["dropped"]] == ["P2"]
+        assert by_id(res)["hC"]["answer"] == "carry on"
+        assert "It drops: P2." in trycmd.report(res)
+    finally:
+        c.close()
+
+
+def _lattice(conn, layers, width, versions=1, leave=False):
+    vs = [f"v{k}" for k in range(versions)]
+    conn.execute("UNWIND $v AS v CREATE (:Version {id: v})", {"v": vs})
+    if versions > 1:
+        conn.execute("UNWIND $r AS r MATCH (a:Version {id: r[0]}), (b:Version {id: r[1]}) CREATE (a)-[:REPLACES]->(b)",
+                     {"r": [[vs[k + 1], vs[k]] for k in range(versions - 1)]})
+    ids = [[f"c{k}-{j}" for j in range(width)] for k in range(layers)]
+    conn.execute("UNWIND $i AS i CREATE (:Choice {id: i, title: i})", {"i": [i for lay in ids for i in lay] + ["Q"]})
+    keepers = vs[:-1] if leave else vs
+    conn.execute("UNWIND $i AS i UNWIND $v AS v MATCH (c:Choice {id: i}), (n:Version {id: v}) CREATE (c)-[:PART_OF]->(n)",
+                 {"i": ids[0], "v": keepers})
+    conn.execute("MATCH (c:Choice {id: 'Q'}), (n:Version {id: $v}) CREATE (c)-[:PART_OF]->(n)", {"v": vs[-1]})
+    conn.execute("UNWIND $p AS p MATCH (c:Choice {id: p[0]}), (q:Choice {id: p[1]}) CREATE (c)-[:PART_OF]->(q)",
+                 {"p": [[cc, q] for k in range(1, layers) for cc in ids[k] for q in ids[k - 1]]})
+    conn.execute("UNWIND $i AS i CREATE (:Agent {id: 'h' + i, name: i})-[:TOOK]->(:Work {id: 'w' + i, title: i})",
+                 {"i": ids[-1]})
+    conn.execute("UNWIND $i AS i MATCH (w:Work {id: 'w' + i}), (c:Choice {id: i}) CREATE (w)-[:SERVES]->(c)",
+                 {"i": ids[-1]})
+    return vs[-1]
+
+
+def test_speed_with_a_choice_under_both_choices_one_level_up_16_levels():
+    conn = relate.connect(":memory:")
+    try:
+        last = _lattice(conn, 16, 2)
+        res = _timed(conn, last, "16 levels of 2 choices, each nested under both choices one level up")
+        assert {a["answer"] for a in res["agents"]} == {"carry on"}
+        assert len(res["agents"][0]["path"]["links"]) == 18
+    finally:
+        conn.close()
+
+
+def test_speed_with_8_levels_of_3():
+    conn = relate.connect(":memory:")
+    try:
+        last = _lattice(conn, 8, 3)
+        res = _timed(conn, last, "8 levels of 3 choices, each nested under all three one level up")
+        assert {a["answer"] for a in res["agents"]} == {"carry on"}
+    finally:
+        conn.close()
+
+
+def test_speed_with_7_levels_of_3_and_50_versions_the_newest_leaving_them_out():
+    conn = relate.connect(":memory:")
+    try:
+        last = _lattice(conn, 7, 3, versions=50, leave=True)
+        res = _timed(conn, last, "7 levels of 3 choices, 50 versions, the newest leaving them out")
+        assert {a["answer"] for a in res["agents"]} == {"stop"}
+        assert res["agents"][0]["why"][0]["fate"] == {"kind": "left out", "version": last}
+        assert not any(a["path_missing"] for a in res["agents"])
+    finally:
+        conn.close()
+
+
+def test_speed_with_14_rounds_of_a_version_replacing_two_versions():
+    conn = relate.connect(":memory:")
+    try:
+        x(conn, "CREATE (:Version {id: 'm0'})")
+        x(conn, "UNWIND range(0, 9) AS i CREATE (:Choice {id: 'k' + toString(i), title: 'k' + toString(i)})")
+        x(conn, "MATCH (c:Choice), (v:Version {id: 'm0'}) CREATE (c)-[:PART_OF]->(v)")
+        prev = "m0"
+        for i in range(1, 15):
+            for v in (f"a{i}", f"b{i}", f"m{i}"):
+                x(conn, "CREATE (:Version {id: $v})", {"v": v})
+            x(conn, "MATCH (n:Version) WHERE n.id IN [$a, $b] MATCH (p:Version {id: $p}) CREATE (n)-[:REPLACES]->(p)",
+              {"a": f"a{i}", "b": f"b{i}", "p": prev})
+            x(conn, "MATCH (m:Version {id: $m}), (n:Version) WHERE n.id IN [$a, $b] CREATE (m)-[:REPLACES]->(n)",
+              {"m": f"m{i}", "a": f"a{i}", "b": f"b{i}"})
+            x(conn, "MATCH (c:Choice), (v:Version) WHERE v.id IN [$a, $b, $m] AND c.id <> 'k0' "
+                    "CREATE (c)-[:PART_OF]->(v)", {"a": f"a{i}", "b": f"b{i}", "m": f"m{i}"})
+            prev = f"m{i}"
+        x(conn, "CREATE (:Agent {id: 'h', name: 'h'})-[:TOOK]->(:Work {id: 'w', title: 'w'})")
+        x(conn, "MATCH (w:Work {id: 'w'}), (c:Choice {id: 'k0'}) CREATE (w)-[:SERVES]->(c)")
+        res = _timed(conn, prev, "14 rounds of a version replacing two versions")
+        a = res["agents"][0]
+        assert a["answer"] == "stop" and a["why"][0]["fate"]["kind"] == "left out" and a["path"]
+    finally:
+        conn.close()

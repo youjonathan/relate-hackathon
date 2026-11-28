@@ -2,12 +2,12 @@
 
 For one signed version, the sorting says what the change means for each Agent (an AI coding helper): stop, warning or carry on, whether it has heard the version, and the path the change travels from the version to it. `src/gatekeeper/sorting.py` holds the queries; `./try` prints the result. The team's kinds and links are in `docs/kinds.md`.
 
-Every query is read-only and starts with `MATCH`, so the page can send it through Relate's read-only server (`read_cypher`) unchanged. The queries that look at one signed version take its id as `$v`; the others take the ids they work on (`$live`, `$frontier`, `$ids`, `$versions`) from an earlier answer. `sort_version` needs a current version: a replaced version is refused.
+Every query is read-only and starts with `MATCH`, so the page can send it through Relate's read-only server (`read_cypher`) unchanged. The queries that look at one signed version take its id as `$v`; the others take the ids they work on (`$live`, `$frontier`) from an earlier answer. `sort_version` needs a current version: a replaced version is refused.
 
 ## The rules
 
 - A version is **current** when no Version replaces it. An idea can have several current versions (a fork).
-- A choice is **live** under a current version when a PART_OF path reaches that version and the version drops neither the choice nor any choice on that path. It is live when it is live under at least one current version. Every other choice is **not live**.
+- A choice is **live** under a current version when a PART_OF path reaches that version and the version drops neither the choice nor any choice on that path. A choice may be nested under several parent choices. It is live when it is live under at least one current version. Every other choice is **not live**.
 - **Stop:** an Agent whose Work serves a choice that is not live.
 - **Warning (a):** an Agent whose Work serves a live choice and CHANGED a File that a Work serving a choice that is not live also CHANGED. The answer names the file.
 - **Warning (b):** an Agent whose Work serves a live choice that NEEDS, through any number of NEEDS links, a choice that is not live. The answer names the needed choice.
@@ -17,16 +17,16 @@ Every query is read-only and starts with `MATCH`, so the page can send it throug
 
 ## The questions
 
-Each question below is one named constant in `sorting.py` and one function that runs it on any Relate connection and returns plain dicts.
+Each question below is one named constant in `sorting.py` and one function that runs it on any Relate connection and returns plain dicts. Nothing lists paths over PART_OF, REPLACES or NEEDS. Each of those is followed one link at a time: a one-link query is run, then run again on the items just found, until nothing new turns up. Every item found keeps the item it was first found through (nearest first, ties broken by ids), and the shortest path is rebuilt from those parents. The report says how many times the live-choices and needs queries ran.
 
 **Which version is current?** (`CURRENT_VERSIONS`)
 ```cypher
 MATCH (v:Version) WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) } OPTIONAL MATCH (v)-[:SIGNED_BY]->(s:Person) RETURN v.id AS id, v.sentence AS sentence, v.at AS at, s.name AS signer ORDER BY id
 ```
 
-**Which choices are live, and under which current version?** One row per choice and version; `top` says the choice is part of the version itself, not of another choice. The query starts at each current version and walks down. (`LIVE_CHOICES`)
+**Which choices are live, and under which current version?** Start from the version and run `LIVE_STEP` on the choices just found: a choice found is PART_OF one of them and is not dropped by the version. A choice nested under several parents is found once, through the nearest. `top` says the choice is part of the version itself. (`LIVE_STEP`, run by `live_under` for each current version)
 ```cypher
-MATCH (cv:Version) WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(cv) } MATCH lp = (cv)<-[:PART_OF*1..]-(ch:Choice) WHERE NOT EXISTS { MATCH (cv)-[:DROPS]->(x:Choice) WHERE x IN nodes(lp) } RETURN DISTINCT ch.id AS id, ch.title AS title, cv.id AS version, EXISTS { MATCH (ch)-[:PART_OF]->(cv) } AS top ORDER BY id, version
+MATCH (c:Choice)-[:PART_OF]->(p) WHERE p.id IN $frontier AND NOT EXISTS { MATCH (:Version {id: $v})-[:DROPS]->(c) } RETURN DISTINCT c.id AS id, c.title AS title, p.id AS parent ORDER BY id, parent
 ```
 
 **Which choices are not live?** Every choice whose id is not in `$live`. (`NON_LIVE_CHOICES`)
@@ -34,9 +34,13 @@ MATCH (cv:Version) WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(cv) } MATCH
 MATCH (c:Choice) WHERE NOT c.id IN $live RETURN c.id AS id, c.title AS title ORDER BY id
 ```
 
-**Which choices does the version drop?** The choices it DROPS and every choice nested under one by PART_OF; the report's "It drops" line. (`DROPPED_CHOICES`)
+**Which choices does the version drop?** The choices it DROPS (`DROPS_OF`) and, one link at a time, every choice nested under one (`DROPPED_STEP`). The report's "It drops" line lists only those that are not live after the version: a choice still part of a kept choice is not listed. (`dropped_choices`)
 ```cypher
-MATCH (:Version {id: $v})-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(c:Choice) RETURN DISTINCT c.id AS id, c.title AS title ORDER BY id
+MATCH (u:Version {id: $v})-[:DROPS]->(d:Choice) RETURN d.id AS id, d.title AS title, u.id AS parent ORDER BY id
+```
+
+```cypher
+MATCH (c:Choice)-[:PART_OF]->(p:Choice) WHERE p.id IN $frontier RETURN DISTINCT c.id AS id, c.title AS title, p.id AS parent ORDER BY id, parent
 ```
 
 **What does each Agent work on?** Every Agent with each Work it TOOK and the choices that Work SERVES. (`WORKS`)
@@ -63,9 +67,9 @@ MATCH (dw:Work)-[:SERVES]->(dc:Choice) WHERE NOT dc.id IN $live MATCH (dw)-[:CHA
 MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice) WHERE lc.id IN $live MATCH (w)-[:CHANGED]->(f:File) RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.id AS file_id, f.path AS file ORDER BY agent, work, file_id
 ```
 
-**Who is warned, by a need?** The one-link query below is run again on the choices just found, starting from the choices that are not live, until nothing new turns up. It keeps which choice each one needs first, so the shortest chain is rebuilt from that, and it never lists paths over NEEDS. A live choice found this way is a warning. The report says how many times the query ran (the example: 2; a chain of 12 layers: 13). (`NEEDS_STEP`)
+**Who is warned, by a need?** `NEEDS_STEP` is run on the choices that are not live, then on the choices it finds, and so on. A live choice found this way is a warning, and the choice it needs first leads back along the shortest chain. (`NEEDS_STEP`)
 ```cypher
-MATCH (x:Choice)-[:NEEDS]->(y:Choice) WHERE y.id IN $frontier RETURN DISTINCT x.id AS id, x.title AS title, y.id AS needs ORDER BY id, needs
+MATCH (x:Choice)-[:NEEDS]->(y:Choice) WHERE y.id IN $frontier RETURN DISTINCT x.id AS id, x.title AS title, y.id AS parent ORDER BY id, parent
 ```
 
 **Who has heard it?** An Agent has heard the version when it HEARD a Heard item that is OF the version; the answer gives that item's `at`. With no such item the Agent has not heard. (`HEARD`)
@@ -77,22 +81,14 @@ MATCH (a:Agent) OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v}
 
 The path of the light is the items and links in order from the version to the Agent, each link with its real direction. With several paths the shortest is shown, ties broken by item ids, so the answer is the same every time. Every stopped or warned Agent has a path; if one really cannot be found the report prints "(no path found)".
 
-- `CHAIN` gives the versions back from each current version through REPLACES. `FATE_DROPS` gives the DROPS paths that reach a choice and `FATE_PART_OF` the PART_OF paths from a choice up to a version. Each is run once for all the choices asked about.
+- `REPLACES_STEP` walks the versions back from each current version, one REPLACES link at a time. A version that replaces two versions (how a person settles a fork) is followed along both.
 ```cypher
-MATCH p = (cv:Version)-[:REPLACES*0..]->(u:Version) WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(cv) } RETURN [n IN nodes(p) | n.id] AS ids ORDER BY ids
+MATCH (n:Version)-[:REPLACES]->(o:Version) WHERE n.id IN $frontier RETURN DISTINCT o.id AS id, o.id AS title, n.id AS parent ORDER BY id, parent
 ```
 
-```cypher
-MATCH p = (u:Version)-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(c:Choice) WHERE c.id IN $ids AND u.id IN $versions RETURN c.id AS choice, u.id AS version, [n IN nodes(p) | n.id] AS ids ORDER BY choice, version
-```
-
-```cypher
-MATCH p = (c:Choice)-[:PART_OF*1..]->(u:Version) WHERE c.id IN $ids AND u.id IN $versions RETURN c.id AS choice, u.id AS version, [n IN nodes(p) | n.id] AS ids ORDER BY choice, version
-```
-
-- Walking back from the current version, the nearest version that drops the choice (or a choice above it) is the one that dropped it. The line says "dropped by version 2" (or "dropped by this draft"). A drop that a later version undid by putting the choice back is never named.
-- A choice of an earlier version that the newer version neither keeps nor drops is **left out**: it is not live, its Agent stops, and the line says "left out of version N". The path runs from the version back through REPLACES to the last version the choice was part of, then down to the choice.
-- A stop path runs through DROPS (after any REPLACES) and any PART_OF to the Work and the Agent. A shared-file path runs through the dropped choice's Work, the File, and the live Work. A needs path runs through the NEEDS chain. A carry-on path runs from the current version through the kept choice's PART_OF to the Work and the Agent. The paths are built once per Agent from what the queries return.
+- Walking back from the current version, each version u is asked two things in order. Was the choice live under u (`LIVE_STEP` for u)? If so and u is not the current version, the choice was **left out** of the version that replaced u. If not, did u drop it or a choice above it (`DROPS_OF`, `DROPPED_STEP` for u)? If so, u dropped it. A drop by a version under which the choice was still live is never the reason, and neither is a drop that a later version undid. The line says "dropped by version 2" (or "dropped by this draft") or "left out of version N".
+- A left-out choice is not live, its Agent stops, and its path runs from the version back through REPLACES to the last version the choice was live under, then down to the choice.
+- A stop path runs through DROPS (after any REPLACES) and any PART_OF to the Work and the Agent. A shared-file path runs through the dropped choice's Work, the File, and the live Work. A needs path runs through the NEEDS chain. A carry-on path runs from the current version through the kept choice's PART_OF to the Work and the Agent. The paths are built once per Agent from the parents the spreads kept.
 
 ## A fork
 
@@ -118,9 +114,9 @@ Every report says how much it covers: `5 of 5 helpers with work sorted; 4 of 5 h
 
 ## The "what if" preview
 
-`what_if(conn, current_id, sentence, drop_ids)` answers "what would this change do?" without making it. It sets `conn.autocommit = False`, so the changes form one batch. In the batch it adds a draft Version (`draft-version`) with the sentence, a REPLACES link to the current version, a PART_OF link from each choice of the current version that stays, and a DROPS link to each choice that goes. The draft takes only the choices of that version itself (those with a PART_OF path to it), never another current version's, and refuses to drop a choice that is not that version's. It runs the same sorting for the draft, then rolls the batch back, also after an error, and sets `autocommit` back to true. The graph is the same afterwards: `tests/test_sorting.py` compares every node and link before and after.
+`what_if(conn, current_id, sentence, drop_ids)` answers "what would this change do?" without making it. It sets `conn.autocommit = False`, so the changes form one batch. In the batch it adds a draft Version (`draft-version`) with the sentence, a REPLACES link to the current version, a PART_OF link from each choice of the current version that stays, a DROPS link to every choice the current version already drops (so a draft that drops nothing new answers exactly as the version does, and those stop lines still name the version that dropped them), and a DROPS link to each choice that goes. The draft takes only the choices of that version itself (those with a PART_OF path to it), never another current version's, and refuses to drop a choice that is not that version's. It runs the same sorting for the draft, then rolls the batch back, also after an error, and sets `autocommit` back to true. The graph is the same afterwards: `tests/test_sorting.py` compares every node and link before and after.
 
-The draft drops only the choices named. Choices that went out with an earlier version are still not live, so their Agents still stop (the line says which version dropped them). Nobody has heard the draft, so every Agent is not heard.
+The report's "It drops" line for the draft lists only the choices named. Choices that went out with an earlier version are still not live, so their Agents still stop (the line says which version dropped them). Nobody has heard the draft, so every Agent is not heard.
 
 `./try whatif` asks which choices go and for a sentence; `./try whatif --drop NAME ... --sentence TEXT` takes them as arguments. Both print the report for the draft and say that nothing was saved.
 
