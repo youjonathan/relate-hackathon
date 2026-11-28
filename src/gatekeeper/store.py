@@ -9,9 +9,11 @@ from typing import Literal
 
 import relate
 
-from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, EditField, Facts,
-                      InvalidAction, RemoveItem, RemoveLink, validate, validate_with_facts)
-from .cypher import statement_for
+from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, ChangeOfMind,
+                      EditField, Facts, InvalidAction, RemoveItem, RemoveLink, named_item_id,
+                      validate, validate_with_facts)
+from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named
+from .cypher import statement_for, statements_for_change
 from .kinds import Kinds
 from . import clashes, permissions, records
 from .schema import (IDENTIFIER, INT_MAX, INT_MIN, ITEM_ID, SHOP, SYSTEM_KINDS, SYSTEM_LINKS,
@@ -189,6 +191,11 @@ class Store:
         os.makedirs(path, exist_ok=True)
         return cls(relate.connect(str(path)), kinds)
 
+    @property
+    def connection(self):
+        """The open Relate connection (for read-only questions such as the sorting)."""
+        return self._conn
+
     def close(self) -> None:
         self._conn.close()
 
@@ -241,7 +248,38 @@ class Store:
             case AddLink() | RemoveLink():
                 return Facts(from_kind=self._kind(action.from_id),
                              to_kind=self._kind(action.to_id))
+            case ChangeOfMind():
+                return Facts()  # a change reads the graph through `change_facts`
         raise InvalidAction(f"not an action: {action!r}")
+
+    def top_choices(self, version_id: str) -> list[str]:
+        """The ids of the choices that are PART_OF a version itself, sorted."""
+        return sorted(r["id"] for r in self._conn.execute(
+            "MATCH (c:Choice)-[:PART_OF]->(:Version {id: $v}) RETURN c.id AS id",
+            {"v": version_id}).fetchall())
+
+    def change_facts(self, st: Statement) -> ChangeFacts:
+        """What the graph says about the items a statement names, for `changes.check_facts`."""
+        ids = ids_named(st)
+        kind_of: dict[str, str | None] = {i: None for i in ids}
+        for r in self._conn.execute(
+                "MATCH (n) WHERE n.id IN $ids RETURN n.id AS id, labels(n) AS labels",
+                {"ids": ids}).fetchall():
+            kind_of[r["id"]] = r["labels"][0]
+        choices: frozenset[str] = frozenset()
+        idea = None
+        if st.replaces:
+            choices = frozenset(r["id"] for r in self._conn.execute(
+                "MATCH (c:Choice)-[:PART_OF]->(:Version {id: $v}) RETURN c.id AS id",
+                {"v": st.replaces}).fetchall())
+            rows = self._conn.execute(
+                "MATCH (:Version {id: $v})-[:OF]->(i:Idea) RETURN i.id AS id",
+                {"v": st.replaces}).fetchall()
+            idea = rows[0]["id"] if len(rows) == 1 else None
+        versions = self._conn.execute(
+            "MATCH (v:Version)-[:OF]->(:Idea {id: $i}) RETURN count(v) AS c",
+            {"i": st.idea}).fetchall()[0]["c"]
+        return ChangeFacts(kind_of, choices, idea, versions)
 
     def snapshot(self) -> dict:
         """A canonical, sorted, JSON-safe dump of the whole graph.
@@ -316,6 +354,41 @@ class Store:
             raise
         finally:
             conn.autocommit = True
+
+    def apply_change(self, st: Statement, at: str, origin: str) -> ApplyResult:
+        """Check a change of mind against the graph, then write all of it in one transaction:
+        the Version (with the Idea when `idea_title` is given), its links, the new choices,
+        the Person and SIGNED_BY. All or nothing. The statement's signature is checked by the
+        caller, never here."""
+        try:
+            facts = self.change_facts(st)
+            check_facts(st, facts, origin)
+            person_id = named_item_id("Person", {"name": st.person}, self.kinds)
+            if self._kind(person_id) not in (None, "Person"):
+                raise ChangeError(f"id {person_id} is already taken by something else")
+            steps = statements_for_change(st, st.person, person_id, at, self.kinds)
+        except InvalidAction as e:
+            return ApplyResult("invalid", str(e))
+        conn = self._conn
+        conn.autocommit = False
+        try:
+            for statement, params, made in steps:
+                cur = conn.execute(statement, params)
+                cur.fetchall()
+                stats = cur.stats
+                if made and stats["nodes_created"] + stats["relationships_created"] != made:
+                    raise InvalidAction("a link or item of the change could not be written")
+            conn.commit()
+        except InvalidAction as e:
+            conn.rollback()
+            return ApplyResult("invalid", str(e))
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            conn.autocommit = True
+        what = f"signed version {st.version}" + (f" of idea {st.idea}" if st.idea_title else "")
+        return ApplyResult("applied", f"{st.person} {what}")
 
     def apply_refusal(self, item: RefusalItem) -> None:
         """Write one refusal and what it points at, in one transaction; raise on any error.

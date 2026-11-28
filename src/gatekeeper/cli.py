@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import (actions, clashes, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
+from . import (actions, changes, clashes, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
                passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
@@ -724,6 +724,92 @@ def _seed_through_sync(copy_dirs: dict, shared: Path) -> None:
             raise CliError("the laptop and cloud demo copies do not match after syncing")
 
 
+# ---- change-draft ---------------------------------------------------------------------
+
+def _preview_lines(result: dict, version: str) -> list[str]:
+    """The sorting `what_if` gives for a draft, as plain lines that say how much they cover."""
+    cov = result["coverage"]
+    lines = [f"preview, nothing saved: {cov['sorted']} of {cov['with_work']} helpers with work "
+             f"sorted for a draft that replaces {version}"]
+    for a in result["agents"]:
+        lines.append(f"  {a['name']}: {a['answer'] or 'no answer'}")
+    return lines
+
+
+def _preview_on_a_scratch_copy(copy: Copy, version: str, sentence: str, goes: list[str]) -> dict:
+    """`sorting.what_if` on a scratch copy of the graph folder, so the real graph is never
+    opened for writing."""
+    from . import sorting
+    with tempfile.TemporaryDirectory(prefix="change-preview-") as tmp:
+        scratch = Path(tmp) / "graph"
+        shutil.copytree(copy.graph_dir, scratch)
+        with Store.open(scratch, copy.kinds) as store:
+            return sorting.what_if(store.connection, version, sentence, goes)
+
+
+def cmd_change_draft(args) -> int:
+    import relate
+    copy = Copy.open(args.dir)
+    try:
+        changes.require_kinds(copy.kinds)
+        if not HELPER_NAME.fullmatch(args.person):
+            raise CliError(f"bad person name {args.person!r}")
+        if args.replaces and args.idea_title:
+            raise CliError("an idea's first version replaces nothing: give --idea-title or "
+                           "--replaces, not both")
+        if not args.replaces and not args.idea_title and not args.idea:
+            raise CliError("give --idea-title (a new idea's first version) or --replaces")
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+        try:
+            store = Store(conn, copy.kinds)
+            idea = args.idea
+            if not idea:
+                if args.replaces:
+                    rows = conn.execute("MATCH (:Version {id: $v})-[:OF]->(i:Idea) "
+                                        "RETURN i.id AS id", {"v": args.replaces}).fetchall()
+                    if len(rows) != 1:
+                        raise CliError(f"there is no version {args.replaces} here to replace")
+                    idea = rows[0]["id"]
+                else:
+                    idea = actions.new_item_id("Idea", copy.name)
+            version = actions.new_item_id("Version", copy.name)
+            goes = list(args.goes or [])
+            stays = ([c for c in store.top_choices(args.replaces) if c not in goes]
+                     if args.replaces else [])
+            adds = [(actions.new_item_id("Choice", copy.name), version, t)
+                    for t in args.add or []]
+            adds += [(actions.new_item_id("Choice", copy.name), parent, t)
+                     for parent, t in args.add_under or []]
+            text = changes.build_statement(
+                args.person, copy.name, version, idea, args.sentence, args.reason,
+                args.replaces or "", stays, goes, adds, args.idea_title or None)
+            st = changes.parse_statement(text)
+            changes.check_facts(st, store.change_facts(st), copy.name)
+        finally:
+            conn.close()
+    except actions.InvalidAction as e:
+        raise CliError(str(e)) from None
+    drafts = copy.root / "drafts"
+    drafts.mkdir(exist_ok=True)
+    path = drafts / f"{version}.json"
+    with open(path, "x", encoding="utf-8") as f:
+        f.write(json.dumps({"statement": text}, indent=2) + "\n")
+    print(f"unsigned draft written to {path}")
+    print("the exact text a person signs with a passkey:")
+    print(text)
+    if not st.replaces:
+        print("no preview: an idea's first version replaces nothing to compare with")
+        return 0
+    try:
+        result = _preview_on_a_scratch_copy(copy, st.replaces, st.sentence, list(st.goes))
+    except (ValueError, ImportError, OSError) as e:
+        print(f"no preview: {e}")
+        return 0
+    for line in _preview_lines(result, st.replaces):
+        print(line)
+    return 0
+
+
 # ---- argument parsing -----------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -836,6 +922,23 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("dir")
     sp.add_argument("item_id", metavar="ITEM_ID")
     sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
+
+    sp = add("change-draft", cmd_change_draft,
+             "write an unsigned change of mind to DIR/drafts/ and show its text and the preview")
+    sp.add_argument("dir")
+    sp.add_argument("--person", required=True, metavar="NAME", help="who will sign it")
+    sp.add_argument("--idea", metavar="ID", help="the idea the version is of")
+    sp.add_argument("--idea-title", metavar="TITLE",
+                    help="a new idea's title: this is its first version")
+    sp.add_argument("--replaces", metavar="VERSION_ID", help="the version this one replaces")
+    sp.add_argument("--sentence", required=True)
+    sp.add_argument("--reason", required=True)
+    sp.add_argument("--goes", action="append", metavar="CHOICE_ID",
+                    help="a choice of the replaced version that goes (every other stays)")
+    sp.add_argument("--add", action="append", metavar="TITLE",
+                    help="a new choice, part of the new version")
+    sp.add_argument("--add-under", action="append", nargs=2, metavar=("PARENT_ID", "TITLE"),
+                    help="a new choice, part of a choice that stays")
 
     sp = add("demo-setup", cmd_demo_setup,
              "make the two-copy demo (laptop, cloud, shared); makes an owner key if there is none")
