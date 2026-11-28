@@ -31,9 +31,9 @@ from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
 from .records import (RecordError, canonical, clash_entry, clash_update_entry, entry_line,
-                      is_settlement, make_record, own_entry, parse_entry, parse_record,
-                      received_entry, refused_entry, stale_entry, superseded_entry,
-                      verify_record)
+                      export_size, is_settlement, make_record, own_entry, parse_entry,
+                      parse_record, received_entry, refused_entry, stale_entry,
+                      superseded_entry, too_big_reason, verify_record)
 from .slips import HELPER_NAME, OWNER, Verdict, slip_views
 from .store import ClashError, RefusalItem, Store, refusal_id_for, same_snapshot
 
@@ -46,6 +46,11 @@ UNFINISHED_LINE = "the line is not finished"
 
 class GatekeeperError(Exception):
     """The gatekeeper cannot start or cannot do what was asked; the message says why."""
+
+
+class ChangeReplayError(GatekeeperError):
+    """A change of mind in the log whose passkey signature no slip backs. Rebuilding cannot
+    help, so the message never says to."""
 
 
 @dataclass(frozen=True)
@@ -230,7 +235,7 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
     entry), or the replay stops. An own record's `seen` must be what the copy had read at that
     point. Slips are NOT re-checked here: each entry was checked when it arrived, and the
     signatures are checked separately. The one exception is a change of mind: its passkey
-    signature is checked again against the passkey in the person's current slip (`_replay_change`).
+    signature is checked again against the passkey, credential and origin of any slip this copy holds for the person (`_replay_change`).
     Returns the ledger the log leads to."""
     ledger = Ledger()
     positions: dict[str, int] = {}
@@ -248,25 +253,30 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
                 _replay_edit_outcome(e, store, ledger)
             if kind != "own":
                 positions[rec["copy"]] = rec["seq"]
+        except ChangeReplayError as ex:
+            raise ChangeReplayError(f"log entry {e['n']} cannot be replayed: {ex}") from None
         except Exception as ex:  # a bad entry must stop the replay, whatever it is
             raise GatekeeperError(f"log entry {e['n']} cannot be replayed: {ex}") from None
     return ledger
 
 
 def _replay_change(rec: dict, store: Store, book) -> None:
-    """Replay one change of mind: its passkey signature must verify against the passkey in the
-    signer's current person slip (a newer slip with another passkey stops older changes
-    verifying), then the whole change is applied in one batch."""
+    """Replay one change of mind: its passkey signature must verify against the passkey,
+    credential and origin of some owner-signed person slip this copy holds for the signer (a
+    newer slip that changes them does not stop earlier changes replaying), then the whole
+    change is applied in one batch."""
     action = actions.from_dict(rec["action"], store.kinds)
     actions.validate(action, store.kinds, rec["copy"])
     st = changes.parse_statement(action.statement)
     if st.person != rec["helper"]:
         raise GatekeeperError(f"the statement names {st.person}, not {rec['helper']}")
-    slip = book.current(rec["helper"])
-    if slip is None or not slip.is_person or slip.credential != action.credential \
-            or _assertion_problem(action, slip) is not None:
-        raise GatekeeperError("the passkey signature does not match the passkey in "
-                              f"{rec['helper']}'s current slip")
+    for slip in book.history(rec["helper"]):
+        if slip.is_person and not slip.blocked and slip.credential == action.credential \
+                and _assertion_problem(action, slip) is None:
+            break
+    else:
+        raise ChangeReplayError("the passkey signature does not match the passkey, credential "
+                                f"and origin of any slip this copy holds for {rec['helper']}")
     result = store.apply_change(st, rec["at"], rec["copy"])
     if result.outcome != "applied":
         raise GatekeeperError(f"{result.outcome}: {result.detail}")
@@ -494,6 +504,10 @@ class Gatekeeper:
             with Store.open(Path(tmp) / "graph", c.kinds) as check:
                 try:
                     ledger = _replay(entries, check, self._owner_key_id, book)
+                except ChangeReplayError as e:
+                    raise ChangeReplayError(f"{e}; not starting. A slip that names the passkey "
+                                            "the change was signed with has to be installed "
+                                            "first.") from None
                 except GatekeeperError as e:
                     raise GatekeeperError(f"{e}; not starting. Rebuild the graph.") from None
                 views = slip_views(book)
@@ -577,6 +591,8 @@ class Gatekeeper:
         changes.require_kinds(self.copy.kinds)
         st = changes.parse_statement(statement_text)
         changes.check_facts(st, self._store.change_facts(st), self.copy.name)
+        if (big := changes.size_problem(statement_text, st.person, self.copy.name)) is not None:
+            raise changes.ChangeError(big)
         if not st.replaces:
             raise changes.ChangeError("an idea's first version replaces nothing, so there is "
                                       "nothing to compare it with")
@@ -777,6 +793,9 @@ class Gatekeeper:
                        f"Both copies changed {action.field} on {item} while apart, and the "
                        "owner has not settled it yet, so nothing can edit it on this copy.",
                        item_id=item, slip_version=verdict.slip_version)
+        if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
+            return out("invalid", helper, "the record is too big to share", big, item_id=item,
+                       slip_version=verdict.slip_version)
         at = _now()  # the record's own time: the item's `at` on an add-only copy is this
         result = self._store.apply(action, helper, facts, at=at, origin=self.copy.name)
         if result.outcome == "stale":
@@ -792,6 +811,12 @@ class Gatekeeper:
             self._ledger.applied(record)
             self._removed(action)
         return outcome
+
+    def _size_problem(self, helper, action_dict) -> str | None:
+        """Plain words if the record this copy would sign for the action is longer than a sync
+        line holds, else None. Checked before anything is applied, signed or logged."""
+        return too_big_reason(export_size(self._next_seq, self.copy.name, helper, _now(),
+                                          action_dict, self._seen()))
 
     def _record_own(self, helper, private, action_dict, at, detail, item, slip_version):
         """Sign and log an action the store has applied: `(accepted outcome, record)`, or, if
@@ -828,6 +853,9 @@ class Gatekeeper:
         if problem is not None:
             step, headline, reason = problem
             return out("refused" if step == "slip" else "invalid", helper, headline, reason,
+                       item_id=st.version, slip_version=version)
+        if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
+            return out("invalid", helper, "the record is too big to share", big,
                        item_id=st.version, slip_version=version)
         at = _now()
         result = self._store.apply_change(st, at, self.copy.name)

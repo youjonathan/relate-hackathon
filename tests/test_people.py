@@ -391,8 +391,8 @@ def test_person_slip_command_end_to_end(tmp_path, capsys):
     out = tmp_path / "maya.toml"
     capsys.readouterr()
     assert cli.main(["person-slip", str(dirs[0]), "maya",
-                     "--passkey", passkeys.b64u_encode(pk.public_key_spki_der),
-                     "--credential", passkeys.b64u_encode(pk.credential_id),
+                     f"--passkey={passkeys.b64u_encode(pk.public_key_spki_der)}",
+                     f"--credential={passkeys.b64u_encode(pk.credential_id)}",
                      "--origin", ORIGIN, str(out)]) == 0
     printed = capsys.readouterr().out
     fingerprint = passkeys.key_fingerprint(pk.public_key_spki_der)
@@ -424,14 +424,14 @@ def test_person_slip_refuses_what_it_cannot_use_and_leaves_nothing(tmp_path, cap
     cli.main(["copy-init", str(d), "--name", "laptop", "--owner-pub",
               str(key.parent / "owner.pub"), "--kinds", str(TEAM_FILE)])
     pk = passkeys.SoftwarePasskey()
-    good = ["--passkey", passkeys.b64u_encode(pk.public_key_spki_der),
-            "--credential", passkeys.b64u_encode(pk.credential_id), "--origin", ORIGIN]
+    good = [f"--passkey={passkeys.b64u_encode(pk.public_key_spki_der)}",
+            f"--credential={passkeys.b64u_encode(pk.credential_id)}", "--origin", ORIGIN]
     out = tmp_path / "x.toml"
     capsys.readouterr()
-    assert cli.main(["person-slip", str(d), "maya", "--passkey", "AAAA", "--credential", "AAAA",
+    assert cli.main(["person-slip", str(d), "maya", "--passkey=AAAA", "--credential=AAAA",
                      "--origin", ORIGIN, str(out)]) == 1
     assert cli.main(["person-slip", str(d), "Maya", *good, str(out)]) == 1
-    assert cli.main(["person-slip", str(d), "maya", *good[:4], "--origin", "http://x.com",
+    assert cli.main(["person-slip", str(d), "maya", *good[:2], "--origin", "http://x.com",
                      str(out)]) == 1
     assert not out.exists() and not (d / "keys" / "maya.key").exists()
     assert cli.main(["person-slip", str(d), "maya", *good, str(out)]) == 0
@@ -450,7 +450,7 @@ def test_person_slip_on_the_shops_kinds_is_refused_and_leaves_no_key(tmp_path):
               str(key.parent / "owner.pub")])
     pk = passkeys.SoftwarePasskey()
     assert cli.main(["person-slip", str(d), "maya",
-                     "--passkey", passkeys.b64u_encode(pk.public_key_spki_der),
-                     "--credential", passkeys.b64u_encode(pk.credential_id),
+                     f"--passkey={passkeys.b64u_encode(pk.public_key_spki_der)}",
+                     f"--credential={passkeys.b64u_encode(pk.credential_id)}",
                      "--origin", ORIGIN, str(tmp_path / "m.toml")]) == 1
     assert not (d / "keys" / "maya.key").exists()

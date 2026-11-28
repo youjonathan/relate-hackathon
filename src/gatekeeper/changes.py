@@ -174,6 +174,25 @@ def to_text(st: Statement) -> str:
     return passkeys.canonical_statement(_dict(st)).decode("utf-8")
 
 
+# what a passkey's assertion and credential id may add to a record: a size to allow for when
+# a statement is checked before anyone has signed it (a real assertion is far smaller)
+_ASSERTION_ALLOWANCE = {"authenticator_data": "x" * 400, "client_data_json": "x" * 2000,
+                        "signature": "x" * 200}
+_CREDENTIAL_ALLOWANCE = "x" * 1400
+_SEEN_ALLOWANCE = 2000  # bytes for the record's `seen` and a large record number
+
+
+def size_problem(statement_text: str, person: str, copy: str) -> str | None:
+    """Plain words if the record that would carry this statement could not be shared (more
+    than one sync line), else None. Used before anyone signs: drafts and previews."""
+    from . import records
+    action = {"action": "change_of_mind", "statement": statement_text,
+              "assertion": dict(_ASSERTION_ALLOWANCE), "credential": _CREDENTIAL_ALLOWANCE}
+    size = records.export_size(10 ** 9, copy, person, "2026-11-28T10:00:00Z", action) \
+        + _SEEN_ALLOWANCE
+    return records.too_big_reason(size)
+
+
 def require_kinds(kinds: Kinds) -> None:
     """A change of mind is valid only on a copy whose kinds file has the `[signed]` table and
     the kinds and links the change writes."""

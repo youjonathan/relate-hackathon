@@ -139,11 +139,34 @@ def cmd_slip_sign(args) -> int:
     return 1 if failed else 0
 
 
+def _person_lines(args) -> tuple[str, str, str]:
+    """The passkey, credential and origin: from `--from FILE` (a JSON object with exactly
+    those three texts) or from the three options."""
+    given = (args.passkey, args.credential, args.origin)
+    if args.from_file is None:
+        if None in given:
+            raise CliError("give --passkey=VALUE, --credential=VALUE and --origin, or --from FILE")
+        return given
+    if any(g is not None for g in given):
+        raise CliError("give --from FILE or the three options, not both")
+    try:
+        data = json.loads(Path(args.from_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise CliError(f"{args.from_file} is not a readable JSON file") from None
+    names = ("passkey", "credential", "origin")
+    if (not isinstance(data, dict) or set(data) != set(names)
+            or not all(isinstance(data[n], str) for n in names)):
+        raise CliError(f"{args.from_file} must be a JSON object with exactly: passkey, "
+                       "credential, origin (each text)")
+    return data["passkey"], data["credential"], data["origin"]
+
+
 def cmd_person_slip(args) -> int:
     copy = Copy.open(args.dir)
     out = Path(args.out)
     if out.exists():
         raise CliError(f"{out} already exists; not overwriting")
+    args.passkey, args.credential, args.origin = _person_lines(args)
     try:
         der = passkeys.b64u_decode(args.passkey, "passkey")
     except passkeys.PasskeyError as e:
@@ -788,6 +811,8 @@ def cmd_change_draft(args) -> int:
                 args.replaces or "", stays, goes, adds, args.idea_title or None)
             st = changes.parse_statement(text)
             changes.check_facts(st, store.change_facts(st), copy.name)
+            if (big := changes.size_problem(text, args.person, copy.name)) is not None:
+                raise CliError(big)
         finally:
             conn.close()
     except actions.InvalidAction as e:
@@ -851,12 +876,17 @@ def build_parser() -> argparse.ArgumentParser:
              "admit a person: make their carrier key in the copy and write their unsigned slip")
     sp.add_argument("dir")
     sp.add_argument("name", metavar="NAME", help="the person's name, such as maya")
-    sp.add_argument("--passkey", required=True, metavar="B64URL",
-                    help="the passkey's public key (SubjectPublicKeyInfo DER, base64url)")
-    sp.add_argument("--credential", required=True, metavar="B64URL",
-                    help="the passkey's credential id (base64url)")
-    sp.add_argument("--origin", required=True, metavar="ORIGIN",
+    sp.add_argument("--passkey", metavar="B64URL",
+                    help="the passkey's public key (SubjectPublicKeyInfo DER, base64url); write "
+                         "it as --passkey=VALUE, since base64url can start with '-'")
+    sp.add_argument("--credential", metavar="B64URL",
+                    help="the passkey's credential id (base64url); write it as "
+                         "--credential=VALUE, since an id can start with '-'")
+    sp.add_argument("--origin", metavar="ORIGIN",
                     help="the page origin the person signs from, such as http://localhost:8765")
+    sp.add_argument("--from", dest="from_file", metavar="FILE",
+                    help="a JSON file holding passkey, credential and origin (the page writes "
+                         "one at admission), instead of the three options")
     sp.add_argument("out", metavar="OUT", help="where to write the unsigned slip")
 
     sp = add("slip-install", cmd_slip_install, "install signed slips (FILE and FILE.sig) in a copy")

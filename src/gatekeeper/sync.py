@@ -14,9 +14,10 @@ from pathlib import Path
 
 from .copy import COPY_NAME
 from .gatekeeper import ArrivalOutcome, Gatekeeper
+from . import records
 from .records import canonical
 
-MAX_LINE = 1_000_000  # bytes; a longer line is unreadable
+MAX_LINE = records.MAX_RECORD_LINE  # bytes; a longer line is unreadable
 
 
 def export_records(gatekeeper: Gatekeeper, shared_dir) -> int:

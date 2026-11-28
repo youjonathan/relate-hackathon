@@ -135,6 +135,14 @@ def snap(gk):
     return gk.snapshot()
 
 
+def memory_only(snapshot):
+    """A snapshot without the permission layer, which shows each slip version the copy holds."""
+    from gatekeeper import permissions
+    labels, link_types = set(permissions.LAYER_LABELS), set(permissions.LAYER_LINKS)
+    return {"items": [i for i in snapshot["items"] if not labels & set(i["labels"])],
+            "links": [x for x in snapshot["links"] if x[1] not in link_types]}
+
+
 def kinds_in(gk, kind):
     return [i["id"] for i in snap(gk)["items"] if kind in i["labels"]]
 
@@ -384,13 +392,14 @@ def test_a_passkey_that_is_not_the_one_in_the_slip_is_refused(world):
     assert out.headline == "the passkey signature does not match this change"
     assert kinds_in(laptop, "Version") == []
     cloud = world.open(world.cloud)
-    for n, args in enumerate(({"assertion": world.sign(text, other),
-                               "credential": world.credential(other)},
-                              {"assertion": world.sign(text, other)}), 1):
-        assert cloud.receive(world.forge(1, text, **args)).outcome == "refused"
-        break
+    wrong_both = {"assertion": world.sign(text, other), "credential": world.credential(other)}
+    wrong_signature = {"assertion": world.sign(text, other)}
+    for seq, args in enumerate((wrong_both, wrong_signature), 1):
+        arrival = cloud.receive(world.forge(seq, text, **args))
+        assert arrival.outcome == "refused", (seq, arrival)
     assert kinds_in(cloud, "Version") == []
     assert refusal_id_for("laptop", 1) in kinds_in(cloud, "Refusal")
+    assert refusal_id_for("laptop", 2) in kinds_in(cloud, "Refusal")
 
 
 def test_one_changed_letter_after_signing_is_refused(world):
@@ -769,21 +778,73 @@ def test_the_preview_of_a_first_version_or_a_bad_statement_raises_a_change_error
 
 # ---- fixes folded in from the review of the first half --------------------------------
 
-def test_a_newer_slip_with_another_passkey_stops_older_changes_verifying(world):
+def newer_maya_slip(world, passkey, origin=ORIGIN, version=2):
+    return (f'helper = "{MAYA}"\nversion = {version}\n'
+            f'key = "{keys.public_key_b64(world.carrier.public_key())}"\ncopy = "laptop"\n'
+            f'passkey = "{passkeys.b64u_encode(passkey.public_key_spki_der)}"\n'
+            f'credential = "{passkeys.b64u_encode(passkey.credential_id)}"\n'
+            f'origin = "{origin}"\nallow = ["add Choice (text, title)"]\n').encode()
+
+
+def test_a_newer_slip_that_changes_only_the_origin_leaves_earlier_changes_replaying(world):
+    laptop = world.open(world.laptop)
+    world.submit(laptop, first())
+    world.submit(laptop, second())
+    before = memory_only(snap(laptop))
+    laptop.close()
+    newer = newer_maya_slip(world, world.passkey, origin="http://localhost:9000")
+    install_slip(Copy.open(world.laptop), newer, keys.sign(world.owner, newer))
+    laptop = world.open(world.laptop)  # replay at start: the version 1 slip still backs them
+    assert same_snapshot(memory_only(snap(laptop)), before)
+    laptop.close()
+    Gatekeeper.rebuild(world.laptop)
+    laptop = world.open(world.laptop)
+    assert same_snapshot(memory_only(snap(laptop)), before)
+
+
+def test_a_newer_slip_with_another_passkey_leaves_earlier_changes_replaying_but_new_ones_use_it(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    world.submit(laptop, first())
+    sync(laptop, world.shared)
+    sync(cloud, world.shared)
+    other = passkeys.SoftwarePasskey()
+    newer = newer_maya_slip(world, other)
+    for root in (world.laptop, world.cloud):
+        install_slip(Copy.open(root), newer, keys.sign(world.owner, newer))
+    laptop.reload_slips()
+    cloud.reload_slips()
+    # a new change signed with the old passkey is refused (the newest slip rules on arrival)
+    old = laptop.submit_change(MAYA, second(), world.sign(second()), world.credential())
+    assert old.outcome == "refused"
+    out = laptop.submit_change(MAYA, second(), world.sign(second(), other),
+                               world.credential(other))
+    assert out.outcome == "accepted", out
+    sync(laptop, world.shared)
+    assert [o.outcome for o in sync(cloud, world.shared)] == ["skipped", "received"]
+    before = memory_only(snap(cloud))
+    laptop.close()
+    cloud.close()
+    cloud = world.open(world.cloud)  # the first change replays by the first slip, the second by the newer
+    assert same_snapshot(memory_only(snap(cloud)), before)
+
+
+def test_a_hand_edited_change_still_stops_replay_without_advice_to_rebuild(world):
     laptop = world.open(world.laptop)
     world.submit(laptop, first())
     laptop.close()
-    other = passkeys.SoftwarePasskey()
-    _, carrier_pub = keys.generate_keypair()
-    newer = (f'helper = "{MAYA}"\nversion = 2\nkey = "{keys.public_key_b64(world.carrier.public_key())}"\n'
-             'copy = "laptop"\n'
-             f'passkey = "{passkeys.b64u_encode(other.public_key_spki_der)}"\n'
-             f'credential = "{passkeys.b64u_encode(other.credential_id)}"\n'
-             f'origin = "{ORIGIN}"\nallow = ["add Choice (text, title)"]\n').encode()
+    newer = newer_maya_slip(world, world.passkey, origin="http://localhost:9000")
     install_slip(Copy.open(world.laptop), newer, keys.sign(world.owner, newer))
+    log = Path(world.laptop) / "changes.jsonl"
+    entry = json.loads(log.read_text())
+    rec = entry["record"]
+    action = dict(rec["action"], statement=rec["action"]["statement"].replace("shift app", "shift apq"))
+    entry["record"] = make_record(rec["seq"], rec["copy"], rec["helper"], rec["at"], action,
+                                  world.carrier, rec["seen"])
+    log.write_text(canonical(entry).decode() + "\n")
     from gatekeeper.gatekeeper import GatekeeperError
-    with pytest.raises(GatekeeperError, match="current slip"):
+    with pytest.raises(GatekeeperError) as e:
         Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05)
+    assert "Rebuild" not in str(e.value) and "rebuild" not in str(e.value)
 
 
 def test_a_slip_origin_with_a_default_port_is_refused():
@@ -827,3 +888,112 @@ def test_end_of_input_at_a_passphrase_prompt_is_a_plain_error(monkeypatch, capsy
     monkeypatch.setattr(cli.getpass, "getpass", eof)
     with pytest.raises(cli.CliError, match="no passphrase was typed"):
         cli._ask_passphrase("x: ")
+
+
+# ---- the size of a record ----------------------------------------------------------------
+
+def huge_statement(ch='"'):
+    adds = [(f"choice-laptop-c{i}", "version-laptop-v1", ch * 2000) for i in range(200)]
+    return build_statement(MAYA, "laptop", "version-laptop-v1", "idea-laptop-i1", "s" * 2000,
+                           "r" * 2000, "", (), (), adds, "t")
+
+
+@pytest.mark.parametrize("ch", ['"', "\u0001", "\\"])
+def test_a_change_too_big_to_sync_is_refused_before_it_is_signed_or_logged(world, ch):
+    from gatekeeper.sync import MAX_LINE
+    laptop = world.open(world.laptop)
+    text = huge_statement(ch)
+    out = world.submit(laptop, text)
+    assert out.outcome == "invalid"
+    assert out.headline == "the record is too big to share"
+    assert "bytes" in out.reason and f"{MAX_LINE:,}" in out.reason
+    assert laptop.own_records() == [] and kinds_in(laptop, "Version") == []
+    assert (Path(world.laptop) / "changes.jsonl").read_text() == ""
+    with pytest.raises(ChangeError, match="bytes"):
+        laptop.preview_change(text)
+
+
+def test_the_size_check_counts_what_is_written_out_not_the_characters(world):
+    from gatekeeper.records import export_size
+    plain = huge_statement("a")  # 200 x 2000 letters: under the limit
+    assert len(plain) < 1_000_000
+    assert changes.size_problem(plain, MAYA, "laptop") is None
+    assert changes.size_problem(huge_statement('"'), MAYA, "laptop") is not None
+    assert export_size(1, "laptop", MAYA, "2026-11-28T10:00:00Z",
+                       {"action": "remove_item", "item_id": "x"}) > 100
+
+
+def test_a_big_record_from_a_helper_is_refused_too(world, monkeypatch):
+    from gatekeeper import records
+    laptop = world.open(world.laptop)
+    monkeypatch.setattr(records, "MAX_RECORD_LINE", 400)
+    out = laptop.submit(L, {"action": "add_item", "kind": "Work", "fields": {"title": "t" * 1500}})
+    assert out.outcome == "invalid" and out.headline == "the record is too big to share"
+    assert laptop.own_records() == []
+    ok = laptop.submit(L, {"action": "add_item", "kind": "Work", "fields": {"title": "t"}})
+    assert ok.outcome == "accepted"
+
+
+def test_change_draft_refuses_a_change_too_big_to_sync(world, capsys):
+    laptop = world.open(world.laptop)
+    world.submit(laptop, first())
+    laptop.close()
+    code = cli.main(["change-draft", str(world.laptop), "--person", MAYA, "--replaces",
+                     "version-laptop-v1", "--sentence", "s", "--reason", "r",
+                     *sum((["--add", '"' * 2000] for _ in range(200)), [])])
+    assert code == 1
+    assert "bytes" in capsys.readouterr().err
+    assert not (Path(world.laptop) / "drafts").exists()
+
+
+# ---- person-slip: ids that start with a dash, and --from -----------------------------------
+
+def person_slip_world(tmp_path):
+    key = tmp_path / "k" / "owner.key"
+    assert cli.main(["owner-init", "--key", str(key), "--no-passphrase"]) == 0
+    d = tmp_path / "laptop"
+    assert cli.main(["copy-init", str(d), "--name", "laptop", "--owner-pub",
+                     str(key.parent / "owner.pub"), "--kinds", str(TEAM_FILE)]) == 0
+    return d
+
+
+def test_person_slip_takes_a_credential_that_starts_with_a_dash_and_a_json_file(tmp_path):
+    d = person_slip_world(tmp_path)
+    pk = passkeys.SoftwarePasskey()
+    pk.credential_id = b"\xfb\xef\xbe" + bytes(13)  # base64url starts with "-"
+    credential = passkeys.b64u_encode(pk.credential_id)
+    assert credential.startswith("-")
+    assert cli.main(["person-slip", str(d), "maya",
+                     f"--passkey={passkeys.b64u_encode(pk.public_key_spki_der)}",
+                     f"--credential={credential}", "--origin", ORIGIN,
+                     str(tmp_path / "a.toml")]) == 0
+    assert f'credential = "{credential}"' in (tmp_path / "a.toml").read_text()
+    spec = tmp_path / "maya.json"
+    spec.write_text(json.dumps({"passkey": passkeys.b64u_encode(pk.public_key_spki_der),
+                                "credential": credential, "origin": ORIGIN}))
+    assert cli.main(["person-slip", str(d), "theo", "--from", str(spec),
+                     str(tmp_path / "b.toml")]) == 0
+    assert f'credential = "{credential}"' in (tmp_path / "b.toml").read_text()
+
+
+def test_person_slip_from_file_refuses_a_bad_file_or_a_mix(tmp_path, capsys):
+    d = person_slip_world(tmp_path)
+    pk = passkeys.SoftwarePasskey()
+    good = {"passkey": passkeys.b64u_encode(pk.public_key_spki_der),
+            "credential": passkeys.b64u_encode(pk.credential_id), "origin": ORIGIN}
+    for name, content in (("extra", dict(good, more="x")), ("missing", {"origin": ORIGIN}),
+                          ("number", dict(good, origin=5))):
+        f = tmp_path / f"{name}.json"
+        f.write_text(json.dumps(content))
+        assert cli.main(["person-slip", str(d), "maya", "--from", str(f),
+                         str(tmp_path / f"{name}.toml")]) == 1
+    f = tmp_path / "good.json"
+    f.write_text(json.dumps(good))
+    assert cli.main(["person-slip", str(d), "maya", "--from", str(f), "--origin", ORIGIN,
+                     str(tmp_path / "mix.toml")]) == 1
+    assert cli.main(["person-slip", str(d), "maya", "--origin", ORIGIN,
+                     str(tmp_path / "few.toml")]) == 1
+    assert cli.main(["person-slip", str(d), "maya", "--from", str(tmp_path / "nope.json"),
+                     str(tmp_path / "nofile.toml")]) == 1
+    assert not (d / "keys" / "maya.key").exists()
+    assert "Traceback" not in capsys.readouterr().err
