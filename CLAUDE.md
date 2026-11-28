@@ -46,7 +46,7 @@ Run as `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper <command>`;
 - `demo-setup ROOT [--key PATH]`: make the owner key if missing, then `ROOT/laptop`, `ROOT/cloud` and `ROOT/shared`, both signed demo slips in both copies, and the demo data seeded through sync (refuses if ROOT exists).
 
 ## Copy folder and owner key
-- A copy folder's layout is in `docs/gatekeeper.md`.
+- A copy folder's layout is in `docs/gatekeeper.md`. Editing a copy's `kinds.toml` after the copy is made stops it starting (`docs/kinds.md`).
 - The owner's private key lives by default at `~/.config/relate-hackathon/owner.key` (public key beside it as `owner.pub`); `--key` picks another path.
 
 ## Two-copy demo

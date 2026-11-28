@@ -16,7 +16,8 @@ Rules the test checks:
 - No field is a reserved field (`schema.RESERVED_FIELDS`) and no field repeats within a kind.
 - `named_by` is one of its kind's fields.
 - No kind name is one of the gatekeeper's own kinds (`schema.SYSTEM_KINDS`) and no link name is one of its own links (`schema.SYSTEM_LINKS`). The permission queries tell system links apart by name, so a kinds file never reuses those names.
-- Every link pair is two kinds defined in the same file, and no pair repeats under one link.
+- Every link pair is two kind names (text) defined in the same file, and no pair repeats under one link.
+- No two kinds have names that match when capitals are ignored, no two fields of a kind do, and every kind has at least one field.
 
 ## Only added, named, timed
 These rules apply on a copy whose kinds file has `add_only = true` (the team's); the shop's kinds behave as they always did.

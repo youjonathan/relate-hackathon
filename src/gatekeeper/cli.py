@@ -494,8 +494,8 @@ _VERB_ORDER = {"add": 0, "edit": 1, "remove": 2, "link": 3, "unlink": 4}
 
 
 def _read_permissions(args, query: str, reader, key: str) -> dict:
-    # `reader(conn, key, kinds)`: kinds are the copy's
-    """Run one permission-layer reader on a read-only connection to the copy's graph."""
+    """Run one permission-layer reader, `reader(conn, key, kinds)` with the copy's kinds, on a
+    read-only connection to the copy's graph."""
     import relate
     copy = Copy.open(args.dir)
     if args.show_query:
