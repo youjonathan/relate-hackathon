@@ -384,6 +384,28 @@ def test_the_index_exists_after_start_and_after_rebuild(tmp_path):
         trio.close()
 
 
+def test_rebuild_does_not_add_indexes_to_the_old_graph_it_sets_aside(tmp_path):
+    from gatekeeper.copy import Copy, init_copy
+    root = init_copy(tmp_path / "c", "laptop", _owner_pub(tmp_path), TEAM_FILE)
+    copy = Copy.open(root)
+    Store.open(copy.graph_dir, copy.kinds, index=False).close()  # a graph with no indexes
+    aside = Gatekeeper.rebuild(root)
+    assert aside is not None
+    old = Store.open(aside, copy.kinds, index=False)
+    try:
+        assert old.index_names() == []
+    finally:
+        old.close()
+    with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
+        assert gk._call(lambda: gk._store.index_names())  # the new graph has them
+
+
+def _owner_pub(tmp_path):
+    _, pub = keys.generate_keypair()
+    keys.save_public_key(pub, tmp_path / "owner.pub")
+    return tmp_path / "owner.pub"
+
+
 def test_a_lookup_by_item_name_uses_the_index_and_is_much_faster_at_10000_items(tmp_path):
     import time
     from gatekeeper.kinds import load

@@ -1364,7 +1364,7 @@ class Gatekeeper:
         entries, book, _ = _read_log(copy)
         if copy.graph_dir.is_dir():
             try:
-                Store.open(copy.graph_dir, copy.kinds).close()  # is anything holding it?
+                Store.open(copy.graph_dir, copy.kinds, index=False).close()  # is anything holding it?
             except relate.OperationalError as e:
                 if _is_locked(e):
                     raise GatekeeperError(

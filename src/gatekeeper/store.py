@@ -187,11 +187,14 @@ class Store:
         self.kinds = kinds
 
     @classmethod
-    def open(cls, path: str | os.PathLike, kinds: Kinds = SHOP) -> "Store":
+    def open(cls, path: str | os.PathLike, kinds: Kinds = SHOP, *, index: bool = True) -> "Store":
+        """Open the graph at `path`. It makes the indexes unless `index` is False (a look at a
+        graph that must not be changed)."""
         os.makedirs(path, exist_ok=True)
         store = cls(relate.connect(str(path)), kinds)
         try:
-            store.ensure_index()  # every start and every rebuild opens the graph this way
+            if index:
+                store.ensure_index()  # every start and every rebuild opens the graph this way
         except BaseException:
             store._conn.close()
             raise
