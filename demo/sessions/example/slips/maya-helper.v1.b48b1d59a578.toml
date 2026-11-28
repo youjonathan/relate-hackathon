@@ -1,0 +1,16 @@
+helper = "maya-helper"
+version = 1
+key = "rXjYZCQ0Vh1GvDAmmfatQK8ee6EkShILWvnmY1Ppm3g="
+copy = "maya"
+allow = [
+  "add Work (title)",
+  "add File (path)",
+  "add Heard (at)",
+  "add Agent (name, tool)",
+  "link Work SERVES Choice",
+  "link Work CHANGED File",
+  "link Heard OF Version",
+  "link Agent HEARD Heard",
+  "link Agent TOOK Work",
+  "link Choice NEEDS Choice",
+]

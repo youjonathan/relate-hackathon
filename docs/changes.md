@@ -11,7 +11,7 @@ It works only on a copy whose kinds file has the `[signed]` table (`docs/kinds.m
 - `person`: the signer's name; `copy`: the laptop's name
 - `version`: the new Version's id, `version-<copy>-` and then letters and digits only
 - `idea`: the Idea's id; `idea_title`: present only for an idea's first version, which adds the Idea (its id is `idea-<copy>-...`)
-- `sentence` and `reason`: text, neither empty
+- `sentence` and `reason`: text; the sentence is never empty, and the reason is never empty except for an idea's first version, which may have none (every later version says why)
 - `replaces`: the replaced version's id, or `""` for an idea's first version
 - `stays` and `goes`: lists of choice ids, written sorted
 - `adds`: a list of `"<new choice id>|<parent id>|<title>"`; a new id is `choice-<copy>-...`, the parent is the new version, a choice in `stays` or an earlier new choice (a title may hold `|`)

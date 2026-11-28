@@ -53,3 +53,15 @@ def test_verify_false_for_wrong_key_data_and_garbage():
     assert not keys.verify(pub, b"data", "!!!not base64!!!")
     assert not keys.verify(pub, b"data", "")
     assert not keys.verify(pub, b"data", base64.b64encode(b"short").decode())
+
+
+def test_a_signature_with_another_spelling_of_the_same_bytes_is_refused():
+    priv, pub = keys.generate_keypair()
+    sig = keys.sign(priv, b"data")
+    assert sig.endswith("==") and keys.verify(pub, b"data", sig)
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    same = [sig[:-3] + c + "==" for c in alphabet
+            if c != sig[-3] and base64.b64decode(sig[:-3] + c + "==") == base64.b64decode(sig)]
+    assert len(same) == 15
+    for other in same:
+        assert not keys.verify(pub, b"data", other)
