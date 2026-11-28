@@ -39,6 +39,12 @@ slips/          <helper>.v<version>.<12 hex of sha256>.toml and .toml.sig, never
 changes.jsonl   the change log: signed entries (see below)
 refusals.jsonl  every request that was not accepted
 .gatekeeper.lock  the copy lock (see below); the file stays, the lock does not
+.gatekeeper.running  the marker: written once a start has succeeded, removed when the gatekeeper closes cleanly (see "Start order")
+gatekeeper.sock the local command channel of a running `up` (mode 0600, removed on a clean exit; `docs/always-on.md`)
+state.json      what a running or last `up` is doing, written atomically (`docs/always-on.md`)
+pending.jsonl   requests noted while `up` was down, one JSON line each; set aside as pending.done-<UTC time>.jsonl once taken in
+changes.torn-<UTC time>.txt  an unfinished last line of the change log cut off after a killed run (never deleted)
+graph.before-rebuild-<UTC time>/  an old graph set aside by a rebuild (never deleted)
 ```
 A slip is verified and parsed before anything is written. Every received slip is kept, so two different signed slips at the same version clash again on every load until a higher version is installed. After installing a slip while running, call `reload_slips()`; it reloads the slip files and remakes the permission layer in the graph. The `slip-install` command does the equivalent when no gatekeeper holds the copy (it opens and closes one).
 
@@ -71,13 +77,15 @@ A file `.gatekeeper.lock` in the copy folder, held with `fcntl.flock` (exclusive
 
 ## Start order
 0. Open the copy folder: load `kinds.toml` and check it against `kinds_sha256` in `copy.toml`. A kinds file that changed, or one that breaks a format rule, refuses the start with one plain line. Every check below, the replay and the permission layer use this copy's kinds.
-1. Take the copy lock.
+1. Take the copy lock. Note whether the marker `.gatekeeper.running` is there: if it is, the last run was killed (a clean close removes it). Then a last log line that was not finished is cut off the log and kept in `changes.torn-<UTC time>.txt` (nobody was told that write happened), before the log is read.
 2. Note whether `graph/` existed (opening the store creates the folder).
-3. Open the store (the "storage locked" retry below).
+3. Open the store (the "storage locked" retry below). After a killed run a graph that cannot be opened counts as a graph that differs (step 7).
 4. Read and verify the log (structure and signatures).
 5. Replay the log into a temporary store.
 6. Project the permission layer from this copy's slip files (`slip_views(SlipBook)`) into that temporary store, then into the real store (one transaction, on the writer thread; a projection that cannot run, such as an id clash, fails the start with the same "does not match the change log" line). See `docs/permissions.md`.
-7. Compare the two snapshots, then ready (next `seq` is the log's length plus one).
+7. Compare the two snapshots. If they differ and the marker was there, the graph is rebuilt from the log as `rebuild` does (the old graph is set aside as `graph.before-rebuild-<UTC time>/`, never deleted), the store is opened again and compared again; `Gatekeeper.crashed`, `rebuilt`, `rebuilt_aside` and `torn_tail` say what happened, and `recovery_lines()` gives it as one or two plain lines (the cut line, the rebuild, or both) that every command that opens a gatekeeper prints on stderr. A missing `graph/` with the marker there (a kill between the two renames of a rebuild) is rebuilt the same way; without the marker it still refuses to start. If they still differ, or differ with no marker, the start is refused. Then write the marker and ready (next `seq` is the log's length plus one).
+
+The log is the truth in a crash: every entry's signature and structure are checked as on any start, and only what was logged is kept. A write that reached the graph but was never logged was never answered, so nobody was told it was accepted. A marker without a difference changes nothing. With no marker, a difference means someone wrote to `graph/` behind the gatekeeper's back, and the start is refused.
 
 Step 6 comes before the comparison on purpose (so a refused start has already remade the layer, see `docs/permissions.md`): the layer is a copy of the signed slip files, so it is remade from them whenever the two differ. A hand edit to a projection-owned link, `Kind` item or `Field` item is undone at every start. Anything else that differs from the log (an extra Task, an extra `Helper`, `Slip` or `SlipLine` item, a changed property) still stops the start.
 
@@ -105,6 +113,7 @@ Relate allows one writing connection per store. Opening retries while Relate say
 - `person-slip DIR NAME --passkey=B64URL --credential=B64URL --origin ORIGIN OUT` (or `--from FILE`): admit a person (`docs/slips.md`): makes NAME's carrier key in the copy's `keys/` and writes the unsigned person slip to OUT.
 - `slip-install DIR FILE...`: each FILE needs `FILE.sig`; prints where each was stored; non-zero exit if any failed. Then remakes the permission layer by opening and closing a gatekeeper (a short wait for the copy lock); if a gatekeeper holds the copy it prints one line saying the graph shows the new slip when that gatekeeper reloads its slips or next starts.
 - `serve DIR --helper NAME`: JSON lines (a warning goes to stderr if a refusal could not be recorded). Each non-blank stdin line is one request; each gets exactly one stdout line, `Outcome.to_dict()` as JSON, flushed. The helper comes only from `--helper`. A line that is not JSON or not an object gives an `invalid` line and the loop goes on. End of input closes the gatekeeper and exits 0. Status goes to stderr only.
+- `up DIR --shared SHARED --helper NAME [--every SECONDS]`: the gatekeeper that stays running (`docs/always-on.md`).
 - `rebuild DIR`: `Gatekeeper.rebuild`; prints the set-aside folder.
 - `status DIR`: (a last line in the change log that lacks its newline is a one-line error, exit 1, the same rule as the gatekeeper's log reader; lines are split on `\n` only, exactly as the log reader does, because the log writes U+2028, U+2029 and U+0085 raw) copy name, its kinds file (name, how many kinds and links), items by kind and links (read-only open of `graph/`; what the projection owns is left out and counted on one `permission layer: N items, M links` line, see `docs/permissions.md`; refusal items stay in the main counts), last own change number, log entry counts by kind, read positions by origin copy, `refused on arrival (items in the graph)` (the number of Refusal items), each helper's slip version, slip conflicts and errors, `local refusals` (the number of lines in `refusals.jsonl`).
 - `why DIR [REFUSAL_ID] [--show-query]`, `may DIR HELPER [--show-query]` and `who-may DIR ITEM_ID [--show-query]`: read-only opens of `graph/`; the last two are in `docs/permissions.md`.
