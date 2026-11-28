@@ -1,0 +1,138 @@
+"""The scripted weekend: Maya, Theo and Priya's volunteer shift app, as plain actions.
+
+Every item and link uses only the names in `kinds/team.toml`. Every time in this file
+is part of the scripted example, not a real clock. The actions have the same form as
+`actions.to_dict` gives (`add_item`, `add_link`). `write_example` writes them into any
+Relate connection with parameterized statements, because the gatekeeper does not load
+the team's kinds file.
+"""
+
+from .schema import IDENTIFIER, ITEM_ID
+
+IDEA = "shift-app"
+VERSION_1 = "version-1"
+VERSION_2 = "version-2"
+# scripted: Maya signs version 2 at 11:02, and the helpers that hear it do so seven seconds later
+VERSION_2_AT = "2026-11-28T11:02:00Z"
+HEARD_AT = "2026-11-28T11:02:07Z"
+VERSION_2_SENTENCE = "by text message; no app for volunteers"
+
+PEOPLE = {"maya": "Maya", "theo": "Theo", "priya": "Priya"}
+
+# (item id, name, tool, person)
+AGENTS = [
+    ("priya-claude-1", "Priya's first Claude Code helper", "claude-code", "priya"),
+    ("priya-claude-2", "Priya's second Claude Code helper", "claude-code", "priya"),
+    ("theo-codex-1", "Theo's first Codex helper", "codex", "theo"),
+    ("theo-codex-2", "Theo's second Codex helper", "codex", "theo"),
+    ("maya-opencode", "Maya's OpenCode helper", "opencode", "maya"),
+]
+
+# (item id, title)
+CHOICES = [
+    ("google-sign-in", "Google sign-in"),
+    ("calendar-view", "calendar view"),
+    ("drag-to-swap", "drag-to-swap"),
+    ("shift-matching", "shift matching"),
+    ("dashboard", "dashboard"),
+    ("reminders", "reminders"),
+    ("groundwork", "groundwork"),
+    ("texts", "texts"),
+]
+
+# (choice, version or choice it is part of)
+PART_OF = [
+    ("google-sign-in", VERSION_1), ("calendar-view", VERSION_1), ("drag-to-swap", "calendar-view"),
+    ("shift-matching", VERSION_1), ("dashboard", VERSION_1), ("reminders", VERSION_1),
+    ("groundwork", VERSION_1),
+    ("shift-matching", VERSION_2), ("dashboard", VERSION_2), ("reminders", VERSION_2),
+    ("groundwork", VERSION_2), ("texts", VERSION_2),
+]
+
+# (work id, title, agent, choice it serves, files it changed)
+WORK = [
+    ("work-drag-to-swap", "drag-to-swap", "priya-claude-1", "drag-to-swap",
+     ["calendar.py", "dates.py", "drag.py", "app.py"]),
+    ("work-google-sign-in", "Google sign-in", "theo-codex-1", "google-sign-in", ["signin.py", "app.py"]),
+    ("work-shift-matching", "shift matching", "theo-codex-2", "shift-matching", ["tables.py"]),
+    ("work-dashboard", "dashboard", "priya-claude-2", "dashboard", ["dashboard.py", "app.py"]),
+    ("work-reminders", "reminders", "maya-opencode", "reminders", ["remind.py"]),
+]
+
+
+def _file_id(path: str) -> str:
+    return "file-" + path.replace(".", "-")
+
+
+def _item(kind: str, item_id: str, **fields: str) -> dict:
+    return {"action": "add_item", "kind": kind, "item_id": item_id, "fields": dict(fields)}
+
+
+def _link(link: str, from_id: str, to_id: str) -> dict:
+    return {"action": "add_link", "link": link, "from_id": from_id, "to_id": to_id}
+
+
+def example_actions() -> list[dict]:
+    a: list[dict] = []
+    a.append(_item("Idea", IDEA, title="volunteer shift app"))
+    for pid, name in PEOPLE.items():
+        a.append(_item("Person", pid, name=name))
+    a.append(_item("Version", VERSION_1))
+    a.append(_item("Version", VERSION_2, sentence=VERSION_2_SENTENCE, at=VERSION_2_AT))
+    for v in (VERSION_1, VERSION_2):
+        a.append(_link("OF", v, IDEA))
+        a.append(_link("SIGNED_BY", v, "maya"))
+    a.append(_link("REPLACES", VERSION_2, VERSION_1))
+    for cid, title in CHOICES:
+        a.append(_item("Choice", cid, title=title))
+    for child, parent in PART_OF:
+        a.append(_link("PART_OF", child, parent))
+    for cid in ("calendar-view", "google-sign-in"):
+        a.append(_link("DROPS", VERSION_2, cid))
+    a.append(_link("NEEDS", "reminders", "google-sign-in"))
+    for aid, name, tool, person in AGENTS:
+        a.append(_item("Agent", aid, name=name, tool=tool))
+        a.append(_link("WORKS_FOR", aid, person))
+    paths: list[str] = []
+    for wid, title, agent, choice, files in WORK:
+        a.append(_item("Work", wid, title=title))
+        a.append(_link("SERVES", wid, choice))
+        a.append(_link("TOOK", agent, wid))
+        for path in files:
+            if path not in paths:
+                paths.append(path)
+                a.append(_item("File", _file_id(path), path=path))
+            a.append(_link("CHANGED", wid, _file_id(path)))
+    for aid, *_ in AGENTS:
+        a.append(_item("Heard", f"heard-{aid}-1"))
+        a.append(_link("OF", f"heard-{aid}-1", VERSION_1))
+        a.append(_link("HEARD", aid, f"heard-{aid}-1"))
+        if aid != "theo-codex-1":  # the one that hears late
+            a.append(_item("Heard", f"heard-{aid}-2", at=HEARD_AT))
+            a.append(_link("OF", f"heard-{aid}-2", VERSION_2))
+            a.append(_link("HEARD", aid, f"heard-{aid}-2"))
+    return a
+
+
+def write_example(conn, actions: list[dict] | None = None) -> None:
+    """Write the actions into a Relate connection, one parameterized statement each."""
+    kinds: dict[str, str] = {}
+    for act in (example_actions() if actions is None else actions):
+        if act["action"] == "add_item":
+            kind = act["kind"]
+            if not IDENTIFIER.match(kind) or not ITEM_ID.match(act["item_id"]):
+                raise ValueError(f"bad item: {act}")
+            conn.execute(f"CREATE (n:`{kind}` {{id: $id}}) SET n += $fields",
+                         {"id": act["item_id"], "fields": act["fields"]})
+            kinds[act["item_id"]] = kind
+        elif act["action"] == "add_link":
+            link = act["link"]
+            if not IDENTIFIER.match(link):
+                raise ValueError(f"bad link: {act}")
+            cur = conn.execute(
+                f"MATCH (a:`{kinds[act['from_id']]}` {{id: $a}}), (b:`{kinds[act['to_id']]}` {{id: $b}}) "
+                f"CREATE (a)-[:`{link}`]->(b)", {"a": act["from_id"], "b": act["to_id"]})
+            if cur.stats["relationships_created"] != 1:
+                raise ValueError(f"link not written: {act}")
+        else:
+            raise ValueError(f"not an add: {act}")

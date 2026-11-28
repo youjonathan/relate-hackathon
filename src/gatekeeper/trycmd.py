@@ -1,0 +1,221 @@
+"""`./try`: print the sorting of the team example, or of a "what if" draft (docs/sorting.md).
+
+    ./try
+    ./try whatif
+    ./try whatif --drop NAME ... --sentence TEXT
+
+Exit 0 on success, 1 with one plain line on a bad argument.
+"""
+
+import re
+import sys
+
+import relate
+
+from . import sorting
+from .sorting import short
+from .team_example import write_example
+
+
+class BadArgument(Exception):
+    pass
+
+
+def _label(version_id: str) -> str:
+    return version_id.replace("-", " ")
+
+
+def _name(item: dict) -> str:
+    """An item as a plain name: its kind and its name, cut short."""
+    kind, name = item["kind"], short(item["name"])
+    if kind == "Version":
+        return _label(item["id"])
+    if kind == "Agent":
+        return name
+    return f'{kind.lower()} {name}' if kind == "File" else f'{kind.lower()} "{name}"'
+
+
+def _light(path: dict) -> str:
+    """A path as one line: each link drawn in its real direction."""
+    items = path["items"]
+    parts = [_name(items[0])]
+    for i, link in enumerate(path["links"]):
+        name = link["link"]
+        forward = link["from"] == items[i]["id"] and link["to"] == items[i + 1]["id"]
+        parts.append(f"-{name}->" if forward else f"<-{name}-")
+        parts.append(_name(items[i + 1]))
+    return " ".join(parts)
+
+
+def _why(a: dict) -> str:
+    ways, files = [], {}
+    for w in a["why"]:
+        if w["way"] == "dropped choice":
+            ways.append(f'its work serves "{short(w["choice_title"])}", which the version drops')
+        elif w["way"] == "shared file":
+            files.setdefault(w["file"], []).append(f'"{short(w["dropped_title"])}"')
+        else:
+            ways.append(f'"{short(w["choice_title"])}" needs "{short(w["needed_title"])}", which the version drops')
+    for file, titles in files.items():
+        ways.append(f"its work changed {short(file)}, which work for the dropped "
+                    + " and ".join(dict.fromkeys(titles)) + " also changed")
+    return "; ".join(dict.fromkeys(ways))
+
+
+def _heard(a: dict, label: str) -> str:
+    return f"heard {label} at {a['heard_at']}" if a["heard"] else f"has not heard {label}"
+
+
+def _query(text: str, version_id: str) -> list[str]:
+    note = f" (with $v = {version_id!r})" if "$v" in text else ""
+    return [f"  The query{note}:"] + [f"    {line}" for line in _clauses(text)]
+
+
+def _clauses(text: str) -> list[str]:
+    """The query split into one line per top-level clause (never inside braces or brackets)."""
+    lines, depth = [], 0
+    for m in re.finditer(r"\S+", text):
+        word = m.group()
+        top = depth == 0 and word in ("MATCH", "WHERE", "RETURN", "ORDER", "OPTIONAL", "WITH")
+        if top and not (lines and lines[-1].endswith("OPTIONAL")):
+            lines.append(word)
+        else:
+            lines[-1:] = [f"{lines[-1]} {word}"] if lines else [word]
+        depth += sum(word.count(c) for c in "{[(") - sum(word.count(c) for c in "}])")
+    return lines
+
+
+def report(res: dict) -> list[str]:
+    v = res["version"]
+    label = "the draft" if res.get("draft") else _label(v["id"])
+    out = []
+    if res.get("draft"):
+        out.append(f'The draft (a what-if) replaces the current version. Sentence: "{v["sentence"]}"')
+    else:
+        out.append(f'{label.capitalize()} (the current version of the {v["idea"]}), signed by {v["signer"]}: '
+                   f'"{v["sentence"]}"')
+    dropped = [short(c["title"]) for c in res["dropped"]]
+    out.append("It drops: " + (", ".join(dropped) if dropped else "nothing") + ".")
+    agents = res["agents"]
+    blocks = [
+        ("STOP", "stop", [sorting.STOPS]),
+        ("WARNING", "warning", [sorting.WARNINGS_SHARED_FILE, sorting.WARNINGS_NEEDS]),
+        ("CARRY ON", "carry on", [sorting.CARRY_ON])]
+    for title, answer, queries in blocks:
+        mine = [a for a in agents if a["answer"] == answer]
+        out += ["", f"{title}: {len(mine)} of {len(agents)} helpers"]
+        for a in mine:
+            works = ", ".join(f'"{short(w["title"])}"' for w in a["works"])
+            line = f"  {a['name']} (work: {works})"
+            if answer != "carry on":
+                line += f": {_why(a)}"
+            out.append(line)
+            out.append(f"    {_light(a['path'])}")
+        if not mine:
+            out.append("  nobody")
+        for query in queries:
+            out += _query(query, v["id"])
+    unsorted = [a for a in agents if not a["answer"]]
+    if unsorted:
+        out += ["", "NOT SORTED (their work serves a choice this version neither keeps nor drops): "
+                + ", ".join(a["name"] for a in unsorted)]
+    late = [a for a in agents if not a["heard"]]
+    out += ["", f"NOT HEARD {label}: {len(late)} of {len(agents)} helpers"]
+    for a in late:
+        out.append(f"  {a['name']}")
+    if not late:
+        out.append("  nobody")
+    out += _query(sorting.HEARD, v["id"])
+    c = res["coverage"]
+    out += ["", f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
+                f"{c['heard']} of {c['with_work']} have heard {label}"]
+    return out
+
+
+def _parse(argv: list[str]) -> tuple[bool, list[str], str | None]:
+    """(whatif, drops, sentence); raises BadArgument."""
+    if not argv:
+        return False, [], None
+    if argv[0] != "whatif":
+        raise BadArgument(f"unknown argument {argv[0]!r}; use ./try or ./try whatif [--drop NAME ...] [--sentence TEXT]")
+    drops: list[str] = []
+    sentence = None
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--sentence":
+            if i + 1 >= len(argv):
+                raise BadArgument("--sentence needs a sentence")
+            sentence = argv[i + 1]
+            i += 2
+        elif arg == "--drop":
+            i += 1
+            start = len(drops)
+            while i < len(argv) and not argv[i].startswith("--"):
+                drops.append(argv[i])
+                i += 1
+            if len(drops) == start:
+                raise BadArgument("--drop needs at least one choice name")
+        else:
+            raise BadArgument(f"unknown argument {arg!r}")
+    if drops and sentence is None:
+        raise BadArgument("--drop needs --sentence TEXT")
+    return True, drops, sentence
+
+
+def _resolve(names: list[str], choices: list[dict]) -> list[str]:
+    ids = []
+    for name in names:
+        key = name.strip().lower()
+        found = [c for c in choices if key in (c["id"].lower(), (c["title"] or "").lower())]
+        if not found and key.isdigit() and 1 <= int(key) <= len(choices):
+            found = [choices[int(key) - 1]]
+        if not found:
+            raise BadArgument(f"no choice named {name!r} in the current version")
+        ids.append(found[0]["id"])
+    return list(dict.fromkeys(ids))
+
+
+def run(argv: list[str], ask=input) -> list[str]:
+    whatif, drops, sentence = _parse(argv)
+    conn = relate.connect(":memory:")
+    try:
+        write_example(conn)
+        current = sorting.current_versions(conn)
+        if len(current) != 1:
+            raise BadArgument("the example has no single current version")
+        vid = current[0]["id"]
+        if not whatif:
+            return report(sorting.sort_version(conn, vid))
+        choices = sorting.live_choices(conn)
+        lines = []
+        if sentence is None:
+            lines = [f"Choices of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]
+            print("\n".join(lines))
+            raw = ask("Which go? (names or numbers, separated by commas): ")
+            drops = [p for p in raw.split(",") if p.strip()]
+            sentence = ask("The draft sentence: ").strip()
+            if not sentence:
+                raise BadArgument("the draft needs a sentence")
+        res = sorting.what_if(conn, vid, sentence, _resolve(drops, choices))
+        return report(res) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
+                                  "the store is exactly as it was."]
+    finally:
+        conn.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        lines = run(sys.argv[1:] if argv is None else argv)
+    except (BadArgument, ValueError) as e:
+        print(str(e))
+        return 1
+    except EOFError:
+        print("no answer given")
+        return 1
+    print("\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
