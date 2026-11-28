@@ -1,0 +1,895 @@
+"""Claude Code's hooks for a running gatekeeper (docs/hooks.md).
+
+One program for every hook moment: Claude Code runs `python -m gatekeeper.hooks run --copy DIR
+--mode MODE` with the hook's JSON on stdin. It talks to the running `up` only through
+`client.call` and never opens the copy for writing; it reads the graph through Relate's live
+read-only server (`pagedata.ReadOnlyConnection`) and only when the copy's last change number has
+moved since it last looked. When no gatekeeper answers it lets the work through, notes what it
+would have recorded (`client.note`) and tells nothing. A hook that fails lets the call through.
+
+The other commands: `claim` (take a task), `install`, `uninstall` and `status` (the hook entries
+in each working folder's `.claude/settings.local.json`).
+"""
+
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import re
+import secrets
+import shlex
+import subprocess
+import sys
+import tempfile
+import tomllib
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import actions, client
+from .client import GatekeeperDown, NoAnswer
+
+MODES = ("record", "tell", "stop")
+MODULE = "gatekeeper.hooks"
+RUN_MARK = f"-m {MODULE} run"  # what marks a hook command as this program's own
+TOOL = "claude-code"
+CALL_WAIT = 5.0  # seconds to wait for the gatekeeper's answer
+HOOK_TIMEOUT = 30  # seconds Claude Code lets a hook run
+STATE_DIR = Path(".claude") / "relate-hooks"
+SETTINGS = Path(".claude") / "settings.local.json"
+EXCLUDES = ("/.claude/settings.local.json", "/.claude/relate-hooks/")
+SESSION_ENV = "RELATE_HOOKS_SESSION"
+NAME_MAX = 40  # a choice, file or task name shown to a helper is cut here
+SENTENCE_MAX = 1500  # a signed sentence longer than this is cut, and says so
+LIVE_SHOWN = 12
+CONTEXT_MAX = 9000  # the most characters one hook adds to a helper's context
+WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+# the events this program is installed for; PreToolUse only in stop mode
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
+
+
+# the slip lines the laptop's helper needs for everything the hooks record
+SLIP_LINES = (
+    "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
+    "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
+    "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person")
+
+
+class HooksError(Exception):
+    """A plain reason a command cannot go on."""
+
+
+class Abandon(Exception):
+    """The request was sent and no answer came: stop this run and let the call through."""
+
+
+# ---- small helpers --------------------------------------------------------------------------
+
+def sha16(*parts: str) -> str:
+    return hashlib.sha256("\n".join(parts).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def plain(text, n: int = NAME_MAX) -> str:
+    """A name for a helper to read: one line, control characters gone, cut short."""
+    text = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(text or ""))).strip()
+    return text if len(text) <= n else text[: n - 1].rstrip() + "…"
+
+
+def quoted(text) -> str:
+    return '"' + plain(text).replace('"', "'") + '"'
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def agent_item_id(copy_name: str, session_id: str, agent_id: str = "") -> str:
+    """The Agent's id, worked out from the session id (and the inner helper's id) the same way
+    every time, carrying the copy's name: `agent-<copy>-<16 hex>`."""
+    return f"{actions.id_prefix('Agent', copy_name)}{sha16(session_id, agent_id or '')}"
+
+
+def heard_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
+    return f"{actions.id_prefix('Heard', copy_name)}{sha16(agent_id, version_id)}"
+
+
+def _kinds(copy_dir):
+    from .kinds import load
+    return load(Path(copy_dir) / "kinds.toml")
+
+
+def named_id(copy_dir, kind: str, value: str) -> str:
+    field = _kinds(copy_dir).named_by[kind]
+    return actions.named_item_id(kind, {field: value}, _kinds(copy_dir))
+
+
+def hook_command(copy_dir, mode: str, person: str) -> str:
+    """The shell line Claude Code runs for every hook moment."""
+    src = Path(__file__).resolve().parents[1]
+    env = [f"PYTHONPATH={shlex.quote(str(src))}", "DO_NOT_TRACK=1"]
+    with contextlib.suppress(Exception):
+        from .pagedata import relate_program
+        env.append(f"RELATE_PROGRAM={shlex.quote(relate_program())}")
+    return (" ".join(env) + f" {shlex.quote(sys.executable)} {RUN_MARK} --copy "
+            f"{shlex.quote(str(copy_dir))} --mode {mode} --person {shlex.quote(person)}")
+
+
+def claim_command(copy_dir) -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} claim "
+            f"--copy {shlex.quote(str(copy_dir))} --choice CHOICE_ID \"task title\"")
+
+
+# ---- the state each session keeps in its working folder -------------------------------------
+
+def find_folder(start) -> Path | None:
+    """The working folder that holds `.claude/relate-hooks`, looking upward from `start`."""
+    p = Path(start).resolve()
+    for d in (p, *p.parents):
+        if (d / STATE_DIR).is_dir():
+            return d
+    return None
+
+
+class State:
+    """One session's file in the working folder: its Agents, current Work, files recorded and
+    what it was told. A lock file keeps two hooks of one session from writing it at once."""
+
+    def __init__(self, folder, session_id: str):
+        self.folder = Path(folder)
+        self.dir = self.folder / STATE_DIR
+        self.id = sha16(session_id)
+        self.path = self.dir / f"{self.id}.json"
+        self.data: dict = {}
+        self._lock = None
+
+    def __enter__(self):
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self._lock = os.open(self.dir / f"{self.id}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(self._lock, fcntl.LOCK_EX)
+        try:
+            self.data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self.data = {}
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            if exc[0] is None:
+                self.save()
+        finally:
+            os.close(self._lock)
+
+    def save(self) -> None:
+        fd, tmp = tempfile.mkstemp(dir=self.dir, prefix=".tmp-")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, indent=1)
+        os.replace(tmp, self.path)
+
+    def agent(self, key: str) -> dict:
+        return self.data.setdefault("agents", {}).setdefault(key, {})
+
+
+def newest_session(folder) -> Path | None:
+    files = sorted((Path(folder) / STATE_DIR).glob("*.json"), key=lambda p: p.stat().st_mtime)
+    return files[-1] if files else None
+
+
+# ---- talking to the gatekeeper -------------------------------------------------------------
+
+class Gate:
+    """`client.call` and `client.note` for the one copy. After a `GatekeeperDown` every recordable
+    request is noted and nothing else is sent; after a `NoAnswer` the run is abandoned and the
+    request is never noted (it may have been applied)."""
+
+    def __init__(self, copy_dir):
+        self.copy = Path(copy_dir)
+        self.down = False
+        self.noted = 0
+
+    def call(self, request: dict) -> dict | None:
+        if self.down:
+            return None
+        try:
+            return client.call(self.copy, request, timeout=CALL_WAIT)
+        except GatekeeperDown:
+            self.down = True
+            return None
+        except NoAnswer:
+            raise Abandon from None
+
+    def submit(self, request: dict, note: bool = True) -> dict | None:
+        """The outcome dict, or None when the gatekeeper is down (the request is then noted)."""
+        if not self.down:
+            answer = self.call({"op": "submit", "request": request})
+            if answer is not None:
+                return answer.get("outcome") if answer.get("ok") else {
+                    "outcome": "invalid", "reason": str(answer.get("error")), "headline": "not accepted"}
+        if note:
+            client.note(self.copy, {"op": "submit", "request": request})
+            self.noted += 1
+        return None
+
+
+def settled(outcome: dict | None) -> bool:
+    """True when the thing asked for is in the graph now: accepted, or already there."""
+    if outcome is None:
+        return False
+    if outcome.get("outcome") == "accepted":
+        return True
+    return "already" in f"{outcome.get('reason', '')} {outcome.get('headline', '')}"
+
+
+def add_item(gate, kind, item_id, fields):
+    return gate.submit({"action": "add_item", "kind": kind, "item_id": item_id, "fields": fields})
+
+
+def add_link(gate, link, from_id, to_id):
+    return gate.submit({"action": "add_link", "link": link, "from_id": from_id, "to_id": to_id})
+
+
+# ---- reading the graph ---------------------------------------------------------------------
+
+def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool) -> dict:
+    """What this Agent needs to know from the graph, through the read-only server: each current
+    version (signer, time, sentence, whether the Agent heard it, the sorting's answer for it and
+    why, what the version drops), the choices that are live, and whether the Person exists.
+    Only unheard versions are sorted unless `all_versions` (stop mode needs every answer)."""
+    from . import sorting
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
+        person = bool(person_id) and bool(sorting.run(
+            conn, "MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id}))
+        versions = {}
+        for v in sorting.current_versions(conn):
+            mine = {r["agent"]: r for r in sorting.heard(conn, v["id"])}.get(agent_id)
+            heard = bool(mine and mine["heard"])
+            entry = {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
+                     "heard": heard, "answer": None, "why": [], "dropped": []}
+            if all_versions or not heard:
+                res = sorting.sort_version(conn, v["id"])
+                me = next((a for a in res["agents"] if a["id"] == agent_id), None)
+                entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
+                if me is not None:
+                    entry["answer"] = me["answer"]
+                    entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
+                                     "file": w.get("file"), "needed_title": w.get("needed_title"),
+                                     "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                                    for w in me["why"]]
+            versions[v["id"]] = entry
+        live = sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})
+        return {"agent_exists": agent_id in have, "person": person, "versions": versions,
+                "live": [list(x) for x in live]}
+    finally:
+        conn.close()
+
+
+def read_choice(copy_dir, choice_id: str) -> bool:
+    from . import sorting
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        return bool(sorting.run(conn, "MATCH (c:Choice {id: $id}) RETURN c.id AS id", {"id": choice_id}))
+    finally:
+        conn.close()
+
+
+# ---- what a helper is told -----------------------------------------------------------------
+
+def why_text(why: list) -> str:
+    """The sorting's reasons as one plain line. Every title and file path was written by a helper,
+    so each is shown as a quoted name: one line, control characters gone, cut short."""
+    parts = []
+    for w in why:
+        if w.get("way") == "dropped choice":
+            parts.append(f"its work serves {quoted(w.get('choice_title'))}, which is no longer live")
+        elif w.get("way") == "shared file":
+            names = ", ".join(quoted(t) for t in (w.get("dropped_titles") or [])[:3])
+            parts.append(f"its work changed {quoted(w.get('file'))}, which work for {names} also changed")
+        else:
+            parts.append(f"{quoted(w.get('choice_title'))} needs {quoted(w.get('needed_title'))}, "
+                         "which is no longer live")
+    return "; ".join(dict.fromkeys(parts))
+
+
+def meaning(entry: dict) -> str:
+    """What one version means for this Agent's work, from the sorting's fields."""
+    answer = entry["answer"]
+    if answer is None:
+        return "this helper has no recorded work under a choice, so the sorting has no answer for it."
+    if answer == "carry on":
+        return "nothing changes for this helper's work: its work serves a choice the version keeps."
+    return f"{answer}: {why_text(entry['why'])}."
+
+
+def dropped_text(entry: dict) -> str:
+    names = [quoted(d["title"]) for d in entry["dropped"]]
+    if not names:
+        return "This version drops no choice."
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    return f"This version drops: {', '.join(names[:5])}{more}."
+
+
+def sentence_text(sentence) -> str:
+    """The signer's own words, on one line: line breaks and control characters shown as spaces."""
+    text = re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", sentence or "")
+    if len(text) > SENTENCE_MAX:
+        return f"{text[:SENTENCE_MAX]} (the first {SENTENCE_MAX} of {len(text)} characters)"
+    return text
+
+
+def version_facts(entry: dict, agent_name: str) -> str:
+    signer = plain(entry["signer"] or "someone", 60)
+    lines = [f"A change of mind is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
+             f"Signed sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
+             dropped_text(entry),
+             f"For this helper ({plain(agent_name, 60)}): {meaning(entry)}"]
+    return "\n".join(lines)
+
+
+def deny_reason(entry: dict) -> str:
+    signer = plain(entry["signer"] or "someone", 60)
+    return (f"The gatekeeper's sorting stops this helper. Version {plain(entry['id'], 64)} was signed by {signer} "
+            f"at {entry['at'] or 'an unknown time'}. Signed sentence from {signer}, word for word: "
+            f"\"{sentence_text(entry['sentence'])}\" {dropped_text(entry)} "
+            f"For this helper: {meaning(entry)}")
+
+
+def intro_text(copy_dir, live: list, work: dict | None) -> str:
+    lines = ["Work in this folder is recorded with a gatekeeper that keeps a shared record for the team. "
+             f"A task is recorded by running: {claim_command(copy_dir)}"]
+    if work:
+        lines.append(f"This session's current task is {quoted(work.get('title'))}, serving the choice "
+                     f"{quoted(work.get('choice_title') or work.get('choice'))}.")
+    if live:
+        shown = "; ".join(f"{c} {quoted(t)}" for c, t in live[:LIVE_SHOWN])
+        more = f" (and {len(live) - LIVE_SHOWN} more)" if len(live) > LIVE_SHOWN else ""
+        lines.append(f"The choices that are live now ({min(len(live), LIVE_SHOWN)} of {len(live)} shown): {shown}{more}.")
+    else:
+        lines.append("No choice is live yet (0 of 0).")
+    return "\n".join(lines)
+
+
+# ---- one hook run --------------------------------------------------------------------------
+
+class Run:
+    """One hook call: its input, the copy, the mode and this session's state."""
+
+    def __init__(self, copy_dir, mode: str, person: str, data: dict):
+        self.copy = Path(copy_dir)
+        self.mode, self.person, self.data = mode, person, data
+        self.event = data.get("hook_event_name")
+        self.session = str(data.get("session_id") or "")
+        self.inner = str(data.get("agent_id") or "")
+        self.folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()).resolve()
+        self.gate = Gate(self.copy)
+        self.copy_name = client.copy_name(self.copy) or "copy"
+        self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
+        self.key = self.inner or "main"
+        self.agent_name = plain(f"{self.folder.name} {self.session[:8]}" + (f" ({data.get('agent_type') or self.inner[:6]})"
+                                                                           if self.inner else ""), 100)
+        self.person_id = None
+        with contextlib.suppress(Exception):
+            self.person_id = named_id(self.copy, "Person", person)
+        self.st: State | None = None
+
+    # -- registering the Agent and its Work
+    def register(self) -> None:
+        ag = self.st.agent(self.key)
+        ag.setdefault("id", self.agent_id)
+        if not ag.get("registered"):
+            request = {"action": "add_item", "kind": "Agent", "item_id": self.agent_id,
+                       "fields": {"name": self.agent_name, "tool": TOOL}}
+            outcome = self.gate.submit(request, note=False)
+            if settled(outcome) or (outcome and "taken" in outcome.get("reason", "")):
+                ag["registered"] = True
+            elif outcome is None and not ag.get("noted"):
+                client.note(self.copy, {"op": "submit", "request": request})  # once per session
+                self.gate.noted += 1
+                ag["noted"] = True
+        work = self.st.data.get("work")
+        if self.inner and work and ag.get("registered") and work["id"] not in ag.setdefault("took", []):
+            # an inner helper works on the session's current task, which several Agents may take
+            add_link(self.gate, "TOOK", self.agent_id, work["id"])
+            ag["took"].append(work["id"])  # when down it is noted, once
+
+    def link_person(self, view: dict) -> None:
+        ag = self.st.agent(self.key)
+        if ag.get("works_for") or not view["person"] or not view["agent_exists"] or not self.person_id:
+            return
+        add_link(self.gate, "WORKS_FOR", self.agent_id, self.person_id)
+        if not self.gate.down:
+            ag["works_for"] = True
+
+    # -- reading, cached by the copy's last change number
+    def view(self) -> dict | None:
+        """The current view of the graph for this Agent, or None (the gatekeeper is down or the
+        graph cannot be read: the call goes through, nothing is told)."""
+        ag = self.st.agent(self.key)
+        answer = self.gate.call({"op": "status"})
+        if answer is None or not answer.get("ok"):
+            return None
+        last = answer["status"].get("last_change")
+        cached = ag.get("view")
+        all_versions = self.mode == "stop"
+        if cached and cached.get("last_change") == last and cached.get("all") == all_versions:
+            return cached
+        try:
+            view = read_view(self.copy, self.agent_id, self.person_id, all_versions)
+        except Exception:
+            return None
+        view.update(last_change=last, all=all_versions)
+        ag["view"] = view
+        return view
+
+    def pending(self, view: dict) -> list[dict]:
+        told = set(self.st.agent(self.key).setdefault("told", []))
+        return [e for e in view["versions"].values() if not e["heard"] and e["id"] not in told]
+
+    def record_heard(self, entries: list[dict]) -> None:
+        ag = self.st.agent(self.key)
+        for e in entries:
+            hid = heard_item_id(self.copy_name, self.agent_id, e["id"])
+            add_item(self.gate, "Heard", hid, {})
+            add_link(self.gate, "OF", hid, e["id"])
+            add_link(self.gate, "HEARD", self.agent_id, hid)
+            ag.setdefault("told", []).append(e["id"])
+
+    def hear(self, intro: bool = False) -> str | None:
+        """Everything this Agent has not heard, as facts; recorded as heard. None when there is
+        nothing to say or the mode does not tell."""
+        if self.mode == "record" and self.st.agent(self.key).get("works_for"):
+            return None
+        view = self.view()
+        if view is None:
+            return None
+        self.link_person(view)
+        if self.mode == "record":
+            return None
+        entries = sorted(self.pending(view), key=lambda e: (e["at"] or "", e["id"]), reverse=True)  # newest first
+        parts = [intro_text(self.copy, view["live"], self.st.data.get("work"))] if intro else []
+        used = len(parts[0]) if parts else 0
+        told = []
+        for e in entries:
+            facts = version_facts(e, self.agent_name)
+            if used + len(facts) + 2 > CONTEXT_MAX and (told or parts):
+                break  # the rest follow at the next step
+            parts.append(facts)
+            told.append(e)
+            used += len(facts) + 2
+        text = "\n\n".join(parts) if parts else None
+        if told and not self.gate.down:
+            try:  # the text is built first, so a Heard record that is lost never loses it
+                self.record_heard(told)
+            except Abandon:
+                pass
+        return text
+
+    # -- files
+    def changed_paths(self) -> list[str]:
+        tool, tin = self.data.get("tool_name"), self.data.get("tool_input") or {}
+        raw: list[str] = []
+        if tool in WRITE_TOOLS:
+            raw = [p for p in (tin.get("file_path"), tin.get("notebook_path")) if isinstance(p, str)]
+        elif tool == "Bash":
+            diff = (self.data.get("tool_response") or {}).get("bashEditDiff") if isinstance(
+                self.data.get("tool_response"), dict) else None
+            if isinstance(diff, dict) and isinstance(diff.get("changedFiles"), list):
+                raw = [p for p in diff["changedFiles"] if isinstance(p, str)]
+        out = []
+        for p in raw:
+            path = Path(p) if os.path.isabs(p) else self.folder / p
+            try:
+                rel = os.path.relpath(os.path.realpath(path), os.path.realpath(self.folder))
+            except ValueError:
+                continue
+            if rel.startswith("..") or rel == "." or len(rel) > 1000 or rel.startswith(str(STATE_DIR)):
+                continue  # outside the working folder (or our own state): not part of the work
+            if rel not in out:
+                out.append(rel)
+        return out
+
+    def record_files(self) -> None:
+        work = self.st.data.get("work")
+        if not work:
+            return
+        done = self.st.data.setdefault("files", {}).setdefault(work["id"], [])
+        for rel in self.changed_paths():
+            if rel in done:
+                continue
+            self.gate.submit({"action": "add_if_absent", "kind": "File", "fields": {"path": rel}})
+            link = add_link(self.gate, "CHANGED", work["id"], named_id(self.copy, "File", rel))
+            if self.gate.down or settled(link):  # down: both are noted and taken in later
+                done.append(rel)
+
+    # -- the stop and the guard
+    def stopped(self) -> dict | None:
+        view = self.view()
+        if view is None:
+            return None
+        for e in view["versions"].values():
+            if e["answer"] == "stop":
+                return e
+        return None
+
+
+def guard_reason(run: Run) -> str | None:
+    """Why this tool call may not go ahead whatever the sorting says: it edits the hook settings,
+    the hooks' own state, or the copy folder. A guard, not a wall."""
+    tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
+    copy_real = os.path.realpath(run.copy)
+    why = ("this call would change the gatekeeper's hook settings or the copy folder, "
+           "which the hooks refuse while the switch is on stop")
+    if tool in WRITE_TOOLS:
+        for p in (tin.get("file_path"), tin.get("notebook_path")):
+            if not isinstance(p, str):
+                continue
+            path = os.path.realpath(p if os.path.isabs(p) else run.folder / p)
+            parts = Path(path).parts
+            if path == copy_real or path.startswith(copy_real + os.sep):
+                return why
+            if Path(path).parent.name == ".claude" and Path(path).name.startswith("settings"):
+                return why
+            if ".claude" in parts and "relate-hooks" in parts:
+                return why
+    elif tool == "Bash":
+        cmd = str(tin.get("command") or "")
+        if CLAIM_FORM.match(cmd):
+            return None
+        names = (str(run.copy), copy_real, "settings.local.json", ".claude/settings", "relate-hooks",
+                 f"-m {MODULE} install", f"-m {MODULE} uninstall", "disableAllHooks")
+        if any(n in cmd for n in names):
+            return why
+    return None
+
+
+# one claim command and nothing else on the line
+CLAIM_FORM = re.compile(r"\A\s*(?:[A-Za-z_]+=\S+\s+)*\S*python\S*\s+-m\s+gatekeeper\.hooks\s+claim\s+[^;&|`$<>()\n\\]*\Z")
+
+
+def handle(run: Run) -> dict | None:
+    """The hook's JSON answer, or None to say nothing."""
+    ev = run.event
+    if ev == "PreToolUse":
+        if run.mode != "stop":
+            return None
+        reason = guard_reason(run)
+        if reason is None:
+            e = run.stopped()
+            reason = deny_reason(e) if e else None
+            if e and e in run.pending(run.view() or {"versions": {}}):
+                with contextlib.suppress(Abandon):  # the refusal carried the sentence: it was heard
+                    run.record_heard([e])
+        if reason is None:
+            return None
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": reason}}
+    if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
+        return None
+    with contextlib.suppress(Abandon):
+        run.register()
+    if ev == "PostToolUse":
+        with contextlib.suppress(Abandon):
+            run.record_files()
+    text = run.hear(intro=(ev == "SessionStart"))
+    if ev == "SessionStart":
+        env_file = os.environ.get("CLAUDE_ENV_FILE")
+        if env_file:
+            with contextlib.suppress(OSError), open(env_file, "a") as f:
+                f.write(f"export {SESSION_ENV}={shlex.quote(run.session)}\n")
+    if not text:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": ev, "additionalContext": text}}
+
+
+def run_hook(copy_dir, mode: str, person: str, stdin_text: str) -> dict | None:
+    try:
+        data = json.loads(stdin_text)
+        if not isinstance(data, dict) or not data.get("session_id"):
+            return None
+        run = Run(copy_dir, mode, person, data)
+        with State(run.folder, run.session) as st:
+            run.st = st
+            st.data.setdefault("person", person)
+            st.data["copy"] = str(copy_dir)
+            st.data["session_id"] = run.session
+            return handle(run)
+    except Abandon:
+        return None
+    except Exception as e:  # a failing hook never stops the work
+        print(f"hooks: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+        return None
+
+
+# ---- taking a task -------------------------------------------------------------------------
+
+def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = None) -> list[str]:
+    """Add a Work that SERVES `choice` and that this session's Agent TOOK. Returns the plain
+    lines to print; raises HooksError when it could not."""
+    title = title.strip()
+    if not title or len(title) > 200:
+        raise HooksError("the task title is empty or longer than 200 characters")
+    base = Path(folder).resolve() if folder else find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+    if base is None:
+        raise HooksError("no session has started in this working folder yet, so there is no helper to record the task under")
+    session = session or os.environ.get(SESSION_ENV)
+    if not session:
+        newest = newest_session(base)
+        if newest is None:
+            raise HooksError("no session has started in this working folder yet")
+        session = json.loads(newest.read_text(encoding="utf-8")).get("session_id")
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    gate = Gate(copy)
+    with State(base, session) as st:
+        person = st.data.get("person") or ""
+        run = Run(copy, "record", person, {"session_id": session, "hook_event_name": "claim"})
+        run.folder, run.st = base, st
+        run.agent_name = plain(f"{base.name} {session[:8]}", 100)
+        run.gate = gate
+        try:
+            if not gate.down:
+                answer = gate.call({"op": "ping"})
+                if answer is not None and not read_choice(copy, choice):
+                    raise HooksError(f"no choice has the id {choice}; the task was not recorded")
+            run.register()
+            work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
+            outcomes = [add_item(gate, "Work", work_id, {"title": title}),
+                        add_link(gate, "SERVES", work_id, choice),
+                        add_link(gate, "TOOK", run.agent_id, work_id)]
+        except Abandon:
+            raise HooksError("the gatekeeper was asked but did not answer in time; the task may or may not be "
+                             "recorded, and nothing was noted. Check again before asking twice") from None
+        if gate.down:
+            lines = [f"The gatekeeper is not running. The task {quoted(title)} was written down "
+                     f"({gate.noted} notes) and the gatekeeper takes it in the next time it starts."]
+        else:
+            bad = [o for o in outcomes if not settled(o)]
+            if bad:
+                raise HooksError(f"the gatekeeper did not take the task: {bad[0].get('headline')}: {bad[0].get('reason')}")
+            lines = [f"Recorded the task {quoted(title)} under {choice} (3 of 3 steps accepted)."]
+        st.data["work"] = {"id": work_id, "title": plain(title, 200), "choice": choice}
+        st.agent("main").pop("view", None)
+    return lines
+
+
+# ---- the hook entries in each working folder's settings file -------------------------------
+
+def worktrees(folder) -> list[Path]:
+    """Every working folder of the repo that holds `folder` (just `folder` when it is no repo)."""
+    folder = Path(folder).resolve()
+    try:
+        out = subprocess.run(["git", "-C", str(folder), "worktree", "list", "--porcelain"],
+                             capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return [folder]
+    found = [Path(line[len("worktree "):]) for line in out.splitlines() if line.startswith("worktree ")]
+    found = [p.resolve() for p in found if p.is_dir()]
+    return found or [folder]
+
+
+def exclude_file(folder) -> Path | None:
+    try:
+        out = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-path",
+                              "info/exclude"], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return Path(out) if out else None
+
+
+def read_settings(path: Path) -> tuple[dict, str | None]:
+    if not path.exists():
+        return {}, None
+    text = path.read_text(encoding="utf-8")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise HooksError(f"{path} is not valid JSON; nothing was changed") from None
+    if not isinstance(data, dict):
+        raise HooksError(f"{path} is not a JSON object; nothing was changed")
+    if not isinstance(data.get("hooks", {}), dict):
+        raise HooksError(f"{path} has a hooks entry that is not an object; nothing was changed")
+    return data, text
+
+
+def detect_format(text: str | None) -> tuple:
+    """The indent (a number of spaces, a tab, or None for a one-line file) and whether the file
+    ended with a newline, so a rewrite keeps the file's own look. A new file gets 2 and a newline."""
+    if text is None or text.strip() in ("", "{}"):
+        return 2, True if text is None else text.endswith("\n")
+    m = re.search(r"\n([ \t]+)\S", text)
+    indent = None if m is None else ("\t" if m.group(1).startswith("\t") else len(m.group(1)))
+    return indent, text.endswith("\n")
+
+
+def write_settings(path: Path, data: dict, text: str | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    indent, newline = detect_format(text)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, indent=indent) + ("\n" if newline else ""))
+    os.replace(tmp, path)
+
+
+def is_ours(handler) -> bool:
+    return isinstance(handler, dict) and RUN_MARK in str(handler.get("command", ""))
+
+
+def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
+    """Remove this program's handlers from a `hooks` object, leaving every other handler, group
+    and event as it was. Returns how many handlers went."""
+    removed = 0
+    for event in list(hooks):
+        groups = hooks[event]
+        if not isinstance(groups, list):
+            continue
+        changed = False
+        for group in list(groups):
+            handlers = group.get("hooks") if isinstance(group, dict) else None
+            if not isinstance(handlers, list):
+                continue
+            keep = [h for h in handlers if not (is_ours(h) and (copy_dir is None or f"--copy {shlex.quote(copy_dir)} " in h["command"]))]
+            if len(keep) != len(handlers):
+                removed += len(handlers) - len(keep)
+                changed = True
+                if keep:
+                    group["hooks"] = keep
+                else:
+                    groups.remove(group)
+        if changed and not groups:
+            del hooks[event]  # only an event whose last group we took out; another's empty list stays
+    return removed
+
+
+def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
+    path = folder / SETTINGS
+    data, text = read_settings(path)
+    marker = folder / STATE_DIR / "install.json"
+    if not marker.exists():  # whether the file had a hooks entry before we came, so uninstall can tell
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps({"had_hooks_entry": "hooks" in data}), encoding="utf-8")
+    hooks = data.setdefault("hooks", {})
+    strip_ours(hooks)
+    command = hook_command(copy_dir, mode, person)
+    for event in EVENTS:
+        if event == "PreToolUse" and mode != "stop":
+            continue
+        group = {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]}
+        if event in ("SessionStart", "UserPromptSubmit"):
+            group = {"hooks": group["hooks"]}
+        hooks.setdefault(event, []).append(group)
+    write_settings(path, data, text)
+    ex = exclude_file(folder)
+    if ex is not None:
+        ex.parent.mkdir(parents=True, exist_ok=True)
+        have = ex.read_text(encoding="utf-8").splitlines() if ex.exists() else []
+        add = [line for line in EXCLUDES if line not in have]
+        if add:
+            with open(ex, "a", encoding="utf-8") as f:
+                if have and not ex.read_text(encoding="utf-8").endswith("\n"):
+                    f.write("\n")
+                f.write("\n".join(add) + "\n")
+    return f"{folder}: hooks installed ({mode} mode)"
+
+
+def uninstall_one(folder: Path) -> str:
+    """Take out our entries and nothing else. The file is never deleted, an entry or an empty list
+    that is not ours is never touched, and the file keeps its own indentation."""
+    path = folder / SETTINGS
+    if not path.exists():
+        return f"{folder}: no settings file; nothing to remove"
+    data, text = read_settings(path)
+    hooks = data.get("hooks", {})
+    removed = strip_ours(hooks)
+    if removed:
+        had = True
+        with contextlib.suppress(OSError, ValueError):
+            had = json.loads((folder / STATE_DIR / "install.json").read_text(encoding="utf-8"))["had_hooks_entry"]
+        if not hooks and not had:
+            del data["hooks"]  # we made the entry, so it goes with our last handler
+        write_settings(path, data, text)
+        (folder / STATE_DIR / "install.json").unlink(missing_ok=True)
+    return f"{folder}: removed {removed} hook entries" if removed else f"{folder}: no hook entries of ours"
+
+
+def parse_entry(handler: dict) -> dict:
+    """The copy, mode and person a hook command of ours was installed with."""
+    try:
+        words = shlex.split(handler["command"])
+    except ValueError:
+        return {}
+    out = {}
+    for flag in ("--copy", "--mode", "--person"):
+        if flag in words and words.index(flag) + 1 < len(words):
+            out[flag[2:]] = words[words.index(flag) + 1]
+    return out
+
+
+def status_of(folder: Path) -> dict:
+    path = folder / SETTINGS
+    try:
+        data, _ = read_settings(path)
+    except HooksError:
+        return {"folder": str(folder), "installed": False, "problem": "its settings file cannot be read"}
+    found = [h for groups in data.get("hooks", {}).values() if isinstance(groups, list)
+             for g in groups if isinstance(g, dict) for h in g.get("hooks", []) if is_ours(h)]
+    if not found:
+        return {"folder": str(folder), "installed": False}
+    return {"folder": str(folder), "installed": True, **parse_entry(found[0]), "entries": len(found)}
+
+
+# ---- the command line ----------------------------------------------------------------------
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog=f"python -m {MODULE}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run", help="one hook moment, the hook's JSON on stdin")
+    r.add_argument("--copy", required=True)
+    r.add_argument("--mode", choices=MODES, required=True)
+    r.add_argument("--person", default="")
+    c = sub.add_parser("claim", help="take a task: a Work that serves a choice")
+    c.add_argument("--copy", required=True)
+    c.add_argument("--choice", required=True)
+    c.add_argument("--session")
+    c.add_argument("--folder")
+    c.add_argument("title")
+    i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
+    i.add_argument("folder")
+    i.add_argument("--copy", required=True)
+    i.add_argument("--person", required=True)
+    i.add_argument("--mode", choices=MODES, required=True)
+    u = sub.add_parser("uninstall", help="remove this program's entries only")
+    u.add_argument("folder")
+    s = sub.add_parser("status", help="which working folders of the repo have the hooks")
+    s.add_argument("folder")
+    args = p.parse_args(argv)
+    if args.cmd == "run":
+        try:
+            out = run_hook(args.copy, args.mode, args.person, sys.stdin.read())
+            if out:
+                print(json.dumps(out))
+        except BaseException as e:  # a hook never fails the work, whatever happens
+            print(f"hooks: {type(e).__name__}", file=sys.stderr)
+        return 0
+    try:
+        if args.cmd == "claim":
+            for line in claim(args.copy, args.choice, args.title, args.folder, args.session):
+                print(line)
+            return 0
+        folders = worktrees(args.folder)
+        if args.cmd == "install":
+            if not (Path(args.copy) / "copy.toml").is_file():
+                raise HooksError(f"{args.copy} is not a copy folder")
+            for f in folders:
+                read_settings(f / SETTINGS)  # refuse before changing anything
+            for f in folders:
+                print(install_one(f, Path(args.copy).resolve(), args.person, args.mode))
+            print(f"installed in {len(folders)} of {len(folders)} working folders")
+        elif args.cmd == "uninstall":
+            for f in folders:
+                read_settings(f / SETTINGS)
+            for f in folders:
+                print(uninstall_one(f))
+            print(f"checked {len(folders)} of {len(folders)} working folders")
+        else:
+            rows = [status_of(f) for f in folders]
+            for row in rows:
+                if row["installed"]:
+                    print(f"{row['folder']}: hooks installed ({row.get('mode')} mode, copy {row.get('copy')}, "
+                          f"person {row.get('person')}, {row['entries']} entries)")
+                else:
+                    print(f"{row['folder']}: no hooks" + (f" ({row['problem']})" if row.get("problem") else ""))
+            print(f"{sum(1 for r_ in rows if r_['installed'])} of {len(rows)} working folders have the hooks")
+        return 0
+    except HooksError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
