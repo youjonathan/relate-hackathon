@@ -1,0 +1,473 @@
+"""The page's data layer: read-only answers about one copy folder (docs/page-data.md).
+
+Everything is read through Relate's live read-only server (`relate serve --mcp stdio
+--read-only=live`), started as a child process for the copy's `graph/` and closed with the
+data layer. The store is never opened for writing and no file is written. The change log is
+read only. Every answer says how much it covers.
+"""
+
+import asyncio
+import json
+import os
+import shutil
+import threading
+import tomllib
+from pathlib import Path
+
+from . import sorting
+from .records import RecordError, parse_entry
+from .kinds import loads as load_kinds
+from .kinds import shop as shop_kinds
+
+NAME_FIELDS = ("title", "sentence", "name", "path")
+START_WAIT = 30  # seconds to wait for the read-only server to answer
+QUERY_WAIT = 60
+
+_CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) }"
+
+CHANGES = (
+    "MATCH (v:Version) OPTIONAL MATCH (v)-[:SIGNED_BY]->(s:Person) OPTIONAL MATCH (v)-[:OF]->(i:Idea) "
+    "OPTIONAL MATCH (v)-[:REPLACES]->(o:Version) "
+    "RETURN v.id AS id, v.sentence AS sentence, v.reason AS reason, v.at AS at, s.name AS signer, "
+    f"i.id AS idea_id, i.title AS idea, collect(o.id) AS replaces, {_CURRENT} AS current ORDER BY id")
+
+AGENTS = (
+    "MATCH (a:Agent) OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
+    "RETURN a.id AS id, a.name AS name, a.tool AS tool, p.name AS person ORDER BY id")
+
+WORK_TIMES = "MATCH (a:Agent)-[:TOOK]->(w:Work) RETURN a.id AS agent, w.id AS work, w.at AS at ORDER BY agent, work"
+
+HEARD_TIMES = "MATCH (a:Agent)-[:HEARD]->(h:Heard) RETURN a.id AS agent, h.at AS at ORDER BY agent"
+
+GRAPH_ITEMS = (
+    "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
+    "RETURN n.id AS id, labels(n) AS labels, properties(n) AS props ORDER BY id")
+
+GRAPH_LINKS = (
+    "MATCH (a)-[r]->(b) WHERE type(r) IN $links "
+    "AND any(l IN labels(a) WHERE l IN $kinds) AND any(l IN labels(b) WHERE l IN $kinds) "
+    "RETURN a.id AS from_id, type(r) AS link, b.id AS to_id ORDER BY from_id, link, to_id")
+
+READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
+                "heard_times": HEARD_TIMES, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
+
+
+class PageDataError(Exception):
+    """The data layer could not start or the read-only server stopped answering."""
+
+
+class NotFound(Exception):
+    """The id asked about is not in the copy's graph."""
+
+
+def relate_program() -> str:
+    """The `relate` program: RELATE_PROGRAM, else the repo's `.tools/relate`, else one on the PATH."""
+    given = os.environ.get("RELATE_PROGRAM")
+    local = Path(__file__).resolve().parents[2] / ".tools" / "relate"
+    found = given or (str(local) if local.exists() else shutil.which("relate"))
+    if not found:
+        raise PageDataError("the relate program is not installed (see CLAUDE.md, Install)")
+    return found
+
+
+class _Row:
+    def __init__(self, data: dict):
+        self._data = data
+
+    def data(self) -> dict:
+        return self._data
+
+
+class _Cursor:
+    def __init__(self, rows: list[dict]):
+        self._rows = rows
+
+    def fetchall(self) -> list[_Row]:
+        return [_Row(r) for r in self._rows]
+
+
+class ReadOnlyConnection:
+    """A connection that sends read queries to a live read-only Relate server.
+
+    `execute(statement, params)` returns a cursor whose `fetchall()` gives rows with
+    `.data()`, so the functions in `sorting.py` run over it unchanged. It can only read: the
+    server refuses anything but MATCH. `close()` ends the child process.
+    """
+
+    def __init__(self, graph_dir: str | os.PathLike):
+        self._graph = Path(graph_dir)
+        if not self._graph.is_dir():
+            raise PageDataError(f"{self._graph} is not a folder (no graph to read)")
+        self._program = relate_program()
+        self._loop = asyncio.new_event_loop()
+        self._ready = threading.Event()
+        self._error: BaseException | None = None
+        self._session = None
+        self._stop: asyncio.Event | None = None
+        self._closed = False
+        self.broken = False  # the server died or stopped answering; the next request restarts it
+        self._thread = threading.Thread(target=self._run, name="relate-read-only", daemon=True)
+        self._thread.start()
+        if not self._ready.wait(START_WAIT) or self._error is not None:
+            self.close()
+            raise PageDataError(f"the read-only server did not start for {self._graph}"
+                                + (f": {self._error}" if self._error else ""))
+
+    def _run(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        self._loop.run_until_complete(self._serve())
+
+    async def _serve(self) -> None:
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+        self._stop = asyncio.Event()
+        params = StdioServerParameters(
+            command=self._program,
+            args=["serve", "--mcp", "stdio", "--database", str(self._graph), "--read-only=live"],
+            env=dict(os.environ, DO_NOT_TRACK="1"))
+        try:
+            with open(os.devnull, "w") as quiet:
+                async with stdio_client(params, errlog=quiet) as (read, write):
+                    async with ClientSession(read, write) as session:
+                        await session.initialize()
+                        self._session = session
+                        self._ready.set()
+                        await self._stop.wait()
+        except BaseException as e:  # reported to the caller that started or asked
+            self._error = e
+        finally:
+            self._session = None
+            self._ready.set()
+
+    async def _call(self, statement: str, params: dict) -> list[dict]:
+        if self._session is None:
+            self.broken = True
+            raise PageDataError("the read-only server is not running")
+        try:
+            res = await self._session.call_tool("read_cypher", {"statement": statement, "parameters": params})
+            text = "".join(getattr(x, "text", "") for x in res.content)
+            if res.is_error:
+                refused = True
+            else:
+                refused = False
+                return json.loads(text)["rows"]
+        except Exception as e:  # Relate died, the pipe closed, or the answer was not JSON
+            self.broken = True
+            raise PageDataError(f"the read-only server stopped answering ({type(e).__name__}: {str(e)[:100]})") from None
+        if refused:
+            raise PageDataError(f"the read-only server refused a query: {text[:200]}")
+
+    def execute(self, statement: str, params: dict | None = None) -> _Cursor:
+        if self._closed:
+            raise PageDataError("the data layer is closed")
+        future = asyncio.run_coroutine_threadsafe(self._call(statement, params or {}), self._loop)
+        try:
+            return _Cursor(future.result(timeout=QUERY_WAIT))
+        except TimeoutError:
+            future.cancel()
+            self.broken = True
+            raise PageDataError("the read-only server did not answer in time") from None
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self.broken = True
+        if self._stop is not None:
+            self._loop.call_soon_threadsafe(self._stop.set)
+        self._thread.join(timeout=15)
+        if not self._loop.is_running():
+            self._loop.close()
+
+
+def _newest(a: str | None, b: str | None) -> str | None:
+    return max((x for x in (a, b) if x), default=None)
+
+
+def _plural(n: int, word: str) -> str:
+    if n == 1:
+        return f"{n} {word}"
+    return f"{n} {word[:-1]}ies" if word.endswith("y") else f"{n} {word}s"
+
+
+def _display(props: dict, id_: str) -> str:
+    for field in NAME_FIELDS:
+        if props.get(field):
+            return sorting.short(str(props[field]))
+    return sorting.short(id_)
+
+
+class PageData:
+    """The read-only answers for one copy folder. Open it, ask, then `close()`."""
+
+    def __init__(self, copy_dir: str | os.PathLike):
+        self.root = Path(copy_dir)
+        try:
+            data = tomllib.loads((self.root / "copy.toml").read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            raise PageDataError(f"{self.root} is not a copy folder (no readable copy.toml)") from None
+        self.name = data.get("name")
+        if not isinstance(self.name, str):
+            raise PageDataError(f"{self.root}/copy.toml has no name")
+        try:
+            self.kinds = load_kinds_file(self.root / "kinds.toml")
+        except (OSError, ValueError) as e:
+            raise PageDataError(f"{self.root}/kinds.toml cannot be read: {e}") from None
+        self.conn = ReadOnlyConnection(self.root / "graph")
+        self._graph_id = self._graph_identity()
+        self._closed = False
+
+    def _graph_identity(self) -> tuple[int, int]:
+        try:
+            st = os.stat(self.root / "graph")
+        except OSError:
+            raise PageDataError(f"{self.root}/graph is missing") from None
+        return st.st_dev, st.st_ino
+
+    def _restart(self) -> None:
+        """Start a new read-only server on the copy's graph folder as it is now."""
+        self.conn.close()
+        self._graph_id = self._graph_identity()
+        self.conn = ReadOnlyConnection(self.root / "graph")
+
+    def _read(self, ask):
+        """Run one answer. A graph folder that was replaced (a rebuild) or a read-only server
+        that died is restarted, once, before or during the request."""
+        if self._closed:
+            raise PageDataError("the data layer is closed")
+        if self._graph_identity() != self._graph_id or self.conn.broken:
+            self._restart()
+        try:
+            return ask()
+        except PageDataError:
+            if not self.conn.broken:
+                raise
+            self._restart()
+            return ask()
+
+    def close(self) -> None:
+        self._closed = True
+        self.conn.close()
+
+    def __enter__(self) -> "PageData":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def _rows(self, statement: str, params: dict | None = None) -> list[dict]:
+        return sorting.run(self.conn, statement, params)
+
+    # ---- the copies and their sync status (from changes.jsonl, read only) ----
+
+    def _log_entries(self) -> tuple[list[dict], int]:
+        """Every entry of changes.jsonl the gatekeeper accepts (`records.parse_entry`), and how
+        many lines it would call malformed.
+
+        Lines are split on newline only. A last line without its newline is ignored here
+        (the gatekeeper itself refuses to start on one); the file is never written."""
+        try:
+            raw = (self.root / "changes.jsonl").read_bytes().decode("utf-8")
+        except FileNotFoundError:
+            return [], 0
+        except (OSError, UnicodeDecodeError):
+            raise PageDataError(f"{self.root}/changes.jsonl cannot be read") from None
+        lines = raw.split("\n")[:-1]
+        entries, bad = [], 0
+        for line in lines:
+            try:
+                entries.append(parse_entry(line + "\n"))
+            except RecordError:
+                bad += 1
+        return entries, bad
+
+    def copies(self) -> dict:
+        entries, bad = self._log_entries()
+        own = [e for e in entries if e.get("kind") == "own"]
+        own_at = None
+        for e in own:
+            own_at = _newest(own_at, e["record"].get("at"))
+        others: dict[str, dict] = {}
+        for e in entries:
+            if e.get("kind") == "own":
+                continue
+            rec = e["record"]
+            name = rec.get("copy")
+            if not isinstance(name, str):
+                continue
+            o = others.setdefault(name, {"copy": name, "highest_seq": 0, "records": 0,
+                                         "newest_record_at": None, "last_received_at": None})
+            o["records"] += 1
+            if isinstance(rec.get("seq"), int):
+                o["highest_seq"] = max(o["highest_seq"], rec["seq"])
+            o["newest_record_at"] = _newest(o["newest_record_at"], rec.get("at"))
+            o["last_received_at"] = _newest(o["last_received_at"], e.get("at"))
+        listed = [others[k] for k in sorted(others)]
+        skipped = f"; {_plural(bad, 'unreadable line')} skipped" if bad else ""
+        return {
+            "copy": self.name, "kinds": self.kinds.name,
+            "own_records": len(own), "own_newest_at": own_at,
+            "others": listed,
+            "coverage": f"all {_plural(len(entries), 'log entry')} in changes.jsonl: {_plural(len(own), 'own record')}, "
+                        f"records read from {_plural(len(listed), 'other copy')}{skipped}"}
+
+    # ---- changes of mind ----
+
+    def _versions(self) -> list[dict]:
+        rows = self._rows(CHANGES)
+        forked = {}
+        for r in rows:
+            if r["current"] and r["idea_id"] is not None:
+                forked[r["idea_id"]] = forked.get(r["idea_id"], 0) + 1
+        out = []
+        for r in rows:
+            out.append({"id": r["id"], "sentence": r["sentence"], "reason": r["reason"],
+                        "signer": r["signer"], "at": r["at"], "replaces": sorted(r["replaces"]),
+                        "current": bool(r["current"]), "idea": r["idea"], "idea_id": r["idea_id"],
+                        "idea_forked": r["idea_id"] is not None and forked.get(r["idea_id"], 0) > 1})
+        out.sort(key=lambda v: (v["at"] or "", v["id"]), reverse=True)
+        return out
+
+    def changes(self) -> dict:
+        return self._read(self._changes)
+
+    def _changes(self) -> dict:
+        versions = self._versions()
+        current = sum(1 for v in versions if v["current"])
+        forks = sorted({v["idea_id"] for v in versions if v["idea_forked"] and v["current"] and v["idea_id"]})
+        fork_note = f"; {_plural(len(forks), 'idea')} with more than one current version" if forks else ""
+        return {"changes": versions, "forked_ideas": forks,
+                "coverage": f"all {_plural(len(versions), 'version')}, newest first ({current} current{fork_note})"}
+
+    def change(self, version_id: str) -> dict:
+        return self._read(lambda: self._change(version_id))
+
+    def _change(self, version_id: str) -> dict:
+        try:
+            res = sorting.sort_version(self.conn, version_id)
+        except ValueError as e:
+            if "is replaced" in str(e):
+                return self._replaced(version_id)
+            raise NotFound(f"no change with the id {version_id!r}") from None
+        helpers = [self._helper_answer(a) for a in res["agents"]]
+        c = res["coverage"]
+        return {
+            "found": True, "current": True, "version": res["version"], "fork": res["fork"],
+            "current_versions": res["current_versions"],
+            "dropped": [{"id": d["id"], "title": d["title"]} for d in res["dropped"]],
+            "helpers": helpers,
+            "coverage": f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
+                        f"{c['heard']} of {c['with_work']} have heard {version_id}",
+            "counts": c}
+
+    def _replaced(self, version_id: str) -> dict:
+        return {"found": True, "current": False, "version_id": version_id, "helpers": [],
+                "message": f"{version_id} is replaced, so it is not sorted; ask about a current version",
+                "coverage": "0 of 0 helpers sorted: the version is replaced"}
+
+    @staticmethod
+    def _helper_answer(a: dict) -> dict:
+        return {"id": a["id"], "name": a["name"], "tool": a["tool"], "answer": a["answer"],
+                "why": a["why"], "why_text": _why_text(a["why"]), "works": a["works"],
+                "heard": a["heard"], "heard_at": a["heard_at"], "path": a["path"],
+                "path_missing": a["path_missing"]}
+
+    # ---- helpers ----
+
+    def helpers(self) -> dict:
+        return self._read(self._helpers)
+
+    def _helpers(self) -> dict:
+        agents = self._rows(AGENTS)
+        works: dict[str, dict[str, dict]] = {}
+        for r in sorting.run(self.conn, sorting.WORKS):
+            if r["work"] is None:
+                continue
+            w = works.setdefault(r["agent"], {}).setdefault(
+                r["work"], {"id": r["work"], "title": r["work_title"], "at": None, "choices": []})
+            if r["choice"] is not None:
+                w["choices"].append({"id": r["choice"], "title": r["choice_title"]})
+        seen: dict[str, str | None] = {}
+        for r in self._rows(WORK_TIMES):
+            if r["work"] in works.get(r["agent"], {}):  # a work written since the first query shows next read
+                works[r["agent"]][r["work"]]["at"] = r["at"]
+            seen[r["agent"]] = _newest(seen.get(r["agent"]), r["at"])
+        for r in self._rows(HEARD_TIMES):
+            seen[r["agent"]] = _newest(seen.get(r["agent"]), r["at"])
+        current = [v["id"] for v in sorting.current_versions(self.conn)]
+        heard = {v: {r["agent"]: r for r in sorting.heard(self.conn, v)} for v in current}
+        out = []
+        for a in agents:
+            out.append({
+                "id": a["id"], "name": a["name"], "tool": a["tool"], "person": a["person"],
+                "works": list(works.get(a["id"], {}).values()),
+                "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None}
+                          for v in current for h in [heard[v].get(a["id"])]],
+                "last_seen": seen.get(a["id"])})
+        counts = ", ".join(
+            f"{sum(1 for h in out if h['heard'][i]['heard'])} of {len(out)} have heard {v}"
+            for i, v in enumerate(current))
+        return {"helpers": out,
+                "last_seen_note": "Last seen covers only work taken and changes heard; the hooks that "
+                                  "record each step come later, so a helper may be working without showing it here.",
+                "coverage": f"{len(out)} of {len(out)} helpers" + (f"; {counts}" if counts else "")}
+
+    # ---- the graph ----
+
+    def graph(self, version_id: str | None = None) -> dict:
+        return self._read(lambda: self._graph(version_id))
+
+    def _graph(self, version_id: str | None) -> dict:
+        kinds = sorted(self.kinds.fields)
+        links = sorted(self.kinds.links)
+        item_rows = self._rows(GRAPH_ITEMS, {"kinds": kinds})
+        link_rows = self._rows(GRAPH_LINKS, {"links": links, "kinds": kinds})
+        known = {r["id"] for r in item_rows}
+        items = [{"id": r["id"], "kind": next(l for l in r["labels"] if l in self.kinds.fields),
+                  "name": _display(r["props"], r["id"])} for r in item_rows]
+        edges = [{"from": r["from_id"], "to": r["to_id"], "link": r["link"]}
+                 for r in link_rows if r["from_id"] in known and r["to_id"] in known]
+        out = {"items": items, "links": edges, "version": version_id, "paths": [],
+               "coverage": f"all {_plural(len(items), 'item')} and {_plural(len(edges), 'link')} "
+                           f"of the {self.kinds.name} kinds"}
+        if version_id is None:
+            return out
+        try:
+            res = sorting.sort_version(self.conn, version_id)
+        except ValueError as e:
+            if "is replaced" in str(e):
+                out["message"] = f"{version_id} is replaced, so no light runs from it"
+                out["coverage"] += "; no paths: the version is replaced"
+                return out
+            raise NotFound(f"no change with the id {version_id!r}") from None
+        for a in res["agents"]:
+            out["paths"].append({"helper": a["id"], "name": a["name"], "answer": a["answer"],
+                                 "lit": bool(a["heard"]), "heard_at": a["heard_at"], "path": a["path"]})
+        lit = sum(1 for p in out["paths"] if p["lit"])
+        out["coverage"] += (f"; {len(out['paths'])} of {len(out['paths'])} helpers with a path, "
+                            f"{lit} lit and {len(out['paths']) - lit} dark")
+        return out
+
+
+def load_kinds_file(path: Path):
+    """The copy's kinds file; the shop's kinds when the copy has none (made before kinds files)."""
+    if not path.exists():
+        return shop_kinds()
+    try:
+        return load_kinds(path.read_bytes(), str(path))
+    except Exception as e:
+        raise ValueError(str(e)) from None
+
+
+def _why_text(why: list[dict]) -> str:
+    parts = []
+    for w in why:
+        if w["way"] == "dropped choice":
+            parts.append(f'its work serves "{sorting.short(w["choice_title"])}", which is no longer live')
+        elif w["way"] == "shared file":
+            names = ", ".join(f'"{sorting.short(d["title"])}"' for d in w["dropped"][:3])
+            parts.append(f'its work changed {sorting.short(w["file"])}, which work for {names} also changed')
+        else:
+            parts.append(f'"{sorting.short(w["choice_title"])}" needs "{sorting.short(w["needed_title"])}", '
+                         "which is no longer live")
+    return "; ".join(dict.fromkeys(parts))
