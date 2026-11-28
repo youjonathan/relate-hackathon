@@ -85,7 +85,7 @@ A copy checks everything by its own kinds file, not by the repo's.
 Work hangs under a choice by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
 
 ## A change of mind
-A change of mind adds a new Version. It has a REPLACES link to the version it replaces, a PART_OF link from each choice that stays, and a DROPS link to each choice that goes.
+A change of mind adds a new Version. It has a REPLACES link to the version it replaces, a PART_OF link from each choice that stays, and a DROPS link to each choice that goes. Only a person's signed change writes them (`docs/changes.md`).
 
 - A version is current when no version replaces it.
 - When an idea has more than one current version (a fork), a choice is live if it is live under at least one current version: it has a PART_OF path (through any parent choices) to that version, and that same version drops neither it nor any choice on the path. A choice nested under a dropped choice goes with it.

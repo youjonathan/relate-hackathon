@@ -42,7 +42,7 @@ origin = "http://localhost:8765"
 
 - `passkey` is what a browser's `getPublicKey()` returns, in unpadded base64url. It must be a P-256 key (`passkeys.is_p256_key`); any other key is refused.
 - `credential` is the passkey's credential id in unpadded base64url, 1 to 1,023 bytes.
-- `origin` is the exact page origin the person signs from: `http` or `https`, host `localhost`, an optional port (1 to 65535, no leading zero), no path and no trailing slash.
+- `origin` is the exact page origin the person signs from: `http` or `https`, host `localhost`, an optional port (1 to 65535, no leading zero, and never `:80` on `http` or `:443` on `https`, which browsers leave out of an origin), no path and no trailing slash.
 - A slip with `passkey` must also carry `key` and `copy`: the carrier key (the person's gatekeeper-side signing key, as for a helper) and the laptop the person signs on. Without them the slip is refused.
 - A missing line, a wrong type or a malformed value rejects the whole slip with a plain reason.
 

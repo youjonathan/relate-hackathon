@@ -34,7 +34,7 @@ HELPER_ALLOW = [
 
 
 def b64(key) -> str:
-    return base64.b64encode(keys._raw(key)).decode("ascii")
+    return keys.public_key_b64(key)
 
 
 def helper_slip(name, copy, public) -> bytes:
@@ -303,7 +303,6 @@ def test_restart_and_rebuild_give_the_same_graph(world):
     assert same_snapshot(snap(cloud), before)
     laptop = world.open(world.laptop)
     assert same_snapshot(snap(laptop), before)
-    Gatekeeper.rebuild
     assert cli.main(["compare", str(world.laptop), str(world.cloud)]) == 0
 
 
@@ -493,13 +492,11 @@ def test_other_statements_that_do_not_fit_the_graph_are_invalid(world):
     laptop = world.open(world.laptop)
     world.submit(laptop, first())
     cases = {
-        "a version id already taken": second(version="version-laptop-v1"),
+        "a version id already taken": second().replace("version-laptop-v2", "version-laptop-v1", 1),
         "a version id with another copy's name": second(version="version-cloud-v2"),
         "a choice that is not part of the replaced version": second(
             stays=("choice-laptop-matching", "choice-laptop-texts"),
             goes=("choice-laptop-calendar", "choice-laptop-signin")),
-        "a new choice id already taken": second(adds=[("choice-laptop-matching",
-                                                       "version-laptop-v2", "dup")]),
         "a new choice under a choice that is gone": second(
             adds=[("choice-laptop-x", "choice-laptop-calendar", "x")]),
         "an unknown idea": build_statement(MAYA, "laptop", "version-laptop-v2", "idea-laptop-zz",
@@ -510,6 +507,8 @@ def test_other_statements_that_do_not_fit_the_graph_are_invalid(world):
                                                                       "choice-laptop-calendar"),
         "a second first version of the idea": first(version="version-laptop-v9"),
     }
+    with pytest.raises(ChangeError):  # one id for two things is refused before it is signed
+        second(adds=[("choice-laptop-matching", "version-laptop-v2", "dup")])
     for why, text in cases.items():
         out = world.submit(laptop, text)
         assert out.outcome == "invalid", (why, out)
@@ -523,7 +522,7 @@ def test_a_statement_that_does_not_fit_is_refused_on_arrival_with_a_refusal_item
     arrival = cloud.receive(world.forge(1, text))
     assert arrival.outcome == "refused"
     why = refusal_of(cloud, arrival)
-    assert why["step"] == "invalid" and "version-laptop-v1" in why["reason"]
+    assert why["step"] == "invalid" and "idea-laptop-i1" in why["reason"]
     assert why["headline"] == "the change is not valid here"
 
 
@@ -742,11 +741,10 @@ def test_the_preview_is_what_if_and_saves_nothing(world, tmp_path):
                             "no dashboard either", "it can wait", v2,
                             [by_id[c] for c in ("shift-matching", "reminders", "groundwork",
                                                 "texts")], [by_id["dashboard"]], [])
-    before = snap(laptop)
+    before, own_before = snap(laptop), len(laptop.own_records())
     preview = laptop.preview_change(draft)
     assert same_snapshot(snap(laptop), before)
-    assert len(laptop.own_records()) == len(Gatekeeper.open.__self__.__dict__) * 0 + \
-        len(laptop.own_records())  # no record was written for a preview
+    assert len(laptop.own_records()) == own_before  # no record was written for a preview
     laptop.close()
     import relate
     conn = relate.connect(str(Path(world.laptop) / "graph"))
@@ -767,3 +765,65 @@ def test_the_preview_of_a_first_version_or_a_bad_statement_raises_a_change_error
         laptop.preview_change(first())  # nothing to compare a first version with
     with pytest.raises(ChangeError):
         laptop.preview_change("not a statement")
+
+
+# ---- fixes folded in from the review of the first half --------------------------------
+
+def test_a_newer_slip_with_another_passkey_stops_older_changes_verifying(world):
+    laptop = world.open(world.laptop)
+    world.submit(laptop, first())
+    laptop.close()
+    other = passkeys.SoftwarePasskey()
+    _, carrier_pub = keys.generate_keypair()
+    newer = (f'helper = "{MAYA}"\nversion = 2\nkey = "{keys.public_key_b64(world.carrier.public_key())}"\n'
+             'copy = "laptop"\n'
+             f'passkey = "{passkeys.b64u_encode(other.public_key_spki_der)}"\n'
+             f'credential = "{passkeys.b64u_encode(other.credential_id)}"\n'
+             f'origin = "{ORIGIN}"\nallow = ["add Choice (text, title)"]\n').encode()
+    install_slip(Copy.open(world.laptop), newer, keys.sign(world.owner, newer))
+    from gatekeeper.gatekeeper import GatekeeperError
+    with pytest.raises(GatekeeperError, match="current slip"):
+        Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05)
+
+
+def test_a_slip_origin_with_a_default_port_is_refused():
+    pk = passkeys.SoftwarePasskey()
+    _, pub = keys.generate_keypair()
+    for origin in ("http://localhost:80", "https://localhost:443"):
+        with pytest.raises(slips.SlipError, match="default port"):
+            slips.person_slip_text(MAYA, keys.public_key_b64(pub), "laptop",
+                                   passkeys.b64u_encode(pk.public_key_spki_der),
+                                   passkeys.b64u_encode(pk.credential_id), origin,
+                                   load_kinds(TEAM_FILE))
+    for origin in ("http://localhost:443", "https://localhost:80", "http://localhost"):
+        slips.person_slip_text(MAYA, keys.public_key_b64(pub), "laptop",
+                               passkeys.b64u_encode(pk.public_key_spki_der),
+                               passkeys.b64u_encode(pk.credential_id), origin,
+                               load_kinds(TEAM_FILE))
+
+
+def test_refusal_text_says_an_before_a_vowel():
+    with pytest.raises(slips.SlipError, match="may add an Idea"):
+        slips.parse_grant("add Idea (title)", load_kinds(TEAM_FILE))
+    with pytest.raises(slips.SlipError, match="may add a Version"):
+        slips.parse_grant("add Version (sentence)", load_kinds(TEAM_FILE))
+
+
+def test_ctrl_c_outside_a_passphrase_prompt_is_not_blamed_on_a_passphrase(monkeypatch):
+    def interrupted(args):
+        raise KeyboardInterrupt
+    parser = cli.build_parser()
+    args = parser.parse_args(["status", "x"])
+    args.fn = interrupted
+    monkeypatch.setattr(cli, "build_parser", lambda: type("P", (), {"parse_args":
+                                                                  lambda self, a: args})())
+    with pytest.raises(KeyboardInterrupt):
+        cli.main(["status", "x"])
+
+
+def test_end_of_input_at_a_passphrase_prompt_is_a_plain_error(monkeypatch, capsys):
+    def eof(prompt):
+        raise EOFError
+    monkeypatch.setattr(cli.getpass, "getpass", eof)
+    with pytest.raises(cli.CliError, match="no passphrase was typed"):
+        cli._ask_passphrase("x: ")
