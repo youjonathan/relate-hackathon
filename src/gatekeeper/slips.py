@@ -117,9 +117,14 @@ def _need_kind(kind: str, line: str, kinds: Kinds) -> None:
         raise SlipError(f'bad line "{line}": unknown kind "{kind}"')
 
 
+def _a(noun: str) -> str:
+    """`noun` with "a" or "an" before it."""
+    return f"{'an' if noun[:1].lower() in 'aeiou' else 'a'} {noun}"
+
+
 def _not_signed_kind(kind: str, line: str, kinds: Kinds) -> None:
     if kind in kinds.signed_kinds:
-        raise SlipError(f'bad line "{line}": only a person\'s signed change may add a {kind}, '
+        raise SlipError(f'bad line "{line}": only a person\'s signed change may add {_a(kind)}, '
                         "so no slip line can grant it")
 
 
@@ -196,6 +201,11 @@ def _parse_passkey_lines(data: dict) -> tuple[str, str, str, str]:
     if m is None or (m[1] is not None and int(m[1]) > 65535):
         raise SlipError("slip: origin must be exactly the page's origin on localhost, such as "
                         "\"http://localhost:8765\" (no path, no trailing slash)")
+    if (data["origin"].startswith("http:") and m[1] == "80") or \
+            (data["origin"].startswith("https:") and m[1] == "443"):
+        raise SlipError("slip: origin must leave out a default port (browsers never write "
+                        ":80 for http or :443 for https in an origin), or the person could "
+                        "never sign")
     return data["passkey"], data["credential"], data["origin"], passkeys.key_fingerprint(der)
 
 
@@ -511,7 +521,7 @@ def _impossible_link(action: Action, facts: Facts, kinds: Kinds) -> str | None:
 def _signed_only(action: Action, facts: Facts, kinds: Kinds) -> str | None:
     """Text naming what an action writes if only a signed change may write it, else None."""
     if isinstance(action, (AddItem, AddIfAbsent)) and action.kind in kinds.signed_kinds:
-        return f"a {action.kind}"
+        return _a(action.kind)
     if isinstance(action, AddLink) and (action.link, facts.from_kind,
                                         facts.to_kind) in kinds.signed_links:
         return f"{action.link} from {facts.from_kind} to {facts.to_kind}"

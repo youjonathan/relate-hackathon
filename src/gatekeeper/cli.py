@@ -62,7 +62,10 @@ def _make_owner_key(key_path: Path, passphrase: str | None = None) -> tuple[Path
 
 def _ask_passphrase(prompt: str) -> str:
     """Ask on the terminal without showing the typing."""
-    return getpass.getpass(prompt)
+    try:
+        return getpass.getpass(prompt)
+    except (EOFError, KeyboardInterrupt):
+        raise CliError("no passphrase was typed") from None
 
 
 def _new_passphrase(ask=None) -> str:
@@ -149,7 +152,7 @@ def cmd_person_slip(args) -> int:
         raise CliError("the passkey is not a P-256 public key in SubjectPublicKeyInfo form")
     private, public = keys.generate_keypair()
     # check the whole slip before any key is kept, so a refusal leaves nothing behind
-    text = slips.person_slip_text(args.name, base64.b64encode(keys._raw(public)).decode("ascii"),
+    text = slips.person_slip_text(args.name, keys.public_key_b64(public),
                                   copy.name, args.passkey, args.credential, args.origin,
                                   copy.kinds)
     copy_mod.store_helper_key(copy, args.name, private)
@@ -953,9 +956,6 @@ def main(argv: list[str] | None = None) -> int:
         return args.fn(args)
     except (CliError, CopyError, GatekeeperError, SlipError) as e:
         print(f"error: {e}", file=sys.stderr)
-        return 1
-    except (EOFError, KeyboardInterrupt):
-        print("error: no passphrase was typed", file=sys.stderr)
         return 1
     except OSError as e:
         print(f"error: {e.strerror or e}" + (f": {e.filename}" if e.filename else ""),

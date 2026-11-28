@@ -230,7 +230,7 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
     entry), or the replay stops. An own record's `seen` must be what the copy had read at that
     point. Slips are NOT re-checked here: each entry was checked when it arrived, and the
     signatures are checked separately. The one exception is a change of mind: its passkey
-    signature is checked again against the passkeys in the person's slips (`_replay_change`).
+    signature is checked again against the passkey in the person's current slip (`_replay_change`).
     Returns the ledger the log leads to."""
     ledger = Ledger()
     positions: dict[str, int] = {}
@@ -254,21 +254,19 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
 
 
 def _replay_change(rec: dict, store: Store, book) -> None:
-    """Replay one change of mind: its passkey signature must verify against a passkey in one
-    of the signer's person slips (any version this copy holds: the slip may have changed since
-    it arrived), then the whole change is applied in one batch."""
+    """Replay one change of mind: its passkey signature must verify against the passkey in the
+    signer's current person slip (a newer slip with another passkey stops older changes
+    verifying), then the whole change is applied in one batch."""
     action = actions.from_dict(rec["action"], store.kinds)
     actions.validate(action, store.kinds, rec["copy"])
     st = changes.parse_statement(action.statement)
     if st.person != rec["helper"]:
         raise GatekeeperError(f"the statement names {st.person}, not {rec['helper']}")
-    for slip in book.history(rec["helper"]):
-        if slip.is_person and not slip.blocked and slip.credential == action.credential \
-                and _assertion_problem(action, slip) is None:
-            break
-    else:
-        raise GatekeeperError("the passkey signature does not match any passkey in "
-                              f"{rec['helper']}'s slips")
+    slip = book.current(rec["helper"])
+    if slip is None or not slip.is_person or slip.credential != action.credential \
+            or _assertion_problem(action, slip) is not None:
+        raise GatekeeperError("the passkey signature does not match the passkey in "
+                              f"{rec['helper']}'s current slip")
     result = store.apply_change(st, rec["at"], rec["copy"])
     if result.outcome != "applied":
         raise GatekeeperError(f"{result.outcome}: {result.detail}")
