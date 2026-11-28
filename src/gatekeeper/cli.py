@@ -12,13 +12,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import actions, clashes, permissions, copy as copy_mod, demo_seed, keys, slips, sync as sync_mod
+from . import (actions, clashes, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
+               slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
 from .records import RecordError, parse_entry
+from .kinds import KindsError
 from .name import PRODUCT_NAME
+from .schema import SHOP
 from .store import WHY_REFUSED, Store, same_snapshot
-from .schema import KINDS
 from .slips import HELPER_NAME, SlipError
 
 DEMO_SLIPS = Path(__file__).resolve().parents[2] / "demo" / "slips"
@@ -68,7 +70,7 @@ def _load_owner_key(path: Path):
 # ---- copies and slips -----------------------------------------------------------------
 
 def cmd_copy_init(args) -> int:
-    root = copy_mod.init_copy(args.dir, args.name, args.owner_pub)
+    root = copy_mod.init_copy(args.dir, args.name, args.owner_pub, args.kinds)
     print(f"made copy {args.name} at {root}")
     return 0
 
@@ -77,10 +79,14 @@ def cmd_slip_sign(args) -> int:
     key_path = Path(args.key) if args.key else default_key_path()
     private = _load_owner_key(key_path)
     signer = keys.key_id(private.public_key())
+    try:
+        kinds = kinds_mod.load(args.kinds) if args.kinds else SHOP
+    except KindsError as e:
+        raise CliError(str(e)) from None
     failed = False
     for f in args.files:
         try:
-            slips.sign_slip(f, private)
+            slips.sign_slip(f, private, kinds)
         except SlipError as e:
             print(f"{f}: {e}", file=sys.stderr)
             failed = True
@@ -256,6 +262,9 @@ def cmd_status(args) -> int:
     copy = Copy.open(args.dir)
     counts, last, positions = _read_log_summary(copy.changes_path)
     print(f"copy: {copy.name}")
+    print(f"kinds: {copy.kinds.name}, {len(copy.kinds.fields)} kinds "
+          f"({', '.join(sorted(copy.kinds.fields))}), {len(copy.kinds.links)} links"
+          + ("; records only added" if copy.kinds.add_only else ""))
     try:
         kinds, links, layer_items, layer_links = _graph_counts(copy.graph_dir)
     except Exception as e:
@@ -451,7 +460,7 @@ def cmd_compare(args) -> int:
         copy = Copy.open(d)
         conn = _open_read_only(copy)
         try:
-            snaps.append(Store(conn).snapshot())
+            snaps.append(Store(conn, copy.kinds).snapshot())
         except Exception as e:
             raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__})") from None
         finally:
@@ -485,6 +494,7 @@ _VERB_ORDER = {"add": 0, "edit": 1, "remove": 2, "link": 3, "unlink": 4}
 
 
 def _read_permissions(args, query: str, reader, key: str) -> dict:
+    # `reader(conn, key, kinds)`: kinds are the copy's
     """Run one permission-layer reader on a read-only connection to the copy's graph."""
     import relate
     copy = Copy.open(args.dir)
@@ -496,7 +506,7 @@ def _read_permissions(args, query: str, reader, key: str) -> dict:
         raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
                        "is something else using it?") from None
     try:
-        return reader(conn, key)
+        return reader(conn, key, copy.kinds)
     except Exception as e:
         raise CliError(f"cannot read the permissions in the graph of {copy.name} "
                        f"({type(e).__name__}); is something else using it?") from None
@@ -506,7 +516,8 @@ def _read_permissions(args, query: str, reader, key: str) -> dict:
 
 def cmd_may(args) -> int:
     answer = _read_permissions(args, permissions.WHAT_MAY_CHANGE,
-                               permissions.read_what_may_change, args.helper)
+                               lambda conn, helper, kinds: permissions.read_what_may_change(
+                                   conn, helper), args.helper)
     if answer["slip_version"] is None or not answer["lines"]:
         print(f"{answer['note']}.")
         return 0
@@ -519,7 +530,7 @@ def cmd_may(args) -> int:
 def cmd_who_may(args) -> int:
     answer = _read_permissions(args, permissions.WHO_MAY_CHANGE,
                                permissions.read_who_may_change, args.item_id)
-    if answer["kind"] is None or answer["kind"] not in KINDS:
+    if answer["kind"] is None or answer["kind"] not in Copy.open(args.dir).kinds.fields:
         raise CliError(f"no item {args.item_id} that helpers can change in this copy")
     title = f', "{answer["title"]}"' if answer["title"] else ""
     print(f"{args.item_id} ({answer['kind']}{title})")
@@ -664,10 +675,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("dir")
     sp.add_argument("--name", required=True)
     sp.add_argument("--owner-pub", required=True, help="path to the owner's public key")
+    sp.add_argument("--kinds", metavar="PATH",
+                    help="the kinds file this copy checks by (default kinds/shop.toml)")
 
     sp = add("slip-sign", cmd_slip_sign, "the owner signs slips, writing FILE.sig beside each")
     sp.add_argument("files", nargs="+", metavar="FILE")
     sp.add_argument("--key", help="the owner's private key (default as owner-init)")
+    sp.add_argument("--kinds", metavar="PATH",
+                    help="the kinds file the slips are written for (default kinds/shop.toml)")
 
     sp = add("slip-install", cmd_slip_install, "install signed slips (FILE and FILE.sig) in a copy")
     sp.add_argument("dir")

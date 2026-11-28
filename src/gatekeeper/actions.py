@@ -8,7 +8,8 @@ import secrets
 from dataclasses import dataclass
 from typing import Literal
 
-from .schema import ITEM_ID, KINDS, LINKS, RESERVED_FIELDS, SYSTEM_KINDS, is_value
+from .kinds import Kinds
+from .schema import ITEM_ID, RESERVED_FIELDS, SHOP, SYSTEM_KINDS, is_value
 
 Value = str | int | float | bool
 
@@ -169,8 +170,8 @@ def _check_id(item_id: str) -> None:
         raise InvalidAction(f"{item_id!r} is not a valid item id")
 
 
-def validate(action: Action) -> None:
-    """Checks that need only the schema."""
+def validate(action: Action, kinds: Kinds = SHOP) -> None:
+    """Checks that need only the kinds."""
     match action:
         case AddItem():
             _check_id(action.item_id)
@@ -178,12 +179,12 @@ def validate(action: Action) -> None:
                 raise InvalidAction(
                     f"ids starting {', '.join(SYSTEM_ID_PREFIXES)} belong to items only the "
                     "gatekeeper writes")
-            if action.kind not in KINDS:
+            if action.kind not in kinds.fields:
                 raise InvalidAction(f"unknown kind {action.kind!r}")
             for name, value in action.fields.items():
                 if name in RESERVED_FIELDS:
                     raise InvalidAction(f"field {name!r} is set only by the gatekeeper")
-                if name not in KINDS[action.kind]:
+                if name not in kinds.fields[action.kind]:
                     raise InvalidAction(f"{action.kind} has no field {name!r}")
                 if not is_value(value):
                     raise InvalidAction(f"bad value for field {name!r}")
@@ -191,7 +192,7 @@ def validate(action: Action) -> None:
             _check_id(action.item_id)
             if action.field in RESERVED_FIELDS:
                 raise InvalidAction(f"field {action.field!r} is set only by the gatekeeper")
-            if not any(action.field in f for f in KINDS.values()):
+            if not any(action.field in f for f in kinds.fields.values()):
                 raise InvalidAction(f"no kind has a field {action.field!r}")
             if not is_value(action.value):
                 raise InvalidAction("bad new value")
@@ -200,7 +201,7 @@ def validate(action: Action) -> None:
         case AddLink() | RemoveLink():
             _check_id(action.from_id)
             _check_id(action.to_id)
-            if action.link not in LINKS:
+            if action.link not in kinds.links:
                 raise InvalidAction(f"unknown link type {action.link!r}")
             if action.from_id == action.to_id:
                 raise InvalidAction("a link cannot join an item to itself")
@@ -210,7 +211,7 @@ def validate(action: Action) -> None:
             raise InvalidAction(f"not an action: {action!r}")
 
 
-def validate_with_facts(action: Action, facts: Facts) -> None:
+def validate_with_facts(action: Action, facts: Facts, kinds: Kinds = SHOP) -> None:
     """Checks that need what the store says about the items touched."""
     if isinstance(action, AddItem) and action.kind in SYSTEM_KINDS:
         raise InvalidAction("system items are written only by the gatekeeper")
@@ -223,14 +224,14 @@ def validate_with_facts(action: Action, facts: Facts) -> None:
         case EditField():
             if facts.target_kind is None:
                 raise InvalidAction(f"no item {action.item_id}")
-            if action.field not in KINDS.get(facts.target_kind, frozenset()):
+            if action.field not in kinds.fields.get(facts.target_kind, frozenset()):
                 raise InvalidAction(f"{facts.target_kind} has no field {action.field!r}")
         case AddLink():
             if facts.from_kind is None:
                 raise InvalidAction(f"no item {action.from_id}")
             if facts.to_kind is None:
                 raise InvalidAction(f"no item {action.to_id}")
-            if (facts.from_kind, facts.to_kind) not in LINKS.get(action.link, frozenset()):
+            if (facts.from_kind, facts.to_kind) not in kinds.links.get(action.link, frozenset()):
                 raise InvalidAction(
                     f"{action.link} cannot join {facts.from_kind} to {facts.to_kind}")
         case RemoveLink():
@@ -238,7 +239,7 @@ def validate_with_facts(action: Action, facts: Facts) -> None:
                 raise InvalidAction(f"no item {action.from_id}")
             if facts.to_kind is None:
                 raise InvalidAction(f"no item {action.to_id}")
-            if (facts.from_kind, facts.to_kind) not in LINKS.get(action.link, frozenset()):
+            if (facts.from_kind, facts.to_kind) not in kinds.links.get(action.link, frozenset()):
                 raise InvalidAction(
                     f"{action.link} cannot join {facts.from_kind} to {facts.to_kind}")
         case RemoveItem():

@@ -7,7 +7,8 @@ helper sends and no slip line can touch it; editing it by hand changes no decisi
 """
 
 from . import store  # ids and the Store; used only inside functions (store imports this module)
-from .schema import KINDS, SYSTEM_KINDS, SYSTEM_LINKS
+from .kinds import Kinds
+from .schema import SHOP, SYSTEM_KINDS, SYSTEM_LINKS
 from .slips import SlipError, SlipView, parse_grant
 
 # Labels the layer and the refusal items share (`status` tells them apart with
@@ -100,13 +101,13 @@ WHO_MAY_CHANGE = (
 
 # ---- one slip line as structured fields ------------------------------------
 
-def line_props(text: str) -> dict:
+def line_props(text: str, kinds: Kinds = SHOP) -> dict:
     """The structured SlipLine fields for one canonical slip line.
 
     Only the canonical form `Grant.line()` writes is accepted, so a line that parses but
     is not canonical (extra spaces, unsorted fields) raises SlipError like a bad one.
     """
-    grant = parse_grant(text)
+    grant = parse_grant(text, kinds)
     if grant.line() != text:
         raise SlipError(f'not a canonical slip line: "{text}"')
     props: dict = {"text": text, "verb": grant.verb, "fields": sorted(grant.fields),
@@ -118,10 +119,10 @@ def line_props(text: str) -> dict:
     return props
 
 
-def safe_line_props(text: str) -> dict:
+def safe_line_props(text: str, kinds: Kinds = SHOP) -> dict:
     """`line_props`, or just `{"text": text}` for a line that is not a canonical grant."""
     try:
-        return line_props(text)
+        return line_props(text, kinds)
     except SlipError:
         return {"text": text}
 
@@ -160,7 +161,7 @@ def _check_ids(conn, wanted: dict[str, str]) -> None:
             raise ValueError(f"id {r['id']} is already used by another kind of item")
 
 
-def project_permissions(conn, views: list[SlipView]) -> None:
+def project_permissions(conn, views: list[SlipView], kinds: Kinds = SHOP) -> None:
     """Remake the permission layer from slip views, in one transaction (rolled back on error).
 
     Deterministic and idempotent: the same views, in any order, give the same graph.
@@ -169,7 +170,7 @@ def project_permissions(conn, views: list[SlipView]) -> None:
     """
     views = sorted(views, key=lambda v: (v.helper, v.version))
     wanted: dict[str, str] = {}
-    for kind, fields in KINDS.items():
+    for kind, fields in kinds.fields.items():
         wanted[store.kind_item_id(kind)] = "Kind"
         for name in fields:
             wanted[store.field_item_id(kind, name)] = "Field"
@@ -178,7 +179,7 @@ def project_permissions(conn, views: list[SlipView]) -> None:
         wanted[store.slip_item_id(v.helper, v.version)] = "Slip"
         for line in v.lines:
             wanted[store.slipline_item_id(v.helper, v.version, line)] = "SlipLine"
-    parsed = {line: line_props(line) for v in views for line in v.lines}  # before any write
+    parsed = {line: line_props(line, kinds) for v in views for line in v.lines}  # before any write
 
     conn.autocommit = False
     try:
@@ -189,10 +190,10 @@ def project_permissions(conn, views: list[SlipView]) -> None:
         conn.execute("MATCH (n:Field) DETACH DELETE n")
         _check_ids(conn, wanted)
         # 2. one Kind per kind of item, one Field per field
-        for kind in sorted(KINDS):
+        for kind in sorted(kinds.fields):
             conn.execute("CREATE (k:Kind {id: $id, name: $name})",
                          {"id": store.kind_item_id(kind), "name": kind})
-            for name in sorted(KINDS[kind]):
+            for name in sorted(kinds.fields[kind]):
                 conn.execute("CREATE (f:Field {id: $id, kind: $kind, name: $name})",
                              {"id": store.field_item_id(kind, name), "kind": kind, "name": name})
                 conn.execute("MATCH (k:Kind {id: $k}), (f:Field {id: $f}) "
@@ -226,7 +227,7 @@ def project_permissions(conn, views: list[SlipView]) -> None:
             "l.from_kind AS from_kind, l.to_kind AS to_kind").fetchall()
         for r in sorted(rows, key=lambda r: r["id"]):
             if r["verb"] is None:  # made by an older build with only `text`
-                props = safe_line_props(r["text"])
+                props = safe_line_props(r["text"], kinds)
                 if "verb" not in props:
                     continue
                 conn.execute("MATCH (l:SlipLine {id: $id}) SET l += $props",
@@ -270,7 +271,7 @@ def read_what_may_change(conn, helper: str) -> dict:
     return out
 
 
-def read_who_may_change(conn, item_id: str) -> dict:
+def read_who_may_change(conn, item_id: str, kinds: Kinds = SHOP) -> dict:
     """Run WHO_MAY_CHANGE on any Relate connection: every helper whose current slip allows a
     line that could change the item. `note` is set when the answer is empty."""
     rows = conn.execute(WHO_MAY_CHANGE, {"id": item_id}).fetchall()
@@ -290,7 +291,7 @@ def read_who_may_change(conn, item_id: str) -> dict:
             "text": r["text"]})
     out["grants"].sort(key=lambda g: (g["helper"], g["text"]))
     if not out["grants"]:
-        out["note"] = (f"{item_id} is not an item helpers can change" if out["kind"] not in KINDS
+        out["note"] = (f"{item_id} is not an item helpers can change" if out["kind"] not in kinds.fields
                        else "no helper's current slip allows changing it")
     return out
 

@@ -445,7 +445,7 @@ class Gatekeeper:
                 "the graph folder is missing but the change log has entries; "
                 "not starting. Rebuild the graph from the log.")
         with tempfile.TemporaryDirectory(prefix="gatekeeper-check-") as tmp:
-            with Store.open(Path(tmp) / "graph") as check:
+            with Store.open(Path(tmp) / "graph", c.kinds) as check:
                 try:
                     ledger = _replay(entries, check, self._owner_key_id)
                 except GatekeeperError as e:
@@ -484,7 +484,7 @@ class Gatekeeper:
     def _open_store(self, attempts: int, wait: float) -> Store:
         for attempt in range(1, max(1, attempts) + 1):
             try:
-                return Store.open(self.copy.graph_dir)
+                return Store.open(self.copy.graph_dir, self.copy.kinds)
             except relate.OperationalError as e:
                 if not _is_locked(e):
                     raise
@@ -680,14 +680,14 @@ class Gatekeeper:
                        slip_version=slip.version if slip else None)
         try:
             action = actions.from_dict(request)
-            actions.validate(action)
+            actions.validate(action, self.copy.kinds)
         except Exception as e:
             return out("invalid", helper, "request is not valid", f"{e}.")
         item = None if isinstance(action, (actions.AddLink, actions.RemoveLink)) \
             else action.item_id
         facts = self._store.facts_for(action)
         try:
-            actions.validate_with_facts(action, facts)
+            actions.validate_with_facts(action, facts, self.copy.kinds)
         except InvalidAction as e:
             return out("invalid", helper, "request is not valid", f"{e}.", item_id=item)
         verdict = self._slip_verdict(helper, action, facts)
@@ -838,9 +838,9 @@ class Gatekeeper:
         # step 4 and 5: shape and facts, from THIS copy's store
         try:
             action = actions.from_dict(record["action"])
-            actions.validate(action)
+            actions.validate(action, self.copy.kinds)
             facts = self._store.facts_for(action)
-            actions.validate_with_facts(action, facts)
+            actions.validate_with_facts(action, facts, self.copy.kinds)
         except InvalidAction as e:
             return self._refuse(record, at, _verdict(
                 "invalid", "the change is not valid here", f"{e}.", slip_version=version))
@@ -1034,7 +1034,7 @@ class Gatekeeper:
         entries, book, _ = _read_log(copy)
         if copy.graph_dir.is_dir():
             try:
-                Store.open(copy.graph_dir).close()  # is anything holding it?
+                Store.open(copy.graph_dir, copy.kinds).close()  # is anything holding it?
             except relate.OperationalError as e:
                 if _is_locked(e):
                     raise GatekeeperError(
@@ -1046,7 +1046,7 @@ class Gatekeeper:
         if fresh.exists():
             shutil.rmtree(fresh)  # only ever our own half-built folder
         try:
-            with Store.open(fresh) as store:
+            with Store.open(fresh, copy.kinds) as store:
                 _replay(entries, store, keys.key_id(copy.owner_public_key))
                 store.project_permissions(slip_views(book))
         except BaseException:

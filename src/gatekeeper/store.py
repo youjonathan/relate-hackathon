@@ -12,8 +12,9 @@ import relate
 from .actions import (Action, AddItem, AddLink, AttachedLink, EditField, Facts,
                       InvalidAction, RemoveItem, RemoveLink, validate, validate_with_facts)
 from .cypher import statement_for
+from .kinds import Kinds
 from . import clashes, permissions, records
-from .schema import (IDENTIFIER, INT_MAX, INT_MIN, ITEM_ID, KINDS, SYSTEM_KINDS, SYSTEM_LINKS,
+from .schema import (IDENTIFIER, INT_MAX, INT_MIN, ITEM_ID, SHOP, SYSTEM_KINDS, SYSTEM_LINKS,
                      is_value)
 from .slips import HELPER_NAME
 
@@ -179,13 +180,14 @@ class Store:
     Store on one thread only.
     """
 
-    def __init__(self, conn):
+    def __init__(self, conn, kinds: Kinds = SHOP):
         self._conn = conn
+        self.kinds = kinds
 
     @classmethod
-    def open(cls, path: str | os.PathLike) -> "Store":
+    def open(cls, path: str | os.PathLike, kinds: Kinds = SHOP) -> "Store":
         os.makedirs(path, exist_ok=True)
-        return cls(relate.connect(str(path)))
+        return cls(relate.connect(str(path)), kinds)
 
     def close(self) -> None:
         self._conn.close()
@@ -282,9 +284,9 @@ class Store:
             return ApplyResult("invalid", "the facts passed in are out of date; nothing written")
         facts = actual
         try:
-            validate(action)
-            validate_with_facts(action, facts)
-            statement, params = statement_for(action, helper, facts)
+            validate(action, self.kinds)
+            validate_with_facts(action, facts, self.kinds)
+            statement, params = statement_for(action, helper, facts, self.kinds)
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
 
@@ -374,7 +376,7 @@ class Store:
                 conn.execute(
                     "MATCH (r:Refusal {id: $r}), (t {id: $t}) "
                     "WHERE labels(t)[0] IN $kinds CREATE (r)-[:TOUCHED]->(t)",
-                    {"r": item.refusal_id, "t": item.target_id, "kinds": sorted(KINDS)})
+                    {"r": item.refusal_id, "t": item.target_id, "kinds": sorted(self.kinds.fields)})
             conn.commit()
         except BaseException:
             conn.rollback()
@@ -449,7 +451,7 @@ class Store:
         conn.execute(
             "MATCH (c:Clash {id: $c}), (i {id: $i}) WHERE labels(i)[0] IN $kinds "
             "CREATE (c)-[:ON]->(i)",
-            {"c": clash_id, "i": item.item_id, "kinds": sorted(KINDS)})
+            {"c": clash_id, "i": item.item_id, "kinds": sorted(self.kinds.fields)})
 
     def _link_writer(self, value_id: str, helper: str) -> None:
         """Point a ClashValue's WRITTEN_BY at `helper` (made if new), dropping any older one.
@@ -596,8 +598,8 @@ class Store:
             if (clash[0]["item_id"], clash[0]["field"]) != (action["item_id"], action["field"]):
                 raise ClashError("the settlement names a different item or field than the clash")
             kind = self._kind(action["item_id"])
-            exists = kind in KINDS
-            if exists and action["field"] not in KINDS[kind]:
+            exists = kind in self.kinds.fields
+            if exists and action["field"] not in self.kinds.fields[kind]:
                 raise ClashError(f"{kind} has no field {action['field']}")
             sides = []
             for role in ("winner", "loser"):
@@ -688,11 +690,11 @@ class Store:
 
     def who_may_change(self, item_id: str) -> dict:
         """`permissions.WHO_MAY_CHANGE` for one item, as a plain dict."""
-        return permissions.read_who_may_change(self._conn, item_id)
+        return permissions.read_who_may_change(self._conn, item_id, self.kinds)
 
     def project_permissions(self, views) -> None:
         """Remake the permission layer from slip views (`permissions.project_permissions`)."""
-        permissions.project_permissions(self._conn, views)
+        permissions.project_permissions(self._conn, views, self.kinds)
 
     def _current_value(self, action: EditField):
         rows = self._conn.execute(
