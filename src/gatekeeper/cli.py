@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import (actions, changes, clashes, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
+from . import (actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
                passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
@@ -428,7 +428,7 @@ def cmd_sync(args) -> int:
         outs = sync_mod.sync(gk, args.shared)
         exported = len(gk.own_records())
     counts = {k: 0 for k in ("received", "refused", "stale", "clash", "clash_update",
-                             "superseded", "skipped", "stopped")}
+                             "superseded", "skipped", "stopped", "waiting")}
     for o in outs:
         counts[o.outcome] += 1
         if o.outcome != "skipped":
@@ -436,8 +436,22 @@ def cmd_sync(args) -> int:
     print(f"synced {gk.copy.name}: exported {exported}; received {counts['received']}, "
           f"refused {counts['refused']}, stale {counts['stale']}, "
           f"clashes {counts['clash']}, stopped {counts['stopped']}, "
-          f"clash updates {counts['clash_update']}, superseded {counts['superseded']}",
-          file=sys.stderr)
+          f"clash updates {counts['clash_update']}, superseded {counts['superseded']}"
+          + (f", waiting {counts['waiting']}" if counts["waiting"] else ""), file=sys.stderr)
+    return 0
+
+
+def cmd_labels(args) -> int:
+    """Read-only: reads the copy's change log, never the graph, and takes no lock."""
+    copy = Copy.open(args.dir)
+    try:
+        found = labels_mod.labels_of(labels_mod.read_log(copy.changes_path), args.version)
+    except (labels_mod.LabelError, RecordError) as e:
+        raise CliError(str(e)) from None
+    for w in found.labels:
+        who = f" ({w.agent})" if w.agent else ""
+        print(f"{w.work}{who}: {w.label}")
+    print(f"labels for {args.version} from {copy.name}'s change log: {found.coverage()}")
     return 0
 
 
@@ -944,6 +958,11 @@ def build_parser() -> argparse.ArgumentParser:
              "swap records with other copies through a shared folder")
     sp.add_argument("dir")
     sp.add_argument("--shared", required=True, help="the shared folder")
+
+    sp = add("labels", cmd_labels,
+             "when each piece of work was built against a signed version (reads the change log)")
+    sp.add_argument("dir")
+    sp.add_argument("version", metavar="VERSION")
 
     sp = add("why", cmd_why,
              "why a record was refused on arrival (without an id: list the refusals)")

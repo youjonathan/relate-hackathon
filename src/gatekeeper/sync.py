@@ -102,14 +102,13 @@ def _wrong_file(origin: str, record) -> ArrivalOutcome | None:
         "its own file.")
 
 
-def pull(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr) -> list[ArrivalOutcome]:
-    """Receive every other copy's records, file by file in name order, each file in order.
-    A file stops at its first `stopped` outcome; the next file is still read. Only regular
-    files are read; anything else is skipped with a warning (`warn` gets the message)."""
-    shared = Path(shared_dir)
+TAKEN_IN = ("received", "refused", "stale", "clash", "clash_update", "superseded")
+
+
+def _pull_round(gatekeeper: Gatekeeper, shared: Path, warn) -> list[ArrivalOutcome]:
+    """One go round every other copy's file, in name order, each file in order. A file stops
+    at its first `stopped` or `waiting` outcome; the next file is still read."""
     outcomes: list[ArrivalOutcome] = []
-    if not shared.is_dir():
-        return outcomes
     for path in sorted(shared.glob("*.jsonl")):
         origin = path.stem
         if not COPY_NAME.fullmatch(origin) or origin == gatekeeper.copy.name:
@@ -127,11 +126,39 @@ def pull(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr) -> list[Arriv
                     else:
                         out = _wrong_file(origin, item) or gatekeeper.receive(item)
                     outcomes.append(out)
-                    if out.outcome == "stopped":
+                    if out.outcome in ("stopped", "waiting"):
                         break
         except OSError:
             outcomes.append(_unreadable(origin, 0, "could not be read"))
     return outcomes
+
+
+def pull(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr) -> list[ArrivalOutcome]:
+    """Receive every other copy's records. The files are read round after round while a round
+    brings something new and some record is waiting for one that may have come in the same
+    round, so records that arrive in any order are taken in once what they need is there.
+    Returns every arrival once (a `skipped` one too); a `stopped` or `waiting` one is told
+    only for the last round. Only regular files are read; anything else is skipped with a warning
+    (`warn` gets the message, once)."""
+    shared = Path(shared_dir)
+    outcomes: list[ArrivalOutcome] = []
+    if not shared.is_dir():
+        return outcomes
+    reported: set[tuple] = set()  # a record is told once, not again when a later round skips it
+    while True:
+        this_round = _pull_round(gatekeeper, shared, warn)
+        warn = lambda message: None  # said once, not again on the next round
+        again = (any(o.outcome in TAKEN_IN for o in this_round)
+                 and any(o.outcome == "waiting" for o in this_round))
+        for out in this_round:
+            if out.outcome in ("stopped", "waiting"):
+                if not again:  # told once, after the last round
+                    outcomes.append(out)
+            elif (out.origin_copy, out.origin_seq) not in reported:
+                reported.add((out.origin_copy, out.origin_seq))
+                outcomes.append(out)
+        if not again:
+            return outcomes
 
 
 def sync(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr) -> list[ArrivalOutcome]:

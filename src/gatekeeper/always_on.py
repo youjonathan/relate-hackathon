@@ -78,6 +78,7 @@ class AlwaysOn:
         self._threads: list[threading.Thread] = []
         self._started_at = _now()
         self._last_sync: dict | None = None
+        self._waiting: list[dict] = []  # records the last sync left waiting
         self._notes = {"taken": 0, "refused": 0, "unreadable": 0}
         self._info = {"last_change": 0, "own_records": 0, "positions": {}}
         self._ops = {"status": self._op_status, "submit": self._op_submit,
@@ -95,7 +96,7 @@ class AlwaysOn:
                 "shared": str(self.shared), "every": self.every,
                 "last_sync": self._last_sync, "last_change": self._info["last_change"],
                 "own_records": self._info["own_records"], "positions": self._info["positions"],
-                "notes": dict(self._notes)}
+                "waiting": list(self._waiting), "notes": dict(self._notes)}
 
     def write_state(self, up: bool = True) -> None:
         with self._state_lock:
@@ -197,6 +198,9 @@ class AlwaysOn:
                 if o.outcome != "skipped":
                     counts[o.outcome] = counts.get(o.outcome, 0) + 1
                     arrivals.append(o.to_dict())
+            self._waiting = [{"copy": o.origin_copy, "seq": o.origin_seq,
+                              "waits_for": {c: n for c, n in o.waiting_for}}
+                             for o in outs if o.outcome == "waiting"]
             self._info = self.gk.info()
             self._last_sync = {"at": _now(), "exported": self._info["own_records"],
                                "brought": counts, "arrivals": sum(counts.values())}
