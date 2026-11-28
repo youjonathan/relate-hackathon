@@ -1,0 +1,78 @@
+# Claude Code's hooks
+
+A hook is a program Claude Code runs at a fixed moment of a session. `src/gatekeeper/hooks.py` is one program for every moment. It makes each Claude Code session an Agent in the team's graph, records the files a helper changes, tells the helper about a person's signed change of mind at its next step, and (in one of three settings) stops a helper whose task was dropped. It talks only to the running gatekeeper (`docs/always-on.md`) through `client.call`; it never opens the copy for writing. The team's kinds are in `docs/kinds.md`, the sorting in `docs/sorting.md`, the change in `docs/changes.md`.
+
+```
+python -m gatekeeper.hooks run --copy DIR --mode MODE [--person NAME]      (Claude Code runs this; the hook's JSON is on stdin)
+python -m gatekeeper.hooks claim --copy DIR --choice CHOICE_ID "title"     (a helper or a person, in the working folder)
+python -m gatekeeper.hooks install FOLDER --copy DIR --person NAME --mode MODE
+python -m gatekeeper.hooks uninstall FOLDER
+python -m gatekeeper.hooks status FOLDER
+```
+
+## The helper
+Each Claude Code session is one Agent item; each inner helper (a hook input with an `agent_id`) is another. The id is `agent-<copy name>-` and 16 hex characters worked out from the session id (and the inner helper's id), so the same session is always the same item and two copies never share one. Its `tool` is `claude-code` and its name is the working folder's name and the first 8 characters of the session id (an inner helper adds its type). The Agent WORKS_FOR the person named at install; the link is made as soon as that person is in the graph (a person is added by their first signed change, so a helper that starts before that is linked at its next step after it).
+
+The laptop's one helper identity signs everything the hooks record (`docs/always-on.md`). Its slip needs the lines in `hooks.SLIP_LINES`: `add Agent (name, tool)`, `add Work (title)`, `add File (path)`, `add Heard (at)`, `link Agent TOOK Work`, `link Work SERVES Choice`, `link Work CHANGED File`, `link Agent HEARD Heard`, `link Heard OF Version`, `link Agent WORKS_FOR Person`. The owner signs them like any slip (`docs/slips.md`); install never changes a slip.
+
+## Taking a task
+`claim` adds a Work with the given title that SERVES the choice and that this session's Agent TOOK, as three steps ("3 of 3 steps accepted"). It finds its session from `--session`, else from the `RELATE_HOOKS_SESSION` variable the session-start hook puts in the shell's environment, else the newest session in the working folder. It refuses a choice id that is not in the graph and records nothing. A session's current task is its latest claim.
+
+## What each moment does
+Every moment first makes sure the session's Agent exists. All hooks use the session's state file in the working folder (`.claude/relate-hooks/`), kept so that a file or a version is not recorded twice; the graph stays the truth.
+
+| Moment | What it does |
+| --- | --- |
+| Session start (every source: start, resume, clear, compact, fork) | adds the Agent; in `tell` and `stop`: adds as facts how work is recorded (the `claim` command with the copy) and which choices are live (id and title, cut short, at most 12 shown), then everything the Agent has not heard (below). A helper that comes back is told here, before its first step. |
+| Each submitted prompt | tells what the Agent has not heard |
+| Before each tool call (`stop` only) | refuses the call if the sorting stops this Agent, or if it would edit the hooks' settings or the copy folder |
+| After each tool call | after Write, Edit, MultiEdit or NotebookEdit (and Bash where the input carries `tool_response.bashEditDiff.changedFiles`) records each changed file once; then tells what the Agent has not heard |
+
+**Each file once.** The File item is added with `add_if_absent`, named by its path relative to the working folder (one item per path on every copy), and linked CHANGED from the session's current Work the first time that Work touches it. A path outside the working folder is not recorded. Nothing is recorded before a task is taken, because a file needs a Work to hang from. An inner helper takes the session's current Work too (several Agents may take one Work, each sorted), so its files are recorded under it.
+
+## What "heard" means
+A current version is heard by an Agent when a Heard item exists that the Agent HEARD and that is OF the version. The hook asks the sorting for the current versions the Agent has not heard. For each one it adds, to Claude's context, facts only:
+
+- the version, its signer and time, and the signer's sentence word for word (a sentence longer than 1,500 characters is cut and says so);
+- what the version drops (names, at most 5 shown);
+- what it means for this Agent's work, in the sorting's words: `stop`, a warning with its reason (a shared file, or a choice it needs that is no longer live), `nothing changes`, or that the Agent has no recorded work so the sorting has no answer.
+
+Choice, file and task names are shown as plain quoted names, one line, cut to 40 characters. Only a person's signed sentence travels as a sentence: no title, name or file text a helper or a file wrote is passed on as words. The text is written as statements, never orders. After telling, the hook adds the Heard item (deterministic id, so a repeat adds nothing), the OF link to the version and the HEARD link from the Agent. The Heard record is signed and in the change log, so it survives a restart. The time is the record's own. A new Agent that has heard nothing is told every current version at its first moment.
+
+The hook only reads the graph when the copy's last change number (asked of the gatekeeper with `status`) has moved since it last looked, so a step with nothing new costs one socket call. Reading goes through Relate's live read-only server (`pagedata.ReadOnlyConnection`).
+
+## The three modes
+One switch, set at install (`--mode`):
+
+| Mode | What the hooks do |
+| --- | --- |
+| `record` | record the Agent, its task's files and the WORKS_FOR link; tell nothing, so no Heard item is made |
+| `tell` | record, and tell what is not heard yet; never block |
+| `stop` | tell, and refuse a stopped Agent's next tool call |
+
+In `stop` mode the pre-tool hook answers with Claude Code's deny (`permissionDecision: "deny"`). The reason holds the signer's sentence word for word, what was dropped and what it means for this Agent. Any tool call of a stopped Agent is refused, a read as well as a write. The Agent is stopped when, for a current version, the sorting says stop: its Work serves a choice that is not live. The pre-tool hook is installed only in `stop` mode. A hook that fails or runs out of time lets the call through (Claude Code's default).
+
+**Settings are guarded.** In `stop` mode the pre-tool hook also refuses a tool call that would edit the hooks' own entries or the copy: a Write, Edit, MultiEdit or NotebookEdit of any `settings*.json` in a `.claude` folder, of anything under `.claude/relate-hooks/`, or of anything inside the copy folder; and a Bash command that names the copy folder, `settings.local.json`, `.claude/settings`, `relate-hooks`, `hooks install` or `hooks uninstall`, or `disableAllHooks`. A command that is exactly one `claim` and nothing else on the line is let through, so a stopped or guarded helper can still say what it is working on. `record` and `tell` guard nothing.
+
+## Install
+`install FOLDER --copy DIR --person NAME --mode MODE` writes the hook entries into `FOLDER/.claude/settings.local.json`:
+
+- It merges: every other key, event, matcher group and handler stays as it was and in its place; ours are appended as their own groups. Installing again replaces only our entries (a changed mode or copy), so it never doubles them. A settings file that is not a JSON object stops the whole install before anything is written.
+- It installs into every working folder of the same repo (`git worktree list`), so a second working folder is covered. A folder that is no repo gets just itself.
+- The file is not tracked: `/.claude/settings.local.json` and `/.claude/relate-hooks/` are added to the repo's `.git/info/exclude` (shared by its working folders), and Claude Code's own convention is that this file is for a person's local settings.
+- Each of our entries is one command line, `PYTHONPATH=<src> DO_NOT_TRACK=1 <python> -m gatekeeper.hooks run --copy DIR --mode MODE --person NAME`, with a 30-second limit; the entries for session start and a submitted prompt have no matcher and the others match every tool.
+
+`uninstall FOLDER` removes only entries whose command runs this program, in every working folder of the repo, and deletes a settings file only if nothing else is left in it. `status FOLDER` lists each working folder of the repo with its mode, copy and person, and says how many have the hooks ("2 of 2 working folders have the hooks"). The exclude lines are left in place.
+
+## When the gatekeeper is down
+No socket means `client.call` raises `GatekeeperDown`. The hook then lets the work through, tells nothing, and notes (`client.note`, `docs/always-on.md`) what it would have recorded: the Agent, a claimed task (the Work, its SERVES and TOOK links) and each file once (the File and its CHANGED link). The next `up` takes the notes in before it serves anything, in order, as the helper identity, with every check a live request gets. A version cannot be heard while the gatekeeper is down, so no Heard item is noted. If the request was sent and no answer came (`NoAnswer`) the hook does nothing more and never notes it: it may have been applied. The WORKS_FOR link is not noted (the person may not be in the graph yet); it is made at the first step after the gatekeeper is back.
+
+## What this does not do
+- **A guard, not a wall.** A helper determined to get round a hook can: it can run its own tools outside Claude Code, edit files through a path the guard's text checks do not see, or end the hook's process. Hooks make the common path safe and the story of who heard what; they are not a boundary. The gatekeeper's own checks (slips, signatures) are the boundary.
+- **Claude Code only.** Other helpers (Codex, OpenCode) have no hooks here and show as Agents only when something else records them.
+- A Bash command that changes files is recorded only when Claude Code reports the changed files (`bashEditDiffEnabled`, version 2.1.269 or later; it records them in every permission mode when that setting is on, and in some modes without it). Best effort.
+- A change signed after a helper's last step is heard at its next step, not before it. Nothing interrupts a step in progress.
+- A helper whose Agent has several Works takes the most serious answer (`docs/sorting.md`), so a later task does not clear an earlier stop.
+
+## Tests
+`tests/test_hooks.py` feeds hook JSON to `run` against a real running `up` in temporary folders, with a software passkey for the signed change (it shows the checks work, not that a real passkey protects anyone). `tools/hooks-real-check/run.sh` runs real Claude Code helpers (`claude -p --model haiku`) in two working folders of a throwaway repo and saves its output in `tools/hooks-real-check/output/`; it costs model use and is not part of the suite.
