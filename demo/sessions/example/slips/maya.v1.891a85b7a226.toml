@@ -1,0 +1,11 @@
+helper = "maya"
+version = 1
+key = "ZqUcXlgDQa+kaU9KYXuehaY04EnFRNzV6aZ3epeCr9I="
+copy = "maya"
+passkey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEyI1Z-0Exxt5HRFS6HWVmgGepF3jjom_yQHhbkZpaeHZq7IVUOvVWbYg_-ZnqV-2pB8ddTNu4Kn8cNTIT_KgvXg"
+credential = "enBBkewePjeC9QBRHFySeA"
+origin = "http://localhost:8765"
+allow = [
+  "add Choice (text, title)",
+  "link Choice NEEDS Choice",
+]
