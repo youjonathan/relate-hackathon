@@ -731,7 +731,10 @@ def test_a_third_copy_never_clashes_with_its_own_sender_earlier_record(world):
     restore = hidden(world, "cloud")
     outs = [o for o in pull(third, world.shared) if o.outcome != "skipped"]
     restore()
-    assert kinds(outs) == ["received", "stale"]  # the second edit does not fit the third's graph
+    # the second edit had read the cloud's edit, which the third copy has not read: it waits
+    assert kinds(outs) == ["received", "waiting"]
+    assert not clash_parts(third.snapshot())[0]
+    pull(third, world.shared)  # now the cloud's records are there: the edit is taken in
     assert not clash_parts(third.snapshot())[0]
     assert "clash" not in log_kinds(world.tmp / "third")
 
@@ -749,7 +752,8 @@ def test_a_third_copy_updates_a_side_when_one_sender_edits_twice(world):
 
 
 def test_a_settlement_that_reaches_a_third_copy_before_its_clash_is_refused(world):
-    """Known limit (docs/clashes.md): the third copy has not read the clash's records yet."""
+    """The settlement had read the cloud's records, which the third copy has not read yet: it
+    waits (it is not refused), and is taken in once the cloud's records have come."""
     laptop, cloud, third = three(world)
     edit(laptop, L, "doing")
     edit(cloud, C, "done")
@@ -760,8 +764,9 @@ def test_a_settlement_that_reaches_a_third_copy_before_its_clash_is_refused(worl
     restore = hidden(world, "cloud")  # the third copy has not been given the cloud's records
     outs = [o for o in pull(third, world.shared) if o.outcome != "skipped"]
     restore()
-    assert kinds(outs)[-1] == "refused" and outs[-1].helper == "owner"
-    assert "no clash" in outs[-1].reason
+    assert kinds(outs)[-1] == "waiting" and outs[-1].helper == "owner"
+    outs = [o for o in pull(third, world.shared) if o.outcome != "skipped"]
+    assert "refused" not in kinds(outs) and kinds(outs)[-1] == "received"
 
 
 # ---- an item that is removed ---------------------------------------------------------------
