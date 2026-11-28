@@ -12,8 +12,9 @@ carrier key and Maya's passkey are made from fixed words in this file, and the c
 fixed script, so two runs give the same records byte for byte. The passkey is a software
 passkey (`passkeys.SoftwarePasskey`): its private key is an ordinary object any program
 can read, so it protects nothing. None of these private keys is ever written to the saved
-session. The first sentence and reason of version 1, and the reason of version 2, are
-written for the example: `team_example.py` only gives version 2's sentence.
+session. Where each text comes from is in `docs/replay.md`: version 1's sentence and version
+2's reason are the team setup plan's own words; version 1's reason is a stand-in, because a
+signed change needs a reason and the plan gives none.
 """
 
 import argparse
@@ -50,9 +51,10 @@ HELPER_ALLOW = [
     "link Agent HEARD Heard", "link Agent TOOK Work", "link Choice NEEDS Choice",
 ]
 IDEA_TITLE = "volunteer shift app"  # as team_example.py writes it
-V1_SENTENCE = "build the volunteer shift app"  # made for the example
-V1_REASON = "the first plan"  # made for the example
-V2_REASON = "volunteers are reached by text message"  # made for the example
+V1_SENTENCE = "Shift Match: an app where volunteers pick food-bank shifts"  # the team setup plan
+V1_REASON = "the first plan"  # STAND-IN: a signed change cannot have an empty reason and the plan gives none
+V2_REASON = ("most of the food bank's volunteers are over 60 and will not install an app; "
+             "they answer text messages")  # the team setup plan
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
                   "theo-codex-2": "theo", "maya-opencode": "maya"}
