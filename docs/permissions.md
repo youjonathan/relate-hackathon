@@ -3,7 +3,7 @@
 Every slip a copy knows is also written into that copy's graph, so anyone can see what a helper may change before it runs. It is a copy made from the signed slip files. The files decide: the gatekeeper's permission check reads only the signed slip files (`SlipBook`), never this layer. Only the gatekeeper writes the layer; no helper action and no slip line can touch it, and editing it by hand changes no decision (the next remake overwrites it).
 
 ## What is in it
-All of these are system kinds and links (`schema.SYSTEM_KINDS`, `SYSTEM_LINKS`), outside `KINDS` and `LINKS`.
+All of these are system kinds and links (`schema.SYSTEM_KINDS`, `SYSTEM_LINKS`), outside the copy's kinds and links.
 
 - `Helper` (name), `Slip` (helper, version, blocked), `SlipLine` (text, verb, kind, fields, own, link, from_kind, to_kind): the same kinds and ids as the refusal items (`docs/refusals.md`).
 - `Kind` (name): one per kind of item (`Decision`, `Rule`, `Task`, `Note`, `CodeArea`). `Field` (kind, name): one per field of a kind.

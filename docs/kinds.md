@@ -1,6 +1,6 @@
 # Kinds files
 
-A kinds file lists the kinds of item a project has, the fields of each kind and the links allowed between kinds. It is a TOML file in `kinds/`, read with Python's `tomllib`. `tests/test_kinds_files.py` checks every file there.
+A kinds file lists the kinds of item a project has, the fields of each kind and the links allowed between kinds. It is a TOML file, read with Python's `tomllib` by `kinds.load`. The two in `kinds/` are checked by `tests/test_kinds_files.py`; `tests/test_kinds.py` checks that `kinds.load` refuses each file that breaks a rule.
 
 ## Format
 Top-level keys, and only these:
@@ -18,8 +18,20 @@ Rules the test checks:
 - No kind name is one of the gatekeeper's own kinds (`schema.SYSTEM_KINDS`) and no link name is one of its own links (`schema.SYSTEM_LINKS`). The permission queries tell system links apart by name, so a kinds file never reuses those names.
 - Every link pair is two kinds defined in the same file, and no pair repeats under one link.
 
+## How a copy gets its kinds
+A copy checks everything by its own kinds file, not by the repo's.
+
+- `copy-init DIR --name NAME --owner-pub PATH [--kinds PATH]` checks the kinds file (default `kinds/shop.toml`), copies it into the copy folder as `kinds.toml` and writes its sha256 in `copy.toml` as `kinds_sha256`. A file that breaks a rule above makes no copy; the error names the file and the problem.
+- Every start of a copy (`serve`, `sync`, `rebuild`, `slip-install`) and every read-only command (`status`, `why`, `may`, `who-may`, `clashes`, `clash`, `compare`) loads `kinds.toml` first. If its sha256 is not the one in `copy.toml`, the command stops with one line saying the kinds file changed after the copy was made.
+- A copy folder made before kinds files has no `kinds.toml` and no `kinds_sha256`, and uses the shop's kinds.
+- `demo-setup` makes both copies with the shop's kinds.
+- `slip-sign` reads slips against `--kinds PATH` (default `kinds/shop.toml`), so a slip for a copy on the team's kinds is signed with `--kinds kinds/team.toml`.
+- Two copies that sync can hold different kinds files. Each checks every arriving record by its own file.
+
+`kinds.load(path)` reads a file into an immutable `kinds.Kinds` (name, `add_only`, the fields of each kind, `named_by`, the links and their pairs, and the file's sha256). `schema.KINDS` and `schema.LINKS` are the shop's, loaded from `kinds/shop.toml`; functions that check names take a `kinds` argument that defaults to the shop's.
+
 ## The two files
-- `kinds/shop.toml` is the made-up shop in the existing demo: Decision, Rule, Task, Note and CodeArea, exactly the `KINDS` and `LINKS` in `schema.py`. `add_only` is false.
+- `kinds/shop.toml` is the made-up shop in the existing demo: Decision, Rule, Task, Note and CodeArea, the kinds `schema.KINDS` and `schema.LINKS` hold. `add_only` is false.
 - `kinds/team.toml` is the team's: ideas, their versions, the choices in each version and the work helpers do under a choice. `add_only` is true.
 
 ## The team's kinds

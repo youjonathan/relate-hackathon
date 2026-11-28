@@ -23,7 +23,8 @@ Nothing in a request can make `submit` raise; bad input becomes an `invalid` out
 
 ## Copy folder
 ```
-copy.toml       name = "<copy name>"
+copy.toml       name = "<copy name>" and kinds_sha256 = "<sha256 of kinds.toml>"
+kinds.toml      the kinds file this copy checks by (`docs/kinds.md`); a copy folder made before kinds files has none and uses the shop's kinds
 owner.pub       the owner's public key
 graph/          the Relate store
 keys/           (mode 0700) <helper>.key: the private keys of the helpers this copy signs for; the helper never holds one
@@ -56,6 +57,7 @@ A settlement is an `own` or `received` entry whose record has helper `owner` and
 A file `.gatekeeper.lock` in the copy folder, held with `fcntl.flock` (exclusive, non-blocking, retried with `lock_attempts`/`lock_wait`) for the whole life of a gatekeeper and for the whole of a `rebuild`. A gatekeeper or rebuild that cannot get it raises `GatekeeperError`: another gatekeeper or rebuild is using the copy. It is released on `close()` and when a start fails, even if closing the store raises (`close()` then raises `GatekeeperError` after releasing it; a failed start still raises its own error and never hangs). A failed start also removes a `graph/` folder it made itself. Because it is taken before anything is read, a second gatekeeper never reads the log while the first is still writing to it.
 
 ## Start order
+0. Open the copy folder: load `kinds.toml` and check it against `kinds_sha256` in `copy.toml`. A kinds file that changed, or one that breaks a format rule, refuses the start with one plain line. Every check below, the replay and the permission layer use this copy's kinds.
 1. Take the copy lock.
 2. Note whether `graph/` existed (opening the store creates the folder).
 3. Open the store (the "storage locked" retry below).
@@ -85,12 +87,12 @@ Relate allows one writing connection per store. Opening retries while Relate say
 ## Commands
 `python -m gatekeeper <command>` (run with `PYTHONPATH=src`). Exit 0 on success, 1 on a handled error (one plain line on stderr, never a traceback for an expected error).
 - `owner-init [--key PATH]`: new owner key pair; private key mode 0600 (default `~/.config/<product name>/owner.key`, folder mode 0700), public key beside it as `owner.pub`. Refuses to overwrite. Prints paths and key id only.
-- `copy-init DIR --name NAME --owner-pub PATH`: `init_copy`.
-- `slip-sign FILE... [--key PATH]`: writes `FILE.sig` for each slip.
+- `copy-init DIR --name NAME --owner-pub PATH [--kinds PATH]`: `init_copy`; the kinds file (default `kinds/shop.toml`) is copied in as `kinds.toml`.
+- `slip-sign FILE... [--key PATH] [--kinds PATH]`: writes `FILE.sig` for each slip; each slip must parse against the kinds file (default `kinds/shop.toml`).
 - `slip-install DIR FILE...`: each FILE needs `FILE.sig`; prints where each was stored; non-zero exit if any failed. Then remakes the permission layer by opening and closing a gatekeeper (a short wait for the copy lock); if a gatekeeper holds the copy it prints one line saying the graph shows the new slip when that gatekeeper reloads its slips or next starts.
 - `serve DIR --helper NAME`: JSON lines (a warning goes to stderr if a refusal could not be recorded). Each non-blank stdin line is one request; each gets exactly one stdout line, `Outcome.to_dict()` as JSON, flushed. The helper comes only from `--helper`. A line that is not JSON or not an object gives an `invalid` line and the loop goes on. End of input closes the gatekeeper and exits 0. Status goes to stderr only.
 - `rebuild DIR`: `Gatekeeper.rebuild`; prints the set-aside folder.
-- `status DIR`: (a last line in the change log that lacks its newline is a one-line error, exit 1, the same rule as the gatekeeper's log reader; lines are split on `\n` only, exactly as the log reader does, because the log writes U+2028, U+2029 and U+0085 raw) copy name, items by kind and links (read-only open of `graph/`; what the projection owns is left out and counted on one `permission layer: N items, M links` line, see `docs/permissions.md`; refusal items stay in the main counts), last own change number, log entry counts by kind, read positions by origin copy, `refused on arrival (items in the graph)` (the number of Refusal items), each helper's slip version, slip conflicts and errors, `local refusals` (the number of lines in `refusals.jsonl`).
+- `status DIR`: (a last line in the change log that lacks its newline is a one-line error, exit 1, the same rule as the gatekeeper's log reader; lines are split on `\n` only, exactly as the log reader does, because the log writes U+2028, U+2029 and U+0085 raw) copy name, its kinds file (name, how many kinds and links), items by kind and links (read-only open of `graph/`; what the projection owns is left out and counted on one `permission layer: N items, M links` line, see `docs/permissions.md`; refusal items stay in the main counts), last own change number, log entry counts by kind, read positions by origin copy, `refused on arrival (items in the graph)` (the number of Refusal items), each helper's slip version, slip conflicts and errors, `local refusals` (the number of lines in `refusals.jsonl`).
 - `why DIR [REFUSAL_ID] [--show-query]`, `may DIR HELPER [--show-query]` and `who-may DIR ITEM_ID [--show-query]`: read-only opens of `graph/`; the last two are in `docs/permissions.md`.
 - `clashes DIR [--all]`: the waiting clashes (all with `--all`), one line each: id, item, field, the two values with copy and helper. Read-only.
 - `clash DIR CLASH_ID [--show-query]`: one clash in plain lines: item and title, field, each value with its helper, copy and record, waiting or settled (and then the winning value and the owner key id). Read-only.
