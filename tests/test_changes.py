@@ -492,10 +492,10 @@ def test_other_statements_that_do_not_fit_the_graph_are_invalid(world):
     laptop = world.open(world.laptop)
     world.submit(laptop, first())
     cases = {
-        "a version id already taken": second().replace("version-laptop-v2", "version-laptop-v1", 1),
+        "a version id already taken": second().replace("version-laptop-v2", "version-laptop-v1"),
         "a version id with another copy's name": second(version="version-cloud-v2"),
         "a choice that is not part of the replaced version": second(
-            stays=("choice-laptop-matching", "choice-laptop-texts"),
+            stays=("choice-laptop-matching", "choice-laptop-zzz"),
             goes=("choice-laptop-calendar", "choice-laptop-signin")),
         "a new choice under a choice that is gone": second(
             adds=[("choice-laptop-x", "choice-laptop-calendar", "x")]),
