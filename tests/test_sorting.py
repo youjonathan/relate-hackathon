@@ -590,3 +590,11 @@ def test_a_shared_file_with_work_of_an_earlier_version_that_came_back_does_not_w
     res = sorting.sort_version(conn, "vb")
     assert {k: by_id(res)[k]["answer"] for k in ("hy", "hk")} == {"hy": "carry on", "hk": "carry on"}
     assert [r for r in sorting.warnings_shared_file(conn) if r["agent"] in ("hy", "hk")] == []
+
+
+def test_the_doc_shows_every_query():
+    doc = (ROOT / "docs" / "sorting.md").read_text()
+    for name, text in sorting.READ_QUERIES.items():
+        if name != "version":
+            assert text in doc, name
+    assert "freed" not in doc
