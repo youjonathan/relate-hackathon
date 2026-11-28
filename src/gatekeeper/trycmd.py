@@ -1,28 +1,41 @@
-"""`./try`: print the sorting of the team example, or of a "what if" draft (docs/sorting.md).
+"""`./try`: play the saved example session into a fresh copy and print the sorting of its
+current version, or of a "what if" draft (docs/sorting.md, docs/replay.md).
 
     ./try
+    ./try --pace 20
     ./try whatif
     ./try whatif --drop NAME ... --sentence TEXT
 
-Exit 0 on success, 1 with one plain line on a bad argument.
+`KEEP=1` keeps the fresh copy. Exit 0 on success, 1 with one plain line on a bad argument.
 """
 
+import os
 import re
+import shutil
 import sys
+import tempfile
+from pathlib import Path
 
 import relate
 
-from . import sorting
+from . import session, sorting
 from .sorting import short
-from .team_example import write_example
+from .team_example import PEOPLE
+
+EXAMPLE = Path(__file__).resolve().parents[2] / "demo" / "sessions" / "example"
 
 
 class BadArgument(Exception):
     pass
 
 
+_VERSION_ID = re.compile(r"version-[a-z][a-z0-9-]*-([a-z0-9]+)")
+
+
 def _label(version_id: str) -> str:
-    return version_id.replace("-", " ")
+    """A version as a plain name: `version-maya-2` (made on Maya's copy) is "version 2"."""
+    m = _VERSION_ID.fullmatch(version_id)
+    return f"version {m.group(1)}" if m else version_id.replace("-", " ")
 
 
 def _name(item: dict) -> str:
@@ -45,6 +58,10 @@ def _light(path: dict) -> str:
         parts.append(f"-{name}->" if forward else f"<-{name}-")
         parts.append(_name(items[i + 1]))
     return " ".join(parts)
+
+
+def _person(name: str) -> str:
+    return PEOPLE.get(name, name)
 
 
 def _vname(version_id: str) -> str:
@@ -111,7 +128,7 @@ def report(res: dict) -> list[str]:
     label = "the draft" if res.get("draft") else _label(v["id"])
     out = []
     if res.get("fork"):
-        cur = "; ".join(f'{_label(c["id"])} (signed by {c["signer"]}: "{short(c["sentence"], 60)}")'
+        cur = "; ".join(f'{_label(c["id"])} (signed by {_person(c["signer"])}: "{short(c["sentence"], 60)}")'
                         for c in res["current_versions"])
         out += [f"FORK: this idea has {len(res['current_versions'])} current versions, and no version replaces "
                 f"them: {cur}.", "A person must pick one. The sorting below is for "
@@ -119,7 +136,7 @@ def report(res: dict) -> list[str]:
     if res.get("draft"):
         out.append(f'The draft (a what-if) replaces the current version. Sentence: "{v["sentence"]}"')
     else:
-        out.append(f'{label.capitalize()} (the current version of the {v["idea"]}), signed by {v["signer"]}: '
+        out.append(f'{label.capitalize()} (the current version of the {v["idea"]}), signed by {_person(v["signer"])}: '
                    f'"{v["sentence"]}"')
     dropped = [short(c["title"]) for c in res["dropped"]]
     out.append("It drops: " + (", ".join(dropped) if dropped else "nothing") + ".")
@@ -161,12 +178,30 @@ def report(res: dict) -> list[str]:
     return out
 
 
-def _parse(argv: list[str]) -> tuple[bool, list[str], str | None]:
-    """(whatif, drops, sentence); raises BadArgument."""
+def _parse(argv: list[str]) -> tuple[bool, list[str], str | None, str]:
+    """(whatif, drops, sentence, pace); raises BadArgument."""
+    pace = "instant"
+    rest: list[str] = []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--pace":
+            if i + 1 >= len(argv):
+                raise BadArgument("--pace needs a pace, such as 20 or \"20x until 11:01:30, 1x\"")
+            pace = argv[i + 1]
+            i += 2
+        else:
+            rest.append(argv[i])
+            i += 1
+    try:
+        session.parse_pace(pace)
+    except session.SessionError as e:
+        raise BadArgument(str(e)) from None
+    argv = rest
     if not argv:
-        return False, [], None
+        return False, [], None, pace
     if argv[0] != "whatif":
-        raise BadArgument(f"unknown argument {argv[0]!r}; use ./try or ./try whatif [--drop NAME ...] [--sentence TEXT]")
+        raise BadArgument(f"unknown argument {argv[0]!r}; use ./try [--pace SPEC] or ./try whatif "
+                          "[--drop NAME ...] [--sentence TEXT]")
     drops: list[str] = []
     sentence = None
     i = 1
@@ -189,7 +224,7 @@ def _parse(argv: list[str]) -> tuple[bool, list[str], str | None]:
             raise BadArgument(f"unknown argument {arg!r}")
     if drops and sentence is None:
         raise BadArgument("--drop needs --sentence TEXT")
-    return True, drops, sentence
+    return True, drops, sentence, pace
 
 
 def _resolve(names: list[str], choices: list[dict]) -> list[str]:
@@ -205,32 +240,55 @@ def _resolve(names: list[str], choices: list[dict]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+def _play_example(root: Path, pace: str) -> Path:
+    """Play the saved example into a fresh copy under `root`; its graph folder."""
+    live = pace != "instant"
+    summary = session.play(EXAMPLE, root, pace=pace, out=(lambda line: print(line, flush=True)) if live else None)
+    if not summary.ok:
+        raise ValueError("the saved example did not play cleanly: " + " ".join(summary.lines()))
+    if live:
+        print("\n".join(summary.lines()) + "\n", flush=True)
+    return summary.path / "graph"
+
+
 def run(argv: list[str], ask=input) -> list[str]:
-    whatif, drops, sentence = _parse(argv)
-    conn = relate.connect(":memory:")
+    whatif, drops, sentence, pace = _parse(argv)
+    root = Path(tempfile.mkdtemp(prefix="try-"))
     try:
-        write_example(conn)
-        current = sorting.current_versions(conn)
-        if len(current) != 1:
-            raise BadArgument("the example has no single current version")
-        vid = current[0]["id"]
-        if not whatif:
-            return report(sorting.sort_version(conn, vid))
-        choices = sorting.live_choices(conn)
-        lines = []
-        if sentence is None:
-            lines = [f"Choices of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]
-            print("\n".join(lines))
-            raw = ask("Which go? (names or numbers, separated by commas): ")
-            drops = [p for p in raw.split(",") if p.strip()]
-            sentence = ask("The draft sentence: ").strip()
-            if not sentence:
-                raise BadArgument("the draft needs a sentence")
-        res = sorting.what_if(conn, vid, sentence, _resolve(drops, choices))
-        return report(res) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
-                                  "the store is exactly as it was."]
+        graph = _play_example(root, pace)
+        conn = relate.connect(str(graph), read_only=True)
+        try:
+            return _answer(conn, whatif, drops, sentence, ask)
+        finally:
+            conn.close()
+    except session.SessionError as e:
+        raise ValueError(str(e)) from None
     finally:
-        conn.close()
+        if os.environ.get("KEEP") == "1":
+            print(f"kept: {root}", file=sys.stderr)
+        else:
+            shutil.rmtree(root, ignore_errors=True)
+
+
+def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask) -> list[str]:
+    current = sorting.current_versions(conn)
+    if len(current) != 1:
+        raise BadArgument("the example has no single current version")
+    vid = current[0]["id"]
+    if not whatif:
+        return report(sorting.sort_version(conn, vid))
+    choices = sorting.live_choices(conn)
+    if sentence is None:
+        lines = [f"Choices of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]
+        print("\n".join(lines))
+        raw = ask("Which go? (names or numbers, separated by commas): ")
+        drops = [p for p in raw.split(",") if p.strip()]
+        sentence = ask("The draft sentence: ").strip()
+        if not sentence:
+            raise BadArgument("the draft needs a sentence")
+    res = sorting.what_if(conn, vid, sentence, _resolve(drops, choices))
+    return report(res) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
+                              "the store is exactly as it was."]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -173,6 +173,10 @@ def verify(key: Ed25519PublicKey, data: bytes, signature_b64: str) -> bool:
     """True only for a good signature; False (never an error) for anything else."""
     try:
         sig = base64.b64decode(signature_b64, validate=True)
+        # one spelling only: the last character of a signature has unused bits, so other
+        # texts decode to the same bytes; a signature is exactly what `sign` writes
+        if base64.b64encode(sig).decode("ascii") != signature_b64:
+            return False
         key.verify(sig, data)
     except (InvalidSignature, binascii.Error, ValueError, TypeError):
         return False

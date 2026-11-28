@@ -997,3 +997,16 @@ def test_person_slip_from_file_refuses_a_bad_file_or_a_mix(tmp_path, capsys):
                      str(tmp_path / "nofile.toml")]) == 1
     assert not (d / "keys" / "maya.key").exists()
     assert "Traceback" not in capsys.readouterr().err
+
+
+def test_a_first_version_may_have_no_reason_but_a_later_one_may_not(world):
+    laptop = world.open(world.laptop)
+    assert world.submit(laptop, first(reason="")).outcome == "accepted"
+    assert parse_statement(first(reason="")).reason == ""
+    for reason in ("", "   "):
+        with pytest.raises(ChangeError, match="needs a reason"):
+            build_statement(MAYA, "laptop", "version-laptop-v2", "idea-laptop-i1", "s", reason,
+                            "version-laptop-v1", ("choice-laptop-matching",),
+                            ("choice-laptop-calendar", "choice-laptop-signin"), [])
+    with pytest.raises(ChangeError, match="needs a sentence"):
+        first(sentence="")

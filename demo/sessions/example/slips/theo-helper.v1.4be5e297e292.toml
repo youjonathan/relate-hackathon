@@ -1,0 +1,16 @@
+helper = "theo-helper"
+version = 1
+key = "zMAHPUD2d00dOwB0TxZJD1Ek0pE7LI4yrOkOiP61qx8="
+copy = "theo"
+allow = [
+  "add Work (title)",
+  "add File (path)",
+  "add Heard (at)",
+  "add Agent (name, tool)",
+  "link Work SERVES Choice",
+  "link Work CHANGED File",
+  "link Heard OF Version",
+  "link Agent HEARD Heard",
+  "link Agent TOOK Work",
+  "link Choice NEEDS Choice",
+]

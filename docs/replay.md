@@ -1,0 +1,57 @@
+# Saved sessions: save, play, pace and reset
+
+A saved session is the signed records of a real session, kept so they can be played again into a fresh copy: one command for a judge (`./try`), the same screen on every retake of the video, and the rehearsal after every build change. The code is `src/gatekeeper/session.py`; the saved example is `demo/sessions/example/`.
+
+## What a saved session holds
+A folder with:
+- `records/<copy>.jsonl`: each copy's own records, exactly what that copy writes to the shared folder (`docs/sync.md`), one file per copy;
+- `slips/`: the owner-signed slips the copies used, each with its `.sig`;
+- `owner.pub`: the owner's public key; `kinds.toml`: the kinds file (`docs/kinds.md`);
+- `session.toml`: `name`, `copies` (the copy names, in the order that breaks ties between equal times), an optional `note`, and an optional clock line.
+
+The clock line is a `[clock]` table with `laptop` and `camera`: one time on the laptop's clock and the matching time on the camera's clock (`11:02:00` and `14:31:05`, or both with a date), so the footage lines up with the records. Play shows the camera time beside each record's time.
+
+No private key is ever saved: not the owner's, not a helper's, not a person's carrier key, and no passkey (a passkey's private key is never in a file). Nothing in a saved session can sign. Play reads the records as data and checks each one as on any arrival.
+
+## Save
+`python -m gatekeeper.session save COPY_DIR... --to FOLDER [--name NAME] [--clap LAPTOP_TIME=CAMERA_TIME] [--note TEXT]`
+
+Reads each live copy folder and never writes to it, and never opens its gatekeeper. It takes each copy's own records from the change log, every slip file, the owner key and the kinds file. It refuses copies that do not share one owner key and one kinds file, two copies with the same name, a target inside a copy, and any target folder that already holds something (saving never overwrites).
+
+## Play
+`python -m gatekeeper.session play FOLDER --into ROOT [--copy NAME] [--pace SPEC]`
+
+Makes a fresh copy at `ROOT/<copy>` (the first copy's name by default; it is a viewer, named `<copy>-replay`, so every saved record, the named copy's own too, arrives from another copy). The fresh copy holds the saved owner key, kinds file and slips, and no private key. Then every saved record from every copy goes through `Gatekeeper.receive`, in the order of the records' own signed times (equal times go by the order of `copies`, then by line), so every signature and slip is checked as on any arrival, and a record that needs an earlier one finds it there. It prints one line per record, the time, the copy, what it did and `accepted`, `refused` or `stopped` (with the reason), then a summary with counts, such as `Played 70 of 70 saved records into maya-replay: 70 accepted, 0 refused, 0 stopped.` It exits 1 if any record was refused or stopped.
+
+A changed byte in a saved record breaks its signature: that record is `stopped`, nothing of it reaches the graph, the summary names it and says not every record was taken. Later records from the same copy are stopped too (a record is missing). A line that is not readable JSON is `stopped` the same way.
+
+`ROOT` must be new, empty, or a folder this program made (it holds a marker file, `.relate-session-root`). A copy that `reset` made and that holds no records yet is filled by the next `play`, so `reset` then `play` repeats as often as wanted; a copy that already holds played records is refused until `reset`. The graph is written by the fresh copy's gatekeeper, which a reader can follow through Relate's read-only server while play runs.
+
+### Times are UTC
+Every time in a saved session, in `--pace`, in `--clap` and in the lines play prints is UTC, as the records hold it. A laptop on Pacific time at 11:00 signs 19:00Z, so a pace for that session says `until 19:01:30`, and a `--clap` laptop time is the UTC time, not the laptop's wall clock. A time is `HH:MM:SS` (on the date of the first record) or a full `2026-11-28T11:01:30Z`, which a session that crosses midnight needs. An `until` outside the session's first-to-last record times is refused with a line giving that range in UTC.
+
+### Pace
+`--pace` gives the speed, in times faster than real time:
+- `instant` (the default): no waiting;
+- a number, `20` or `20x`: 20 times faster;
+- stretches, `20x until 11:01:30, 1x until 11:03:00, 20x`: each `until` is a time on the session's own clock (`HH:MM`, `HH:MM:SS` or `2026-11-28T11:01:30Z`), the times run forward, and the last stretch has no `until`. A stretch may be `instant`.
+
+Each record is shown at the real time the pace gives it, counted from the first record and kept against the clock, so a slow record never makes the later ones late.
+
+## Reset
+`python -m gatekeeper.session reset FOLDER --into ROOT`
+
+Puts `ROOT` back to the session's starting point: the fresh copies (the ones `ROOT` held) with the saved slips and no records. It refuses a `ROOT` that has no marker file this program wrote, one made for another session, a link, and one with a copy in use. The old folder is set aside beside it as `ROOT.before-reset-<time>`; nothing is deleted.
+
+## `./try`
+`./try` plays `demo/sessions/example/` into a fresh temporary copy, instantly and silently, and prints the sorting of its current version: who stops, is warned, carries on and has not heard, each with its query, and the coverage line (`docs/sorting.md`). `./try whatif` works on that copy and saves nothing. `./try --pace 20` (or any pace) shows each record as it arrives, then the summary, then the same report. The copy is removed at the end; `KEEP=1` keeps it and prints where. The sorting names a version as `version 2`; the id behind it is `version-maya-2` (a version made on Maya's copy), which the printed queries show.
+
+## The example session
+`demo/sessions/example/` is `team_example.py`'s weekend played through three real gatekeepers, one per laptop: Maya's, Theo's and Priya's. Each laptop's helpers write through that laptop's one helper identity (`maya-helper`, `theo-helper`, `priya-helper`), under a slip bound to that copy. Maya signs version 1 at 11:00:00 and version 2 at 11:02:00 with a passkey; the helpers that hear version 2 do so at 11:02:07. The copies swap records through a temporary shared folder. Only the facts of `team_example.py` are used: its choices, links, helpers, work, files, and the times of version 2 and of the helpers hearing it. Version 1's time (11:00:00) and the times of the helpers' work (11:00:05 to 11:00:58) are made for the example by the script; they are not from `team_example.py`. Two texts come from outside `team_example.py`. Version 1's sentence (`Shift Match: an app where volunteers pick food-bank shifts`) and version 2's reason (`most of their volunteers are over 60 and will not install an app; they answer text messages`) are the words of the team setup plan. Version 2's sentence is `team_example.py`'s own. Version 1 has no reason: the plan gives none, and an idea's first version may have none (`docs/changes.md`). Theo and Priya do not sign anything, so their `WORKS_FOR` links to a person are not in it.
+
+The example's keys and passkeys are software keys made for the example: the owner, helper and carrier keys come from fixed words in `demo/sessions/make_example.py`, and Maya's passkey is a software passkey (`docs/passkeys.md`) with a fixed key and fixed signatures. They protect nothing, and none of their private keys is in the saved folder. `session.toml` says so.
+
+`PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/sessions/make_example.py [--to FOLDER]` makes it again (it refuses a folder that already holds something). With the fixed keys, the fixed clock and fixed ids, two runs give the same files, byte for byte.
+
+## Tests
+`tests/test_session.py` checks that the saved example is what the script makes and holds no private key, that two plays give the same graph, the same arrivals step for step and the same report, that a changed byte stops its record, that a pace keeps to its times (on a fake clock and in real time), and save and reset. `tests/test_try.py` checks `./try`.
