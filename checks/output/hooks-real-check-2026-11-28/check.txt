@@ -1,0 +1,7 @@
+claude-code Agents in the laptop's graph: 1
+Agent agent-laptop-aa61a88242646856 (proj 3544ae3e)
+  works: 'drag handles' serves ['choice-laptop-drag']; files ['one.txt']
+  heard: version-laptop-v1 at 2026-11-28T22:17:53Z
+  heard: version-laptop-v2 at 2026-11-28T22:18:32Z
+signed.json: {   "at": "14:18:27",   "outcome": {     "outcome": "accepted",     "helper": "maya",     "seq": 10,     "item_id": "version-laptop-v2",     "headline": "maya: maya signed version version-laptop-v2",     "reason": "maya signed version version-laptop-v2.",     "missing": [],     "slip_version": 1,     "current_value": null   } }
+RESULT: PASS: 1 claude-code Agent(s); task taken; one.txt recorded; Heard item for version-laptop-v2 exists

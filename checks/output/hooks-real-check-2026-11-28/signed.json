@@ -1,0 +1,14 @@
+{
+  "at": "14:18:27",
+  "outcome": {
+    "outcome": "accepted",
+    "helper": "maya",
+    "seq": 10,
+    "item_id": "version-laptop-v2",
+    "headline": "maya: maya signed version version-laptop-v2",
+    "reason": "maya signed version version-laptop-v2.",
+    "missing": [],
+    "slip_version": 1,
+    "current_value": null
+  }
+}

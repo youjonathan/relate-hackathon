@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONPATH=~/Projects/relate-hackathon/src DO_NOT_TRACK=1 RELATE_PROGRAM=~/Projects/relate-hackathon/.tools/relate ~/Projects/relate-hackathon/.venv/bin/python -m gatekeeper.hooks run --copy ~/Projects/relate-hooks-desktop-check-20261128/world/laptop --mode tell --person maya",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONPATH=~/Projects/relate-hackathon/src DO_NOT_TRACK=1 RELATE_PROGRAM=~/Projects/relate-hackathon/.tools/relate ~/Projects/relate-hackathon/.venv/bin/python -m gatekeeper.hooks run --copy ~/Projects/relate-hooks-desktop-check-20261128/world/laptop --mode tell --person maya",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONPATH=~/Projects/relate-hackathon/src DO_NOT_TRACK=1 RELATE_PROGRAM=~/Projects/relate-hackathon/.tools/relate ~/Projects/relate-hackathon/.venv/bin/python -m gatekeeper.hooks run --copy ~/Projects/relate-hooks-desktop-check-20261128/world/laptop --mode tell --person maya",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

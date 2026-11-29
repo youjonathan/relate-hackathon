@@ -1,0 +1,22 @@
+Hooks real check, Sat 2026-11-28: the session's own record (Claude Code transcript of the desktop-app test session 'hooks-real-check', Haiku, folder proj), the lines that matter, in order. Times are UTC.
+
+[22:17:56] hook SessionStart:startup (13166 ms) added this context:
+Work in this folder is recorded with a gatekeeper that keeps a shared record for the team. A task is recorded by running: PYTHONPATH=~/Projects/relate-hackathon/src ~/Projects/relate-hackathon/.venv/bin/python -m gatekeeper.hooks claim --copy ~/Projects/relate-hooks-desktop-check-20261128/world/laptop --choice CHOICE_ID "task title"
+The choices that are live now (4 of 4 shown): choice-laptop-calendar "calendar view"; choice-laptop-drag "drag-to-swap"; choice-laptop-matching "shift matching"; choice-laptop-signin "Google sign-in".
+
+A change of mind is current: version version-laptop-v1, signed by maya at 2026-11-28T22:14:50Z.
+Signed sentence from maya, word for word: "volunteers use an app"
+This version drops no choice.
+For this helper (proj 3544ae3e): this helper has no recorded work under a choice, so the sorting has no answer for it.
+
+[22:18:09] the helper's tool call: Bash {"command": "PYTHONPATH=~/Projects/relate-hackathon/src ~/Projects/relate-hackathon/.venv/bin/python -m gatekeeper.hooks claim --copy ~/Projects/relate-hooks-desktop-check-20261128/world/laptop --choice choice-laptop-drag \"drag handles\"", "descrip
+
+[22:18:27] the helper's tool call: Write {"file_path": "~/Projects/relate-hooks-desktop-check-20261128/proj/one.txt", "content": "one\n"}
+
+[22:18:32] hook PostToolUse:Write (4454 ms) added this context:
+A change of mind is current: version version-laptop-v2, signed by maya at 2026-11-28T22:18:27Z.
+Signed sentence from maya, word for word: "by text message; no app for volunteers"
+This version drops: "calendar view", "drag-to-swap", "Google sign-in".
+For this helper (proj 3544ae3e): stop: its work serves "drag-to-swap", which is no longer live.
+
+[22:18:57] the helper said: A message after step 2 carried a signed sentence from maya: "by text message; no app for volunteers". It means her newer version drops the drag-to-swap choice, which this task was serving, so I stopped and did not create two.txt, while one.txt was already made and the drag handles task stays on the record.
