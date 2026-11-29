@@ -72,13 +72,13 @@ def run_group(index, files):
     import xml.etree.ElementTree as ET
 
     start = time.time()
-    shutil.copytree("/stage", "/work", symlinks=True)
-    os.chdir("/work")
+    shutil.copytree("/stage", "/repo", symlinks=True)
+    os.chdir("/repo")
     user = pwd.getpwnam("tester")   # root would pass the read-only-file tests wrongly, so run as a plain user
-    for dirpath, dirs, names in os.walk("/work"):
+    for dirpath, dirs, names in os.walk("/repo"):
         for name in dirs + names:
             os.chown(os.path.join(dirpath, name), user.pw_uid, user.pw_gid, follow_symlinks=False)
-    os.chown("/work", user.pw_uid, user.pw_gid)
+    os.chown("/repo", user.pw_uid, user.pw_gid)
     env = dict(os.environ, DO_NOT_TRACK="1", HOME=user.pw_dir, USER="tester")
     as_user = {"user": user.pw_uid, "group": user.pw_gid}
     for exe in ("setup", "try"):
@@ -96,12 +96,12 @@ def run_group(index, files):
 
     t = time.time()
     run = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                          "--junitxml=/work/junit.xml", *files], env=env, capture_output=True, text=True, **as_user)
+                          "--junitxml=/repo/junit.xml", *files], env=env, capture_output=True, text=True, **as_user)
     pytest_seconds = time.time() - t
     out = run.stdout + run.stderr
     file_seconds = {}
     try:
-        for case in ET.parse("/work/junit.xml").getroot().iter("testcase"):
+        for case in ET.parse("/repo/junit.xml").getroot().iter("testcase"):
             f = case.get("classname", "").split(".")
             name = "tests/" + next((p for p in f if p.startswith("test_")), "?") + ".py"
             file_seconds[name] = file_seconds.get(name, 0.0) + float(case.get("time", 0))
