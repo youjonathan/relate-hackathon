@@ -84,7 +84,8 @@ class AlwaysOn:
         self._info = {"last_change": 0, "own_records": 0, "positions": {}}
         self._ops = {"status": self._op_status, "submit": self._op_submit,
                      "change": self._op_change, "preview": self._op_preview,
-                     "sync": self._op_sync, "ping": self._op_ping}
+                     "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
+                     "start": self._op_start, "choice": self._op_choice}
 
     # -- state file --
 
@@ -356,6 +357,48 @@ class AlwaysOn:
         if not isinstance(statement, str):
             return _error("a preview needs a statement (text)")
         return {"ok": True, "preview": self.gk.preview_change(statement)}
+
+    def _read(self, fn):
+        """Run a read-only question on the writer thread, on the store's own connection, so it
+        never overlaps a write. `fn` gets the connection and the last change number."""
+        return self.gk._call(lambda: fn(self.gk._store.connection, self.gk._next_n - 1))
+
+    def _view(self, request, with_live: bool) -> dict:
+        agent, person = request.get("agent"), request.get("person")
+        since = request.get("since")
+        if not isinstance(agent, str) or not agent:
+            return _error('this needs an "agent" (text)')
+        if person is not None and not isinstance(person, str):
+            return _error('"person" is text or nothing')
+        if not isinstance(request.get("all", False), bool):
+            return _error('"all" is true or false')
+        if since is not None and (not isinstance(since, int) or isinstance(since, bool)):
+            return _error('"since" is a change number or nothing')
+        from . import hooks  # the one place the answer's shape is made, shared with the hook's old path
+
+        def read(conn, last):
+            if since is not None and since == last:
+                return {"ok": True, "last_change": last, "unchanged": True}
+            view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
+            return {"ok": True, "last_change": last, "view": view}
+        return self._read(read)
+
+    def _op_unheard(self, request) -> dict:
+        """The current versions this agent has not heard, each with the sorting's answer for it
+        (every version's answer when `all`), whether the person exists. Never writes."""
+        return self._view(request, with_live=False)
+
+    def _op_start(self, request) -> dict:
+        """What a session's start needs: `unheard` and the live choices. Never writes."""
+        return self._view(request, with_live=True)
+
+    def _op_choice(self, request) -> dict:
+        choice = request.get("id")
+        if not isinstance(choice, str) or not choice:
+            return _error('this needs an "id" (text)')
+        from . import sorting
+        return self._read(lambda conn, last: {"ok": True, "found": bool(sorting.run(
+            conn, "MATCH (c:Choice {id: $id}) RETURN c.id AS id", {"id": choice}))})
 
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}
