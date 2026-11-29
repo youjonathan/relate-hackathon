@@ -117,7 +117,7 @@ Each part below is short; the doc has the full rules.
 
 How much each covers: the real hooks check covers 1 helper, in the `tell` setting, so the helper was told and chose to stop; the hooks did not block it. The `stop` setting, which refuses a tool call, is tested with hook JSON in `tests/test_hooks.py`, not with a real Claude Code session. The tests of the whole example use scripted helpers.
 
-The tests above are in `tests/`; run them with `.venv/bin/python -m pytest -q`. That run leaves out the `realtime` tests, which measure the real clock (`.venv/bin/python -m pytest -m realtime`, on a quiet machine). This README does not report a pass of the whole suite: it was not re-run when this text was written.
+The tests above are in `tests/`; run them with `.venv/bin/python -m pytest -q`. That run leaves out the `realtime` tests, which measure the real clock (`.venv/bin/python -m pytest -m realtime`, on a quiet machine). The whole suite was run on Modal (Linux x86_64, 6 containers, each with `./setup` and the real Linux `relate` program) at commit `0706f87`: 1302 passed, 1 deselected (the one `realtime` test), in `checks/output/full-suite-modal-2026-11-29-021831Z.txt`; the same count passed on the Mac (1302 passed, 1 deselected). `checks/README.md` lists the Linux differences the first Modal runs found. The `realtime` test was not run on Modal.
 
 ### Not yet
 

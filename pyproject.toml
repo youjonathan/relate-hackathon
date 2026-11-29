@@ -1,5 +1,7 @@
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "-m 'not realtime'"
-markers = ["realtime: measures the real clock, so a busy machine can fail it; run with -m realtime"]
+markers = [
+  "realtime: measures the real clock, so a busy machine can fail it; left out unless run with -m realtime",
+  "quick: the core safety checks; whole modules listed in tests/conftest.py; run with -m quick",
+]

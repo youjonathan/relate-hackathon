@@ -10,7 +10,8 @@ Then `./try`. `./setup` makes `.venv` (with `uv`, or a Python 3.11 to 3.13 on th
 
 ## Run
 - Checks: `.venv/bin/python checks/<name>.py 2>&1 | tee checks/output/<name>.txt` (see `checks/README.md`).
-- Tests: `.venv/bin/python -m pytest`
+- Quick tests, at every merge: `.venv/bin/python -m pytest -m quick` (the core safety checks, whole modules listed in `tests/conftest.py`: signatures, permission slips, refusals, replay and rebuild, sync arrival; 875 tests, 142 s on the busy Mac) plus the piece's own test files on the same command line, e.g. `pytest -m quick tests/test_mine.py`. A file that is already in the quick list is not run twice.
+- Full tests: `.venv/bin/python -m pytest` runs every test (minus `realtime`); use it once a day, at Tuesday's gate, at Thursday's freeze, and when a merge touches the gatekeeper's own files. On the Mac it takes 10 to 25 minutes, so run it on Modal: `/opt/miniconda3/bin/modal run checks/modal_tests.py` (6 containers of 2 CPUs and 2 GB, about 2.5 minutes, about 16 CPU-minutes; `--estimate-only` prints the size and runs nothing). It sends the tracked files only, so commit first. The output, with the commit tested, goes to `checks/output/full-suite-modal-<UTC date and time>.txt`, and per-file times to `checks/modal_timings.json`.
 - Real-time tests (they measure the real clock, so run them on a quiet machine): `.venv/bin/python -m pytest -m realtime`
 - The dark line scene (makes one helper miss a signed change on purpose, then brings it back): `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.darkline scene ROOT --kind gatekeeper|helper` (ROOT a new, empty folder; `docs/darkline.md`).
 - Run the `relate` program with `DO_NOT_TRACK=1` in its environment (it sends anonymous usage metrics otherwise; see `docs/relate-notes.md`).
