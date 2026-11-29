@@ -88,13 +88,16 @@ def test_the_reads_never_write(world, ups):
     up = stopped_helper(world, ups)
     before = up.call({"op": "status"})["status"]["last_change"]
     log = (world.laptop / "changes.jsonl").read_bytes()
-    for _ in range(3):
+    graph_before = snapshot_of(world, up)
+    for _ in range(25):
         asked(world.laptop, agent_id(world), all_=True, start=True)
         asked(world.laptop, "agent-nobody")
         assert client.call(world.laptop, {"op": "choice", "id": CHOICE_DRAG})["found"] is True
         assert client.call(world.laptop, {"op": "choice", "id": "choice-nope"})["found"] is False
     assert up.call({"op": "status"})["status"]["last_change"] == before
     assert (world.laptop / "changes.jsonl").read_bytes() == log
+    # and the whole graph is the same, node for node and link for link
+    assert snapshot_of(world, up) == graph_before
 
 
 def test_a_read_that_asks_since_the_last_change_says_unchanged(world, ups):
@@ -146,3 +149,87 @@ def test_down_and_no_answer_behave_as_before(world, tmp_path):
     out, code, err = hook(world, "SessionStart", extra={"source": "startup"})
     assert out is None and code == 0, err
     assert (world.laptop / "pending.jsonl").exists()
+
+
+def snapshot_of(world, up):
+    """The whole graph, every node with its labels and properties and every link, read through
+    Relate's read-only server."""
+    conn = ReadOnlyConnection(world.laptop / "graph")
+    try:
+        nodes = sorting.run(conn, "MATCH (n) RETURN labels(n) AS l, properties(n) AS p ORDER BY toString(properties(n))")
+        links = sorting.run(conn, "MATCH (a)-[r]->(b) RETURN a.id AS a, type(r) AS t, b.id AS b ORDER BY a, t, b")
+    finally:
+        conn.close()
+    return json.dumps([nodes, links], sort_keys=True, default=str)
+
+
+class OlderUp:
+    """A stand-in for an `up` that started before the read operations existed: it sits in front of
+    the real one (a folder of its own with the real graph linked in), passes everything on and
+    answers the new operations with "unknown op"."""
+
+    def __init__(self, world, folder):
+        import os, shutil, socket, threading
+        self.dir = folder
+        folder.mkdir()
+        for name in ("copy.toml", "kinds.toml"):
+            shutil.copy(world.laptop / name, folder / name)
+        os.symlink(world.laptop / "graph", folder / "graph")
+        self.real, self.seen = world.laptop, []
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        with client.socket_address(folder / "gatekeeper.sock") as address:
+            self.sock.bind(address)
+        self.sock.listen(8)
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        import threading
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+
+    def serve(self, conn):
+        with conn, conn.makefile("rb") as r:
+            for line in r:
+                req = json.loads(line)
+                self.seen.append(req["op"])
+                if req["op"] in ("unheard", "start", "choice"):
+                    ans = {"ok": False, "error": f"unknown op {req['op']!r}"}
+                else:
+                    ans = client.call(self.real, req, timeout=20)
+                conn.sendall(json.dumps(ans).encode() + b"\n")
+
+    def close(self):
+        self.sock.close()
+
+
+def run_front(world, front, event, extra=None, session=SESSION):
+    data = {"session_id": session, "cwd": str(folder_of(world)), "hook_event_name": event, **(extra or {})}
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", str(front), "--mode", "tell",
+                           "--person", MAYA], input=json.dumps(data), capture_output=True, text=True,
+                          cwd=folder_of(world), env=ENV, timeout=120)
+    return (json.loads(done.stdout) if done.stdout.strip() else None), done.stderr
+
+
+def test_an_older_up_still_tells_the_helper_and_asks_for_a_restart(world, ups):
+    up = stopped_helper(world, ups)
+    front = OlderUp(world, world.tmp / "front")
+    try:
+        out, err = run_front(world, front.dir, "PostToolUse", write_tool(folder_of(world) / "x.py"))
+        assert "restart `up`" in err and err.count("restart") == 1
+        # the helper is told, as it is by a current `up`, and the first line says what to do
+        assert "by text message; no app for volunteers" in context(out) and "stop:" in context(out)
+        assert "unheard" in front.seen
+        out, err = run_front(world, front.dir, "SessionStart", {"source": "startup"}, session="77777777-aaaa-0000-0000-000000000000")
+        assert "restart `up`" in err and "The choices that are live now" in context(out)
+        # a claim looks the choice up the old way, and refuses a choice that is not there
+        done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(front.dir), "--choice",
+                               "choice-laptop-nope", "--session", SESSION, "x"], capture_output=True, text=True,
+                              cwd=folder_of(world), env=ENV, timeout=120)
+        assert done.returncode == 1 and "no choice has the id" in done.stderr and "restart `up`" in done.stderr
+        assert "choice" in front.seen
+    finally:
+        front.close()

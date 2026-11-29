@@ -56,6 +56,14 @@ SLIP_LINES = (
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person")
 
 
+UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
+
+
+def restart_note() -> None:
+    print("hooks: the running gatekeeper is older than this code; restart `up` to make hooks fast",
+          file=sys.stderr)
+
+
 class HooksError(Exception):
     """A plain reason a command cannot go on."""
 
@@ -264,6 +272,17 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     return view
 
 
+def read_choice(copy_dir, choice_id: str) -> bool:
+    """Whether a Choice has this id, through Relate's read-only server."""
+    from . import sorting
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        return bool(sorting.run(conn, "MATCH (c:Choice {id: $id}) RETURN c.id AS id", {"id": choice_id}))
+    finally:
+        conn.close()
+
+
 def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool) -> dict:
     """`view_on` through Relate's live read-only server (`pagedata.ReadOnlyConnection`): the way
     the hooks read before they asked `up`. Kept so a test can compare the two."""
@@ -415,6 +434,8 @@ class Run:
         answer = self.gate.call({"op": "start" if start else "unheard", "agent": self.agent_id,
                                  "person": self.person_id, "all": all_versions,
                                  "since": cached.get("last_change") if usable else None})
+        if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+            return self.view_by_server(ag, all_versions)
         if answer is None or not answer.get("ok"):
             return None
         if answer.get("unchanged") and usable:
@@ -423,6 +444,21 @@ class Run:
         if not isinstance(view, dict):
             return None
         view.update(last_change=answer.get("last_change"), all=all_versions)
+        ag["view"] = view
+        return view
+
+    def view_by_server(self, ag: dict, all_versions: bool) -> dict | None:
+        """A running `up` that does not know the read operations (it started before this code was
+        installed): read through Relate's read-only server instead, so the helper is still told."""
+        restart_note()
+        status = self.gate.call({"op": "status"})
+        if status is None or not status.get("ok"):
+            return None
+        try:
+            view = read_view(self.copy, self.agent_id, self.person_id, all_versions)
+        except Exception:
+            return None
+        view.update(last_change=status["status"].get("last_change"), all=all_versions)
         ag["view"] = view
         return view
 
@@ -636,9 +672,14 @@ def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = 
         try:
             if not gate.down:
                 answer = gate.call({"op": "choice", "id": choice})
-                if answer is not None and not answer.get("ok"):
+                if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+                    restart_note()
+                    found = read_choice(copy, choice)
+                elif answer is not None and not answer.get("ok"):
                     raise HooksError(f"the gatekeeper could not look for the choice: {answer.get('error')}")
-                if answer is not None and not answer.get("found"):
+                else:
+                    found = answer is None or bool(answer.get("found"))
+                if not found:
                     raise HooksError(f"no choice has the id {choice}; the task was not recorded")
             run.register()
             work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
