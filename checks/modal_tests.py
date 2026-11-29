@@ -76,6 +76,7 @@ def run_group(index, files):
     start = time.time()
     shutil.copytree("/stage", REPO_IN_BOX, symlinks=True, dirs_exist_ok=True)
     os.chdir(REPO_IN_BOX)
+    os.chmod("/tmp", 0o1777)   # the plain user needs a writable /tmp
     user = pwd.getpwnam("tester")   # root would pass the read-only-file tests wrongly, so run as a plain user
     for dirpath, dirs, names in os.walk(REPO_IN_BOX):
         for name in dirs + names:
