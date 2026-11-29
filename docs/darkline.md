@@ -17,12 +17,12 @@ python -m gatekeeper.darkline back --kind helper
 ```
 Each prints one line saying exactly what it did, with the process ids. A check that fails prints one line starting `refused:` and exits 1; nothing is stopped or started.
 
-- `miss --kind gatekeeper` reads `DIR/state.json`, which must say `"up": true`, and takes the process id from it. `ps -p PID -o command=` must show `-m gatekeeper up` followed by that copy folder. It saves the process's arguments in `.darkline-NAME.json` beside the copy (never inside it), looks once more that the process is still the same one, and sends SIGKILL to that one process id.
-- `miss --kind helper` takes the process id the caller gives. `ps -p PID -o command=` must show the helper program (`-m gatekeeper.darkline helper-program`) with `--folder FOLDER`. Then SIGKILL to that one process id.
-- `back --kind gatekeeper` starts `up` again with the saved arguments, refuses if an `up` for the copy is already running, and waits until it answers. The program is the Python that runs the command; every argument after it is as saved, because `ps` shows a macOS Python by its real path, which has left the virtual environment.
+- `miss --kind gatekeeper` reads `DIR/state.json`, which must say `"up": true`, and takes the process id from it. `ps -p PID -o command=` is read as one text, never split at spaces (folders such as "Obsidian Vault" are fine). It must be exactly `PYTHON -m gatekeeper up DIR --shared SHARED --helper NAME [--every N]`: the words come right after a Python program, DIR is an absolute path equal to the copy asked for (a relative or short name is refused), and `--every` is a whole number. It saves the copy, shared folder, helper name and `--every` in `.darkline-NAME.json` beside the copy (never inside it), looks once more that the process is still the same one, and sends SIGKILL to that one process id.
+- `miss --kind helper` takes the process id the caller gives. `ps -p PID -o command=` must be exactly the helper program's command (`PYTHON -m gatekeeper.darkline helper-program --copy ... --folder FOLDER ...`) with the absolute `FOLDER`. Then SIGKILL to that one process id.
+- `back --kind gatekeeper` builds the command from known parts, never from saved text: this Python, `-m gatekeeper up`, the copy folder, `--shared`, `--helper` and `--every`. Each saved part is checked: the copy and shared folders exist and are absolute, the helper name fits the helper-name rule, `--every` is a whole number. It refuses if an `up` for the copy is already running, and waits until the new one answers; if it does not answer in time it stops the one it started and says so.
 - `back --kind helper` starts nothing. The helper's next session starts as any session does. A session resumed with the same session id is the same Agent, is told at its start and lights its own line; a session with a new id is a new Agent, and the old one stays dark.
 
-Neither command ever stops anything but the one process id it checked. Neither uses a process name or pattern.
+The scene needs Theo's line to exist and be dark; a missing line fails the check. Neither command ever stops anything but the one process id it checked. Neither uses a process name or pattern.
 
 ## The scene
 ```
@@ -40,7 +40,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.darkline scene ROOT
 
 At each point it prints what `pagedata` reads on Maya's copy for each helper: heard or not heard, and the line lit or dark, with how many helpers that covers. At the end it prints the label of every piece of work, from Maya's change log, with the files each took. The names, texts and files come from `team_example.py` and the saved example session (`demo/sessions/example/`); its two signed statements are used word for word, signed again with a passkey made for the scene. Kind gatekeeper ends with Google sign-in "built before the change" (Maya's copy had read it when she signed), drag-to-swap "built before it heard", and reminders "built before the change". Kind helper has no work in between, so its helper has one piece, "built before the change".
 
-The scene ends with one line per check and `RESULT: PASS` or `RESULT: FAIL`, and its exit code says which. It stops every `up` and helper program it started, each by its own process, before it returns. `run_scene` gives the same information as data (`points`, `works`, `checks`, `pids`).
+The scene ends with one line per check and `RESULT: PASS` or `RESULT: FAIL`, and its exit code says which. It stops every `up` and helper program it started, each through its own process handle (it never looks a process up by its command line), before it returns, including when a step fails. Each `up` is on its clean-up list the moment it starts. `run_scene` gives the same information as data (`points`, `works`, `checks`, `pids`).
 
 ## What is real and what is made on purpose
 - Real: both gatekeepers (`up`), the hooks program run through its own shell line (`hooks.hook_command`) with the same JSON on stdin as Claude Code gives it, the claim command, notes taken while down, sync and the waiting rule, the sorting, the labels, `pagedata`, Maya's signed change checked by every rule.

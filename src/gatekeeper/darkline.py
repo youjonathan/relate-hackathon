@@ -19,6 +19,7 @@ passkey is a software passkey made for the scene; it protects nothing.
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -58,14 +59,15 @@ class DarkLineError(Exception):
 
 # ---- looking at a process -----------------------------------------------------------------
 
-def command_of(pid: int) -> list[str] | None:
-    """The command line of a process as `ps -p PID -o command=` shows it, in words, or None."""
+def command_of(pid: int) -> str | None:
+    """The command line of a process as `ps -p PID -o command=` shows it, as one text (it is never
+    split at spaces: a folder may have spaces in its name), or None."""
     try:
         done = subprocess.run(["ps", "-p", str(int(pid)), "-o", "command="], capture_output=True, text=True)
     except (OSError, ValueError):
         return None
     text = done.stdout.strip()
-    return text.split() if done.returncode == 0 and text else None
+    return text if done.returncode == 0 and text else None
 
 
 def alive(pid: int) -> bool:
@@ -83,34 +85,33 @@ def alive(pid: int) -> bool:
     return bool(state) and not state.startswith("Z")
 
 
-def _after(words: list[str], *marks: str) -> int | None:
-    """The index just after the first place `marks` appear in a row in `words`."""
-    n = len(marks)
-    for i in range(len(words) - n + 1):
-        if tuple(words[i:i + n]) == marks:
-            return i + n
-    return None
+# the program is a Python (a path to a file whose name begins with Python); the words follow it at once
+_PROGRAM = r"(?P<prog>/(?:[^/\n]+/)*[Pp]ython[0-9.]*)"
+_UP = re.compile(_PROGRAM + rf" -m {re.escape(PKG)} up (?P<copy>.+?) --shared (?P<shared>.+) "
+                 r"--helper (?P<helper>\S+)(?: --every (?P<every>\S+))?")
+_HELPER = re.compile(_PROGRAM + rf" -m {re.escape(HELPER_MARK)} helper-program --copy (?P<copy>.+?) "
+                     r"--folder (?P<folder>.+?) --person (?P<person>[a-z0-9-]+) --session (?P<session>\S+) "
+                     r"--mode (?P<mode>record|tell|stop)")
 
 
-def _flag(words: list[str], name: str) -> str | None:
-    i = _after(words, name)
-    return words[i] if i is not None and i < len(words) else None
+def _same_folder(given: str, wanted: Path) -> bool:
+    """The command line names the folder by an absolute path equal to the one asked for."""
+    return os.path.isabs(given) and Path(given).resolve() == wanted
 
 
-def is_up_of(words: list[str] | None, copy: Path) -> bool:
-    """True if the command line is `... -m gatekeeper up DIR ...` for this copy folder."""
-    if not words:
-        return False
-    i = _after(words, "-m", PKG, "up")
-    return i is not None and i < len(words) and Path(words[i]).resolve() == copy
+def parse_up(text: str | None, copy: Path) -> dict | None:
+    """The parts of `PYTHON -m gatekeeper up DIR --shared SHARED --helper NAME [--every N]` if that
+    is exactly the command line and DIR is the absolute path of `copy`; otherwise None."""
+    m = _UP.fullmatch(text) if text else None
+    if not m or not Path(m["prog"]).is_file() or not _same_folder(m["copy"], copy):
+        return None
+    return {"copy": str(copy), "shared": m["shared"], "helper": m["helper"], "every": m["every"]}
 
 
-def is_helper_of(words: list[str] | None, folder: Path) -> bool:
-    """True if the command line is the scene's scripted helper program in this working folder."""
-    if not words or _after(words, "-m", HELPER_MARK, "helper-program") is None:
-        return False
-    given = _flag(words, "--folder")
-    return given is not None and Path(given).resolve() == folder
+def is_helper_of(text: str | None, folder: Path) -> bool:
+    """True if the command line is exactly the scene's scripted helper program for this folder."""
+    m = _HELPER.fullmatch(text) if text else None
+    return bool(m) and Path(m["prog"]).is_file() and _same_folder(m["folder"], folder)
 
 
 def _wait_gone(pid: int, seconds: float = 15.0) -> bool:
@@ -159,13 +160,20 @@ def miss_gatekeeper(copy_dir) -> str:
     words = command_of(pid)
     if words is None:
         raise DarkLineError(f"process id {pid} (from state.json) is not running; nothing was stopped")
-    if not is_up_of(words, copy):
-        raise DarkLineError(f"process id {pid} (from state.json) is not `{PKG} up` for {copy}; nothing was stopped")
+    parts = parse_up(words, copy)
+    if parts is None:
+        raise DarkLineError(f"process id {pid} (from state.json) is not `{PKG} up` for {copy}, started with "
+                            "the absolute path of the copy; nothing was stopped")
+    if parts["every"] is not None and not parts["every"].isdigit():
+        raise DarkLineError(f"process id {pid} was started with --every {parts['every']}, which is not a whole "
+                            "number of seconds, so `back` could not start it again; nothing was stopped")
     path = saved_path(copy)
     tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps({"copy": str(copy), "argv": words, "stopped_pid": pid}, indent=2) + "\n", encoding="utf-8")
+    saved = {"copy": parts["copy"], "shared": parts["shared"], "helper": parts["helper"],
+             "every": int(parts["every"]) if parts["every"] else None, "stopped_pid": pid}
+    tmp.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
-    _kill_checked(pid, lambda w: is_up_of(w, copy))
+    _kill_checked(pid, lambda w: parse_up(w, copy) is not None)
     if not _wait_gone(pid):
         raise DarkLineError(f"sent SIGKILL to process id {pid} but it is still running")
     return (f"missed (gatekeeper): stopped `{PKG} up` for {copy} (process id {pid}) with SIGKILL; "
@@ -190,9 +198,24 @@ def miss_helper(pid, folder) -> str:
             "nothing else was stopped")
 
 
+def _saved_parts(saved, copy: Path) -> dict | None:
+    """The saved parts, each checked on its own, or None. Nothing in the file is ever run as it stands."""
+    if not isinstance(saved, dict) or saved.get("copy") != str(copy) or not os.path.isabs(saved["copy"]):
+        return None
+    shared, helper, every = saved.get("shared"), saved.get("helper"), saved.get("every")
+    if not (isinstance(shared, str) and os.path.isabs(shared) and Path(shared).is_dir() and copy.is_dir()):
+        return None
+    if not (isinstance(helper, str) and slips.HELPER_NAME.fullmatch(helper)):
+        return None
+    if every is not None and (not isinstance(every, int) or isinstance(every, bool) or every < 1):
+        return None
+    return {"shared": shared, "helper": helper, "every": every}
+
+
 def back_gatekeeper(copy_dir) -> tuple[str, subprocess.Popen]:
-    """Start `up` again with the arguments `miss` saved. Waits until it answers. Returns the
-    one line to print and the process."""
+    """Start `up` again, built from known parts (this Python, `-m gatekeeper up`, the copy folder,
+    `--shared`, `--helper` and `--every`) that `miss` saved and that are checked one by one. Waits
+    until it answers. Returns the one line to print and the process."""
     copy = Path(copy_dir).resolve()
     path = saved_path(copy)
     try:
@@ -200,22 +223,24 @@ def back_gatekeeper(copy_dir) -> tuple[str, subprocess.Popen]:
     except (OSError, ValueError):
         raise DarkLineError(f"{path} cannot be read, so there is nothing saved to start again; "
                             "nothing was started") from None
-    argv = saved.get("argv") if isinstance(saved, dict) else None
-    if (not isinstance(argv, list) or not all(isinstance(a, str) for a in argv)
-            or saved.get("copy") != str(copy) or not is_up_of(argv, copy)):
-        raise DarkLineError(f"{path} does not hold the arguments of `{PKG} up` for {copy}; nothing was started")
+    parts = _saved_parts(saved, copy)
+    if parts is None:
+        raise DarkLineError(f"{path} does not hold the arguments of `{PKG} up` for {copy} (the copy and shared "
+                            "folders must exist and be absolute, the helper name a helper name, --every a whole "
+                            "number); nothing was started")
     try:
         state = json.loads((copy / "state.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         state = {}
     running = state.get("pid") if isinstance(state, dict) and state.get("up") is True else None
-    if isinstance(running, int) and alive(running) and is_up_of(command_of(running), copy):
+    if isinstance(running, int) and alive(running) and parse_up(command_of(running), copy) is not None:
         raise DarkLineError(f"`{PKG} up` for {copy} is already running (process id {running}); nothing was started")
+    argv = [sys.executable, "-m", PKG, "up", str(copy), "--shared", parts["shared"], "--helper", parts["helper"]]
+    if parts["every"] is not None:
+        argv += ["--every", str(parts["every"])]
     log = copy.parent / f".darkline-{copy.name}-up.log"
     with open(log, "ab") as err:
-        # the program is this Python (the one that runs this command): `ps` shows a macOS Python
-        # by its real path, which has lost the virtual environment; every argument after it is as saved
-        proc = subprocess.Popen([sys.executable, *argv[1:]], env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
+        proc = subprocess.Popen(argv, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
                                 start_new_session=True)
     end = time.monotonic() + WAIT
     while True:
@@ -227,10 +252,23 @@ def back_gatekeeper(copy_dir) -> tuple[str, subprocess.Popen]:
         except (client.GatekeeperDown, client.NoAnswer):
             pass
         if time.monotonic() > end:
-            raise DarkLineError(f"`{PKG} up` for {copy} (process id {proc.pid}) did not answer in {WAIT:g} seconds")
+            stop_own(proc)
+            raise DarkLineError(f"`{PKG} up` for {copy} (process id {proc.pid}) did not answer in {WAIT:g} "
+                                "seconds; it was stopped")
         time.sleep(0.1)
     return (f"back (gatekeeper): started `{PKG} up` for {copy} again with the same arguments; the stopped "
             f"process id was {saved.get('stopped_pid')}, the new one is {proc.pid}; it answers"), proc
+
+
+def stop_own(proc: subprocess.Popen) -> None:
+    """Stop a process this program started, through its own handle: SIGTERM, then SIGKILL."""
+    if proc.poll() is None:
+        proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.send_signal(signal.SIGKILL)
+            proc.wait(timeout=30)
 
 
 def back_helper() -> str:
@@ -346,11 +384,13 @@ def _build_world(root: Path, passkey) -> dict:
     return {"shared": shared.resolve(), "copies": copies}
 
 
-def _start_up(copy: Path, shared: Path, helper: str, log: Path) -> subprocess.Popen:
+def _start_up(copy: Path, shared: Path, helper: str, log: Path, track: list) -> subprocess.Popen:
+    """Start an `up`; it is on the clean-up list (`track`) the moment it exists."""
     with open(log, "ab") as err:
         proc = subprocess.Popen([sys.executable, "-m", PKG, "up", str(copy), "--shared", str(shared), "--helper",
                                  helper, "--every", "30"], env=ENV, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=err)
+    track.append(proc)
     end = time.monotonic() + WAIT
     while True:
         if proc.poll() is not None:
@@ -361,7 +401,6 @@ def _start_up(copy: Path, shared: Path, helper: str, log: Path) -> subprocess.Po
         except (client.GatekeeperDown, client.NoAnswer):
             pass
         if time.monotonic() > end:
-            proc.terminate()
             raise DarkLineError(f"`{PKG} up` for {copy} did not answer in {WAIT:g} seconds")
         time.sleep(0.1)
 
@@ -433,7 +472,7 @@ def run_scene(root, kind: str, say=print) -> dict:
     passkey = passkeys.SoftwarePasskey()
     names = {hooks.agent_item_id(n, SESSION[n]): WHO[n] for n in (MAYA, THEO)}
     result: dict = {"kind": kind, "root": str(root), "points": {}, "pids": {"up": [], "helper": []}}
-    procs: list[tuple[subprocess.Popen, Path]] = []  # each `up` and its copy
+    procs: list[subprocess.Popen] = []  # every `up` started, added the moment it starts
     helpers: list[Helper] = []
 
     def line(text=""):
@@ -444,9 +483,12 @@ def run_scene(root, kind: str, say=print) -> dict:
         result["points"][key] = got
         line(f"pagedata on Maya's copy, {title} (version {got['version']}):")
         for who in (WHO[THEO], WHO[MAYA]):
-            row = got["helpers"][who]
+            row = got["helpers"].get(who)
+            if row is None:
+                line(f"  {who}: not in the graph on Maya's copy (no line)")
+                continue
             line(f"  {who} ({row['agent']}): {'heard' if row['heard'] else 'not heard'}, "
-                 f"line {'lit' if row['lit'] else 'dark'}")
+                 f"line {'no line' if row['lit'] is None else 'lit' if row['lit'] else 'dark'}")
         line(f"  covers: {got['coverage']}")
         return got
 
@@ -460,10 +502,10 @@ def run_scene(root, kind: str, say=print) -> dict:
         world = _build_world(root, passkey)
         maya, theo, shared = world["copies"][MAYA], world["copies"][THEO], world["shared"]
         both = [maya, theo]
-        up = {MAYA: _start_up(maya, shared, HELPER_OF[MAYA], root / "logs" / "maya-up.log"),
-              THEO: _start_up(theo, shared, HELPER_OF[THEO], root / "logs" / "theo-up.log")}
-        procs += [(up[MAYA], maya), (up[THEO], theo)]
-        result["pids"]["up"] += [p.pid for p in up.values()]
+        up = {}
+        for n, copy in ((MAYA, maya), (THEO, theo)):
+            up[n] = _start_up(copy, shared, HELPER_OF[n], root / "logs" / f"{n}-up.log", procs)
+        result["pids"]["up"] += [p.pid for p in procs]
         line(f"1. Two laptop copies, each with its own `up`: Maya's (process id {up[MAYA].pid}) and Theo's "
              f"(process id {up[THEO].pid}), sharing {shared}.")
         _sign(maya, passkey, v1_text)
@@ -524,7 +566,7 @@ def run_scene(root, kind: str, say=print) -> dict:
         # the failure ends
         if kind == "gatekeeper":
             said, proc = back_gatekeeper(theo)
-            procs.append((proc, theo))
+            procs.append(proc)
             result["pids"]["up"].append(proc.pid)
             line(f"7. {said}")
             line("   It took in the notes before it served anything. Maya's and Theo's copies swap records.")
@@ -564,12 +606,15 @@ def run_scene(root, kind: str, say=print) -> dict:
 
         checks = {
             "after the failure Theo's helper is not heard (dark) on Maya's copy":
-                not row("during")[WHO[THEO]]["heard"] and not row("during")[WHO[THEO]]["lit"],
+                row("during").get(WHO[THEO], {}).get("heard") is False
+                and row("during").get(WHO[THEO], {}).get("lit") is False,
             "after the failure every other helper is heard (lit)":
-                all(r["heard"] and r["lit"] for who, r in row("during").items() if who != WHO[THEO]),
+                row("during").get(WHO[MAYA], {}).get("heard") is True
+                and all(r["heard"] and r["lit"] for who, r in row("during").items() if who != WHO[THEO]),
             "after it is back the helper is told Maya's words before its next action": result["told_has_maya_words"],
             "after it is back Theo's helper is heard and its line is lit":
-                row("after_told")[WHO[THEO]]["heard"] and row("after_told")[WHO[THEO]]["lit"] is True,
+                row("after_told").get(WHO[THEO], {}).get("heard") is True
+                and row("after_told").get(WHO[THEO], {}).get("lit") is True,
         }
         if kind == "gatekeeper":
             meanwhile = [w for w in theo_works if sorted(w["files"]) == sorted(MEANWHILE_TASK[1])]
@@ -596,17 +641,12 @@ def run_scene(root, kind: str, say=print) -> dict:
                 h.stop()
             except Exception as e:  # noqa: BLE001
                 say(f"could not stop the helper program (process id {h.pid}): {e}")
-        for p, copy in procs:
-            if p.poll() is None and is_up_of(command_of(p.pid), copy):
-                p.send_signal(signal.SIGTERM)
-                try:
-                    p.wait(timeout=60)
-                except subprocess.TimeoutExpired:
-                    p.send_signal(signal.SIGKILL)
-                    p.wait(timeout=30)
-            elif p.poll() is None:
-                say(f"left running, because it is not the `up` that was started: process id {p.pid}")
-        result["left_running"] = [p.pid for p, _ in procs if p.poll() is None] + [
+        for p in procs:
+            try:
+                stop_own(p)
+            except Exception as e:  # noqa: BLE001
+                say(f"could not stop the gatekeeper (process id {p.pid}): {e}")
+        result["left_running"] = [p.pid for p in procs if p.poll() is None] + [
             h.pid for h in helpers if h.proc.poll() is None]
 
 

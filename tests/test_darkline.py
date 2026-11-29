@@ -78,6 +78,50 @@ def test_five_runs_in_a_row_give_the_same_result(kind, tmp_path):
         assert processes_under(root) == []
 
 
+@pytest.mark.parametrize("kind", darkline.KINDS)
+def test_the_scene_works_in_a_folder_whose_path_has_spaces(kind, tmp_path):
+    root = tmp_path / "Obsidian Vault" / "Application Support" / "scene"
+    lines: list[str] = []
+    result = darkline.run_scene(root, kind, say=lines.append)
+    assert result["ok"], "\n".join(lines)
+    assert not [p for p in result["pids"]["up"] + result["pids"]["helper"] if alive(p)]
+    assert result["left_running"] == [] and processes_under(root) == []
+
+
+def test_a_gatekeeper_that_fails_to_start_leaves_the_other_one_stopped(tmp_path, monkeypatch):
+    real, seen = darkline._start_up, []
+
+    def start(copy, shared, helper, log, track):
+        if copy.name == "theo":
+            raise DarkLineError("Theo's gatekeeper did not start (made for this test)")
+        proc = real(copy, shared, helper, log, track)
+        seen.append(proc)
+        return proc
+
+    monkeypatch.setattr(darkline, "_start_up", start)
+    with pytest.raises(DarkLineError, match="did not start"):
+        darkline.run_scene(tmp_path / "scene", "gatekeeper", say=lambda _: None)
+    assert len(seen) == 1 and seen[0].poll() is not None and not alive(seen[0].pid)
+    assert processes_under(tmp_path / "scene") == []
+
+
+def test_the_dark_check_needs_theos_line_to_exist(tmp_path, monkeypatch):
+    real = darkline._read
+
+    def without_theo(maya, names):
+        got = real(maya, names)
+        got["helpers"].pop(darkline.WHO["theo"], None)
+        return got
+
+    monkeypatch.setattr(darkline, "_read", without_theo)
+    lines: list[str] = []
+    result = darkline.run_scene(tmp_path / "scene", "helper", say=lines.append)
+    dark = "after the failure Theo's helper is not heard (dark) on Maya's copy"
+    assert result["checks"][dark] is False and result["ok"] is False
+    assert "RESULT: FAIL" in "\n".join(lines)
+    assert processes_under(tmp_path / "scene") == []
+
+
 def write_state(copy: Path, **state):
     copy.mkdir(parents=True, exist_ok=True)
     (copy / "state.json").write_text(json.dumps(state))
@@ -115,41 +159,140 @@ def test_miss_gatekeeper_refuses_what_it_cannot_verify_and_stops_nothing(tmp_pat
         stop(sleeper, plain)
 
 
-def test_miss_helper_stops_only_the_checked_process(tmp_path):
-    folder = tmp_path / "work" / "theo"
+def real_helper(folder: Path, copy: Path) -> subprocess.Popen:
+    """A helper program as the scene starts it; it waits for steps on its input."""
+    return subprocess.Popen(
+        [sys.executable, "-m", "gatekeeper.darkline", "helper-program", "--copy", str(copy), "--folder", str(folder),
+         "--person", "theo", "--session", "s1", "--mode", "tell"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=darkline.ENV)
+
+
+def end_helper(*procs):
+    for p in procs:
+        if p.poll() is None:
+            p.stdin.close()
+        p.wait(timeout=30)
+
+
+def test_miss_helper_stops_only_the_checked_process_in_a_folder_with_spaces(tmp_path):
+    folder = tmp_path / "Application Support" / "theo"
     folder.mkdir(parents=True)
-    target = decoy("-m", "gatekeeper.darkline", "helper-program", "--folder", str(folder))
-    elsewhere = decoy("-m", "gatekeeper.darkline", "helper-program", "--folder", str(tmp_path / "work" / "maya"))
+    other = tmp_path / "Application Support" / "maya"
+    other.mkdir()
+    target, elsewhere = real_helper(folder, tmp_path), real_helper(other, tmp_path)
     plain = decoy("-m", "something", "else")
+    # a program with the right words later on the line, not right after the program name
+    sneaky = decoy("-m", "gatekeeper.darkline", "helper-program", "--copy", str(tmp_path), "--folder", str(folder),
+                   "--person", "theo", "--session", "s1", "--mode", "tell")
     try:
+        deadline = time.monotonic() + 30
+        while darkline.command_of(target.pid) is None or "helper-program" not in darkline.command_of(target.pid):
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
         for pid, why in ((os.getpid(), "is not the helper program"), (plain.pid, "is not the helper program"),
-                         (elsewhere.pid, "is not the helper program"), (99999999, "is not running"),
-                         (None, "a process id is needed")):
+                         (elsewhere.pid, "is not the helper program"), (sneaky.pid, "is not the helper program"),
+                         (99999999, "is not running"), (None, "a process id is needed")):
             with pytest.raises(DarkLineError, match=why):
                 darkline.miss_helper(pid, folder)
-        assert alive(target.pid) and alive(elsewhere.pid) and alive(plain.pid)
+        assert alive(target.pid) and alive(elsewhere.pid) and alive(plain.pid) and alive(sneaky.pid)
         line = darkline.miss_helper(target.pid, folder)
         assert f"process id {target.pid}" in line and "SIGKILL" in line
         assert target.wait(timeout=30) == -signal.SIGKILL
-        assert alive(elsewhere.pid) and alive(plain.pid)
+        assert alive(elsewhere.pid) and alive(plain.pid) and alive(sneaky.pid)
     finally:
-        stop(target, elsewhere, plain)
+        end_helper(target, elsewhere)
+        stop(plain, sneaky)
 
 
-def test_back_refuses_without_what_miss_saved(tmp_path):
+def test_the_up_command_line_is_matched_whole_never_split_at_spaces(tmp_path, monkeypatch):
+    prog = os.path.realpath(sys.executable)
+    copy = tmp_path / "Obsidian Vault" / "theo"
+    copy.mkdir(parents=True)
+    shared = tmp_path / "Obsidian Vault" / "shared"
+    shared.mkdir()
+    good = f"{prog} -m gatekeeper up {copy} --shared {shared} --helper theo-helper --every 30"
+    assert darkline.parse_up(good, copy) == {"copy": str(copy), "shared": str(shared), "helper": "theo-helper",
+                                             "every": "30"}
+    assert darkline.parse_up(f"{prog} -m gatekeeper up {copy} --shared {shared} --helper h", copy)["every"] is None
+    # a relative or short name is not the copy, even when it names the same folder from the current folder
+    monkeypatch.chdir(copy.parent)
+    assert darkline.parse_up(f"{prog} -m gatekeeper up theo --shared {shared} --helper h", copy) is None
+    assert darkline.parse_up(f"{prog} -m gatekeeper up ../Obsidian Vault/theo --shared {shared} --helper h", copy) is None
+    # another copy's folder, the words anywhere but right after the program, a different command
+    other = tmp_path / "Obsidian Vault" / "maya"
+    assert darkline.parse_up(good, other) is None
+    assert darkline.parse_up(f"{prog} -c print(1) -m gatekeeper up {copy} --shared {shared} --helper h", copy) is None
+    assert darkline.parse_up(f"{prog} -m gatekeeper serve {copy} --shared {shared} --helper h", copy) is None
+    assert darkline.parse_up(f"/no/such/python -m gatekeeper up {copy} --shared {shared} --helper h", copy) is None
+    assert darkline.parse_up(good + " extra", copy) is None
+    assert darkline.parse_up(None, copy) is None
+
+
+def saved_for(copy: Path, shared: Path, **over):
+    held = {"copy": str(copy.resolve()), "shared": str(shared), "helper": "theo-helper", "every": 30,
+            "stopped_pid": 1}
+    held.update(over)
+    darkline.saved_path(copy.resolve()).write_text(json.dumps(held))
+
+
+def test_back_refuses_without_what_miss_saved_and_never_runs_saved_code(tmp_path):
     copy = tmp_path / "copy"
     copy.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
     with pytest.raises(DarkLineError, match="nothing saved to start again"):
         darkline.back_gatekeeper(copy)
-    saved = darkline.saved_path(copy.resolve())
-    for held in ({"copy": str(copy.resolve()), "argv": ["python", "-m", "gatekeeper", "serve", str(copy)]},
-                 {"copy": str(copy.resolve()), "argv": ["rm", "-rf", str(copy)]},
-                 {"copy": str(tmp_path / "elsewhere"), "argv": ["python", "-m", "gatekeeper", "up", str(copy)]},
-                 {"copy": str(copy.resolve()), "argv": "not a list"}):
-        saved.write_text(json.dumps(held))
+    marker = tmp_path / "ran"
+    code = f"open({str(marker)!r}, 'w')"
+    bad = [
+        {"copy": str(copy.resolve()), "argv": ["python", "-c", code, "-m", "gatekeeper", "up", str(copy)]},  # old form
+        {"copy": str(tmp_path / "elsewhere"), "shared": str(shared), "helper": "h", "every": 30},
+        {"copy": str(copy.resolve()), "shared": "relative/shared", "helper": "h", "every": 30},
+        {"copy": str(copy.resolve()), "shared": str(tmp_path / "missing"), "helper": "h", "every": 30},
+        {"copy": str(copy.resolve()), "shared": str(shared), "helper": "h -c " + code, "every": 30},
+        {"copy": str(copy.resolve()), "shared": str(shared), "helper": "H", "every": 30},
+        {"copy": str(copy.resolve()), "shared": str(shared), "helper": "h", "every": "30; echo"},
+        {"copy": str(copy.resolve()), "shared": str(shared), "helper": "h", "every": 0},
+        {"copy": str(copy.resolve()), "shared": str(shared), "helper": "h", "every": 1.5},
+        "not an object",
+    ]
+    for held in bad:
+        darkline.saved_path(copy.resolve()).write_text(json.dumps(held))
         with pytest.raises(DarkLineError, match="does not hold the arguments"):
             darkline.back_gatekeeper(copy)
+    # good parts plus an extra saved command line carrying code: the line is never used
+    saved_for(copy, shared, argv=[sys.executable, "-c", code, "-m", "gatekeeper", "up", str(copy)])
+    with pytest.raises(DarkLineError, match="exited with"):  # there is no copy here, so the real `up` stops at once
+        darkline.back_gatekeeper(copy)
+    assert not marker.exists()
     assert "nothing to restart" in darkline.back_helper()
+
+
+def test_back_that_does_not_answer_stops_the_gatekeeper_it_started(tmp_path, monkeypatch):
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    saved_for(copy, shared)
+    started = []
+    real = subprocess.Popen
+
+    def popen(argv, **kw):  # a gatekeeper that never answers: the real thing is replaced by a sleeper
+        p = real([sys.executable, "-c", "import time; time.sleep(300)"], **{k: v for k, v in kw.items() if k != "env"})
+        started.append(p)
+        return p
+
+    monkeypatch.setattr(darkline.subprocess, "Popen", popen)
+    monkeypatch.setattr(darkline, "WAIT", 1.0)
+    try:
+        with pytest.raises(DarkLineError, match="did not answer.*it was stopped"):
+            darkline.back_gatekeeper(copy)
+        assert len(started) == 1 and started[0].poll() is not None
+    finally:
+        for p in started:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
 
 
 def test_a_scene_needs_a_new_empty_folder_and_a_known_kind(tmp_path):
