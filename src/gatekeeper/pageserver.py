@@ -3,9 +3,11 @@
 Run from the repo root:
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--port N]
 
-Listens on 127.0.0.1 only and answers GET. It refuses a request whose Host or Origin is not
-this server's own page address. It reads through Relate's live read-only server and writes
-nothing. It prints one line per request and shuts the Relate server down on Ctrl-C and on exit.
+Listens on 127.0.0.1 only. It refuses a request whose Host or Origin is not this server's own
+page address. It reads through Relate's live read-only server and never opens the store for
+writing. The write routes (docs/app-writes.md) save unsigned drafts and admission requests as
+files and send every change to the running gatekeeper's socket; the server holds no key. It
+prints one line per request and shuts the Relate server down on Ctrl-C and on exit.
 """
 
 import argparse
@@ -15,12 +17,18 @@ import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from . import slips
+from .appwrites import AppWrites, WriteError
 from .pagedata import NotFound, PageData, PageDataError
 
 DEFAULT_PORT = 8770
+MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph"]
+WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
+                   "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission"]
 HOME = ("The app's screens are not built yet. Addresses that answer JSON: "
-        + ", ".join(ADDRESSES) + " (graph takes ?version=<id>).\n")
+        + ", ".join(ADDRESSES) + " (graph takes ?version=<id>). Write addresses: "
+        + ", ".join(WRITE_ADDRESSES) + ".\n")
 
 
 def log(text: str) -> None:
@@ -60,10 +68,80 @@ class Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             self._json(403, {"ok": False, "reason": "the request's Host or Origin is not this server's own address"})
             return False
+        if self.command == "POST" and self._write_route() is not None:
+            return True
         if self.command != "GET":
-            self._json(405, {"ok": False, "reason": "this server only answers GET"}, extra={"Allow": "GET"})
+            self._json(405, {"ok": False, "reason": "this address answers only GET"}, extra={"Allow": "GET"})
             return False
         return True
+
+    def _write_route(self):
+        """(name, draft id) of a POST address, or None for an address that takes no POST."""
+        path = urlsplit(self.path).path.rstrip("/")
+        if path == "/api/drafts":
+            return ("make", None)
+        if path == "/api/admission":
+            return ("admission", None)
+        parts = path.split("/")
+        if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
+            return (parts[4], parts[3])
+        return None
+
+    def _body(self):
+        """The JSON object a write request carries, or None after the refusal has been sent.
+        A write needs the page's own Origin, a JSON content type and a body under the limit."""
+        port = self.server.server_address[1]
+        if self.headers.get("Origin") != f"http://localhost:{port}":
+            self._json(403, {"ok": False, "reason": "a write needs the page's own Origin"})
+            return None
+        kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if kind != "application/json":
+            self._json(415, {"ok": False, "reason": "the body must be JSON (Content-Type: application/json)"})
+            return None
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self._json(411, {"ok": False, "reason": "a write needs a Content-Length"})
+            return None
+        if length < 0:
+            self._json(400, {"ok": False, "reason": "the body length is not valid"})
+            return None
+        if length > MAX_BODY:
+            self._json(413, {"ok": False, "reason": f"the body is over the {MAX_BODY} byte limit"}, extra={"Connection": "close"})
+            return None
+        raw = self.rfile.read(length)
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (ValueError, RecursionError):
+            body = None
+        if not isinstance(body, dict):
+            self._json(400, {"ok": False, "reason": "the body must be one JSON object"})
+            return None
+        return body
+
+    def _answer(self, ask) -> None:
+        """Run a write or draft read and send its answer; plain errors only, never a trace."""
+        try:
+            code, answer = ask()
+            self._json(code, answer)
+        except WriteError as e:
+            self._json(e.status, {"ok": False, "reason": e.reason})
+        except Exception as e:  # never leave a request without an answer
+            log(f"{self.command} {self.path} failed: {type(e).__name__}: {e}")
+            self._json(500, {"ok": False, "reason": "the server hit an unexpected error; see its output"})
+
+    def do_POST(self):
+        if not self._gate():
+            return
+        name, draft_id = self._write_route()
+        body = self._body()
+        if body is None:
+            return
+        w: AppWrites = self.server.writes
+        calls = {"make": lambda: w.make_draft(body), "admission": lambda: w.admission(body),
+                 "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
+                 "sign": lambda: w.sign(draft_id, body)}
+        self._answer(calls[name])
 
     def do_GET(self):
         if not self._gate():
@@ -82,6 +160,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, data.change(path[len("/api/changes/"):]))
             elif path == "/api/helpers":
                 self._json(200, data.helpers())
+            elif path == "/api/drafts":
+                self._answer(self.server.writes.list_drafts)
+            elif path.startswith("/api/drafts/"):
+                self._answer(lambda: self.server.writes.get_draft(path[len("/api/drafts/"):]))
             elif path == "/api/graph":
                 versions = parse_qs(url.query).get("version")
                 self._json(200, data.graph(versions[0] if versions else None))
@@ -103,10 +185,13 @@ class Handler(BaseHTTPRequestHandler):
         raise AttributeError(name)
 
 
-def make_server(copy_dir, port: int = DEFAULT_PORT) -> HTTPServer:
+def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None) -> HTTPServer:
+    if person is not None and not slips.HELPER_NAME.fullmatch(person):
+        raise PageDataError(f"{person!r} is not a person's name (a lowercase name like \"maya\")")
     data = PageData(copy_dir)
     try:
         server = HTTPServer(("127.0.0.1", port), Handler)
+        server.writes = AppWrites(copy_dir, person, data, f"http://localhost:{server.server_address[1]}")
     except BaseException:
         data.close()
         raise
@@ -118,9 +203,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="The page's data as JSON (localhost only).")
     parser.add_argument("dir", help="the copy folder")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--person", metavar="NAME",
+                        help="the one person who signs on this laptop; without it drafting and signing are refused")
     args = parser.parse_args(argv)
     try:
-        server = make_server(args.dir, args.port)
+        server = make_server(args.dir, args.port, args.person)
     except (PageDataError, OSError) as e:
         print(f"cannot start: {e}", file=sys.stderr)
         return 1

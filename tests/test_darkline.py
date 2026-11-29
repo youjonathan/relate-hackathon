@@ -174,6 +174,21 @@ def end_helper(*procs):
         p.wait(timeout=30)
 
 
+def test_command_of_returns_a_command_line_longer_than_80_characters_whole(tmp_path):
+    words = [f"word-{i:03d}" for i in range(40)]
+    long_one = decoy(*words)
+    try:
+        want = " ".join(words)
+        deadline = time.monotonic() + 30
+        while want not in (darkline.command_of(long_one.pid) or ""):
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
+        got = darkline.command_of(long_one.pid)
+        assert len(got) > 300 and got.endswith(want)
+    finally:
+        stop(long_one)
+
+
 def test_miss_helper_stops_only_the_checked_process_in_a_folder_with_spaces(tmp_path):
     folder = tmp_path / "Application Support" / "theo"
     folder.mkdir(parents=True)

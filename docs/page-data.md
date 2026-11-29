@@ -1,6 +1,6 @@
 # The page's data
 
-The app's screens read a data layer that has no look in it: `src/gatekeeper/pagedata.py` answers questions about one copy folder, and `src/gatekeeper/pageserver.py` hands the answers out as JSON on the laptop. No screen is built yet.
+The app's screens read a data layer that has no look in it: `src/gatekeeper/pagedata.py` answers questions about one copy folder, and `src/gatekeeper/pageserver.py` hands the answers out as JSON on the laptop. No screen is built yet. The page server also has write routes: drafts, preview, signing and admitting a passkey (`docs/app-writes.md`).
 
 ## How it reads
 
@@ -35,6 +35,6 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--p
 - `GET /api/helpers`: `helpers()`.
 - `GET /api/graph` and `GET /api/graph?version=<id>`: `graph()`; 404 when the version is unknown.
 
-Every other method (HEAD, TRACE, CONNECT and any made-up one included) gets 405 after the Host check. A request that fails inside the server gets a JSON 500 and a printed line. A request whose `Host` is not `localhost:<port>` or `127.0.0.1:<port>`, or that carries an `Origin` other than `http://localhost:<port>`, gets 403. This stops other websites from reading the answers through the browser; it does not stop other programs on the laptop, which can send any header they like.
+The POST addresses of `docs/app-writes.md` take JSON writes. Every other method (HEAD, TRACE, CONNECT and any made-up one included), and a POST to any address above, gets 405 after the Host check. A request that fails inside the server gets a JSON 500 and a printed line. A request whose `Host` is not `localhost:<port>` or `127.0.0.1:<port>`, or that carries an `Origin` other than `http://localhost:<port>`, gets 403. This stops other websites from reading the answers through the browser; it does not stop other programs on the laptop, which can send any header they like (what the write routes add, and what they stop, is in `docs/app-writes.md`).
 
 Tests: `tests/test_pagedata.py` and `tests/test_pageserver.py` write the team example into a temporary store and check every answer through the real read-only server.

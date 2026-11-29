@@ -49,7 +49,7 @@ def unsigned_team_kinds() -> Path:
 
 
 # The quick set: whole test modules, listed by file name. A builder runs `pytest -m quick` plus its own
-# test files at every merge; the default `pytest` run is still every test.
+# test files at every merge (a test file named on the command line also counts as quick); the default `pytest` run is still every test.
 # The list is the core safety checks: signatures, permission slips, refusals, replay at start and rebuild,
 # and sync arrival.
 QUICK_MODULES = {
@@ -61,9 +61,34 @@ QUICK_MODULES = {
 }
 
 
+def _named_test_files(config):
+    """The test files named on the command line (`x.py`, `./x.py`, an absolute path or `x.py::name`)."""
+    base = Path(config.invocation_params.dir)
+    named = set()
+    for arg in config.invocation_params.args:
+        if str(arg).startswith("-"):
+            continue
+        path = (base / str(arg).split("::", 1)[0]).resolve()
+        if path.is_file():
+            named.add(path)
+    return named
+
+
+def pytest_configure(config):
+    # A file named on the command line limits what pytest collects, so with `-m quick` the quick modules
+    # are added to the arguments next to it.
+    named = _named_test_files(config)
+    if named and "quick" in (config.option.markexpr or ""):
+        here = Path(__file__).resolve().parent
+        for module in sorted(QUICK_MODULES):
+            if here / module not in named:
+                config.args.append(str(here / module))
+
+
 def pytest_collection_modifyitems(config, items):
+    named = _named_test_files(config)
     for item in items:
-        if item.path.name in QUICK_MODULES:
+        if item.path.name in QUICK_MODULES or item.path.resolve() in named:
             item.add_marker(pytest.mark.quick)
     # `realtime` tests stay out of every run that does not name them in its -m expression. (pyproject.toml
     # has no default -m, because a second `-m quick` on the command line would replace it.)
