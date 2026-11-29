@@ -32,6 +32,8 @@ DEFAULT_GROUPS = 6
 SETUP_GUESS_SECONDS = 90    # ./setup in a container: the venv, the pinned packages, the relate download
 BUDGET_CPU_MINUTES = 60     # the estimate may not pass this without a stop and a report
 
+REPO_IN_BOX = "/home/tester/repo"   # the container's copy of the tracked files
+
 app = modal.App("relate-full-suite")
 
 image = (
@@ -72,13 +74,13 @@ def run_group(index, files):
     import xml.etree.ElementTree as ET
 
     start = time.time()
-    shutil.copytree("/stage", "/repo", symlinks=True)
-    os.chdir("/repo")
+    shutil.copytree("/stage", REPO_IN_BOX, symlinks=True, dirs_exist_ok=True)
+    os.chdir(REPO_IN_BOX)
     user = pwd.getpwnam("tester")   # root would pass the read-only-file tests wrongly, so run as a plain user
-    for dirpath, dirs, names in os.walk("/repo"):
+    for dirpath, dirs, names in os.walk(REPO_IN_BOX):
         for name in dirs + names:
             os.chown(os.path.join(dirpath, name), user.pw_uid, user.pw_gid, follow_symlinks=False)
-    os.chown("/repo", user.pw_uid, user.pw_gid)
+    os.chown(REPO_IN_BOX, user.pw_uid, user.pw_gid)
     env = dict(os.environ, DO_NOT_TRACK="1", HOME=user.pw_dir, USER="tester")
     as_user = {"user": user.pw_uid, "group": user.pw_gid}
     for exe in ("setup", "try"):
@@ -96,12 +98,12 @@ def run_group(index, files):
 
     t = time.time()
     run = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                          "--junitxml=/repo/junit.xml", *files], env=env, capture_output=True, text=True, **as_user)
+                          "--junitxml=/home/tester/repo/junit.xml", *files], env=env, capture_output=True, text=True, **as_user)
     pytest_seconds = time.time() - t
     out = run.stdout + run.stderr
     file_seconds = {}
     try:
-        for case in ET.parse("/repo/junit.xml").getroot().iter("testcase"):
+        for case in ET.parse("/home/tester/repo/junit.xml").getroot().iter("testcase"):
             f = case.get("classname", "").split(".")
             name = "tests/" + next((p for p in f if p.startswith("test_")), "?") + ".py"
             file_seconds[name] = file_seconds.get(name, 0.0) + float(case.get("time", 0))
