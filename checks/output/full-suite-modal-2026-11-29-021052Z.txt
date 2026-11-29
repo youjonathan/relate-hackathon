@@ -1,0 +1,2069 @@
+Full test suite on Modal, 2026-11-29 02:10:52 UTC
+Commit tested: 8849cf1e53003732220aab351221bba93f87b788 (tracked files clean)
+Machine per group: 2 CPUs, 2048 MB, Linux 4.19.0-gvisor x86_64; groups: 6
+Totals: 17 failed, 1285 passed, 1 deselected across all 39 test files
+Whole run: 90 s wall clock
+CPU-seconds: 868 reserved (container seconds x 2 CPUs), 361 used by setup and pytest
+Per group:
+  group 1: 4 files, setup 3 s, tests 84 s, container 87 s, CPU used 73 s: 1 failed, 189 passed in 82.74s (0:01:22)
+  group 2: 10 files, setup 3 s, tests 63 s, container 66 s, CPU used 58 s: 360 passed in 61.84s (0:01:01)
+  group 3: 6 files, setup 4 s, tests 64 s, container 69 s, CPU used 63 s: 1 failed, 135 passed in 63.26s (0:01:03)
+  group 4: 7 files, setup 2 s, tests 76 s, container 78 s, CPU used 44 s: 12 failed, 284 passed in 74.51s (0:01:14)
+  group 5: 5 files, setup 2 s, tests 75 s, container 78 s, CPU used 73 s: 172 passed in 73.95s (0:01:13)
+  group 6: 7 files, setup 4 s, tests 52 s, container 56 s, CPU used 51 s: 3 failed, 145 passed, 1 deselected in 51.03s
+
+===== group 1 files: tests/test_clash_convergence.py tests/test_kinds.py tests/test_sorting.py tests/test_refusal_graph.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+........................................................................ [ 37%]
+.................................................................F...... [ 75%]
+..............................................                           [100%]
+=================================== FAILURES ===================================
+______________________ test_through_the_read_only_server _______________________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_through_the_read_only_ser0')
+
+    def test_through_the_read_only_server(tmp_path):
+        """Every read query, sent through `relate serve --mcp stdio --read-only=live`, gives the embedded answers."""
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+        import json
+    
+        store = tmp_path / "store"
+        c = relate.connect(str(store))
+        try:
+            write_example(c)
+            embedded = sorting.sort_version(c, "version-2")
+            embedded_queries = {
+                "current_versions": sorting.current_versions(c), "live_choices": sorting.live_choices(c),
+                "dropped": sorting.dropped_choices(c, "version-2"),
+            }
+        finally:
+            c.close()
+        assert embedded["coverage"] == {"with_work": 5, "sorted": 5, "heard": 4}
+        closed = {}
+    
+        async def main():
+            params = StdioServerParameters(
+                command=str(RELATE), args=["serve", "--mcp", "stdio", "--database", str(store), "--read-only=live"],
+                env=dict(os.environ, DO_NOT_TRACK="1"))
+            loop = asyncio.get_running_loop()
+            async with stdio_client(params) as (r, w):
+                async with ClientSession(r, w) as session:
+                    await session.initialize()
+                    assert "write_cypher" not in [t.name for t in (await session.list_tools()).tools]
+    
+                    def runner(statement, parameters):
+                        async def call():
+                            res = await session.call_tool("read_cypher", {"statement": statement, "parameters": parameters})
+                            text = "".join(getattr(x, "text", "") for x in res.content)
+                            assert not res.is_error, (statement, text)
+                            return json.loads(text)["rows"]
+                        return asyncio.run_coroutine_threadsafe(call(), loop).result(timeout=30)
+    
+                    def work():
+                        deadline = time.time() + 15
+                        while True:  # the server lags a fraction of a second behind the writer
+                            got = sorting.sort_version(runner, "version-2")
+                            if got == embedded or time.time() > deadline:
+                                break
+                            time.sleep(0.25)
+                        return got, {
+                            "current_versions": sorting.current_versions(runner),
+                            "live_choices": sorting.live_choices(runner),
+                            "dropped": sorting.dropped_choices(runner, "version-2")}
+    
+                    return await asyncio.to_thread(work)
+    
+        got, queries = asyncio.run(main())
+        assert got == embedded
+        assert queries == embedded_queries
+        # stdio_client closed stdin on leaving the block, so the server exits
+>       out = subprocess.run(["pgrep", "-f", f"--database {store}"], capture_output=True, text=True)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_sorting.py:223: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/subprocess.py:548: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:1026: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: 255 args: ['pgrep', '-f', '--database /tmp/pytest-of-roo...>
+args = ['pgrep', '-f', '--database /tmp/pytest-of-root/pytest-0/test_through_the_read_only_ser0/store']
+executable = b'pgrep', preexec_fn = None, close_fds = True, pass_fds = ()
+cwd = None, env = None, startupinfo = None, creationflags = 0, shell = False
+p2cread = -1, p2cwrite = -1, c2pread = 11, c2pwrite = 12, errread = 13
+errwrite = 14, restore_signals = True, gid = None, gids = None, uid = None
+umask = -1, start_new_session = False, process_group = -1
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds,
+                       pass_fds, cwd, env,
+                       startupinfo, creationflags, shell,
+                       p2cread, p2cwrite,
+                       c2pread, c2pwrite,
+                       errread, errwrite,
+                       restore_signals,
+                       gid, gids, uid, umask,
+                       start_new_session, process_group):
+        """Execute program (POSIX version)"""
+    
+        if isinstance(args, (str, bytes)):
+            args = [args]
+        elif isinstance(args, os.PathLike):
+            if shell:
+                raise TypeError('path-like args is not allowed when '
+                                'shell is true')
+            args = [args]
+        else:
+            args = list(args)
+    
+        if shell:
+            # On Android the default shell is at '/system/bin/sh'.
+            unix_shell = ('/system/bin/sh' if
+                      hasattr(sys, 'getandroidapilevel') else '/bin/sh')
+            args = [unix_shell, "-c"] + args
+            if executable:
+                args[0] = executable
+    
+        if executable is None:
+            executable = args[0]
+    
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+    
+        if (_USE_POSIX_SPAWN
+                and os.path.dirname(executable)
+                and preexec_fn is None
+                and not close_fds
+                and not pass_fds
+                and cwd is None
+                and (p2cread == -1 or p2cread > 2)
+                and (c2pwrite == -1 or c2pwrite > 2)
+                and (errwrite == -1 or errwrite > 2)
+                and not start_new_session
+                and process_group == -1
+                and gid is None
+                and gids is None
+                and uid is None
+                and umask < 0):
+            self._posix_spawn(args, executable, env, restore_signals,
+                              p2cread, p2cwrite,
+                              c2pread, c2pwrite,
+                              errread, errwrite)
+            return
+    
+        orig_executable = executable
+    
+        # For transferring possible exec failure from child to parent.
+        # Data format: "exception name:hex errno:description"
+        # Pickle is not used; it is complex and involves memory allocation.
+        errpipe_read, errpipe_write = os.pipe()
+        # errpipe_write must not be in the standard io 0, 1, or 2 fd range.
+        low_fds_to_close = []
+        while errpipe_write < 3:
+            low_fds_to_close.append(errpipe_write)
+            errpipe_write = os.dup(errpipe_write)
+        for low_fd in low_fds_to_close:
+            os.close(low_fd)
+        try:
+            try:
+                # We must avoid complex work that could involve
+                # malloc or free in the child process to avoid
+                # potential deadlocks, thus we do all this here.
+                # and pass it to fork_exec()
+    
+                if env is not None:
+                    env_list = []
+                    for k, v in env.items():
+                        k = os.fsencode(k)
+                        if b'=' in k:
+                            raise ValueError("illegal environment variable name")
+                        env_list.append(k + b'=' + os.fsencode(v))
+                else:
+                    env_list = None  # Use execv instead of execve.
+                executable = os.fsencode(executable)
+                if os.path.dirname(executable):
+                    executable_list = (executable,)
+                else:
+                    # This matches the behavior of os._execvpe().
+                    executable_list = tuple(
+                        os.path.join(os.fsencode(dir), executable)
+                        for dir in os.get_exec_path(env))
+                fds_to_keep = set(pass_fds)
+                fds_to_keep.add(errpipe_write)
+                self.pid = _fork_exec(
+                        args, executable_list,
+                        close_fds, tuple(sorted(map(int, fds_to_keep))),
+                        cwd, env_list,
+                        p2cread, p2cwrite, c2pread, c2pwrite,
+                        errread, errwrite,
+                        errpipe_read, errpipe_write,
+                        restore_signals, start_new_session,
+                        process_group, gid, gids, uid, umask,
+                        preexec_fn, _USE_VFORK)
+                self._child_created = True
+            finally:
+                # be sure the FD is closed no matter what
+                os.close(errpipe_write)
+    
+            self._close_pipe_fds(p2cread, p2cwrite,
+                                 c2pread, c2pwrite,
+                                 errread, errwrite)
+    
+            # Wait for exec to fail or succeed; possibly raising an
+            # exception (limited in size)
+            errpipe_data = bytearray()
+            while True:
+                part = os.read(errpipe_read, 50000)
+                errpipe_data += part
+                if not part or len(errpipe_data) > 50000:
+                    break
+        finally:
+            # be sure the FD is closed no matter what
+            os.close(errpipe_read)
+    
+        if errpipe_data:
+            try:
+                pid, sts = os.waitpid(self.pid, 0)
+                if pid == self.pid:
+                    self._handle_exitstatus(sts)
+                else:
+                    self.returncode = sys.maxsize
+            except ChildProcessError:
+                pass
+    
+            try:
+                exception_name, hex_errno, err_msg = (
+                        errpipe_data.split(b':', 2))
+                # The encoding here should match the encoding
+                # written in by the subprocess implementations
+                # like _posixsubprocess
+                err_msg = err_msg.decode()
+            except ValueError:
+                exception_name = b'SubprocessError'
+                hex_errno = b'0'
+                err_msg = 'Bad exception data from child: {!r}'.format(
+                              bytes(errpipe_data))
+            child_exception_type = getattr(
+                    builtins, exception_name.decode('ascii'),
+                    SubprocessError)
+            if issubclass(child_exception_type, OSError) and hex_errno:
+                errno_num = int(hex_errno, 16)
+                if err_msg == "noexec:chdir":
+                    err_msg = ""
+                    # The error must be from chdir(cwd).
+                    err_filename = cwd
+                elif err_msg == "noexec":
+                    err_msg = ""
+                    err_filename = None
+                else:
+                    err_filename = orig_executable
+                if errno_num != 0:
+                    err_msg = os.strerror(errno_num)
+                if err_filename is not None:
+>                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'pgrep'
+
+/usr/local/lib/python3.12/subprocess.py:1955: FileNotFoundError
+----------------------------- Captured stderr call -----------------------------
+serve: opened the store read-only and following the WAL — the writer's committed frames appear as they land
+serve: MCP (stdio) serving on stdin/stdout (auth: none)
+serve: stdin closed, shutting down
+=========================== short test summary info ============================
+FAILED tests/test_sorting.py::test_through_the_read_only_server - FileNotFoun...
+1 failed, 189 passed in 82.74s (0:01:22)
+
+===== group 2 files: tests/test_three_copies.py tests/test_always_on.py tests/test_team_records.py tests/test_clashes.py tests/test_passkey_check_server.py tests/test_records.py tests/test_labels.py tests/test_actions.py tests/test_cypher.py tests/test_name.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+........................................................................ [ 20%]
+........................................................................ [ 40%]
+........................................................................ [ 60%]
+........................................................................ [ 80%]
+........................................................................ [100%]
+360 passed in 61.84s (0:01:01)
+
+===== group 3 files: tests/test_cli.py tests/test_sync.py tests/test_try.py tests/test_permissions.py tests/test_demo_seed.py tests/test_kinds_files.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 5 s. Run ./try
+--- pytest output
+...........F............................................................ [ 52%]
+................................................................         [100%]
+=================================== FAILURES ===================================
+______________ test_serve_warns_when_a_refusal_cannot_be_written _______________
+
+demo = PosixPath('/tmp/pytest-of-root/pytest-0/test_serve_warns_when_a_refusa0/shop/cloud')
+home = PosixPath('/tmp/pytest-of-root/pytest-0/test_serve_warns_when_a_refusa0/home')
+
+    def test_serve_warns_when_a_refusal_cannot_be_written(demo, home):
+        (demo / "refusals.jsonl").chmod(0o444)
+        try:
+            r = run(home, "serve", demo, "--helper", "cloud-helper", stdin='{"action": "nope"}\n')
+        finally:
+            (demo / "refusals.jsonl").chmod(0o644)
+        assert r.returncode == 0, r.stderr
+        assert outcomes(r)[0]["outcome"] == "invalid"
+>       assert "warning: could not write to refusals.jsonl" in r.stderr
+E       assert 'warning: could not write to refusals.jsonl' in 'serving copy cloud for cloud-helper; one JSON request per line\n'
+E        +  where 'serving copy cloud for cloud-helper; one JSON request per line\n' = CompletedProcess(args=['/work/.venv/bin/python', '-m', 'gatekeeper', 'serve', '/tmp/pytest-of-root/pytest-0/test_serve...p_version": null, "current_value": null}\n', stderr='serving copy cloud for cloud-helper; one JSON request per line\n').stderr
+
+tests/test_cli.py:188: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_cli.py::test_serve_warns_when_a_refusal_cannot_be_written
+1 failed, 135 passed in 63.26s (0:01:03)
+
+===== group 4 files: tests/test_darkline.py tests/test_gatekeeper.py tests/test_changes.py tests/test_pagedata.py tests/test_store.py tests/test_slips.py tests/test_team_example.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+FFFFFFFF...........................F.................................... [ 24%]
+......................................................F...FF............ [ 48%]
+........................................................................ [ 72%]
+........................................................................ [ 97%]
+........                                                                 [100%]
+=================================== FAILURES ===================================
+___________ test_five_runs_in_a_row_give_the_same_result[gatekeeper] ___________
+
+kind = 'gatekeeper'
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_five_runs_in_a_row_give_t0')
+
+    @pytest.mark.parametrize("kind", darkline.KINDS)
+    def test_five_runs_in_a_row_give_the_same_result(kind, tmp_path):
+        first = None
+        for n in range(RUNS):
+            root = tmp_path / f"run{n}"
+            lines: list[str] = []
+>           result = darkline.run_scene(root, kind, say=lines.append)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_darkline.py:49: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/gatekeeper/darkline.py:536: in run_scene
+    said = miss_gatekeeper(theo)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+copy_dir = PosixPath('/tmp/pytest-of-root/pytest-0/test_five_runs_in_a_row_give_t0/run0/theo')
+
+    def miss_gatekeeper(copy_dir) -> str:
+        """Stop that laptop's `up` with SIGKILL, by the process id in its state.json, after checking
+        that state.json says it is up and that the process is `gatekeeper up` for this copy folder.
+        Saves the arguments so `back` can start it again. Returns the one line to print."""
+        copy = Path(copy_dir).resolve()
+        state = _state_of(copy)
+        pid = state.get("pid")
+        if state.get("up") is not True:
+            raise DarkLineError(f"{copy / 'state.json'} does not say the gatekeeper is up; nothing was stopped")
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            raise DarkLineError(f"{copy / 'state.json'} has no usable process id; nothing was stopped")
+        words = command_of(pid)
+        if words is None:
+>           raise DarkLineError(f"process id {pid} (from state.json) is not running; nothing was stopped")
+E           gatekeeper.darkline.DarkLineError: process id 99 (from state.json) is not running; nothing was stopped
+
+src/gatekeeper/darkline.py:162: DarkLineError
+_____________ test_five_runs_in_a_row_give_the_same_result[helper] _____________
+
+kind = 'helper'
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_five_runs_in_a_row_give_t1')
+
+    @pytest.mark.parametrize("kind", darkline.KINDS)
+    def test_five_runs_in_a_row_give_the_same_result(kind, tmp_path):
+        first = None
+        for n in range(RUNS):
+            root = tmp_path / f"run{n}"
+            lines: list[str] = []
+>           result = darkline.run_scene(root, kind, say=lines.append)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_darkline.py:49: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/gatekeeper/darkline.py:539: in run_scene
+    said = miss_helper(theo_helper.pid, theo_helper.folder)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pid = 205
+folder = PosixPath('/tmp/pytest-of-root/pytest-0/test_five_runs_in_a_row_give_t1/run0/work/theo')
+
+    def miss_helper(pid, folder) -> str:
+        """Stop the helper's own program, by the process id the caller gives, after checking that its
+        command line is the scripted helper program for this working folder."""
+        folder = Path(folder).resolve()
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            raise DarkLineError("a process id is needed (--pid); nothing was stopped")
+        words = command_of(pid)
+        if words is None:
+>           raise DarkLineError(f"process id {pid} is not running; nothing was stopped")
+E           gatekeeper.darkline.DarkLineError: process id 205 is not running; nothing was stopped
+
+src/gatekeeper/darkline.py:191: DarkLineError
+______ test_the_scene_works_in_a_folder_whose_path_has_spaces[gatekeeper] ______
+
+kind = 'gatekeeper'
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_the_scene_works_in_a_fold0')
+
+    @pytest.mark.parametrize("kind", darkline.KINDS)
+    def test_the_scene_works_in_a_folder_whose_path_has_spaces(kind, tmp_path):
+        root = tmp_path / "Obsidian Vault" / "Application Support" / "scene"
+        lines: list[str] = []
+>       result = darkline.run_scene(root, kind, say=lines.append)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_darkline.py:85: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/gatekeeper/darkline.py:536: in run_scene
+    said = miss_gatekeeper(theo)
+           ^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+copy_dir = PosixPath('/tmp/pytest-of-root/pytest-0/test_the_scene_works_in_a_fold0/Obsidian Vault/Application Support/scene/theo')
+
+    def miss_gatekeeper(copy_dir) -> str:
+        """Stop that laptop's `up` with SIGKILL, by the process id in its state.json, after checking
+        that state.json says it is up and that the process is `gatekeeper up` for this copy folder.
+        Saves the arguments so `back` can start it again. Returns the one line to print."""
+        copy = Path(copy_dir).resolve()
+        state = _state_of(copy)
+        pid = state.get("pid")
+        if state.get("up") is not True:
+            raise DarkLineError(f"{copy / 'state.json'} does not say the gatekeeper is up; nothing was stopped")
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            raise DarkLineError(f"{copy / 'state.json'} has no usable process id; nothing was stopped")
+        words = command_of(pid)
+        if words is None:
+>           raise DarkLineError(f"process id {pid} (from state.json) is not running; nothing was stopped")
+E           gatekeeper.darkline.DarkLineError: process id 283 (from state.json) is not running; nothing was stopped
+
+src/gatekeeper/darkline.py:162: DarkLineError
+________ test_the_scene_works_in_a_folder_whose_path_has_spaces[helper] ________
+
+kind = 'helper'
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_the_scene_works_in_a_fold1')
+
+    @pytest.mark.parametrize("kind", darkline.KINDS)
+    def test_the_scene_works_in_a_folder_whose_path_has_spaces(kind, tmp_path):
+        root = tmp_path / "Obsidian Vault" / "Application Support" / "scene"
+        lines: list[str] = []
+>       result = darkline.run_scene(root, kind, say=lines.append)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_darkline.py:85: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/gatekeeper/darkline.py:539: in run_scene
+    said = miss_helper(theo_helper.pid, theo_helper.folder)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pid = 389
+folder = PosixPath('/tmp/pytest-of-root/pytest-0/test_the_scene_works_in_a_fold1/Obsidian Vault/Application Support/scene/work/theo')
+
+    def miss_helper(pid, folder) -> str:
+        """Stop the helper's own program, by the process id the caller gives, after checking that its
+        command line is the scripted helper program for this working folder."""
+        folder = Path(folder).resolve()
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            raise DarkLineError("a process id is needed (--pid); nothing was stopped")
+        words = command_of(pid)
+        if words is None:
+>           raise DarkLineError(f"process id {pid} is not running; nothing was stopped")
+E           gatekeeper.darkline.DarkLineError: process id 389 is not running; nothing was stopped
+
+src/gatekeeper/darkline.py:191: DarkLineError
+______ test_a_gatekeeper_that_fails_to_start_leaves_the_other_one_stopped ______
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_gatekeeper_that_fails_t0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x2adb69e1ef90>
+
+    def test_a_gatekeeper_that_fails_to_start_leaves_the_other_one_stopped(tmp_path, monkeypatch):
+        real, seen = darkline._start_up, []
+    
+        def start(copy, shared, helper, log, track):
+            if copy.name == "theo":
+                raise DarkLineError("Theo's gatekeeper did not start (made for this test)")
+            proc = real(copy, shared, helper, log, track)
+            seen.append(proc)
+            return proc
+    
+        monkeypatch.setattr(darkline, "_start_up", start)
+        with pytest.raises(DarkLineError, match="did not start"):
+            darkline.run_scene(tmp_path / "scene", "gatekeeper", say=lambda _: None)
+        assert len(seen) == 1 and seen[0].poll() is not None and not alive(seen[0].pid)
+>       assert processes_under(tmp_path / "scene") == []
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_darkline.py:105: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_darkline.py:26: in processes_under
+    out = subprocess.run(["ps", "-ax", "-o", "pid=,command="], capture_output=True, text=True).stdout
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:548: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:1026: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: 255 args: ['ps', '-ax', '-o', 'pid=,command=']>
+args = ['ps', '-ax', '-o', 'pid=,command='], executable = b'ps'
+preexec_fn = None, close_fds = True, pass_fds = (), cwd = None, env = None
+startupinfo = None, creationflags = 0, shell = False, p2cread = -1
+p2cwrite = -1, c2pread = 11, c2pwrite = 12, errread = 13, errwrite = 15
+restore_signals = True, gid = None, gids = None, uid = None, umask = -1
+start_new_session = False, process_group = -1
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds,
+                       pass_fds, cwd, env,
+                       startupinfo, creationflags, shell,
+                       p2cread, p2cwrite,
+                       c2pread, c2pwrite,
+                       errread, errwrite,
+                       restore_signals,
+                       gid, gids, uid, umask,
+                       start_new_session, process_group):
+        """Execute program (POSIX version)"""
+    
+        if isinstance(args, (str, bytes)):
+            args = [args]
+        elif isinstance(args, os.PathLike):
+            if shell:
+                raise TypeError('path-like args is not allowed when '
+                                'shell is true')
+            args = [args]
+        else:
+            args = list(args)
+    
+        if shell:
+            # On Android the default shell is at '/system/bin/sh'.
+            unix_shell = ('/system/bin/sh' if
+                      hasattr(sys, 'getandroidapilevel') else '/bin/sh')
+            args = [unix_shell, "-c"] + args
+            if executable:
+                args[0] = executable
+    
+        if executable is None:
+            executable = args[0]
+    
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+    
+        if (_USE_POSIX_SPAWN
+                and os.path.dirname(executable)
+                and preexec_fn is None
+                and not close_fds
+                and not pass_fds
+                and cwd is None
+                and (p2cread == -1 or p2cread > 2)
+                and (c2pwrite == -1 or c2pwrite > 2)
+                and (errwrite == -1 or errwrite > 2)
+                and not start_new_session
+                and process_group == -1
+                and gid is None
+                and gids is None
+                and uid is None
+                and umask < 0):
+            self._posix_spawn(args, executable, env, restore_signals,
+                              p2cread, p2cwrite,
+                              c2pread, c2pwrite,
+                              errread, errwrite)
+            return
+    
+        orig_executable = executable
+    
+        # For transferring possible exec failure from child to parent.
+        # Data format: "exception name:hex errno:description"
+        # Pickle is not used; it is complex and involves memory allocation.
+        errpipe_read, errpipe_write = os.pipe()
+        # errpipe_write must not be in the standard io 0, 1, or 2 fd range.
+        low_fds_to_close = []
+        while errpipe_write < 3:
+            low_fds_to_close.append(errpipe_write)
+            errpipe_write = os.dup(errpipe_write)
+        for low_fd in low_fds_to_close:
+            os.close(low_fd)
+        try:
+            try:
+                # We must avoid complex work that could involve
+                # malloc or free in the child process to avoid
+                # potential deadlocks, thus we do all this here.
+                # and pass it to fork_exec()
+    
+                if env is not None:
+                    env_list = []
+                    for k, v in env.items():
+                        k = os.fsencode(k)
+                        if b'=' in k:
+                            raise ValueError("illegal environment variable name")
+                        env_list.append(k + b'=' + os.fsencode(v))
+                else:
+                    env_list = None  # Use execv instead of execve.
+                executable = os.fsencode(executable)
+                if os.path.dirname(executable):
+                    executable_list = (executable,)
+                else:
+                    # This matches the behavior of os._execvpe().
+                    executable_list = tuple(
+                        os.path.join(os.fsencode(dir), executable)
+                        for dir in os.get_exec_path(env))
+                fds_to_keep = set(pass_fds)
+                fds_to_keep.add(errpipe_write)
+                self.pid = _fork_exec(
+                        args, executable_list,
+                        close_fds, tuple(sorted(map(int, fds_to_keep))),
+                        cwd, env_list,
+                        p2cread, p2cwrite, c2pread, c2pwrite,
+                        errread, errwrite,
+                        errpipe_read, errpipe_write,
+                        restore_signals, start_new_session,
+                        process_group, gid, gids, uid, umask,
+                        preexec_fn, _USE_VFORK)
+                self._child_created = True
+            finally:
+                # be sure the FD is closed no matter what
+                os.close(errpipe_write)
+    
+            self._close_pipe_fds(p2cread, p2cwrite,
+                                 c2pread, c2pwrite,
+                                 errread, errwrite)
+    
+            # Wait for exec to fail or succeed; possibly raising an
+            # exception (limited in size)
+            errpipe_data = bytearray()
+            while True:
+                part = os.read(errpipe_read, 50000)
+                errpipe_data += part
+                if not part or len(errpipe_data) > 50000:
+                    break
+        finally:
+            # be sure the FD is closed no matter what
+            os.close(errpipe_read)
+    
+        if errpipe_data:
+            try:
+                pid, sts = os.waitpid(self.pid, 0)
+                if pid == self.pid:
+                    self._handle_exitstatus(sts)
+                else:
+                    self.returncode = sys.maxsize
+            except ChildProcessError:
+                pass
+    
+            try:
+                exception_name, hex_errno, err_msg = (
+                        errpipe_data.split(b':', 2))
+                # The encoding here should match the encoding
+                # written in by the subprocess implementations
+                # like _posixsubprocess
+                err_msg = err_msg.decode()
+            except ValueError:
+                exception_name = b'SubprocessError'
+                hex_errno = b'0'
+                err_msg = 'Bad exception data from child: {!r}'.format(
+                              bytes(errpipe_data))
+            child_exception_type = getattr(
+                    builtins, exception_name.decode('ascii'),
+                    SubprocessError)
+            if issubclass(child_exception_type, OSError) and hex_errno:
+                errno_num = int(hex_errno, 16)
+                if err_msg == "noexec:chdir":
+                    err_msg = ""
+                    # The error must be from chdir(cwd).
+                    err_filename = cwd
+                elif err_msg == "noexec":
+                    err_msg = ""
+                    err_filename = None
+                else:
+                    err_filename = orig_executable
+                if errno_num != 0:
+                    err_msg = os.strerror(errno_num)
+                if err_filename is not None:
+>                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'ps'
+
+/usr/local/lib/python3.12/subprocess.py:1955: FileNotFoundError
+________________ test_the_dark_check_needs_theos_line_to_exist _________________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_the_dark_check_needs_theo0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x2adb65def6b0>
+
+    def test_the_dark_check_needs_theos_line_to_exist(tmp_path, monkeypatch):
+        real = darkline._read
+    
+        def without_theo(maya, names):
+            got = real(maya, names)
+            got["helpers"].pop(darkline.WHO["theo"], None)
+            return got
+    
+        monkeypatch.setattr(darkline, "_read", without_theo)
+        lines: list[str] = []
+>       result = darkline.run_scene(tmp_path / "scene", "helper", say=lines.append)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_darkline.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/gatekeeper/darkline.py:539: in run_scene
+    said = miss_helper(theo_helper.pid, theo_helper.folder)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+pid = 491
+folder = PosixPath('/tmp/pytest-of-root/pytest-0/test_the_dark_check_needs_theo0/scene/work/theo')
+
+    def miss_helper(pid, folder) -> str:
+        """Stop the helper's own program, by the process id the caller gives, after checking that its
+        command line is the scripted helper program for this working folder."""
+        folder = Path(folder).resolve()
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+            raise DarkLineError("a process id is needed (--pid); nothing was stopped")
+        words = command_of(pid)
+        if words is None:
+>           raise DarkLineError(f"process id {pid} is not running; nothing was stopped")
+E           gatekeeper.darkline.DarkLineError: process id 491 is not running; nothing was stopped
+
+src/gatekeeper/darkline.py:191: DarkLineError
+_____ test_miss_gatekeeper_refuses_what_it_cannot_verify_and_stops_nothing _____
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_miss_gatekeeper_refuses_w0')
+
+    def test_miss_gatekeeper_refuses_what_it_cannot_verify_and_stops_nothing(tmp_path):
+        mine = os.getpid()
+        other = tmp_path / "other"
+        other.mkdir()
+        sleeper = decoy("-m", "gatekeeper", "up", str(other))  # a real `up` of ANOTHER copy folder
+        plain = decoy("-m", "something", "else")
+        try:
+            copy = tmp_path / "copy"
+            # no state file
+            with pytest.raises(DarkLineError, match="cannot be read"):
+                darkline.miss_gatekeeper(copy)
+            write_state(copy, up=False, pid=sleeper.pid)
+            with pytest.raises(DarkLineError, match="does not say the gatekeeper is up"):
+                darkline.miss_gatekeeper(copy)
+            for pid, why in ((mine, "is not `gatekeeper up`"), (plain.pid, "is not `gatekeeper up`"),
+                             (sleeper.pid, "is not `gatekeeper up`"), (99999999, "is not running"),
+                             ("12", "no usable process id"), (1, "no usable process id")):
+                write_state(copy, up=True, pid=pid)
+>               with pytest.raises(DarkLineError, match=why):
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E               AssertionError: Regex pattern did not match.
+E                 Expected regex: 'is not `gatekeeper up`'
+E                 Actual message: 'process id 89 (from state.json) is not running; nothing was stopped'
+
+tests/test_darkline.py:148: AssertionError
+___ test_miss_helper_stops_only_the_checked_process_in_a_folder_with_spaces ____
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_miss_helper_stops_only_th0')
+
+    def test_miss_helper_stops_only_the_checked_process_in_a_folder_with_spaces(tmp_path):
+        folder = tmp_path / "Application Support" / "theo"
+        folder.mkdir(parents=True)
+        other = tmp_path / "Application Support" / "maya"
+        other.mkdir()
+        target, elsewhere = real_helper(folder, tmp_path), real_helper(other, tmp_path)
+        plain = decoy("-m", "something", "else")
+        # a program with the right words later on the line, not right after the program name
+        sneaky = decoy("-m", "gatekeeper.darkline", "helper-program", "--copy", str(tmp_path), "--folder", str(folder),
+                       "--person", "theo", "--session", "s1", "--mode", "tell")
+        try:
+            deadline = time.monotonic() + 30
+            while darkline.command_of(target.pid) is None or "helper-program" not in darkline.command_of(target.pid):
+>               assert time.monotonic() < deadline
+E               assert 50.00221219 < 49.996803304
+E                +  where 50.00221219 = <built-in function monotonic>()
+E                +    where <built-in function monotonic> = time.monotonic
+
+tests/test_darkline.py:190: AssertionError
+_____________________ test_refusal_log_failure_is_counted ______________________
+
+copy_dir = PosixPath('/tmp/pytest-of-root/pytest-0/test_refusal_log_failure_is_co0/copy')
+gk = <gatekeeper.gatekeeper.Gatekeeper object at 0x2adb6a06d5b0>
+
+    def test_refusal_log_failure_is_counted(copy_dir, gk):
+        (copy_dir / "refusals.jsonl").chmod(0o444)
+        try:
+            out = gk.submit(C, {"action": "nope"})
+            assert out.outcome == "invalid"
+>           assert gk.refusal_log_failures == 1
+E           assert 0 == 1
+E            +  where 0 = <gatekeeper.gatekeeper.Gatekeeper object at 0x2adb6a06d5b0>.refusal_log_failures
+
+tests/test_gatekeeper.py:468: AssertionError
+____________________ test_close_stops_the_read_only_server _____________________
+
+copy_dir = PosixPath('/tmp/pytest-of-root/pytest-0/test_close_stops_the_read_only0/copy')
+
+    def test_close_stops_the_read_only_server(copy_dir):
+        d = PageData(copy_dir)
+        d.graph()
+>       assert len(relate_pids(copy_dir / "graph")) == 1  # the check can see a running server
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_pagedata.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_pagedata.py:58: in relate_pids
+    out = subprocess.run(["pgrep", "-f", "--", f"--database {graph}"], capture_output=True, text=True)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:548: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:1026: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: 255 args: ['pgrep', '-f', '--', '--database /tmp/pytest-...>
+args = ['pgrep', '-f', '--', '--database /tmp/pytest-of-root/pytest-0/test_close_stops_the_read_only0/copy/graph']
+executable = b'pgrep', preexec_fn = None, close_fds = True, pass_fds = ()
+cwd = None, env = None, startupinfo = None, creationflags = 0, shell = False
+p2cread = -1, p2cwrite = -1, c2pread = 19, c2pwrite = 20, errread = 22
+errwrite = 23, restore_signals = True, gid = None, gids = None, uid = None
+umask = -1, start_new_session = False, process_group = -1
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds,
+                       pass_fds, cwd, env,
+                       startupinfo, creationflags, shell,
+                       p2cread, p2cwrite,
+                       c2pread, c2pwrite,
+                       errread, errwrite,
+                       restore_signals,
+                       gid, gids, uid, umask,
+                       start_new_session, process_group):
+        """Execute program (POSIX version)"""
+    
+        if isinstance(args, (str, bytes)):
+            args = [args]
+        elif isinstance(args, os.PathLike):
+            if shell:
+                raise TypeError('path-like args is not allowed when '
+                                'shell is true')
+            args = [args]
+        else:
+            args = list(args)
+    
+        if shell:
+            # On Android the default shell is at '/system/bin/sh'.
+            unix_shell = ('/system/bin/sh' if
+                      hasattr(sys, 'getandroidapilevel') else '/bin/sh')
+            args = [unix_shell, "-c"] + args
+            if executable:
+                args[0] = executable
+    
+        if executable is None:
+            executable = args[0]
+    
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+    
+        if (_USE_POSIX_SPAWN
+                and os.path.dirname(executable)
+                and preexec_fn is None
+                and not close_fds
+                and not pass_fds
+                and cwd is None
+                and (p2cread == -1 or p2cread > 2)
+                and (c2pwrite == -1 or c2pwrite > 2)
+                and (errwrite == -1 or errwrite > 2)
+                and not start_new_session
+                and process_group == -1
+                and gid is None
+                and gids is None
+                and uid is None
+                and umask < 0):
+            self._posix_spawn(args, executable, env, restore_signals,
+                              p2cread, p2cwrite,
+                              c2pread, c2pwrite,
+                              errread, errwrite)
+            return
+    
+        orig_executable = executable
+    
+        # For transferring possible exec failure from child to parent.
+        # Data format: "exception name:hex errno:description"
+        # Pickle is not used; it is complex and involves memory allocation.
+        errpipe_read, errpipe_write = os.pipe()
+        # errpipe_write must not be in the standard io 0, 1, or 2 fd range.
+        low_fds_to_close = []
+        while errpipe_write < 3:
+            low_fds_to_close.append(errpipe_write)
+            errpipe_write = os.dup(errpipe_write)
+        for low_fd in low_fds_to_close:
+            os.close(low_fd)
+        try:
+            try:
+                # We must avoid complex work that could involve
+                # malloc or free in the child process to avoid
+                # potential deadlocks, thus we do all this here.
+                # and pass it to fork_exec()
+    
+                if env is not None:
+                    env_list = []
+                    for k, v in env.items():
+                        k = os.fsencode(k)
+                        if b'=' in k:
+                            raise ValueError("illegal environment variable name")
+                        env_list.append(k + b'=' + os.fsencode(v))
+                else:
+                    env_list = None  # Use execv instead of execve.
+                executable = os.fsencode(executable)
+                if os.path.dirname(executable):
+                    executable_list = (executable,)
+                else:
+                    # This matches the behavior of os._execvpe().
+                    executable_list = tuple(
+                        os.path.join(os.fsencode(dir), executable)
+                        for dir in os.get_exec_path(env))
+                fds_to_keep = set(pass_fds)
+                fds_to_keep.add(errpipe_write)
+                self.pid = _fork_exec(
+                        args, executable_list,
+                        close_fds, tuple(sorted(map(int, fds_to_keep))),
+                        cwd, env_list,
+                        p2cread, p2cwrite, c2pread, c2pwrite,
+                        errread, errwrite,
+                        errpipe_read, errpipe_write,
+                        restore_signals, start_new_session,
+                        process_group, gid, gids, uid, umask,
+                        preexec_fn, _USE_VFORK)
+                self._child_created = True
+            finally:
+                # be sure the FD is closed no matter what
+                os.close(errpipe_write)
+    
+            self._close_pipe_fds(p2cread, p2cwrite,
+                                 c2pread, c2pwrite,
+                                 errread, errwrite)
+    
+            # Wait for exec to fail or succeed; possibly raising an
+            # exception (limited in size)
+            errpipe_data = bytearray()
+            while True:
+                part = os.read(errpipe_read, 50000)
+                errpipe_data += part
+                if not part or len(errpipe_data) > 50000:
+                    break
+        finally:
+            # be sure the FD is closed no matter what
+            os.close(errpipe_read)
+    
+        if errpipe_data:
+            try:
+                pid, sts = os.waitpid(self.pid, 0)
+                if pid == self.pid:
+                    self._handle_exitstatus(sts)
+                else:
+                    self.returncode = sys.maxsize
+            except ChildProcessError:
+                pass
+    
+            try:
+                exception_name, hex_errno, err_msg = (
+                        errpipe_data.split(b':', 2))
+                # The encoding here should match the encoding
+                # written in by the subprocess implementations
+                # like _posixsubprocess
+                err_msg = err_msg.decode()
+            except ValueError:
+                exception_name = b'SubprocessError'
+                hex_errno = b'0'
+                err_msg = 'Bad exception data from child: {!r}'.format(
+                              bytes(errpipe_data))
+            child_exception_type = getattr(
+                    builtins, exception_name.decode('ascii'),
+                    SubprocessError)
+            if issubclass(child_exception_type, OSError) and hex_errno:
+                errno_num = int(hex_errno, 16)
+                if err_msg == "noexec:chdir":
+                    err_msg = ""
+                    # The error must be from chdir(cwd).
+                    err_filename = cwd
+                elif err_msg == "noexec":
+                    err_msg = ""
+                    err_filename = None
+                else:
+                    err_filename = orig_executable
+                if errno_num != 0:
+                    err_msg = os.strerror(errno_num)
+                if err_filename is not None:
+>                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'pgrep'
+
+/usr/local/lib/python3.12/subprocess.py:1955: FileNotFoundError
+___________________ test_a_replaced_graph_folder_is_followed ___________________
+
+tmp_path = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_replaced_graph_folder_i0')
+
+    def test_a_replaced_graph_folder_is_followed(tmp_path):
+        d = make_copy(tmp_path / "copy")
+        with PageData(d) as data:
+            assert len(data.graph()["items"]) == 41
+            old = d / "graph"
+            old.rename(d / "graph.before-rebuild")  # what the gatekeeper's rebuild does
+            c = relate.connect(str(d / "graph"))
+            try:
+                write_example(c)
+                c.execute("CREATE (:Choice {id: 'choice-rebuilt', title: 'after rebuild'})")
+            finally:
+                c.close()
+            deadline = time.time() + 10
+            ids = set()
+            while time.time() < deadline and "choice-rebuilt" not in ids:
+                ids = {i["id"] for i in data.graph()["items"]}
+                time.sleep(0.25)
+            assert "choice-rebuilt" in ids, "the data layer kept reading the old folder"
+        deadline = time.time() + 10
+>       while time.time() < deadline and relate_pids(d / "graph"):
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_pagedata.py:347: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_pagedata.py:58: in relate_pids
+    out = subprocess.run(["pgrep", "-f", "--", f"--database {graph}"], capture_output=True, text=True)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:548: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:1026: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: 255 args: ['pgrep', '-f', '--', '--database /tmp/pytest-...>
+args = ['pgrep', '-f', '--', '--database /tmp/pytest-of-root/pytest-0/test_a_replaced_graph_folder_i0/copy/graph']
+executable = b'pgrep', preexec_fn = None, close_fds = True, pass_fds = ()
+cwd = None, env = None, startupinfo = None, creationflags = 0, shell = False
+p2cread = -1, p2cwrite = -1, c2pread = 16, c2pwrite = 19, errread = 20
+errwrite = 21, restore_signals = True, gid = None, gids = None, uid = None
+umask = -1, start_new_session = False, process_group = -1
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds,
+                       pass_fds, cwd, env,
+                       startupinfo, creationflags, shell,
+                       p2cread, p2cwrite,
+                       c2pread, c2pwrite,
+                       errread, errwrite,
+                       restore_signals,
+                       gid, gids, uid, umask,
+                       start_new_session, process_group):
+        """Execute program (POSIX version)"""
+    
+        if isinstance(args, (str, bytes)):
+            args = [args]
+        elif isinstance(args, os.PathLike):
+            if shell:
+                raise TypeError('path-like args is not allowed when '
+                                'shell is true')
+            args = [args]
+        else:
+            args = list(args)
+    
+        if shell:
+            # On Android the default shell is at '/system/bin/sh'.
+            unix_shell = ('/system/bin/sh' if
+                      hasattr(sys, 'getandroidapilevel') else '/bin/sh')
+            args = [unix_shell, "-c"] + args
+            if executable:
+                args[0] = executable
+    
+        if executable is None:
+            executable = args[0]
+    
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+    
+        if (_USE_POSIX_SPAWN
+                and os.path.dirname(executable)
+                and preexec_fn is None
+                and not close_fds
+                and not pass_fds
+                and cwd is None
+                and (p2cread == -1 or p2cread > 2)
+                and (c2pwrite == -1 or c2pwrite > 2)
+                and (errwrite == -1 or errwrite > 2)
+                and not start_new_session
+                and process_group == -1
+                and gid is None
+                and gids is None
+                and uid is None
+                and umask < 0):
+            self._posix_spawn(args, executable, env, restore_signals,
+                              p2cread, p2cwrite,
+                              c2pread, c2pwrite,
+                              errread, errwrite)
+            return
+    
+        orig_executable = executable
+    
+        # For transferring possible exec failure from child to parent.
+        # Data format: "exception name:hex errno:description"
+        # Pickle is not used; it is complex and involves memory allocation.
+        errpipe_read, errpipe_write = os.pipe()
+        # errpipe_write must not be in the standard io 0, 1, or 2 fd range.
+        low_fds_to_close = []
+        while errpipe_write < 3:
+            low_fds_to_close.append(errpipe_write)
+            errpipe_write = os.dup(errpipe_write)
+        for low_fd in low_fds_to_close:
+            os.close(low_fd)
+        try:
+            try:
+                # We must avoid complex work that could involve
+                # malloc or free in the child process to avoid
+                # potential deadlocks, thus we do all this here.
+                # and pass it to fork_exec()
+    
+                if env is not None:
+                    env_list = []
+                    for k, v in env.items():
+                        k = os.fsencode(k)
+                        if b'=' in k:
+                            raise ValueError("illegal environment variable name")
+                        env_list.append(k + b'=' + os.fsencode(v))
+                else:
+                    env_list = None  # Use execv instead of execve.
+                executable = os.fsencode(executable)
+                if os.path.dirname(executable):
+                    executable_list = (executable,)
+                else:
+                    # This matches the behavior of os._execvpe().
+                    executable_list = tuple(
+                        os.path.join(os.fsencode(dir), executable)
+                        for dir in os.get_exec_path(env))
+                fds_to_keep = set(pass_fds)
+                fds_to_keep.add(errpipe_write)
+                self.pid = _fork_exec(
+                        args, executable_list,
+                        close_fds, tuple(sorted(map(int, fds_to_keep))),
+                        cwd, env_list,
+                        p2cread, p2cwrite, c2pread, c2pwrite,
+                        errread, errwrite,
+                        errpipe_read, errpipe_write,
+                        restore_signals, start_new_session,
+                        process_group, gid, gids, uid, umask,
+                        preexec_fn, _USE_VFORK)
+                self._child_created = True
+            finally:
+                # be sure the FD is closed no matter what
+                os.close(errpipe_write)
+    
+            self._close_pipe_fds(p2cread, p2cwrite,
+                                 c2pread, c2pwrite,
+                                 errread, errwrite)
+    
+            # Wait for exec to fail or succeed; possibly raising an
+            # exception (limited in size)
+            errpipe_data = bytearray()
+            while True:
+                part = os.read(errpipe_read, 50000)
+                errpipe_data += part
+                if not part or len(errpipe_data) > 50000:
+                    break
+        finally:
+            # be sure the FD is closed no matter what
+            os.close(errpipe_read)
+    
+        if errpipe_data:
+            try:
+                pid, sts = os.waitpid(self.pid, 0)
+                if pid == self.pid:
+                    self._handle_exitstatus(sts)
+                else:
+                    self.returncode = sys.maxsize
+            except ChildProcessError:
+                pass
+    
+            try:
+                exception_name, hex_errno, err_msg = (
+                        errpipe_data.split(b':', 2))
+                # The encoding here should match the encoding
+                # written in by the subprocess implementations
+                # like _posixsubprocess
+                err_msg = err_msg.decode()
+            except ValueError:
+                exception_name = b'SubprocessError'
+                hex_errno = b'0'
+                err_msg = 'Bad exception data from child: {!r}'.format(
+                              bytes(errpipe_data))
+            child_exception_type = getattr(
+                    builtins, exception_name.decode('ascii'),
+                    SubprocessError)
+            if issubclass(child_exception_type, OSError) and hex_errno:
+                errno_num = int(hex_errno, 16)
+                if err_msg == "noexec:chdir":
+                    err_msg = ""
+                    # The error must be from chdir(cwd).
+                    err_filename = cwd
+                elif err_msg == "noexec":
+                    err_msg = ""
+                    err_filename = None
+                else:
+                    err_filename = orig_executable
+                if errno_num != 0:
+                    err_msg = os.strerror(errno_num)
+                if err_filename is not None:
+>                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'pgrep'
+
+/usr/local/lib/python3.12/subprocess.py:1955: FileNotFoundError
+__________________ test_a_dead_read_only_server_is_restarted ___________________
+
+copy_dir = PosixPath('/tmp/pytest-of-root/pytest-0/test_a_dead_read_only_server_i0/copy')
+
+    def test_a_dead_read_only_server_is_restarted(copy_dir):
+        import os
+        import signal
+        with PageData(copy_dir) as data:
+            data.graph()
+>           pids = relate_pids(copy_dir / "graph")
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_pagedata.py:357: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_pagedata.py:58: in relate_pids
+    out = subprocess.run(["pgrep", "-f", "--", f"--database {graph}"], capture_output=True, text=True)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:548: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:1026: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: 255 args: ['pgrep', '-f', '--', '--database /tmp/pytest-...>
+args = ['pgrep', '-f', '--', '--database /tmp/pytest-of-root/pytest-0/test_a_dead_read_only_server_i0/copy/graph']
+executable = b'pgrep', preexec_fn = None, close_fds = True, pass_fds = ()
+cwd = None, env = None, startupinfo = None, creationflags = 0, shell = False
+p2cread = -1, p2cwrite = -1, c2pread = 25, c2pwrite = 26, errread = 27
+errwrite = 28, restore_signals = True, gid = None, gids = None, uid = None
+umask = -1, start_new_session = False, process_group = -1
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds,
+                       pass_fds, cwd, env,
+                       startupinfo, creationflags, shell,
+                       p2cread, p2cwrite,
+                       c2pread, c2pwrite,
+                       errread, errwrite,
+                       restore_signals,
+                       gid, gids, uid, umask,
+                       start_new_session, process_group):
+        """Execute program (POSIX version)"""
+    
+        if isinstance(args, (str, bytes)):
+            args = [args]
+        elif isinstance(args, os.PathLike):
+            if shell:
+                raise TypeError('path-like args is not allowed when '
+                                'shell is true')
+            args = [args]
+        else:
+            args = list(args)
+    
+        if shell:
+            # On Android the default shell is at '/system/bin/sh'.
+            unix_shell = ('/system/bin/sh' if
+                      hasattr(sys, 'getandroidapilevel') else '/bin/sh')
+            args = [unix_shell, "-c"] + args
+            if executable:
+                args[0] = executable
+    
+        if executable is None:
+            executable = args[0]
+    
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+    
+        if (_USE_POSIX_SPAWN
+                and os.path.dirname(executable)
+                and preexec_fn is None
+                and not close_fds
+                and not pass_fds
+                and cwd is None
+                and (p2cread == -1 or p2cread > 2)
+                and (c2pwrite == -1 or c2pwrite > 2)
+                and (errwrite == -1 or errwrite > 2)
+                and not start_new_session
+                and process_group == -1
+                and gid is None
+                and gids is None
+                and uid is None
+                and umask < 0):
+            self._posix_spawn(args, executable, env, restore_signals,
+                              p2cread, p2cwrite,
+                              c2pread, c2pwrite,
+                              errread, errwrite)
+            return
+    
+        orig_executable = executable
+    
+        # For transferring possible exec failure from child to parent.
+        # Data format: "exception name:hex errno:description"
+        # Pickle is not used; it is complex and involves memory allocation.
+        errpipe_read, errpipe_write = os.pipe()
+        # errpipe_write must not be in the standard io 0, 1, or 2 fd range.
+        low_fds_to_close = []
+        while errpipe_write < 3:
+            low_fds_to_close.append(errpipe_write)
+            errpipe_write = os.dup(errpipe_write)
+        for low_fd in low_fds_to_close:
+            os.close(low_fd)
+        try:
+            try:
+                # We must avoid complex work that could involve
+                # malloc or free in the child process to avoid
+                # potential deadlocks, thus we do all this here.
+                # and pass it to fork_exec()
+    
+                if env is not None:
+                    env_list = []
+                    for k, v in env.items():
+                        k = os.fsencode(k)
+                        if b'=' in k:
+                            raise ValueError("illegal environment variable name")
+                        env_list.append(k + b'=' + os.fsencode(v))
+                else:
+                    env_list = None  # Use execv instead of execve.
+                executable = os.fsencode(executable)
+                if os.path.dirname(executable):
+                    executable_list = (executable,)
+                else:
+                    # This matches the behavior of os._execvpe().
+                    executable_list = tuple(
+                        os.path.join(os.fsencode(dir), executable)
+                        for dir in os.get_exec_path(env))
+                fds_to_keep = set(pass_fds)
+                fds_to_keep.add(errpipe_write)
+                self.pid = _fork_exec(
+                        args, executable_list,
+                        close_fds, tuple(sorted(map(int, fds_to_keep))),
+                        cwd, env_list,
+                        p2cread, p2cwrite, c2pread, c2pwrite,
+                        errread, errwrite,
+                        errpipe_read, errpipe_write,
+                        restore_signals, start_new_session,
+                        process_group, gid, gids, uid, umask,
+                        preexec_fn, _USE_VFORK)
+                self._child_created = True
+            finally:
+                # be sure the FD is closed no matter what
+                os.close(errpipe_write)
+    
+            self._close_pipe_fds(p2cread, p2cwrite,
+                                 c2pread, c2pwrite,
+                                 errread, errwrite)
+    
+            # Wait for exec to fail or succeed; possibly raising an
+            # exception (limited in size)
+            errpipe_data = bytearray()
+            while True:
+                part = os.read(errpipe_read, 50000)
+                errpipe_data += part
+                if not part or len(errpipe_data) > 50000:
+                    break
+        finally:
+            # be sure the FD is closed no matter what
+            os.close(errpipe_read)
+    
+        if errpipe_data:
+            try:
+                pid, sts = os.waitpid(self.pid, 0)
+                if pid == self.pid:
+                    self._handle_exitstatus(sts)
+                else:
+                    self.returncode = sys.maxsize
+            except ChildProcessError:
+                pass
+    
+            try:
+                exception_name, hex_errno, err_msg = (
+                        errpipe_data.split(b':', 2))
+                # The encoding here should match the encoding
+                # written in by the subprocess implementations
+                # like _posixsubprocess
+                err_msg = err_msg.decode()
+            except ValueError:
+                exception_name = b'SubprocessError'
+                hex_errno = b'0'
+                err_msg = 'Bad exception data from child: {!r}'.format(
+                              bytes(errpipe_data))
+            child_exception_type = getattr(
+                    builtins, exception_name.decode('ascii'),
+                    SubprocessError)
+            if issubclass(child_exception_type, OSError) and hex_errno:
+                errno_num = int(hex_errno, 16)
+                if err_msg == "noexec:chdir":
+                    err_msg = ""
+                    # The error must be from chdir(cwd).
+                    err_filename = cwd
+                elif err_msg == "noexec":
+                    err_msg = ""
+                    err_filename = None
+                else:
+                    err_filename = orig_executable
+                if errno_num != 0:
+                    err_msg = os.strerror(errno_num)
+                if err_filename is not None:
+>                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'pgrep'
+
+/usr/local/lib/python3.12/subprocess.py:1955: FileNotFoundError
+=========================== short test summary info ============================
+FAILED tests/test_darkline.py::test_five_runs_in_a_row_give_the_same_result[gatekeeper]
+FAILED tests/test_darkline.py::test_five_runs_in_a_row_give_the_same_result[helper]
+FAILED tests/test_darkline.py::test_the_scene_works_in_a_folder_whose_path_has_spaces[gatekeeper]
+FAILED tests/test_darkline.py::test_the_scene_works_in_a_folder_whose_path_has_spaces[helper]
+FAILED tests/test_darkline.py::test_a_gatekeeper_that_fails_to_start_leaves_the_other_one_stopped
+FAILED tests/test_darkline.py::test_the_dark_check_needs_theos_line_to_exist
+FAILED tests/test_darkline.py::test_miss_gatekeeper_refuses_what_it_cannot_verify_and_stops_nothing
+FAILED tests/test_darkline.py::test_miss_helper_stops_only_the_checked_process_in_a_folder_with_spaces
+FAILED tests/test_gatekeeper.py::test_refusal_log_failure_is_counted - assert...
+FAILED tests/test_pagedata.py::test_close_stops_the_read_only_server - FileNo...
+FAILED tests/test_pagedata.py::test_a_replaced_graph_folder_is_followed - Fil...
+FAILED tests/test_pagedata.py::test_a_dead_read_only_server_is_restarted - Fi...
+12 failed, 284 passed in 74.51s (0:01:14)
+
+===== group 5 files: tests/test_hooks.py tests/test_fast_hooks.py tests/test_permissions_fixes.py tests/test_people.py tests/test_passkeys.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+........................................................................ [ 41%]
+........................................................................ [ 83%]
+............................                                             [100%]
+172 passed in 73.95s (0:01:13)
+
+===== group 6 files: tests/test_clash_wiring.py tests/test_session.py tests/test_setup_script.py tests/test_pageserver.py tests/test_copy.py tests/test_keys.py tests/test_schema.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 4 s. Run ./try
+--- pytest output
+........................................................................ [ 48%]
+...............FF.F..................................................... [ 97%]
+....                                                                     [100%]
+=================================== FAILURES ===================================
+____________________________ test_binds_to_127_only ____________________________
+
+server = (<Popen: returncode: None args: ['/work/.venv/bin/python', '-u', '-m', 'gatek...>, 50962, PosixPath('/tmp/pytest-of-root/pytest-0/page0/copy'))
+
+    def test_binds_to_127_only(server):
+        _, port, _ = server
+>       out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_pageserver.py:120: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.12/subprocess.py:548: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:1026: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: 255 args: ['lsof', '-nP', '-iTCP:50962', '-sTCP:LISTEN']>
+args = ['lsof', '-nP', '-iTCP:50962', '-sTCP:LISTEN'], executable = b'lsof'
+preexec_fn = None, close_fds = True, pass_fds = (), cwd = None, env = None
+startupinfo = None, creationflags = 0, shell = False, p2cread = -1
+p2cwrite = -1, c2pread = 12, c2pwrite = 13, errread = 14, errwrite = 15
+restore_signals = True, gid = None, gids = None, uid = None, umask = -1
+start_new_session = False, process_group = -1
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds,
+                       pass_fds, cwd, env,
+                       startupinfo, creationflags, shell,
+                       p2cread, p2cwrite,
+                       c2pread, c2pwrite,
+                       errread, errwrite,
+                       restore_signals,
+                       gid, gids, uid, umask,
+                       start_new_session, process_group):
+        """Execute program (POSIX version)"""
+    
+        if isinstance(args, (str, bytes)):
+            args = [args]
+        elif isinstance(args, os.PathLike):
+            if shell:
+                raise TypeError('path-like args is not allowed when '
+                                'shell is true')
+            args = [args]
+        else:
+            args = list(args)
+    
+        if shell:
+            # On Android the default shell is at '/system/bin/sh'.
+            unix_shell = ('/system/bin/sh' if
+                      hasattr(sys, 'getandroidapilevel') else '/bin/sh')
+            args = [unix_shell, "-c"] + args
+            if executable:
+                args[0] = executable
+    
+        if executable is None:
+            executable = args[0]
+    
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+    
+        if (_USE_POSIX_SPAWN
+                and os.path.dirname(executable)
+                and preexec_fn is None
+                and not close_fds
+                and not pass_fds
+                and cwd is None
+                and (p2cread == -1 or p2cread > 2)
+                and (c2pwrite == -1 or c2pwrite > 2)
+                and (errwrite == -1 or errwrite > 2)
+                and not start_new_session
+                and process_group == -1
+                and gid is None
+                and gids is None
+                and uid is None
+                and umask < 0):
+            self._posix_spawn(args, executable, env, restore_signals,
+                              p2cread, p2cwrite,
+                              c2pread, c2pwrite,
+                              errread, errwrite)
+            return
+    
+        orig_executable = executable
+    
+        # For transferring possible exec failure from child to parent.
+        # Data format: "exception name:hex errno:description"
+        # Pickle is not used; it is complex and involves memory allocation.
+        errpipe_read, errpipe_write = os.pipe()
+        # errpipe_write must not be in the standard io 0, 1, or 2 fd range.
+        low_fds_to_close = []
+        while errpipe_write < 3:
+            low_fds_to_close.append(errpipe_write)
+            errpipe_write = os.dup(errpipe_write)
+        for low_fd in low_fds_to_close:
+            os.close(low_fd)
+        try:
+            try:
+                # We must avoid complex work that could involve
+                # malloc or free in the child process to avoid
+                # potential deadlocks, thus we do all this here.
+                # and pass it to fork_exec()
+    
+                if env is not None:
+                    env_list = []
+                    for k, v in env.items():
+                        k = os.fsencode(k)
+                        if b'=' in k:
+                            raise ValueError("illegal environment variable name")
+                        env_list.append(k + b'=' + os.fsencode(v))
+                else:
+                    env_list = None  # Use execv instead of execve.
+                executable = os.fsencode(executable)
+                if os.path.dirname(executable):
+                    executable_list = (executable,)
+                else:
+                    # This matches the behavior of os._execvpe().
+                    executable_list = tuple(
+                        os.path.join(os.fsencode(dir), executable)
+                        for dir in os.get_exec_path(env))
+                fds_to_keep = set(pass_fds)
+                fds_to_keep.add(errpipe_write)
+                self.pid = _fork_exec(
+                        args, executable_list,
+                        close_fds, tuple(sorted(map(int, fds_to_keep))),
+                        cwd, env_list,
+                        p2cread, p2cwrite, c2pread, c2pwrite,
+                        errread, errwrite,
+                        errpipe_read, errpipe_write,
+                        restore_signals, start_new_session,
+                        process_group, gid, gids, uid, umask,
+                        preexec_fn, _USE_VFORK)
+                self._child_created = True
+            finally:
+                # be sure the FD is closed no matter what
+                os.close(errpipe_write)
+    
+            self._close_pipe_fds(p2cread, p2cwrite,
+                                 c2pread, c2pwrite,
+                                 errread, errwrite)
+    
+            # Wait for exec to fail or succeed; possibly raising an
+            # exception (limited in size)
+            errpipe_data = bytearray()
+            while True:
+                part = os.read(errpipe_read, 50000)
+                errpipe_data += part
+                if not part or len(errpipe_data) > 50000:
+                    break
+        finally:
+            # be sure the FD is closed no matter what
+            os.close(errpipe_read)
+    
+        if errpipe_data:
+            try:
+                pid, sts = os.waitpid(self.pid, 0)
+                if pid == self.pid:
+                    self._handle_exitstatus(sts)
+                else:
+                    self.returncode = sys.maxsize
+            except ChildProcessError:
+                pass
+    
+            try:
+                exception_name, hex_errno, err_msg = (
+                        errpipe_data.split(b':', 2))
+                # The encoding here should match the encoding
+                # written in by the subprocess implementations
+                # like _posixsubprocess
+                err_msg = err_msg.decode()
+            except ValueError:
+                exception_name = b'SubprocessError'
+                hex_errno = b'0'
+                err_msg = 'Bad exception data from child: {!r}'.format(
+                              bytes(errpipe_data))
+            child_exception_type = getattr(
+                    builtins, exception_name.decode('ascii'),
+                    SubprocessError)
+            if issubclass(child_exception_type, OSError) and hex_errno:
+                errno_num = int(hex_errno, 16)
+                if err_msg == "noexec:chdir":
+                    err_msg = ""
+                    # The error must be from chdir(cwd).
+                    err_filename = cwd
+                elif err_msg == "noexec":
+                    err_msg = ""
+                    err_filename = None
+                else:
+                    err_filename = orig_executable
+                if errno_num != 0:
+                    err_msg = os.strerror(errno_num)
+                if err_filename is not None:
+>                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'lsof'
+
+/usr/local/lib/python3.12/subprocess.py:1955: FileNotFoundError
+__________ test_a_dead_relate_server_is_restarted_on_the_next_request __________
+
+server = (<Popen: returncode: None args: ['/work/.venv/bin/python', '-u', '-m', 'gatek...>, 50962, PosixPath('/tmp/pytest-of-root/pytest-0/page0/copy'))
+
+    def test_a_dead_relate_server_is_restarted_on_the_next_request(server):
+        _, port, copy = server
+        assert call(port, "/api/helpers")[0] == 200
+>       pids = relate_pids(copy / "graph")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_pageserver.py:127: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_pagedata.py:58: in relate_pids
+    out = subprocess.run(["pgrep", "-f", "--", f"--database {graph}"], capture_output=True, text=True)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:548: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:1026: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: 255 args: ['pgrep', '-f', '--', '--database /tmp/pytest-...>
+args = ['pgrep', '-f', '--', '--database /tmp/pytest-of-root/pytest-0/page0/copy/graph']
+executable = b'pgrep', preexec_fn = None, close_fds = True, pass_fds = ()
+cwd = None, env = None, startupinfo = None, creationflags = 0, shell = False
+p2cread = -1, p2cwrite = -1, c2pread = 12, c2pwrite = 13, errread = 14
+errwrite = 15, restore_signals = True, gid = None, gids = None, uid = None
+umask = -1, start_new_session = False, process_group = -1
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds,
+                       pass_fds, cwd, env,
+                       startupinfo, creationflags, shell,
+                       p2cread, p2cwrite,
+                       c2pread, c2pwrite,
+                       errread, errwrite,
+                       restore_signals,
+                       gid, gids, uid, umask,
+                       start_new_session, process_group):
+        """Execute program (POSIX version)"""
+    
+        if isinstance(args, (str, bytes)):
+            args = [args]
+        elif isinstance(args, os.PathLike):
+            if shell:
+                raise TypeError('path-like args is not allowed when '
+                                'shell is true')
+            args = [args]
+        else:
+            args = list(args)
+    
+        if shell:
+            # On Android the default shell is at '/system/bin/sh'.
+            unix_shell = ('/system/bin/sh' if
+                      hasattr(sys, 'getandroidapilevel') else '/bin/sh')
+            args = [unix_shell, "-c"] + args
+            if executable:
+                args[0] = executable
+    
+        if executable is None:
+            executable = args[0]
+    
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+    
+        if (_USE_POSIX_SPAWN
+                and os.path.dirname(executable)
+                and preexec_fn is None
+                and not close_fds
+                and not pass_fds
+                and cwd is None
+                and (p2cread == -1 or p2cread > 2)
+                and (c2pwrite == -1 or c2pwrite > 2)
+                and (errwrite == -1 or errwrite > 2)
+                and not start_new_session
+                and process_group == -1
+                and gid is None
+                and gids is None
+                and uid is None
+                and umask < 0):
+            self._posix_spawn(args, executable, env, restore_signals,
+                              p2cread, p2cwrite,
+                              c2pread, c2pwrite,
+                              errread, errwrite)
+            return
+    
+        orig_executable = executable
+    
+        # For transferring possible exec failure from child to parent.
+        # Data format: "exception name:hex errno:description"
+        # Pickle is not used; it is complex and involves memory allocation.
+        errpipe_read, errpipe_write = os.pipe()
+        # errpipe_write must not be in the standard io 0, 1, or 2 fd range.
+        low_fds_to_close = []
+        while errpipe_write < 3:
+            low_fds_to_close.append(errpipe_write)
+            errpipe_write = os.dup(errpipe_write)
+        for low_fd in low_fds_to_close:
+            os.close(low_fd)
+        try:
+            try:
+                # We must avoid complex work that could involve
+                # malloc or free in the child process to avoid
+                # potential deadlocks, thus we do all this here.
+                # and pass it to fork_exec()
+    
+                if env is not None:
+                    env_list = []
+                    for k, v in env.items():
+                        k = os.fsencode(k)
+                        if b'=' in k:
+                            raise ValueError("illegal environment variable name")
+                        env_list.append(k + b'=' + os.fsencode(v))
+                else:
+                    env_list = None  # Use execv instead of execve.
+                executable = os.fsencode(executable)
+                if os.path.dirname(executable):
+                    executable_list = (executable,)
+                else:
+                    # This matches the behavior of os._execvpe().
+                    executable_list = tuple(
+                        os.path.join(os.fsencode(dir), executable)
+                        for dir in os.get_exec_path(env))
+                fds_to_keep = set(pass_fds)
+                fds_to_keep.add(errpipe_write)
+                self.pid = _fork_exec(
+                        args, executable_list,
+                        close_fds, tuple(sorted(map(int, fds_to_keep))),
+                        cwd, env_list,
+                        p2cread, p2cwrite, c2pread, c2pwrite,
+                        errread, errwrite,
+                        errpipe_read, errpipe_write,
+                        restore_signals, start_new_session,
+                        process_group, gid, gids, uid, umask,
+                        preexec_fn, _USE_VFORK)
+                self._child_created = True
+            finally:
+                # be sure the FD is closed no matter what
+                os.close(errpipe_write)
+    
+            self._close_pipe_fds(p2cread, p2cwrite,
+                                 c2pread, c2pwrite,
+                                 errread, errwrite)
+    
+            # Wait for exec to fail or succeed; possibly raising an
+            # exception (limited in size)
+            errpipe_data = bytearray()
+            while True:
+                part = os.read(errpipe_read, 50000)
+                errpipe_data += part
+                if not part or len(errpipe_data) > 50000:
+                    break
+        finally:
+            # be sure the FD is closed no matter what
+            os.close(errpipe_read)
+    
+        if errpipe_data:
+            try:
+                pid, sts = os.waitpid(self.pid, 0)
+                if pid == self.pid:
+                    self._handle_exitstatus(sts)
+                else:
+                    self.returncode = sys.maxsize
+            except ChildProcessError:
+                pass
+    
+            try:
+                exception_name, hex_errno, err_msg = (
+                        errpipe_data.split(b':', 2))
+                # The encoding here should match the encoding
+                # written in by the subprocess implementations
+                # like _posixsubprocess
+                err_msg = err_msg.decode()
+            except ValueError:
+                exception_name = b'SubprocessError'
+                hex_errno = b'0'
+                err_msg = 'Bad exception data from child: {!r}'.format(
+                              bytes(errpipe_data))
+            child_exception_type = getattr(
+                    builtins, exception_name.decode('ascii'),
+                    SubprocessError)
+            if issubclass(child_exception_type, OSError) and hex_errno:
+                errno_num = int(hex_errno, 16)
+                if err_msg == "noexec:chdir":
+                    err_msg = ""
+                    # The error must be from chdir(cwd).
+                    err_filename = cwd
+                elif err_msg == "noexec":
+                    err_msg = ""
+                    err_filename = None
+                else:
+                    err_filename = orig_executable
+                if errno_num != 0:
+                    err_msg = os.strerror(errno_num)
+                if err_filename is not None:
+>                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'pgrep'
+
+/usr/local/lib/python3.12/subprocess.py:1955: FileNotFoundError
+____________ test_one_line_per_request_then_stops_by_its_process_id ____________
+
+server = (<Popen: returncode: 0 args: ['/work/.venv/bin/python', '-u', '-m', 'gatekeep...>, 50962, PosixPath('/tmp/pytest-of-root/pytest-0/page0/copy'))
+
+    def test_one_line_per_request_then_stops_by_its_process_id(server):
+        proc, port, copy = server
+        call(port, "/api/helpers")
+        proc.terminate()  # the id this test started
+        out, _ = proc.communicate(timeout=20)
+        assert "GET /api/helpers -> 200" in out
+        assert out.strip().endswith("stopped")
+        assert proc.returncode == 0
+        deadline = time.time() + 10
+>       while time.time() < deadline and relate_pids(copy / "graph"):
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_pageserver.py:171: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_pagedata.py:58: in relate_pids
+    out = subprocess.run(["pgrep", "-f", "--", f"--database {graph}"], capture_output=True, text=True)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:548: in run
+    with Popen(*popenargs, **kwargs) as process:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.12/subprocess.py:1026: in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Popen: returncode: 255 args: ['pgrep', '-f', '--', '--database /tmp/pytest-...>
+args = ['pgrep', '-f', '--', '--database /tmp/pytest-of-root/pytest-0/page0/copy/graph']
+executable = b'pgrep', preexec_fn = None, close_fds = True, pass_fds = ()
+cwd = None, env = None, startupinfo = None, creationflags = 0, shell = False
+p2cread = -1, p2cwrite = -1, c2pread = 11, c2pwrite = 12, errread = 13
+errwrite = 14, restore_signals = True, gid = None, gids = None, uid = None
+umask = -1, start_new_session = False, process_group = -1
+
+    def _execute_child(self, args, executable, preexec_fn, close_fds,
+                       pass_fds, cwd, env,
+                       startupinfo, creationflags, shell,
+                       p2cread, p2cwrite,
+                       c2pread, c2pwrite,
+                       errread, errwrite,
+                       restore_signals,
+                       gid, gids, uid, umask,
+                       start_new_session, process_group):
+        """Execute program (POSIX version)"""
+    
+        if isinstance(args, (str, bytes)):
+            args = [args]
+        elif isinstance(args, os.PathLike):
+            if shell:
+                raise TypeError('path-like args is not allowed when '
+                                'shell is true')
+            args = [args]
+        else:
+            args = list(args)
+    
+        if shell:
+            # On Android the default shell is at '/system/bin/sh'.
+            unix_shell = ('/system/bin/sh' if
+                      hasattr(sys, 'getandroidapilevel') else '/bin/sh')
+            args = [unix_shell, "-c"] + args
+            if executable:
+                args[0] = executable
+    
+        if executable is None:
+            executable = args[0]
+    
+        sys.audit("subprocess.Popen", executable, args, cwd, env)
+    
+        if (_USE_POSIX_SPAWN
+                and os.path.dirname(executable)
+                and preexec_fn is None
+                and not close_fds
+                and not pass_fds
+                and cwd is None
+                and (p2cread == -1 or p2cread > 2)
+                and (c2pwrite == -1 or c2pwrite > 2)
+                and (errwrite == -1 or errwrite > 2)
+                and not start_new_session
+                and process_group == -1
+                and gid is None
+                and gids is None
+                and uid is None
+                and umask < 0):
+            self._posix_spawn(args, executable, env, restore_signals,
+                              p2cread, p2cwrite,
+                              c2pread, c2pwrite,
+                              errread, errwrite)
+            return
+    
+        orig_executable = executable
+    
+        # For transferring possible exec failure from child to parent.
+        # Data format: "exception name:hex errno:description"
+        # Pickle is not used; it is complex and involves memory allocation.
+        errpipe_read, errpipe_write = os.pipe()
+        # errpipe_write must not be in the standard io 0, 1, or 2 fd range.
+        low_fds_to_close = []
+        while errpipe_write < 3:
+            low_fds_to_close.append(errpipe_write)
+            errpipe_write = os.dup(errpipe_write)
+        for low_fd in low_fds_to_close:
+            os.close(low_fd)
+        try:
+            try:
+                # We must avoid complex work that could involve
+                # malloc or free in the child process to avoid
+                # potential deadlocks, thus we do all this here.
+                # and pass it to fork_exec()
+    
+                if env is not None:
+                    env_list = []
+                    for k, v in env.items():
+                        k = os.fsencode(k)
+                        if b'=' in k:
+                            raise ValueError("illegal environment variable name")
+                        env_list.append(k + b'=' + os.fsencode(v))
+                else:
+                    env_list = None  # Use execv instead of execve.
+                executable = os.fsencode(executable)
+                if os.path.dirname(executable):
+                    executable_list = (executable,)
+                else:
+                    # This matches the behavior of os._execvpe().
+                    executable_list = tuple(
+                        os.path.join(os.fsencode(dir), executable)
+                        for dir in os.get_exec_path(env))
+                fds_to_keep = set(pass_fds)
+                fds_to_keep.add(errpipe_write)
+                self.pid = _fork_exec(
+                        args, executable_list,
+                        close_fds, tuple(sorted(map(int, fds_to_keep))),
+                        cwd, env_list,
+                        p2cread, p2cwrite, c2pread, c2pwrite,
+                        errread, errwrite,
+                        errpipe_read, errpipe_write,
+                        restore_signals, start_new_session,
+                        process_group, gid, gids, uid, umask,
+                        preexec_fn, _USE_VFORK)
+                self._child_created = True
+            finally:
+                # be sure the FD is closed no matter what
+                os.close(errpipe_write)
+    
+            self._close_pipe_fds(p2cread, p2cwrite,
+                                 c2pread, c2pwrite,
+                                 errread, errwrite)
+    
+            # Wait for exec to fail or succeed; possibly raising an
+            # exception (limited in size)
+            errpipe_data = bytearray()
+            while True:
+                part = os.read(errpipe_read, 50000)
+                errpipe_data += part
+                if not part or len(errpipe_data) > 50000:
+                    break
+        finally:
+            # be sure the FD is closed no matter what
+            os.close(errpipe_read)
+    
+        if errpipe_data:
+            try:
+                pid, sts = os.waitpid(self.pid, 0)
+                if pid == self.pid:
+                    self._handle_exitstatus(sts)
+                else:
+                    self.returncode = sys.maxsize
+            except ChildProcessError:
+                pass
+    
+            try:
+                exception_name, hex_errno, err_msg = (
+                        errpipe_data.split(b':', 2))
+                # The encoding here should match the encoding
+                # written in by the subprocess implementations
+                # like _posixsubprocess
+                err_msg = err_msg.decode()
+            except ValueError:
+                exception_name = b'SubprocessError'
+                hex_errno = b'0'
+                err_msg = 'Bad exception data from child: {!r}'.format(
+                              bytes(errpipe_data))
+            child_exception_type = getattr(
+                    builtins, exception_name.decode('ascii'),
+                    SubprocessError)
+            if issubclass(child_exception_type, OSError) and hex_errno:
+                errno_num = int(hex_errno, 16)
+                if err_msg == "noexec:chdir":
+                    err_msg = ""
+                    # The error must be from chdir(cwd).
+                    err_filename = cwd
+                elif err_msg == "noexec":
+                    err_msg = ""
+                    err_filename = None
+                else:
+                    err_filename = orig_executable
+                if errno_num != 0:
+                    err_msg = os.strerror(errno_num)
+                if err_filename is not None:
+>                   raise child_exception_type(errno_num, err_msg, err_filename)
+E                   FileNotFoundError: [Errno 2] No such file or directory: 'pgrep'
+
+/usr/local/lib/python3.12/subprocess.py:1955: FileNotFoundError
+=========================== short test summary info ============================
+FAILED tests/test_pageserver.py::test_binds_to_127_only - FileNotFoundError: ...
+FAILED tests/test_pageserver.py::test_a_dead_relate_server_is_restarted_on_the_next_request
+FAILED tests/test_pageserver.py::test_one_line_per_request_then_stops_by_its_process_id
+3 failed, 145 passed, 1 deselected in 51.03s
+
