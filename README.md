@@ -117,7 +117,7 @@ Each part below is short; the doc has the full rules.
 
 How much each covers: the real hooks check covers 1 helper, in the `tell` setting, so the helper was told and chose to stop; the hooks did not block it. The `stop` setting, which refuses a tool call, is tested with hook JSON in `tests/test_hooks.py`, not with a real Claude Code session. The tests of the whole example use scripted helpers.
 
-The full test suite, run on 2026-11-28 for this README: see the last line of its output in the pull request or hand-off; it does not include the `realtime` tests, which measure the real clock (`pytest -m realtime`).
+The tests above are in `tests/`; run them with `.venv/bin/python -m pytest -q`. That run leaves out the `realtime` tests, which measure the real clock (`.venv/bin/python -m pytest -m realtime`, on a quiet machine). This README does not report a pass of the whole suite: it was not re-run when this text was written.
 
 ### Not yet
 
