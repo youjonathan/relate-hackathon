@@ -4,7 +4,7 @@ When a person signs a change of mind, every AI helper on every laptop is told at
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper, is the only thing that writes to it.
 
-The story used throughout is a small team: Maya, Theo and Priya are building a volunteer shift app for a food bank. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
+The story used throughout is a small team: Maya, Theo and Priya are building a volunteer shift app for a food bank. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. In the saved example these helpers are scripted records, not live AI sessions. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
 
 ## Try it
 
@@ -15,7 +15,7 @@ The story used throughout is a small team: Maya, Theo and Priya are building a v
 
 `./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. It needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo, nothing system-wide. Details and the machines it was run on: [docs/install.md](docs/install.md).
 
-`./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, then prints what Maya's signed change means for each helper, with the Cypher query behind each answer. It took 1.6 seconds when run on 2026-11-28 and removes its copy at the end (`KEEP=1 ./try` keeps it).
+`./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, then prints what Maya's signed change means for each helper, with the Cypher query behind each answer. On a Mac on 2026-11-28 it took 1.6 seconds (a reviewer's run run measured 0.88 seconds) and removes its copy at the end (`KEEP=1 ./try` keeps it).
 
 ```
 ./try whatif
@@ -31,7 +31,7 @@ Asks which of the current version's choices would go and for a draft sentence, t
 ./try --pace 20
 ```
 
-Shows each saved record arriving, 20 times faster than it was first written (about 7 seconds in all, measured on 2026-11-28), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](docs/replay.md).
+Shows each saved record arriving, 20 times faster than it was first written (6.8 seconds in all on a Mac on 2026-11-28; a reviewer measured 7.54 seconds), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](docs/replay.md).
 
 The start of `./try`'s output (the full report also lists the queries for warnings, carry on and not heard):
 
@@ -71,7 +71,7 @@ The example's records are saved and scripted: they are real signed records playe
 ## How it uses Relate
 
 - **An embedded store on each laptop.** Each copy folder holds a Relate directory store (`graph/`) opened through `relate.connect`. The gatekeeper is the only program that opens it for writing. Code: `src/gatekeeper/store.py`; notes on what was checked about Relate: [docs/relate-notes.md](docs/relate-notes.md) and [checks/README.md](checks/README.md).
-- **Cypher for the answers.** The sorting (who stops, who is warned, who carries on, who has heard) is a set of read-only Cypher queries, each starting with `MATCH`, in `src/gatekeeper/sorting.py`. The light's path is rebuilt by asking one link at a time. Every answer `./try` prints shows the query behind it. The list of queries: [docs/sorting.md](docs/sorting.md).
+- **Cypher for the answers.** The sorting (who stops, who is warned, who carries on, who has heard) is a set of read-only Cypher queries, each starting with `MATCH`, in `src/gatekeeper/sorting.py`. The light's path (the path a signed change travels from the version to a helper, which lights once that helper has heard) is rebuilt by asking one link at a time. Every answer `./try` prints shows the query behind it. The list of queries: [docs/sorting.md](docs/sorting.md).
 - **Relate's live read-only server for the page's data.** `src/gatekeeper/pagedata.py` starts `relate serve --mcp stdio --read-only=live` as a child process and sends every read through it, so the page's data layer never opens the store for writing and follows the gatekeeper's writes a fraction of a second behind. `src/gatekeeper/pageserver.py` serves the answers as JSON on `127.0.0.1`. See [docs/page-data.md](docs/page-data.md).
 - **Kinds read from a file.** What kinds of item exist, their fields and the links allowed between them are read from a TOML file (`kinds/team.toml` for the example team, `kinds/shop.toml` for a made-up shop). Each copy keeps its own and checks everything by it. See [docs/kinds.md](docs/kinds.md).
 - **The index.** The graph holds one index on `id` for each kind, so finding an item by its id does not look at every item. [docs/sync.md](docs/sync.md) records the measured effect (8.3 ms against 0.34 ms for one lookup among 10,000 items, on one laptop).
@@ -81,13 +81,13 @@ The example's records are saved and scripted: they are real signed records playe
 Each part below is short; the doc has the full rules.
 
 - **The gatekeeper is the only writer.** Helpers never write. They ask the gatekeeper, which checks the helper's permission slip, applies the write and keeps it as a signed record in a change log. [docs/gatekeeper.md](docs/gatekeeper.md), [docs/slips.md](docs/slips.md), [docs/permissions.md](docs/permissions.md).
-- **Signed records, synced between copies.** Each laptop writes its own records to a shared folder and reads the others'. A receiving copy checks every record's signature and permission again before it replays it, and a record that fails is refused and kept as a Refusal in the graph, so "why was this refused?" is a query. [docs/sync.md](docs/sync.md), [docs/refusals.md](docs/refusals.md). Two copies that change the same field while apart produce a clash that waits for the owner: [docs/clashes.md](docs/clashes.md).
+- **Signed records, synced between copies.** Each laptop writes its own records to a shared folder and reads the others'. A receiving copy checks every record's signature and permission again before it replays it, and a record whose signature fails is stopped on arrival and never kept. Only a record with a valid signature that fails its permission slip becomes a Refusal item in the graph, so "why was this refused?" is a query. [docs/sync.md](docs/sync.md), [docs/refusals.md](docs/refusals.md). Two copies that change the same field while apart produce a clash that waits for the owner: [docs/clashes.md](docs/clashes.md).
 - **The waiting rule.** A record waits until the copy has read everything its writer had read, so records that arrive in any order end the same. Nothing is refused for arriving early. [docs/sync.md](docs/sync.md).
 - **A signed change of mind, with a passkey.** A person's change is one exact statement, signed with their passkey. Every copy checks the signature against the key in the person's owner-signed slip, and a helper cannot sign one. [docs/changes.md](docs/changes.md), [docs/passkeys.md](docs/passkeys.md).
 - **The hooks and the one switch with three settings.** For Claude Code, `src/gatekeeper/hooks.py` makes each session an Agent in the graph, records the files it changes, and tells it about a signed change at its next step. The switch is set at install: `record` (record only), `tell` (record and tell, never block) or `stop` (also refuse a stopped helper's next tool call). Only a person's signed words travel to a helper as sentences; file names and task titles are shown as plain names, cut short. [docs/hooks.md](docs/hooks.md).
 - **The gatekeeper that stays running.** `up` opens the copy once, holds it, syncs every 5 seconds and answers the hooks on a local socket. If it is down, the hooks let work through and note what they would have recorded; `up` takes the notes in when it is back. After a crash it rebuilds the graph from the signed log. [docs/always-on.md](docs/always-on.md).
 - **The three labels.** For each piece of work under a signed version: built before the change, built before the helper heard, or built after it heard. They are worked out from the change log when asked, never decided on arrival. [docs/labels.md](docs/labels.md).
-- **The dark line.** The failure in the demo is made on purpose with `gatekeeper.darkline`; the rest is the product as it runs. One helper misses a signed change (its own program is ended, or its laptop's gatekeeper is killed), its line of light on the page stays dark, and the work it does meanwhile is labelled "built before it heard". [docs/darkline.md](docs/darkline.md).
+- **The dark line.** The failure in the demo is made on purpose with `gatekeeper.darkline`; the rest is the product as it runs. One helper misses a signed change (its own program is ended, or its laptop's gatekeeper is killed), its line of light stays dark in the page's data (`pagedata.py` marks each helper's line dark or lit; the page's screens are not built yet), and the work it does meanwhile is labelled "built before it heard". [docs/darkline.md](docs/darkline.md).
 - **Reset and replay.** A session's signed records can be saved, played again into a fresh copy at a chosen pace, and put back to the start. That is how `./try` works. [docs/replay.md](docs/replay.md).
 
 ## Tested by us, and not yet
@@ -100,8 +100,8 @@ Each part below is short; the doc has the full rules.
 | --- | --- |
 | `./setup` then `./try` from a fresh `git clone`: on macOS arm64 and in `python:3.12-slim` containers (Linux x86_64 and Linux arm64), all on 2026-11-28; a second `./setup` changed nothing; `./try` output identical to the main checkout's | `checks/fresh_clone.sh`, `checks/output/fresh-clone-mac.txt`, `checks/output/fresh-clone-linux.txt`, `docs/install.md` |
 | A wrong download is caught: a wrong SHA256 leaves no `.tools/relate` | `tests/test_setup_script.py` |
-| Relate: a reader beside the writer, a second writer's "storage locked" error, a read-only live server that follows a writer (about 0.25 s later), the seven write shapes in Cypher (relate-db and `relate` 1.3.0) | `checks/output/a_writer_and_readers.txt`, `b_write_conflict.txt`, `c_mcp_follows_writer.txt`, `e_cypher_shapes.txt` (`checks/README.md`) |
-| `./try`, `./try whatif` (saves nothing), `./try --pace` | `tests/test_try.py`, `tests/test_session.py`; each command was also run by hand on 2026-11-28 |
+| Relate: a reader beside the writer, a second writer's "storage locked" error, a read-only live server that follows a writer (within about 0.25 s), the seven write shapes in Cypher (relate-db and `relate` 1.3.0) | `checks/output/a_writer_and_readers.txt`, `b_write_conflict.txt`, `c_mcp_follows_writer.txt`, `e_cypher_shapes.txt` (`checks/README.md`) |
+| `./try`, `./try whatif` (saves nothing), `./try --pace` | `tests/test_try.py` (the message), `tests/test_sorting.py::test_what_if_leaves_the_graph_exactly_as_it_was` (the store is unchanged), `tests/test_session.py`; each command was also run by hand on 2026-11-28 |
 | The sorting: stop, warned, carry on, heard, with the path for each | `tests/test_sorting.py`, `tests/test_try.py` |
 | The signed change of mind: every check on the laptop, on arrival and on replay; a helper cannot sign one | `tests/test_changes.py` (with software passkeys) |
 | The passkey signature check: each step of `verify_assertion`, with one changed character refused | `tests/test_passkeys.py` (software passkeys) |
@@ -112,8 +112,8 @@ Each part below is short; the doc has the full rules.
 | The hooks, fed Claude Code's hook JSON against a real running `up`: `record`, `tell` and `stop` settings, guarded settings, work noted while the gatekeeper is down | `tests/test_hooks.py` |
 | The dark line, both kinds (a helper's program ended, the gatekeeper killed), five runs each in fresh folders, with every process the scene started gone afterwards | `tests/test_darkline.py` |
 | The page's data layer and server, answering through Relate's real read-only server | `tests/test_pagedata.py`, `tests/test_pageserver.py` |
-| **A real Claude Code helper heard a signed change.** Claude Code in the desktop app, Haiku model, one helper in one working folder on one Mac, hooks in the `tell` setting, on 2026-11-28. The helper took a task, wrote `one.txt`, and a person (Maya, with a software passkey) signed version 2 while it worked. The helper was told Maya's sentence word for word and its Heard record was made. | The saved files `check.txt`, `session-events.txt`, `signed.json` and `settings.local.json` in `checks/output/hooks-real-check-2026-11-28/`. `tools/hooks-real-check/desktop_check.py` makes the same check again. |
-| Time in that real check: **about 5 seconds** from signing (22:18:27 UTC) to the Heard record (22:18:32 UTC). The hooks themselves took 13.2 seconds at the session's start and 4.5 seconds after a tool call. | `checks/output/hooks-real-check-2026-11-28/` |
+| **A real Claude Code helper heard a signed change.** Claude Code in the desktop app, Haiku model, one helper in one working folder on one Mac, hooks in the `tell` setting, on 2026-11-28. The helper took a task, wrote `one.txt`, and a watcher script (not a person) signed version 2 in Maya's name, with a software passkey held in memory, the moment `one.txt` appeared (`tools/hooks-real-check/desktop_check.py`). The helper was told Maya's sentence word for word and its Heard record was made. | The saved files `check.txt`, `session-events.txt`, `signed.json` and `settings.local.json` in `checks/output/hooks-real-check-2026-11-28/`. `tools/hooks-real-check/desktop_check.py` makes the same check again. |
+| Time in that real check: **about 5 seconds** from signing (22:18:27 UTC; `signed.json` shows the same moment as 14:18:27 Pacific time) to the Heard record (22:18:32 UTC). Of the 5 seconds, 4.5 were the hook itself running. The hooks themselves took 13.2 seconds at the session's start and 4.5 seconds after a tool call. | `checks/output/hooks-real-check-2026-11-28/` |
 
 How much each covers: the real hooks check covers 1 helper, in the `tell` setting, so the helper was told and chose to stop; the hooks did not block it. The `stop` setting, which refuses a tool call, is tested with hook JSON in `tests/test_hooks.py`, not with a real Claude Code session. The tests of the whole example use scripted helpers.
 
@@ -132,7 +132,7 @@ The tests above are in `tests/`; run them with `.venv/bin/python -m pytest -q`. 
 | Two real laptops: the tests and the scene run several copies on one Mac | `tests/test_three_copies.py`, `tests/test_darkline.py` |
 | The web app's screens: they are not built; only the data layer and its JSON server exist | `docs/page-data.md` |
 | A real Touch ID (or other device) passkey: only software passkeys are tested. The device check page `tools/passkey-check/` exists but a run on a real fingerprint reader is not recorded | `docs/passkeys.md` |
-| A real Claude Code helper in the `stop` setting, and real helpers on two laptops | `docs/hooks.md` |
+| A real Claude Code helper in the `stop` setting, and real helpers on two laptops | `checks/README.md` row (g) |
 | `tools/hooks-real-check/run.sh` (the `claude -p` version): its last run failed at login before any helper ran a step, so it shows nothing | `tools/hooks-real-check/output/real-check.txt` |
 | A run with no network after the first `./setup` | `docs/install.md` |
 
@@ -164,7 +164,7 @@ A person signs a change with a passkey. This is what that does and does not prot
 - **The page servers** (`tools/passkey-check/` and `pageserver`) refuse requests from other websites; they do not stop other programs on the laptop, which can send any header. [docs/page-data.md](docs/page-data.md), [docs/passkeys.md](docs/passkeys.md).
 - **Install:** the limits in "Not yet" above, with their detail, are in [docs/install.md](docs/install.md).
 
-Every report the product prints says how much it covers, for example "5 of 5 helpers with work sorted; 4 of 5 have heard version 2".
+The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 4 of 5 have heard version 2".
 
 ## AI use and reused code
 

@@ -3,7 +3,7 @@ hint: agents can report Relate friction to its developers — draft it, ask the 
 serve: MCP (stdio) serving on stdin/stdout (auth: none)
 serve: stdin closed, shutting down
 writer: ready
-server command: /Users/jonathanyou/Projects/relate-hackathon/.tools/relate serve --mcp stdio --database /Users/jonathanyou/Projects/relate-hackathon/checks/output/stores/c_store --read-only=live
+server command: ~/Projects/relate-hackathon/.tools/relate serve --mcp stdio --database ~/Projects/relate-hackathon/checks/output/stores/c_store --read-only=live
 initialize: meta=None protocol_version='2025-11-25' capabilities=ServerCapabilities(experimental=None, logging=None, prompts=None, resources=None, tools=ToolsCapability(list_changed=None), completions=None, extensions=None, tasks=None) server_info=Implementation(name='relate-mcp', title=None, version='1.3.0', description=None, website_url=None, icons=None) instructions=None
 tools: ['read_cypher', 'get_schema']
   tool read_cypher {"type": "object", "properties": {"statement": {"type": "string", "description": "The Cypher statement."}, "parameters": {"type": "object", "description": "The statement's parameters; a `rows` array feeds `$rows`.", "default": {}}}, "required": ["statement"]}
