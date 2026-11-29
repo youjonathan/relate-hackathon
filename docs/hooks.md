@@ -39,7 +39,7 @@ A current version is heard by an Agent when a Heard item exists that the Agent H
 
 Choice, file and task names are built into the text by the hooks themselves from the sorting's fields, each as a plain quoted name: one line, control characters and line breaks removed, cut to 40 characters. Only a person's signed sentence travels as a sentence: no title, name or file text a helper or a file wrote is passed on as words. The text is written as statements, never orders. The whole context a hook adds stays under 9,000 characters: with more unheard versions than fit, the newest are told first and Heard is recorded only for those told; the rest follow at the next step. The text is built first and then Heard is recorded, so a Heard record that is lost or answered late never takes the text with it (a helper may then be told twice, never not at all). A stopped helper's refusal carries the signer's sentence, so Heard is recorded for it there. Heard is added (deterministic id, so a repeat adds nothing), the OF link to the version and the HEARD link from the Agent. The Heard record is signed and in the change log, so it survives a restart. The time is the record's own. A new Agent that has heard nothing is told every current version at its first moment.
 
-The hook only reads the graph when the copy's last change number (asked of the gatekeeper with `status`) has moved since it last looked, so a step with nothing new costs one socket call. Reading goes through Relate's live read-only server (`pagedata.ReadOnlyConnection`).
+The hook only reads the graph when the copy's last change number has moved since it last looked. It asks the running gatekeeper in one call (`docs/always-on.md`: `unheard`, or `start` at session start, which adds the live choices) and sends the last change number it has cached; the gatekeeper answers `unchanged` when nothing moved, so a step with nothing new costs one socket call. The gatekeeper answers from the store it already holds open, on its own writer thread, so a hook run never starts a Relate server and never opens the copy. A task's choice is checked the same way (`choice`). The old way, `hooks.read_view` (the same questions through Relate's live read-only server, `pagedata.ReadOnlyConnection`), stays in the code only so a test can compare the two on the same graph: the example session and the reviewer cases give the same view, field for field, and so the same text.
 
 ## The three modes
 One switch, set at install (`--mode`):
@@ -77,6 +77,17 @@ No socket means `client.call` raises `GatekeeperDown`. The hook then lets the wo
 - A Bash command that changes files is recorded only when Claude Code reports the changed files (`bashEditDiffEnabled`, version 2.1.269 or later; it records them in every permission mode when that setting is on, and in some modes without it). Best effort.
 - A change signed after a helper's last step is heard at its next step, not before it. Nothing interrupts a step in progress.
 - A helper whose Agent has several Works takes the most serious answer (`docs/sorting.md`), so a later task does not clear an earlier stop.
+
+## How long a hook run takes
+Measured on this Mac (2026-11-28) against a running `up` holding the example session's graph (`demo/sessions/example/`, played into a copy; the copy holds no helper key, so the hook's own writes are refused and logged), a new session each run, median of 10 runs, whole process from start to exit:
+
+| Moment | Real check, 2026-11-28 (a desktop session) | Before: read-only server, this Mac | After: ask `up`, this Mac |
+| --- | --- | --- | --- |
+| Session start (reads the graph, tells the example's version) | 13.2 s | 1.62 s | 0.11 s |
+| After a tool call that reads the graph (a step with news) | 4.5 s | 1.65 s | 0.10 s |
+| After a tool call, nothing new (cached) | not measured | 0.14 s | 0.10 s |
+
+Where the time went before: Python's start 0.03 s; the hook's own imports about 0.06 s; the `mcp` client library 0.11 s; starting Relate's read-only server 0.94 s; the queries 0.03 s; closing the server about 0.3 s. After, a hook run is Python's start, the imports and one or two socket calls (the `unheard` read takes 2.3 ms on the gatekeeper, at most 3 ms in 30 calls, so a write waits that long at most). A hook run no longer loads `pagedata`, `mcp` or `sorting`. The real check's figures were taken on a larger graph, in a desktop session; rerun it for the new ones.
 
 ## Tests
 `tests/test_hooks.py` feeds hook JSON to `run` against a real running `up` in temporary folders, with a software passkey for the signed change (it shows the checks work, not that a real passkey protects anyone). `tools/hooks-real-check/run.sh` runs real Claude Code helpers (`claude -p --model haiku`) in two working folders of a throwaway repo and saves its output in `tools/hooks-real-check/output/`; it costs model use and is not part of the suite. `tools/hooks-real-check/desktop_check.py` prepares the same check for a Claude Code session started in the desktop app: `setup ROOT` makes the world, a project folder with the hooks installed, a running `up` and a watcher that signs version 2 once `one.txt` appears, and prints the prompt for the session; `check ROOT` lists the claude-code Agents with what each took, its files and what it heard; `stop ROOT` stops the `up` and the watcher.
