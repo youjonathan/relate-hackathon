@@ -2,9 +2,9 @@
 
 One program for every hook moment: Claude Code runs `python -m gatekeeper.hooks run --copy DIR
 --mode MODE` with the hook's JSON on stdin. It talks to the running `up` only through
-`client.call` and never opens the copy for writing; it reads the graph through Relate's live
-read-only server (`pagedata.ReadOnlyConnection`) and only when the copy's last change number has
-moved since it last looked. When no gatekeeper answers it lets the work through, notes what it
+`client.call` and never opens the copy for writing; it reads the graph by asking the running `up`
+(the `unheard`, `start` and `choice` operations, answered from the store `up` already holds) and
+only when the copy's last change number has moved since it last looked. When no gatekeeper answers it lets the work through, notes what it
 would have recorded (`client.note`) and tells nothing. A hook that fails lets the call through.
 
 The other commands: `claim` (take a task), `install`, `uninstall` and `status` (the hook entries
@@ -54,6 +54,14 @@ SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person")
+
+
+UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
+
+
+def restart_note() -> None:
+    print("hooks: the running gatekeeper is older than this code; restart `up` to make hooks fast",
+          file=sys.stderr)
 
 
 class HooksError(Exception):
@@ -231,48 +239,57 @@ def add_link(gate, link, from_id, to_id):
 
 # ---- reading the graph ---------------------------------------------------------------------
 
-def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool) -> dict:
-    """What this Agent needs to know from the graph, through the read-only server: each current
-    version (signer, time, sentence, whether the Agent heard it, the sorting's answer for it and
-    why, what the version drops), the choices that are live, and whether the Person exists.
-    Only unheard versions are sorted unless `all_versions` (stop mode needs every answer)."""
+def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True) -> dict:
+    """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
+    each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
+    for it and why, what the version drops), the choices that are live (when `with_live`), and
+    whether the Person exists. Only unheard versions are sorted unless `all_versions` (stop mode
+    needs every answer). The running `up` answers from this on its own store connection."""
     from . import sorting
-    from .pagedata import ReadOnlyConnection
-    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
-    try:
-        have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
-        person = bool(person_id) and bool(sorting.run(
-            conn, "MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id}))
-        versions = {}
-        for v in sorting.current_versions(conn):
-            mine = {r["agent"]: r for r in sorting.heard(conn, v["id"])}.get(agent_id)
-            heard = bool(mine and mine["heard"])
-            entry = {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
-                     "heard": heard, "answer": None, "why": [], "dropped": []}
-            if all_versions or not heard:
-                res = sorting.sort_version(conn, v["id"])
-                me = next((a for a in res["agents"] if a["id"] == agent_id), None)
-                entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
-                if me is not None:
-                    entry["answer"] = me["answer"]
-                    entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
-                                     "file": w.get("file"), "needed_title": w.get("needed_title"),
-                                     "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
-                                    for w in me["why"]]
-            versions[v["id"]] = entry
-        live = sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})
-        return {"agent_exists": agent_id in have, "person": person, "versions": versions,
-                "live": [list(x) for x in live]}
-    finally:
-        conn.close()
+    have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
+    person = bool(person_id) and bool(sorting.run(
+        conn, "MATCH (p:Person {id: $id}) RETURN p.id AS id", {"id": person_id}))
+    versions = {}
+    for v in sorting.current_versions(conn):
+        mine = {r["agent"]: r for r in sorting.heard(conn, v["id"])}.get(agent_id)
+        heard = bool(mine and mine["heard"])
+        entry = {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
+                 "heard": heard, "answer": None, "why": [], "dropped": []}
+        if all_versions or not heard:
+            res = sorting.sort_version(conn, v["id"])
+            me = next((a for a in res["agents"] if a["id"] == agent_id), None)
+            entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
+            if me is not None:
+                entry["answer"] = me["answer"]
+                entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
+                                 "file": w.get("file"), "needed_title": w.get("needed_title"),
+                                 "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                                for w in me["why"]]
+        versions[v["id"]] = entry
+    view = {"agent_exists": agent_id in have, "person": person, "versions": versions}
+    if with_live:
+        view["live"] = [list(x) for x in sorted({(r["id"], r["title"]) for r in sorting.live_choices(conn)})]
+    return view
 
 
 def read_choice(copy_dir, choice_id: str) -> bool:
+    """Whether a Choice has this id, through Relate's read-only server."""
     from . import sorting
     from .pagedata import ReadOnlyConnection
     conn = ReadOnlyConnection(Path(copy_dir) / "graph")
     try:
         return bool(sorting.run(conn, "MATCH (c:Choice {id: $id}) RETURN c.id AS id", {"id": choice_id}))
+    finally:
+        conn.close()
+
+
+def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool) -> dict:
+    """`view_on` through Relate's live read-only server (`pagedata.ReadOnlyConnection`): the way
+    the hooks read before they asked `up`. Kept so a test can compare the two."""
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        return view_on(conn, agent_id, person_id, all_versions)
     finally:
         conn.close()
 
@@ -407,21 +424,41 @@ class Run:
     # -- reading, cached by the copy's last change number
     def view(self) -> dict | None:
         """The current view of the graph for this Agent, or None (the gatekeeper is down or the
-        graph cannot be read: the call goes through, nothing is told)."""
+        graph cannot be read: the call goes through, nothing is told). One call to `up`: it
+        answers `unchanged` when the copy's last change number is the cached one."""
         ag = self.st.agent(self.key)
-        answer = self.gate.call({"op": "status"})
+        all_versions = self.mode == "stop"
+        start = self.event == "SessionStart"  # session start also needs the live choices
+        cached = ag.get("view")
+        usable = bool(cached) and cached.get("all") == all_versions and (not start or "live" in cached)
+        answer = self.gate.call({"op": "start" if start else "unheard", "agent": self.agent_id,
+                                 "person": self.person_id, "all": all_versions,
+                                 "since": cached.get("last_change") if usable else None})
+        if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+            return self.view_by_server(ag, all_versions)
         if answer is None or not answer.get("ok"):
             return None
-        last = answer["status"].get("last_change")
-        cached = ag.get("view")
-        all_versions = self.mode == "stop"
-        if cached and cached.get("last_change") == last and cached.get("all") == all_versions:
+        if answer.get("unchanged") and usable:
             return cached
+        view = answer.get("view")
+        if not isinstance(view, dict):
+            return None
+        view.update(last_change=answer.get("last_change"), all=all_versions)
+        ag["view"] = view
+        return view
+
+    def view_by_server(self, ag: dict, all_versions: bool) -> dict | None:
+        """A running `up` that does not know the read operations (it started before this code was
+        installed): read through Relate's read-only server instead, so the helper is still told."""
+        restart_note()
+        status = self.gate.call({"op": "status"})
+        if status is None or not status.get("ok"):
+            return None
         try:
             view = read_view(self.copy, self.agent_id, self.person_id, all_versions)
         except Exception:
             return None
-        view.update(last_change=last, all=all_versions)
+        view.update(last_change=status["status"].get("last_change"), all=all_versions)
         ag["view"] = view
         return view
 
@@ -634,8 +671,15 @@ def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = 
         run.gate = gate
         try:
             if not gate.down:
-                answer = gate.call({"op": "ping"})
-                if answer is not None and not read_choice(copy, choice):
+                answer = gate.call({"op": "choice", "id": choice})
+                if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+                    restart_note()
+                    found = read_choice(copy, choice)
+                elif answer is not None and not answer.get("ok"):
+                    raise HooksError(f"the gatekeeper could not look for the choice: {answer.get('error')}")
+                else:
+                    found = answer is None or bool(answer.get("found"))
+                if not found:
                     raise HooksError(f"no choice has the id {choice}; the task was not recorded")
             run.register()
             work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
