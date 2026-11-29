@@ -82,10 +82,19 @@ class AppWrites:
         self.person = person
         self.data = data
         self.origin = origin  # the page's own origin, such as http://localhost:8770
-        try:
-            self.copy = Copy.open(self.root)
-        except CopyError as e:
-            raise PageDataError(str(e)) from None
+        self._copy: Copy | None = None
+
+    @property
+    def copy(self) -> Copy:
+        """The copy folder, opened when a write first needs its kinds or slips (reading needs
+        neither, so a folder with no owner key still serves reads)."""
+        if self._copy is None:
+            try:
+                self._copy = Copy.open(self.root)
+            except CopyError as e:
+                raise WriteError(503, f"this folder is not a full copy, so nothing can be drafted "
+                                      f"or signed: {e}") from None
+        return self._copy
 
     # ---- helpers -------------------------------------------------------------------------
 
