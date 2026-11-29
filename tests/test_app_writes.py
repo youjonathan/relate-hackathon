@@ -272,6 +272,23 @@ def test_nothing_is_signed_for_another_person_or_without_one(app, world):
         page.stop()
 
 
+def test_a_draft_naming_someone_else_is_not_confirmed_or_signed(app, world):
+    theos = Page(world.laptop, free_port(), person="theo")  # a draft that names theo, on the same copy
+    try:
+        status, answer = theos.post("/api/drafts", {"idea_title": "x", "sentence": "s"})
+        assert status == 201, answer
+        theirs = answer["id"]
+    finally:
+        theos.stop()
+    status, answer = app.page.post(f"/api/drafts/{theirs}/challenge")
+    assert status == 409 and "theo" in answer["reason"] and MAYA in answer["reason"], answer
+    text = app.page.get(f"/api/drafts/{theirs}")[1]["statement"]
+    status, answer = app.page.post(f"/api/drafts/{theirs}/sign",
+                                   {"statement": text, "assertion": app.assertion(text)})
+    assert status == 409 and "theo" in answer["reason"], answer
+    assert app.change_ids() == []
+
+
 # ---- 3. the guards on every write route ---------------------------------------------------
 
 WRITES = [("/api/drafts", {"idea_title": "x", "sentence": "s"}),
@@ -365,7 +382,7 @@ def test_with_up_down_preview_and_sign_give_a_plain_error(app):
                                    {"statement": shown, "assertion": app.assertion(shown)})
     assert status == 503 and "no gatekeeper" in answer["reason"], answer
     assert app.page.get("/api/changes")[0] == 200  # reads and drafts still work
-    assert app.page.post("/api/drafts", {"idea_title": "x", "sentence": "s"})[0] in (201, 503)
+    assert app.page.post("/api/drafts", {"idea_title": "x", "sentence": "s"})[0] == 201  # drafting needs no `up`
     assert app.change_ids() == [v1]
 
 

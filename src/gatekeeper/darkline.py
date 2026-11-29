@@ -60,10 +60,10 @@ class DarkLineError(Exception):
 # ---- looking at a process -----------------------------------------------------------------
 
 def command_of(pid: int) -> str | None:
-    """The command line of a process as `ps -p PID -o command=` shows it, as one text (it is never
+    """The command line of a process as `ps -ww -o command= -p PID` shows it (`-ww` stops `ps` cutting the line at 80 characters when piped, as it does on Linux), as one text (it is never
     split at spaces: a folder may have spaces in its name), or None."""
     try:
-        done = subprocess.run(["ps", "-p", str(int(pid)), "-o", "command="], capture_output=True, text=True)
+        done = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(int(pid))], capture_output=True, text=True)
     except (OSError, ValueError):
         return None
     text = done.stdout.strip()

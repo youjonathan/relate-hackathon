@@ -6,7 +6,7 @@ The page server (`docs/page-data.md`) answers writes as well as reads, on one or
 PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--port N] --person NAME
 ```
 
-`--person NAME` is the one person who signs on this laptop. The person never comes from a request: a request that names a person is refused. Without `--person`, drafting and signing answer 503; reading drafts and admission still work.
+`--person NAME` is the one person who signs on this laptop. The person always comes from `--person`, never from a request: `POST /api/drafts` refuses a request that has a `person` field, and the other routes ignore any field they do not read. Without `--person`, drafting and signing answer 503; reading drafts and admission still work.
 
 ## What the server does and does not do
 - It never opens the store for writing and holds no key. Reads go through Relate's live read-only server, as before. Every preview and every signed change goes to the running gatekeeper (`up`) through its socket (`client.call`, `docs/always-on.md`). With no `up` running, preview and sign answer 503 with a plain line.
