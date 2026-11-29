@@ -36,9 +36,9 @@ app = modal.App("relate-full-suite")
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("git", "curl", "ca-certificates")
+    .apt_install("git", "curl", "ca-certificates", "procps", "lsof")   # procps: ps and pgrep; lsof: the tests use all three
     .add_local_file(REPO / "requirements.txt", "/tmp/requirements.txt", copy=True)
-    .run_commands("pip install --no-cache-dir -r /tmp/requirements.txt")
+    .run_commands("pip install --no-cache-dir -r /tmp/requirements.txt", "useradd -m tester")  # tests run as a plain user, as on a laptop
 )
 
 if modal.is_local():
@@ -67,18 +67,25 @@ def _counts(line):
 def run_group(index, files):
     """One container: copy the repo, run ./setup, run pytest on `files`. Returns what happened."""
     import os
+    import pwd
     import resource
     import xml.etree.ElementTree as ET
 
     start = time.time()
     shutil.copytree("/stage", "/work", symlinks=True)
     os.chdir("/work")
-    env = dict(os.environ, DO_NOT_TRACK="1")
+    user = pwd.getpwnam("tester")   # root would pass the read-only-file tests wrongly, so run as a plain user
+    for dirpath, dirs, names in os.walk("/work"):
+        for name in dirs + names:
+            os.chown(os.path.join(dirpath, name), user.pw_uid, user.pw_gid, follow_symlinks=False)
+    os.chown("/work", user.pw_uid, user.pw_gid)
+    env = dict(os.environ, DO_NOT_TRACK="1", HOME=user.pw_dir, USER="tester")
+    as_user = {"user": user.pw_uid, "group": user.pw_gid}
     for exe in ("setup", "try"):
         os.chmod(exe, 0o755)
 
     t = time.time()
-    setup = subprocess.run(["./setup"], env=env, capture_output=True, text=True)
+    setup = subprocess.run(["./setup"], env=env, capture_output=True, text=True, **as_user)
     setup_seconds = time.time() - t
     result = {"index": index, "files": files, "setup_ok": setup.returncode == 0, "setup_seconds": setup_seconds,
               "setup_output": setup.stdout + setup.stderr, "platform": subprocess.run(
@@ -89,12 +96,12 @@ def run_group(index, files):
 
     t = time.time()
     run = subprocess.run([".venv/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                          "--junitxml=/tmp/junit.xml", *files], env=env, capture_output=True, text=True)
+                          "--junitxml=/work/junit.xml", *files], env=env, capture_output=True, text=True, **as_user)
     pytest_seconds = time.time() - t
     out = run.stdout + run.stderr
     file_seconds = {}
     try:
-        for case in ET.parse("/tmp/junit.xml").getroot().iter("testcase"):
+        for case in ET.parse("/work/junit.xml").getroot().iter("testcase"):
             f = case.get("classname", "").split(".")
             name = "tests/" + next((p for p in f if p.startswith("test_")), "?") + ".py"
             file_seconds[name] = file_seconds.get(name, 0.0) + float(case.get("time", 0))
