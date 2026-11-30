@@ -1,0 +1,1548 @@
+{
+ "coverage": "all 65 items and 103 links of the team kinds; 12 of 12 helpers with a path, 10 lit and 2 dark",
+ "items": [
+  {
+   "id": "agent-big-00",
+   "kind": "Agent",
+   "name": "Maya's OpenCode helper"
+  },
+  {
+   "id": "agent-big-01",
+   "kind": "Agent",
+   "name": "Priya's first Claude Code helper"
+  },
+  {
+   "id": "agent-big-02",
+   "kind": "Agent",
+   "name": "Priya's second Claude Code helper"
+  },
+  {
+   "id": "agent-big-03",
+   "kind": "Agent",
+   "name": "Theo's first Codex helper (sign-in)"
+  },
+  {
+   "id": "agent-big-04",
+   "kind": "Agent",
+   "name": "Theo's second Codex helper"
+  },
+  {
+   "id": "agent-big-05",
+   "kind": "Agent",
+   "name": "Dana's Claude Code helper for texts"
+  },
+  {
+   "id": "agent-big-06",
+   "kind": "Agent",
+   "name": "Dana's second Claude Code helper (texts)"
+  },
+  {
+   "id": "agent-big-07",
+   "kind": "Agent",
+   "name": "Omar's Cursor helper"
+  },
+  {
+   "id": "agent-big-08",
+   "kind": "Agent",
+   "name": "Omar's second Cursor helper"
+  },
+  {
+   "id": "agent-big-09",
+   "kind": "Agent",
+   "name": "Lena's Codex helper for the report"
+  },
+  {
+   "id": "agent-big-10",
+   "kind": "Agent",
+   "name": "Lena's second Codex helper"
+  },
+  {
+   "id": "agent-big-11",
+   "kind": "Agent",
+   "name": "Sam's Claude Code helper"
+  },
+  {
+   "id": "choice-p01",
+   "kind": "Choice",
+   "name": "Calendar view"
+  },
+  {
+   "id": "choice-p02",
+   "kind": "Choice",
+   "name": "Drag-to-swap"
+  },
+  {
+   "id": "choice-p03",
+   "kind": "Choice",
+   "name": "Google sign-in"
+  },
+  {
+   "id": "choice-p04",
+   "kind": "Choice",
+   "name": "Reminders"
+  },
+  {
+   "id": "choice-p05",
+   "kind": "Choice",
+   "name": "Shift tables"
+  },
+  {
+   "id": "choice-p06",
+   "kind": "Choice",
+   "name": "Organizer dashboard"
+  },
+  {
+   "id": "choice-p07",
+   "kind": "Choice",
+   "name": "Texts"
+  },
+  {
+   "id": "choice-p08",
+   "kind": "Choice",
+   "name": "Text reply handling for volunteers"
+  },
+  {
+   "id": "choice-p09",
+   "kind": "Choice",
+   "name": "Groundwork"
+  },
+  {
+   "id": "choice-p10",
+   "kind": "Choice",
+   "name": "Food bank partner list"
+  },
+  {
+   "id": "choice-p11",
+   "kind": "Choice",
+   "name": "Weekly email digest for organizers"
+  },
+  {
+   "id": "choice-p12",
+   "kind": "Choice",
+   "name": "Sign-up form for first-time volunteers"
+  },
+  {
+   "id": "choice-p13",
+   "kind": "Choice",
+   "name": "Car pool matching"
+  },
+  {
+   "id": "choice-p14",
+   "kind": "Choice",
+   "name": "Phone number checks"
+  },
+  {
+   "id": "choice-p15",
+   "kind": "Choice",
+   "name": "Shift swap by text"
+  },
+  {
+   "id": "choice-p16",
+   "kind": "Choice",
+   "name": "Volunteer hours report for the school"
+  },
+  {
+   "id": "choice-p17",
+   "kind": "Choice",
+   "name": "Map of the food bank rooms"
+  },
+  {
+   "id": "choice-p18",
+   "kind": "Choice",
+   "name": "Shared calendar export"
+  },
+  {
+   "id": "choice-p19",
+   "kind": "Choice",
+   "name": "Language choice (English and Spanish)"
+  },
+  {
+   "id": "choice-p20",
+   "kind": "Choice",
+   "name": "Backups"
+  },
+  {
+   "id": "file-app.py",
+   "kind": "File",
+   "name": "app.py"
+  },
+  {
+   "id": "file-dates.py",
+   "kind": "File",
+   "name": "dates.py"
+  },
+  {
+   "id": "file-texts.py",
+   "kind": "File",
+   "name": "texts.py"
+  },
+  {
+   "id": "heard-big-00",
+   "kind": "Heard",
+   "name": "heard-big-00"
+  },
+  {
+   "id": "heard-big-01",
+   "kind": "Heard",
+   "name": "heard-big-01"
+  },
+  {
+   "id": "heard-big-02",
+   "kind": "Heard",
+   "name": "heard-big-02"
+  },
+  {
+   "id": "heard-big-03",
+   "kind": "Heard",
+   "name": "heard-big-03"
+  },
+  {
+   "id": "heard-big-04",
+   "kind": "Heard",
+   "name": "heard-big-04"
+  },
+  {
+   "id": "heard-big-05",
+   "kind": "Heard",
+   "name": "heard-big-05"
+  },
+  {
+   "id": "heard-big-06",
+   "kind": "Heard",
+   "name": "heard-big-06"
+  },
+  {
+   "id": "heard-big-07",
+   "kind": "Heard",
+   "name": "heard-big-07"
+  },
+  {
+   "id": "heard-big-08",
+   "kind": "Heard",
+   "name": "heard-big-08"
+  },
+  {
+   "id": "heard-big-09",
+   "kind": "Heard",
+   "name": "heard-big-09"
+  },
+  {
+   "id": "heard-big-10",
+   "kind": "Heard",
+   "name": "heard-big-10"
+  },
+  {
+   "id": "heard-big-11",
+   "kind": "Heard",
+   "name": "heard-big-11"
+  },
+  {
+   "id": "idea-big",
+   "kind": "Idea",
+   "name": "volunteer shift app"
+  },
+  {
+   "id": "person-big",
+   "kind": "Person",
+   "name": "maya"
+  },
+  {
+   "id": "version-big-4",
+   "kind": "Version",
+   "name": "version-big-4"
+  },
+  {
+   "id": "version-big-5",
+   "kind": "Version",
+   "name": "version-big-5"
+  },
+  {
+   "id": "work-big-00",
+   "kind": "Work",
+   "name": "Calendar view"
+  },
+  {
+   "id": "work-big-01",
+   "kind": "Work",
+   "name": "Drag-to-swap"
+  },
+  {
+   "id": "work-big-02",
+   "kind": "Work",
+   "name": "Organizer dashboard"
+  },
+  {
+   "id": "work-big-03",
+   "kind": "Work",
+   "name": "Google sign-in"
+  },
+  {
+   "id": "work-big-04",
+   "kind": "Work",
+   "name": "Shift tables"
+  },
+  {
+   "id": "work-big-05",
+   "kind": "Work",
+   "name": "Texts"
+  },
+  {
+   "id": "work-big-06",
+   "kind": "Work",
+   "name": "Text reply handling for volunteers"
+  },
+  {
+   "id": "work-big-07",
+   "kind": "Work",
+   "name": "Shift swap by text"
+  },
+  {
+   "id": "work-big-08",
+   "kind": "Work",
+   "name": "Reminders"
+  },
+  {
+   "id": "work-big-09",
+   "kind": "Work",
+   "name": "Volunteer hours report for the school"
+  },
+  {
+   "id": "work-big-10",
+   "kind": "Work",
+   "name": "Sign-up form for first-time volunteers"
+  },
+  {
+   "id": "work-big-11",
+   "kind": "Work",
+   "name": "Language choice (English and Spanish)"
+  },
+  {
+   "id": "work-big-x0",
+   "kind": "Work",
+   "name": "Groundwork"
+  },
+  {
+   "id": "work-big-x1",
+   "kind": "Work",
+   "name": "Map of the food bank rooms"
+  }
+ ],
+ "links": [
+  {
+   "from": "agent-big-00",
+   "link": "HEARD",
+   "to": "heard-big-00"
+  },
+  {
+   "from": "agent-big-00",
+   "link": "TOOK",
+   "to": "work-big-00"
+  },
+  {
+   "from": "agent-big-01",
+   "link": "HEARD",
+   "to": "heard-big-01"
+  },
+  {
+   "from": "agent-big-01",
+   "link": "TOOK",
+   "to": "work-big-01"
+  },
+  {
+   "from": "agent-big-02",
+   "link": "HEARD",
+   "to": "heard-big-02"
+  },
+  {
+   "from": "agent-big-02",
+   "link": "TOOK",
+   "to": "work-big-02"
+  },
+  {
+   "from": "agent-big-03",
+   "link": "HEARD",
+   "to": "heard-big-03"
+  },
+  {
+   "from": "agent-big-03",
+   "link": "TOOK",
+   "to": "work-big-03"
+  },
+  {
+   "from": "agent-big-04",
+   "link": "HEARD",
+   "to": "heard-big-04"
+  },
+  {
+   "from": "agent-big-04",
+   "link": "TOOK",
+   "to": "work-big-04"
+  },
+  {
+   "from": "agent-big-05",
+   "link": "HEARD",
+   "to": "heard-big-05"
+  },
+  {
+   "from": "agent-big-05",
+   "link": "TOOK",
+   "to": "work-big-05"
+  },
+  {
+   "from": "agent-big-06",
+   "link": "HEARD",
+   "to": "heard-big-06"
+  },
+  {
+   "from": "agent-big-06",
+   "link": "TOOK",
+   "to": "work-big-06"
+  },
+  {
+   "from": "agent-big-07",
+   "link": "HEARD",
+   "to": "heard-big-07"
+  },
+  {
+   "from": "agent-big-07",
+   "link": "TOOK",
+   "to": "work-big-07"
+  },
+  {
+   "from": "agent-big-08",
+   "link": "HEARD",
+   "to": "heard-big-08"
+  },
+  {
+   "from": "agent-big-08",
+   "link": "TOOK",
+   "to": "work-big-08"
+  },
+  {
+   "from": "agent-big-09",
+   "link": "HEARD",
+   "to": "heard-big-09"
+  },
+  {
+   "from": "agent-big-09",
+   "link": "TOOK",
+   "to": "work-big-09"
+  },
+  {
+   "from": "agent-big-10",
+   "link": "HEARD",
+   "to": "heard-big-10"
+  },
+  {
+   "from": "agent-big-10",
+   "link": "TOOK",
+   "to": "work-big-10"
+  },
+  {
+   "from": "agent-big-11",
+   "link": "HEARD",
+   "to": "heard-big-11"
+  },
+  {
+   "from": "agent-big-11",
+   "link": "TOOK",
+   "to": "work-big-11"
+  },
+  {
+   "from": "choice-p01",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p02",
+   "link": "PART_OF",
+   "to": "choice-p01"
+  },
+  {
+   "from": "choice-p02",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p03",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p04",
+   "link": "NEEDS",
+   "to": "choice-p03"
+  },
+  {
+   "from": "choice-p04",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p04",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p05",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p05",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p06",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p06",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p07",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p07",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p08",
+   "link": "PART_OF",
+   "to": "choice-p07"
+  },
+  {
+   "from": "choice-p08",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p09",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p09",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p10",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p10",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p11",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p12",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p12",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p13",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p14",
+   "link": "PART_OF",
+   "to": "choice-p07"
+  },
+  {
+   "from": "choice-p14",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p15",
+   "link": "NEEDS",
+   "to": "choice-p07"
+  },
+  {
+   "from": "choice-p15",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p15",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p16",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p16",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p17",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p17",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p18",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p19",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p19",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "choice-p20",
+   "link": "PART_OF",
+   "to": "version-big-4"
+  },
+  {
+   "from": "choice-p20",
+   "link": "PART_OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-00",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-01",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-02",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-03",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-04",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-05",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-06",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-07",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-08",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-09",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-10",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "heard-big-11",
+   "link": "OF",
+   "to": "version-big-5"
+  },
+  {
+   "from": "version-big-4",
+   "link": "OF",
+   "to": "idea-big"
+  },
+  {
+   "from": "version-big-4",
+   "link": "SIGNED_BY",
+   "to": "person-big"
+  },
+  {
+   "from": "version-big-5",
+   "link": "DROPS",
+   "to": "choice-p01"
+  },
+  {
+   "from": "version-big-5",
+   "link": "DROPS",
+   "to": "choice-p03"
+  },
+  {
+   "from": "version-big-5",
+   "link": "DROPS",
+   "to": "choice-p11"
+  },
+  {
+   "from": "version-big-5",
+   "link": "DROPS",
+   "to": "choice-p13"
+  },
+  {
+   "from": "version-big-5",
+   "link": "DROPS",
+   "to": "choice-p18"
+  },
+  {
+   "from": "version-big-5",
+   "link": "OF",
+   "to": "idea-big"
+  },
+  {
+   "from": "version-big-5",
+   "link": "SIGNED_BY",
+   "to": "person-big"
+  },
+  {
+   "from": "version-big-5",
+   "link": "REPLACES",
+   "to": "version-big-4"
+  },
+  {
+   "from": "work-big-00",
+   "link": "SERVES",
+   "to": "choice-p01"
+  },
+  {
+   "from": "work-big-01",
+   "link": "SERVES",
+   "to": "choice-p02"
+  },
+  {
+   "from": "work-big-02",
+   "link": "SERVES",
+   "to": "choice-p06"
+  },
+  {
+   "from": "work-big-02",
+   "link": "CHANGED",
+   "to": "file-app.py"
+  },
+  {
+   "from": "work-big-03",
+   "link": "SERVES",
+   "to": "choice-p03"
+  },
+  {
+   "from": "work-big-03",
+   "link": "CHANGED",
+   "to": "file-app.py"
+  },
+  {
+   "from": "work-big-04",
+   "link": "SERVES",
+   "to": "choice-p05"
+  },
+  {
+   "from": "work-big-05",
+   "link": "SERVES",
+   "to": "choice-p07"
+  },
+  {
+   "from": "work-big-05",
+   "link": "CHANGED",
+   "to": "file-texts.py"
+  },
+  {
+   "from": "work-big-06",
+   "link": "SERVES",
+   "to": "choice-p08"
+  },
+  {
+   "from": "work-big-07",
+   "link": "SERVES",
+   "to": "choice-p15"
+  },
+  {
+   "from": "work-big-07",
+   "link": "CHANGED",
+   "to": "file-texts.py"
+  },
+  {
+   "from": "work-big-08",
+   "link": "SERVES",
+   "to": "choice-p04"
+  },
+  {
+   "from": "work-big-09",
+   "link": "SERVES",
+   "to": "choice-p16"
+  },
+  {
+   "from": "work-big-09",
+   "link": "CHANGED",
+   "to": "file-dates.py"
+  },
+  {
+   "from": "work-big-10",
+   "link": "SERVES",
+   "to": "choice-p12"
+  },
+  {
+   "from": "work-big-10",
+   "link": "CHANGED",
+   "to": "file-dates.py"
+  },
+  {
+   "from": "work-big-11",
+   "link": "SERVES",
+   "to": "choice-p19"
+  },
+  {
+   "from": "work-big-x0",
+   "link": "SERVES",
+   "to": "choice-p09"
+  },
+  {
+   "from": "work-big-x1",
+   "link": "SERVES",
+   "to": "choice-p17"
+  }
+ ],
+ "parts": {
+  "choice-p01": "dropped",
+  "choice-p02": "dropped",
+  "choice-p03": "dropped",
+  "choice-p04": "kept",
+  "choice-p05": "kept",
+  "choice-p06": "kept",
+  "choice-p07": "new",
+  "choice-p08": "new",
+  "choice-p09": "kept",
+  "choice-p10": "kept",
+  "choice-p11": "dropped",
+  "choice-p12": "kept",
+  "choice-p13": "dropped",
+  "choice-p14": "new",
+  "choice-p15": "new",
+  "choice-p16": "kept",
+  "choice-p17": "kept",
+  "choice-p18": "dropped",
+  "choice-p19": "kept",
+  "choice-p20": "kept"
+ },
+ "paths": [
+  {
+   "answer": "stop",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-00",
+   "lit": true,
+   "name": "Maya's OpenCode helper",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p01",
+      "kind": "Choice",
+      "name": "Calendar view"
+     },
+     {
+      "id": "work-big-00",
+      "kind": "Work",
+      "name": "Calendar view"
+     },
+     {
+      "id": "agent-big-00",
+      "kind": "Agent",
+      "name": "Maya's OpenCode helper"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-big-5",
+      "link": "DROPS",
+      "to": "choice-p01"
+     },
+     {
+      "from": "work-big-00",
+      "link": "SERVES",
+      "to": "choice-p01"
+     },
+     {
+      "from": "agent-big-00",
+      "link": "TOOK",
+      "to": "work-big-00"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "warning",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-01",
+   "lit": true,
+   "name": "Priya's first Claude Code helper",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p01",
+      "kind": "Choice",
+      "name": "Calendar view"
+     },
+     {
+      "id": "choice-p02",
+      "kind": "Choice",
+      "name": "Drag-to-swap"
+     },
+     {
+      "id": "work-big-01",
+      "kind": "Work",
+      "name": "Drag-to-swap"
+     },
+     {
+      "id": "agent-big-01",
+      "kind": "Agent",
+      "name": "Priya's first Claude Code helper"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-big-5",
+      "link": "DROPS",
+      "to": "choice-p01"
+     },
+     {
+      "from": "choice-p02",
+      "link": "PART_OF",
+      "to": "choice-p01"
+     },
+     {
+      "from": "work-big-01",
+      "link": "SERVES",
+      "to": "choice-p02"
+     },
+     {
+      "from": "agent-big-01",
+      "link": "TOOK",
+      "to": "work-big-01"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "carry on",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-02",
+   "lit": true,
+   "name": "Priya's second Claude Code helper",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p03",
+      "kind": "Choice",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "work-big-03",
+      "kind": "Work",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "file-app.py",
+      "kind": "File",
+      "name": "app.py"
+     },
+     {
+      "id": "work-big-02",
+      "kind": "Work",
+      "name": "Organizer dashboard"
+     },
+     {
+      "id": "agent-big-02",
+      "kind": "Agent",
+      "name": "Priya's second Claude Code helper"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-big-5",
+      "link": "DROPS",
+      "to": "choice-p03"
+     },
+     {
+      "from": "work-big-03",
+      "link": "SERVES",
+      "to": "choice-p03"
+     },
+     {
+      "from": "work-big-03",
+      "link": "CHANGED",
+      "to": "file-app.py"
+     },
+     {
+      "from": "work-big-02",
+      "link": "CHANGED",
+      "to": "file-app.py"
+     },
+     {
+      "from": "agent-big-02",
+      "link": "TOOK",
+      "to": "work-big-02"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "stop",
+   "heard_at": null,
+   "helper": "agent-big-03",
+   "lit": false,
+   "name": "Theo's first Codex helper (sign-in)",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p03",
+      "kind": "Choice",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "work-big-03",
+      "kind": "Work",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "agent-big-03",
+      "kind": "Agent",
+      "name": "Theo's first Codex helper (sign-in)"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-big-5",
+      "link": "DROPS",
+      "to": "choice-p03"
+     },
+     {
+      "from": "work-big-03",
+      "link": "SERVES",
+      "to": "choice-p03"
+     },
+     {
+      "from": "agent-big-03",
+      "link": "TOOK",
+      "to": "work-big-03"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "warning",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-04",
+   "lit": true,
+   "name": "Theo's second Codex helper",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p05",
+      "kind": "Choice",
+      "name": "Shift tables"
+     },
+     {
+      "id": "work-big-04",
+      "kind": "Work",
+      "name": "Shift tables"
+     },
+     {
+      "id": "agent-big-04",
+      "kind": "Agent",
+      "name": "Theo's second Codex helper"
+     }
+    ],
+    "links": [
+     {
+      "from": "choice-p05",
+      "link": "PART_OF",
+      "to": "version-big-5"
+     },
+     {
+      "from": "work-big-04",
+      "link": "SERVES",
+      "to": "choice-p05"
+     },
+     {
+      "from": "agent-big-04",
+      "link": "TOOK",
+      "to": "work-big-04"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "carry on",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-05",
+   "lit": true,
+   "name": "Dana's Claude Code helper for texts",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p15",
+      "kind": "Choice",
+      "name": "Shift swap by text"
+     },
+     {
+      "id": "work-big-07",
+      "kind": "Work",
+      "name": "Shift swap by text"
+     },
+     {
+      "id": "file-texts.py",
+      "kind": "File",
+      "name": "texts.py"
+     },
+     {
+      "id": "work-big-05",
+      "kind": "Work",
+      "name": "Texts"
+     },
+     {
+      "id": "agent-big-05",
+      "kind": "Agent",
+      "name": "Dana's Claude Code helper for texts"
+     }
+    ],
+    "links": [
+     {
+      "from": "choice-p15",
+      "link": "PART_OF",
+      "to": "version-big-5"
+     },
+     {
+      "from": "work-big-07",
+      "link": "SERVES",
+      "to": "choice-p15"
+     },
+     {
+      "from": "work-big-07",
+      "link": "CHANGED",
+      "to": "file-texts.py"
+     },
+     {
+      "from": "work-big-05",
+      "link": "CHANGED",
+      "to": "file-texts.py"
+     },
+     {
+      "from": "agent-big-05",
+      "link": "TOOK",
+      "to": "work-big-05"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "stop",
+   "heard_at": null,
+   "helper": "agent-big-06",
+   "lit": false,
+   "name": "Dana's second Claude Code helper (texts)",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p07",
+      "kind": "Choice",
+      "name": "Texts"
+     },
+     {
+      "id": "choice-p08",
+      "kind": "Choice",
+      "name": "Text reply handling for volunteers"
+     },
+     {
+      "id": "work-big-06",
+      "kind": "Work",
+      "name": "Text reply handling for volunteers"
+     },
+     {
+      "id": "agent-big-06",
+      "kind": "Agent",
+      "name": "Dana's second Claude Code helper (texts)"
+     }
+    ],
+    "links": [
+     {
+      "from": "choice-p07",
+      "link": "PART_OF",
+      "to": "version-big-5"
+     },
+     {
+      "from": "choice-p08",
+      "link": "PART_OF",
+      "to": "choice-p07"
+     },
+     {
+      "from": "work-big-06",
+      "link": "SERVES",
+      "to": "choice-p08"
+     },
+     {
+      "from": "agent-big-06",
+      "link": "TOOK",
+      "to": "work-big-06"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "warning",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-07",
+   "lit": true,
+   "name": "Omar's Cursor helper",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p15",
+      "kind": "Choice",
+      "name": "Shift swap by text"
+     },
+     {
+      "id": "work-big-07",
+      "kind": "Work",
+      "name": "Shift swap by text"
+     },
+     {
+      "id": "agent-big-07",
+      "kind": "Agent",
+      "name": "Omar's Cursor helper"
+     }
+    ],
+    "links": [
+     {
+      "from": "choice-p15",
+      "link": "PART_OF",
+      "to": "version-big-5"
+     },
+     {
+      "from": "work-big-07",
+      "link": "SERVES",
+      "to": "choice-p15"
+     },
+     {
+      "from": "agent-big-07",
+      "link": "TOOK",
+      "to": "work-big-07"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "carry on",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-08",
+   "lit": true,
+   "name": "Omar's second Cursor helper",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p03",
+      "kind": "Choice",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "choice-p04",
+      "kind": "Choice",
+      "name": "Reminders"
+     },
+     {
+      "id": "work-big-08",
+      "kind": "Work",
+      "name": "Reminders"
+     },
+     {
+      "id": "agent-big-08",
+      "kind": "Agent",
+      "name": "Omar's second Cursor helper"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-big-5",
+      "link": "DROPS",
+      "to": "choice-p03"
+     },
+     {
+      "from": "choice-p04",
+      "link": "NEEDS",
+      "to": "choice-p03"
+     },
+     {
+      "from": "work-big-08",
+      "link": "SERVES",
+      "to": "choice-p04"
+     },
+     {
+      "from": "agent-big-08",
+      "link": "TOOK",
+      "to": "work-big-08"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "stop",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-09",
+   "lit": true,
+   "name": "Lena's Codex helper for the report",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p12",
+      "kind": "Choice",
+      "name": "Sign-up form for first-time volunteers"
+     },
+     {
+      "id": "work-big-10",
+      "kind": "Work",
+      "name": "Sign-up form for first-time volunteers"
+     },
+     {
+      "id": "file-dates.py",
+      "kind": "File",
+      "name": "dates.py"
+     },
+     {
+      "id": "work-big-09",
+      "kind": "Work",
+      "name": "Volunteer hours report for the school"
+     },
+     {
+      "id": "agent-big-09",
+      "kind": "Agent",
+      "name": "Lena's Codex helper for the report"
+     }
+    ],
+    "links": [
+     {
+      "from": "choice-p12",
+      "link": "PART_OF",
+      "to": "version-big-5"
+     },
+     {
+      "from": "work-big-10",
+      "link": "SERVES",
+      "to": "choice-p12"
+     },
+     {
+      "from": "work-big-10",
+      "link": "CHANGED",
+      "to": "file-dates.py"
+     },
+     {
+      "from": "work-big-09",
+      "link": "CHANGED",
+      "to": "file-dates.py"
+     },
+     {
+      "from": "agent-big-09",
+      "link": "TOOK",
+      "to": "work-big-09"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "warning",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-10",
+   "lit": true,
+   "name": "Lena's second Codex helper",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p12",
+      "kind": "Choice",
+      "name": "Sign-up form for first-time volunteers"
+     },
+     {
+      "id": "work-big-10",
+      "kind": "Work",
+      "name": "Sign-up form for first-time volunteers"
+     },
+     {
+      "id": "agent-big-10",
+      "kind": "Agent",
+      "name": "Lena's second Codex helper"
+     }
+    ],
+    "links": [
+     {
+      "from": "choice-p12",
+      "link": "PART_OF",
+      "to": "version-big-5"
+     },
+     {
+      "from": "work-big-10",
+      "link": "SERVES",
+      "to": "choice-p12"
+     },
+     {
+      "from": "agent-big-10",
+      "link": "TOOK",
+      "to": "work-big-10"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "carry on",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-big-11",
+   "lit": true,
+   "name": "Sam's Claude Code helper",
+   "path": {
+    "items": [
+     {
+      "id": "version-big-5",
+      "kind": "Version",
+      "name": "version-big-5"
+     },
+     {
+      "id": "choice-p12",
+      "kind": "Choice",
+      "name": "Sign-up form for first-time volunteers"
+     },
+     {
+      "id": "choice-p19",
+      "kind": "Choice",
+      "name": "Language choice (English and Spanish)"
+     },
+     {
+      "id": "work-big-11",
+      "kind": "Work",
+      "name": "Language choice (English and Spanish)"
+     },
+     {
+      "id": "agent-big-11",
+      "kind": "Agent",
+      "name": "Sam's Claude Code helper"
+     }
+    ],
+    "links": [
+     {
+      "from": "choice-p12",
+      "link": "PART_OF",
+      "to": "version-big-5"
+     },
+     {
+      "from": "choice-p19",
+      "link": "NEEDS",
+      "to": "choice-p12"
+     },
+     {
+      "from": "work-big-11",
+      "link": "SERVES",
+      "to": "choice-p19"
+     },
+     {
+      "from": "agent-big-11",
+      "link": "TOOK",
+      "to": "work-big-11"
+     }
+    ]
+   }
+  }
+ ],
+ "version": "version-big-5"
+}
