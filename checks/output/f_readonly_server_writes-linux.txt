@@ -1,0 +1,131 @@
+Check (i): does the live read-only server write the store? Linux-4.19.0-gvisor-x86_64-with-glibc2.36, Python 3.12.10
+relate program: /home/tester/repo/.tools/relate
+Relate v1.3.0
+License: Apache 2.0 (binary)
+
+CONTROL 1: this process opens one file read-write and one file read-only; the three readings of each
+    opened_read_write          fdinfo flags 002100002 = O_RDWR; link permissions lrwxrwxrwx; lsof says read and write
+    opened_read_only           fdinfo flags 002100000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+CONTROL 2: this process writes 1 MB to a file and syncs it, then reads its own /proc counters
+  write_bytes 0 -> 0   wchar 426649 -> 1475225
+  wchar rises with real writes (and with every other write, pipes too); write_bytes did not rise by 1 MB on this machine, so it cannot show storage writes here
+
+store made by the gatekeeper (demo-setup, then 7 scene requests through `serve`); nothing runs on it now
+
+===== RUN normal close: no gatekeeper running; read-only server closed the normal way, PageData.close()
+  BEFORE the read-only server starts: 9 files, 5 folders
+    .cypherlite.lock                    24  0b211a14552541ff
+    .cypherlite.writer                   0  e3b0c44298fc1c14
+    .relate/                        folder  
+    .relate/schema/                 folder  
+    .relate/schema/schema.cypher       856  ff10b879afbf8249
+    manifest.json                     5599  3a44e40b6556d81b
+    nodes/                          folder  
+    nodes/0-262144-14032b7fad07ae562abe1de6920ded64.parquet      4831  905ce1eac8ceb8a5
+    relationships/                  folder  
+    relationships/0-262144-83b24cd853d0fa79b2eecab97be26d38.parquet      2700  ef88d40f14cb9b0f
+    wal/                            folder  
+    wal/.cypherlite.lock                23  d106485cf4a763b4
+    wal/.cypherlite.writer               0  e3b0c44298fc1c14
+    wal/00000003.log                     8  065f292f6d94c928
+  read-only server started as: /home/tester/repo/.tools/relate serve --mcp stdio --database <copy>/graph --read-only=live  (pid 119)
+  open under graph/ just after start, before any read: 3 files
+    .cypherlite.lock             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/.cypherlite.lock         fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/00000003.log             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+  /proc/119/io before any read: write_bytes=0  wchar=314  syscw=5  rchar=284769  read_bytes=0
+  reads: 60 rounds of copies(), changes(), helpers(), graph(), change() = 540 queries to Relate
+  open under graph/ after the 540 queries: 3 files
+    .cypherlite.lock             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/.cypherlite.lock         fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/00000003.log             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+  /proc/119/io after the reads: write_bytes=0  wchar=2082220  syscw=1087  rchar=838263  read_bytes=0
+  while the server is still running: sha256, size and listing IDENTICAL to before
+  PageData.close() returned
+  read-only server process is gone
+  AFTER: 9 files, 5 folders
+    .cypherlite.lock                    24  0b211a14552541ff
+    .cypherlite.writer                   0  e3b0c44298fc1c14
+    .relate/                        folder  
+    .relate/schema/                 folder  
+    .relate/schema/schema.cypher       856  ff10b879afbf8249
+    manifest.json                     5599  3a44e40b6556d81b
+    nodes/                          folder  
+    nodes/0-262144-14032b7fad07ae562abe1de6920ded64.parquet      4831  905ce1eac8ceb8a5
+    relationships/                  folder  
+    relationships/0-262144-83b24cd853d0fa79b2eecab97be26d38.parquet      2700  ef88d40f14cb9b0f
+    wal/                            folder  
+    wal/.cypherlite.lock                23  d106485cf4a763b4
+    wal/.cypherlite.writer               0  e3b0c44298fc1c14
+    wal/00000003.log                     8  065f292f6d94c928
+  RESULT: sha256, size and listing IDENTICAL before and after
+  modification times changed on 0 of 9 files
+
+===== RUN hard stop: no gatekeeper running; read-only server closed by SIGKILL of the server
+  BEFORE the read-only server starts: 9 files, 5 folders
+    .cypherlite.lock                    24  0b211a14552541ff
+    .cypherlite.writer                   0  e3b0c44298fc1c14
+    .relate/                        folder  
+    .relate/schema/                 folder  
+    .relate/schema/schema.cypher       856  ff10b879afbf8249
+    manifest.json                     5599  3a44e40b6556d81b
+    nodes/                          folder  
+    nodes/0-262144-14032b7fad07ae562abe1de6920ded64.parquet      4831  905ce1eac8ceb8a5
+    relationships/                  folder  
+    relationships/0-262144-83b24cd853d0fa79b2eecab97be26d38.parquet      2700  ef88d40f14cb9b0f
+    wal/                            folder  
+    wal/.cypherlite.lock                23  d106485cf4a763b4
+    wal/.cypherlite.writer               0  e3b0c44298fc1c14
+    wal/00000003.log                     8  065f292f6d94c928
+  read-only server started as: /home/tester/repo/.tools/relate serve --mcp stdio --database <copy>/graph --read-only=live  (pid 669)
+  open under graph/ just after start, before any read: 3 files
+    .cypherlite.lock             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/.cypherlite.lock         fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/00000003.log             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+  /proc/669/io before any read: write_bytes=0  wchar=314  syscw=5  rchar=273555  read_bytes=0
+  reads: 60 rounds of copies(), changes(), helpers(), graph(), change() = 540 queries to Relate
+  open under graph/ after the 540 queries: 3 files
+    .cypherlite.lock             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/.cypherlite.lock         fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/00000003.log             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+  /proc/669/io after the reads: write_bytes=0  wchar=2081940  syscw=1087  rchar=821442  read_bytes=0
+  while the server is still running: sha256, size and listing IDENTICAL to before
+  SIGKILL sent to the read-only server (pid 669)
+  read-only server process is gone
+  AFTER: 9 files, 5 folders
+    .cypherlite.lock                    24  0b211a14552541ff
+    .cypherlite.writer                   0  e3b0c44298fc1c14
+    .relate/                        folder  
+    .relate/schema/                 folder  
+    .relate/schema/schema.cypher       856  ff10b879afbf8249
+    manifest.json                     5599  3a44e40b6556d81b
+    nodes/                          folder  
+    nodes/0-262144-14032b7fad07ae562abe1de6920ded64.parquet      4831  905ce1eac8ceb8a5
+    relationships/                  folder  
+    relationships/0-262144-83b24cd853d0fa79b2eecab97be26d38.parquet      2700  ef88d40f14cb9b0f
+    wal/                            folder  
+    wal/.cypherlite.lock                23  d106485cf4a763b4
+    wal/.cypherlite.writer               0  e3b0c44298fc1c14
+    wal/00000003.log                     8  065f292f6d94c928
+  RESULT: sha256, size and listing IDENTICAL before and after
+  modification times changed on 0 of 9 files
+
+===== RUN with the gatekeeper writing at the same time (the page's real situation)
+  gatekeeper up running (pid 1218)
+  read-only server pid 1230
+  reads: 540 queries in 1.2 s while the writer added items
+  open under graph/ during writes and reads: 3 files
+    .cypherlite.lock             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/.cypherlite.lock         fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+    wal/00000003.log             fdinfo flags 002500000 = O_RDONLY; link permissions lrwxrwxrwx; lsof says read and write
+  /proc/1230/io read-only server, after the reads: write_bytes=0  wchar=2204709  syscw=1087  rchar=726907  read_bytes=0
+  /proc/1218/io gatekeeper up (the writer), for comparison: write_bytes=0  wchar=359577  syscw=467  rchar=3572563  read_bytes=0
+  the writer's requests: 65 accepted, 0 refused or other
+  /proc io read-only server after close (may be gone): not read on this machine
+  gatekeeper up stopped (exit 0)
+
+VERDICT: with no writer, the store's bytes are UNCHANGED after both the runs (normal close and SIGKILL)
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+PermissionError: [Errno 13] Permission denied: '/pkg/sitecustomize.py'
+
+(exit code 0)
