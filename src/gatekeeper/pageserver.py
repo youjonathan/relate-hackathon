@@ -80,8 +80,23 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code: int, obj, extra: dict | None = None) -> None:
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), extra=extra)
 
+    def _drain(self) -> None:
+        """Read the request's body (up to MAX_BODY) before anything is answered: Linux resets a
+        connection that is closed with unread data, and the refusal would never arrive. A body
+        over the limit is not read; it is answered and the connection closed."""
+        self._raw = b""
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return
+        if length > MAX_BODY:
+            self.close_connection = True
+        elif length > 0:
+            self._raw = self.rfile.read(length)
+
     def _gate(self) -> bool:
         """True when the request may go on; otherwise the refusal has been sent."""
+        self._drain()
         if not self._allowed():
             self._json(403, {"ok": False, "reason": "the request's Host or Origin is not this server's own address"})
             return False
@@ -126,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_BODY:
             self._json(413, {"ok": False, "reason": f"the body is over the {MAX_BODY} byte limit"}, extra={"Connection": "close"})
             return None
-        raw = self.rfile.read(length)
+        raw = self._raw
         try:
             body = json.loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):

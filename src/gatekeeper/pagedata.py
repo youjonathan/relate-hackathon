@@ -420,9 +420,12 @@ class PageData:
                 "coverage": f"{len(out)} of {len(out)} helpers" + (f"; {counts}" if counts else "")}
 
     def _laptops(self) -> dict[str, str]:
-        """{Agent id: the copy whose change-log record added it}, from the log's first such record."""
+        """{Agent id: the copy whose change-log record added it}, from the log's first such record
+        among the records this copy took (its own and the received ones, never a refused one)."""
         found: dict[str, str] = {}
         for e in self._log_entries()[0]:
+            if e.get("kind") not in ("own", "received"):
+                continue
             rec = e.get("record")
             act = rec.get("action") if isinstance(rec, dict) else None
             if (isinstance(act, dict) and act.get("action") == "add_item" and act.get("kind") == "Agent"

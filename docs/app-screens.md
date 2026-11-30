@@ -12,7 +12,7 @@ Then open http://localhost:8770/ (or the port given) in a browser. `DIR` is a co
 
 ## The frame
 
-The side bar shows the current version's idea name in the workspace row; Product, Notes, AI helpers (with the number of helpers, and an amber dot when any helper is late on the drawn version) and Graph; the laptops (this copy, marked "this laptop", then each other copy it has read, named as stored); and the foot rows ("Synced across N laptops", N the number of laptops listed). No row for the person is drawn: no GET address says who signs on this laptop (`--person` is only used by the write routes).
+The side bar shows the current version's idea name in the workspace row (one line, cut with an ellipsis); Product, Notes, AI helpers (with the number of helpers, and an amber dot when any helper is late on the drawn version) and Graph; the laptops (this copy, marked "this laptop", then each other copy it has read, named as stored; a copy with no records of its own that reads other copies' is a viewer, as a played session's copy is, and is left out of the list and the count); and the foot rows ("Synced across N laptops", N the number of laptops listed). No row for the person is drawn: no GET address says who signs on this laptop (`--person` is only used by the write routes).
 
 The screen comes from the hash: `#/graph` (also the default), `#/product`, `#/notes`, `#/helpers`. Product, Notes and AI helpers are not built: each shows the frame, a top bar with its name, and one line, "This screen is not built yet."
 
@@ -28,7 +28,7 @@ A fetch that fails keeps the last good answer and shows nothing new.
 
 ### The session clock
 
-All "for 48 s", "after 7 s" and "0:48 ago" values use one clock. Its now is the largest of: each other copy's `newest_record_at` plus (`served_at` minus that copy's `last_received_at`), and, when this copy has records of its own, `served_at`; plus the browser's time since the `/api/copies` answer arrived. In a live copy this is the laptop's own clock; in a played session it is the played session's clock, which starts at the time of the newest record read and runs on from there. Times of day (`11:02`) are shown in the browser's own time zone.
+All "for 48 s", "waiting 48 s" and "after 7 s" values use one clock. Its now is the largest of: each other copy's `newest_record_at` plus (`served_at` minus that copy's `last_received_at`), and, when this copy has records of its own, `served_at`; plus the browser's time since the `/api/copies` answer arrived. In a live copy this is the laptop's own clock; in a played session it is the played session's clock, which starts at the time of the newest record read and runs on from there. Times of day (`11:02`) are shown in the browser's own time zone. In a paced replay the wait counter runs at normal speed between records, so during a sped-up stretch it lags the replay's clock and jumps when the next record arrives (the page cannot know the replay's speed). The page draws again every second with the last answers, so the top bar and the helpers' labels show the same seconds.
 
 ### The 30-second rule
 

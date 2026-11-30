@@ -340,6 +340,18 @@ def test_an_oversize_body_is_refused_without_being_read(app):
     assert app.page.get("/api/copies")[0] == 200  # the server carries on
 
 
+def test_a_refused_write_with_a_body_is_answered_not_reset(app):
+    big = {"idea_title": "x" * 400_000, "sentence": "s"}
+    for path, body in WRITES:
+        assert app.page.post(path, body, origin="http://evil.example")[0] == 403, path
+        assert app.page.post(path, body, host="evil.example")[0] == 403, path
+    assert app.page.post("/api/drafts", big, origin=None)[0] == 403
+    assert app.page.post("/api/changes", big)[0] == 405
+    assert app.page.request("PUT", "/api/drafts", big)[0] == 405
+    assert app.page.post("/api/drafts", {"idea_title": "x", "sentence": "s"}, ctype="text/plain")[0] == 415
+    assert drafts_folder_is_empty(app)
+
+
 def test_other_methods_and_addresses_stay_refused(app):
     p = app.page
     assert p.post("/api/changes", {})[0] == 405
@@ -481,6 +493,10 @@ def test_the_page_server_opens_no_graph_for_writing_and_holds_no_key(app, world)
     assert len(mine) >= 2  # the page server and its read-only Relate server
     for pid in mine:
         for mode, name in open_files(pid):
+            # on Linux the read-only server takes its lock through graph/.cypherlite.lock, opened read-write;
+            # no other file under graph/ may be open for writing
+            if name == f"{graph}/.cypherlite.lock":
+                continue
             assert not (graph in name and mode in ("w", "u")), (pid, mode, name)
             assert keys_dir not in name, (pid, name)
     assert any(graph in n for pid in mine for _, n in open_files(pid))  # it does read the graph
