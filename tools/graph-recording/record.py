@@ -110,15 +110,42 @@ PAGE_STATE = """() => {
 }"""
 
 LABEL_OVERLAPS = """() => {
-  const ls = [...document.querySelectorAll('.bl')].map(e => ({ r: e.getBoundingClientRect(), id: e.dataset.bloom }))
-    .filter(x => x.r.width > 0 && x.r.height > 0);
-  const hits = [];
-  for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
-    const a = ls[i].r, b = ls[j].r;
-    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5)
-      hits.push(ls[i].id + ' / ' + ls[j].id);
-  }
-  return { labels: ls.length, hits: hits };
+  const wrap = document.querySelector('.gwrap');
+  const W = wrap.getBoundingClientRect();
+  const rect = e => e.getBoundingClientRect();
+  const hit = (a, b, pad) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > pad &&
+                             Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > pad;
+  const nameOf = e => (e.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 30);
+  const labels = [...wrap.querySelectorAll('.bl')].map(e => ({ e, r: rect(e) })).filter(x => x.r.width > 0 && x.r.height > 0);
+  const marks = [...wrap.querySelectorAll('.bn, .bh')].map(e => ({ e, r: rect(e) }));
+  const card = [...wrap.querySelectorAll('.gcard')].map(e => ({ e, r: rect(e) }));
+  const furn = [...wrap.querySelectorAll('.gtag, .gtxt')].map(e => ({ e, r: rect(e) }));
+  const out = { labels: labels.length, label: [], mark: [], card: [], furniture: [], line: [], edge: [] };
+  labels.forEach((a, i) => {
+    const n = nameOf(a.e);
+    for (let j = i + 1; j < labels.length; j++) if (hit(a.r, labels[j].r, 0.5)) out.label.push(n + ' / ' + nameOf(labels[j].e));
+    marks.forEach(m => { if (hit(a.r, m.r, 0.5)) out.mark.push(n + ' / mark ' + (m.e.dataset.bloom || '')); });
+    card.forEach(m => { if (hit(a.r, m.r, 0.5)) out.card.push(n + ' / the card'); });
+    furn.forEach(m => { if (hit(a.r, m.r, 0.5)) out.furniture.push(n + ' / ' + nameOf(m.e)); });
+    if (a.r.left < W.left || a.r.right > W.right || a.r.top < W.top || a.r.bottom > W.bottom) out.edge.push(n);
+  });
+  // lines: every drawn path of the dim, wait, core and late layers, sampled every 3 px; the points within 16 px
+  // of the label's own mark (where the line meets it) are skipped
+  const paths = ['dim', 'wait', 'core', 'late'].flatMap(k => [...wrap.querySelectorAll('svg[data-bloom="' + k + '"] path')]);
+  const own = e => { const id = (e.dataset.bloom || '').replace(/^lb:/, 'mk:'); return marks.find(m => m.e.dataset.bloom === id); };
+  const pts = paths.map(p => {
+    const m = p.getScreenCTM(), len = p.getTotalLength(), list = [];
+    for (let d = 0; d <= len; d += 3) { const q = p.getPointAtLength(d); list.push([m.a * q.x + m.c * q.y + m.e, m.b * q.x + m.d * q.y + m.f]); }
+    return list;
+  });
+  labels.forEach(a => {
+    const o = own(a.e), oc = o ? [(o.r.left + o.r.right) / 2, (o.r.top + o.r.bottom) / 2] : null;
+    pts.forEach(list => {
+      if (list.some(([x, y]) => x > a.r.left && x < a.r.right && y > a.r.top && y < a.r.bottom &&
+                                !(oc && Math.hypot(x - oc[0], y - oc[1]) < 16))) out.line.push(nameOf(a.e));
+    });
+  });
+  return out;
 }"""
 
 
@@ -222,10 +249,15 @@ def run(args):
             if not same or (len(api_lit), len(api_dark)) != (4, 1):
                 errors.append("lit and dark helper lines are not four and one, or differ from /api/graph")
             ov = page.evaluate(LABEL_OVERLAPS)
-            say("Check: %d labels measured, %d overlaps%s." % (ov["labels"], len(ov["hits"]),
-                                                              (": " + "; ".join(ov["hits"])) if ov["hits"] else ""))
-            if ov["hits"]:
-                errors.append("labels overlap")
+            kinds = [("label on label", "label"), ("label on a mark", "mark"), ("label on the card", "card"),
+                     ("label on a tag or text", "furniture"), ("label on a line", "line"), ("label over the edge", "edge")]
+            total = sum(len(ov[k]) for _, k in kinds)
+            say("Check: %d labels measured, %d touches: %s." % (ov["labels"], total, ", ".join("%s %d" % (n, len(ov[k])) for n, k in kinds)))
+            for n, k in kinds:
+                for what in ov[k][:6]:
+                    say("  %s: %s" % (n, what))
+            if total:
+                errors.append("%d labels touch something (see the counts above)" % total)
 
             if not args.check_only:
                 ev["hearing"] = wait_until(lambda: BACK_TIME in log.first, "the %s hearing in the play" % BACK_TIME)
