@@ -12,6 +12,7 @@ import os
 import shutil
 import threading
 import tomllib
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import sorting
@@ -184,6 +185,10 @@ def _newest(a: str | None, b: str | None) -> str | None:
     return max((x for x in (a, b) if x), default=None)
 
 
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _plural(n: int, word: str) -> str:
     if n == 1:
         return f"{n} {word}"
@@ -303,9 +308,14 @@ class PageData:
             o["newest_record_at"] = _newest(o["newest_record_at"], rec.get("at"))
             o["last_received_at"] = _newest(o["last_received_at"], e.get("at"))
         listed = [others[k] for k in sorted(others)]
+        replay_of = None
+        suffix = "-replay"
+        if self.name.endswith(suffix) and len(self.name) > len(suffix) \
+                and (self.root.parent / ".relate-session-root").is_file():
+            replay_of = self.name[:-len(suffix)]
         skipped = f"; {_plural(bad, 'unreadable line')} skipped" if bad else ""
         return {
-            "copy": self.name, "kinds": self.kinds.name,
+            "copy": self.name, "replay_of": replay_of, "kinds": self.kinds.name, "served_at": _utc_now(),
             "own_records": len(own), "own_newest_at": own_at,
             "others": listed,
             "coverage": f"all {_plural(len(entries), 'log entry')} in changes.jsonl: {_plural(len(own), 'own record')}, "
@@ -394,12 +404,14 @@ class PageData:
             seen[r["agent"]] = _newest(seen.get(r["agent"]), r["at"])
         for r in self._rows(HEARD_TIMES):
             seen[r["agent"]] = _newest(seen.get(r["agent"]), r["at"])
+        laptops = self._laptops()
         current = [v["id"] for v in sorting.current_versions(self.conn)]
         heard = {v: {r["agent"]: r for r in sorting.heard(self.conn, v)} for v in current}
         out = []
         for a in agents:
             out.append({
                 "id": a["id"], "name": a["name"], "tool": a["tool"], "person": a["person"],
+                "laptop": laptops.get(a["id"]),
                 "works": list(works.get(a["id"], {}).values()),
                 "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None}
                           for v in current for h in [heard[v].get(a["id"])]],
@@ -411,6 +423,24 @@ class PageData:
                 "last_seen_note": "Last seen covers only work taken and changes heard; the hooks that "
                                   "record each step come later, so a helper may be working without showing it here.",
                 "coverage": f"{len(out)} of {len(out)} helpers" + (f"; {counts}" if counts else "")}
+
+    def _laptops(self) -> dict[str, str]:
+        """{Agent id: the copy whose change-log record added it}, from the log's first such record
+        among the records this copy took (its own and the received ones, never a refused one)."""
+        found: dict[str, str] = {}
+        for e in self._log_entries()[0]:
+            if e.get("kind") not in ("own", "received"):
+                continue
+            rec = e.get("record")
+            act = rec.get("action") if isinstance(rec, dict) else None
+            if (isinstance(act, dict) and act.get("action") == "add_item" and act.get("kind") == "Agent"
+                    and isinstance(act.get("item_id"), str) and isinstance(rec.get("copy"), str)):
+                found.setdefault(act["item_id"], rec["copy"])
+        return found
+
+    def _parts(self, version_id: str) -> dict[str, str]:
+        replaces = next((v["replaces"] for v in self._versions() if v["id"] == version_id), [])
+        return _parts_of(self.conn, version_id, replaces)
 
     # ---- the graph ----
 
@@ -427,7 +457,7 @@ class PageData:
                   "name": _display(r["props"], r["id"])} for r in item_rows]
         edges = [{"from": r["from_id"], "to": r["to_id"], "link": r["link"]}
                  for r in link_rows if r["from_id"] in known and r["to_id"] in known]
-        out = {"items": items, "links": edges, "version": version_id, "paths": [],
+        out = {"items": items, "links": edges, "version": version_id, "paths": [], "parts": {},
                "coverage": f"all {_plural(len(items), 'item')} and {_plural(len(edges), 'link')} "
                            f"of the {self.kinds.name} kinds"}
         if version_id is None:
@@ -437,9 +467,11 @@ class PageData:
         except ValueError as e:
             if "is replaced" in str(e):
                 out["message"] = f"{version_id} is replaced, so no light runs from it"
+                out["parts"] = self._parts(version_id)
                 out["coverage"] += "; no paths: the version is replaced"
                 return out
             raise NotFound(f"no change with the id {version_id!r}") from None
+        out["parts"] = self._parts(version_id)
         for a in res["agents"]:
             out["paths"].append({"helper": a["id"], "name": a["name"], "answer": a["answer"],
                                  "lit": bool(a["heard"]), "heard_at": a["heard_at"], "path": a["path"]})
@@ -447,6 +479,18 @@ class PageData:
         out["coverage"] += (f"; {len(out['paths'])} of {len(out['paths'])} helpers with a path, "
                             f"{lit} lit and {len(out['paths']) - lit} dark")
         return out
+
+
+def _parts_of(conn, version_id: str, replaces: list[str]) -> dict[str, str]:
+    """Each choice that is kept, new or dropped by the version (docs/page-data.md)."""
+    now = set(sorting.live_under(conn, version_id)[0])
+    before: set[str] = set()
+    for r in replaces:
+        before |= set(sorting.live_under(conn, r)[0])
+    gone = set(sorting.dropped_under(conn, version_id)) & before
+    parts = {c: ("kept" if c in before else "new") for c in now}
+    parts.update({c: "dropped" for c in (before - now) | (gone - now)})
+    return parts
 
 
 def load_kinds_file(path: Path):

@@ -3,6 +3,7 @@
 Run from the repo root:
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--port N]
 
+Also serves the app's page (GET / and the four files under /app/, docs/app-screens.md).
 Listens on 127.0.0.1 only. It refuses a request whose Host or Origin is not this server's own
 page address. It reads through Relate's live read-only server and never opens the store for
 writing. The write routes (docs/app-writes.md) save unsigned drafts and admission requests as
@@ -15,6 +16,7 @@ import json
 import signal
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import slips
@@ -26,9 +28,12 @@ MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission"]
-HOME = ("The app's screens are not built yet. Addresses that answer JSON: "
-        + ", ".join(ADDRESSES) + " (graph takes ?version=<id>). Write addresses: "
-        + ", ".join(WRITE_ADDRESSES) + ".\n")
+APP_DIR = Path(__file__).resolve().parent / "app"
+APP_FILES = {"index.html": "text/html", "look.css": "text/css",
+             "app.js": "text/javascript", "bloom.js": "text/javascript"}  # the only names under /app/
+PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+               "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; "
+               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def log(text: str) -> None:
@@ -60,11 +65,38 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _static(self, name: str | None) -> None:
+        """One of the app's own files, by its name in APP_FILES; never a path built from the request."""
+        kind = APP_FILES.get(name)
+        try:
+            body = (APP_DIR / name).read_bytes() if kind else None
+        except OSError:
+            body = None
+        if body is None:
+            self._json(404, {"ok": False, "reason": "not found"})
+            return
+        self._send(200, body, kind, extra={"Content-Security-Policy": PAGE_POLICY})
+
     def _json(self, code: int, obj, extra: dict | None = None) -> None:
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), extra=extra)
 
+    def _drain(self) -> None:
+        """Read the request's body (up to MAX_BODY) before anything is answered: Linux resets a
+        connection that is closed with unread data, and the refusal would never arrive. A body
+        over the limit is not read; it is answered and the connection closed."""
+        self._raw = b""
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return
+        if length > MAX_BODY:
+            self.close_connection = True
+        elif length > 0:
+            self._raw = self.rfile.read(length)
+
     def _gate(self) -> bool:
         """True when the request may go on; otherwise the refusal has been sent."""
+        self._drain()
         if not self._allowed():
             self._json(403, {"ok": False, "reason": "the request's Host or Origin is not this server's own address"})
             return False
@@ -109,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
         if length > MAX_BODY:
             self._json(413, {"ok": False, "reason": f"the body is over the {MAX_BODY} byte limit"}, extra={"Connection": "close"})
             return None
-        raw = self.rfile.read(length)
+        raw = self._raw
         try:
             body = json.loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
@@ -151,7 +183,9 @@ class Handler(BaseHTTPRequestHandler):
         data: PageData = self.server.data
         try:
             if path == "/":
-                self._send(200, HOME.encode("utf-8"), "text/plain")
+                self._static("index.html")
+            elif path.startswith("/app/"):
+                self._static(path[len("/app/"):])
             elif path == "/api/copies":
                 self._json(200, data.copies())
             elif path == "/api/changes":

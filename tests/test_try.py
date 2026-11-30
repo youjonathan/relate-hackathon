@@ -20,7 +20,7 @@ def test_try_prints_the_example_sorting():
     block = {}
     current = None
     for line in out.splitlines():
-        for title in ("STOP", "WARNING", "CARRY ON", "NOT HEARD"):
+        for title in ("STOP", "WARNING", "CARRY ON", "NOT HEARD", "HEARD LATE"):
             if line.startswith(title):
                 current = title
                 block[current] = []
@@ -33,10 +33,14 @@ def test_try_prints_the_example_sorting():
     assert "Priya's second Claude Code helper" in text["WARNING"] and "app.py" in text["WARNING"]
     assert "Maya's OpenCode helper" in text["WARNING"] and '"reminders" needs "Google sign-in"' in text["WARNING"]
     assert "CARRY ON: 1 of 5" in text["CARRY ON"] and "Theo's second Codex helper" in text["CARRY ON"]
-    assert "NOT HEARD version 2: 1 of 5" in text["NOT HEARD"] and "Theo's first Codex helper" in text["NOT HEARD"]
+    assert "NOT HEARD version 2: 0 of 5" in text["NOT HEARD"] and "  nobody" in text["NOT HEARD"]
+    assert "HEARD LATE version 2: 1 of 5 helpers" in text["HEARD LATE"]
+    assert "  Theo's first Codex helper: heard at 11:08:00, 6 min after the change" in text["HEARD LATE"]
+    assert "max(h.at) AS at" in text["HEARD LATE"]
     for t in text.values():
         assert "The query" in t and "MATCH" in t
-    assert out.rstrip().endswith("5 of 5 helpers with work sorted; 4 of 5 have heard version 2")
+    assert out.index("HEARD LATE") < out.index("5 of 5 helpers with work sorted") and out.index("NOT HEARD") < out.index("HEARD LATE")
+    assert out.rstrip().endswith("5 of 5 helpers with work sorted; 5 of 5 have heard version 2")
     assert "freed" not in out
 
 
@@ -88,11 +92,18 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 70 of 70 saved records")
-    assert head.count("\n") == 70 and "accepted" in head
-    assert "70 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 73 of 73 saved records")
+    assert head.count("\n") == 73 and "accepted" in head
+    assert "73 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
+
+
+def test_try_with_a_stretch_pace_ends_on_the_late_hearing():
+    paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
+    assert paced.returncode == 0 and paced.stderr == ""
+    records = paced.stdout.partition("Played 73 of 73")[0].splitlines()
+    assert records[-1].startswith("11:08:00  theo") and "accepted" in records[-1]
 
 
 def test_try_refuses_a_bad_pace_in_one_line():

@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 import relate
@@ -94,6 +95,22 @@ def _why(a: dict) -> str:
     return "; ".join(dict.fromkeys(ways))
 
 
+LATE_SECONDS = 30  # heard this long or longer after the version was signed counts as late
+
+
+def _seconds_after(signed: str | None, heard: str | None) -> float | None:
+    """Seconds from the version's signed time to a hearing (both as saved, UTC), or None if either is missing."""
+    if not signed or not heard:
+        return None
+    return (datetime.strptime(heard, session._AT) - datetime.strptime(signed, session._AT)).total_seconds()
+
+
+def _late_lines(a: dict, gap: float) -> str:
+    whole = int(gap)
+    span = f"{whole // 60} min" + (f" {whole % 60} s" if whole % 60 else "") if whole >= 60 else f"{whole} s"
+    return f"  {a['name']}: heard at {a['heard_at'][11:19]}, {span} after the change"
+
+
 def _heard(a: dict, label: str) -> str:
     return f"heard {label} at {a['heard_at']}" if a["heard"] else f"has not heard {label}"
 
@@ -171,6 +188,11 @@ def report(res: dict) -> list[str]:
         out.append(f"  {a['name']}")
     if not late:
         out.append("  nobody")
+    out += _query(sorting.HEARD, v["id"])
+    gaps = [(a, _seconds_after(v.get("at"), a["heard_at"])) for a in agents if a["heard"]]
+    slow = [(a, g) for a, g in gaps if g is not None and g >= LATE_SECONDS]
+    out += ["", f"HEARD LATE {label}: {len(slow)} of {len(agents)} helpers"]
+    out += [_late_lines(a, g) for a, g in slow] or ["  nobody"]
     out += _query(sorting.HEARD, v["id"])
     c = res["coverage"]
     out += ["", f"{c['sorted']} of {c['with_work']} helpers with work sorted; "

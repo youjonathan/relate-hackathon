@@ -8,7 +8,9 @@ protects anyone. Real protection needs a real passkey in a real device (docs/pas
 
 import http.client
 import json
+import hashlib
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -340,6 +342,18 @@ def test_an_oversize_body_is_refused_without_being_read(app):
     assert app.page.get("/api/copies")[0] == 200  # the server carries on
 
 
+def test_a_refused_write_with_a_body_is_answered_not_reset(app):
+    big = {"idea_title": "x" * 400_000, "sentence": "s"}
+    for path, body in WRITES:
+        assert app.page.post(path, body, origin="http://evil.example")[0] == 403, path
+        assert app.page.post(path, body, host="evil.example")[0] == 403, path
+    assert app.page.post("/api/drafts", big, origin=None)[0] == 403
+    assert app.page.post("/api/changes", big)[0] == 405
+    assert app.page.request("PUT", "/api/drafts", big)[0] == 405
+    assert app.page.post("/api/drafts", {"idea_title": "x", "sentence": "s"}, ctype="text/plain")[0] == 415
+    assert drafts_folder_is_empty(app)
+
+
 def test_other_methods_and_addresses_stay_refused(app):
     p = app.page
     assert p.post("/api/changes", {})[0] == 405
@@ -461,6 +475,21 @@ def open_files(pid):
     return files
 
 
+ALLOWED_WRITE_OPEN = {".cypherlite.lock", "wal/.cypherlite.lock"}   # and the one current log segment, wal/NNNNNNNN.log
+
+
+def graph_sums(graph):
+    """{path under graph/: (size, sha256)} for every file, and the folder listing: the store's whole content."""
+    out = {}
+    for dirpath, dirs, names in os.walk(graph):
+        for d in dirs:
+            out[os.path.relpath(os.path.join(dirpath, d), graph) + "/"] = None
+        for n in names:
+            p = os.path.join(dirpath, n)
+            out[os.path.relpath(p, graph)] = (os.path.getsize(p), hashlib.sha256(Path(p).read_bytes()).hexdigest())
+    return out
+
+
 def children(pid):
     out = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True).stdout.split()
     found = [int(p) for p in out]
@@ -481,8 +510,39 @@ def test_the_page_server_opens_no_graph_for_writing_and_holds_no_key(app, world)
     assert len(mine) >= 2  # the page server and its read-only Relate server
     for pid in mine:
         for mode, name in open_files(pid):
+            # The read-only server may hold exactly these files under graph/ open with write access: the two
+            # lock files and the current log segment (on Linux in Modal lsof shows them that way; checks/f_readonly_server_writes.py
+            # shows the kernel's own flags say read only, and docs/relate-notes.md says why). It writes neither:
+            # test_the_page_server_changes_no_byte_of_the_store below compares the bytes. No other file under
+            # graph/ may be open for writing, and no key file may be open at all.
+            if mode in ("w", "u") and name.startswith(graph + "/"):
+                assert name[len(graph) + 1:] in ALLOWED_WRITE_OPEN or re.fullmatch(
+                    r"wal/\d{8}\.log", name[len(graph) + 1:]), (pid, mode, name)
+                continue
             assert not (graph in name and mode in ("w", "u")), (pid, mode, name)
             assert keys_dir not in name, (pid, name)
     assert any(graph in n for pid in mine for _, n in open_files(pid))  # it does read the graph
     src = (ROOT / "src" / "gatekeeper" / "appwrites.py").read_text() + (ROOT / "src" / "gatekeeper" / "pageserver.py").read_text()
     assert "Store.open" not in src and "relate.connect" not in src and "keys.load" not in src
+
+
+def test_the_page_server_changes_no_byte_of_the_store(app, world):
+    v1, choices = app.first_signed()
+    v2, _ = app.second_draft(v1, choices)
+    app.signed(v2)
+    wait_for(lambda: v2 in app.change_ids(), "the change")
+    app.page.stop()
+    assert app.up.stop() == 0  # no writer runs from here on
+    graph = world.laptop / "graph"
+    before = graph_sums(graph)
+    assert before
+    page = Page(world.laptop, free_port())
+    try:
+        for _ in range(20):
+            for path in ("/api/copies", "/api/changes", "/api/helpers", "/api/graph", f"/api/changes/{v2}"):
+                assert page.get(path)[0] == 200, path
+        assert any(graph.as_posix() in n for pid in [page.pid, *children(page.pid)] for _, n in open_files(pid))
+        assert graph_sums(graph) == before  # after the reads, with the server still running
+    finally:
+        page.stop()
+    assert graph_sums(graph) == before  # and after its shutdown

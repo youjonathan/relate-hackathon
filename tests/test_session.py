@@ -97,9 +97,9 @@ def play_lines(folder, root, **kw):
 
 def test_play_takes_every_saved_record(tmp_path):
     summary, lines = play_lines(EXAMPLE, tmp_path / "root")
-    assert summary.total == len(lines) == 70 and summary.ok
-    assert summary.count("received") == 70
-    assert summary.lines()[0].startswith("Played 70 of 70 saved records into maya-replay: 70 accepted, 0 refused, 0 stopped")
+    assert summary.total == len(lines) == 73 and summary.ok
+    assert summary.count("received") == 73
+    assert summary.lines()[0].startswith("Played 73 of 73 saved records into maya-replay: 73 accepted, 0 refused, 0 stopped")
     assert lines[0].startswith("11:00:00  maya") and "signs version-maya-1" in lines[0]
     assert [l[:8] for l in lines] == sorted(l[:8] for l in lines)
 
@@ -124,7 +124,9 @@ def test_the_played_copy_sorts_as_the_scripted_example_does(tmp_path):
         ref = sorting.sort_version(conn, ex.VERSION_2)
     finally:
         conn.close()
-    assert answers_of(summary.path / "graph") == {a["name"]: (a["answer"], a["heard"]) for a in ref["agents"]}
+    # the scripted example never has Theo's first Codex helper hear; the saved example has it hear at 11:08:00
+    expected = {a["name"]: (a["answer"], a["heard"] or a["name"] == "Theo's first Codex helper") for a in ref["agents"]}
+    assert answers_of(summary.path / "graph") == expected
 
 
 def test_two_plays_agree_step_for_step(tmp_path):
@@ -138,14 +140,14 @@ def test_two_plays_agree_step_for_step(tmp_path):
     def logged(path):
         return [(e["kind"], e["record"]["copy"], e["record"]["seq"]) for e in
                 (json.loads(l) for l in (path / "changes.jsonl").read_text().splitlines())]
-    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 70
+    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 73
 
 
 def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"maya": 15, "priya": 32, "theo": 23}
+        assert gk.positions() == {"maya": 15, "priya": 32, "theo": 26}
     finally:
         gk.close()
 
@@ -171,11 +173,11 @@ def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
     assert "bad signature" in first and " theo " in first
     text = "\n".join(summary.lines())
     assert "stopped" in text and "was not taken" in text and "Not every record was taken" in text
-    assert summary.count("received") < 70
+    assert summary.count("received") < 73
     # nothing of the changed line reached the graph; the other copies' records still arrived
     # (a record whose writer had read the changed one waits for it: it is not refused)
     assert (summary.count("received") + summary.count("stopped") + summary.count("refused")
-            + summary.count("waiting")) == 70
+            + summary.count("waiting")) == 73
 
 
 def test_the_command_exits_1_when_a_record_is_not_taken(tmp_path, capsys):
@@ -235,13 +237,13 @@ def test_play_keeps_to_its_pace_on_a_fake_clock(tmp_path):
     first = t("11:00:00")
     for at, stamp in stamps:
         assert at == pytest.approx(pace.wall(first, t(stamp)), abs=1e-6)
-    assert now[0] == pytest.approx(15.85)  # 90/20 + 10 + 27/20 = 4.5 + 10 + 1.35 (the last record is at 11:02:07)
+    assert now[0] == pytest.approx(33.5)  # 90/20 + 10 + 380/20 = 4.5 + 10 + 19 (the last record is at 11:08:00)
 
 
 @pytest.mark.realtime  # measures the real clock: run with `pytest -m realtime`
 def test_play_keeps_to_its_pace_in_real_time(tmp_path):
-    spec = "200x until 11:01:00, 100x until 11:02:00, 100x"
-    expected = 60 / 200 + 60 / 100 + 7 / 100
+    spec = "200x until 11:01:00, 100x until 11:02:00, 2000x"
+    expected = 60 / 200 + 60 / 100 + 360 / 2000
     start = time.monotonic()
     summary = play(EXAMPLE, tmp_path / "root", pace=spec)
     elapsed = time.monotonic() - start
@@ -300,7 +302,7 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
 def test_save_command(made, tmp_path, capsys):
     live = [str(made[0] / "live" / c) for c in ("maya", "theo", "priya")]
     assert session.main(["save", *live, "--to", str(tmp_path / "s"), "--name", "n"]) == 0
-    assert "70 records from 3 of 3 copies" in capsys.readouterr().out
+    assert "73 records from 3 of 3 copies" in capsys.readouterr().out
     assert session.main(["save", *live, "--to", str(tmp_path / "s")]) == 1
 
 
@@ -436,13 +438,13 @@ def test_reset_then_play_repeats_through_the_commands(tmp_path, capsys):
         assert session.main(["play", str(EXAMPLE), "--into", root]) == 0
         assert json.loads((Path(root) / session.MARKER).read_text())["copies"] == ["maya"]
     assert session.main(["play", str(EXAMPLE), "--into", root]) == 1  # already played: reset first
-    assert "Played 70 of 70" in capsys.readouterr().out
+    assert "Played 73 of 73" in capsys.readouterr().out
 
 
 def test_an_until_outside_the_session_is_refused_in_utc(tmp_path):
-    for spec in ("20x until 19:01:30, 1x", "20x until 10:59:00, 1x", "20x until 11:03:00, 1x",
+    for spec in ("20x until 19:01:30, 1x", "20x until 10:59:00, 1x", "20x until 11:09:00, 1x",
                  "20x until 2026-11-29T11:01:00Z, 1x"):
-        with pytest.raises(SessionError, match=r"2026-11-28 11:00:00Z to 2026-11-28 11:02:07Z.*UTC"):
+        with pytest.raises(SessionError, match=r"2026-11-28 11:00:00Z to 2026-11-28 11:08:00Z.*UTC"):
             play(EXAMPLE, tmp_path / "root", pace=spec)
     assert not (tmp_path / "root").exists()
     assert session.main(["play", str(EXAMPLE), "--into", str(tmp_path / "r2"), "--pace", "20x until 19:01:30, 1x"]) == 1
@@ -511,3 +513,42 @@ def test_a_record_still_waiting_at_the_end_is_a_problem_and_play_exits_1(tmp_pat
     # the second cloud record is shown as waiting behind the first, not as a missing record
     assert not any("missing" in l for l in lines)
     assert session.main(["play", str(saved), "--into", str(tmp_path / "play2")]) == 1
+
+
+# ---- the late hearing --------------------------------------------------------------------
+
+def hearings(graph):
+    import relate
+    conn = relate.connect(str(graph), read_only=True)
+    try:
+        rows = conn.execute("MATCH (a:Agent)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: 'version-maya-2'}) "
+                            "RETURN a.id AS agent, h.at AS at ORDER BY agent").fetchall()
+        return {r["agent"]: r["at"] for r in rows}
+    finally:
+        conn.close()
+
+
+def test_the_saved_example_holds_the_hearing_at_11_08_00():
+    def records(copy):
+        return [json.loads(line) for line in (EXAMPLE / "records" / f"{copy}.jsonl").read_text().splitlines()]
+
+    late = [r for c in ("maya", "theo", "priya") for r in records(c) if r["at"] == "2026-11-28T11:08:00Z"]
+    assert len(late) == 3 and {r["copy"] for r in late} == {"theo"} and {r["helper"] for r in late} == {"theo-helper"}
+    assert [r["action"]["action"] for r in late] == ["add_item", "add_link", "add_link"]
+    assert late[0]["action"]["item_id"] == "heard-theo-codex1v2" and late[0]["sig"]
+
+
+def test_after_play_the_late_helper_heard_at_11_08_00_and_the_rest_at_11_02_07(tmp_path):
+    summary = play(EXAMPLE, tmp_path / "root")
+    assert summary.ok
+    heard = hearings(summary.path / "graph")
+    assert len(heard) == 5
+    assert heard.pop("agent-theo-codex1") == "2026-11-28T11:08:00Z"
+    assert set(heard.values()) == {"2026-11-28T11:02:07Z"} and len(heard) == 4
+
+
+def test_a_paced_play_shows_the_late_hearing_last_and_accepted(tmp_path):
+    summary, lines = play_lines(EXAMPLE, tmp_path / "root", pace="20000x until 11:02:30, 5000x")
+    assert summary.ok
+    assert lines[-1].startswith("11:08:00  theo") and "accepted" in lines[-1]
+    assert sum(1 for l in lines if l.startswith("11:08:00")) == 3

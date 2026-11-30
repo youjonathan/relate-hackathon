@@ -1,6 +1,6 @@
 # The page's data
 
-The app's screens read a data layer that has no look in it: `src/gatekeeper/pagedata.py` answers questions about one copy folder, and `src/gatekeeper/pageserver.py` hands the answers out as JSON on the laptop. No screen is built yet. The page server also has write routes: drafts, preview, signing and admitting a passkey (`docs/app-writes.md`).
+The app's screens read a data layer that has no look in it: `src/gatekeeper/pagedata.py` answers questions about one copy folder, and `src/gatekeeper/pageserver.py` hands the answers out as JSON on the laptop. The page server also serves the app's page (`docs/app-screens.md`) and has write routes: drafts, preview, signing and admitting a passkey (`docs/app-writes.md`).
 
 ## How it reads
 
@@ -12,11 +12,11 @@ Every answer has a `coverage` line saying how much it covers.
 
 ## The data layer (`PageData(copy_dir)`)
 
-- `copies()`: this copy's name (from `copy.toml`), its kinds file's name, its own newest record time, and for each other copy it has read records from: the copy's name, the highest record number read, the time of the newest record received from it (`newest_record_at`, the record's own time) and when it was last received (`last_received_at`). Covers all log entries.
+- `copies()`: this copy's name (from `copy.toml`), its kinds file's name, `replay_of` (the copy's name without `-replay` when its name ends in `-replay` and the folder above it holds the `.relate-session-root` file that `gatekeeper.session play` writes, else `null`), its own newest record time, and for each other copy it has read records from: the copy's name, the highest record number read, the time of the newest record received from it (`newest_record_at`, the record's own time) and when it was last received (`last_received_at`); and `served_at`, the server's own clock in UTC, in the same format as the other times (`2026-11-28T11:02:07Z`). Covers all log entries.
 - `changes()`: every version, newest first: id, sentence, reason, signer (or none), time, the versions it replaces, whether it is current, its idea, and whether that idea has more than one current version (a fork). Covers all versions. A version with no time sorts after the ones that have one. A version with no idea is never counted in a fork.
 - `change(version_id)`: the sorting of `docs/sorting.md` for that version as plain data: for each helper its answer (stop, warning, carry on), why (structured, and as one plain line in `why_text`), its works, heard or not with the time, its path (items and links in order), plus the coverage counts. An unknown id raises `NotFound`. A version that is replaced is not sorted; the answer says so and lists no helpers.
-- `helpers()`: each helper with its name, tool, person, its works with the choices each serves, heard or not heard for each current version with the time, and last seen. Last seen is the newest time on the helper's Work and Heard items, so it covers only work taken and changes heard; the hooks that record each step come later. Covers every helper in the graph.
-- `graph(version_id=None)`: every item of the copy's kinds (id, kind, a short display name: title, sentence, name or path, else the id, cut short) and every link between them. With a version it also gives each helper's path and whether its line is lit (the helper has heard the version) or dark. It gives no layout and no positions. Covers all items and links of the copy's kinds; the gatekeeper's own items are not listed.
+- `helpers()`: each helper with its name, tool, person, its works with the choices each serves, heard or not heard for each current version with the time, `laptop` (the name of the copy whose change-log record added the helper's Agent item, from the first such record in the log; `null` when no record is found) and last seen. Last seen is the newest time on the helper's Work and Heard items, so it covers only work taken and changes heard; the hooks that record each step come later. Covers every helper in the graph.
+- `graph(version_id=None)`: every item of the copy's kinds (id, kind, a short display name: title, sentence, name or path, else the id, cut short) and every link between them. With a version it also gives each helper's path and whether its line is lit (the helper has heard the version) or dark. With a version it also gives `parts`: for every Choice that is live under the version or under the version it replaces, `kept` (live under both), `new` (live under this version only; every live part of a first version is new) or `dropped` (live under the replaced version only); choices that are none of these are left out (`sorting.live_under` and `sorting.dropped_under`). `parts` is given for a replaced version too, though that version has no paths. It gives no layout and no positions. Covers all items and links of the copy's kinds; the gatekeeper's own items are not listed.
 
 ## The server
 
@@ -28,7 +28,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--p
 
 `DIR` is the copy folder; the port defaults to 8770. It listens on `127.0.0.1` only and prints one line per request. Ctrl-C (or a stop signal) shuts down the Relate server it started.
 
-- `GET /`: one plain-text line saying the app's screens are not built yet and listing the five addresses.
+- `GET /`: the app's page, `src/gatekeeper/app/index.html` (`text/html`). `GET /app/<name>` answers only `index.html`, `look.css`, `app.js` and `bloom.js` (a fixed table of names and content types; no path is ever built from the request); any other name, `/app/` and any path with `..` or an encoded one are 404, and a name in the table whose file is missing is 404. These addresses follow the Host, Origin and method rules below, carry `Cache-Control: no-store` and a `Content-Security-Policy` that allows the page's own files, `https://fonts.googleapis.com` (style) and `https://fonts.gstatic.com` (font), and nothing else.
 - `GET /api/copies`: `copies()`.
 - `GET /api/changes`: `changes()`.
 - `GET /api/changes/<id>`: `change(id)`; 404 when the id is unknown.

@@ -218,6 +218,96 @@ def test_copies_from_the_change_log(tmp_path):
     assert (d / "changes.jsonl").read_bytes() == before  # read only
 
 
+def test_graph_parts_for_version_2(data):
+    got = data.graph("version-2")["parts"]
+    assert got == {"calendar-view": "dropped", "drag-to-swap": "dropped", "google-sign-in": "dropped",
+                   "texts": "new", "groundwork": "kept", "shift-matching": "kept", "dashboard": "kept",
+                   "reminders": "kept"}
+    c = relate.connect(":memory:")
+    try:
+        write_example(c)
+        assert set(sorting.dropped_under(c, "version-2")) == {k for k, v in got.items() if v == "dropped"}
+        live = set(sorting.live_under(c, "version-2")[0])
+    finally:
+        c.close()
+    assert live == {k for k, v in got.items() if v != "dropped"}
+
+
+def test_graph_parts_for_a_first_version_are_all_new(data):
+    got = data.graph("version-1")["parts"]  # version-1 is replaced: no light, but its parts are known
+    assert got and set(got.values()) == {"new"}
+    assert "texts" not in got and "calendar-view" in got
+    assert data.graph()["parts"] == {}
+
+
+def test_helpers_say_which_laptop_added_them(tmp_path):
+    def add(seq, copy, agent_id, at):
+        act = {"action": "add_item", "kind": "Agent", "item_id": agent_id, "fields": {"name": "n", "tool": "t"}}
+        rec = records.make_record(seq, copy, "helper-a", at, act, KEY)
+        return records.entry_line(records.received_entry(seq, "2026-11-28T10:06:00Z", rec))
+    log = add(1, "theo-laptop", "priya-claude-1", "2026-11-28T09:00:00Z") \
+        + add(2, "priya-laptop", "theo-codex-1", "2026-11-28T09:01:00Z") \
+        + add(3, "maya-laptop", "theo-codex-1", "2026-11-28T09:02:00Z")  # the first record counts
+    d = make_copy(tmp_path / "copy", log)
+    with PageData(d) as data:
+        by = {h["id"]: h["laptop"] for h in data.helpers()["helpers"]}
+    assert by == {"priya-claude-1": "theo-laptop", "theo-codex-1": "priya-laptop", "priya-claude-2": None,
+                  "maya-opencode": None, "theo-codex-2": None}
+
+
+def test_a_refused_record_does_not_say_which_laptop_added_a_helper(tmp_path):
+    act = {"action": "add_item", "kind": "Agent", "item_id": "priya-claude-1", "fields": {"name": "n", "tool": "t"}}
+    verdict = {"step": "slip", "headline": "h", "reason": "r", "missing": [], "slip_version": None}
+    first = records.make_record(1, "priya-laptop", "helper-a", "2026-11-28T09:00:00Z", act, KEY)
+    second = records.make_record(1, "theo-laptop", "helper-a", "2026-11-28T09:01:00Z", act, KEY)
+    log = records.entry_line(records.refused_entry(1, "2026-11-28T10:06:00Z", first, verdict)) \
+        + records.entry_line(records.received_entry(2, "2026-11-28T10:07:00Z", second))
+    d = make_copy(tmp_path / "copy", log)
+    with PageData(d) as data:
+        by = {h["id"]: h["laptop"] for h in data.helpers()["helpers"]}
+    assert by["priya-claude-1"] == "theo-laptop"  # the record the copy took, not the refused one
+
+
+def test_a_replay_copy_has_no_records_of_its_own_and_the_helpers_name_three_laptops(tmp_path):
+    def add(n, seq, copy, agent_id):
+        act = {"action": "add_item", "kind": "Agent", "item_id": agent_id, "fields": {"name": "n", "tool": "t"}}
+        rec = records.make_record(seq, copy, "helper-a", f"2026-11-28T09:0{n}:00Z", act, KEY)
+        return records.entry_line(records.received_entry(n, "2026-11-28T10:06:00Z", rec))
+    log = add(1, 1, "maya-laptop", "priya-claude-1") + add(2, 1, "theo-laptop", "theo-codex-1") \
+        + add(3, 1, "priya-laptop", "priya-claude-2")
+    d = make_copy(tmp_path / "copy", log)
+    with PageData(d) as data:
+        got = data.copies()
+        laptops = {h["laptop"] for h in data.helpers()["helpers"] if h["laptop"]}
+    assert got["own_records"] == 0
+    assert sorted(o["copy"] for o in got["others"]) == ["maya-laptop", "priya-laptop", "theo-laptop"]
+    assert len(laptops) == 3  # the side bar lists these three and leaves the viewing copy out (app.js)
+
+
+def test_copies_gives_replay_of_only_for_a_session_replay_copy(tmp_path):
+    def copies_of(root, name, marker):
+        d = make_copy(root / "copy", "")
+        (d / "copy.toml").write_text(f'name = "{name}"\n', encoding="utf-8")
+        if marker:
+            (root / ".relate-session-root").write_text("{}\n", encoding="utf-8")
+        with PageData(d) as data:
+            return data.copies()
+    assert copies_of(tmp_path / "a", "maya-laptop-replay", True)["replay_of"] == "maya-laptop"
+    assert copies_of(tmp_path / "b", "x-replay", False)["replay_of"] is None  # no marker beside the copy
+    assert copies_of(tmp_path / "c", "maya-laptop", True)["replay_of"] is None  # not named as a replay
+    got = copies_of(tmp_path / "d", "maya-laptop", False)  # no records of its own, reads others: still listed
+    assert got["replay_of"] is None and got["own_records"] == 0
+
+
+def test_copies_says_the_servers_clock(data):
+    import re
+    from datetime import datetime, timezone
+    at = data.copies()["served_at"]
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", at)
+    assert abs((datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                - datetime.now(timezone.utc)).total_seconds()) < 5
+
+
 def test_copies_with_an_empty_log(data):
     got = data.copies()
     assert got["others"] == [] and got["own_newest_at"] is None
