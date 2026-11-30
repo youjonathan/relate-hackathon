@@ -1,0 +1,298 @@
+"""Records the app's Graph screen on the saved example: a 60-second video and one still.
+
+Run from the repo root:
+    /opt/miniconda3/bin/python tools/graph-recording/record.py OUT_DIR [--seconds 60] [--port N] [--check-only]
+
+It plays demo/sessions/example into a new folder under $TMPDIR at the pace below, serves the
+played copy with the page server, drives headless Chromium on the Graph screen, takes the still
+at the first moment a helper is drawn late, and cuts the video with ffmpeg. It imports nothing
+from src/; any Python with Playwright runs it (tools/graph-recording/README.md).
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+# The pace of the play (docs/replay.md). Before 11:01:30 the records are written at once, so the
+# page is up before the signing; then real time until 11:02:40 (the signing at 11:02:00, four
+# helpers hearing at 11:02:07, the late helper turning amber 30 s after the signing); then 40x,
+# which brings the 11:08:00 hearing about 8 s later.
+PACE = "instant until 11:01:30, 1x until 11:02:40, 40x"
+PRE = 7.0          # seconds of the graph before the change that the video opens with
+HOLD_MIN = 3.0     # seconds the video must still run after the late helper's line has lit
+SESSION = "demo/sessions/example"
+SIGN_TIME, FOUR_TIME, BACK_TIME = "11:02:00", "11:02:07", "11:08:00"
+LIMIT = 90         # seconds any single wait may take
+WIDTH, HEIGHT = 1440, 900
+FFMPEG = "/opt/homebrew/bin/ffmpeg"
+FFPROBE = "/opt/homebrew/bin/ffprobe"
+REPO = os.getcwd()
+
+children = []      # (name, Popen), stopped in the end
+
+
+class Failure(Exception):
+    pass
+
+
+def say(line):
+    print(line, flush=True)
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def start(name, args, env_extra=None):
+    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1")
+    env.update(env_extra or {})
+    p = subprocess.Popen([os.path.join(REPO, ".venv/bin/python")] + args, cwd=REPO, env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    children.append((name, p))
+    return p
+
+
+class PlayLog:
+    """Reads the play's lines as they come; the first line of each record time is stamped."""
+
+    def __init__(self, proc):
+        self.first = {}
+        self.lines = []
+        self.thread = threading.Thread(target=self._read, args=(proc,), daemon=True)
+        self.thread.start()
+
+    def _read(self, proc):
+        for line in proc.stdout:
+            now = time.monotonic()
+            self.lines.append(line.rstrip())
+            m = re.match(r"(\d\d:\d\d:\d\d)\s", line)
+            if m and m.group(1) not in self.first:
+                self.first[m.group(1)] = now
+
+
+def wait_until(test, what, limit=LIMIT, step=0.05):
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        got = test()
+        if got:
+            return time.monotonic()
+        time.sleep(step)
+    raise Failure("Gave up after %d s waiting for %s." % (limit, what))
+
+
+def get_json(port, path):
+    with urllib.request.urlopen("http://localhost:%d%s" % (port, path), timeout=5) as r:
+        return json.load(r)
+
+
+# What the page shows, read from its own elements.
+PAGE_STATE = """() => {
+  const hs = [...document.querySelectorAll('.bh[data-helper]')];
+  const dark = hs.filter(e => e.classList.contains('soon') || e.classList.contains('late'));
+  const tag = document.querySelector('.gcard .tag');
+  return { helpers: hs.length, lit: hs.filter(e => !dark.includes(e)).map(e => e.dataset.helper),
+           dark: dark.map(e => e.dataset.helper),
+           late: hs.filter(e => e.classList.contains('late')).length,
+           tag: tag ? tag.textContent.trim() : '' };
+}"""
+
+LABEL_OVERLAPS = """() => {
+  const ls = [...document.querySelectorAll('.bl')].map(e => ({ r: e.getBoundingClientRect(), id: e.dataset.bloom }))
+    .filter(x => x.r.width > 0 && x.r.height > 0);
+  const hits = [];
+  for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
+    const a = ls[i].r, b = ls[j].r;
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5)
+      hits.push(ls[i].id + ' / ' + ls[j].id);
+  }
+  return { labels: ls.length, hits: hits };
+}"""
+
+
+def stop_children():
+    for name, p in reversed(children):
+        if p.poll() is None:
+            p.terminate()
+    for name, p in reversed(children):
+        try:
+            p.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait(timeout=10)
+    gone = all(p.poll() is not None for _, p in children)
+    say("Stopped the %s: %s." % (" and the ".join(n for n, _ in children) or "children",
+                                 "all have exited" if gone else "SOME ARE STILL RUNNING"))
+    return gone
+
+
+def run(args):
+    out = os.path.abspath(args.out_dir)
+    os.makedirs(out, exist_ok=True)
+    day = datetime.date.today().isoformat()
+    still_path = os.path.join(out, "relate-graph-still-%s.png" % day)
+    video_path = os.path.join(out, "relate-graph-%s.mp4" % day)
+    errors = []
+    ev = {}                                # event name -> monotonic time
+
+    folder = tempfile.mkdtemp(prefix="graph-recording-", dir=os.environ.get("TMPDIR") or "/tmp")
+    say("Made the folder %s." % folder)
+    play = start("play", ["-m", "gatekeeper.session", "play", SESSION, "--into", folder, "--pace", PACE])
+    log = PlayLog(play)
+    say("Started the play of %s at the pace \"%s\" (process %d)." % (SESSION, PACE, play.pid))
+
+    def play_alive_or_done():
+        return play.poll() is None or play.returncode == 0
+
+    wait_until(lambda: os.path.isdir(os.path.join(folder, "maya", "graph")) or not play_alive_or_done(),
+               "the played copy's graph folder", 40)
+    if not play_alive_or_done():
+        raise Failure("The play stopped early: %s" % (log.lines[-1] if log.lines else "no output"))
+    port = args.port or free_port()
+    server = start("page server", ["-m", "gatekeeper.pageserver", os.path.join(folder, "maya"), "--port", str(port)])
+    say("Started the page server on port %d (process %d)." % (port, server.pid))
+
+    def answers():
+        if server.poll() is not None:
+            raise Failure("The page server stopped early.")
+        try:
+            get_json(port, "/api/changes")
+            return True
+        except Exception:
+            return False
+    wait_until(answers, "the page server to answer /api/changes", 40, 0.2)
+    say("The page server answers /api/changes.")
+
+    from playwright.sync_api import sync_playwright
+    video_dir = tempfile.mkdtemp(prefix="graph-recording-video-", dir=os.environ.get("TMPDIR") or "/tmp")
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        try:
+            opts = dict(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+            if not args.check_only:
+                opts.update(record_video_dir=video_dir, record_video_size={"width": WIDTH, "height": HEIGHT})
+            context = browser.new_context(**opts)
+            t_video0 = time.monotonic()
+            page = context.new_page()
+            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+            page.goto("http://localhost:%d/#/graph" % port)
+            say("Opened headless Chromium at %dx%d, time zone UTC, on the Graph screen." % (WIDTH, HEIGHT))
+
+            state = lambda: page.evaluate(PAGE_STATE)
+            ev["graph"] = wait_until(lambda: state()["helpers"] > 0, "the page to draw the graph")
+            if SIGN_TIME in log.first:
+                raise Failure("The page drew the graph only after the %s signing; the pace gives it too little time." % SIGN_TIME)
+            say("The page shows the graph before the change (%s)." % state()["tag"])
+            ev["sign"] = wait_until(lambda: SIGN_TIME in log.first, "the %s signing in the play" % SIGN_TIME)
+            ev["sign"] = log.first[SIGN_TIME]
+            anchor = ev["sign"] - PRE
+            if ev["graph"] > anchor - 0.3:
+                raise Failure("The page drew the graph less than %d s before the signing; the video cannot open on it." % PRE)
+            ev["v2"] = wait_until(lambda: state()["tag"] == "v2", "the page to draw version 2")
+            ev["four"] = wait_until(lambda: len(state()["lit"]) == 4 and state()["late"] == 0 and len(state()["dark"]) == 1,
+                                    "four helpers drawn lit and one waiting")
+            ev["late"] = wait_until(lambda: state()["late"] >= 1, "a helper drawn late")
+            time.sleep(0.3)
+            page.screenshot(path=still_path)
+            say("Saved the still %s at the first late helper." % still_path)
+
+            # checks at that moment
+            st = state()
+            changes = get_json(port, "/api/changes")["changes"]
+            current = [c for c in changes if c["current"]][0]["id"]
+            graph = get_json(port, "/api/graph?version=" + current)
+            api_lit = sorted(p["helper"] for p in graph["paths"] if p["lit"])
+            api_dark = sorted(p["helper"] for p in graph["paths"] if not p["lit"])
+            same = sorted(st["lit"]) == api_lit and sorted(st["dark"]) == api_dark
+            say("Check, drawn version %s: the page has %d lit and %d dark helper lines, /api/graph has %d and %d: %s."
+                % (current, len(st["lit"]), len(st["dark"]), len(api_lit), len(api_dark), "equal" if same else "NOT EQUAL"))
+            if not same or (len(api_lit), len(api_dark)) != (4, 1):
+                errors.append("lit and dark helper lines are not four and one, or differ from /api/graph")
+            ov = page.evaluate(LABEL_OVERLAPS)
+            say("Check: %d labels measured, %d overlaps%s." % (ov["labels"], len(ov["hits"]),
+                                                              (": " + "; ".join(ov["hits"])) if ov["hits"] else ""))
+            if ov["hits"]:
+                errors.append("labels overlap")
+
+            if not args.check_only:
+                ev["hearing"] = wait_until(lambda: BACK_TIME in log.first, "the %s hearing in the play" % BACK_TIME)
+                ev["hearing"] = log.first[BACK_TIME]
+                ev["back"] = wait_until(lambda: len(state()["lit"]) == 5 and state()["late"] == 0,
+                                        "the late helper's line to light")
+                end = anchor + args.seconds + 0.5
+                if ev["back"] + HOLD_MIN > anchor + args.seconds:
+                    raise Failure("The events do not fit in %g s: the late helper's line lights at %.1f s and %g s more are needed."
+                                  % (args.seconds, ev["back"] - anchor, HOLD_MIN))
+                time.sleep(max(0.0, end - time.monotonic()))
+            events = [(k, ev[k] - (anchor if not args.check_only else ev["sign"] - PRE)) for k in
+                      ("graph", "sign", "v2", "four", "late", "hearing", "back") if k in ev]
+            if FOUR_TIME in log.first:
+                events.append(("four heard (play line)", log.first[FOUR_TIME] - (ev["sign"] - PRE)))
+            events.sort(key=lambda e: e[1])
+            say("Events, in seconds from the video's start: " + ", ".join("%s %.1f" % e for e in events))
+            context.close()
+        finally:
+            browser.close()
+    say("Page console errors: %s." % ("none" if not [e for e in errors if e.startswith(("console", "page error"))]
+                                      else "; ".join(e for e in errors if e.startswith(("console", "page error")))))
+
+    if not args.check_only:
+        webm = [os.path.join(video_dir, f) for f in os.listdir(video_dir) if f.endswith(".webm")][0]
+        offset = anchor - t_video0
+        cmd = [FFMPEG, "-y", "-loglevel", "error", "-i", webm, "-ss", "%.3f" % offset, "-t", "%g" % args.seconds,
+               "-vf", "fps=30,tpad=stop_mode=clone:stop_duration=2,scale=%d:%d,format=yuv420p" % (WIDTH, HEIGHT), "-c:v", "libx264", "-preset", "medium",
+               "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", video_path]
+        subprocess.run(cmd, check=True)
+        probe = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-count_frames",
+                                "-show_entries", "stream=codec_name,width,height,r_frame_rate,nb_read_frames,pix_fmt:format=duration",
+                                "-of", "default=nw=1", video_path], capture_output=True, text=True).stdout.split()
+        say("Made the video %s (cut from %.1f s into the recording): %s." % (video_path, offset, ", ".join(probe)))
+    say("The played folder is left at %s." % folder)
+    return errors, still_path, video_path
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Record the Graph screen on the saved example.")
+    ap.add_argument("out_dir")
+    ap.add_argument("--seconds", type=float, default=60)
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--check-only", action="store_true", help="run the example to the first late helper and the checks; save no video")
+    args = ap.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    code = 0
+    try:
+        errors, still, video = run(args)
+        for e in errors:
+            say("PROBLEM: " + e)
+        say("Files: %s" % (still if args.check_only else still + " and " + video))
+        code = 1 if errors else 0
+    except Failure as e:
+        say("Failed: %s" % e)
+        code = 1
+    except KeyboardInterrupt:
+        say("Interrupted.")
+        code = 1
+    except Exception as e:
+        say("Failed: %s: %s" % (type(e).__name__, e))
+        code = 1
+    finally:
+        if not stop_children():
+            code = 1
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()
