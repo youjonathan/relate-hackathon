@@ -308,9 +308,14 @@ class PageData:
             o["newest_record_at"] = _newest(o["newest_record_at"], rec.get("at"))
             o["last_received_at"] = _newest(o["last_received_at"], e.get("at"))
         listed = [others[k] for k in sorted(others)]
+        replay_of = None
+        suffix = "-replay"
+        if self.name.endswith(suffix) and len(self.name) > len(suffix) \
+                and (self.root.parent / ".relate-session-root").is_file():
+            replay_of = self.name[:-len(suffix)]
         skipped = f"; {_plural(bad, 'unreadable line')} skipped" if bad else ""
         return {
-            "copy": self.name, "kinds": self.kinds.name, "served_at": _utc_now(),
+            "copy": self.name, "replay_of": replay_of, "kinds": self.kinds.name, "served_at": _utc_now(),
             "own_records": len(own), "own_newest_at": own_at,
             "others": listed,
             "coverage": f"all {_plural(len(entries), 'log entry')} in changes.jsonl: {_plural(len(own), 'own record')}, "

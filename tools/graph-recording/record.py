@@ -56,11 +56,15 @@ def free_port():
     return port
 
 
-def start(name, args, env_extra=None):
+def start(name, args, env_extra=None, log_path=None):
+    """Starts a child; its output goes to `log_path` when given, else to a pipe the caller reads."""
     env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1")
     env.update(env_extra or {})
+    sink = open(log_path, "w", encoding="utf-8") if log_path else subprocess.PIPE
     p = subprocess.Popen([os.path.join(REPO, ".venv/bin/python")] + args, cwd=REPO, env=env,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+                         stdout=sink, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    if log_path:
+        sink.close()   # the child holds its own copy
     children.append((name, p))
     return p
 
@@ -100,12 +104,11 @@ def get_json(port, path):
 
 # What the page shows, read from its own elements.
 PAGE_STATE = """() => {
-  const hs = [...document.querySelectorAll('.bh[data-helper]')];
-  const dark = hs.filter(e => e.classList.contains('soon') || e.classList.contains('late'));
+  const role = (layer, r) => [...document.querySelectorAll('svg[data-bloom="' + layer + '"] [data-helper][data-role="' + r + '"]')]
+    .map(e => e.dataset.helper);
+  const lit = role('core', 'heard'), waiting = role('wait', 'waiting'), late = role('late', 'late');
   const tag = document.querySelector('.gcard .tag');
-  return { helpers: hs.length, lit: hs.filter(e => !dark.includes(e)).map(e => e.dataset.helper),
-           dark: dark.map(e => e.dataset.helper),
-           late: hs.filter(e => e.classList.contains('late')).length,
+  return { helpers: lit.length + waiting.length + late.length, lit: lit, dark: waiting.concat(late), late: late.length,
            tag: tag ? tag.textContent.trim() : '' };
 }"""
 
@@ -188,8 +191,10 @@ def run(args):
     if not play_alive_or_done():
         raise Failure("The play stopped early: %s" % (log.lines[-1] if log.lines else "no output"))
     port = args.port or free_port()
-    server = start("page server", ["-m", "gatekeeper.pageserver", os.path.join(folder, "maya"), "--port", str(port)])
-    say("Started the page server on port %d (process %d)." % (port, server.pid))
+    server_log = os.path.join(folder, "pageserver.log")
+    server = start("page server", ["-m", "gatekeeper.pageserver", os.path.join(folder, "maya"), "--port", str(port)],
+                   log_path=server_log)
+    say("Started the page server on port %d (process %d); its output is in %s." % (port, server.pid, server_log))
 
     def answers():
         if server.poll() is not None:

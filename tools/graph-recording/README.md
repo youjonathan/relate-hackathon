@@ -17,9 +17,9 @@ From the repo root:
 What it does, one line printed for each step:
 
 1. plays the example (`python -m gatekeeper.session play`, at the pace set by `PACE` at the top of `record.py`) into a new folder under `$TMPDIR`;
-2. starts the page server (`docs/page-data.md`) on the played copy `maya` and waits for `/api/changes`;
+2. starts the page server (`docs/page-data.md`) on the played copy `maya`, its output going to `pageserver.log` in the play folder (the path is printed), and waits for `/api/changes`;
 3. opens headless Chromium at 1440 x 900 on `#/graph` and records it;
-4. takes the still, and checks that the page's lit and dark helper lines equal `/api/graph`'s for the drawn version and that no label touches another label, a mark (part, task or helper), the centre card, a "shares a file" tag or "needs" text, or a line (every SVG path in the drawing area, sampled along its length, leaving out the 16 px where a line meets the label's own mark), and that none crosses the drawing area's edge, printing the count of each kind;
+4. takes the still, and checks that the page's lit and dark helper lines equal `/api/graph`'s for the drawn version (it counts the drawn last-step lines by their `data-helper` and `data-role` marks: `heard` is lit, `waiting` and `late` are dark) and that no label touches another label, a mark (part, task or helper), the centre card, a "shares a file" tag or "needs" text, or a line (every SVG path in the drawing area, sampled along its length, leaving out the 16 px where a line meets the label's own mark), and that none crosses the drawing area's edge, printing the count of each kind;
 5. keeps recording until the last hearing has been drawn and a few seconds more, then cuts the video with `ffmpeg`;
 6. prints the page's console errors (there must be none) and the two file paths, stops the browser, the page server and the play by their process handles, checks they have exited, and leaves the played folder (its path is printed).
 

@@ -284,6 +284,21 @@ def test_a_replay_copy_has_no_records_of_its_own_and_the_helpers_name_three_lapt
     assert len(laptops) == 3  # the side bar lists these three and leaves the viewing copy out (app.js)
 
 
+def test_copies_gives_replay_of_only_for_a_session_replay_copy(tmp_path):
+    def copies_of(root, name, marker):
+        d = make_copy(root / "copy", "")
+        (d / "copy.toml").write_text(f'name = "{name}"\n', encoding="utf-8")
+        if marker:
+            (root / ".relate-session-root").write_text("{}\n", encoding="utf-8")
+        with PageData(d) as data:
+            return data.copies()
+    assert copies_of(tmp_path / "a", "maya-laptop-replay", True)["replay_of"] == "maya-laptop"
+    assert copies_of(tmp_path / "b", "x-replay", False)["replay_of"] is None  # no marker beside the copy
+    assert copies_of(tmp_path / "c", "maya-laptop", True)["replay_of"] is None  # not named as a replay
+    got = copies_of(tmp_path / "d", "maya-laptop", False)  # no records of its own, reads others: still listed
+    assert got["replay_of"] is None and got["own_records"] == 0
+
+
 def test_copies_says_the_servers_clock(data):
     import re
     from datetime import datetime, timezone

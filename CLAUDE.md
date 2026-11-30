@@ -51,6 +51,7 @@ Run as `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper <command>`;
 - `labels DIR VERSION`: for each piece of work under the version's idea, whether it was built before the change, before it heard, or after it heard, and how many pieces it covers (`docs/labels.md`). Read-only: it reads the copy's change log, so it needs the copy folder; it takes no lock.
 - `compare DIR1 DIR2`: are the two copies' graphs identical? (exit 0 if so, 1 if not, with the differences.)
 - `demo-setup ROOT [--key PATH]`: make the owner key if missing (no passphrase, said on stderr), then `ROOT/laptop`, `ROOT/cloud` and `ROOT/shared`, both signed demo slips in both copies, and the demo data seeded through sync (refuses if ROOT exists).
+- `/opt/miniconda3/bin/python tools/graph-recording/record.py OUT_DIR [--seconds 60] [--port N] [--check-only]`: plays the saved example at a fixed pace, records the Graph screen in headless Chromium (time zone UTC), makes `relate-graph-<date>.mp4` and `relate-graph-still-<date>.png`, checks the lit and dark lines against `/api/graph` and every kind of label touch, and stops everything it started (`tools/graph-recording/README.md`).
 - `PYTHONPATH=src .venv/bin/python tools/passkey-check/serve.py [--port N]`: the passkey device check (localhost only; `docs/passkeys.md`).
 
 ## Copy folder and owner key

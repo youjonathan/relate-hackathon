@@ -37,7 +37,7 @@ function linesThroughLabels(L, view) {
   }
   return out;
 }
-const SECOND_WIDEST = 'Carried on after 59 min';
+const SECOND_WIDEST = 'Carried on after 99 h 59 min';
 
 const memo = new Map();
 function laid(graph) {
@@ -235,4 +235,86 @@ test('versionNumber counts along REPLACES, and is null when it cannot be worked 
   assert.equal(Bloom.versionNumber(null, 'version-maya-2'), null);
   assert.equal(Bloom.versionNumber(g, 'agent-maya-opencode'), null);
   assert.equal(laid(g).card.number, Bloom.versionNumber(g, g.version));
+});
+
+// ---- render against a small made-up page (no browser) ----
+function fakeDom() {
+  class Node {
+    constructor(tag) { this.tag = tag; this.attrs = {}; this.childNodes = []; this.parentNode = null; this.nodeValue = null; this.className = ''; }
+    get firstChild() { return this.childNodes[0] || null; }
+    get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    removeAttribute(k) { delete this.attrs[k]; }
+    appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.childNodes.push(c); return c; }
+    removeChild(c) { this.childNodes = this.childNodes.filter((x) => x !== c); c.parentNode = null; return c; }
+    set innerHTML(html) {   // only <span class="x"></span> nesting and text, which is all bloom.js writes
+      this.childNodes.forEach((c) => { c.parentNode = null; }); this.childNodes = [];
+      const stack = [this], re = /<span([^>]*)>|<\/span>|([^<]+)/g;
+      let m;
+      while ((m = re.exec(html))) {
+        const top = stack[stack.length - 1];
+        if (m[2] !== undefined) { const t = new Node('#text'); t.nodeValue = m[2]; top.appendChild(t); }
+        else if (m[0] === '</span>') stack.pop();
+        else { const s = new Node('span'), c = /class="([^"]*)"/.exec(m[1]); if (c) s.className = c[1]; top.appendChild(s); stack.push(s); }
+      }
+    }
+    animate() { return { cancel() {}, onfinish: null }; }
+    all(out = []) { this.childNodes.forEach((c) => { out.push(c); c.all(out); }); return out; }
+    querySelector(sel) {
+      const m = /^(\w+)\[data-bloom="([^"]+)"\]$/.exec(sel);
+      return this.all().find((n) => n.tag === m[1] && n.attrs['data-bloom'] === m[2]) || null;
+    }
+  }
+  return {
+    Node,
+    document: {
+      createElement: (t) => new Node(t), createElementNS: (ns, t) => new Node(t), createTextNode: (v) => { const n = new Node('#text'); n.nodeValue = v; return n; },
+    },
+  };
+}
+
+test('render: a helper renamed between two renders gets its second line and dot class back', () => {
+  const dom = fakeDom();
+  global.document = dom.document;
+  global.document.createElement = (t) => { const n = new dom.Node(t); if (t === 'canvas') n.getContext = () => ({ measureText: (s) => ({ width: s.length * 6 }) }); return n; };
+  try {
+    const g = fixture('graph-example.json'), wrap = new dom.Node('div');
+    const id = g.items.find((i) => i.kind === 'Agent').id;
+    const view = (line, kind) => ({ helpers: Object.fromEntries(g.paths.map((p) => [p.helper, { kind, line }])), focus: null, cardSelected: false, justSigned: false });
+    const draw = (graph, line, kind) => Bloom.render(wrap, { graph, version: { id: graph.version, sentence: SENTENCE }, view: view(line, kind), reducedMotion: true });
+    const label = () => wrap.all().find((n) => n.attrs['data-bloom'] === 'lb:' + id);
+    const second = () => label().lastChild;
+    const text = () => second().lastChild.nodeValue, dotClass = () => second().firstChild.className;
+    draw(g, 'Stopped after 7 s', 'stop');
+    assert.equal(text(), 'Stopped after 7 s');
+    assert.equal(dotClass(), 'dot stop');
+    const renamed = JSON.parse(JSON.stringify(g));
+    renamed.items.find((i) => i.id === id).name = 'A new name';
+    draw(renamed, 'Stopped after 7 s', 'stop');   // same second line and kind, new contents
+    assert.equal(label().firstChild.firstChild.nodeValue, 'A new name');
+    assert.equal(text(), 'Stopped after 7 s');
+    assert.equal(dotClass(), 'dot stop');
+    draw(renamed, 'Not heard for 40 s', 'late');
+    assert.equal(text(), 'Not heard for 40 s');
+    assert.equal(dotClass(), 'dot hollow attn');
+  } finally { delete global.document; }
+});
+
+test('render: each helper line carries data-helper and data-role, one heard line per helper that has heard', () => {
+  const dom = fakeDom();
+  global.document = dom.document;
+  global.document.createElement = (t) => { const n = new dom.Node(t); if (t === 'canvas') n.getContext = () => ({ measureText: (s) => ({ width: s.length * 6 }) }); return n; };
+  try {
+    const g = fixture('graph-example.json'), wrap = new dom.Node('div');
+    const ids = g.paths.map((p) => p.helper), kinds = ['stop', 'warned', 'go', 'soon', 'late'];
+    const helpers = Object.fromEntries(ids.map((h, i) => [h, { kind: kinds[i % 5], line: 'x' }]));
+    const out = Bloom.render(wrap, { graph: g, version: { id: g.version, sentence: SENTENCE }, view: { helpers, focus: null, cardSelected: false, justSigned: false }, reducedMotion: true });
+    const layer = (name, role) => wrap.querySelector(`svg[data-bloom="${name}"]`).all().filter((n) => n.attrs['data-role'] === role).map((n) => n.attrs['data-helper']);
+    const heard = layer('core', 'heard'), waiting = layer('wait', 'waiting'), late = layer('late', 'late');
+    assert.equal(heard.length, out.lit);
+    assert.equal(waiting.length + late.length, out.dark);
+    assert.equal(late.length, out.late);
+    assert.equal(new Set([...heard, ...waiting, ...late]).size, ids.length);
+  } finally { delete global.document; }
 });

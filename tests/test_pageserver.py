@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import re
 import os
 import signal
 import shutil
@@ -258,7 +259,7 @@ const opts = JSON.parse(process.argv[3]);
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const els = {};
 let clock = 0, interval = null;
-const renders = [];
+const renders = [], timeouts = [];
 const el = (id) => els[id] || (els[id] = { id, innerHTML: '', style: {}, addEventListener() {}, closest() { return null; } });
 const served = Date.parse('2026-11-28T12:01:00Z');
 const answers = {
@@ -272,7 +273,7 @@ const answers = {
   '/api/helpers': { helpers: [{ id: 'h1', person: 'priya', laptop: 'priya-laptop', works: [] },
                               { id: 'h2', person: 'theo', laptop: 'theo-laptop', works: [] },
                               { id: 'h3', person: 'maya', laptop: 'maya-laptop', works: [] }] },
-  '/api/copies': { copy: 'maya-replay', served_at: new Date(served).toISOString(), own_records: opts.own || 0,
+  '/api/copies': { copy: opts.replay ? 'maya-laptop-replay' : 'maya-desk', replay_of: opts.replay ? 'maya-laptop' : null, served_at: new Date(served).toISOString(), own_records: opts.own || 0,
     others: ['maya-laptop', 'priya-laptop', 'theo-laptop'].map((c) => ({ copy: c, newest_record_at: '2026-11-28T12:00:48Z',
       last_received_at: new Date(served).toISOString() })) },
 };
@@ -286,7 +287,7 @@ const ctx = {
   document: { getElementById: el },
   location: { hash: '' }, performance: { now: () => clock },
   fetch: (p) => Promise.resolve(p in answers ? { ok: true, json: () => Promise.resolve(answers[p]) } : { ok: false, status: 404 }),
-  setTimeout() {}, setInterval(f) { interval = f; },
+  setTimeout(f, ms) { timeouts.push([f, ms]); }, setInterval(f) { interval = f; },
 };
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
@@ -296,8 +297,16 @@ const settle = () => new Promise((r) => setImmediate(r));
   const before = renders.length, first = renders.slice(-1)[0];
   clock = 5000;
   interval();
+  let slow = null;
+  if (opts.slowPoll) {   // the slower poll (2 s) runs at a later clock reading than the drawing's last redraw
+    clock = 6500;
+    const f = timeouts.filter((t) => t[1] === 2000).slice(-1)[0][0];
+    f();
+    for (let i = 0; i < 6; i++) await settle();
+    slow = { tb: els.tb.innerHTML, last: renders.slice(-1)[0] };
+  }
   const out = { sb: els.sb.innerHTML, props: els.props.innerHTML, tb: els.tb.innerHTML, before, after: renders.length,
-                first, last: renders.slice(-1)[0], hasInterval: !!interval, gwrap: els.gwrap.innerHTML };
+                first, last: renders.slice(-1)[0], slow, hasInterval: !!interval, gwrap: els.gwrap.innerHTML };
   console.log(JSON.stringify(out));
 })();
 """
@@ -316,16 +325,19 @@ def run_app_js(tmp_path, **opts):
 
 
 def test_app_js_side_bar_and_panel_agree_on_the_laptops_in_a_replay(tmp_path):
-    out = run_app_js(tmp_path, own=0)
-    assert out["sb"].count('class="lap"') == 3 and "maya-replay" not in out["sb"]
+    out = run_app_js(tmp_path, own=0, replay=True)
+    # the replay's copy is left out; the laptop it replays is listed once, in its place, as this laptop
+    assert out["sb"].count('class="lap"') == 3 and "maya-laptop-replay" not in out["sb"]
+    assert out["sb"].count("this laptop") == 1
+    assert 'maya-laptop<span class="st">this laptop</span>' in out["sb"]
     assert "Synced across 3 laptops" in out["sb"]
-    card = run_app_js(tmp_path, own=0, verAt="2026-11-28T12:00:40Z")["props"]  # nobody late: the change card
+    card = run_app_js(tmp_path, own=0, replay=True, verAt="2026-11-28T12:00:40Z")["props"]  # nobody late: the change card
     assert "3 AI helpers, 3 laptops" in card
 
 
-def test_app_js_lists_a_copy_with_its_own_records_as_this_laptop(tmp_path):
-    out = run_app_js(tmp_path, own=4)
-    assert out["sb"].count('class="lap"') == 4 and "this laptop" in out["sb"]
+def test_app_js_lists_a_real_laptop_that_has_only_read_its_teammates_records(tmp_path):
+    out = run_app_js(tmp_path, own=0)   # no records of its own, reads three others, not a replay
+    assert out["sb"].count('class="lap"') == 4 and "maya-desk" in out["sb"]
     assert "Synced across 4 laptops" in out["sb"]
 
 
@@ -338,9 +350,21 @@ def test_app_js_version_tag_comes_from_bloom_and_is_left_out_without_it(tmp_path
 def test_app_js_draws_again_every_second_with_a_fresh_view(tmp_path):
     out = run_app_js(tmp_path)
     assert out["hasInterval"] and out["after"] == out["before"] + 1
-    assert out["first"]["view"]["helpers"]["h2"]["line"] == "Not heard for 53 s" or out["first"]["view"]["helpers"]["h2"]["line"]
-    assert out["last"]["view"]["helpers"]["h2"]["line"] != out["first"]["view"]["helpers"]["h2"]["line"]
-    assert out["last"]["view"]["helpers"]["h2"]["line"] in out["tb"] or "not heard for" in out["tb"]
+    assert out["first"]["view"]["helpers"]["h2"]["line"] == "Not heard for 48 s"
+    assert out["last"]["view"]["helpers"]["h2"]["line"] == "Not heard for 53 s"
+    assert "2 not heard for 53 s" in out["tb"]
+
+
+def seconds(text):
+    return [int(x) for x in re.findall(r"[Nn]ot heard for (\d+) s", text)]
+
+
+def test_app_js_pill_and_late_helper_label_show_the_same_seconds(tmp_path):
+    out = run_app_js(tmp_path)
+    assert seconds(out["tb"]) == [53] == seconds(out["last"]["view"]["helpers"]["h2"]["line"])
+    slow = run_app_js(tmp_path, slowPoll=True)["slow"]   # the slower poll re-reads the clock from a new copies answer
+    assert seconds(slow["tb"]) == [48] and seconds(slow["last"]["view"]["helpers"]["h2"]["line"]) == [48]
+    assert seconds(slow["last"]["view"]["helpers"]["h3"]["line"]) == [48]
 
 
 def test_app_js_asks_bloom_to_clear_its_own_area_and_never_empties_it(tmp_path):

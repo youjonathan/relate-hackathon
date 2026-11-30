@@ -11,7 +11,7 @@
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
   var SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
-  var SECOND_LINES = ['Not heard yet', 'Not heard for 59 min', 'Stopped after 59 min', 'Warned after 59 min', 'Carried on after 59 min'];
+  var SECOND_LINES = ['Not heard yet', 'Not heard for 99 h 59 min', 'Stopped after 99 h 59 min', 'Warned after 99 h 59 min', 'Carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
   var WORK_LIMIT = 150000;
@@ -21,6 +21,7 @@
 
   function px(font) { var m = /(\d+(?:\.\d+)?)px/.exec(font); return m ? parseFloat(m[1]) : 13; }
   function rad(d) { return d * Math.PI / 180; }
+  function assign(a, b) { for (var k in b) a[k] = b[k]; return a; }
   function f1(n) { return (Math.round(n * 10) / 10).toString(); }
   function norm(a) { a = a % 360; if (a > 180) a -= 360; if (a <= -180) a += 360; return a; }
   function meanAngle(list) {
@@ -978,15 +979,15 @@
     sync(L.ring, rings, st);
     var dim = [], wait = [], glow = [], core = [], late = [], dots = [];
     specs.forEach(function (sp) {
-      var round = { 'stroke-linecap': 'round' };
+      var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role } : {};   // a helper's own last-step line says whose and which
       if (sp.role === 'dim') dim.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.dim, 'stroke-width': 1.4 } });
-      else if (sp.role === 'waiting') wait.push({ key: 'wait:' + sp.key, attrs: { d: sp.d, stroke: COL.wait, 'stroke-width': 1.4, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' } });
-      else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: { d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' } });
+      else if (sp.role === 'waiting') wait.push({ key: 'wait:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.wait, 'stroke-width': 1.4, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
+      else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
       else {   // route, heard, half: lit
         var strong = !focus || sp.focus;
         if (strong) glow.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.glow, 'stroke-opacity': 0.7, 'stroke-width': 6, 'stroke-linecap': 'round' }, sp: sp });
-        core.push({ key: sp.key, attrs: strong ? { d: sp.d, stroke: COL.core, 'stroke-width': focus ? 1.8 : 1.6, 'stroke-linecap': 'round' }
-                                                : { d: sp.d, stroke: COL.core, 'stroke-opacity': 0.5, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, sp: sp });
+        core.push({ key: sp.key, attrs: assign(strong ? { d: sp.d, stroke: COL.core, 'stroke-width': focus ? 1.8 : 1.6, 'stroke-linecap': 'round' }
+                                                : { d: sp.d, stroke: COL.core, 'stroke-opacity': 0.5, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, who), sp: sp });
         if (sp.role === 'half') dots.push({ key: 'dot:' + sp.helper, tag: 'circle', attrs: { cx: f1(sp.dot.x), cy: f1(sp.dot.y), r: 3.2, fill: COL.dot } });
       }
     });
@@ -1020,7 +1021,7 @@
       var g = el.__sig;   // each part is touched only when it changed
       if (g.cls !== cls) { el.className = cls; g.cls = cls; }
       if (g.style !== style) { el.setAttribute('style', style); g.style = style; }
-      if (g.html !== html) { el.innerHTML = html; g.html = html; }
+      if (g.html !== html) { el.innerHTML = html; g.html = html; g.dotc = undefined; g.line = undefined; }   // new contents: the dot class and second line are put back
       if (g.helper !== (helper || '')) { if (helper) el.setAttribute('data-helper', helper); else el.removeAttribute('data-helper'); g.helper = helper || ''; }
       return el;
     }

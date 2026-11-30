@@ -46,9 +46,13 @@
     var d = new Date(t);
     return pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
-  function dur(seconds) {     // under a minute in seconds, from a minute in whole minutes
+  function dur(seconds) {     // under a minute in seconds, then whole minutes, from 60 minutes hours and minutes
     var s = Math.max(0, Math.round(seconds));
-    return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min';
+    if (s < 60) return s + ' s';
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + ' min';
+    var h = Math.floor(m / 60);
+    return h > 99 ? '>99 h' : h + ' h ' + (m % 60) + ' min';   // the longest text: "99 h 59 min"
   }
   function first(text) { return text ? String(text).trim().charAt(0).toUpperCase() : ''; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
@@ -183,10 +187,10 @@
     var laptops = [];
     var c = state.copies;
     if (c) {
-      // a copy with no records of its own that reads other copies' is a viewer (a replay), not a laptop
-      var viewer = (c.own_records || 0) === 0 && (c.others || []).length > 0;
-      if (!viewer) laptops.push({ name: c.copy, here: true });
-      (c.others || []).forEach(function (o) { laptops.push({ name: o.copy, here: false }); });
+      // a played session's copy (replay_of) is a viewer: the laptop it replays is listed in its place as this laptop
+      var here = c.replay_of || c.copy;
+      laptops.push({ name: here, here: true });
+      (c.others || []).forEach(function (o) { if (o.copy !== here) laptops.push({ name: o.copy, here: false }); });
     }
     h += '<div class="sec">Laptops</div>';
     laptops.forEach(function (l) {
@@ -470,7 +474,7 @@
     get('/api/changes').then(function (c) {
       state.changes = c;
       var v = drawnVersion();
-      draw(false);
+      draw(!!(v && state.graph && state.graph.version === v.id));   // the drawing joins the redraw when its graph is there
       if (!v) return null;
       return get('/api/graph?version=' + encodeURIComponent(v.id)).then(function (g) {
         state.graph = g;
@@ -486,7 +490,7 @@
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
-      draw(false);
+      draw(true);   // one clock reading for the top bar, the panel and the drawing
       setTimeout(pollSlow, SLOW_EVERY_MS);
     });
   }
