@@ -31,9 +31,9 @@ Asks which of the current version's choices would go and for a draft sentence, t
 ./try --pace 20
 ```
 
-Shows each saved record arriving, 20 times faster than it was first written (6.8 seconds in all on a Mac on 2026-11-28; a reviewer measured 7.54 seconds), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](docs/replay.md).
+Shows each saved record arriving, 20 times faster than it was first written (the saved records span 8 minutes, so 24 seconds in all), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](docs/replay.md).
 
-The start of `./try`'s output (the full report also lists the queries for warnings, carry on and not heard):
+The start of `./try`'s output (the full report also lists the queries for warnings, carry on, not heard and heard late):
 
 ```
 Version 2 (the current version of the volunteer shift app), signed by Maya: "by text message; no app for volunteers"
@@ -49,10 +49,15 @@ STOP: 2 of 5 helpers
     ...
 ```
 
-and its last line:
+and its last lines:
 
 ```
-5 of 5 helpers with work sorted; 4 of 5 have heard version 2
+HEARD LATE version 2: 1 of 5 helpers
+  Theo's first Codex helper: heard at 11:08:00, 6 min after the change
+  The query (with $v = 'version-maya-2'):
+    ...
+
+5 of 5 helpers with work sorted; 5 of 5 have heard version 2
 ```
 
 ## What happens in the example
@@ -62,9 +67,10 @@ Maya first signed "Shift Match: an app where volunteers pick food-bank shifts". 
 - **Stop (2 of 5):** Priya's first Claude Code helper, working on "drag-to-swap", and Theo's first Codex helper, working on "Google sign-in". Their tasks no longer exist in version 2.
 - **Warned (2 of 5):** Maya's OpenCode helper, because "reminders" needs "Google sign-in", which is dropped; and Priya's second Claude Code helper, because its "dashboard" work changed `app.py`, a file that the dropped "drag-to-swap" and "Google sign-in" work also changed.
 - **Carries on (1 of 5):** Theo's second Codex helper, working on "shift matching", which version 2 keeps.
-- **Has not heard (1 of 5):** Theo's first Codex helper. It is also one of the two that stop, so it is the one that does not yet know its task is gone. The other four have heard.
+- **Has not heard (0 of 5):** all five have heard version 2 by the end of the example.
+- **Heard late (1 of 5):** Theo's first Codex helper heard version 2 at 11:08:00, six minutes after Maya signed it at 11:02:00; the other four heard seven seconds after. A hearing 30 seconds or more after the signing counts as late. The example ends with that one helper hearing six minutes late.
 
-For each answer the report prints the path the change travels, from the version to the helper, and the Cypher query that found it. Stop, warned, carry on and not heard overlap (one helper can be in two of them), so the counts add to more than 5; each count is "of 5 helpers".
+For each answer the report prints the path the change travels, from the version to the helper, and the Cypher query that found it. Stop, warned, carry on, not heard and heard late overlap (one helper can be in two of them), so the counts add to more than 5; each count is "of 5 helpers".
 
 The example's records are saved and scripted: they are real signed records played through the real gatekeeper, but the helpers are not live AI sessions, and Maya's passkey is a software key made for the example. The times in it are scripted.
 
@@ -164,7 +170,7 @@ A person signs a change with a passkey. This is what that does and does not prot
 - **The page servers** (`tools/passkey-check/` and `pageserver`) refuse requests from other websites; they do not stop other programs on the laptop, which can send any header. [docs/page-data.md](docs/page-data.md), [docs/passkeys.md](docs/passkeys.md).
 - **Install:** the limits in "Not yet" above, with their detail, are in [docs/install.md](docs/install.md).
 
-The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 4 of 5 have heard version 2".
+The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 5 of 5 have heard version 2".
 
 ## AI use and reused code
 
