@@ -52,9 +52,14 @@
   }
   function first(text) { return text ? String(text).trim().charAt(0).toUpperCase() : ''; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-  function versionTag(id) {   // "v2" when the id ends in a version number
-    var m = /^version-(?:.*-)?(\d+)$/.exec(id || '');
-    return m ? 'v' + m[1] : null;
+  function versionTag(graph, id) {   // "v2" from Bloom's count of the version's place; no tag without it
+    var B = window.Bloom;
+    if (!B || typeof B.versionNumber !== 'function') return null;
+    var n;
+    try { n = B.versionNumber(graph, id); } catch (e) { return null; }
+    if (n == null || n === '') return null;
+    n = String(n);
+    return /^v/.test(n) ? n : 'v' + n;
   }
   function cutShort(text) {   // "Volunteers sign up by text…"
     text = String(text || '').trim();
@@ -178,7 +183,9 @@
     var laptops = [];
     var c = state.copies;
     if (c) {
-      laptops.push({ name: c.copy, here: true });
+      // a copy with no records of its own that reads other copies' is a viewer (a replay), not a laptop
+      var viewer = (c.own_records || 0) === 0 && (c.others || []).length > 0;
+      if (!viewer) laptops.push({ name: c.copy, here: true });
       (c.others || []).forEach(function (o) { laptops.push({ name: o.copy, here: false }); });
     }
     h += '<div class="sec">Laptops</div>';
@@ -271,7 +278,7 @@
       var arrow = i === 0 ? '' : '<span class="a">↓</span>';
       var rec;
       if (it.kind === 'Version') {
-        var tag = versionTag(it.id);
+        var tag = versionTag(graph, it.id);
         h += '<div class="c">' + (tag ? '<span class="tag">' + esc(tag) + '</span>' : '') +
           '<span class="t2">' + esc(cutShort(ver.sentence)) + '</span></div>';
       } else if (it.kind === 'Choice') {
@@ -431,7 +438,10 @@
 
   function renderBloom(ver, graph, work, pick) {
     if (!window.Bloom || typeof window.Bloom.render !== 'function') return;
-    if (!ver || !graph || !work) { els.gwrap.innerHTML = ''; return; }
+    if (!ver || !graph || !work) {   // nothing to draw: Bloom clears its own area
+      try { window.Bloom.render(els.gwrap, null); } catch (e) { console.error('Bloom.render failed: ' + e); }
+      return;
+    }
     var helpers = {};
     Object.keys(work.views).forEach(function (id) { helpers[id] = work.views[id]; });
     var data = {
@@ -486,4 +496,5 @@
   draw(false);
   pollChanges();
   pollSlow();
+  setInterval(function () { draw(true); }, 1000);   // the helpers' seconds keep time with the top bar
 })();

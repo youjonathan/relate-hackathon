@@ -1,0 +1,120 @@
+Check (i): does the live read-only server write the store? macOS-26.6.2-arm64-arm-64bit, Python 3.12.8
+relate program: /Users/jonathanyou/Projects/relate-hackathon-wt/fix-frame/.tools/relate
+Relate v1.3.0
+License: Apache 2.0 (binary)
+
+store made by the gatekeeper (demo-setup, then 7 scene requests through `serve`); nothing runs on it now
+
+===== RUN normal close: no gatekeeper running; read-only server closed the normal way, PageData.close()
+  BEFORE the read-only server starts: 9 files, 5 folders
+    .cypherlite.lock                    24  0b211a14552541ff
+    .cypherlite.writer                   0  e3b0c44298fc1c14
+    .relate/                        folder  
+    .relate/schema/                 folder  
+    .relate/schema/schema.cypher       856  ff10b879afbf8249
+    manifest.json                     5599  98cf00f5be72be19
+    nodes/                          folder  
+    nodes/0-262144-064033ac681421679da37c8480beba20.parquet      4831  905ce1eac8ceb8a5
+    relationships/                  folder  
+    relationships/0-262144-01109bb46bd9df8d3a7e2a1515a7d7e4.parquet      2700  ef88d40f14cb9b0f
+    wal/                            folder  
+    wal/.cypherlite.lock                23  d106485cf4a763b4
+    wal/.cypherlite.writer               0  e3b0c44298fc1c14
+    wal/00000003.log                     8  065f292f6d94c928
+  read-only server started as: /Users/jonathanyou/Projects/relate-hackathon-wt/fix-frame/.tools/relate serve --mcp stdio --database <copy>/graph --read-only=live  (pid 69694)
+  open under graph/ just after start, before any read: 3 files
+    .cypherlite.lock             read only
+    wal/.cypherlite.lock         read only
+    wal/00000003.log             read only
+  /proc io before any read: not read on this machine
+  reads: 60 rounds of copies(), changes(), helpers(), graph(), change() = 540 queries to Relate
+  open under graph/ after the 540 queries: 3 files
+    .cypherlite.lock             read only
+    wal/.cypherlite.lock         read only
+    wal/00000003.log             read only
+  /proc io after the reads: not read on this machine
+  while the server is still running: sha256, size and listing IDENTICAL to before
+  PageData.close() returned
+  read-only server process is gone
+  AFTER: 9 files, 5 folders
+    .cypherlite.lock                    24  0b211a14552541ff
+    .cypherlite.writer                   0  e3b0c44298fc1c14
+    .relate/                        folder  
+    .relate/schema/                 folder  
+    .relate/schema/schema.cypher       856  ff10b879afbf8249
+    manifest.json                     5599  98cf00f5be72be19
+    nodes/                          folder  
+    nodes/0-262144-064033ac681421679da37c8480beba20.parquet      4831  905ce1eac8ceb8a5
+    relationships/                  folder  
+    relationships/0-262144-01109bb46bd9df8d3a7e2a1515a7d7e4.parquet      2700  ef88d40f14cb9b0f
+    wal/                            folder  
+    wal/.cypherlite.lock                23  d106485cf4a763b4
+    wal/.cypherlite.writer               0  e3b0c44298fc1c14
+    wal/00000003.log                     8  065f292f6d94c928
+  RESULT: sha256, size and listing IDENTICAL before and after
+  modification times changed on 0 of 9 files
+
+===== RUN hard stop: no gatekeeper running; read-only server closed by SIGKILL of the server
+  BEFORE the read-only server starts: 9 files, 5 folders
+    .cypherlite.lock                    24  0b211a14552541ff
+    .cypherlite.writer                   0  e3b0c44298fc1c14
+    .relate/                        folder  
+    .relate/schema/                 folder  
+    .relate/schema/schema.cypher       856  ff10b879afbf8249
+    manifest.json                     5599  98cf00f5be72be19
+    nodes/                          folder  
+    nodes/0-262144-064033ac681421679da37c8480beba20.parquet      4831  905ce1eac8ceb8a5
+    relationships/                  folder  
+    relationships/0-262144-01109bb46bd9df8d3a7e2a1515a7d7e4.parquet      2700  ef88d40f14cb9b0f
+    wal/                            folder  
+    wal/.cypherlite.lock                23  d106485cf4a763b4
+    wal/.cypherlite.writer               0  e3b0c44298fc1c14
+    wal/00000003.log                     8  065f292f6d94c928
+  read-only server started as: /Users/jonathanyou/Projects/relate-hackathon-wt/fix-frame/.tools/relate serve --mcp stdio --database <copy>/graph --read-only=live  (pid 69703)
+  open under graph/ just after start, before any read: 3 files
+    .cypherlite.lock             read only
+    wal/.cypherlite.lock         read only
+    wal/00000003.log             read only
+  /proc io before any read: not read on this machine
+  reads: 60 rounds of copies(), changes(), helpers(), graph(), change() = 540 queries to Relate
+  open under graph/ after the 540 queries: 3 files
+    .cypherlite.lock             read only
+    wal/.cypherlite.lock         read only
+    wal/00000003.log             read only
+  /proc io after the reads: not read on this machine
+  while the server is still running: sha256, size and listing IDENTICAL to before
+  SIGKILL sent to the read-only server (pid 69703)
+  read-only server process is gone
+  AFTER: 9 files, 5 folders
+    .cypherlite.lock                    24  0b211a14552541ff
+    .cypherlite.writer                   0  e3b0c44298fc1c14
+    .relate/                        folder  
+    .relate/schema/                 folder  
+    .relate/schema/schema.cypher       856  ff10b879afbf8249
+    manifest.json                     5599  98cf00f5be72be19
+    nodes/                          folder  
+    nodes/0-262144-064033ac681421679da37c8480beba20.parquet      4831  905ce1eac8ceb8a5
+    relationships/                  folder  
+    relationships/0-262144-01109bb46bd9df8d3a7e2a1515a7d7e4.parquet      2700  ef88d40f14cb9b0f
+    wal/                            folder  
+    wal/.cypherlite.lock                23  d106485cf4a763b4
+    wal/.cypherlite.writer               0  e3b0c44298fc1c14
+    wal/00000003.log                     8  065f292f6d94c928
+  RESULT: sha256, size and listing IDENTICAL before and after
+  modification times changed on 0 of 9 files
+
+===== RUN with the gatekeeper writing at the same time (the page's real situation)
+  gatekeeper up running (pid 69713)
+  read-only server pid 69714
+  reads: 540 queries in 0.4 s while the writer added items
+  open under graph/ during writes and reads: 3 files
+    .cypherlite.lock             read only
+    wal/.cypherlite.lock         read only
+    wal/00000003.log             read only
+  /proc io read-only server, after the reads: not read on this machine
+  /proc io gatekeeper up (the writer), for comparison: not read on this machine
+  the writer's requests: 10 accepted, 0 refused or other
+  /proc io read-only server after close (may be gone): not read on this machine
+  gatekeeper up stopped (exit 0)
+
+VERDICT: with no writer, the store's bytes are UNCHANGED after both the runs (normal close and SIGKILL)

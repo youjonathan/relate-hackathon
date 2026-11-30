@@ -255,6 +255,35 @@ def test_helpers_say_which_laptop_added_them(tmp_path):
                   "maya-opencode": None, "theo-codex-2": None}
 
 
+def test_a_refused_record_does_not_say_which_laptop_added_a_helper(tmp_path):
+    act = {"action": "add_item", "kind": "Agent", "item_id": "priya-claude-1", "fields": {"name": "n", "tool": "t"}}
+    verdict = {"step": "slip", "headline": "h", "reason": "r", "missing": [], "slip_version": None}
+    first = records.make_record(1, "priya-laptop", "helper-a", "2026-11-28T09:00:00Z", act, KEY)
+    second = records.make_record(1, "theo-laptop", "helper-a", "2026-11-28T09:01:00Z", act, KEY)
+    log = records.entry_line(records.refused_entry(1, "2026-11-28T10:06:00Z", first, verdict)) \
+        + records.entry_line(records.received_entry(2, "2026-11-28T10:07:00Z", second))
+    d = make_copy(tmp_path / "copy", log)
+    with PageData(d) as data:
+        by = {h["id"]: h["laptop"] for h in data.helpers()["helpers"]}
+    assert by["priya-claude-1"] == "theo-laptop"  # the record the copy took, not the refused one
+
+
+def test_a_replay_copy_has_no_records_of_its_own_and_the_helpers_name_three_laptops(tmp_path):
+    def add(n, seq, copy, agent_id):
+        act = {"action": "add_item", "kind": "Agent", "item_id": agent_id, "fields": {"name": "n", "tool": "t"}}
+        rec = records.make_record(seq, copy, "helper-a", f"2026-11-28T09:0{n}:00Z", act, KEY)
+        return records.entry_line(records.received_entry(n, "2026-11-28T10:06:00Z", rec))
+    log = add(1, 1, "maya-laptop", "priya-claude-1") + add(2, 1, "theo-laptop", "theo-codex-1") \
+        + add(3, 1, "priya-laptop", "priya-claude-2")
+    d = make_copy(tmp_path / "copy", log)
+    with PageData(d) as data:
+        got = data.copies()
+        laptops = {h["laptop"] for h in data.helpers()["helpers"] if h["laptop"]}
+    assert got["own_records"] == 0
+    assert sorted(o["copy"] for o in got["others"]) == ["maya-laptop", "priya-laptop", "theo-laptop"]
+    assert len(laptops) == 3  # the side bar lists these three and leaves the viewing copy out (app.js)
+
+
 def test_copies_says_the_servers_clock(data):
     import re
     from datetime import datetime, timezone
