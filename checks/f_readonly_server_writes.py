@@ -26,6 +26,7 @@ import os
 import platform
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -111,28 +112,38 @@ def decode(flags_octal: str) -> str:
     return "+".join([mode] + [k for k, v in FLAGS.items() if n & v == v and k != "O_SYNC"])
 
 
+def lsof_modes(pid: int, under: str) -> list[tuple[str, str]]:
+    """(lsof's access letter word, path) for every file under `under` the process holds open, from `lsof -p PID`."""
+    out = subprocess.run(["lsof", "-nP", "-F", "an", "-p", str(pid)], capture_output=True, text=True).stdout
+    found, mode = [], None
+    for line in out.splitlines():
+        if line.startswith("a"):
+            mode = line[1:]
+        elif line.startswith("n") and line[1:].startswith(under):
+            found.append(({"r": "read only", "w": "write only", "u": "read and write"}.get(mode, mode), line[1:]))
+    return found
+
+
 def open_files(pid: int, graph: Path) -> list[tuple[str, str]]:
-    """(access, path) of every file the process holds open under graph/."""
+    """(access, path) of every file the process holds open under graph/. On Linux three readings side by side:
+    the kernel's open flags (`/proc/PID/fdinfo/FD`), the permission bits of the `/proc/PID/fd/FD` link, and lsof's letter."""
     found = []
     if LINUX:
+        lsof = dict((p, m) for m, p in lsof_modes(pid, str(graph)))
         for fd in sorted(os.listdir(f"/proc/{pid}/fd"), key=int):
             try:
                 target = os.readlink(f"/proc/{pid}/fd/{fd}")
                 info = Path(f"/proc/{pid}/fdinfo/{fd}").read_text()
+                link = stat.filemode(os.lstat(f"/proc/{pid}/fd/{fd}").st_mode)
             except OSError:
                 continue
             if target.startswith(str(graph)):
                 flags = next(l.split()[1] for l in info.splitlines() if l.startswith("flags:"))
-                found.append((f"{decode(flags)} (flags 0{flags})", os.path.relpath(target, graph)))
+                found.append((f"fdinfo flags 0{flags} = {decode(flags)}; link permissions {link}; lsof says {lsof.get(target, 'nothing')}",
+                              os.path.relpath(target, graph)))
     else:
-        out = subprocess.run(["lsof", "-nP", "-F", "an", "-p", str(pid)], capture_output=True, text=True).stdout
-        mode = None
-        for line in out.splitlines():
-            if line.startswith("a"):
-                mode = line[1:]
-            elif line.startswith("n") and line[1:].startswith(str(graph)):
-                found.append(({"r": "read only", "w": "write only", "u": "read and write"}.get(mode, mode),
-                              os.path.relpath(line[1:], graph)))
+        for mode, path in lsof_modes(pid, str(graph)):
+            found.append((mode, os.path.relpath(path, graph)))
     return found
 
 
@@ -164,10 +175,20 @@ def show_io(pid: int, label: str):
 
 
 def control():
-    """Does /proc/PID/io count writes here? This process writes and syncs 1 MB, then reads its own counters."""
+    """Does this machine's /proc tell the truth? Open one file read-write and one read-only here, and read them the
+    three ways; and write 1 MB and sync it, then read this process's own /proc/PID/io."""
     if not LINUX:
         return
-    say("CONTROL: this process writes 1 MB to a file and syncs it, then reads its own /proc counters")
+    say("CONTROL 1: this process opens one file read-write and one file read-only; the three readings of each")
+    with tempfile.TemporaryDirectory() as d:
+        d = str(Path(d).resolve())
+        rw, ro = open(os.path.join(d, "opened_read_write"), "w+"), open(os.path.join(d, "opened_read_only"), "w+")
+        ro.close()
+        ro = open(os.path.join(d, "opened_read_only"), "rb")
+        for access, name in open_files(os.getpid(), Path(d)):
+            say(f"    {name:<26} {access}")
+        rw.close(), ro.close()
+    say("CONTROL 2: this process writes 1 MB to a file and syncs it, then reads its own /proc counters")
     before = io_counters(os.getpid())
     with tempfile.NamedTemporaryFile() as f:
         f.write(b"x" * (1 << 20))
@@ -176,8 +197,8 @@ def control():
         time.sleep(0.2)
         after = io_counters(os.getpid())
     say(f"  write_bytes {before['write_bytes']} -> {after['write_bytes']}   wchar {before['wchar']} -> {after['wchar']}")
-    say(f"  the counters {'rise with real writes' if after['wchar'] - before['wchar'] >= (1 << 20) else 'DO NOT rise: wchar is not trustworthy here'}"
-        f"{'' if after['write_bytes'] - before['write_bytes'] >= (1 << 20) else '; write_bytes did not rise by 1 MB (the machine may not count storage writes this way)'}")
+    say(f"  wchar {'rises' if after['wchar'] - before['wchar'] >= (1 << 20) else 'DOES NOT rise'} with real writes (and with every other write, pipes too)"
+        f"; write_bytes {'rises' if after['write_bytes'] - before['write_bytes'] >= (1 << 20) else 'did not rise by 1 MB on this machine, so it cannot show storage writes here'}")
     say()
 
 
