@@ -493,9 +493,10 @@ def test_the_page_server_opens_no_graph_for_writing_and_holds_no_key(app, world)
     assert len(mine) >= 2  # the page server and its read-only Relate server
     for pid in mine:
         for mode, name in open_files(pid):
-            # on Linux the read-only server takes its lock through graph/.cypherlite.lock, opened read-write;
-            # no other file under graph/ may be open for writing
-            if name == f"{graph}/.cypherlite.lock":
+            # on Linux the read-only server takes its lock through a file named .cypherlite.lock under
+            # graph/ (graph/wal/.cypherlite.lock), opened read-write; no other file under graph/ may be
+            # open for writing
+            if name.startswith(graph + "/") and name.rsplit("/", 1)[-1] == ".cypherlite.lock":
                 continue
             assert not (graph in name and mode in ("w", "u")), (pid, mode, name)
             assert keys_dir not in name, (pid, name)
