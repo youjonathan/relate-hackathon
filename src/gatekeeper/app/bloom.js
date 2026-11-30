@@ -268,13 +268,13 @@
     A: ['A', 'AR', 'AL', 'B', 'BR', 'BL', 'R', 'L'], B: ['B', 'BR', 'BL', 'A', 'AR', 'AL', 'R', 'L']
   };
   function labelBox(n, side) {
-    var l = n.label, x = n.x, y = n.y, w = l.w, h = l.h, left, top;
+    var l = n.label, x = n.x, y = n.y, w = l.w, h = l.h, left, top, o = n.type === 'helper' ? 13 : 11;
     if (side === 'R') { left = x + 14; top = y - h / 2; }
     else if (side === 'L') { left = x - 14 - w; top = y - h / 2; }
-    else if (side === 'BL') { left = x + 6 - w; top = y + 11; }
-    else if (side === 'BR') { left = x - 6; top = y + 11; }
-    else if (side === 'AL') { left = x + 6 - w; top = y - 11 - h; }
-    else if (side === 'AR') { left = x - 6; top = y - 11 - h; }
+    else if (side === 'BL') { left = x + 6 - w; top = y + o; }
+    else if (side === 'BR') { left = x - 6; top = y + o; }
+    else if (side === 'AL') { left = x + 6 - w; top = y - o - h; }
+    else if (side === 'AR') { left = x - 6; top = y - o - h; }
     else if (side === 'A') { left = x - w / 2; top = y - 17 - h; }
     else { left = x - w / 2; top = y + 17; }
     return { x: left, y: top, w: w, h: h, side: side };
@@ -348,7 +348,8 @@
     var labelled = order.filter(function (n) { return n.label.show; });
     var best = null, pad = 3;
     for (var si = 0; si < SCALES.length; si++) {
-      var res = attempt(model, labelled, SCALES[si], pad);
+      var res = attempt(model, labelled, SCALES[si], pad, 0);
+      for (var rs = 1; rs < 4 && res.score > 0 && si < 3; rs++) { var again = attempt(model, labelled, SCALES[si], pad, rs); if (again.score < res.score) res = again; }
       if (!best || res.score < best.score) best = res;
       if (res.score === 0) break;
     }
@@ -428,7 +429,7 @@
     return function () { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
 
-  function attempt(model, labelled, s, pad) {
+  function attempt(model, labelled, s, pad, restart) {
     model.list.forEach(function (n) { n.da = 0; place(model, n, s); n.side = primarySide(n); });
     // a first arrangement: each label in turn takes the first (nudge, side) that overlaps nothing placed so far
     var placed = [];
@@ -456,7 +457,7 @@
     // then, while something still overlaps, a seeded random search: move one mark along its ring and/or change a label's side
     var c0 = cost(model, labelled, pad);
     if (c0 > 0) {
-      var rand = rng(labelled.length * 7919 + Math.round(s * 100)), best = c0, cur = c0;
+      var seed = labelled.length * 7919 + Math.round(s * 100) + (restart || 0) * 104729, rand = rng(seed), best = c0, cur = c0;
       var bestSnap = model.list.map(function (n) { return [n.da, n.side]; });
       var iters = root.__iters || (s === 1 ? 20000 : 8000), T0 = Math.max(c0 / 20, 200);
       var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 };
@@ -802,12 +803,15 @@
     // the card, the marks and the labels
     var htmlEls = st.html || (st.html = {});
     var want = {};
-    function put(key, cls, style, html) {
+    function put(key, cls, style, html, helper) {
       want[key] = 1;
       var el = htmlEls[key];
       if (!el) { el = htmlEls[key] = document.createElement('div'); el.setAttribute('data-bloom', key); wrap.appendChild(el); }
-      var s = cls + '|' + style + '|' + html;
-      if (el.__sig !== s) { el.className = cls; el.setAttribute('style', style); el.innerHTML = html; el.__sig = s; }
+      var s = cls + '|' + style + '|' + html + '|' + (helper || '');
+      if (el.__sig !== s) {
+        el.className = cls; el.setAttribute('style', style); el.innerHTML = html; el.__sig = s;
+        if (helper) el.setAttribute('data-helper', helper); else el.removeAttribute('data-helper');
+      }
     }
     var anyLit = specs.some(function (sp) { return sp.role === 'route' || sp.role === 'heard' || sp.role === 'half'; });
     var cd = m.card;
@@ -829,7 +833,7 @@
         else if (focus && focus !== n.id) cls += ' dim';
         if (k !== 'soon' && k !== 'late') litN++; else darkN++;
         if (k === 'late') lateN++;
-        put('mk:' + n.id, cls, 'left:' + Math.round(n.x - 12) + 'px;top:' + Math.round(n.y - 12) + 'px', esc((n.name.match(/[A-Za-z0-9]/) || [''])[0].toUpperCase()));
+        put('mk:' + n.id, cls, 'left:' + Math.round(n.x - 12) + 'px;top:' + Math.round(n.y - 12) + 'px', esc((n.name.match(/[A-Za-z0-9]/) || [''])[0].toUpperCase()), n.id);
       }
       if (!n.label.show) return;
       labels++;
@@ -848,7 +852,7 @@
         var dotc = kk === 'soon' ? 'dot hollow' : kk === 'late' ? 'dot hollow attn' : 'dot ' + (kk === 'go' || kk === 'warned' || kk === 'stop' ? kk : 'go');
         inner = '<span class="n">' + esc(n.name) + '</span><span class="s"><span class="' + dotc + '"></span>' + esc(hv.line || '') + '</span>';
       }
-      put('lb:' + n.id, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, inner);
+      put('lb:' + n.id, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, inner, n.type === 'helper' ? n.id : null);
     });
     // "shares a file" tags and "needs" texts
     m.furniture.forEach(function (f) {
