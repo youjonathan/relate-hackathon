@@ -221,7 +221,7 @@ def build(work: Path, target: Path) -> Path:
             s.sign(changes.build_statement("maya", "maya", v2, idea, ex.VERSION_2_SENTENCE, V2_REASON, v1,
                                            stays, goes, [(_cid("texts"), v2, titles["texts"])]))
             s.swap()
-            # seven seconds later the helpers that hear version 2 do so (Theo's first one does not)
+            # seven seconds later the helpers that hear version 2 do so (Theo's first one is away until 11:08:00)
             s.at("11:02:07")
             for copy in COPIES:
                 for aid, *_ in ex.AGENTS:
@@ -230,6 +230,14 @@ def build(work: Path, target: Path) -> Path:
                                             "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v2"})
                         s.do(copy, {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})
                         s.do(copy, {"action": "add_link", "link": "HEARD", "from_id": ids[aid], "to_id": heard})
+            s.swap()
+            # 11:08:00 Theo's first helper comes back and hears version 2, six minutes after it was
+            # signed; it does no work in between (the time is made for the example)
+            s.at("11:08:00")
+            heard = s.do("theo", {"action": "add_item", "kind": "Heard", "fields": {},
+                                  "item_id": "heard-theo-codex1v2"})
+            s.do("theo", {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})
+            s.do("theo", {"action": "add_link", "link": "HEARD", "from_id": ids["theo-codex-1"], "to_id": heard})
             s.swap()
     finally:
         s.close()
