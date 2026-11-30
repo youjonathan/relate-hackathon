@@ -46,6 +46,22 @@ def server(tmp_path_factory):
         proc.stdout.close()
 
 
+def call_full(port, path, method="GET", host=None, origin=None):
+    """(status, headers, body bytes)."""
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    c.putrequest(method, path, skip_host=True)
+    c.putheader("Host", host or f"localhost:{port}")
+    if origin:
+        c.putheader("Origin", origin)
+    c.putheader("Content-Length", "0")
+    c.endheaders()
+    r = c.getresponse()
+    body = r.read()
+    headers = {k.lower(): v for k, v in r.getheaders()}
+    c.close()
+    return r.status, headers, body
+
+
 def call(port, path, method="GET", host=None, origin=None):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
     headers = {"Host": host or f"localhost:{port}"}
@@ -65,9 +81,7 @@ def call(port, path, method="GET", host=None, origin=None):
 def test_every_address_answers(server):
     _, port, _ = server
     status, body = call(port, "/")
-    assert status == 200 and "not built yet" in body
-    assert all(a in body for a in ("/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph"))
-    assert len(body.strip().splitlines()) == 1
+    assert status == 200 and "<html" in body  # the page itself (the next tests look at it)
     got = {}
     for path in ("/api/copies", "/api/changes", "/api/changes/version-2", "/api/helpers", "/api/graph",
                  "/api/graph?version=version-2"):
@@ -159,6 +173,67 @@ def test_an_unexpected_error_is_a_json_500_and_the_server_goes_on(tmp_path, caps
         server.data.close()
 
 
+APP = ROOT / "src" / "gatekeeper" / "app"
+STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript"}
+
+
+def test_the_root_is_the_page(server):
+    _, port, _ = server
+    status, headers, body = call_full(port, "/")
+    assert status == 200 and headers["content-type"] == "text/html; charset=utf-8"
+    assert body == (APP / "index.html").read_bytes()
+    assert call_full(port, "/app/index.html")[2] == body
+
+
+def test_each_static_file_answers_with_its_type(server):
+    _, port, _ = server
+    for name, kind in STATIC.items():
+        status, headers, body = call_full(port, f"/app/{name}")
+        assert status == 200, name
+        assert headers["content-type"] == f"{kind}; charset=utf-8", name
+        assert body == (APP / name).read_bytes(), name
+        assert headers["cache-control"] == "no-store", name
+    # bloom.js is in the table; it answers when the file is there and is 404 when it is not
+    status, headers, _ = call_full(port, "/app/bloom.js")
+    assert status == (200 if (APP / "bloom.js").exists() else 404)
+    if status == 200:
+        assert headers["content-type"] == "text/javascript; charset=utf-8"
+
+
+def test_nothing_else_under_app_answers(server):
+    _, port, _ = server
+    for path in ("/app/nothing.js", "/app/../pageserver.py", "/app/%2e%2e/x", "/app/%2e%2e/pageserver.py",
+                 "/app/", "/app", "/app//index.html", "/app/index.html/../look.css", "/app/sub/app.js",
+                 "/app/APP.JS", "/app/app.js%00", "/app/..%2fpageserver.py", "/app/__init__.py"):
+        status, headers, body = call_full(port, path)
+        assert status == 404, (path, status)
+        assert b"def " not in body and b"<html" not in body, path
+
+
+def test_the_page_has_a_security_header(server):
+    _, port, _ = server
+    for path in ("/", "/app/index.html", "/app/look.css", "/app/app.js"):
+        policy = call_full(port, path)[1]["content-security-policy"]
+        assert "default-src 'none'" in policy and "script-src 'self'" in policy, path
+        assert "https://fonts.googleapis.com" in policy and "https://fonts.gstatic.com" in policy, path
+        assert "frame-ancestors 'none'" in policy, path
+    assert "content-security-policy" not in call_full(port, "/api/copies")[1]
+
+
+def test_the_static_addresses_keep_the_server_rules(server):
+    _, port, _ = server
+    for path in ("/", "/app/index.html", "/app/look.css", "/app/app.js"):
+        assert call_full(port, path, host=f"127.0.0.1:{port}")[0] == 200, path
+        for host in ("evil.example", f"localhost:{port + 1}", "localhost", f"localhost.evil.example:{port}"):
+            assert call_full(port, path, host=host)[0] == 403, (path, host)
+        for origin in ("http://evil.example", f"http://localhost:{port + 1}", f"https://localhost:{port}", "null"):
+            assert call_full(port, path, origin=origin)[0] == 403, (path, origin)
+        assert call_full(port, path, origin=f"http://localhost:{port}")[0] == 200, path
+        for method in ("POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "CONNECT", "FOO"):
+            assert call_full(port, path, method=method)[0] == 405, (path, method)
+        assert call_full(port, path, method="POST", host="evil.example")[0] == 403, path
+
+
 def test_one_line_per_request_then_stops_by_its_process_id(server):
     proc, port, copy = server
     call(port, "/api/helpers")
@@ -171,3 +246,4 @@ def test_one_line_per_request_then_stops_by_its_process_id(server):
     while time.time() < deadline and relate_pids(copy / "graph"):
         time.sleep(0.2)
     assert relate_pids(copy / "graph") == [], "the read-only server is still running"
+
