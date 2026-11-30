@@ -11,7 +11,6 @@ Installed: `relate-db==1.3.0` (Python, imported as `relate`), the `relate` comma
 - Reader: `relate.connect(path, read_only=True)`. Path must already exist. Works while a writer holds the store, but only for a DIRECTORY store (a `.rl` single-file store refuses a reader while a writer holds it). Ref: https://relatedb.ai/docs/guides/operate/two-processes-one-store
 - A Python read-only connection is a FROZEN view as of the moment it opened (check a: counts 5 and 5 two seconds apart while the writer kept adding). Reopen to see newer commits (9 then 12). Python has no live-follow option.
 - Live following exists only in the command-line program: `--read-only=live` (the `=` is required; `--read-only live` is a usage error).
-- On Linux the read-only server (`--read-only=live`) takes its lock through `<store>/wal/.cypherlite.lock`, which it opens read-write; the store's own files are opened read-only. `tests/test_app_writes.py` allows only files of that name and refuses any other file under `graph/` opened for writing.
 - Writer lock file: `<store>/.cypherlite.writer`. Killing the writer with SIGTERM without `close()` is survivable here (readers kept working), but the store is only checkpointed on `close()`.
 
 ## Transactions (check e)
