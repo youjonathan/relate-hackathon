@@ -11,6 +11,12 @@
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
   var SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
+  var SECOND_LINES = ['Not heard yet', 'Not heard for 59 min', 'Stopped after 59 min', 'Warned after 59 min', 'Carried on after 59 min'];
+  var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
+  var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
+  var WORK_LIMIT = 150000;
+  var LINES_ON = true;   // whether lines count against labels in the search (see solve)
+  var OWN_MARK = 16, LINE_STEP = 3;   // a line is not counted against its own mark's label within 16 px of the mark; sample spacing
   var SAFE = { x: 6, top: 52, bottom: 56 };   // the frame's tools sit above and below the area
 
   function px(font) { var m = /(\d+(?:\.\d+)?)px/.exec(font); return m ? parseFloat(m[1]) : 13; }
@@ -25,6 +31,22 @@
 
   // ---------- the data, read into what is drawn ----------
 
+  // the number the change card shows: counted along the version's REPLACES chain; null when it cannot be worked out
+  function versionNumber(graph, versionId) {
+    if (!graph || !versionId) return null;
+    var items = {};
+    (graph.items || []).forEach(function (it) { items[it.id] = it; });
+    if (!items[versionId] || items[versionId].kind !== 'Version') return null;
+    var links = graph.links || [], n = 1, at = versionId, seen = {};
+    for (;;) {
+      seen[at] = 1;
+      var l = links.filter(function (x) { return x.link === 'REPLACES' && x.from === at; })[0];
+      if (!l || seen[l.to]) break;
+      n++; at = l.to;
+    }
+    return n;
+  }
+
   function readGraph(graph, version) {
     var items = {}, order = [];
     (graph.items || []).forEach(function (it) { items[it.id] = it; order.push(it); });
@@ -36,16 +58,7 @@
 
     // the version's number: counted down its REPLACES chain
     var number = version && version.number;
-    if (number == null && vid && items[vid]) {
-      var n = 1, at = vid, seen = {};
-      for (;;) {
-        seen[at] = 1;
-        var l = links.filter(function (x) { return x.link === 'REPLACES' && x.from === at; })[0];
-        if (!l || seen[l.to]) break;
-        n++; at = l.to;
-      }
-      number = n;
-    }
+    if (number == null) number = versionNumber(graph, vid);
 
     var helpers = ofKind('Agent');
     var pathOf = {};
@@ -228,7 +241,11 @@
         }
         lab.w = nameW; lab.h = 18;
         if (n.type === 'helper') {
-          lab.lines = 2; lab.h = 34; lab.second = true;   // the second line is filled in by the view
+          // the second line is filled in by the view; the box takes the widest it can be, so it does not move as the seconds count
+          lab.lines = 2; lab.h = 34; lab.second = true;
+          var secondW = 0;
+          SECOND_LINES.forEach(function (t) { secondW = Math.max(secondW, measure(t, FONT_SMALL)); });
+          lab.w = Math.max(nameW, DOT_W + secondW);
         }
       }
       n.label = lab;
@@ -245,6 +262,7 @@
     var card = { x: C.x - 88, y: C.y - cardH / 2, w: 176, h: cardH, sentence: sentence, number: D.number };
 
     var model = { D: D, C: C, size: size, nodes: nodes, list: list, card: card, measure: measure };
+    curveSpecs(model);
     solve(model);
     segments(model);
     return model;
@@ -267,7 +285,14 @@
     R: ['R', 'BR', 'AR', 'A', 'B', 'L', 'BL', 'AL'], L: ['L', 'BL', 'AL', 'A', 'B', 'R', 'BR', 'AR'],
     A: ['A', 'AR', 'AL', 'B', 'BR', 'BL', 'R', 'L'], B: ['B', 'BR', 'BL', 'A', 'AR', 'AL', 'R', 'L']
   };
-  function labelBox(n, side) {
+  function labelBox(n, side) {   // the last box is kept on the node, since the search asks for the same one many times
+    var c = n.lbCache;
+    if (c && c.x === n.x && c.y === n.y && c.side === side) return c.box;
+    var box = labelBoxAt(n, side);
+    n.lbCache = { x: n.x, y: n.y, side: side, box: box };
+    return box;
+  }
+  function labelBoxAt(n, side) {
     var l = n.label, x = n.x, y = n.y, w = l.w, h = l.h, left, top, o = n.type === 'helper' ? 13 : 11;
     if (side === 'R') { left = x + 14; top = y - h / 2; }
     else if (side === 'L') { left = x - 14 - w; top = y - h / 2; }
@@ -286,30 +311,45 @@
     return b.x < SAFE.x || b.x + b.w > size.w - SAFE.x || b.y < SAFE.top || b.y + b.h > size.h - SAFE.bottom;
   }
 
-  // the tags ("shares a file") and "needs" texts stand where the curves bend; they depend on mark positions
-  function furniture(model) {
-    var D = model.D, out = [], seen = {};
+  // the tags ("shares a file") and "needs" texts stand where the curves bend; they depend on mark positions. The list is made
+  // once (curveSpecs) and each entry is placed again when one of its two marks moves.
+  function furnitureSpecs(model) {
+    var D = model.D, out = [], seen = {}, by = {};
     Object.keys(D.paths).forEach(function (h) {
       D.paths[h].steps.forEach(function (st) {
-        var pa = st.a === D.vid ? { x: model.C.x, y: model.C.y } : model.nodes[st.a], pb = model.nodes[st.b];
-        if (!pa || !pb) return;
+        if (st.a !== D.vid && !model.nodes[st.a]) return;
+        if (!model.nodes[st.b]) return;
         var key = [st.a, st.b].sort().join('|');
         if (seen[key]) return;
+        var f = null;
         if (st.file) {
-          seen[key] = 1;
-          var bend = bendPoint(model, pa, pb, 40);
-          var w = model.measure('shares a file', FONT_SMALL) + 14;
-          out.push({ kind: 'tag', key: key, x: bend.x - w / 2, y: bend.y - 9, w: w, h: 18, text: 'shares a file' });
+          f = { kind: 'tag', key: key, a: st.a, b: st.b, text: 'shares a file', h: 18 };
+          f.w = model.measure(f.text, FONT_SMALL) + 14;
         } else if (st.link === 'NEEDS') {
-          seen[key] = 1;
-          var mid = curveAt(needsCurve(model, pa, pb), 0.5);
-          var tw = model.measure('needs', FONT_SMALL);
-          var o = outward(model, mid);
-          out.push({ kind: 'needs', key: key, x: mid.x + o.x * (4 + tw / 2) - tw / 2, y: mid.y + o.y * 14 - 8, w: tw, h: 16, text: 'needs' });
+          f = { kind: 'needs', key: key, a: st.a, b: st.b, text: 'needs', h: 16 };
+          f.w = model.measure(f.text, FONT_SMALL);
         }
+        if (!f) return;
+        seen[key] = 1; out.push(f);
+        [st.a, st.b].forEach(function (id) { (by[id] = by[id] || []).push(f); });
       });
     });
-    return out;
+    model.fur = out; model.furOf = by;
+  }
+  function placeFurniture(model, f) {
+    var C = model.C;
+    var pa = f.a === model.D.vid ? { x: C.x, y: C.y } : model.nodes[f.a], pb = model.nodes[f.b];
+    if (f.kind === 'tag') {
+      var bend = bendPoint(model, pa, pb, 40);
+      f.x = bend.x - f.w / 2; f.y = bend.y - 9;
+    } else {
+      var mid = curveAt(needsCurve(model, pa, pb), 0.5), o = outward(model, mid);
+      f.x = mid.x + o.x * (4 + f.w / 2) - f.w / 2; f.y = mid.y + o.y * 14 - 8;
+    }
+  }
+  function furniture(model) {
+    model.fur.forEach(function (f) { placeFurniture(model, f); });
+    return model.fur;
   }
   function outward(model, p) {
     var dx = p.x - model.C.x, dy = p.y - model.C.y, d = Math.hypot(dx, dy) || 1;
@@ -335,6 +375,8 @@
     placed.forEach(function (p) { if (p.node !== n && hit(box, p.box, pad)) c++; });
     model.list.forEach(function (m) { if (m !== n && hit(box, markBox(m), pad - 1)) c++; });
     (extra || []).forEach(function (f) { if (hit(box, f, pad - 1)) c++; });
+    model.specs.forEach(function (sp) { if (lineHits(sp, box, n)) c++; });
+    (model.specsOf[n.id] || []).forEach(function (sp) { placed.forEach(function (p) { if (p.node !== n && lineHits(sp, p.box, p.node)) c++; }); });
     return c;
   }
 
@@ -346,14 +388,39 @@
     });
     // helpers first (outer ring, widest labels), then parts, then tasks
     var labelled = order.filter(function (n) { return n.label.show; });
-    var best = null, pad = 3;
-    for (var si = 0; si < SCALES.length; si++) {
-      var res = attempt(model, labelled, SCALES[si], pad, 0);
-      for (var rs = 1; rs < 4 && res.score > 0 && si < 3; rs++) { var again = attempt(model, labelled, SCALES[si], pad, rs); if (again.score < res.score) res = again; }
-      if (!best || res.score < best.score) best = res;
-      if (res.score === 0) break;
+    var pad = 3;
+    WORK = 0;
+    // first without the lines (what the layout was before lines counted), then with them; the arrangement with the fewest
+    // overlaps of labels, marks, the card and tags wins, and among those the fewest with lines
+    LINES_ON = false;
+    var plain = runScales(model, labelled, pad), best = plain;
+    LINES_ON = true;
+    apply(model, plain); refreshLines(model);
+    var plainTotal = countOverlaps(model, labelled.map(function (n) { return { node: n, da: n.da, box: n.label.box, side: n.side }; }));
+    plain.score = plainTotal; plain.hard = model.hard;
+    if (plainTotal > 0) {
+      for (var rs = 0; rs < 4 && best.score > 0 && WORK <= WORK_LIMIT; rs++) {   // improve it with the lines counted
+        var better = attempt(model, labelled, plain.scale, pad, rs, plain);
+        if (better.hard < best.hard || (better.hard === best.hard && better.score < best.score)) best = better;
+      }
+      if (best.score > 0) {   // and a fresh start with the lines counted
+        var fresh = runScales(model, labelled, pad);
+        if (fresh.hard < best.hard || (fresh.hard === best.hard && fresh.score < best.score)) best = fresh;
+      }
     }
     apply(model, best);
+  }
+
+  function runScales(model, labelled, pad) {
+    var best = null;
+    for (var si = 0; si < SCALES.length; si++) {
+      if (best && WORK > WORK_LIMIT) break;
+      var res = attempt(model, labelled, SCALES[si], pad, 0);
+      for (var rs = 1; rs < 4 && res.score > 0 && si < 3 && WORK <= WORK_LIMIT; rs++) { var again = attempt(model, labelled, SCALES[si], pad, rs); if (again.score < res.score) res = again; }
+      if (!best || res.hard < best.hard || (res.hard === best.hard && res.score < best.score)) best = res;
+      if (res.score === 0) break;
+    }
+    return best;
   }
 
   function markFits(model, n, placed, pad) {
@@ -389,6 +456,7 @@
       for (j = 0; j < list.length; j++) if (list[j] !== n) t += inter(b, marks[j], pad - 1) * 2;
       for (j = 0; j < fu.length; j++) t += inter(b, fu[j], pad - 1) * 2;
       for (j = i + 1; j < labelled.length; j++) t += inter(b, boxes[j], pad);
+      for (j = 0; j < model.specs.length; j++) t += linePen(model.specs[j], b, n) * 2;
     }
     for (i = 0; i < list.length; i++) {
       t += inter(marks[i], card, 0) * 3;
@@ -397,8 +465,9 @@
     return t;
   }
 
-  // the terms of cost() that involve one node (its mark and its label), each term once
+  // the terms of cost() that involve one node (its mark, its label, its lines, the tags beside its curves), each term once
   function partial(model, labelled, n, pad, fu, card, size) {
+    WORK++;
     var t = 0, list = model.list, j, m, mb = markBox(n), b, lb;
     t += inter(mb, card, 0) * 3;
     for (j = 0; j < list.length; j++) {
@@ -422,6 +491,20 @@
       }
       for (j = 0; j < fu.length; j++) t += inter(b, fu[j], pad - 1) * 2;
     }
+    // the lines that end at this mark against every label, and every other line against this mark's label
+    var mine = model.specsOf[n.id] || [];
+    for (j = 0; j < mine.length; j++) {
+      for (var k = 0; k < list.length; k++) if (list[k].label.show) t += linePen(mine[j], labelBox(list[k], list[k].side), list[k]) * 2;
+    }
+    if (n.label.show) {
+      for (j = 0; j < model.specs.length; j++) {
+        if (model.specs[j].a !== n.id && model.specs[j].b !== n.id) t += linePen(model.specs[j], b, n) * 2;
+      }
+    }
+    var tags = model.furOf[n.id] || [];
+    for (j = 0; j < tags.length; j++) {
+      for (var q = 0; q < list.length; q++) if (list[q] !== n && list[q].label.show) t += inter(labelBox(list[q], list[q].side), tags[j], pad - 1) * 2;
+    }
     return t;
   }
 
@@ -429,17 +512,23 @@
     return function () { seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
 
-  function attempt(model, labelled, s, pad, restart) {
-    model.list.forEach(function (n) { n.da = 0; place(model, n, s); n.side = primarySide(n); });
+  // one try at scale s; with `from` (an earlier result) it starts from that arrangement instead of a fresh one
+  function attempt(model, labelled, s, pad, restart, from) {
+    if (from) {
+      from.das.forEach(function (d) { model.nodes[d.id].da = d.da; });
+      from.snap.forEach(function (q) { model.nodes[q.id].side = q.side; });
+      model.list.forEach(function (n) { place(model, n, s); });
+    } else model.list.forEach(function (n) { n.da = 0; place(model, n, s); n.side = primarySide(n); });
+    refreshLines(model);
     // a first arrangement: each label in turn takes the first (nudge, side) that overlaps nothing placed so far
     var placed = [];
     function search(n) {
       var bestC = 1e9, pick = null;
       for (var ni = 0; ni < NUDGES.length; ni++) {
-        n.da = NUDGES[ni]; place(model, n, s);
+        n.da = NUDGES[ni]; place(model, n, s); refreshLines(model, n.id);
         var mc = markFits(model, n, placed, pad);
         if (mc && ni > 0) continue;
-        var extra = furniture(model), sides = SIDES[primarySide(n)];
+        var extra = model.fur, sides = SIDES[primarySide(n)];
         for (var k = 0; k < sides.length; k++) {
           var box = labelBox(n, sides[k]);
           var c = conflictsOf(model, n, box, placed, pad, extra) + mc * 3 + 0.01 * k + Math.abs(NUDGES[ni]) * 0.002;
@@ -449,22 +538,20 @@
       }
       return pick;
     }
-    labelled.forEach(function (n) {
+    if (!from) labelled.forEach(function (n) {
       var p = search(n);
-      n.da = p.da; n.side = p.side; place(model, n, s);
+      n.da = p.da; n.side = p.side; place(model, n, s); refreshLines(model, n.id);
       placed.push(p);
     });
+    refreshLines(model);
     // then, while something still overlaps, a seeded random search: move one mark along its ring and/or change a label's side
     var c0 = cost(model, labelled, pad);
     if (c0 > 0) {
       var seed = labelled.length * 7919 + Math.round(s * 100) + (restart || 0) * 104729, rand = rng(seed), best = c0, cur = c0;
       var bestSnap = model.list.map(function (n) { return [n.da, n.side]; });
-      var iters = root.__iters || (s === 1 ? 20000 : 8000), T0 = Math.max(c0 / 20, 200);
+      var iters = root.__iters || 3000, T0 = from ? 60 : Math.max(c0 / 20, 200);
       var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 };
-      var drivers = {}, fu = furniture(model);
-      Object.keys(model.D.paths).forEach(function (h) {
-        model.D.paths[h].steps.forEach(function (st) { if (st.file || st.link === 'NEEDS') { drivers[st.a] = 1; drivers[st.b] = 1; } });
-      });
+      var fu = model.fur;
       for (var it = 0; it < iters && best > 0; it++) {
         var T = T0 * (1 - it / iters) + 1;
         var n = model.list[Math.floor(rand() * model.list.length)];
@@ -472,25 +559,65 @@
           var tries = 0;
           while (tries++ < 8 && !touching(model, labelled, n, pad)) n = model.list[Math.floor(rand() * model.list.length)];
         }
-        var oda = n.da, oside = n.side, drives = !!drivers[n.id], before = drives ? 0 : partial(model, labelled, n, pad, fu, cardBox, model.size);
-        if (rand() < 0.65) n.da = Math.round((rand() * 60 - 30) * 2) / 2;
+        var oda = n.da, oside = n.side, before = partial(model, labelled, n, pad, fu, cardBox, model.size);
+        if (rand() < 0.65) { var span = n.type === 'helper' ? 60 : 120; n.da = Math.round((rand() * span - span / 2) * 2) / 2; }
         if (n.label.show && rand() < 0.5) n.side = rand() < 0.4 ? primarySide(n) : ALLSIDES[Math.floor(rand() * ALLSIDES.length)];
-        place(model, n, s);
-        var c, fuOld = fu;
-        if (drives) { fu = furniture(model); c = cost(model, labelled, pad); }
-        else c = cur - before + partial(model, labelled, n, pad, fu, cardBox, model.size);
+        place(model, n, s); refreshLines(model, n.id);
+        var c = cur - before + partial(model, labelled, n, pad, fu, cardBox, model.size);
         if (c <= cur || rand() < Math.exp((cur - c) / T)) {
           cur = c;
           if (c < best - 1e-6) { best = c; bestSnap = model.list.map(function (m) { return [m.da, m.side]; }); }
-        } else { n.da = oda; n.side = oside; place(model, n, s); fu = fuOld; }
+        } else { n.da = oda; n.side = oside; place(model, n, s); refreshLines(model, n.id); }
       }
       model.list.forEach(function (m, i) { m.da = bestSnap[i][0]; m.side = bestSnap[i][1]; place(model, m, s); });
+      refreshLines(model);
+      if (best > 0) polish(model, labelled, s, pad);
     }
     placed = labelled.map(function (n) { return { node: n, da: n.da, box: labelBox(n, n.side), side: n.side }; });
     var sc = countOverlaps(model, placed);
+    if (sc === 0) {   // a label goes back to the side its mark's place gives it (below for the helpers near straight down) when nothing then overlaps
+      labelled.forEach(function (n) {
+        var want = primarySide(n);
+        if (n.side === want) return;
+        var old = n.side;
+        n.side = want;
+        var again = labelled.map(function (m) { return { node: m, da: m.da, box: labelBox(m, m.side), side: m.side }; });
+        if (countOverlaps(model, again) !== 0) n.side = old;
+      });
+      placed = labelled.map(function (n) { return { node: n, da: n.da, box: labelBox(n, n.side), side: n.side }; });
+    }
     var snapO = placed.map(function (p) { return { id: p.node.id, da: p.node.da, side: p.side }; });
     var das = model.list.map(function (n) { return { id: n.id, da: n.da }; });
-    return { score: sc, scale: s, snap: snapO, das: das };
+    return { score: sc, hard: model.hard, scale: s, snap: snapO, das: das };
+  }
+
+  // while something still overlaps: each mark involved in an overlap takes the best place it can (every nudge along its ring
+  // and every side), one after another, until a pass improves nothing
+  function polish(model, labelled, s, pad) {
+    var cardBox = { x: model.card.x - 8, y: model.card.y - 8, w: model.card.w + 16, h: model.card.h + 16 }, fu = model.fur;
+    var span = [0, 4, -4, 8, -8, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30, 36, -36, 42, -42, 48, -48, 56, -56, 64, -64];
+    for (var pass = 0; pass < 6; pass++) {
+      var improved = false;
+      for (var i = 0; i < model.list.length; i++) {
+        var n = model.list[i];
+        var here = partial(model, labelled, n, pad, fu, cardBox, model.size);
+        if (here <= 0) continue;
+        var oda = n.da, oside = n.side, bestC = here, bda = oda, bside = oside;
+        var sides = n.label.show ? ALLSIDES : [oside];
+        for (var a = 0; a < span.length; a++) {
+          var da = n.type === 'helper' ? oda + span[a] / 2 : oda + span[a];
+          n.da = da; place(model, n, s); refreshLines(model, n.id);
+          for (var k = 0; k < sides.length; k++) {
+            n.side = sides[k];
+            var c = partial(model, labelled, n, pad, fu, cardBox, model.size);
+            if (c < bestC - 1e-6) { bestC = c; bda = da; bside = sides[k]; }
+          }
+        }
+        n.da = bda; n.side = bside; place(model, n, s); refreshLines(model, n.id);
+        if (bestC < here - 1e-6) improved = true;
+      }
+      if (!improved) break;
+    }
   }
 
   // does this mark, or its label, overlap something now
@@ -510,10 +637,11 @@
     return false;
   }
 
-  // label overlaps left: each label against every other label, every mark, the card, each tag and "needs" text and the area's edge;
-  // each mark against the card
+  // label overlaps left: each label against every other label, every mark, the card, each tag and "needs" text, every line (but
+  // not beside its own mark) and the area's edge; each mark against the card
   function countOverlaps(model, placed) {
     var sc = 0, fu = furniture(model);
+    refreshLines(model);
     placed.forEach(function (p) {
       if (outside(p.box, model.size)) sc++;
       if (hit(p.box, model.card, 0)) sc++;
@@ -522,6 +650,9 @@
     });
     for (var i = 0; i < placed.length; i++) for (var j = i + 1; j < placed.length; j++) if (hit(placed[i].box, placed[j].box, 0)) sc++;
     model.list.forEach(function (n) { if (hit(markBox(n), model.card, 0)) sc++; });
+    model.hard = sc;
+    // every line against every label
+    placed.forEach(function (p) { model.specs.forEach(function (sp) { if (lineHits(sp, p.box, p.node)) sc++; }); });
     return sc;
   }
 
@@ -554,50 +685,96 @@
     return { x: cx + dx * t, y: cy + dy * t };
   }
 
-  function segments(model) {
-    var D = model.D, nodes = model.nodes, C = model.C;
-    function pos(id) { return id === D.vid ? { x: C.x, y: C.y } : nodes[id] ? { x: nodes[id].x, y: nodes[id].y } : null; }
-    var segs = {}, byPair = {};
-    function geometry(a, b, step) {
-      var pa = pos(a), pb = pos(b);
-      if (a === D.vid) pa = cardEdge(model, pb);
-      if (step.file) {
-        var bend = bendPoint(model, pa, pb, 40), mid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
-        return { q: { a: pa, c: { x: 2 * bend.x - mid.x, y: 2 * bend.y - mid.y }, b: pb }, bend: bend };
-      }
-      if (step.link === 'NEEDS') return { q: needsCurve(model, pa, pb) };
-      return { q: curveD(pa, pb, 0.07) };
+  // every line drawn, as a list: which two marks it joins and what kind it is (no positions, so it is made once)
+  function curveSpecs(model) {
+    var D = model.D, nodes = model.nodes, specs = [], byKey = {}, byPair = {}, byNode = {};
+    function known(id) { return id === D.vid || !!nodes[id]; }
+    function add(sp) {
+      specs.push(sp);
+      [sp.a, sp.b].forEach(function (id) { (byNode[id] = byNode[id] || []).push(sp); });
     }
     Object.keys(D.paths).forEach(function (h) {
       var p = D.paths[h];
       p.steps.forEach(function (st, i) {
-        if (!pos(st.a) || !pos(st.b)) return;
+        if (!known(st.a) || !known(st.b)) return;
         var last = i === p.steps.length - 1 && nodes[st.b] && nodes[st.b].type === 'helper';
         var key = last ? 'last:' + h : 'seg:' + st.a + '>' + st.b;
         var pair = [st.a, st.b].sort().join('|');
-        if (!last && byPair[pair]) { var ex = segs[byPair[pair]]; ex.step = Math.min(ex.step, i); ex.helpers.push(h); return; }
-        var g = geometry(st.a, st.b, st);
-        segs[key] = { key: key, a: st.a, b: st.b, q: g.q, d: qd(g.q), bend: g.bend || null, link: st.link, step: i, last: last, helper: last ? h : null, helpers: [h], file: !!st.file };
+        if (!last && byPair[pair]) { var ex = byKey[byPair[pair]]; ex.step = Math.min(ex.step, i); ex.helpers.push(h); return; }
+        var sp = { key: key, a: st.a, b: st.b, link: st.link, step: i, last: last, helper: last ? h : null, helpers: [h], file: !!st.file, dim: false };
+        byKey[key] = sp;
         if (!last) byPair[pair] = key;
+        add(sp);
       });
     });
     var drawnPairs = {};
-    Object.keys(segs).forEach(function (k) { drawnPairs[[segs[k].a, segs[k].b].sort().join('|')] = 1; });
-    var dim = [];
+    specs.forEach(function (sp) { drawnPairs[[sp.a, sp.b].sort().join('|')] = 1; });
     D.links.forEach(function (l) {
       var A = l.from, B = l.to;
       if (!(D.drawnKind[(D.items[A] || {}).kind] && D.drawnKind[(D.items[B] || {}).kind])) return;
-      if (!pos(A) || !pos(B)) return;
+      if (!known(A) || !known(B)) return;
       var pair = [A, B].sort().join('|');
       if (drawnPairs[pair]) return;
       drawnPairs[pair] = 1;
       var fa = A === D.vid ? 0 : nodes[A].f, fb = B === D.vid ? 0 : nodes[B].f;
       if (fa > fb) { var t = A; A = B; B = t; }
-      var step = { link: l.link };
-      var pa = pos(A), pb = pos(B);
-      if (A === D.vid) pa = cardEdge(model, pb);
-      var q = l.link === 'NEEDS' ? needsCurve(model, pa, pb) : curveD(pa, pb, 0.07);
-      dim.push({ key: 'dim:' + pair, a: A, b: B, q: q, d: qd(q), link: l.link });
+      add({ key: 'dim:' + pair, a: A, b: B, link: l.link, step: null, last: false, helper: null, helpers: [], file: false, dim: true });
+    });
+    model.specs = specs; model.specsOf = byNode;
+    furnitureSpecs(model);
+  }
+
+  // a line's curve from where its two marks stand now
+  function geometry(model, sp) {
+    var D = model.D, nodes = model.nodes, C = model.C;
+    function pos(id) { return id === D.vid ? { x: C.x, y: C.y } : { x: nodes[id].x, y: nodes[id].y }; }
+    var pa = pos(sp.a), pb = pos(sp.b);
+    if (sp.a === D.vid) pa = cardEdge(model, pb);
+    if (sp.file) {
+      var bend = bendPoint(model, pa, pb, 40), mid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
+      return { q: { a: pa, c: { x: 2 * bend.x - mid.x, y: 2 * bend.y - mid.y }, b: pb }, bend: bend };
+    }
+    if (sp.link === 'NEEDS') return { q: needsCurve(model, pa, pb) };
+    return { q: curveD(pa, pb, 0.07) };
+  }
+
+  // points along a line, a few pixels apart, with their bounding box: what a label is tested against
+  function sample(sp, q) {
+    var len = Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) * 1.15, n = Math.max(6, Math.min(120, Math.ceil(len / LINE_STEP)));
+    var pts = [], x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (var i = 0; i <= n; i++) {
+      var p = curveAt(q, i / n);
+      pts.push(p);
+      if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+    }
+    sp.pts = pts; sp.bb = { x0: x0, y0: y0, x1: x1, y1: y1 };
+  }
+  function refreshLines(model, id) {   // after a mark moved (or every mark, with no id): its lines and its tags again
+    var list = id == null ? model.specs : (model.specsOf[id] || []);
+    list.forEach(function (sp) { sample(sp, geometry(model, sp).q); });
+    (id == null ? model.fur : (model.furOf[id] || [])).forEach(function (f) { placeFurniture(model, f); });
+  }
+  // how many sampled points of a line fall in a label's box (not counting the stretch beside the label's own mark)
+  function lineHits(sp, box, own) {
+    var bb = sp.bb, g = 1.5, c = 0;
+    if (!LINES_ON) return 0;
+    if (bb.x1 < box.x - g || bb.x0 > box.x + box.w + g || bb.y1 < box.y - g || bb.y0 > box.y + box.h + g) return 0;
+    for (var i = 0; i < sp.pts.length; i++) {
+      var p = sp.pts[i];
+      if (p.x < box.x - g || p.x > box.x + box.w + g || p.y < box.y - g || p.y > box.y + box.h + g) continue;
+      if (own && Math.hypot(p.x - own.x, p.y - own.y) < OWN_MARK) continue;
+      c++;
+    }
+    return c;
+  }
+  function linePen(sp, box, own) { var h = lineHits(sp, box, own); return h ? 60 + 8 * h : 0; }
+
+  function segments(model) {
+    var segs = {}, dim = [];
+    model.specs.forEach(function (sp) {
+      var g = geometry(model, sp);
+      if (sp.dim) { dim.push({ key: sp.key, a: sp.a, b: sp.b, q: g.q, d: qd(g.q), link: sp.link }); return; }
+      segs[sp.key] = { key: sp.key, a: sp.a, b: sp.b, q: g.q, d: qd(g.q), bend: g.bend || null, link: sp.link, step: sp.step, last: sp.last, helper: sp.helper, helpers: sp.helpers, file: sp.file };
     });
     model.segs = segs; model.dim = dim; model.furniture = furniture(model);
   }
@@ -652,7 +829,7 @@
       marks.push({ id: n.id, type: n.type, name: n.name, x: n.x, y: n.y, f: n.f, part: n.part || null,
                    label: n.label.show ? { x: n.label.box.x, y: n.label.box.y, w: n.label.box.w, h: n.label.box.h, side: n.label.side, tag: n.label.tagText || null } : null });
     });
-    return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, card: m.card, marks: marks, model: m,
+    return { size: m.size, center: m.C, scale: m.scale, overlaps: m.overlaps, work: WORK, card: m.card, marks: marks, model: m,
              lines: function (view) { return lines(m, view); }, furniture: m.furniture, helperIds: m.D.helpers.map(function (h) { return h.id; }) };
   }
 
@@ -720,6 +897,34 @@
                { duration: ms, delay: delay || 0, fill: 'backwards', easing: 'ease-out' });
   }
 
+  // what the layout depends on: the drawn items and the links between them, the paths' shape, the parts and the version's words;
+  // not what each helper has heard (heard items, their links, `lit`, `answer`, `heard_at`)
+  function layoutKey(graph, version) {
+    var drawn = {}, kinds = { Version: 1, Choice: 1, Work: 1, Agent: 1 };
+    var items = (graph.items || []).filter(function (it) { if (kinds[it.kind]) { drawn[it.id] = 1; return true; } return false; })
+      .map(function (it) { return [it.id, it.kind, it.name]; });
+    var links = (graph.links || []).filter(function (l) { return drawn[l.from] && drawn[l.to]; }).map(function (l) { return [l.from, l.link, l.to]; });
+    var paths = (graph.paths || []).map(function (p) {
+      var pp = p.path || {};
+      return [p.helper, (pp.items || []).map(function (it) { return [it.id, it.kind]; }), (pp.links || []).map(function (l) { return [l.from, l.link, l.to]; })];
+    });
+    var v = version ? [version.id, version.sentence, version.number] : null;
+    return JSON.stringify([items, links, paths, graph.parts, v, graph.version && graph.version.id || graph.version]);
+  }
+
+  // the drawing's elements are gone from the area (something emptied it): forget them, so the next render draws everything again
+  function forget(wrap) {
+    var old = wrap.querySelectorAll ? wrap.querySelectorAll('[data-bloom]') : [];
+    for (var i = 0; i < old.length; i++) if (old[i].parentNode) old[i].parentNode.removeChild(old[i]);
+    states.delete(wrap); cache.delete(wrap);
+  }
+  function intact(wrap, st) {
+    var h = st.html;
+    if (!h || !Object.keys(h).length) return true;
+    var any = h.card || h[Object.keys(h)[0]];
+    return !!any && any.parentNode === wrap && !!wrap.querySelector('svg[data-bloom="dot"]');
+  }
+
   function stateOf(wrap) {
     var s = states.get(wrap);
     if (!s) { s = { kinds: {}, introDone: {}, labelsSig: '' }; states.set(wrap, s); }
@@ -727,11 +932,16 @@
   }
 
   function render(wrap, data) {
+    if (!data || !data.graph) {   // nothing to draw: clear the area and forget what was drawn
+      forget(wrap);
+      return { overlaps: 0, lit: 0, dark: 0, late: 0, labels: 0 };
+    }
     var graph = data.graph, view = data.view || {}, reduced = !!data.reducedMotion;
     var size = { w: 912, h: 840 };
+    if (states.has(wrap) && !intact(wrap, states.get(wrap))) forget(wrap);
     var st = stateOf(wrap);
-    // the layout depends on the graph, not on what each helper has heard, so it is kept between polls
-    var sig = JSON.stringify([graph.items, graph.links, graph.paths && graph.paths.map(function (p) { return [p.helper, p.path]; }), graph.parts, data.version]);
+    // the layout depends on what is drawn, not on what each helper has heard, so it is kept between polls
+    var sig = layoutKey(graph, data.version);
     var cached = cache.get(wrap), lay;
     if (cached && cached.sig === sig) lay = cached.lay;
     else { lay = layout(graph, data.version, browserMeasure, size); cache.set(wrap, { sig: sig, lay: lay }); }
@@ -806,11 +1016,22 @@
     function put(key, cls, style, html, helper) {
       want[key] = 1;
       var el = htmlEls[key];
-      if (!el) { el = htmlEls[key] = document.createElement('div'); el.setAttribute('data-bloom', key); wrap.appendChild(el); }
-      var s = cls + '|' + style + '|' + html + '|' + (helper || '');
-      if (el.__sig !== s) {
-        el.className = cls; el.setAttribute('style', style); el.innerHTML = html; el.__sig = s;
-        if (helper) el.setAttribute('data-helper', helper); else el.removeAttribute('data-helper');
+      if (!el) { el = htmlEls[key] = document.createElement('div'); el.setAttribute('data-bloom', key); wrap.appendChild(el); el.__sig = {}; }
+      var g = el.__sig;   // each part is touched only when it changed
+      if (g.cls !== cls) { el.className = cls; g.cls = cls; }
+      if (g.style !== style) { el.setAttribute('style', style); g.style = style; }
+      if (g.html !== html) { el.innerHTML = html; g.html = html; }
+      if (g.helper !== (helper || '')) { if (helper) el.setAttribute('data-helper', helper); else el.removeAttribute('data-helper'); g.helper = helper || ''; }
+      return el;
+    }
+    // a helper's label: the name, then a dot and the second line; a new second line changes only the dot's class and the text
+    function putHelperLabel(n, cls, pos, dotc, line) {
+      var key = 'lb:' + n.id, el = put(key, cls, pos, '<span class="n">' + esc(n.name) + '</span><span class="s"><span class="dot"></span></span>', n.id);
+      var s = el.lastChild, dot = s.firstChild, g = el.__sig;
+      if (g.dotc !== dotc) { dot.className = dotc; g.dotc = dotc; }
+      if (g.line !== line) {
+        if (s.childNodes.length > 1) s.lastChild.nodeValue = line; else s.appendChild(document.createTextNode(line));
+        g.line = line;
       }
     }
     var anyLit = specs.some(function (sp) { return sp.role === 'route' || sp.role === 'heard' || sp.role === 'half'; });
@@ -850,9 +1071,10 @@
       else {
         var hv = (view.helpers || {})[n.id] || {}, kk = kindOf(m, view, n.id);
         var dotc = kk === 'soon' ? 'dot hollow' : kk === 'late' ? 'dot hollow attn' : 'dot ' + (kk === 'go' || kk === 'warned' || kk === 'stop' ? kk : 'go');
-        inner = '<span class="n">' + esc(n.name) + '</span><span class="s"><span class="' + dotc + '"></span>' + esc(hv.line || '') + '</span>';
+        putHelperLabel(n, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, dotc, hv.line || '');
+        return;
       }
-      put('lb:' + n.id, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, inner, n.type === 'helper' ? n.id : null);
+      put('lb:' + n.id, 'bl' + (al === 'r' ? ' r' : al === 'c' ? ' c' : ''), pos, inner, null);
     });
     // "shares a file" tags and "needs" texts
     m.furniture.forEach(function (f) {
@@ -862,8 +1084,8 @@
       if (!el) { el = htmlEls[key] = document.createElement('span'); el.setAttribute('data-bloom', key); wrap.appendChild(el); }
       var cls = f.kind === 'tag' ? 'gtag' : 'gtxt';
       var style = f.kind === 'tag' ? 'left:' + Math.round(f.x) + 'px;top:' + Math.round(f.y) + 'px' : 'left:' + Math.round(f.x) + 'px;top:' + Math.round(f.y) + 'px';
-      var s = cls + '|' + style + '|' + f.text;
-      if (el.__sig !== s) { el.className = cls; el.setAttribute('style', style); el.textContent = f.text; el.__sig = s; }
+      var sg = cls + '|' + style + '|' + f.text;
+      if (el.__sig !== sg) { el.className = cls; el.setAttribute('style', style); el.textContent = f.text; el.__sig = sg; }
     });
     Object.keys(htmlEls).forEach(function (k) {
       if (!want[k]) { var el = htmlEls[k]; if (el.parentNode) el.parentNode.removeChild(el); delete htmlEls[k]; }
@@ -875,6 +1097,7 @@
 
   var Bloom = {
     render: render, layout: layout, lines: function (lay, view) { return lines(lay.model, view); },
+    versionNumber: versionNumber, layoutKey: layoutKey,
     colours: COL, fonts: { name: FONT_NAME, small: FONT_SMALL }
   };
   root.Bloom = Bloom;

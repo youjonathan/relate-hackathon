@@ -3,6 +3,8 @@
   graph-example.json  the example's real /api/graph?version=version-maya-2 answer, plus `parts`
                       (the data does not carry it yet): dropped = calendar view, drag-to-swap, Google sign-in;
                       new = texts; kept = the rest.
+  graph-short.json    the example with its helpers renamed to 5-8 characters ("Codex 2"), so a helper's second line is
+                      wider than its name
   graph-large.json    a larger graph in the same shape: 12 helpers, 20 parts, tasks under them, names up to 40
                       characters, three paths through a shared file and two through NEEDS.
 
@@ -28,6 +30,25 @@ def example():
     names = {i["id"]: i["name"] for i in g["items"] if i["kind"] == "Choice"}
     dropped = {"calendar view", "drag-to-swap", "Google sign-in"}
     g["parts"] = {cid: ("dropped" if n in dropped else "new" if n == "texts" else "kept") for cid, n in names.items()}
+    return g
+
+
+SHORT_NAMES = ["Codex 2", "Claude 1", "Claude 2", "Codex 1", "Gemini"]
+
+
+def short(g):
+    """the example's answer with each helper renamed (in its items and in every path), in the order the helpers come"""
+    ids = [i["id"] for i in g["items"] if i["kind"] == "Agent"]
+    new = dict(zip(ids, SHORT_NAMES))
+    g = json.loads(json.dumps(g))
+    for i in g["items"]:
+        if i["id"] in new:
+            i["name"] = new[i["id"]]
+    for p in g["paths"]:
+        p["name"] = new[p["helper"]]
+        for i in p["path"]["items"]:
+            if i["id"] in new:
+                i["name"] = new[i["id"]]
     return g
 
 
@@ -167,9 +188,11 @@ def large():
 
 
 def main():
-    (HERE / "graph-example.json").write_text(json.dumps(example(), indent=1, sort_keys=True) + "\n")
+    ex = example()
+    (HERE / "graph-example.json").write_text(json.dumps(ex, indent=1, sort_keys=True) + "\n")
+    (HERE / "graph-short.json").write_text(json.dumps(short(ex), indent=1, sort_keys=True) + "\n")
     (HERE / "graph-large.json").write_text(json.dumps(large(), indent=1, sort_keys=True) + "\n")
-    print("wrote graph-example.json and graph-large.json")
+    print("wrote graph-example.json, graph-short.json and graph-large.json")
 
 
 if __name__ == "__main__":

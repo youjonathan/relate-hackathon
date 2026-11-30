@@ -1,0 +1,785 @@
+{
+ "coverage": "all 39 items and 58 links of the team kinds; 5 of 5 helpers with a path, 4 lit and 1 dark",
+ "items": [
+  {
+   "id": "agent-maya-opencode",
+   "kind": "Agent",
+   "name": "Codex 2"
+  },
+  {
+   "id": "agent-priya-claude1",
+   "kind": "Agent",
+   "name": "Claude 1"
+  },
+  {
+   "id": "agent-priya-claude2",
+   "kind": "Agent",
+   "name": "Claude 2"
+  },
+  {
+   "id": "agent-theo-codex1",
+   "kind": "Agent",
+   "name": "Codex 1"
+  },
+  {
+   "id": "agent-theo-codex2",
+   "kind": "Agent",
+   "name": "Gemini"
+  },
+  {
+   "id": "choice-maya-calendarview",
+   "kind": "Choice",
+   "name": "calendar view"
+  },
+  {
+   "id": "choice-maya-dashboard",
+   "kind": "Choice",
+   "name": "dashboard"
+  },
+  {
+   "id": "choice-maya-dragtoswap",
+   "kind": "Choice",
+   "name": "drag-to-swap"
+  },
+  {
+   "id": "choice-maya-googlesignin",
+   "kind": "Choice",
+   "name": "Google sign-in"
+  },
+  {
+   "id": "choice-maya-groundwork",
+   "kind": "Choice",
+   "name": "groundwork"
+  },
+  {
+   "id": "choice-maya-reminders",
+   "kind": "Choice",
+   "name": "reminders"
+  },
+  {
+   "id": "choice-maya-shiftmatching",
+   "kind": "Choice",
+   "name": "shift matching"
+  },
+  {
+   "id": "choice-maya-texts",
+   "kind": "Choice",
+   "name": "texts"
+  },
+  {
+   "id": "file-0b33aef4b18b18a3",
+   "kind": "File",
+   "name": "dashboard.py"
+  },
+  {
+   "id": "file-14d2e0d05eeb761e",
+   "kind": "File",
+   "name": "calendar.py"
+  },
+  {
+   "id": "file-37495be56cbb8b19",
+   "kind": "File",
+   "name": "signin.py"
+  },
+  {
+   "id": "file-3df72357a9ffe515",
+   "kind": "File",
+   "name": "remind.py"
+  },
+  {
+   "id": "file-568470d013cd12e4",
+   "kind": "File",
+   "name": "app.py"
+  },
+  {
+   "id": "file-9f3d00aaac7e6ec5",
+   "kind": "File",
+   "name": "tables.py"
+  },
+  {
+   "id": "file-b1ec263cc5c90e9a",
+   "kind": "File",
+   "name": "drag.py"
+  },
+  {
+   "id": "file-d8e2c971bb5296bd",
+   "kind": "File",
+   "name": "dates.py"
+  },
+  {
+   "id": "heard-maya-opencodev1",
+   "kind": "Heard",
+   "name": "heard-maya-opencodev1"
+  },
+  {
+   "id": "heard-maya-opencodev2",
+   "kind": "Heard",
+   "name": "heard-maya-opencodev2"
+  },
+  {
+   "id": "heard-priya-claude1v1",
+   "kind": "Heard",
+   "name": "heard-priya-claude1v1"
+  },
+  {
+   "id": "heard-priya-claude1v2",
+   "kind": "Heard",
+   "name": "heard-priya-claude1v2"
+  },
+  {
+   "id": "heard-priya-claude2v1",
+   "kind": "Heard",
+   "name": "heard-priya-claude2v1"
+  },
+  {
+   "id": "heard-priya-claude2v2",
+   "kind": "Heard",
+   "name": "heard-priya-claude2v2"
+  },
+  {
+   "id": "heard-theo-codex1v1",
+   "kind": "Heard",
+   "name": "heard-theo-codex1v1"
+  },
+  {
+   "id": "heard-theo-codex2v1",
+   "kind": "Heard",
+   "name": "heard-theo-codex2v1"
+  },
+  {
+   "id": "heard-theo-codex2v2",
+   "kind": "Heard",
+   "name": "heard-theo-codex2v2"
+  },
+  {
+   "id": "idea-maya-shiftapp",
+   "kind": "Idea",
+   "name": "volunteer shift app"
+  },
+  {
+   "id": "person-a95db5b0ac159e43",
+   "kind": "Person",
+   "name": "maya"
+  },
+  {
+   "id": "version-maya-1",
+   "kind": "Version",
+   "name": "Shift Match: an app where volunteers pi\u2026"
+  },
+  {
+   "id": "version-maya-2",
+   "kind": "Version",
+   "name": "by text message; no app for volunteers"
+  },
+  {
+   "id": "work-maya-reminders",
+   "kind": "Work",
+   "name": "reminders"
+  },
+  {
+   "id": "work-priya-dashboard",
+   "kind": "Work",
+   "name": "dashboard"
+  },
+  {
+   "id": "work-priya-dragtoswap",
+   "kind": "Work",
+   "name": "drag-to-swap"
+  },
+  {
+   "id": "work-theo-googlesignin",
+   "kind": "Work",
+   "name": "Google sign-in"
+  },
+  {
+   "id": "work-theo-shiftmatching",
+   "kind": "Work",
+   "name": "shift matching"
+  }
+ ],
+ "links": [
+  {
+   "from": "agent-maya-opencode",
+   "link": "HEARD",
+   "to": "heard-maya-opencodev1"
+  },
+  {
+   "from": "agent-maya-opencode",
+   "link": "HEARD",
+   "to": "heard-maya-opencodev2"
+  },
+  {
+   "from": "agent-maya-opencode",
+   "link": "TOOK",
+   "to": "work-maya-reminders"
+  },
+  {
+   "from": "agent-priya-claude1",
+   "link": "HEARD",
+   "to": "heard-priya-claude1v1"
+  },
+  {
+   "from": "agent-priya-claude1",
+   "link": "HEARD",
+   "to": "heard-priya-claude1v2"
+  },
+  {
+   "from": "agent-priya-claude1",
+   "link": "TOOK",
+   "to": "work-priya-dragtoswap"
+  },
+  {
+   "from": "agent-priya-claude2",
+   "link": "HEARD",
+   "to": "heard-priya-claude2v1"
+  },
+  {
+   "from": "agent-priya-claude2",
+   "link": "HEARD",
+   "to": "heard-priya-claude2v2"
+  },
+  {
+   "from": "agent-priya-claude2",
+   "link": "TOOK",
+   "to": "work-priya-dashboard"
+  },
+  {
+   "from": "agent-theo-codex1",
+   "link": "HEARD",
+   "to": "heard-theo-codex1v1"
+  },
+  {
+   "from": "agent-theo-codex1",
+   "link": "TOOK",
+   "to": "work-theo-googlesignin"
+  },
+  {
+   "from": "agent-theo-codex2",
+   "link": "HEARD",
+   "to": "heard-theo-codex2v1"
+  },
+  {
+   "from": "agent-theo-codex2",
+   "link": "HEARD",
+   "to": "heard-theo-codex2v2"
+  },
+  {
+   "from": "agent-theo-codex2",
+   "link": "TOOK",
+   "to": "work-theo-shiftmatching"
+  },
+  {
+   "from": "choice-maya-calendarview",
+   "link": "PART_OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "choice-maya-dashboard",
+   "link": "PART_OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "choice-maya-dashboard",
+   "link": "PART_OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "choice-maya-dragtoswap",
+   "link": "PART_OF",
+   "to": "choice-maya-calendarview"
+  },
+  {
+   "from": "choice-maya-googlesignin",
+   "link": "PART_OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "choice-maya-groundwork",
+   "link": "PART_OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "choice-maya-groundwork",
+   "link": "PART_OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "choice-maya-reminders",
+   "link": "NEEDS",
+   "to": "choice-maya-googlesignin"
+  },
+  {
+   "from": "choice-maya-reminders",
+   "link": "PART_OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "choice-maya-reminders",
+   "link": "PART_OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "choice-maya-shiftmatching",
+   "link": "PART_OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "choice-maya-shiftmatching",
+   "link": "PART_OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "choice-maya-texts",
+   "link": "PART_OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "heard-maya-opencodev1",
+   "link": "OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "heard-maya-opencodev2",
+   "link": "OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "heard-priya-claude1v1",
+   "link": "OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "heard-priya-claude1v2",
+   "link": "OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "heard-priya-claude2v1",
+   "link": "OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "heard-priya-claude2v2",
+   "link": "OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "heard-theo-codex1v1",
+   "link": "OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "heard-theo-codex2v1",
+   "link": "OF",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "heard-theo-codex2v2",
+   "link": "OF",
+   "to": "version-maya-2"
+  },
+  {
+   "from": "version-maya-1",
+   "link": "OF",
+   "to": "idea-maya-shiftapp"
+  },
+  {
+   "from": "version-maya-1",
+   "link": "SIGNED_BY",
+   "to": "person-a95db5b0ac159e43"
+  },
+  {
+   "from": "version-maya-2",
+   "link": "DROPS",
+   "to": "choice-maya-calendarview"
+  },
+  {
+   "from": "version-maya-2",
+   "link": "DROPS",
+   "to": "choice-maya-googlesignin"
+  },
+  {
+   "from": "version-maya-2",
+   "link": "OF",
+   "to": "idea-maya-shiftapp"
+  },
+  {
+   "from": "version-maya-2",
+   "link": "REPLACES",
+   "to": "version-maya-1"
+  },
+  {
+   "from": "version-maya-2",
+   "link": "SIGNED_BY",
+   "to": "person-a95db5b0ac159e43"
+  },
+  {
+   "from": "work-maya-reminders",
+   "link": "CHANGED",
+   "to": "file-3df72357a9ffe515"
+  },
+  {
+   "from": "work-maya-reminders",
+   "link": "SERVES",
+   "to": "choice-maya-reminders"
+  },
+  {
+   "from": "work-priya-dashboard",
+   "link": "CHANGED",
+   "to": "file-0b33aef4b18b18a3"
+  },
+  {
+   "from": "work-priya-dashboard",
+   "link": "CHANGED",
+   "to": "file-568470d013cd12e4"
+  },
+  {
+   "from": "work-priya-dashboard",
+   "link": "SERVES",
+   "to": "choice-maya-dashboard"
+  },
+  {
+   "from": "work-priya-dragtoswap",
+   "link": "CHANGED",
+   "to": "file-14d2e0d05eeb761e"
+  },
+  {
+   "from": "work-priya-dragtoswap",
+   "link": "CHANGED",
+   "to": "file-568470d013cd12e4"
+  },
+  {
+   "from": "work-priya-dragtoswap",
+   "link": "CHANGED",
+   "to": "file-b1ec263cc5c90e9a"
+  },
+  {
+   "from": "work-priya-dragtoswap",
+   "link": "CHANGED",
+   "to": "file-d8e2c971bb5296bd"
+  },
+  {
+   "from": "work-priya-dragtoswap",
+   "link": "SERVES",
+   "to": "choice-maya-dragtoswap"
+  },
+  {
+   "from": "work-theo-googlesignin",
+   "link": "CHANGED",
+   "to": "file-37495be56cbb8b19"
+  },
+  {
+   "from": "work-theo-googlesignin",
+   "link": "CHANGED",
+   "to": "file-568470d013cd12e4"
+  },
+  {
+   "from": "work-theo-googlesignin",
+   "link": "SERVES",
+   "to": "choice-maya-googlesignin"
+  },
+  {
+   "from": "work-theo-shiftmatching",
+   "link": "CHANGED",
+   "to": "file-9f3d00aaac7e6ec5"
+  },
+  {
+   "from": "work-theo-shiftmatching",
+   "link": "SERVES",
+   "to": "choice-maya-shiftmatching"
+  }
+ ],
+ "parts": {
+  "choice-maya-calendarview": "dropped",
+  "choice-maya-dashboard": "kept",
+  "choice-maya-dragtoswap": "dropped",
+  "choice-maya-googlesignin": "dropped",
+  "choice-maya-groundwork": "kept",
+  "choice-maya-reminders": "kept",
+  "choice-maya-shiftmatching": "kept",
+  "choice-maya-texts": "new"
+ },
+ "paths": [
+  {
+   "answer": "warning",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-maya-opencode",
+   "lit": true,
+   "name": "Codex 2",
+   "path": {
+    "items": [
+     {
+      "id": "version-maya-2",
+      "kind": "Version",
+      "name": "version-maya-2"
+     },
+     {
+      "id": "choice-maya-googlesignin",
+      "kind": "Choice",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "choice-maya-reminders",
+      "kind": "Choice",
+      "name": "reminders"
+     },
+     {
+      "id": "work-maya-reminders",
+      "kind": "Work",
+      "name": "reminders"
+     },
+     {
+      "id": "agent-maya-opencode",
+      "kind": "Agent",
+      "name": "Codex 2"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-maya-2",
+      "link": "DROPS",
+      "to": "choice-maya-googlesignin"
+     },
+     {
+      "from": "choice-maya-reminders",
+      "link": "NEEDS",
+      "to": "choice-maya-googlesignin"
+     },
+     {
+      "from": "work-maya-reminders",
+      "link": "SERVES",
+      "to": "choice-maya-reminders"
+     },
+     {
+      "from": "agent-maya-opencode",
+      "link": "TOOK",
+      "to": "work-maya-reminders"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "stop",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-priya-claude1",
+   "lit": true,
+   "name": "Claude 1",
+   "path": {
+    "items": [
+     {
+      "id": "version-maya-2",
+      "kind": "Version",
+      "name": "version-maya-2"
+     },
+     {
+      "id": "choice-maya-calendarview",
+      "kind": "Choice",
+      "name": "calendar view"
+     },
+     {
+      "id": "choice-maya-dragtoswap",
+      "kind": "Choice",
+      "name": "drag-to-swap"
+     },
+     {
+      "id": "work-priya-dragtoswap",
+      "kind": "Work",
+      "name": "drag-to-swap"
+     },
+     {
+      "id": "agent-priya-claude1",
+      "kind": "Agent",
+      "name": "Claude 1"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-maya-2",
+      "link": "DROPS",
+      "to": "choice-maya-calendarview"
+     },
+     {
+      "from": "choice-maya-dragtoswap",
+      "link": "PART_OF",
+      "to": "choice-maya-calendarview"
+     },
+     {
+      "from": "work-priya-dragtoswap",
+      "link": "SERVES",
+      "to": "choice-maya-dragtoswap"
+     },
+     {
+      "from": "agent-priya-claude1",
+      "link": "TOOK",
+      "to": "work-priya-dragtoswap"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "warning",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-priya-claude2",
+   "lit": true,
+   "name": "Claude 2",
+   "path": {
+    "items": [
+     {
+      "id": "version-maya-2",
+      "kind": "Version",
+      "name": "version-maya-2"
+     },
+     {
+      "id": "choice-maya-googlesignin",
+      "kind": "Choice",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "work-theo-googlesignin",
+      "kind": "Work",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "file-568470d013cd12e4",
+      "kind": "File",
+      "name": "app.py"
+     },
+     {
+      "id": "work-priya-dashboard",
+      "kind": "Work",
+      "name": "dashboard"
+     },
+     {
+      "id": "agent-priya-claude2",
+      "kind": "Agent",
+      "name": "Claude 2"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-maya-2",
+      "link": "DROPS",
+      "to": "choice-maya-googlesignin"
+     },
+     {
+      "from": "work-theo-googlesignin",
+      "link": "SERVES",
+      "to": "choice-maya-googlesignin"
+     },
+     {
+      "from": "work-theo-googlesignin",
+      "link": "CHANGED",
+      "to": "file-568470d013cd12e4"
+     },
+     {
+      "from": "work-priya-dashboard",
+      "link": "CHANGED",
+      "to": "file-568470d013cd12e4"
+     },
+     {
+      "from": "agent-priya-claude2",
+      "link": "TOOK",
+      "to": "work-priya-dashboard"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "stop",
+   "heard_at": null,
+   "helper": "agent-theo-codex1",
+   "lit": false,
+   "name": "Codex 1",
+   "path": {
+    "items": [
+     {
+      "id": "version-maya-2",
+      "kind": "Version",
+      "name": "version-maya-2"
+     },
+     {
+      "id": "choice-maya-googlesignin",
+      "kind": "Choice",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "work-theo-googlesignin",
+      "kind": "Work",
+      "name": "Google sign-in"
+     },
+     {
+      "id": "agent-theo-codex1",
+      "kind": "Agent",
+      "name": "Codex 1"
+     }
+    ],
+    "links": [
+     {
+      "from": "version-maya-2",
+      "link": "DROPS",
+      "to": "choice-maya-googlesignin"
+     },
+     {
+      "from": "work-theo-googlesignin",
+      "link": "SERVES",
+      "to": "choice-maya-googlesignin"
+     },
+     {
+      "from": "agent-theo-codex1",
+      "link": "TOOK",
+      "to": "work-theo-googlesignin"
+     }
+    ]
+   }
+  },
+  {
+   "answer": "carry on",
+   "heard_at": "2026-11-28T11:02:07Z",
+   "helper": "agent-theo-codex2",
+   "lit": true,
+   "name": "Gemini",
+   "path": {
+    "items": [
+     {
+      "id": "version-maya-2",
+      "kind": "Version",
+      "name": "version-maya-2"
+     },
+     {
+      "id": "choice-maya-shiftmatching",
+      "kind": "Choice",
+      "name": "shift matching"
+     },
+     {
+      "id": "work-theo-shiftmatching",
+      "kind": "Work",
+      "name": "shift matching"
+     },
+     {
+      "id": "agent-theo-codex2",
+      "kind": "Agent",
+      "name": "Gemini"
+     }
+    ],
+    "links": [
+     {
+      "from": "choice-maya-shiftmatching",
+      "link": "PART_OF",
+      "to": "version-maya-2"
+     },
+     {
+      "from": "work-theo-shiftmatching",
+      "link": "SERVES",
+      "to": "choice-maya-shiftmatching"
+     },
+     {
+      "from": "agent-theo-codex2",
+      "link": "TOOK",
+      "to": "work-theo-shiftmatching"
+     }
+    ]
+   }
+  }
+ ],
+ "version": "version-maya-2"
+}
