@@ -11,22 +11,39 @@ SIGNED = "2026-11-28T11:02:00Z"
 NOW = "2026-11-28T11:02:48Z"      # 48 seconds after the signing
 
 
+def fill(snap):
+    """The values that tick sit in their own elements the screen fills in place: put them back into the html."""
+    snap["raw"] = snap["screen"]
+    snap["screen"] = re.sub(r'id="(hp-(?:wait-\d+|pwait))"></span>',
+                            lambda m: 'id="%s">%s</span>' % (m.group(1), snap["els"].get(m.group(1), "")), snap["screen"])
+    return snap
+
+
+def go(spec_, *files):
+    out = run_app(spec_, SCREEN, *files)
+    fill(out)
+    for st in out["steps"]:
+        fill(st)
+    return out
+
+
 def helper(hid, name, tool, person, laptop, works, last_seen=None, heard_at=None):
     return {"id": hid, "name": name, "tool": tool, "person": person, "laptop": laptop,
             "works": [{"id": "w-" + t, "title": t, "choices": []} for t in works], "last_seen": last_seen,
             "heard": [{"version": VER, "heard": bool(heard_at), "at": heard_at}]}
 
 
+HEARD = "2026-11-28T11:02:07Z"   # the four helpers that heard, all at 11:02:07 in the example
 HELPERS = [
-    helper("theo-codex-2", "theo-codex-2", "codex", "theo", "theo", ["Shift tables"], "2026-11-28T11:02:03Z", "2026-11-28T11:02:03Z"),
-    helper("theo-codex-1", "theo-codex-1", "codex", "theo", "theo", ["Google sign-in"], "2026-11-28T10:58:00Z"),
-    helper("priya-claude-2", "priya-claude-2", "claude-code", "priya", "priya", ["Dashboard"], "2026-11-28T11:02:06Z", "2026-11-28T11:02:06Z"),
-    helper("priya-claude-1", "priya-claude", "claude-code", "priya", "priya", ["Drag-to-swap"], "2026-11-28T11:02:04Z", "2026-11-28T11:02:04Z"),
-    helper("maya-opencode", "maya-opencode", "opencode", "maya", "maya", ["Reminders"], "2026-11-28T11:02:09Z", "2026-11-28T11:02:09Z"),
+    helper("agent-theo-codex2", "theo-codex-2", "codex", None, "theo", ["Shift tables"], HEARD, HEARD),
+    helper("agent-theo-codex1", "theo-codex-1", "codex", None, "theo", ["Google sign-in"], "2026-11-28T11:00:33Z"),
+    helper("agent-priya-claude2", "priya-claude-2", "claude-code", None, "priya", ["Dashboard"], HEARD, HEARD),
+    helper("agent-priya-claude1", "priya-claude", "claude-code", None, "priya", ["Drag-to-swap"], HEARD, HEARD),
+    helper("agent-maya-opencode", "maya-opencode", "opencode", None, "maya", ["Reminders"], HEARD, HEARD),
 ]
 ANSWERS = {  # helper id: (answer, seconds to hear)
-    "maya-opencode": ("warning", 9), "priya-claude-1": ("stop", 4), "priya-claude-2": ("warning", 6),
-    "theo-codex-1": (None, None), "theo-codex-2": ("carry on", 3)}
+    "agent-maya-opencode": ("warning", 7), "agent-priya-claude1": ("stop", 7), "agent-priya-claude2": ("warning", 7),
+    "agent-theo-codex1": (None, None), "agent-theo-codex2": ("carry on", 7)}
 
 
 def spec(everyone_heard=False, built=None, helpers=None, now=NOW, **extra):
@@ -35,7 +52,7 @@ def spec(everyone_heard=False, built=None, helpers=None, now=NOW, **extra):
     for h in helpers:
         answer, secs = ANSWERS.get(h["id"], (None, None))
         if everyone_heard and answer is None:
-            answer, secs = "carry on", 360
+            answer, secs = "stop", 360
         heard_at = None
         if secs is not None:
             heard_at = "2026-11-28T11:%02d:%02dZ" % divmod(2 * 60 + secs, 60)
@@ -57,7 +74,7 @@ def spec(everyone_heard=False, built=None, helpers=None, now=NOW, **extra):
 
 
 def run(*args, **kw):
-    return run_app(spec(*args, **kw), SCREEN)
+    return go(spec(*args, **kw))
 
 
 def rows(html):
@@ -77,7 +94,7 @@ def groups(html):
 
 
 def names(html):
-    return re.findall(r'class="av">\w</span>([\w-]+)(?:<span class="mine">yours</span>)?</span><span class="t2">', html)
+    return re.findall(r'class="av">\w</span><span class="hp-name" title="[^"]*">([^<]*)</span>', html)
 
 
 def panel(out):
@@ -109,11 +126,11 @@ def test_a_helper_with_no_laptop_is_in_a_last_group_with_no_name():
 
 def test_every_column_with_each_pill_and_the_waits():
     by = {re.search(r"([a-z]+-[a-z0-9-]+)", r["text"]).group(1): re.sub(r"\s+", " ", r["text"]).strip() for r in rows(run()["screen"])}
-    assert by["maya-opencode"] == "M maya-opencode yours OpenCode Reminders Warned 9 s —"
-    assert by["priya-claude"] == "P priya-claude Claude Code Drag-to-swap Stopped 4 s —"
-    assert by["priya-claude-2"] == "P priya-claude-2 Claude Code Dashboard Warned 6 s —"
+    assert by["maya-opencode"] == "M maya-opencode yours OpenCode Reminders Warned 7 s —"
+    assert by["priya-claude"] == "P priya-claude Claude Code Drag-to-swap Stopped 7 s —"
+    assert by["priya-claude-2"] == "P priya-claude-2 Claude Code Dashboard Warned 7 s —"
     assert by["theo-codex-1"] == "T theo-codex-1 Codex Google sign-in Not heard yet waiting 48 s —"
-    assert by["theo-codex-2"] == "T theo-codex-2 Codex Shift tables Carried on 3 s —"
+    assert by["theo-codex-2"] == "T theo-codex-2 Codex Shift tables Carried on 7 s —"
     html = run()["screen"]
     assert '<span class="pill attn"><span class="dot hollow attn"></span>Not heard yet</span>' in html
     assert '<span class="pill"><span class="dot stop"></span>Stopped</span>' in html
@@ -122,22 +139,22 @@ def test_every_column_with_each_pill_and_the_waits():
 
 def test_a_helper_before_the_late_mark_waits_too():
     out = run(now="2026-11-28T11:02:10Z")
-    assert "waiting 10 s" in out["screen"]
+    assert "waiting 10 s" in text(out["screen"])
     assert '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>' in out["screen"]
     assert "pill attn" not in out["screen"]
 
 
 def test_built_before_it_heard_shows_a_dash_for_none_and_the_number_otherwise():
-    out = run(built={"theo-codex-1": 2, "maya-opencode": 1})
+    out = run(built={"agent-theo-codex1": 2, "agent-maya-opencode": 1})
     by = {re.search(r"([a-z]+-[a-z0-9-]+)", r["text"]).group(1): re.sub(r"\s+", " ", r["text"]).strip() for r in rows(out["screen"])}
-    assert by["theo-codex-1"].endswith("waiting 48 s 2") and by["maya-opencode"].endswith("9 s 1")
-    assert by["priya-claude"].endswith("4 s —")
+    assert by["theo-codex-1"].endswith("waiting 48 s 2") and by["maya-opencode"].endswith("7 s 1")
+    assert by["priya-claude"].endswith("7 s —")
 
 
 def test_without_a_current_version_the_pill_heard_and_built_cells_are_dashes():
     s = spec()
     s["answers"]["/api/changes"] = {"changes": []}
-    out = run_app(s, SCREEN)
+    out = go(s)
     by = {re.search(r"([a-z]+-[a-z0-9-]+)", r["text"]).group(1): re.sub(r"\s+", " ", r["text"]).strip() for r in rows(out["screen"])}
     assert by["theo-codex-1"] == "T theo-codex-1 Codex Google sign-in — — —"
     assert panel(out) is None
@@ -157,7 +174,7 @@ setTimeout(function () { press('all'); }, 7003);
 def test_the_three_chips_filter_one_lit_at_a_time(tmp_path):
     f = tmp_path / "chips.js"
     f.write_text(CHIPS, encoding="utf-8")
-    out = run_app(dict(spec(), steps=[{"fire": 7001}, {"fire": 7002}, {"fire": 7003}]), SCREEN, f)
+    out = go(dict(spec(), steps=[{"fire": 7001}, {"fire": 7002}, {"fire": 7003}]), f)
     first = out["tb"]
     assert '<span class="chip on" data-hp-filter="all">All laptops</span>' in first
     mine, nh, allg = out["steps"]
@@ -171,7 +188,7 @@ def test_the_three_chips_filter_one_lit_at_a_time(tmp_path):
 def test_mine_follows_the_person_and_not_heard_is_empty_once_everyone_heard(tmp_path):
     f = tmp_path / "chips.js"
     f.write_text(CHIPS, encoding="utf-8")
-    out = run_app(dict(spec(everyone_heard=True), steps=[{"fire": 7002}]), SCREEN, f)
+    out = go(dict(spec(everyone_heard=True), steps=[{"fire": 7002}]), f)
     assert names(out["steps"][0]["screen"]) == []
 
 
@@ -193,27 +210,27 @@ def test_with_none_late_no_row_is_selected_and_there_is_no_panel():
 def test_a_row_goes_to_its_helper_and_an_explicit_id_selects_it():
     out = run()
     gos = {re.search(r"([a-z]+-[a-z0-9-]+)", r["text"]).group(1): r["go"] for r in rows(out["screen"])}
-    assert gos["priya-claude"] == "#/helpers/priya-claude-1" and gos["maya-opencode"] == "#/helpers/maya-opencode"
-    s = spec(); s["hash"] = "#/helpers/priya-claude-1"
-    out = run_app(s, SCREEN)
+    assert gos["priya-claude"] == "#/helpers/agent-priya-claude1" and gos["maya-opencode"] == "#/helpers/agent-maya-opencode"
+    s = spec(); s["hash"] = "#/helpers/agent-priya-claude1"
+    out = go(s)
     sel = [r for r in rows(out["screen"]) if r["sel"]]
     assert len(sel) == 1 and "priya-claude " in sel[0]["text"] + " " and panel(out) and "priya-claude" in panel(out)
     assert "theo-codex-1" not in panel(out)
 
 
 def test_pressing_a_row_selects_it_and_the_x_closes_the_panel_even_with_a_late_helper():
-    out = run_app(dict(spec(), steps=[{"click": "#/helpers/maya-opencode"}, {"click": "#/helpers"}]), SCREEN)
+    out = go(dict(spec(), steps=[{"click": "#/helpers/agent-maya-opencode"}, {"click": "#/helpers"}]))
     picked, closed = out["steps"]
-    assert picked["hash"] == "#/helpers/maya-opencode" and "maya-opencode" in re.search(r'class="ph">(.*?)</div>', picked["screen"]).group(1)
+    assert picked["hash"] == "#/helpers/agent-maya-opencode" and "maya-opencode" in re.search(r'class="ph">(.*?)</div>', picked["screen"]).group(1)
     assert closed["hash"] == "#/helpers" and 'class="hpanel"' not in closed["screen"]
     assert not any(r["sel"] for r in rows(closed["screen"]))
-    again = run_app(dict(spec(), steps=[{"click": "#/helpers/maya-opencode"}, {"click": "#/helpers"}, {"interval": True},
-                                         {"click": "#/helpers/theo-codex-1"}]), SCREEN)
+    again = go(dict(spec(), steps=[{"click": "#/helpers/agent-maya-opencode"}, {"click": "#/helpers"}, {"interval": True},
+                                         {"click": "#/helpers/agent-theo-codex1"}]), SCREEN)
     assert 'class="hpanel"' not in again["steps"][2]["screen"] and 'class="hpanel"' in again["steps"][3]["screen"]
 
 
 def test_the_x_is_a_link_to_the_helpers_screen():
-    assert re.search(r'class="grow"></span><span class="ib" data-go="#/helpers">', panel(run()))
+    assert re.search(r'</span><span class="ib" data-go="#/helpers">', panel(run()))
 
 
 # ---- the panel ----
@@ -222,12 +239,12 @@ def test_the_panel_for_a_helper_that_has_not_heard():
     p = panel(run())
     t = text(p)
     assert t.startswith("T theo-codex-1 Program Codex, on theo Task Google sign-in Last change Not heard yet 48 s")
-    assert ("No step since 10:58. It has either stopped or is in the middle of work it started before the change. "
+    assert ("No step since 11:00. It has either stopped or is in the middle of work it started before the change. "
             "It will hear at its next step, and anything it builds before then is marked “built before it heard”. "
-            "Nothing for you to do: if it has stopped, Theo starts it again.") in t
-    assert "Copy a message for Theo" in t and 'class="btn sm inert"' in p
+            "Nothing for you to do: if it has stopped, its owner starts it again.") in t
+    assert "Copy a message for its owner" in t and 'class="btn sm inert"' in p
     assert 'data-go="#/change/' + VER + '">Open the change' in p
-    assert t.endswith("Timeline 10:58 Last reported step 11:02 The change was signed. It has not heard.")
+    assert t.endswith("Timeline 11:00 Last reported step 11:02 The change was signed. It has not heard.")
 
 
 def test_the_panel_leaves_out_the_step_line_without_last_seen_and_says_its_owner_without_a_person():
@@ -240,19 +257,19 @@ def test_the_panel_leaves_out_the_step_line_without_last_seen_and_says_its_owner
 
 
 def test_the_panel_for_a_heard_helper_has_the_pill_the_seconds_and_the_heard_line():
-    s = spec(); s["hash"] = "#/helpers/priya-claude-1"
-    p = panel(run_app(s, SCREEN))
+    s = spec(); s["hash"] = "#/helpers/agent-priya-claude1"
+    p = panel(go(s))
     t = text(p)
-    assert t.startswith("P priya-claude Program Claude Code, on priya Task Drag-to-swap Last change Stopped 4 s")
+    assert t.startswith("P priya-claude Program Claude Code, on priya Task Drag-to-swap Last change Stopped 7 s")
     assert "No step since" not in t and "Copy a message" not in t and "Nothing for you" not in t
     assert t.endswith("Open the change Timeline 11:02 The change was signed. 11:02 It heard.")
     assert "Last reported step" not in t
 
 
 def test_a_heard_helper_with_a_step_before_the_signing_lists_it():
-    early = helper("maya-opencode", "maya-opencode", "opencode", "maya", "maya", ["Reminders"], "2026-11-28T10:59:00Z", "2026-11-28T11:02:09Z")
-    s = spec(helpers=[early]); s["hash"] = "#/helpers/maya-opencode"
-    t = text(panel(run_app(s, SCREEN)))
+    early = helper("agent-maya-opencode", "maya-opencode", "opencode", "maya", "maya", ["Reminders"], "2026-11-28T10:59:00Z", "2026-11-28T11:02:09Z")
+    s = spec(helpers=[early]); s["hash"] = "#/helpers/agent-maya-opencode"
+    t = text(panel(go(s)))
     assert t.endswith("Timeline 10:59 Last reported step 11:02 The change was signed. 11:02 It heard.")
 
 
@@ -272,3 +289,92 @@ def test_the_screen_is_built_and_lights_ai_helpers():
     out = run()
     assert re.findall(r'class="ni act" data-go="(#/\w+)"', out["sb"]) == ["#/helpers"]
     assert "not built yet" not in out["screen"]
+
+
+# ---- the fix round ----
+
+def test_the_x_closes_the_panel_that_opened_by_itself_and_it_stays_closed_until_a_row_is_pressed():
+    out = go(dict(spec(), steps=[{"click": "#/helpers"}, {"interval": True}, {"clock": 3000}, {"interval": True},
+                                 {"click": "#/helpers/agent-theo-codex1"}]))
+    assert 'class="hpanel"' in out["screen"]   # it opened by itself
+    closed, still, later, reopened = out["steps"][0], out["steps"][1], out["steps"][3], out["steps"][4]
+    for st in (closed, still, later):
+        assert 'class="hpanel"' not in st["screen"] and not any(r["sel"] for r in rows(st["screen"]))
+    assert 'class="hpanel"' in reopened["screen"] and "theo-codex-1" in panel(reopened)
+
+
+CHIP_STEPS = [{"fire": 7001}, {"fire": 7002}, {"fire": 7003}]
+
+
+def chips(tmp_path, s, steps):
+    f = tmp_path / "chips.js"
+    f.write_text(CHIPS, encoding="utf-8")
+    return go(dict(s, steps=steps), f)
+
+
+def test_a_chip_that_hides_the_selected_helper_closes_its_panel(tmp_path):
+    out = chips(tmp_path, spec(), [{"fire": 7001}, {"fire": 7003}])   # Mine, then All laptops
+    mine, again = out["steps"]
+    assert 'class="hpanel"' in out["screen"] and "theo-codex-1" in panel(out)
+    assert names(mine["screen"]) == ["maya-opencode"] and 'class="hpanel"' not in mine["screen"]
+    assert 'class="hpanel"' in again["screen"] and "theo-codex-1" in panel(again)
+
+
+def test_a_chip_that_keeps_the_selected_helper_keeps_its_panel(tmp_path):
+    out = chips(tmp_path, spec(), [{"fire": 7002}])   # Not heard: theo-codex-1 is the only one
+    assert names(out["steps"][0]["screen"]) == ["theo-codex-1"] and "theo-codex-1" in panel(out["steps"][0])
+
+
+def test_a_filter_with_no_rows_shows_one_line_under_the_header(tmp_path):
+    out = chips(tmp_path, spec(everyone_heard=True), [{"fire": 7002}])
+    html = out["steps"][0]["screen"]
+    assert html.count("No AI helpers here.") == 1 and groups(html) == []
+    assert '<div class="hp-empty t3 s12">No AI helpers here.</div></div>' in html
+    assert "No AI helpers here." not in go(spec(everyone_heard=True))["screen"]
+
+
+def test_names_and_laptops_sort_naturally():
+    many = [helper("a%d" % n, "helper-%d" % n, "codex", None, lap, []) for n, lap in
+            [(10, "laptop-10"), (2, "laptop-10"), (1, "laptop-2"), (11, "laptop-2"), (9, "maya")]]
+    html = go(spec(helpers=many))["screen"]
+    assert groups(html) == ["maya 1 (this laptop)", "laptop-2 2", "laptop-10 2"]
+    assert names(html) == ["helper-9", "helper-1", "helper-11", "helper-2", "helper-10"]
+
+
+def test_a_long_name_and_task_are_cut_to_one_line_with_the_full_text_in_a_title():
+    long_name = "maya-" + "opencode-" * 12 + "end"
+    long_task = ", ".join("Task number %d with a long title" % n for n in range(6))
+    mine = helper("agent-long", long_name, "opencode", None, "maya", long_task.split(", "))
+    out = go(spec(helpers=[mine]))
+    html = out["screen"]
+    assert 'class="hp-name" title="%s">%s</span><span class="mine">yours</span>' % (long_name, long_name) in html
+    assert '<span class="hp-cut" title="%s">%s</span>' % (long_task, long_task) in html
+    s = spec(helpers=[mine]); s["hash"] = "#/helpers/agent-long"
+    p = panel(go(s))
+    assert 'class="hp-pname" title="%s"' % long_name in p and long_task in p
+    css = open("src/gatekeeper/app/screen-helpers.css", encoding="utf-8").read()
+    assert ".hp-cut,.hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap" in css
+
+
+def test_a_ticking_value_changes_in_its_own_element_and_the_rest_is_not_replaced():
+    out = go(dict(spec(), steps=[{"clock": 2000}, {"interval": True}, {"clock": 5000}, {"interval": True}]))
+    a, b = out["steps"][1], out["steps"][3]
+    assert a["raw"] == b["raw"] and a["els"]["hp-wait-0"] != b["els"]["hp-wait-0"]
+    assert a["els"]["hp-pwait"] != b["els"]["hp-pwait"]
+    assert out["els"]["hp-wait-0"] == "53 s" and out["els"]["hp-pwait"] == "53 s"
+    assert re.search(r'waiting <span class="hp-tick" id="hp-wait-0">53 s</span>', out["screen"])
+
+
+def test_leaving_the_screen_and_coming_back_starts_fresh(tmp_path):
+    out = chips(tmp_path, spec(), [{"fire": 7001}, {"click": "#/helpers"}, {"hash": "#/graph"}, {"hash": "#/helpers"}])
+    mine, x, graph, back = out["steps"]
+    assert len(names(back["screen"])) == 5
+    assert '<span class="chip on" data-hp-filter="all">All laptops</span>' in back["tb"]
+    assert 'class="hpanel"' in back["screen"] and "theo-codex-1" in panel(back)
+    assert 'class="split"' in graph["screen"] and 'class="hpanel"' not in graph["screen"]
+    assert out["errors"] == []
+
+
+def test_the_x_when_the_panel_was_opened_by_a_row_still_closes_it():
+    out = go(dict(spec(), steps=[{"click": "#/helpers/agent-priya-claude1"}, {"click": "#/helpers"}]))
+    assert 'class="hpanel"' in out["steps"][0]["screen"] and 'class="hpanel"' not in out["steps"][1]["screen"]

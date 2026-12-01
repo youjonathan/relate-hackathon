@@ -1,3 +1,20 @@
 /* the AI helpers screen's own lines (class names start with hp-) */
 .hp-row{cursor:pointer}
 .hpanel .ib[data-go],.hpanel .btn[data-go],.tb .chip[data-hp-filter]{cursor:pointer}
+/* the table scrolls with its header held; rows keep their drawn height; columns keep their drawn widths */
+.hp-table{overflow-y:auto;overflow-x:hidden}
+.hp-table .th{position:sticky;top:0;z-index:1;background:var(--panel)}
+.hp-table .h6{grid-template-columns:168px 92px 126px 104px 80px 156px}
+.hp-row{flex:none}
+.hp-cut,.hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.hp-row .nm .av,.hp-row .nm .mine{flex:none}
+.hp-empty{padding:12px 4px}
+/* the panel scrolls; long text stays inside it */
+.hpanel{overflow-y:auto}
+.hpanel .ph{flex:none}
+.hp-pname{flex:1}
+.hpanel .ph .ib{flex:none}
+.hpanel .pr .v{overflow-wrap:anywhere}
+.hp-text{overflow-wrap:anywhere}
+.hpanel .acts>.btn.ghost:first-child{margin-left:-8px}
+.hpanel>*{flex:none}
