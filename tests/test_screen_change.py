@@ -395,3 +395,13 @@ def test_the_screen_leaves_no_console_errors_and_survives_missing_data():
     out = run_screen(spec(extra={"/api/graph?version=" + V2: None, "/api/helpers": {"helpers": []}}, recs=[]))
     assert out["errors"] == [] and "d-title" in out["screen"]
     assert "No step since" not in out["screen"] and "Copy a message for its owner" in out["screen"]
+
+
+def test_going_to_another_version_stops_the_old_watches_and_starts_new_ones():
+    def counts(steps):
+        f = run_screen(dict(spec(), steps=steps))["fetched"]
+        return {p: f.count(p) for p in ("/api/changes/" + V2, "/api/graph?version=" + V2, "/api/changes/" + V1, "/api/graph?version=" + V1)}
+    once = counts([{"click": f"#/change/{V1}"}])
+    more = counts([{"click": f"#/change/{V1}"}, {"fire": 2000}, {"fire": 2000}])
+    assert more["/api/changes/" + V2] == once["/api/changes/" + V2] and more["/api/graph?version=" + V2] == once["/api/graph?version=" + V2]
+    assert more["/api/changes/" + V1] > once["/api/changes/" + V1] and more["/api/graph?version=" + V1] > once["/api/graph?version=" + V1]
