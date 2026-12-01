@@ -839,9 +839,16 @@ def cmd_change_draft(args) -> int:
                     for t in args.add or []]
             adds += [(actions.new_item_id("Choice", copy.name), parent, t)
                      for parent, t in args.add_under or []]
+            notes = [(i, t) for i, (_, t) in zip(
+                changes.name_parts([p for p, _ in args.part_note or []], adds),
+                args.part_note or [])]
+            drops = [(i, r, w) for i, (_, r, w) in zip(
+                changes.name_parts([d[0] for d in args.drop_reason or []], adds),
+                args.drop_reason or [])]
             text = changes.build_statement(
                 args.person, copy.name, version, idea, args.sentence, args.reason,
-                args.replaces or "", stays, goes, adds, args.idea_title or None)
+                args.replaces or "", stays, goes, adds, args.idea_title or None,
+                args.product, notes, drops)
             st = changes.parse_statement(text)
             changes.check_facts(st, store.change_facts(st), copy.name)
             if (big := changes.size_problem(text, args.person, copy.name)) is not None:
@@ -869,6 +876,25 @@ def cmd_change_draft(args) -> int:
     for line in _preview_lines(result, st.replaces):
         print(line)
     return 0
+
+
+class _DropReason(argparse.Action):
+    """`--drop-reason PART REASON`: kept as `[part, reason, ""]`; `--words` fills the last."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        got = list(getattr(namespace, self.dest, None) or [])
+        got.append([values[0], values[1], ""])
+        setattr(namespace, self.dest, got)
+
+
+class _Words(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        got = getattr(namespace, self.dest, None)
+        if not got:
+            parser.error("--words follows a --drop-reason, which it belongs to")
+        if got[-1][2]:
+            parser.error("--words is given twice for one --drop-reason")
+        got[-1][2] = values
 
 
 # ---- argument parsing -----------------------------------------------------------------
@@ -1020,6 +1046,16 @@ def build_parser() -> argparse.ArgumentParser:
                     help="a new choice, part of the new version")
     sp.add_argument("--add-under", action="append", nargs=2, metavar=("PARENT_ID", "TITLE"),
                     help="a new choice, part of a choice that stays")
+    sp.add_argument("--product", metavar="TEXT",
+                    help="what the product is as of this change (signed with the change)")
+    sp.add_argument("--part-note", action="append", nargs=2, metavar=("PART", "TEXT"),
+                    help="a short description of a part of this version; PART is its id, or "
+                         "the title of a part added in this draft")
+    sp.add_argument("--drop-reason", nargs=2, metavar=("PART", "REASON"), action=_DropReason,
+                    help="why a part this change drops is dropped; PART as for --part-note; "
+                         "follow it with --words to give the team's words it came from")
+    sp.add_argument("--words", metavar="TEXT", action=_Words, dest="drop_reason",
+                    help="the team's words behind the --drop-reason just before it")
 
     sp = add("demo-setup", cmd_demo_setup,
              "make the two-copy demo (laptop, cloud, shared); makes an owner key if there is none")

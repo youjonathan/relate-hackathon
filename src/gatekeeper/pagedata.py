@@ -30,7 +30,10 @@ CHANGES = (
     "MATCH (v:Version) OPTIONAL MATCH (v)-[:SIGNED_BY]->(s:Person) OPTIONAL MATCH (v)-[:OF]->(i:Idea) "
     "OPTIONAL MATCH (v)-[:REPLACES]->(o:Version) "
     "RETURN v.id AS id, v.sentence AS sentence, v.reason AS reason, v.at AS at, s.name AS signer, "
+    "v.product AS product, v.part_notes AS part_notes, v.drop_reasons AS drop_reasons, "
     f"i.id AS idea_id, i.title AS idea, collect(o.id) AS replaces, {_CURRENT} AS current ORDER BY id")
+
+PART_NAMES = "MATCH (c:Choice) WHERE c.id IN $ids RETURN c.id AS id, c.title AS title"
 
 AGENTS = (
     "MATCH (a:Agent) OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
@@ -189,6 +192,22 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _saved_list(text, width: int) -> list[list[str]]:
+    """What a Version keeps in `part_notes` or `drop_reasons`: a JSON list of lists of text; an
+    empty list when the field is absent or is not that."""
+    if not isinstance(text, str):
+        return []
+    try:
+        got = json.loads(text)
+    except ValueError:
+        return []
+    if not isinstance(got, list) or not all(
+            isinstance(e, list) and len(e) == width and all(isinstance(x, str) for x in e)
+            for e in got):
+        return []
+    return got
+
+
 def _plural(n: int, word: str) -> str:
     if n == 1:
         return f"{n} {word}"
@@ -329,13 +348,37 @@ class PageData:
         for r in rows:
             if r["current"] and r["idea_id"] is not None:
                 forked[r["idea_id"]] = forked.get(r["idea_id"], 0) + 1
+        extras = self._product_fields(rows)
         out = []
         for r in rows:
             out.append({"id": r["id"], "sentence": r["sentence"], "reason": r["reason"],
                         "signer": r["signer"], "at": r["at"], "replaces": sorted(r["replaces"]),
                         "current": bool(r["current"]), "idea": r["idea"], "idea_id": r["idea_id"],
-                        "idea_forked": r["idea_id"] is not None and forked.get(r["idea_id"], 0) > 1})
+                        "idea_forked": r["idea_id"] is not None and forked.get(r["idea_id"], 0) > 1,
+                        **extras[r["id"]]})
         out.sort(key=lambda v: (v["at"] or "", v["id"]), reverse=True)
+        return out
+
+    def _product_fields(self, rows: list[dict]) -> dict[str, dict]:
+        """For each version row: `product` (text or None), `part_notes` (part id, part name,
+        text) and `drop_reasons` (part id, part name, reason, words), as the signed change saved
+        them; empty when the version has none."""
+        decoded: dict[str, tuple[list, list]] = {}
+        ids: set[str] = set()
+        for r in rows:
+            notes = _saved_list(r["part_notes"], 2)
+            drops = _saved_list(r["drop_reasons"], 3)
+            decoded[r["id"]] = (notes, drops)
+            ids |= {e[0] for e in notes + drops}
+        names = {c["id"]: c["title"] for c in self._rows(PART_NAMES, {"ids": sorted(ids)})} if ids else {}
+        out = {}
+        for r in rows:
+            notes, drops = decoded[r["id"]]
+            out[r["id"]] = {
+                "product": r["product"],
+                "part_notes": [{"part": p, "name": names.get(p), "text": t} for p, t in notes],
+                "drop_reasons": [{"part": p, "name": names.get(p), "reason": why, "words": w}
+                                 for p, why, w in drops]}
         return out
 
     def changes(self) -> dict:
@@ -353,6 +396,12 @@ class PageData:
         return self._read(lambda: self._change(version_id))
 
     def _change(self, version_id: str) -> dict:
+        found = self._change_sorted(version_id)
+        mine = [r for r in self._rows(CHANGES) if r["id"] == version_id]
+        found.update(self._product_fields(mine)[version_id] if mine else {})
+        return found
+
+    def _change_sorted(self, version_id: str) -> dict:
         try:
             res = sorting.sort_version(self.conn, version_id)
         except ValueError as e:

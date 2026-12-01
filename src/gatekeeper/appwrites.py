@@ -22,7 +22,8 @@ from .pagedata import PageData, PageDataError
 from .schema import ITEM_ID
 from .store import Store
 
-FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add", "add_under"}
+FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add", "add_under",
+          "product", "part_notes", "drop_reasons"}
 PREVIEW_WAIT = 20.0
 SIGN_WAIT = 60.0
 
@@ -66,6 +67,14 @@ class _Plain:
 def _strings(value, what: str) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise WriteError(400, f"{what} must be a list of text")
+    return value
+
+
+def _tuples(value, what: str, low: int, high: int, shape: str) -> list[list[str]]:
+    if not isinstance(value, list) or not all(
+            isinstance(p, list) and low <= len(p) <= high and all(isinstance(x, str) for x in p)
+            for p in value):
+        raise WriteError(400, f"{what} must be a list of {shape}")
     return value
 
 
@@ -174,6 +183,11 @@ class AppWrites:
                 isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p)
                 for p in add_under):
             raise WriteError(400, "add_under must be a list of [parent id, title] pairs")
+        product = _text(body, "product", "") or None
+        part_notes = _tuples(body.get("part_notes", []), "part_notes", 2, 2,
+                             "[part id or title, text] pairs")
+        drop_reasons = _tuples(body.get("drop_reasons", []), "drop_reasons", 2, 3,
+                               "[part id or title, reason] or [part id or title, reason, words]")
         if replaces and idea_title:
             raise WriteError(400, "an idea's first version replaces nothing: give idea_title "
                                   "or replaces, not both")
@@ -205,9 +219,13 @@ class AppWrites:
                 adds = [(actions.new_item_id("Choice", name), version, t) for t in add]
                 adds += [(actions.new_item_id("Choice", name), parent, t)
                          for parent, t in add_under]
-                text = changes.build_statement(person, name, version, the_idea, sentence,
-                                               reason, replaces, stays, goes, adds,
-                                               idea_title or None)
+                note_ids = changes.name_parts([n[0] for n in part_notes], adds)
+                drop_ids = changes.name_parts([d[0] for d in drop_reasons], adds)
+                text = changes.build_statement(
+                    person, name, version, the_idea, sentence, reason, replaces, stays, goes,
+                    adds, idea_title or None, product,
+                    [(i, n[1]) for i, n in zip(note_ids, part_notes)],
+                    [(i, d[1], d[2] if len(d) == 3 else "") for i, d in zip(drop_ids, drop_reasons)])
                 st = changes.parse_statement(text)
                 changes.check_facts(st, store.change_facts(st), name)
                 if (big := changes.size_problem(text, person, name)) is not None:

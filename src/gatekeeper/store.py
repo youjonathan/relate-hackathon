@@ -324,7 +324,25 @@ class Store:
         versions = self._conn.execute(
             "MATCH (v:Version)-[:OF]->(:Idea {id: $i}) RETURN count(v) AS c",
             {"i": st.idea}).fetchall()[0]["c"]
-        return ChangeFacts(kind_of, choices, idea, versions)
+        kept: frozenset[str] = frozenset()
+        dropped: frozenset[str] = frozenset()
+        if st.replaces and (st.part_notes or st.drop_reasons):
+            kept = frozenset(self._nested(st.stays)) - set(st.goes)
+            dropped = frozenset(self._nested(st.goes)) - kept
+        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped)
+
+    def _nested(self, roots) -> list[str]:
+        """The choices given and every choice nested under one of them (PART_OF a choice), one
+        link at a time."""
+        found = list(dict.fromkeys(roots))
+        frontier = list(found)
+        while frontier:
+            rows = self._conn.execute(
+                "MATCH (c:Choice)-[:PART_OF]->(p:Choice) WHERE p.id IN $frontier "
+                "RETURN DISTINCT c.id AS id", {"frontier": frontier}).fetchall()
+            frontier = [r["id"] for r in rows if r["id"] not in found]
+            found += frontier
+        return found
 
     def snapshot(self) -> dict:
         """A canonical, sorted, JSON-safe dump of the whole graph.
