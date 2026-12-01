@@ -1,0 +1,370 @@
+"""Takes a still picture of each of the app's screens on the saved example, at the design's moment.
+
+Run from the repo root:
+    /opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH]
+
+It plays demo/sessions/example into a new folder under $TMPDIR, serves the played copy with the
+page server (--person maya) and takes 1440 x 900 pictures in headless Chromium (time zone UTC) of
+Product, Product with a part pressed, a change's page, AI helpers, Graph and Notes, 48 seconds after
+Maya signed version 2 (theo-codex-1 not yet heard). A second play that holds only version 1 gives
+Product before the change. It writes stills.log beside the pictures. Everything it starts is stopped
+by process id, also on Ctrl-C (tools/screen-stills/README.md).
+"""
+import argparse
+import datetime
+import glob
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+
+# Pace of the two plays (docs/replay.md; all times UTC). Records up to 11:01:30 are written at once;
+# the first play then runs in real time to 11:02:48 and, after that, so slowly that no later record
+# arrives while the pictures are taken. The second play stops at 11:01:30 in the same way.
+PACE_AFTER = "instant until 11:01:30, 1x until 11:02:48, 0.0001x"
+PACE_BEFORE = "instant until 11:01:30, 0.0001x"
+SESSION = "demo/sessions/example"
+MOMENT = datetime.timedelta(hours=11, minutes=2, seconds=48)   # session time of the pictures, UTC
+LIMIT = 90         # seconds any single wait may take
+WIDTH, HEIGHT = 1440, 900
+CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
+SHELL_PATH = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
+REPO = os.getcwd()
+LATE_HELPER = "theo-codex-1"
+
+children = []      # (name, Popen), stopped in the end
+folders = []       # the tool's own temporary folders, deleted in the end
+log_lines = []
+
+
+class Failure(Exception):
+    pass
+
+
+def say(line):
+    log_lines.append(line)
+    print(line, flush=True)
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def start(name, args, log_path=None):
+    """Starts a child with the repo's Python; its output goes to `log_path`, or is read by the caller."""
+    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1")
+    sink = open(log_path, "w", encoding="utf-8") if log_path else subprocess.PIPE
+    p = subprocess.Popen([os.path.join(REPO, ".venv/bin/python")] + args, cwd=REPO, env=env,
+                         stdout=sink, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    if log_path:
+        sink.close()
+    children.append((name, p))
+    say("Started the %s (process %d)." % (name, p.pid))
+    return p
+
+
+class PlayLog:
+    """Reads the play's lines as they come, so its pipe never fills."""
+
+    def __init__(self, proc):
+        self.lines = []
+        self.thread = threading.Thread(target=self._read, args=(proc,), daemon=True)
+        self.thread.start()
+
+    def _read(self, proc):
+        for line in proc.stdout:
+            self.lines.append(line.rstrip())
+
+
+interrupted = []   # set by the SIGTERM and SIGINT handlers; every wait below raises it in ordinary code
+
+
+def check_interrupt():
+    if interrupted:
+        raise KeyboardInterrupt()
+
+
+def nap(seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+        check_interrupt()
+    check_interrupt()
+
+
+def wait_until(test, what, limit=LIMIT, step=0.1):
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        got = test()
+        if got:
+            return got
+        nap(step)
+    raise Failure("Gave up after %d s waiting for %s." % (limit, what))
+
+
+def get_json(port, path):
+    with urllib.request.urlopen("http://localhost:%d%s" % (port, path), timeout=5) as r:
+        return json.load(r)
+
+
+def parse_time(text):
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def session_clock(port):
+    """The session's clock now, as the app works it out from /api/copies (docs/app-screens.md); None before records arrive."""
+    c = get_json(port, "/api/copies")
+    served = parse_time(c["served_at"])
+    best = None
+    for o in c.get("others") or []:
+        if o.get("newest_record_at") and o.get("last_received_at"):
+            t = parse_time(o["newest_record_at"]) + (served - parse_time(o["last_received_at"]))
+            best = t if best is None or t > best else best
+    if (c.get("own_records") or 0) > 0 and (best is None or served > best):
+        best = served
+    return best
+
+
+def pick_browser(pw, given):
+    """Returns (executable path or None, one line saying which browser and why)."""
+    if given:
+        if not os.path.isfile(given):
+            raise Failure("The browser given with --browser does not exist: %s" % given)
+        return given, "Using the browser given with --browser: %s." % given
+    own = re.search(r"-(\d+)/", pw.chromium.executable_path)
+    mine = os.path.join(CACHE, "chromium_headless_shell-%s" % own.group(1), SHELL_PATH) if own else ""
+    if os.path.isfile(mine):
+        return None, "Using Playwright's own Chromium headless shell (build %s)." % own.group(1)
+    builds = sorted(glob.glob(os.path.join(CACHE, "chromium_headless_shell-*", SHELL_PATH)),
+                    key=lambda p: int(re.search(r"shell-(\d+)/", p).group(1)))
+    if not builds:
+        raise Failure("No Chromium headless shell found in %s; install one with Playwright or give one with --browser PATH." % CACHE)
+    return builds[-1], ("Using the newest Chromium headless shell in Playwright's cache, build %s, because Playwright's own "
+                        "(build %s) is not there." % (re.search(r"shell-(\d+)/", builds[-1]).group(1), own.group(1) if own else "?"))
+
+
+def stop_children():
+    for name, p in reversed(children):
+        if p.poll() is None:
+            p.terminate()
+    for name, p in reversed(children):
+        try:
+            p.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait(timeout=10)
+    gone = all(p.poll() is not None for _, p in children)
+    say("Stopped %s: %s." % (", ".join("%s (process %d)" % (n, p.pid) for n, p in children) or "nothing",
+                             "all have exited" if gone else "SOME ARE STILL RUNNING"))
+    return gone
+
+
+def play_and_serve(label, pace, port):
+    """Plays the example at `pace` into a new folder and serves the played copy; returns (play, folder)."""
+    folder = tempfile.mkdtemp(prefix="screen-stills-", dir=os.environ.get("TMPDIR") or "/tmp")
+    folders.append(folder)
+    play = start("%s play (pace \"%s\")" % (label, pace),
+                 ["-m", "gatekeeper.session", "play", SESSION, "--into", folder, "--pace", pace])
+    PlayLog(play)
+    wait_until(lambda: os.path.isdir(os.path.join(folder, "maya", "graph")) or play.poll() is not None,
+               "the played copy's graph folder", 40)
+    if play.poll() is not None:
+        raise Failure("The %s play stopped early." % label)
+    server = start("%s page server on port %d" % (label, port),
+                   ["-m", "gatekeeper.pageserver", os.path.join(folder, "maya"), "--port", str(port), "--person", "maya"],
+                   log_path=os.path.join(folder, "pageserver.log"))
+
+    def answers():
+        if server.poll() is not None:
+            raise Failure("The page server stopped early.")
+        try:
+            get_json(port, "/api/changes")
+            return True
+        except Exception:
+            return False
+    wait_until(answers, "the page server to answer /api/changes", 40, 0.2)
+    return play, folder
+
+
+# True when the screen in the page has finished drawing: the route's own marks are there, nothing says
+# "not built" (Notes may show either its content or that line), and no loading or empty state shows.
+READY = """(want) => {
+  const main = document.querySelector('.main');
+  if (!main || !document.fonts || document.fonts.status !== 'loaded') return false;
+  const nb = main.querySelector('.nb');
+  const text = main.innerText || '';
+  if (want.notes) return !!nb || text.trim().length > 40;
+  if (nb || /not built yet|No change with this id/.test(text)) return false;
+  if (!want.sel.every(s => !!main.querySelector(s))) return false;
+  return true;
+}"""
+
+
+def settled(page, want, what):
+    """Waits until the screen is ready and its HTML has not changed for about 0.6 s."""
+    state = {"last": None, "since": 0.0}
+
+    def test():
+        if not page.evaluate(READY, want):
+            state["last"] = None
+            return False
+        html = page.evaluate("() => document.querySelector('.main').innerHTML")
+        now = time.monotonic()
+        if html != state["last"]:
+            state["last"], state["since"] = html, now
+            return False
+        return now - state["since"] >= 0.6
+    wait_until(test, "the %s screen to finish drawing" % what, 40)
+
+
+def take(page, out, name, hash_, want, port, errors, play=None):
+    page.evaluate("(h) => { location.hash = h; }", hash_)
+    settled(page, want, name)
+    clock = session_clock(port)
+    path = os.path.join(out, name + ".png")
+    page.screenshot(path=path)
+    say("Took %s (%s) at session time %s UTC." % (path, hash_, clock.strftime("%H:%M:%S") if clock else "unknown"))
+    return clock
+
+
+def run(args):
+    out = os.path.abspath(args.out_dir)
+    os.makedirs(out, exist_ok=True)
+    errors = []
+    names = ["product", "product-part", "change", "helpers", "graph", "notes", "product-before"]
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        exe, why = pick_browser(pw, args.browser)
+        say(why)
+        browser = pw.chromium.launch(headless=True, executable_path=exe)
+        say("Started headless Chromium at %dx%d, time zone UTC." % (WIDTH, HEIGHT))
+        try:
+            def new_page(port):
+                context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+                page = context.new_page()
+                page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+                page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+                page.goto("http://localhost:%d/#/product" % port)
+                return context, page
+
+            # ---- version 2 signed, theo-codex-1 not heard ----
+            port = args.port or free_port()
+            play, folder = play_and_serve("first", PACE_AFTER, port)
+            changes = get_json(port, "/api/changes")["changes"]
+            wait_until(lambda: len(get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
+            changes = get_json(port, "/api/changes")["changes"]
+            v2 = [c for c in changes if c["current"]][0]
+            graph = get_json(port, "/api/graph?version=" + v2["id"])
+            parts = graph.get("parts") or {}
+            part = [i["id"] for i in graph["items"] if i["id"] in parts and i["name"] == "Calendar view"]
+            if not part:
+                raise Failure("Calendar view is not among the version's parts in /api/graph.")
+            part_id = part[0]
+            hl = [h for h in get_json(port, "/api/helpers")["helpers"] if h["name"] == LATE_HELPER]
+            if not hl:
+                raise Failure("%s is not among /api/helpers." % LATE_HELPER)
+            helper_id = hl[0]["id"]
+            say("Version 2 is %s; Calendar view is %s; the helper is %s." % (v2["id"], part_id, helper_id))
+            context, page = new_page(port)
+            enc = lambda s: urllib.request.quote(s, safe="")
+            def at_moment():
+                c = session_clock(port)
+                return c is not None and c - c.replace(hour=0, minute=0, second=0, microsecond=0) >= MOMENT - datetime.timedelta(seconds=2)
+            wait_until(at_moment, "the session clock to reach 11:02:46", 150, 0.2)
+            say("The session clock has reached the moment; taking the pictures.")
+            moment = []
+            moment.append(take(page, out, "product", "#/product", {"sel": [".pr-lists", ".pr-late"]}, port, errors))
+            moment.append(take(page, out, "product-part", "#/product/" + enc(part_id), {"sel": [".pr-lists"]}, port, errors))
+            moment.append(take(page, out, "change", "#/change/" + enc(v2["id"]), {"sel": [".ch-task"]}, port, errors))
+            moment.append(take(page, out, "helpers", "#/helpers/" + enc(helper_id), {"sel": [".hp-name"]}, port, errors))
+            moment.append(take(page, out, "graph", "#/graph", {"sel": [".gwrap .gcard", "[data-helper]"]}, port, errors))
+            moment.append(take(page, out, "notes", "#/notes", {"notes": True, "sel": []}, port, errors))
+            context.close()
+            stop_children_of(play, "first play")
+            clocks = [m for m in moment if m]
+            if clocks:
+                say("Pictures taken between session time %s and %s UTC (aimed at %s, 48 s after the signing at 11:02:00)."
+                    % (clocks[0].strftime("%H:%M:%S"), clocks[-1].strftime("%H:%M:%S"), str(MOMENT)))
+
+            # ---- version 1 only ----
+            port2 = free_port()
+            play2, folder2 = play_and_serve("second", PACE_BEFORE, port2)
+            wait_until(lambda: len(get_json(port2, "/api/changes")["changes"]) == 1, "version 1 alone in /api/changes", 60, 0.3)
+            context, page = new_page(port2)
+            take(page, out, "product-before", "#/product", {"sel": [".pr-lists"]}, port2, errors)
+            context.close()
+        finally:
+            browser.close()
+    return errors, [os.path.join(out, n + ".png") for n in names]
+
+
+def stop_children_of(proc, label):
+    """Stops one child early by its process id (the first play, once its pictures are taken)."""
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Take a still picture of each app screen on the saved example.")
+    ap.add_argument("out_dir")
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
+    args = ap.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: interrupted.append("TERM"))
+    signal.signal(signal.SIGINT, lambda *_: interrupted.append("INT"))
+    code = 0
+    files = []
+    try:
+        errors, files = run(args)
+        console = [e for e in errors if e.startswith(("console", "page error"))]
+        say("Page console errors: %s." % ("none" if not console else "; ".join(console)))
+        missing = [f for f in files if not os.path.isfile(f)]
+        for f in missing:
+            say("PROBLEM: no picture %s" % f)
+        for e in errors:
+            say("PROBLEM: " + e)
+        code = 1 if errors or missing else 0
+        if not code:
+            say("Pictures: " + ", ".join(files))
+    except Failure as e:
+        say("Failed: %s" % e)
+        code = 1
+    except KeyboardInterrupt:
+        say("Interrupted.")
+        code = 1
+    except Exception as e:
+        say("Failed: %s: %s" % (type(e).__name__, e))
+        code = 1
+    finally:
+        if not stop_children():
+            code = 1
+        for d in folders:
+            shutil.rmtree(d, ignore_errors=True)
+        say("Removed the temporary folders.")
+        try:
+            with open(os.path.join(os.path.abspath(args.out_dir), "stills.log"), "w", encoding="utf-8") as fh:
+                fh.write("\n".join(log_lines) + "\n")
+        except OSError:
+            pass
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()
