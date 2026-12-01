@@ -12,9 +12,10 @@ carrier key and Maya's passkey are made from fixed words in this file, and the c
 fixed script, so two runs give the same records byte for byte. The passkey is a software
 passkey (`passkeys.SoftwarePasskey`): its private key is an ordinary object any program
 can read, so it protects nothing. None of these private keys is ever written to the saved
-session. Where each text comes from is in `docs/replay.md`: version 1's sentence and version
-2's reason are the team setup plan's own words; version 1 has no reason, as the plan
-gives none and an idea's first version may have none.
+session. Where each text comes from is in `docs/replay.md`: version 2's reason is the team
+setup plan's own words; version 1 has no reason, as the plan gives none and an idea's first
+version may have none; the sentences, the product statements, the descriptions and the
+reasons for dropping a part are the design's.
 """
 
 import argparse
@@ -50,11 +51,41 @@ HELPER_ALLOW = [
     "link Work SERVES Choice", "link Work CHANGED File", "link Heard OF Version",
     "link Agent HEARD Heard", "link Agent TOOK Work", "link Choice NEEDS Choice",
 ]
-IDEA_TITLE = "volunteer shift app"  # as team_example.py writes it
-V1_SENTENCE = "Shift Match: an app where volunteers pick food-bank shifts"  # the team setup plan
+IDEA_TITLE = ex.IDEA_TITLE
+V1_SENTENCE = "Volunteers pick food-bank shifts on a calendar, in an app."  # the design's words
 V1_REASON = ""  # an idea's first version may have no reason
 V2_REASON = ("most of their volunteers are over 60 and will not install an app; "
              "they answer text messages")  # the team setup plan
+# What the product is as of each version, a description for each part and a reason for each
+# dropped part, word for word from the design's Product screen (Evidence/Page design 2026-11-28/).
+# Parts are named by their key in team_example.CHOICES; _cid turns a key into the part's id.
+V1_PRODUCT = ("A food bank fills its volunteer shifts in an app. Volunteers sign in with Google and pick "
+              "shifts on a calendar; organizers see who is coming on a dashboard.")
+V1_PART_NOTES = {
+    "calendar-view": "Volunteers pick a shift on a calendar.",
+    "drag-to-swap": "A volunteer drags a shift onto someone else to swap.",
+    "google-sign-in": "Volunteers sign in with a Google account.",
+    "reminders": "A reminder the day before a shift.",
+    "dashboard": "Organizers see every shift and who is coming.",
+    "shift-matching": "Where shifts and sign-ups are kept.",
+    "groundwork": "The project's setup.",
+}
+V2_PRODUCT = ("A food bank fills its volunteer shifts by text message. A volunteer gets a text about an open "
+              "shift and replies YES to take it; organizers see who is coming on a dashboard.")
+V2_PART_NOTES = {
+    "texts": "A volunteer gets a text about an open shift and replies YES to take it.",
+    "reminders": "A text the day before a shift, sent to the volunteer's phone number.",
+    "dashboard": "Organizers see every shift and who is coming.",
+    "shift-matching": "Where shifts and sign-ups are kept.",
+    "groundwork": "The project's setup.",
+}
+# (part, reason, the team's words it came from); the design gives no words for Drag-to-swap
+V2_DROP_REASONS = [
+    ("calendar-view", "Volunteers no longer use an app, so there is no calendar to pick from.",
+     "Nobody at the food bank is going to install an app."),
+    ("drag-to-swap", "Dropped with Calendar view.", ""),
+    ("google-sign-in", "Volunteers are known by their phone number now.", "we don't need Google sign-in at all"),
+]
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
                   "theo-codex-2": "theo", "maya-opencode": "maya"}
@@ -180,7 +211,8 @@ def build(work: Path, target: Path) -> Path:
             adds = [(_cid(c), v1, titles[c]) for c, p in ex.PART_OF if p == ex.VERSION_1]
             adds += [(_cid(c), _cid(p), titles[c]) for c, p in ex.PART_OF if p in titles]
             s.sign(changes.build_statement("maya", "maya", v1, idea, V1_SENTENCE, V1_REASON, "", (), (),
-                                           adds, IDEA_TITLE))
+                                           adds, IDEA_TITLE, V1_PRODUCT,
+                                           [(_cid(c), t) for c, t in V1_PART_NOTES.items()]))
             s.swap()
             ids = {}  # agent id -> item id; file path -> item id
             for copy, start in (("theo", 5), ("priya", 6), ("maya", 7)):
@@ -219,7 +251,9 @@ def build(work: Path, target: Path) -> Path:
             stays = [_cid(c) for c in ("shift-matching", "dashboard", "reminders", "groundwork")]
             goes = [_cid(c) for c in ("calendar-view", "google-sign-in")]
             s.sign(changes.build_statement("maya", "maya", v2, idea, ex.VERSION_2_SENTENCE, V2_REASON, v1,
-                                           stays, goes, [(_cid("texts"), v2, titles["texts"])]))
+                                           stays, goes, [(_cid("texts"), v2, titles["texts"])], None, V2_PRODUCT,
+                                           [(_cid(c), t) for c, t in V2_PART_NOTES.items()],
+                                           [(_cid(c), why, words) for c, why, words in V2_DROP_REASONS]))
             s.swap()
             # seven seconds later the helpers that hear version 2 do so (Theo's first one is away until 11:08:00)
             s.at("11:02:07")
