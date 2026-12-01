@@ -15,8 +15,10 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import changes as changes_mod
+from . import labels as labels_mod
 from . import sorting
-from .records import RecordError, parse_entry
+from .records import RecordError, parse_entry, saw
 from .kinds import loads as load_kinds
 from .kinds import shop as shop_kinds
 
@@ -206,6 +208,39 @@ def _saved_list(text, width: int) -> list[list[str]]:
             for e in got):
         return []
     return got
+
+
+def _laptops_of(taken: list[dict], version_id: str, at: str | None) -> tuple[list[dict], str]:
+    """Each laptop whose records the change log holds, and whether it had the version: the
+    signing laptop at the version's own time, any other at the time of its first record
+    (lowest `seq`) whose `seen` covers the signing record, else null. Signer first, then by
+    time, nulls last, then by name. Also the coverage words."""
+    signing = []
+    for rec in taken:
+        act = rec["action"]
+        if act.get("action") != "change_of_mind":
+            continue
+        try:
+            st = changes_mod.parse_statement(act["statement"])
+        except changes_mod.ChangeError:
+            continue
+        if st.version == version_id:
+            signing.append(rec)
+    names = sorted({rec["copy"] for rec in taken})
+    words = f"{_plural(len(names), 'laptop')} found in {_plural(len(taken), 'log record')} read"
+    if not signing:
+        return [], f"no laptops listed: the change log holds no signing record for {version_id} ({words})"
+    sign = min(signing, key=lambda r: (r["copy"], r["seq"]))
+    out = []
+    for name in names:
+        if name == sign["copy"]:
+            out.append({"copy": name, "signed_here": True, "has_it_at": at})
+            continue
+        heard = [r for r in taken if r["copy"] == name and saw(r, sign)]
+        first = min(heard, key=lambda r: r["seq"]) if heard else None
+        out.append({"copy": name, "signed_here": False, "has_it_at": first["at"] if first else None})
+    out.sort(key=lambda l: (not l["signed_here"], l["has_it_at"] is None, l["has_it_at"] or "", l["copy"]))
+    return out, words
 
 
 def _plural(n: int, word: str) -> str:
@@ -399,7 +434,30 @@ class PageData:
         found = self._change_sorted(version_id)
         mine = [r for r in self._rows(CHANGES) if r["id"] == version_id]
         found.update(self._product_fields(mine)[version_id] if mine else {})
+        entries = self._log_entries()[0]  # the log is read once for this answer
+        taken = [e["record"] for e in entries if e.get("kind") in ("own", "received")]
+        found["laptops"], laptops_note = _laptops_of(taken, version_id, mine[0]["at"] if mine else None)
+        built_note = self._add_built(found, entries, version_id)
+        if entries:  # an empty log has nothing to cover
+            found["coverage"] += f"; {laptops_note}; {built_note}"
         return found
+
+    @staticmethod
+    def _add_built(found: dict, entries: list[dict], version_id: str) -> str:
+        """Give each helper `built` (the works it took under the version's idea, each with its
+        label) and `built_before_heard`; return the coverage words."""
+        try:
+            got = labels_mod.labels_of(entries, version_id)
+        except labels_mod.LabelError:
+            got = None
+        for h in found["helpers"]:
+            titles = {w["id"]: w["title"] for w in h["works"]}
+            h["built"] = [{"work": w.work, "title": titles.get(w.work, w.work), "label": w.label}
+                          for w in (got.labels if got else ()) if w.agent == h["id"]]
+            h["built_before_heard"] = sum(1 for b in h["built"] if b["label"] == labels_mod.BEFORE_HEARD)
+        if got is None:
+            return "no pieces of work labelled: the change log holds no signing record for this version"
+        return f"{got.coverage()} labelled"
 
     def _change_sorted(self, version_id: str) -> dict:
         try:

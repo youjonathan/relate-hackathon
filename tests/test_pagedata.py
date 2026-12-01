@@ -457,3 +457,149 @@ def test_a_failure_inside_a_query_is_a_plain_error(copy_dir):
         with pytest.raises(PageDataError):
             data.conn.execute("MATCH (n RETURN")  # a refused statement is a plain error, not a crash
         assert data.conn.broken is False
+
+
+# ---- which laptops have a change, and what each helper built before it heard ----
+
+EXAMPLE_SESSION = ROOT / "demo" / "sessions" / "example"
+
+
+def played_example(tmp_path):
+    """The saved example played into a fresh copy (as tests/test_session.py plays it); its copy
+    folder is the viewer `maya-replay`, which writes no record of its own."""
+    from gatekeeper.session import play
+    root = tmp_path / "root"
+    play(EXAMPLE_SESSION, root, out=lambda line: None)
+    return root / "maya"
+
+
+def log_records(copy_dir):
+    return [json.loads(l)["record"] for l in (copy_dir / "changes.jsonl").read_text().splitlines()]
+
+
+def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
+    d = played_example(tmp_path)
+    recs = log_records(d)
+    sign = next(r for r in recs if r["copy"] == "maya" and r["action"]["action"] == "change_of_mind"
+                and "version-maya-2" in r["action"]["statement"])
+    with PageData(d) as data:
+        got = data.change("version-maya-2")
+    version_at = next(v["at"] for v in data_changes(d) if v["id"] == "version-maya-2")
+    assert [l["copy"] for l in got["laptops"]] == ["maya", "priya", "theo"]  # no viewer copy
+    assert got["laptops"][0] == {"copy": "maya", "signed_here": True, "has_it_at": version_at}
+    for l in got["laptops"][1:]:
+        first = min((r for r in recs if r["copy"] == l["copy"] and r["seen"].get("maya", 0) >= sign["seq"]),
+                    key=lambda r: r["seq"])
+        assert l["signed_here"] is False and l["has_it_at"] == first["at"]
+    times = [l["has_it_at"] for l in got["laptops"][1:]]
+    assert times == sorted(times)
+    assert "3 laptops found in 73 log records read" in got["coverage"]
+
+
+def data_changes(d):
+    with PageData(d) as data:
+        return data.changes()["changes"]
+
+
+def test_in_the_played_example_every_helper_built_its_one_work_before_the_change(tmp_path):
+    with PageData(played_example(tmp_path)) as data:
+        got = data.change("version-maya-2")
+    assert len(got["helpers"]) == 5
+    for h in got["helpers"]:
+        assert len(h["built"]) == 1 and h["built"][0]["label"] == "built before the change"
+        assert h["built"][0]["work"] == h["works"][0]["id"] and h["built"][0]["title"] == h["works"][0]["title"]
+        assert h["built_before_heard"] == 0
+    assert "all 5 pieces of work labelled" in got["coverage"]
+
+
+def sign_record(seq, copy, at, seen, version="version-maya-2"):
+    from gatekeeper.changes import build_statement
+    text = build_statement("maya", copy, version, "idea-maya", "by text", "no app", "", (), (),
+                           [("choice-maya-m", version, "Matching")], "Shift app")
+    act = {"action": "change_of_mind", "statement": text, "assertion": {}, "credential": "x"}
+    return {"seq": seq, "copy": copy, "helper": "maya", "at": at, "action": act, "seen": seen, "sig": "x"}
+
+
+def plain_record(seq, copy, at, seen, action):
+    return {"seq": seq, "copy": copy, "helper": f"{copy}-helper", "at": at, "action": action,
+            "seen": seen, "sig": "x"}
+
+
+def log_of(recs):
+    lines = ""
+    for n, r in enumerate(recs, 1):
+        lines += json.dumps({"at": "2026-11-28T13:00:00Z", "kind": "received", "n": n, "record": r},
+                            sort_keys=True, separators=(",", ":")) + "\n"
+    return lines
+
+
+ITEM = lambda kind, item_id, **f: {"action": "add_item", "kind": kind, "item_id": item_id, "fields": f}
+LINK = lambda name, a, b: {"action": "add_link", "link": name, "from_id": a, "to_id": b}
+
+
+def test_a_laptop_that_has_sent_nothing_since_the_change_has_no_time_and_comes_last():
+    recs = [sign_record(1, "maya", "2026-11-28T11:00:00Z", {}),
+            plain_record(1, "theo", "2026-11-28T10:00:00Z", {}, ITEM("Task", "task-theo-aaaaaaaa", title="t")),
+            plain_record(2, "theo", "2026-11-28T11:05:00Z", {"maya": 1}, ITEM("Task", "task-theo-bbbbbbbb", title="t")),
+            plain_record(3, "theo", "2026-11-28T11:06:00Z", {"maya": 1}, ITEM("Task", "task-theo-cccccccc", title="t")),
+            plain_record(1, "priya", "2026-11-28T11:30:00Z", {}, ITEM("Task", "task-priya-aaaaaaaa", title="t"))]
+    from gatekeeper.pagedata import _laptops_of
+    out, note = _laptops_of(recs, "version-maya-2", "2026-11-28T11:00:00Z")
+    assert out == [{"copy": "maya", "signed_here": True, "has_it_at": "2026-11-28T11:00:00Z"},
+                   {"copy": "theo", "signed_here": False, "has_it_at": "2026-11-28T11:05:00Z"},
+                   {"copy": "priya", "signed_here": False, "has_it_at": None}]
+    assert note == "3 laptops found in 5 log records read"
+
+
+def test_a_version_the_log_has_no_signing_record_for_lists_no_laptops(tmp_path):
+    recs = [plain_record(1, "theo", "2026-11-28T10:00:00Z", {}, ITEM("Task", "task-theo-aaaaaaaa", title="t"))]
+    d = make_copy(tmp_path / "copy", log_of(recs))
+    with PageData(d) as data:
+        got = data.change("version-2")
+    assert got["laptops"] == []
+    assert "no laptops listed" in got["coverage"] and "1 laptop found in 1 log record read" in got["coverage"]
+    assert all(h["built"] == [] and h["built_before_heard"] == 0 for h in got["helpers"])
+
+
+def test_a_replaced_version_has_laptops_and_no_helpers(tmp_path):
+    d = played_example(tmp_path)
+    with PageData(d) as data:
+        got = data.change("version-maya-1")
+    assert got["current"] is False and got["helpers"] == []
+    assert [l["copy"] for l in got["laptops"]] == ["maya", "priya", "theo"]
+    assert got["laptops"][0]["signed_here"] is True
+
+
+def test_a_helper_that_took_work_after_the_change_and_before_it_heard_built_before_it_heard(tmp_path):
+    """The same records as tests/test_labels.py: Laptop's first version, an agent, a work under it; then
+    the cloud's second version, then work Laptop took having read only the first records."""
+    from gatekeeper.changes import build_statement
+    idea = "idea-laptop-i1"
+
+    def change(version, replaces, copy, title=None):
+        text = build_statement("theo", copy, version, idea, "by text message", "no app", replaces,
+                               ("choice-laptop-matching",) if replaces else (), (),
+                               [] if replaces else [("choice-laptop-matching", version, "Shift tables")], title)
+        return {"action": "change_of_mind", "statement": text, "assertion": {}, "credential": "x"}
+
+    def work(first, w):
+        return [plain_record(first, "laptop", f"2026-11-28T11:0{first}:00Z", {"cloud": 1}, ITEM("Work", w, title="new")),
+                plain_record(first + 1, "laptop", f"2026-11-28T11:0{first}:30Z", {"cloud": 1},
+                             LINK("SERVES", w, "choice-laptop-matching")),
+                plain_record(first + 2, "laptop", f"2026-11-28T11:0{first}:40Z", {"cloud": 1},
+                             LINK("TOOK", "agent-laptop-a1", w))]
+    recs = [plain_record(1, "laptop", "2026-11-28T10:00:00Z", {}, change("version-laptop-v1", "", "laptop", "Shift Match")),
+            plain_record(2, "laptop", "2026-11-28T10:01:00Z", {}, ITEM("Agent", "agent-laptop-a1", name="a", tool="codex")),
+            plain_record(1, "cloud", "2026-11-28T10:30:00Z", {"laptop": 2}, change("version-cloud-v2", "version-laptop-v1", "cloud"))]
+    recs += work(3, "work-laptop-w3")
+    d = make_copy(tmp_path / "copy", log_of(recs))
+    with PageData(d) as data:
+        from gatekeeper import labels
+        entries = data._log_entries()[0]
+        assert [w.label for w in labels.labels_of(entries, "version-cloud-v2").labels] == [labels.BEFORE_HEARD]
+        # the page's own answer gives the same label to the helper that took the work
+        helper = {"id": "agent-laptop-a1", "works": [{"id": "work-laptop-w3", "title": "new"}]}
+        found = {"helpers": [helper], "coverage": ""}
+        data._add_built(found, entries, "version-cloud-v2")
+    assert helper["built"] == [{"work": "work-laptop-w3", "title": "new", "label": "built before it heard"}]
+    assert helper["built_before_heard"] == 1
