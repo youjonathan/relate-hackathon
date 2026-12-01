@@ -603,3 +603,31 @@ def test_a_helper_that_took_work_after_the_change_and_before_it_heard_built_befo
         data._add_built(found, entries, "version-cloud-v2")
     assert helper["built"] == [{"work": "work-laptop-w3", "title": "new", "label": "built before it heard"}]
     assert helper["built_before_heard"] == 1
+
+
+def test_a_work_taken_after_the_change_and_before_the_agent_heard_it_is_built_before_it_heard_through_change(tmp_path):
+    """The same label as above, reached through change() on a real copy (the played example) whose log gets
+    three more records from priya's laptop: a piece of work, its part and its taker (theo's helper), written
+    having seen nothing, so not the Heard records of theo's laptop."""
+    d = played_example(tmp_path)
+    recs = log_records(d)
+    top = max(r["seq"] for r in recs if r["copy"] == "priya")
+    w = "work-theo-latepiece"
+    more = [plain_record(top + 1, "priya", "2026-11-28T11:03:00Z", {}, ITEM("Work", w, title="Late piece")),
+            plain_record(top + 2, "priya", "2026-11-28T11:03:01Z", {}, LINK("SERVES", w, "choice-maya-shiftmatching")),
+            plain_record(top + 3, "priya", "2026-11-28T11:03:02Z", {}, LINK("TOOK", "agent-theo-codex2", w))]
+    lines = (d / "changes.jsonl").read_text(encoding="utf-8")
+    n = len(lines.splitlines())
+    for i, r in enumerate(more, 1):
+        lines += json.dumps({"at": "2026-11-28T13:00:00Z", "kind": "received", "n": n + i, "record": r},
+                            sort_keys=True, separators=(",", ":")) + "\n"
+    (d / "changes.jsonl").write_text(lines, encoding="utf-8")
+    with PageData(d) as data:
+        got = data.change("version-maya-2")
+    by = {h["id"]: h for h in got["helpers"]}
+    codex2 = by["agent-theo-codex2"]
+    assert {b["work"]: b["label"] for b in codex2["built"]} == {
+        "work-theo-shiftmatching": "built before the change", w: "built before it heard"}
+    assert codex2["built_before_heard"] == 1
+    assert all(h["built_before_heard"] == 0 for k, h in by.items() if k != "agent-theo-codex2")
+    assert "all 6 pieces of work labelled" in got["coverage"]

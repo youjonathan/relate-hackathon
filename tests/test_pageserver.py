@@ -311,7 +311,7 @@ STUBS_JS = r"""
 // test-only stand-ins for the five screens other than the Graph: not built, with the design's top bars
 var crumbs = {
   product: ['product', '<div class="crumb"><span>Product</span></div><span class="grow"></span>', 'Search'],
-  change: ['product', '<div class="crumb"><span>Product</span><span class="sep">›</span><span>How it got here</span></div><span class="grow"></span>', 'Search'],
+  change: ['', '<div class="crumb"><span>Product</span><span class="sep">›</span><span>How it got here</span></div><span class="grow"></span>', 'Search'],
   helpers: ['helpers', '<div class="crumb"><span>AI helpers</span></div><span class="grow"></span>', 'Find a helper'],
   'new': ['notes', '<div class="crumb"><span>Notes</span><span class="sep">›</span><span>New change</span></div><span class="grow"></span>', null],
   notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search']
@@ -401,7 +401,7 @@ PROBE = r"""
 // a test screen: shows what the frame hands it, and (for 'notes') watches an address
 ['product', 'change', 'helpers', 'new', 'notes'].forEach(function (name) {
   App.screen(name, {
-    built: true, nav: name === 'change' ? 'product' : name === 'new' ? 'notes' : name,
+    built: true, nav: name === 'change' ? '' : name === 'new' ? 'notes' : name,
     topbar: function (ctx) { return '<div class="crumb">' + App.util.esc(name) + '</div>'; },
     mount: function (el, ctx) { window.mounted = (window.mounted || 0) + 1; if (name === 'notes') App.watch('/api/probe', 1500, function () {}); },
     draw: function (el, ctx) {
@@ -433,16 +433,16 @@ def probed(out):
 
 def test_each_hash_shows_its_screen_and_lights_its_row(STUBS):
     cases = [("", "graph", "#/graph"), ("#/graph", "graph", "#/graph"), ("#/product", "product", "#/product"),
-             ("#/product/part-1", "product", "#/product"), ("#/change/version-1", "change", "#/product"),
+             ("#/product/part-1", "product", "#/product"), ("#/change/version-1", "change", None),
              ("#/helpers", "helpers", "#/helpers"), ("#/helpers/h2", "helpers", "#/helpers"),
              ("#/new", "new", "#/notes"), ("#/notes", "notes", "#/notes"),
              ("#/nothing", "graph", "#/graph"), ("#/", "graph", "#/graph"), ("#/%E0%A4%A", "graph", "#/graph"),
-             ("#/change/%E0%A4%A", "change", "#/product")]  # a malformed part in a known route
+             ("#/change/%E0%A4%A", "change", None)]  # a malformed part in a known route
     for hash_, screen, row in cases:
         out = run_app({"hash": hash_}, *STUBS)
         if hash_ == "#/change/%E0%A4%A":   # an undecodable id is an unknown hash
             screen, row = "graph", "#/graph"
-        assert lit(out) == [row], (hash_, lit(out))
+        assert lit(out) == ([row] if row else []), (hash_, lit(out))
         assert ('class="split"' in out["screen"]) == (screen == "graph"), hash_
         if screen != "graph":
             assert "This screen is not built yet." in out["screen"], hash_
