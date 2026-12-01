@@ -13,10 +13,6 @@
   var SCROLLERS = ['.nt-doc'];  // the document scrolls; a redraw keeps where it was
   var watched = null;           // { loadWatch } of the shown screen
 
-  var ROBOT = '<rect x="2.5" y="4.5" width="9" height="7" rx="2"/><path d="M7 4.5V2.5"/>' +
-    '<circle cx="5.3" cy="8" r=".7" fill="currentColor" stroke="none"/><circle cx="8.7" cy="8" r=".7" fill="currentColor" stroke="none"/>';
-  var BOOK = '<rect x="2.5" y="3" width="9" height="8" rx="1.5"/><path d="M8.5 3v8"/>';
-
   function enc(id) { return encodeURIComponent(id); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
   function sameIdea(a, b) {
@@ -93,8 +89,8 @@
 
   function inItHtml(ctx, ver, tag) {
     var notes = (ver.part_notes || []).filter(function (n) { return n.part && n.text; });
-    if (!notes.length) return '';
-    var graph = ctx.graph || {}, parts = graph.parts || {}, parentOf = {}, names = {}, text = {}, ids = [];
+    if (!notes.length || !ctx.graph) return '';   // the order and nesting come from the graph: drawn once it is here
+    var graph = ctx.graph, parts = graph.parts || {}, parentOf = {}, names = {}, text = {}, ids = [];
     (graph.items || []).forEach(function (it) { if (it.kind === 'Choice' && it.name) names[it.id] = it.name; });
     notes.forEach(function (n) {
       if (n.name) names[n.part] = n.name;
@@ -138,7 +134,7 @@
   function docHtml(ctx, ver) {
     var n = U.versionNumber(ctx.versions, ver.id);
     var tag = 'signed' + (n != null ? ', v' + n : '');
-    var h = '<div class="nt-col"><div class="nt-ro">' + ico(BOOK) +
+    var h = '<div class="nt-col"><div class="nt-ro">' + ico(ICON.notes) +
       '<span>Notes shows what has been signed. Nothing else writes here yet.</span><span class="grow"></span>' +
       (ver.at ? '<span>Updated ' + esc(clockTime(ver.at)) + '</span>' : '') + '</div>';
     h += '<div class="nt-t">' + esc(ver.idea || '') + '</div>';
@@ -160,7 +156,7 @@
 
   // ---- the panel: the assistant is not connected ----
   function panelHtml() {
-    return '<aside class="asst"><div class="asst-h">' + ico(ROBOT) + 'Assistant</div><div class="asst-b">' +
+    return '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b">' +
       '<div class="note">The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you.</div>' +
       '<div class="note">To change the product, write the change yourself.</div>' +
       '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';

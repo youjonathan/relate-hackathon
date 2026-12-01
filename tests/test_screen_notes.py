@@ -5,7 +5,7 @@ import html as htmllib
 import re
 
 from test_pageserver import ROOT, run_app
-from test_screen_product import V1, V2, answers_after, answers_first, cid, PRODUCT_V2
+from test_screen_product import V1, V2, answers_after, answers_first, PRODUCT_V2
 
 SCREEN = "screen-notes.js"
 APP = ROOT / "src" / "gatekeeper" / "app"
@@ -145,12 +145,22 @@ def test_every_link_of_the_screen():
 
 
 # ---- redraw and leaving ----
-def test_a_redraw_with_nothing_changed_leaves_the_html_and_the_scroll_alone():
+def test_a_redraw_with_nothing_changed_leaves_the_html_alone():
     out = run(answers_after(), steps=[{"interval": True}, {"interval": True}])
     assert out["steps"][0]["screen"] == out["steps"][1]["screen"] == out["screen"]
 
 
-def test_leaving_stops_the_watch():
+def test_what_is_in_it_waits_for_the_graph_and_then_comes_in_order():
+    a = answers_after()
+    good = a["/api/graph?version=" + V2]
+    a["/api/graph?version=" + V2] = [{"$status": 500, "$body": {}}, good]
+    out = run(a, steps=[{"interval": True}, {"fire": 1000}, {"interval": True}])   # the frame asks again after 1 s
+    early = out["steps"][0]["screen"]
+    assert "What is in it" not in early and "What was dropped, and why" in early and "Shift Match" in early
+    assert [r[0] for r in rows(out["screen"], "What is in it")] == ["Texts", "Reminders", "Shift tables", "Dashboard", "Groundwork"]
+
+
+def test_after_leaving_the_screens_own_slow_fetch_does_not_run():   # the frame stops a screen's watches itself
     left = run(answers_after(), steps=[{"hash": "#/graph"}])
     later = run(answers_after(), steps=[{"hash": "#/graph"}, {"interval": True}, {"fire": 5000}, {"interval": True}])
     assert later["fetched"].count("/api/changes") == left["fetched"].count("/api/changes")   # its own watch asks no more
