@@ -49,6 +49,11 @@
     return n;
   }
 
+  // a link to another screen: ids in a hash are written with encodeURIComponent
+  function goAttr(route, id) {
+    return ' data-go="#/' + route + '/' + esc(encodeURIComponent(id)) + '"';
+  }
+
   function changePanel(ctx, ver, graph, work) {
     var rows = work.rows;
     var n = heardCounts(rows);
@@ -86,7 +91,7 @@
     h += '<div class="stack">' + seg + '</div>';
     h += '<div class="note">' + esc(words.join(', ')) + '</div>';
     h += '<span class="grow"></span>';
-    h += '<span class="btn sm ghost inert" style="align-self:flex-start">Open change<kbd>↵</kbd></span>';
+    h += '<span class="btn sm ghost" style="align-self:flex-start"' + goAttr('change', ver.id) + '>Open change<kbd>↵</kbd></span>';
     return h;
   }
 
@@ -170,7 +175,7 @@
     if (notHeard) {
       h += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(person || 'its owner') + '</span>';
     }
-    h += '<span class="btn sm ghost inert">Open helper<kbd>↵</kbd></span></div>';
+    h += '<span class="btn sm ghost"' + goAttr('helpers', p.helper) + '>Open helper<kbd>↵</kbd></span></div>';
     return h;
   }
 
@@ -198,7 +203,7 @@
   function topbar(ctx) {
     var h = '<div class="crumb"><span>Graph</span></div>';
     if (ctx.lateCount > 0) {
-      h += '<span style="margin-left:8px">' + U.pill('attn', ctx.lateCount + ' not heard for ' + dur(ctx.longestLate)) + '</span>';
+      h += '<span style="margin-left:8px"' + (ctx.ver ? goAttr('change', ctx.ver.id) : '') + '>' + U.pill('attn', ctx.lateCount + ' not heard for ' + dur(ctx.longestLate)) + '</span>';
     }
     return h + '<span class="grow"></span>' + U.topRight('Find in graph');
   }
