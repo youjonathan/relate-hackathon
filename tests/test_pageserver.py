@@ -176,7 +176,10 @@ def test_an_unexpected_error_is_a_json_500_and_the_server_goes_on(tmp_path, caps
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript"}
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes")
+STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript",
+          **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
+          **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}
 
 
 def test_the_root_is_the_page(server):
@@ -206,7 +209,9 @@ def test_nothing_else_under_app_answers(server):
     _, port, _ = server
     for path in ("/app/nothing.js", "/app/../pageserver.py", "/app/%2e%2e/x", "/app/%2e%2e/pageserver.py",
                  "/app/", "/app", "/app//index.html", "/app/index.html/../look.css", "/app/sub/app.js",
-                 "/app/APP.JS", "/app/app.js%00", "/app/..%2fpageserver.py", "/app/__init__.py"):
+                 "/app/APP.JS", "/app/app.js%00", "/app/..%2fpageserver.py", "/app/__init__.py",
+                 "/app/screen-graph.css", "/app/screen-other.js", "/app/screen-product.js.map", "/app/screen-.js",
+                 "/app/Screen-Graph.js", "/app/screen-notes.css/../app.js"):
         status, headers, body = call_full(port, path)
         assert status == 404, (path, status)
         assert b"def " not in body and b"<html" not in body, path
@@ -236,6 +241,39 @@ def test_the_static_addresses_keep_the_server_rules(server):
         assert call_full(port, path, method="POST", host="evil.example")[0] == 403, path
 
 
+def test_every_app_file_is_in_the_table_and_is_on_disk(server):
+    _, port, _ = server
+    from gatekeeper.pageserver import APP_FILES
+    assert APP_FILES == {**STATIC, "bloom.js": "text/javascript"}
+    for name in STATIC:
+        assert (APP / name).is_file(), name
+    for name in ("screen-product.css", "screen-change.css", "screen-helpers.css", "screen-new.css", "screen-notes.css"):
+        assert (APP / name).read_bytes() == b"", name  # each screen's own CSS starts empty
+    page = call_full(port, "/")[2].decode("utf-8")
+    for name in STATIC:
+        if name != "index.html":
+            assert f"/app/{name}" in page, name
+
+
+def test_copies_carries_person_unset_and_set(server, tmp_path):
+    _, port, _ = server
+    status, body = call(port, "/api/copies")
+    assert status == 200 and json.loads(body)["person"] is None
+    from gatekeeper.pageserver import make_server
+    with_person = make_server(make_copy(tmp_path / "copy"), 0, person="maya")
+    thread = threading.Thread(target=with_person.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status, body = call(with_person.server_address[1], "/api/copies")
+        assert status == 200 and json.loads(body)["person"] == "maya"
+        assert json.loads(body)["copy"] == "maya-laptop"  # the rest of the answer is as before
+    finally:
+        with_person.shutdown()
+        thread.join(timeout=10)
+        with_person.server_close()
+        with_person.data.close()
+
+
 def test_one_line_per_request_then_stops_by_its_process_id(server):
     proc, port, copy = server
     call(port, "/api/helpers")
@@ -251,107 +289,62 @@ def test_one_line_per_request_then_stops_by_its_process_id(server):
 
 
 
-# ---- app.js run in node against a made-up page (no browser) -----------------------------
+# ---- the app's frame and screens run in node against a made-up page (no browser) ----------
+# tests/js/app_harness.cjs does the running (its first lines say how to call it).
 
-APP_HARNESS = r"""
-const fs = require('fs'), vm = require('vm');
-const opts = JSON.parse(process.argv[3]);
-const src = fs.readFileSync(process.argv[2], 'utf8');
-const els = {};
-let clock = 0, interval = null;
-const renders = [], timeouts = [];
-const el = (id) => els[id] || (els[id] = { id, innerHTML: '', style: {}, addEventListener() {}, closest() { return null; } });
-const served = Date.parse('2026-11-28T12:01:00Z');
-const answers = {
-  '/api/changes': { changes: opts.noChange ? [] : [{ id: 'version-laptop-q7x2k9ab', sentence: 'Volunteers sign up by text',
-    idea: 'Shift Match', signer: 'maya', at: opts.verAt || '2026-11-28T12:00:00Z', current: true }] },
-  '/api/graph?version=version-laptop-q7x2k9ab': { version: 'version-laptop-q7x2k9ab', items: [], links: [], parts: {},
-    paths: [{ helper: 'h1', name: 'Priya helper', answer: 'stop', lit: true, heard_at: '2026-11-28T12:00:07Z',
-              path: { items: [], links: [] } },
-            { helper: 'h2', name: 'Theo helper', answer: null, lit: false, heard_at: null,
-              path: { items: [{ kind: 'Version', id: 'version-laptop-q7x2k9ab' }, { kind: 'Agent', id: 'h2', name: 'Theo helper' }], links: [] } }] },
-  '/api/helpers': { helpers: [{ id: 'h1', person: 'priya', laptop: 'priya-laptop', works: [] },
-                              { id: 'h2', person: 'theo', laptop: 'theo-laptop', works: [] },
-                              { id: 'h3', person: 'maya', laptop: 'maya-laptop', works: [] }] },
-  '/api/copies': { copy: opts.replay ? 'maya-laptop-replay' : 'maya-desk', replay_of: opts.replay ? 'maya-laptop' : null, served_at: new Date(served).toISOString(), own_records: opts.own || 0,
-    others: ['maya-laptop', 'priya-laptop', 'theo-laptop'].map((c) => ({ copy: c, newest_record_at: '2026-11-28T12:00:48Z',
-      last_received_at: new Date(served).toISOString() })) },
-};
-answers['/api/graph?version=version-laptop-q7x2k9ab'].paths.push(
-  { helper: 'h3', name: 'Maya helper', answer: null, lit: false, heard_at: null, path: { items: [], links: [] } });
-const win = { Bloom: { render(g, d) { renders.push(d); }, versionNumber: opts.noVersion ? undefined : () => 2 },
-              matchMedia: () => ({ matches: false }), addEventListener() {} };
-if (opts.noVersion) delete win.Bloom.versionNumber;
-const ctx = {
-  window: win, console, Promise, Date, Object, JSON, Math, String, Array, isNaN, parseInt, encodeURIComponent,
-  document: { getElementById: el },
-  location: { hash: '' }, performance: { now: () => clock },
-  fetch: (p) => Promise.resolve(p in answers ? { ok: true, json: () => Promise.resolve(answers[p]) } : { ok: false, status: 404 }),
-  setTimeout(f, ms) { timeouts.push([f, ms]); }, setInterval(f) { interval = f; },
-};
-vm.createContext(ctx);
-vm.runInContext(src, ctx);
-const settle = () => new Promise((r) => setImmediate(r));
-(async () => {
-  for (let i = 0; i < 6; i++) await settle();
-  const before = renders.length, first = renders.slice(-1)[0];
-  clock = 5000;
-  interval();
-  let slow = null;
-  if (opts.slowPoll) {   // the slower poll (2 s) runs at a later clock reading than the drawing's last redraw
-    clock = 6500;
-    const f = timeouts.filter((t) => t[1] === 2000).slice(-1)[0][0];
-    f();
-    for (let i = 0; i < 6; i++) await settle();
-    slow = { tb: els.tb.innerHTML, last: renders.slice(-1)[0] };
-  }
-  const out = { sb: els.sb.innerHTML, props: els.props.innerHTML, tb: els.tb.innerHTML, before, after: renders.length,
-                first, last: renders.slice(-1)[0], slow, hasInterval: !!interval, gwrap: els.gwrap.innerHTML };
-  console.log(JSON.stringify(out));
-})();
-"""
+HARNESS = ROOT / "tests" / "js" / "app_harness.cjs"
+APP_JS = APP / "app.js"
 
 
-def run_app_js(tmp_path, **opts):
+def run_app(spec=None, *screens):
+    """The harness's one JSON answer for a spec and any extra screen files (paths or names in app/)."""
     node = shutil.which("node")
     if node is None:
-        pytest.skip("node is not on the path here, so app.js is not run without a browser")
-    harness = tmp_path / "harness.cjs"
-    harness.write_text(APP_HARNESS, encoding="utf-8")
-    run = subprocess.run([node, str(harness), str(ROOT / "src" / "gatekeeper" / "app" / "app.js"), json.dumps(opts)],
-                         capture_output=True, text=True, timeout=60)
+        pytest.skip("node is not on the path here, so the app is not run without a browser")
+    run = subprocess.run([node, str(HARNESS), json.dumps(spec or {}), *map(str, screens)], capture_output=True, text=True,
+                         timeout=60, env=dict(os.environ, TZ="UTC"))
     assert run.returncode == 0, run.stdout[-2000:] + run.stderr[-2000:]
-    return json.loads(run.stdout.strip().splitlines()[-1])
+    out = json.loads(run.stdout.strip().splitlines()[-1])
+    assert out["errors"] == [], out["errors"]
+    return out
 
 
-def test_app_js_side_bar_and_panel_agree_on_the_laptops_in_a_replay(tmp_path):
-    out = run_app_js(tmp_path, own=0, replay=True)
+STUBS = [f"screen-{n}.js" for n in SCREENS if n != "graph"]
+
+
+def lit(out):
+    """The side bar's lit rows, by the place each goes to."""
+    return re.findall(r'class="ni act" data-go="(#/\w+)"', out["sb"])
+
+
+def test_app_js_side_bar_and_panel_agree_on_the_laptops_in_a_replay():
+    out = run_app({"own": 0, "replay": True})
     # the replay's copy is left out; the laptop it replays is listed once, in its place, as this laptop
     assert out["sb"].count('class="lap"') == 3 and "maya-laptop-replay" not in out["sb"]
     assert out["sb"].count("this laptop") == 1
     assert 'maya-laptop<span class="st">this laptop</span>' in out["sb"]
     assert "Synced across 3 laptops" in out["sb"]
-    card = run_app_js(tmp_path, own=0, replay=True, verAt="2026-11-28T12:00:40Z")["props"]  # nobody late: the change card
+    card = run_app({"own": 0, "replay": True, "verAt": "2026-11-28T12:00:40Z"})["els"]["props"]  # nobody late: the change card
     assert "3 AI helpers, 3 laptops" in card
 
 
-def test_app_js_lists_a_real_laptop_that_has_only_read_its_teammates_records(tmp_path):
-    out = run_app_js(tmp_path, own=0)   # no records of its own, reads three others, not a replay
+def test_app_js_lists_a_real_laptop_that_has_only_read_its_teammates_records():
+    out = run_app({"own": 0})   # no records of its own, reads three others, not a replay
     assert out["sb"].count('class="lap"') == 4 and "maya-desk" in out["sb"]
     assert "Synced across 4 laptops" in out["sb"]
 
 
-def test_app_js_version_tag_comes_from_bloom_and_is_left_out_without_it(tmp_path):
-    assert '<span class="tag">v2</span>' in run_app_js(tmp_path)["props"]
-    without = run_app_js(tmp_path, noVersion=True)["props"]
+def test_app_js_version_tag_comes_from_bloom_and_is_left_out_without_it():
+    assert '<span class="tag">v2</span>' in run_app()["els"]["props"]
+    without = run_app({"bloom": {"versionNumber": False}})["els"]["props"]
     assert 'class="tag"' not in without and "Volunteers sign up by text" in without
 
 
-def test_app_js_draws_again_every_second_with_a_fresh_view(tmp_path):
-    out = run_app_js(tmp_path)
-    assert out["hasInterval"] and out["after"] == out["before"] + 1
-    assert out["first"]["view"]["helpers"]["h2"]["line"] == "Not heard for 48 s"
-    assert out["last"]["view"]["helpers"]["h2"]["line"] == "Not heard for 53 s"
+def test_app_js_draws_again_every_second_with_a_fresh_view():
+    out = run_app({"steps": [{"clock": 5000}, {"interval": True}]})
+    assert out["hasInterval"] and out["steps"][1]["renders"] == out["steps"][0]["renders"] + 1
+    assert out["renders"][-2]["view"]["helpers"]["h2"]["line"] == "Not heard for 48 s"
+    assert out["renders"][-1]["view"]["helpers"]["h2"]["line"] == "Not heard for 53 s"
     assert "2 not heard for 53 s" in out["tb"]
 
 
@@ -359,19 +352,201 @@ def seconds(text):
     return [int(x) for x in re.findall(r"[Nn]ot heard for (\d+) s", text)]
 
 
-def test_app_js_pill_and_late_helper_label_show_the_same_seconds(tmp_path):
-    out = run_app_js(tmp_path)
-    assert seconds(out["tb"]) == [53] == seconds(out["last"]["view"]["helpers"]["h2"]["line"])
-    slow = run_app_js(tmp_path, slowPoll=True)["slow"]   # the slower poll re-reads the clock from a new copies answer
-    assert seconds(slow["tb"]) == [48] and seconds(slow["last"]["view"]["helpers"]["h2"]["line"]) == [48]
-    assert seconds(slow["last"]["view"]["helpers"]["h3"]["line"]) == [48]
+def test_app_js_pill_and_late_helper_label_show_the_same_seconds():
+    out = run_app({"steps": [{"clock": 5000}, {"interval": True}]})
+    assert seconds(out["tb"]) == [53] == seconds(out["renders"][-1]["view"]["helpers"]["h2"]["line"])
+    # the slower poll re-reads the clock from a new copies answer
+    slow = run_app({"steps": [{"clock": 5000}, {"interval": True}, {"clock": 6500}, {"fire": 2000}]})
+    assert seconds(slow["tb"]) == [48] and seconds(slow["renders"][-1]["view"]["helpers"]["h2"]["line"]) == [48]
+    assert seconds(slow["renders"][-1]["view"]["helpers"]["h3"]["line"]) == [48]
 
 
-def test_app_js_asks_bloom_to_clear_its_own_area_and_never_empties_it(tmp_path):
-    out = run_app_js(tmp_path, noChange=True)
-    assert out["last"] is None and out["gwrap"] == ""  # Bloom.render(gwrap, null); app.js left .gwrap alone
-    src = (ROOT / "src" / "gatekeeper" / "app" / "app.js").read_text(encoding="utf-8")
-    assert "gwrap.innerHTML" not in src
+def test_app_js_asks_bloom_to_clear_its_own_area_and_never_empties_it():
+    out = run_app({"noChange": True})
+    assert out["renders"][-1] is None and out["els"]["gwrap"] == ""  # Bloom.render(gwrap, null); the screen left .gwrap alone
+    for name in ("app.js", "screen-graph.js"):
+        assert "gwrap.innerHTML" not in (APP / name).read_text(encoding="utf-8")
+
+
+def test_the_graph_names_the_signer_and_the_program_by_the_display_rules():
+    card = run_app({"verAt": "2026-11-28T12:00:40Z"})["els"]["props"]
+    assert '<span class="av">M</span>Maya at 12:00' in card and "maya at" not in card
+    late = run_app()["els"]["props"]   # the late helper's panel: theo's helper runs claude-code on theo-laptop
+    assert "Claude Code, on theo-laptop" in late and "claude-code" not in late
+
+
+# ---- the frame: routes, watches, links, the foot row ----
+
+PROBE = r"""
+// a test screen: shows what the frame hands it, and (for 'notes') watches an address
+['product', 'change', 'helpers', 'new', 'notes'].forEach(function (name) {
+  App.screen(name, {
+    built: true, nav: name === 'change' ? 'product' : name === 'new' ? 'notes' : name,
+    topbar: function (ctx) { return '<div class="crumb">' + App.util.esc(name) + '</div>'; },
+    mount: function (el, ctx) { window.mounted = (window.mounted || 0) + 1; if (name === 'notes') App.watch('/api/probe', 1500, function () {}); },
+    draw: function (el, ctx) {
+      var U = App.util;
+      el.innerHTML = '<pre>' + JSON.stringify({ route: ctx.route, params: ctx.params, keys: Object.keys(ctx),
+        names: [U.personName('maya'), U.personName('McCoy'), U.personName('Maya'), U.personName('maya-two'), U.personName(null)],
+        programs: [U.programName('claude-code'), U.programName('codex'), U.programName('opencode'), U.programName('other-tool')],
+        number: [U.versionNumber(ctx.versions, ctx.ver && ctx.ver.id), U.versionNumber(ctx.versions, 'nope'),
+                 U.versionNumber([{ id: 'a', replaces: ['b'] }, { id: 'b', replaces: ['c'] }, { id: 'c', replaces: [] }], 'a')],
+        mine: (ctx.helpers ? ctx.helpers.helpers : []).map(function (h) { return U.isMine(h); }).concat([U.isMine({ laptop: 'maya-desk' }), U.isMine({ laptop: 'x' })]),
+        owner: [U.ownerOf({ person: 'theo' }), U.ownerOf({}), U.ownerOf(null)], letter: U.helperLetter({ person: 'theo', name: 'x' }) + U.helperLetter({ name: 'Zed' }),
+        person: ctx.person, thisLaptop: ctx.thisLaptop }) + '</pre>';
+    }
+  });
+});
+"""
+
+
+@pytest.fixture
+def probe(tmp_path):
+    f = tmp_path / "screen-probe.js"
+    f.write_text(PROBE, encoding="utf-8")
+    return f
+
+
+def probed(out):
+    return json.loads(re.search(r"<pre>(.*)</pre>", out["screen"], re.S).group(1).replace("&quot;", '"'))
+
+
+def test_each_hash_shows_its_screen_and_lights_its_row():
+    cases = [("", "graph", "#/graph"), ("#/graph", "graph", "#/graph"), ("#/product", "product", "#/product"),
+             ("#/product/part-1", "product", "#/product"), ("#/change/version-1", "change", "#/product"),
+             ("#/helpers", "helpers", "#/helpers"), ("#/helpers/h2", "helpers", "#/helpers"),
+             ("#/new", "new", "#/notes"), ("#/notes", "notes", "#/notes"),
+             ("#/nothing", "graph", "#/graph"), ("#/", "graph", "#/graph"), ("#/%E0%A4%A", "graph", "#/graph"),
+             ("#/change/%E0%A4%A", "change", "#/product")]  # a malformed part in a known route
+    for hash_, screen, row in cases:
+        out = run_app({"hash": hash_}, *STUBS)
+        if hash_ == "#/change/%E0%A4%A":   # an undecodable id is an unknown hash
+            screen, row = "graph", "#/graph"
+        assert lit(out) == [row], (hash_, lit(out))
+        assert ('class="split"' in out["screen"]) == (screen == "graph"), hash_
+        if screen != "graph":
+            assert "This screen is not built yet." in out["screen"], hash_
+    names = {"#/product": "Product", "#/change/v": "How it got here", "#/helpers": "AI helpers",
+             "#/new": "New change", "#/notes": "Notes"}
+    for hash_, word in names.items():
+        assert word in run_app({"hash": hash_}, *STUBS)["tb"], hash_
+
+
+def test_without_the_stubs_a_route_is_unknown_and_opens_graph():
+    out = run_app({"hash": "#/notes"})
+    assert lit(out) == ["#/graph"] and 'class="split"' in out["screen"]
+
+
+def test_params_are_decoded_and_the_route_is_the_screen_shown(probe):
+    out = run_app({"hash": "#/change/version%2Fa%20b/x"}, probe)
+    got = probed(out)
+    assert got["route"] == "change" and got["params"] == ["version/a b", "x"]
+    assert probed(run_app({"hash": "#/product"}, probe))["params"] == []
+    assert lit(run_app({"hash": "#/new"}, probe)) == ["#/notes"]
+
+
+def test_an_empty_hash_opens_product_once_product_is_built(probe):
+    out = run_app({}, probe)
+    assert probed(out)["route"] == "product" and lit(out) == ["#/product"]
+    assert probed(run_app({"hash": "#/nothing"}, probe))["route"] == "product"
+
+
+def test_the_screen_gets_every_ctx_key_and_the_util_rules(probe):
+    out = run_app({"hash": "#/product", "person": "maya"}, probe)
+    got = probed(out)
+    assert got["keys"] == ["route", "params", "ver", "versions", "graph", "work", "now", "lateCount", "longestLate",
+                           "copies", "helpers", "person", "thisLaptop"]
+    assert got["person"] == "maya" and got["thisLaptop"] == "maya-desk"
+    assert got["names"] == ["Maya", "McCoy", "Maya", "Maya-two", ""]
+    assert got["programs"] == ["Claude Code", "Codex", "OpenCode", "other-tool"]
+    assert got["number"] == [1, None, 3]
+    assert got["mine"] == [False, False, True, True, False]   # maya's helper; a helper with no person on this laptop
+    assert got["owner"] == ["theo", None, None] and got["letter"] == "TZ"
+
+
+def test_app_watch_fetches_now_and_on_its_time_and_stops_when_the_screen_is_left(probe):
+    answers = {"/api/probe": {"n": 1}}
+    out = run_app({"answers": answers, "steps": [{"hash": "#/notes"}, {"fire": 1500}, {"fire": 1500},
+                                                {"hash": "#/graph"}, {"fire": 1500}, {"fire": 1500}]}, probe)
+    count = [s["fetched"] for s in out["steps"]]
+    probes = lambda n: out["fetched"][:n].count("/api/probe")
+    assert probes(count[0]) == 1          # fetched when the screen was entered
+    assert probes(count[1]) == 2 and probes(count[2]) == 3   # and on its time
+    assert probes(count[3]) == 3          # left: nothing more is asked
+    assert probes(count[4]) == 3 and probes(count[5]) == 3
+    assert out["fetched"].count("/api/probe") == 3
+
+
+def test_app_watch_keeps_the_last_good_answer_when_a_fetch_fails(tmp_path):
+    f = tmp_path / "screen-w.js"
+    f.write_text("""App.screen('notes', { built: true, nav: 'notes', topbar: function () { return ''; },
+      mount: function () { window.w = App.watch('/api/probe', 1500, function (j) { window.seen = (window.seen || []).concat([j]); }); },
+      draw: function (el) { el.innerHTML = JSON.stringify([window.w && window.w.last(), window.seen]); } });""", encoding="utf-8")
+    good = run_app({"hash": "#/notes", "answers": {"/api/probe": {"n": 1}}}, f)
+    assert json.loads(good["screen"]) == [{"n": 1}, [{"n": 1}]]
+    gone = run_app({"hash": "#/notes", "answers": {"/api/probe": {"n": 1}}, "steps": [{"fire": 1500}]}, f)
+    assert json.loads(gone["screen"])[0] == {"n": 1}
+    bad = run_app({"hash": "#/notes"}, f)   # no such address: 404 on every try
+    assert json.loads(bad["screen"]) == [None, None]
+
+
+def test_a_data_go_click_navigates_and_the_stub_shows_its_screen():
+    out = run_app({"steps": [{"click": "#/notes"}]}, *STUBS)
+    assert out["hash"] == "#/notes" and lit(out) == ["#/notes"]
+    assert "This screen is not built yet." in out["screen"]
+    out = run_app({"hash": "#/notes", "steps": [{"click": "#/graph"}]}, *STUBS)
+    assert out["hash"] == "#/graph" and lit(out) == ["#/graph"] and 'class="split"' in out["screen"]
+
+
+def test_every_side_bar_row_is_a_data_go_link():
+    sb = run_app()["sb"]
+    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', sb) == ["#/product", "#/notes", "#/helpers", "#/graph"]
+    assert "data-route" not in sb
+
+
+def test_top_rights_new_change_goes_to_new_on_every_screen():
+    for hash_ in ("#/graph", "#/product", "#/change/v", "#/helpers", "#/notes"):
+        out = run_app({"hash": hash_}, *STUBS)
+        assert '<span class="btn" data-go="#/new">' in out["tb"] and "New change<kbd>C</kbd>" in out["tb"], hash_
+        assert "searchbox inert" in out["tb"] and "ib inert" in out["tb"], hash_   # search and braces do nothing
+    assert "Find in graph" in run_app({"hash": "#/graph"})["tb"]
+    assert "Find a helper" in run_app({"hash": "#/helpers"}, *STUBS)["tb"]
+    out = run_app({"hash": "#/graph", "steps": [{"click": "#/new"}]}, *STUBS)
+    assert out["hash"] == "#/new" and lit(out) == ["#/notes"] and "Notes" in out["tb"] and "New change" in out["tb"]
+
+
+def test_each_stub_shows_the_frame_its_top_bar_and_the_not_built_line():
+    tops = {"#/product": "Product", "#/change/v": "How it got here", "#/helpers": "AI helpers",
+            "#/new": "New change", "#/notes": "Notes"}
+    for hash_, word in tops.items():
+        out = run_app({"hash": hash_}, *STUBS)
+        assert 'class="ws"' in out["sb"] and "Synced across" in out["sb"], hash_   # the frame
+        assert f"<span>{word}</span>" in out["tb"], hash_
+        assert out["screen"] == '<div class="nb note">This screen is not built yet.</div>', hash_
+    assert "Notes</span><span class=\"sep\">›</span><span>New change</span>" in run_app({"hash": "#/new"}, *STUBS)["tb"]
+
+
+def test_the_foot_row_shows_the_person_above_the_synced_line_or_nothing():
+    out = run_app({"person": "maya"})
+    me = '<div class="me"><span class="av">M</span>Maya<span class="st">you</span></div>'
+    assert me in out["sb"] and out["sb"].index(me) < out["sb"].index("Synced across")
+    assert 'class="me"' not in run_app()["sb"]
+    assert "Theo" in run_app({"person": "theo"})["sb"] and "you</span>" in run_app({"person": "theo"})["sb"]
+
+
+def test_the_graph_screen_leaves_its_drawing_area_when_left():
+    out = run_app({"steps": [{"hash": "#/notes"}]}, *STUBS)
+    assert out["renders"][-1] is None   # unmount clears Bloom's area
+    assert 'class="split"' not in out["screen"]
+    back = run_app({"steps": [{"hash": "#/notes"}, {"hash": "#/graph"}]}, *STUBS)
+    assert 'class="split"' in back["screen"] and back["renders"][-1] is not None
+
+
+def test_a_failed_fetch_is_kept_out_and_post_answers_status_and_body():
+    out = run_app({"answers": {"/api/x": {"ok": True}}, "steps": [{"post": "/api/x", "body": {"a": 1}}]})
+    assert out["postResult"] == {"status": 200, "body": {"ok": True}}
+    assert out["posted"] == [{"path": "/api/x", "body": '{"a":1}'}]
+    assert run_app({"steps": [{"post": "/api/none"}]})["postResult"]["status"] == 404
 
 
 def test_the_workspace_name_is_one_line_cut_with_an_ellipsis():

@@ -1,6 +1,14 @@
 # The app's screens
 
-The app is one page, served by the page server (`docs/page-data.md`). `src/gatekeeper/app/` holds it: `index.html` (loads Inter the way the design does, then the three files), `look.css` (every colour and the typeface; the design's whole style block plus a few lines for a live page), `app.js` (the frame and the Graph screen's side panel; a classic script, no outside library) and `bloom.js` (the graph's drawing inside the drawing area). The page is drawn at 1440 by 900.
+The app is one page, served by the page server (`docs/page-data.md`). `src/gatekeeper/app/` holds it:
+
+- `index.html` loads Inter the way the design does, every `screen-*.css`, then `bloom.js`, `app.js` and every `screen-*.js`.
+- `look.css` holds every colour and the typeface: the design's whole style block plus a few lines for a live page. Screens do not edit it.
+- `app.js` is the frame (the side bar, the top bar, the routes, the polling) and `window.App`; a classic script, no outside library.
+- `bloom.js` is the graph's drawing inside the drawing area.
+- `screen-graph.js` is the Graph screen. `screen-product.js`, `screen-change.js`, `screen-helpers.js`, `screen-new.js` and `screen-notes.js` are the other five screens, each with a `.css` beside it (a screen's own lines, only class names that start with its prefix: `pr-`, `ch-`, `hp-`, `nw-`, `nt-`, or the design's own classes).
+
+The page is drawn at 1440 by 900. Only the Graph screen is built; the other five register as not built.
 
 ## Opening it
 
@@ -12,16 +20,54 @@ Then open http://localhost:8770/ (or the port given) in a browser. `DIR` is a co
 
 ## The frame
 
-The side bar shows the current version's idea name in the workspace row (one line, cut with an ellipsis); Product, Notes, AI helpers (with the number of helpers, and an amber dot when any helper is late on the drawn version) and Graph; the laptops (this copy, marked "this laptop", then each other copy it has read, named as stored; a played session's copy, which `/api/copies` marks with `replay_of`, is a viewer: it is left out and the laptop it replays is listed in its place, marked "this laptop", once and counted once; every other copy is listed, including a real laptop that has read its teammates' records and written none yet); and the foot rows ("Synced across N laptops", N the number of laptops listed). No row for the person is drawn: no GET address says who signs on this laptop (`--person` is only used by the write routes).
+The side bar shows the current version's idea name in the workspace row (one line, cut with an ellipsis); Product, Notes, AI helpers (with the number of helpers, and an amber dot when any helper is late on the drawn version) and Graph; the laptops (this copy, marked "this laptop", then each other copy it has read, named as stored; a played session's copy, which `/api/copies` marks with `replay_of`, is a viewer: it is left out and the laptop it replays is listed in its place, marked "this laptop", once and counted once; every other copy is listed, including a real laptop that has read its teammates' records and written none yet); the person's row; and the foot rows ("Synced across N laptops", N the number of laptops listed). With a configured person (the page server's `--person`, in `/api/copies` as `person`) the row shows their avatar letter, their name by `personName` and "you" on the right, above "Synced across"; without one there is no row. The lit row is the shown screen's `nav`.
 
-The screen comes from the hash: `#/graph` (also the default), `#/product`, `#/notes`, `#/helpers`. Product, Notes and AI helpers are not built: each shows the frame, a top bar with its name, and one line, "This screen is not built yet."
+The top bar is the shown screen's `topbar(ctx)`; the screen's container is made by the frame under it, and the screen owns everything inside the container.
+
+### Routes
+
+The screen comes from the hash, written with `encodeURIComponent` for each id:
+
+| Hash | Screen | Lit row |
+|---|---|---|
+| `#/product`, `#/product/<part id>` | `product` | Product |
+| `#/change/<version id>` | `change` | Product |
+| `#/helpers`, `#/helpers/<helper id>` | `helpers` | AI helpers |
+| `#/new` | `new` | Notes |
+| `#/notes` | `notes` | Notes |
+| `#/graph` | `graph` | Graph |
+
+`ctx.route` is the screen's name and `ctx.params` the decoded pieces after it. An empty or unknown hash (or one that does not decode, or one whose screen is not loaded) opens Product when Product is built, otherwise Graph. Every link inside a screen is an element with `data-go="#/..."`; one click handler on the page follows it (`App.go`). The top bar's "New change" goes to `#/new` on every screen; the search box and the braces button do nothing.
+
+A screen that is not built shows the frame, its top bar and one line, "This screen is not built yet." The five that are not built are Product, the page for one change ("How it got here"), AI helpers, New change (under Notes) and Notes.
+
+### `window.App`
+
+`app.js` makes `window.App`; each `screen-*.js` calls `App.screen` as it loads.
+
+- `App.screen(name, def)` registers a screen: `def = { built, nav, topbar(ctx), mount(el, ctx), draw(el, ctx), unmount(el) }`. `nav` is the lit side bar row (`product`, `notes`, `helpers`, `graph`, or `''`). `mount` runs on entering the screen, `draw` on every redraw (at least once a second and after every answer), `unmount` on leaving. A screen with `built: false` gets none of the three.
+- `ctx`, handed to every call: `route`, `params`, `ver` (the drawn version, or null), `versions` (the `/api/changes` list), `graph` (the `/api/graph?version=<ver.id>` answer, or null), `work` (the per-helper rows for `ver`, or null: `{rows, views, elapsed, lateAfterS}`, each row `{helper, path, kind, wait, line}` with `kind` one of stop, warned, go, soon, late), `now` (the session clock in ms), `lateCount`, `longestLate`, `copies` and `helpers` (the last answers), `person` (the configured person, or null) and `thisLaptop` (`replay_of`, else `copy`).
+- `App.watch(path, everyMs, onAnswer)` fetches `path` now and every `everyMs` while the screen is shown, keeps the last good answer, calls `onAnswer(json)` and redraws. It returns `{stop(), last()}`. The frame stops every watch a screen started when the screen is left. A failed fetch keeps the last good answer.
+- `App.get(path)` is a promise of the JSON; `App.post(path, obj)` is a promise of `{status, body}` (a JSON body, `Content-Type: application/json`, same origin); `App.go(hash)` navigates; `App.redraw()` draws again now.
+- `App.util` holds what every screen shares: `esc`, `ico`, `ICON`, `setHtml` (sets only when the HTML changed), `clockTime`, `dur`, `plural`, `cutShort`, `first` (a name's capital first letter), `personName`, `programName`, `isMine(helper)`, `ownerOf(helper)`, `helperLetter(helper)`, `avatar(letter)`, `pill(kind, text)`, `versionNumber(versions, id)` and `topRight(searchLabel)`.
+
+### Display rules
+
+- A person's name: written all in lower case it is shown with a capital first letter (`maya` is `Maya`); any other name as stored. The Graph shows the signer so ("Maya at 11:02").
+- A program: `claude-code` is `Claude Code`, `codex` is `Codex`, `opencode` is `OpenCode`; any other as stored. The Graph shows it so ("Codex, on theo").
+- A laptop: its copy name as stored.
+- A helper's owner: the helper's `person`, else none. `ownerOf` gives it as stored.
+- `isMine(helper)` is true when the helper's `person` is the configured person, or, when the helper has no person, its `laptop` is this laptop.
+- `helperLetter(helper)` is the capital first letter of the helper's `person`, else its `name`.
+- A version's number is its place in its idea's line of versions, counted along `replaces` (1 for a first version); `versionNumber` gives null for a version not in the list.
+- Times of day (`HH:MM`) are in the browser's own time zone; durations come from `dur`.
 
 ## The Graph screen
 
-It reads, and asks again as often as shown:
+`screen-graph.js` draws it. The frame reads, and asks again as often as shown:
 
 - `GET /api/changes` every second. The drawn version is the newest version with `current: true`. No such version: the drawing area is empty and the panel says "No change signed yet."
-- `GET /api/graph?version=<id>` after each changes answer: the items, links, paths and `parts`. `bloom.js` draws them (`Bloom.render`), once per answer and again when a mark is pressed.
+- `GET /api/graph?version=<id>` after each changes answer: the items, links, paths and `parts`. `bloom.js` draws them (`Bloom.render`), on every redraw.
 - `GET /api/helpers` and `GET /api/copies` every 2 seconds.
 
 A fetch that fails keeps the last good answer and shows nothing new.
@@ -32,7 +78,7 @@ All "for 48 s", "waiting 48 s" and "after 7 s" values use one clock. Its now is 
 
 ### The 30-second rule
 
-A helper that has not heard the drawn version is "soon" ("Not heard yet") until 30 seconds after the version was signed on the session clock (`LATE_AFTER_S` at the top of `app.js`), and "late" from 30 seconds on ("Not heard for 48 s"; under a minute in seconds, then whole minutes, from 60 minutes hours and minutes: "1 h 40 min"; from 100 hours ">99 h", so the longest text is "99 h 59 min" and Bloom sizes the second line for "Carried on after 99 h 59 min"). A helper that has heard is "stop", "warned" or "go" from its answer ("Stopped after 7 s", "Warned after 7 s", "Carried on after 7 s": seconds from signing to its `heard_at`).
+A helper that has not heard the drawn version is "soon" ("Not heard yet") until 30 seconds after the version was signed on the session clock (`LATE_AFTER_S` at the top of `app.js`, handed to screens as `ctx.work.lateAfterS`), and "late" from 30 seconds on ("Not heard for 48 s"; under a minute in seconds, then whole minutes, from 60 minutes hours and minutes: "1 h 40 min"; from 100 hours ">99 h", so the longest text is "99 h 59 min" and Bloom sizes the second line for "Carried on after 99 h 59 min"). A helper that has heard is "stop", "warned" or "go" from its answer ("Stopped after 7 s", "Warned after 7 s", "Carried on after 7 s": seconds from signing to its `heard_at`).
 
 ### Two states of the side panel
 
