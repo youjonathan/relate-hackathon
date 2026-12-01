@@ -504,10 +504,94 @@ def test_app_watch_keeps_the_last_good_answer_when_a_fetch_fails(tmp_path):
       draw: function (el) { el.innerHTML = JSON.stringify([window.w && window.w.last(), window.seen]); } });""", encoding="utf-8")
     good = run_app({"hash": "#/notes", "answers": {"/api/probe": {"n": 1}}}, f)
     assert json.loads(good["screen"]) == [{"n": 1}, [{"n": 1}]]
-    gone = run_app({"hash": "#/notes", "answers": {"/api/probe": {"n": 1}}, "steps": [{"fire": 1500}]}, f)
-    assert json.loads(gone["screen"])[0] == {"n": 1}
     bad = run_app({"hash": "#/notes"}, f)   # no such address: 404 on every try
     assert json.loads(bad["screen"]) == [None, None]
+    # a good answer, then a fetch that fails, then one that answers 500, then a good one again
+    answers = {"/api/probe": [{"n": 1}, {"$fail": True}, {"$status": 500, "$body": {"n": 9}}, {"n": 2}]}
+    out = run_app({"hash": "#/notes", "answers": answers, "steps": [{"fire": 1500}, {"fire": 1500}, {"fire": 1500}]}, f)
+    shown = [json.loads(st["screen"]) for st in out["steps"]]
+    assert shown[0] == [{"n": 1}, [{"n": 1}]]                  # the failed fetch: the last good answer stays, onAnswer not called
+    assert shown[1] == [{"n": 1}, [{"n": 1}]]                  # a 500 is a failure too
+    assert shown[2] == [{"n": 2}, [{"n": 1}, {"n": 2}]]        # and the next good one is taken
+    assert out["fetched"].count("/api/probe") == 4
+
+
+def test_a_hash_with_a_trailing_slash_has_no_empty_param_and_a_changed_param_does_not_mount_again(probe):
+    assert probed(run_app({"hash": "#/helpers/"}, probe))["params"] == []
+    assert probed(run_app({"hash": "#/helpers/h2/"}, probe))["params"] == ["h2"]
+    assert probed(run_app({"hash": "#/helpers/h2"}, probe))["params"] == ["h2"]
+    out = run_app({"hash": "#/change/a", "steps": [{"hash": "#/change/b"}, {"eval": "window.mounted"},
+                                                    {"hash": "#/notes"}, {"eval": "window.mounted"}]}, probe)
+    assert probed({"screen": out["steps"][0]["screen"]})["params"] == ["b"]   # draw sees the new params
+    assert out["values"] == [1, 2]   # mount ran once for the screen, not for a change of params; again on a new screen
+
+
+def test_screen_def_gives_the_registered_definition_so_a_screen_can_hang_functions_on_it(tmp_path):
+    f = tmp_path / "screen-d.js"
+    f.write_text("""var def = { built: false, nav: 'notes', topbar: function () { return ''; } };
+      def.twice = function (n) { return n * 2; };
+      App.screen('notes', def);""", encoding="utf-8")
+    out = run_app({"steps": [{"eval": "App.screenDef('notes').twice(21)"}, {"eval": "App.screenDef('nope')"},
+                             {"eval": "App.screenDef('notes') === App.screenDef('notes')"},
+                             {"eval": "({a: [1, undefined], b: 'x'})"}, {"eval": "Promise.resolve(5)"}, {"eval": "nothere()"}]}, f)
+    assert out["values"] == [42, None, True, {"a": [1, None], "b": "x"}, 5, None]
+    assert out["steps"][0]["value"] == 42 and "evalError" in out["steps"][5] and "nothere" in out["steps"][5]["evalError"]
+
+
+EVENTS_JS = """
+App.screen('notes', { built: true, nav: 'notes', topbar: function () { return ''; },
+  mount: function (el) {
+    window.log = [];
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-act]');
+      window.log.push(['click', b ? b.getAttribute('data-act') : null, e.target.getAttribute('nope'), e.target.closest('.x, button.y[data-a="1"]') ? 'm' : '-']);
+    });
+    el.addEventListener('input', function (e) { window.log.push(['input', e.target.value, e.target.getAttribute('id')]); });
+    el.addEventListener('keydown', function (e) { window.log.push(['key', e.key, e.ctrlKey, e.metaKey, e.shiftKey, e.altKey]); if (e.key === 'Enter') e.preventDefault(); });
+    document.addEventListener('keydown', window.onDoc = function (e) { window.log.push(['doc', e.key]); });
+    window.addEventListener('keydown', function (e) { window.log.push(['win', e.key]); });
+  },
+  unmount: function () { document.removeEventListener('keydown', window.onDoc); },
+  draw: function (el) {} });
+"""
+
+
+def test_synthesized_click_input_and_keydown_reach_the_screens_listeners_and_the_key_listeners_on_the_page(tmp_path):
+    f = tmp_path / "screen-e.js"
+    f.write_text(EVENTS_JS, encoding="utf-8")
+    steps = [{"click": {"attrs": {"data-act": "save", "class": "x b"}}},
+             {"click": {"attrs": {"class": "q"}}},
+             {"click": {"tag": "button", "attrs": {"class": "y", "data-a": "1"}}},
+             {"input": {"attrs": {"id": "f"}, "value": "hello"}},
+             {"keydown": {"key": "Enter", "ctrl": True, "meta": True}},
+             {"keydown": {"key": "a", "shift": True, "alt": True}},
+             {"eval": "window.log"}, {"click": {"attrs": {"data-go": "#/graph"}}}]
+    out = run_app({"hash": "#/notes", "steps": steps}, f)
+    log = out["values"][0]
+    assert log == [["click", "save", None, "m"], ["click", None, None, "-"], ["click", None, None, "m"],
+                   ["input", "hello", "f"],
+                   ["key", "Enter", True, True, False, False], ["doc", "Enter"], ["win", "Enter"],
+                   ["key", "a", False, False, True, True], ["doc", "a"], ["win", "a"]]
+    assert out["steps"][4]["prevented"] is True and out["steps"][5]["prevented"] is False
+    assert "prevented" not in out["steps"][6]
+    assert out["hash"] == "#/graph"   # the click rose to the page's own handler: data-go navigates
+    gone = run_app({"hash": "#/notes", "steps": [{"hash": "#/graph"}, {"keydown": {"key": "z"}}, {"eval": "window.log"}]}, f)
+    assert ["doc", "z"] not in gone["values"][0] and ["win", "z"] in gone["values"][0]   # a removed listener is not called
+
+
+def test_an_answer_may_be_a_list_used_one_per_fetch_and_post_paths_answer_with_a_status(tmp_path):
+    two = {"changes": []}
+    answers = {"/api/changes": [two, {"$fail": True}], "/api/w": [{"$status": 409, "$body": {"ok": False, "reason": "no"}}, {"ok": True}]}
+    out = run_app({"answers": answers, "steps": [{"post": "/api/w", "body": {"a": 1}}, {"post": "/api/w", "body": {"a": 2}},
+                                                 {"post": "/api/w", "body": {"a": 3}}, {"fire": 1000}, {"fire": 1000}]})
+    assert [st.get("fetched") for st in out["steps"]][0] is not None
+    assert out["posted"] == [{"path": "/api/w", "body": '{"a":1}'}, {"path": "/api/w", "body": '{"a":2}'},
+                             {"path": "/api/w", "body": '{"a":3}'}]
+    assert out["postResult"] == {"status": 200, "body": {"ok": True}}   # the last entry repeats
+    first = run_app({"answers": answers, "steps": [{"post": "/api/w"}]})
+    assert first["postResult"] == {"status": 409, "body": {"ok": False, "reason": "no"}}
+    failing = run_app({"answers": {"/api/w": {"$fail": True}}, "steps": [{"post": "/api/w"}]})
+    assert "error" in failing["postResult"]
 
 
 def test_a_data_go_click_navigates_and_the_stub_shows_its_screen(STUBS):
