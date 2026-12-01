@@ -52,26 +52,34 @@
   // { ready, first, ver, live, top, kids, parent, nameOf, noteOf, dropped }
   function model(ctx) {
     var ver = ctx.ver;
-    if (!ver) return { ready: !!S.changes, first: true, live: [], top: [], kids: {}, noteOf: {}, nameOf: function (id) { return id; } };
+    if (!ver) return { ready: !!S.changes, first: true, live: [], top: [], kids: {}, order: [], noteOf: {}, nameOf: function (id) { return id; } };
     if (!ctx.graph) return { ready: false };
-    var g = ctx.graph, parts = g.parts || {}, item = {}, noteOf = {}, names = {}, parent = {};
+    var g = ctx.graph, parts = g.parts || {}, item = {}, noteOf = {}, names = {}, parent = {}, isTop = {};
     (g.items || []).forEach(function (i) { item[i.id] = i; });
     (ver.part_notes || []).forEach(function (n) { noteOf[n.part] = n.text; names[n.part] = n.name; });
-    (g.links || []).forEach(function (l) { if (l.link === 'PART_OF') parent[l.from] = l.to; });
     var live = (g.items || []).filter(function (i) { return parts[i.id] === 'kept' || parts[i.id] === 'new'; })
       .map(function (i) { return i.id; });
     var isLive = {};
     live.forEach(function (id) { isLive[id] = true; });
+    // /api/graph holds every version's links: a part is top-level when any PART_OF link of it goes to this
+    // version; its parent is a PART_OF target that is itself a live part
+    (g.links || []).forEach(function (l) {
+      if (l.link !== 'PART_OF' || !isLive[l.from]) return;
+      if (l.to === ver.id) isTop[l.from] = true;
+      else if (isLive[l.to] && !parent[l.from]) parent[l.from] = l.to;
+    });
     var top = [], kids = {};
     live.forEach(function (id) {
-      if (parent[id] === ver.id) top.push(id);
-      else if (isLive[parent[id]]) (kids[parent[id]] = kids[parent[id]] || []).push(id);
+      if (isTop[id]) top.push(id);
+      else if (parent[id]) (kids[parent[id]] = kids[parent[id]] || []).push(id);
     });
     function nameOf(id) { return names[id] || (item[id] && item[id].name) || id; }
     function natural(x, y) { return nameOf(x).localeCompare(nameOf(y), undefined, { numeric: true }); }
     top.sort(natural);
     Object.keys(kids).forEach(function (k) { kids[k].sort(natural); });
-    return { ready: true, first: false, ver: ver, live: live, top: top, kids: kids, parent: parent, noteOf: noteOf, nameOf: nameOf };
+    var order = [];   // the parts in the order the list shows them: a parent, then what is nested under it
+    (function walk(ids) { ids.forEach(function (id) { order.push(id); walk(kids[id] || []); }); })(top);
+    return { ready: true, first: false, ver: ver, live: live, top: top, kids: kids, parent: parent, order: order, noteOf: noteOf, nameOf: nameOf };
   }
   function descendants(m, id) {
     var out = [];
@@ -135,10 +143,10 @@
     var h = '<div class="srow' + (isTop ? '' : ' ind') + '"' + (depth > 1 ? ' style="padding-left:' + (24 * depth) + 'px"' : '') + '>' +
       '<span class="mk ' + (goes ? 'goes' : 'stays') + '"><i></i></span><span class="nm">' + esc(nm) + '</span><span class="end">' +
       (isTop ? seg(id, goes) : (goes ? '<span class="q">dropped with ' + esc(m.nameOf(topOf)) + '</span>' : '')) + '</span></div>';
+    (m.kids[id] || []).forEach(function (k) { h += partRows(m, k, depth + 1, isTop ? id : topOf, goes); });
     if (isTop && goes) {
       h += '<div class="srow ind"><span class="t2">Why it goes</span>' + field('dw:' + id, S.dropWhy[id] || '', '', 'input') + pencil() + '</div>';
     }
-    (m.kids[id] || []).forEach(function (k) { h += partRows(m, k, depth + 1, isTop ? id : topOf, goes); });
     return h;
   }
   function addRows() {
@@ -166,7 +174,7 @@
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
     if (m.first) {
-      h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, 'Name', 'input') + pencil() + '</div></div>';
+      h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
     h += '<div class="nw-title">' + field('sentence', S.sentence, 'Say the change in one sentence') + pencil() + '</div>';
     h += '<div class="pbec"><div class="hd" style="height:24px">Why</div><div class="now nw-edit">' + field('reason', S.reason, 'Say why') + pencil() + '</div></div>';
@@ -178,13 +186,15 @@
     if (!m.first) {
       h += '<div class="hd" style="height:28px">What should change<span class="n">' + m.live.length + '</span></div>';
       m.top.forEach(function (id) { h += partRows(m, id, 0, id, !!S.drops[id]); });
-      var gone = droppedSet(m, chosenGoes(m));
-      var kept = m.live.filter(function (id) { return !gone[id]; }).map(m.nameOf);
-      if (kept.length) h += '<div class="srow"><span class="mk stays"><i></i></span><span class="t2">Kept: ' + esc(kept.join(', ')) + '</span></div>';
     } else {
       h += '<div class="hd" style="height:28px">What should change</div>';
     }
     h += addRows();
+    if (!m.first) {
+      var gone = droppedSet(m, chosenGoes(m));
+      var kept = m.order.filter(function (id) { return !gone[id]; }).map(m.nameOf);
+      if (kept.length) h += '<div class="srow"><span class="mk stays"><i></i></span><span class="t2">Kept: ' + esc(kept.join(', ')) + '</span></div>';
+    }
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div>';
     h += '<div class="gapv"></div></div></div>';
     h += '<div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
@@ -208,7 +218,7 @@
     var agents = (S.preview && S.preview.agents) || [], helpers = (ctx.helpers && ctx.helpers.helpers) || [];
     function rec(a) { return helpers.filter(function (x) { return x.id === a.id; })[0] || null; }
     var h = '<div class="gapv"></div><div class="hd">On signing<span class="n"></span></div><div style="height:4px"></div>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;column-gap:24px">';
+      '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px">';
     var stopped = [];
     kinds.forEach(function (k) {
       var rows = agents.filter(function (a) { return a.answer === k[1]; })
@@ -247,21 +257,33 @@
     function nameOf(id) { return addTitle[id] || oldName[id] || (m.ready && !m.first && m.nameOf(id)) || id; }
 
     var goes = st.goes || [], dropNames = [];
-    if (m.ready && !m.first && m.ver.id === st.replaces) {
+    var fits = m.ready && !m.first && m.ver.id === st.replaces;   // the data still describes the version the statement replaces
+    var order = fits ? m.order.slice() : [];
+    (st.adds || []).forEach(function (a) { order.push(split(a, 3)[0]); });
+    function rank(id) { var i = order.indexOf(id); return i < 0 ? 1e6 : i; }
+    function inListOrder(rows, idOf) {   // the parts list's order; what the list does not hold keeps the statement's order
+      return rows.map(function (r, i) { return { r: r, k: rank(idOf(r)) * 1e3 + i }; })
+        .sort(function (x, y) { return x.k - y.k; }).map(function (x) { return x.r; });
+    }
+    if (fits) {
       var gone = droppedSet(m, goes);
-      m.live.forEach(function (id) { if (gone[id]) dropNames.push(m.nameOf(id)); });   // the dropped parts and what is nested under them
+      m.order.forEach(function (id) { if (gone[id]) dropNames.push(m.nameOf(id)); });   // a parent, then what is nested under it
       goes.forEach(function (id) { if (m.live.indexOf(id) < 0) dropNames.push(nameOf(id)); });
     } else {
       goes.forEach(function (id) { dropNames.push(nameOf(id)); });
     }
     var newNames = (st.adds || []).map(function (a) { return split(a, 3)[2]; });
-    var nKept = (m.ready && !m.first && m.ver.id === st.replaces) ? m.live.length - Object.keys(droppedSet(m, goes)).length : (st.stays || []).length;
+    var nKept = fits ? m.live.length - Object.keys(droppedSet(m, goes)).length : (st.stays || []).length;
+    function cut(t) { return '<span class="nw-cut" title="' + esc(t) + '">' + esc(t) + '</span>'; }
+    function names(list) { return list.map(cut).join(', '); }
 
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to sign</div>';
-    h += '<div class="field" style="padding-top:0">' + esc(st.sentence) + '</div>';
+    h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + '</div>';
+    if (st.idea_title) h += '<div class="s12 t2" style="margin-bottom:6px"><span class="t3">Name</span> ' + esc(st.idea_title) + '</div>';
+    if (nonEmpty(st.reason)) h += '<div class="s12 t2" style="margin-bottom:10px"><span class="t3">Why</span> ' + esc(st.reason) + '</div>';
     var sum = [];
-    if (dropNames.length) sum.push('<span class="k red">Dropped</span>' + esc(dropNames.join(', ')));
-    if (newNames.length) sum.push('<span class="k acc">New</span>' + esc(newNames.join(', ')));
+    if (dropNames.length) sum.push('<span class="k red">Dropped</span>' + names(dropNames));
+    if (newNames.length) sum.push('<span class="k acc">New</span>' + names(newNames));
     if (nKept) sum.push('<span class="k">' + nKept + ' kept</span>');
     if (sum.length) h += '<div class="sum" style="margin-top:0">' + sum.join('<span class="gap"></span>') + '</div>';
     if (nonEmpty(st.product)) {
@@ -269,13 +291,12 @@
     }
     if (S.preview) h += previewGroups(ctx);
     var rows = '';
-    (st.part_notes || []).forEach(function (n) {
-      var p = split(n, 2);
-      if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(p[1]) + '</span></div>';
+    inListOrder((st.part_notes || []).map(function (n) { return split(n, 2); }), function (p) { return p[0]; }).forEach(function (p) {
+      if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(p[0]) + ': ' + p[1]) + '</span></div>';
     });
-    (st.drop_reasons || []).forEach(function (d) {
-      var p = split(d, 3);
-      rows += '<div class="acts" style="gap:8px"><span class="tag">' + esc(nameOf(p[0])) + '</span><span class="s12 t2">' + esc(p[1]) + '</span></div>';
+    inListOrder((st.drop_reasons || []).map(function (d) { return split(d, 3); }), function (p) { return p[0]; }).forEach(function (p) {
+      rows += '<div class="acts" style="gap:8px"><span class="tag nw-cut" title="' + esc(nameOf(p[0])) + '">' + esc(nameOf(p[0])) + '</span><span class="s12 t2">' + esc(p[1]) +
+        (nonEmpty(p[2]) ? ' The team said: ' + esc(p[2]) : '') + '</span></div>';
     });
     if (rows) h += '<div class="gapv"></div><div class="nw-notes">' + rows + '</div>';
     h += '<div style="margin-top:16px"><span class="btn sm ghost">' + U.ico(U.ICON.graph) + 'See what it reaches</span></div>';
@@ -295,7 +316,7 @@
     if (p.result) {
       h += '<div class="s12 t2">Fingerprint: <b>' + esc(p.result.fingerprint) + '</b></div>';
       (p.result.owner_commands || []).forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-      h += '<div class="s12 t2">The owner runs these on every laptop; then you can sign.</div>';
+      h += '<div class="s12 t2">The owner runs these on every laptop, then restarts the gatekeeper there; then you can sign.</div>';
     } else {
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }

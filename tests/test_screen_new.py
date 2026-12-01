@@ -292,7 +292,7 @@ def test_step_one_is_drawn_from_the_data(tmp_path):
     s = out["steps"][-1]["screen"]
     assert "What Shift Match becomes" in s and 'placeholder="Say why"' in s and '<span class="tag">Draft</span>' in s
     assert "Calendar view" in s and "dropped with Calendar view" in s and "Why it goes" in s
-    assert "Kept: Google sign-in, Reminders, Dashboard" in s
+    assert "Kept: Dashboard, Google sign-in, Reminders" in s
     assert "2 dropped, 1 new, 3 kept" in s and "Signing as" in s and "Maya" in s and "Review and sign" in s
     assert "What you gave it" not in s and "Accept all" not in s
     assert out["tb"].count("Discard") == 1 and 'data-go="#/notes"' in out["tb"]
@@ -350,8 +350,9 @@ def test_step_two_shows_what_the_statement_holds_not_what_the_form_held(tmp_path
     assert paths(out) == ["/api/drafts", "/api/drafts/" + st["version"] + "/preview"]
     assert "You are about to sign" in s
     # the summary row: dropped (with what is nested under it), new, kept
-    assert '<span class="k red">Dropped</span>Calendar view, Drag-to-swap' in s
-    assert '<span class="k acc">New</span>Texts' in s and "3 kept" in s
+    assert '<span class="k red">Dropped</span><span class="nw-cut" title="Calendar view">Calendar view</span>, <span class="nw-cut" title="Drag-to-swap">' in s
+    assert '<span class="k acc">New</span><span class="nw-cut" title="Texts">Texts</span>' in s and "3 kept" in s
+    assert '<span class="t3">Why</span> Nobody installs an app' in s   # the signed reason, read from the statement
     assert "Shift Match becomes: " in s and "by text message." in s
     assert "Signed changes can’t be edited, only replaced." in s and "Sign as Maya" in s and "See what it reaches" in s
     assert out["tb"].count("Discard") == 0
@@ -380,9 +381,10 @@ def test_step_two_note_rows_show_only_descriptions_that_differ_and_the_drop_reas
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
     s = out["screen"]
     assert s.count('<span class="tag">Note</span>') == 2
-    assert "Reply YES to take a shift" in s and "Reminders knows volunteers by phone number" in s
+    assert "Texts: Reply YES to take a shift" in s and "Reminders: Reminders knows volunteers by phone number" in s
+    assert s.index("Reminders: ") < s.index("Texts: ")      # the parts list's order: existing parts, then new ones
     assert "Organizers see who is coming" not in s               # unchanged from the current version
-    assert '<span class="tag">Calendar view</span><span class="s12 t2">Nobody opens a calendar' in s
+    assert '<span class="tag nw-cut" title="Calendar view">Calendar view</span><span class="s12 t2">Nobody opens a calendar' in s
 
 
 def test_step_two_for_a_first_version_has_no_on_signing(tmp_path):
@@ -515,7 +517,7 @@ def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_
     assert "ab12 cd34 ef56 7890" in s
     for c in commands:
         assert f'<div class="nw-code">{c}</div>' in s
-    assert "The owner runs these on every laptop; then you can sign." in s
+    assert "The owner runs these on every laptop, then restarts the gatekeeper there; then you can sign." in s
 
 
 def test_an_admission_refusal_is_shown_in_the_panel(tmp_path):
@@ -543,3 +545,60 @@ def test_the_shared_harness_drives_the_screen_with_its_click_and_input_steps():
     sent = [json.loads(p["body"]) for p in out["posted"] if p["path"] == "/api/drafts"]
     assert [(b["sentence"], b["reason"], b["replaces"]) for b in sent] == [("A change", "A reason", "version-laptop-q7x2k9ab")]
     assert reason in out["screen"] and "nw-warn" in out["screen"]
+
+
+def test_parts_stay_in_the_list_when_the_graph_holds_the_links_of_three_versions(tmp_path):
+    a = answers()
+    g = a["/api/graph?version=" + VER]
+    # links of two older versions, one sorting before and one after the current id, listed before and after the current links
+    g["links"] = ([{"from": "choice-goog", "to": "version-aaa-old", "link": "PART_OF"},
+                   {"from": "choice-drag", "to": "version-zzz-old", "link": "PART_OF"}] + g["links"] +
+                  [{"from": "choice-cal", "to": "version-zzz-old", "link": "PART_OF"},
+                   {"from": "choice-rem", "to": "version-aaa-old", "link": "PART_OF"},
+                   {"from": "choice-dash", "to": "version-aaa-old", "link": "PART_OF"}])
+    steps = FILL + [click("review")]
+    out = run({"answers": a, "steps": [click("drop", id="choice-cal", snap=True)] + steps[:-1] + [{"nw": "none", "snap": True}],
+               "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
+    s = out["steps"][-1]["screen"]
+    for pid in ("choice-cal", "choice-goog", "choice-rem", "choice-dash"):
+        assert f'data-nw="drop" data-id="{pid}"' in s
+    assert 'data-id="choice-drag"' not in s and "dropped with Calendar view" in s    # nested, not top-level
+    assert s.index("Calendar view") < s.index("Drag-to-swap") < s.index("Why it goes")  # the reason row after the children
+
+
+def test_a_nested_kept_part_carries_its_description(tmp_path):
+    a = answers()
+    ch = a["/api/changes"]["changes"][0]
+    ch["part_notes"] = NOTES + [{"part": "choice-drag", "name": "Drag-to-swap", "text": "Drag a shift to swap it"}]
+    out = run({"answers": a, "steps": FILL + [click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
+    body = drafts_posts(out)[0]["body"]
+    assert ["choice-drag", "Drag a shift to swap it"] in body["part_notes"]
+    # dropped with its parent, it carries nothing
+    out = run({"answers": a, "steps": FILL + [click("drop", id="choice-cal"), click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
+    assert all(n[0] != "choice-drag" for n in drafts_posts(out)[0]["body"]["part_notes"])
+
+
+def test_a_challenge_whose_statement_is_not_the_one_shown_is_refused(tmp_path):
+    st = statement()
+    text, spec = signing_spec(st, challenge_reply={"status": 200, "body": {
+        "ok": True, "id": st["version"], "statement": canon(statement(sentence="Another")), "challenge": "x", "credential": "AA", "origin": "o"}})
+    out = run(spec, tmp_path)
+    assert "Not signed: the server’s statement is not the one shown." in out["screen"]
+    assert out["credCalls"] == [] and not any(p["path"].endswith("/sign") for p in out["posted"])
+
+
+def test_step_two_shows_a_first_versions_name_and_every_signed_fact(tmp_path):
+    long = "A" * 80
+    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason="the first plan", drop_reasons=[],
+                   adds=["choice-maya-c1|version-maya-bbbb2222|" + long], part_notes=["choice-maya-c1|Pick a day"])
+    text, posts = drafted(st, first=True)
+    out = run({"answers": answers(first=True), "steps": [type_("name", "Shift Match"), type_("sentence", "x"), click("review")], "posts": posts}, tmp_path)
+    s = out["screen"]
+    assert '<span class="t3">Name</span> Shift Match' in s and '<span class="t3">Why</span> the first plan' in s
+    assert f'title="{long}"' in s and f"{long}: Pick a day" in s
+
+
+def test_a_drop_reason_with_the_teams_words_shows_them(tmp_path):
+    text, posts = drafted(statement(drop_reasons=["choice-cal|Nobody opens a calendar|by phone number"]))
+    out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
+    assert "Nobody opens a calendar The team said: by phone number" in out["screen"]
