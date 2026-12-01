@@ -8,3 +8,9 @@
 .ch-props .pr .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ch-was{font-size:12px;line-height:16px;color:var(--text3);margin:2px 0 8px;text-wrap:pretty}
 .ch-graph{align-self:flex-start}
+.ch-detail .onec>*{flex-shrink:0}
+.ch-props{overflow-y:auto}
+.ch-props>*{flex-shrink:0}
+.ch-detail .tr .nm{min-width:0}
+.ch-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ch-detail .tr .av,.ch-detail .tr .mine{flex:none}

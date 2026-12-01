@@ -15,8 +15,14 @@ HARNESS = ROOT / "tests" / "js" / "app_harness.cjs"
 
 V1, V2, V3 = "version-maya-1", "version-maya-2", "version-priya-3"
 SIGNED = "2026-11-28T11:02:00Z"
+HEARD = "2026-11-28T11:02:07Z"
 PRODUCT1 = "A food bank fills its volunteer shifts in an app. Volunteers sign in with Google and pick shifts on a calendar."
 PRODUCT2 = "A food bank fills its volunteer shifts by text message."
+
+
+def fill_ticks(html, els):
+    """The counters the screen sets in place (its small elements with an id) written into the page's text."""
+    return re.sub(r'<span class="ch-tick" id="(ch-[\w-]+)"></span>', lambda m: els.get(m.group(1), ""), html)
 
 
 def run_screen(spec):
@@ -28,6 +34,8 @@ def run_screen(spec):
     assert run.returncode == 0, run.stdout[-2000:] + run.stderr[-2000:]
     out = json.loads(run.stdout.strip().splitlines()[-1])
     assert out["errors"] == [], out["errors"]
+    out["raw"] = out["screen"]
+    out["screen"] = fill_ticks(out["screen"], out["els"])
     return out
 
 
@@ -41,11 +49,11 @@ def versions(extra=None, product2=PRODUCT2, product1=PRODUCT1):
     return {"changes": [v2, v1] + (extra or [])}
 
 
-PARTS2 = {"choice-groundwork": "kept", "choice-reminders": "kept", "choice-texts": "new", "choice-dashboard": "kept",
-          "choice-shifts": "kept", "choice-google": "dropped", "choice-drag": "dropped", "choice-calendar": "dropped"}
-NAMES = {"choice-groundwork": "Groundwork", "choice-reminders": "Reminders", "choice-texts": "Texts",
-         "choice-dashboard": "Dashboard", "choice-shifts": "Shift tables", "choice-google": "Google sign-in",
-         "choice-drag": "Drag-to-swap", "choice-calendar": "Calendar view"}
+PARTS2 = {"choice-maya-groundwork": "kept", "choice-maya-reminders": "kept", "choice-maya-texts": "new", "choice-maya-dashboard": "kept",
+          "choice-maya-shifts": "kept", "choice-maya-google": "dropped", "choice-maya-drag": "dropped", "choice-maya-calendar": "dropped"}
+NAMES = {"choice-maya-groundwork": "Groundwork", "choice-maya-reminders": "Reminders", "choice-maya-texts": "Texts",
+         "choice-maya-dashboard": "Dashboard", "choice-maya-shifts": "Shift tables", "choice-maya-google": "Google sign-in",
+         "choice-maya-drag": "Drag-to-swap", "choice-maya-calendar": "Calendar view"}
 
 
 def graph(vid, parts):
@@ -64,20 +72,20 @@ def rec(hid, name, laptop, last_seen, person=None):
 
 
 HELPERS2 = [
-    helper("a-priya1", "priya-claude", "stop", "Drag-to-swap", "2026-11-28T11:02:04Z"),
-    helper("a-maya", "maya-opencode", "warning", "Reminders", "2026-11-28T11:02:09Z"),
-    helper("a-priya2", "priya-claude-2", "warning", "Dashboard", "2026-11-28T11:02:06Z"),
-    helper("a-theo2", "theo-codex-2", "carry on", "Shift tables", "2026-11-28T11:02:03Z"),
-    helper("a-theo1", "theo-codex-1", None, "Google sign-in", None),
+    helper("agent-priya-claude1", "priya-claude", "stop", "Drag-to-swap", HEARD),
+    helper("agent-maya-opencode", "maya-opencode", "warning", "Reminders", HEARD),
+    helper("agent-priya-claude2", "priya-claude-2", "warning", "Dashboard", HEARD),
+    helper("agent-theo-codex2", "theo-codex-2", "carry on", "Shift tables", HEARD),
+    helper("agent-theo-codex1", "theo-codex-1", "stop", "Google sign-in", None),   # the sorting answers "stop" before it has heard
 ]
-RECS = [rec("a-priya1", "priya-claude", "priya", "2026-11-28T11:02:04Z"),
-        rec("a-maya", "maya-opencode", "maya", "2026-11-28T11:02:09Z"),
-        rec("a-priya2", "priya-claude-2", "priya", "2026-11-28T11:02:06Z"),
-        rec("a-theo2", "theo-codex-2", "theo", "2026-11-28T11:02:03Z"),
-        rec("a-theo1", "theo-codex-1", "theo", "2026-11-28T10:58:00Z")]
+RECS = [rec("agent-priya-claude1", "priya-claude", "priya", HEARD),
+        rec("agent-maya-opencode", "maya-opencode", "maya", HEARD),
+        rec("agent-priya-claude2", "priya-claude-2", "priya", HEARD),
+        rec("agent-theo-codex2", "theo-codex-2", "theo", HEARD),
+        rec("agent-theo-codex1", "theo-codex-1", "theo", "2026-11-28T11:00:33Z")]
 LAPTOPS2 = [{"copy": "maya", "signed_here": True, "has_it_at": SIGNED},
-            {"copy": "priya", "signed_here": False, "has_it_at": "2026-11-28T11:02:02Z"},
-            {"copy": "theo", "signed_here": False, "has_it_at": "2026-11-28T11:02:03Z"}]
+            {"copy": "priya", "signed_here": False, "has_it_at": HEARD},
+            {"copy": "theo", "signed_here": False, "has_it_at": HEARD}]
 
 
 def change2(helpers=None, laptops=None):
@@ -98,7 +106,7 @@ def spec(after=48, vid=V2, changes=None, answer=None, parts=PARTS2, recs=None, h
          "/api/graph?version=" + V2: graph(V2, parts),
          "/api/changes/" + V1: {"found": True, "current": False, "version_id": V1, "helpers": [],
                                 "laptops": [{"copy": "maya", "signed_here": True, "has_it_at": "2026-11-28T11:00:00Z"}]},
-         "/api/graph?version=" + V1: graph(V1, {k: "new" for k in PARTS2 if k != "choice-texts"})}
+         "/api/graph?version=" + V1: graph(V1, {k: "new" for k in PARTS2 if k != "choice-maya-texts"})}
     a.update(extra or {})
     return {"defaults": False, "hash": hash_ or "#/change/" + vid, "answers": a}
 
@@ -232,19 +240,19 @@ def test_groups_come_not_heard_first_then_heard_each_by_name():
     assert "Name Task What it did Heard" in text(page)
     assert page.index('thd">Has not heard') < page.index('thd">Heard')
     assert re.search(r'Has not heard<span class="n">1</span>', page) and re.search(r'>Heard<span class="n">4</span>', page)
-    names = re.findall(r'<span class="nm"><span class="av">\w</span>([\w-]+)', page)
+    names = re.findall(r'<span class="nm"><span class="av">\w</span><span class="ch-nm" title="[\w-]+">([\w-]+)', page)
     assert names == ["theo-codex-1", "maya-opencode", "priya-claude", "priya-claude-2", "theo-codex-2"]
 
 
 def test_a_heard_row_has_avatar_task_pill_wait_and_link():
     page = run_screen(spec())["screen"]
-    row = re.search(r'<div class="tr g5" data-go="#/helpers/a-priya1">.*?</div>', page).group(0)
-    assert '<span class="av">P</span>priya-claude' in row and "Drag-to-swap" in row
-    assert '<span class="dot stop"></span>Stopped' in row and '<span class="secs">4 s</span>' in row
+    row = re.search(r'<div class="tr g5" data-go="#/helpers/agent-priya-claude1">.*?</div>', page).group(0)
+    assert '<span class="av">P</span><span class="ch-nm" title="priya-claude">priya-claude</span>' in row and "Drag-to-swap" in row
+    assert '<span class="dot stop"></span>Stopped' in row and '<span class="secs">7 s</span>' in row
     assert "yours" not in row
     assert '<span class="dot warned"></span>Warned' in page and '<span class="dot go"></span>Carried on' in page
-    assert re.search(r'a-maya">.*?maya-opencode<span class="mine">yours</span>.*?Reminders.*?Warned.*?<span class="secs">9 s</span>', page)
-    assert re.search(r'a-theo2">.*?Carried on.*?<span class="secs">3 s</span>', page)
+    assert re.search(r'agent-maya-opencode">.*?maya-opencode</span><span class="mine">yours</span>.*?Reminders.*?Warned.*?<span class="secs">7 s</span>', page)
+    assert re.search(r'agent-theo-codex2">.*?Carried on.*?<span class="secs">7 s</span>', page)
 
 
 def test_a_task_joins_the_titles_of_its_works():
@@ -264,11 +272,11 @@ def test_a_not_heard_row_is_dashed_amber_and_counts_the_wait():
 
 def test_not_heard_row_opens_with_the_explanation_and_the_last_step():
     page = run_screen(spec(48))["screen"]
-    assert "<b>No step since 10:58.</b> It has either stopped or is in the middle of work it started before the change." in page
+    assert "<b>No step since 11:00.</b> It has either stopped or is in the middle of work it started before the change." in page
     assert ("It will hear at its next step, and anything it builds before then is marked “built before it heard”. "
             "Nothing for you to do: if it has stopped, its owner starts it again.") in page
     assert "Copy a message for its owner" in page
-    assert f'data-go="#/helpers/a-theo1">Open theo-codex-1<kbd>↵</kbd>' in page
+    assert f'data-go="#/helpers/agent-theo-codex1">Open theo-codex-1<kbd>↵</kbd>' in page
 
 
 def test_the_explanation_names_the_owner_when_the_helper_has_a_person():
@@ -289,8 +297,8 @@ def test_yours_is_the_helper_on_this_laptop():
     recs = copy.deepcopy(RECS)
     recs[0]["person"], recs[1]["person"] = "priya", "maya"
     page = run_screen(spec(recs=recs, copies_over={"person": "priya"}))["screen"]
-    assert re.search(r'priya-claude<span class="mine">yours</span>', page)
-    assert "maya-opencode<span" not in page.replace('maya-opencode</span>', '')
+    assert re.search(r'priya-claude</span><span class="mine">yours</span>', page)
+    assert page.count('class="mine"') == 1
 
 
 # ---- right panel ----
@@ -298,9 +306,9 @@ def test_yours_is_the_helper_on_this_laptop():
 def test_laptops_that_have_it():
     page = run_screen(spec(48))["screen"]
     side = page.split('<aside class="props')[1]
-    assert re.search(r'<span class="k">maya</span><span class="v">signed here</span>', side)
-    assert re.search(r'<span class="k">priya</span><span class="v"><span class="secs">2 s</span></span>', side)
-    assert re.search(r'<span class="k">theo</span><span class="v"><span class="secs">3 s</span>'
+    assert re.search(r'<span class="k" title="maya">maya</span><span class="v">signed here</span>', side)
+    assert re.search(r'<span class="k" title="priya">priya</span><span class="v"><span class="secs">7 s</span></span>', side)
+    assert re.search(r'<span class="k" title="theo">theo</span><span class="v"><span class="secs">7 s</span>'
                      r'<span class="attn s12">1 helper not heard</span></span>', side)
 
 
@@ -310,17 +318,17 @@ def test_a_laptop_that_has_not_it_shows_nothing_and_two_helpers_are_plural():
     two = copy.deepcopy(HELPERS2)
     two[3].update(heard=False, heard_at=None, answer=None)  # theo-codex-2 has not heard either
     page = run_screen(spec(answer=change2(two, lap)))["screen"]
-    assert re.search(r'<span class="k">theo</span><span class="v"><span class="attn s12">2 helpers not heard</span></span>', page)
+    assert re.search(r'<span class="k" title="theo">theo</span><span class="v"><span class="attn s12">2 helpers not heard</span></span>', page)
     lap[1]["has_it_at"] = None
     page = run_screen(spec(answer=change2(None, lap)))["screen"]
-    assert re.search(r'<span class="k">priya</span><span class="v"></span>', page)
+    assert re.search(r'<span class="k" title="priya">priya</span><span class="v"></span>', page)
 
 
 def test_a_late_arrival_is_a_duration():
     lap = copy.deepcopy(LAPTOPS2)
     lap[1]["has_it_at"] = "2026-11-28T11:08:00Z"
     page = run_screen(spec(answer=change2(None, lap)))["screen"]
-    assert '<span class="k">priya</span><span class="v"><span class="secs">6 min</span>' in page
+    assert '<span class="k" title="priya">priya</span><span class="v"><span class="secs">6 min</span>' in page
 
 
 def test_replaces_and_replaced_by_nothing_yet():
@@ -359,7 +367,7 @@ def test_a_replaced_version_has_no_tabs_or_table_but_the_rest():
     assert "Volunteers pick food-bank shifts on a calendar, in an app." in page
     assert "Maya signed this at 11:00, 2 min ago" in text(page)
     assert "Replaces" not in page.split('<aside class="props')[1]
-    assert '<span class="k">maya</span><span class="v">signed here</span>' in page
+    assert '<span class="k" title="maya">maya</span><span class="v">signed here</span>' in page
 
 
 def test_an_unknown_id_shows_the_frame_and_one_line():
@@ -376,7 +384,7 @@ def test_a_signed_version_with_no_answer_yet_shows_nothing():
 # ---- going between versions and screens ----
 
 def test_pressing_the_replaced_tag_opens_that_page_and_a_new_page_is_watched():
-    out = run_screen(dict(spec(), steps=[{"click": f"#/change/{V1}"}]))
+    out = run_screen(dict(spec(), steps=[{"click": {"attrs": {"data-go": f"#/change/{V1}"}}}]))
     last = out["steps"][-1]
     assert last["hash"] == f"#/change/{V1}"
     assert "Volunteers pick food-bank shifts on a calendar" in last["screen"] and 'class="tabs"' not in last["screen"]
@@ -386,8 +394,8 @@ def test_pressing_the_replaced_tag_opens_that_page_and_a_new_page_is_watched():
 def test_every_link_goes_where_it_is_drawn_to():
     out = run_screen(spec())
     page = out["screen"]
-    assert sorted(set(goes(page))) == sorted({f"#/change/{V1}", "#/graph", "#/helpers/a-theo1", "#/helpers/a-priya1", "#/helpers/a-maya",
-                                              "#/helpers/a-priya2", "#/helpers/a-theo2"})
+    assert sorted(set(goes(page))) == sorted({f"#/change/{V1}", "#/graph", "#/helpers/agent-theo-codex1", "#/helpers/agent-priya-claude1", "#/helpers/agent-maya-opencode",
+                                              "#/helpers/agent-priya-claude2", "#/helpers/agent-theo-codex2"})
     assert sorted(set(goes(out["tb"]))) == ["#/new", "#/product"]
 
 
@@ -405,3 +413,78 @@ def test_going_to_another_version_stops_the_old_watches_and_starts_new_ones():
     more = counts([{"click": f"#/change/{V1}"}, {"fire": 2000}, {"fire": 2000}])
     assert more["/api/changes/" + V2] == once["/api/changes/" + V2] and more["/api/graph?version=" + V2] == once["/api/graph?version=" + V2]
     assert more["/api/changes/" + V1] > once["/api/changes/" + V1] and more["/api/graph?version=" + V1] > once["/api/graph?version=" + V1]
+
+
+def test_the_not_heard_pill_is_grey_dashed_at_first_and_amber_once_late():
+    for after, want in ((12, '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>'),
+                        (29, '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>'),
+                        (30, '<span class="pill attn"><span class="dot hollow attn"></span>Not heard yet</span>'),
+                        (48, '<span class="pill attn"><span class="dot hollow attn"></span>Not heard yet</span>')):
+        row = re.search(r'<div class="tr g5 unheard">.*?</div>', run_screen(spec(after))["screen"]).group(0)
+        assert want in row, after
+
+
+def test_the_counters_tick_in_their_own_elements_and_the_rest_of_the_page_is_not_replaced():
+    out = run_screen(dict(spec(48), steps=[{"clock": 5000}, {"interval": True}]))
+    first, last = out["raw"], out["steps"][-1]["screen"]
+    assert last == first                     # the page's html is the same: only counters changed
+    assert 'id="ch-ago"' in first and 'id="ch-late"' in first and 'id="ch-wait-0"' in first
+    assert out["els"]["ch-ago"] == "53 s" and out["els"]["ch-late"] == "53 s" and out["els"]["ch-wait-0"] == "53 s"
+    assert "48 s" not in first
+
+
+def test_crossing_thirty_seconds_replaces_the_page_once_for_the_pill():
+    out = run_screen(dict(spec(20), steps=[{"clock": 15000}, {"interval": True}]))
+    assert "ch-late" not in out["steps"][0]["screen"]
+    assert "ch-late" in out["steps"][-1]["screen"] and out["els"]["ch-late"] == "35 s"
+
+
+def test_names_sort_naturally():
+    many = [helper("h%d" % i, "claude-%d" % i, "stop", "t", HEARD) for i in (10, 2, 1)]
+    page = run_screen(spec(answer=change2(many)))["screen"]
+    assert re.findall(r'<span class="ch-nm" title="([\w-]+)"', page) == ["claude-1", "claude-2", "claude-10"]
+
+
+def test_a_long_name_is_one_line_with_its_full_name_and_yours_stays():
+    long = "maya-opencode-with-a-very-long-name-that-runs-past-its-column"
+    hs = copy.deepcopy(HELPERS2)
+    hs[1]["name"] = long
+    page = run_screen(spec(answer=change2(hs)))["screen"]
+    assert f'<span class="ch-nm" title="{long}">{long}</span><span class="mine">yours</span>' in page
+
+
+def test_a_long_laptop_name_has_its_full_name_in_a_title():
+    lap = copy.deepcopy(LAPTOPS2)
+    lap[1]["copy"] = "priya-the-very-long-laptop-name"
+    page = run_screen(spec(answer=change2(None, lap)))["screen"]
+    assert '<span class="k" title="priya-the-very-long-laptop-name">priya-the-very-long-laptop-name</span>' in page
+
+
+def test_the_copy_button_uses_the_frames_copy_icon():
+    page = run_screen(spec())["screen"]
+    assert '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' in page.split("Copy a message")[0].split('<div class="acts">')[-1]
+
+
+def test_yours_by_laptop_when_the_helper_has_no_person():
+    page = run_screen(spec(copies_over={"replay_of": "theo", "person": None}))["screen"]
+    assert re.findall(r'title="([\w-]+)">[\w-]+</span><span class="mine">yours', page) == ["theo-codex-1", "theo-codex-2"]
+
+
+def test_an_unknown_id_is_asked_once_and_never_again():
+    out = run_screen(dict(spec(hash_="#/change/nope"), steps=[{"fire": 2000}, {"fire": 2000}, {"interval": True}]))
+    assert out["fetched"].count("/api/changes/nope") == 1
+    assert [p for p in out["fetched"] if "version=nope" in p] == []
+    assert out["screen"] == '<div class="nb note">No change with this id here.</div>'
+
+
+def test_a_stale_answer_for_the_old_id_is_not_drawn():
+    hold = ("window.held = []; App.get = function () { return new Promise(function (r) { window.held.push(r); }); };"
+            " App.watch = function () { return { stop: function () {} }; }; 1")
+    old, new = json.dumps(change2()), json.dumps({"found": True, "current": False, "version_id": V1, "helpers": [], "laptops": []})
+    out = run_screen(dict(spec(hash_="#/graph"), steps=[
+        {"eval": hold}, {"hash": "#/change/" + V2}, {"hash": "#/change/" + V1},
+        {"eval": f"window.held[0]({old}); 1"},      # the answer for the id left behind arrives late
+        {"eval": f"window.held[1]({new}); 1"}]))
+    after_stale, after_new = out["steps"][-2]["screen"], out["steps"][-1]["screen"]
+    assert after_stale == "" and "d-title" not in after_stale
+    assert "Volunteers pick food-bank shifts on a calendar" in after_new and "not heard" not in after_new
