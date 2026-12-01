@@ -1,9 +1,411 @@
-// The product screen's file (docs/app-screens.md): registers the screen as not built; the frame shows
-// "This screen is not built yet." for it.
+// The Product screen (docs/app-screens.md): the idea's statement, the parts that are in the current
+// version and the ones it drops with who builds each, the right-hand panel ("Right now" and "How it got
+// here"), a part pressed, and the empty state. A classic script that registers with window.App.
 (function () {
   'use strict';
+
+  // The two headings of the right-hand panel: one line each to change.
+  var HEAD_NOW = 'Right now';
+  var HEAD_HOW = 'How it got here';
+
+  var U = App.util;
+  var esc = U.esc, ico = U.ico, ICON = U.ICON, plural = U.plural, clockTime = U.clockTime, avatar = U.avatar;
+  var personName = U.personName;
+
+  var DESC_LIMIT = 46;        // a part's description is cut at this many characters, at a word
+  var OLDER_EVERY_MS = 10000; // an older version's graph is read once; this is the slow rate it is asked again
+  var SORT_EVERY_MS = 2000;   // the current version's sorting
+
+  var PILL_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
+  var KIND_OF_ANSWER = { 'stop': 'stop', 'warning': 'warned', 'carry on': 'go' };
+
+  var SCROLLERS = ['.pr-ov', '.pr-side'];
+  var watched = null;   // { loaded, sortId, sort, older: {id: watch} } of the shown screen
+
+  function enc(id) { return encodeURIComponent(id); }
+  function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
+
+  function joinNames(list) {   // "A", "A and B", "A, B and C"
+    if (list.length < 2) return list.join('');
+    return list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+  }
+
+  function cutDesc(text) {     // "A volunteer gets a text about an open shift…"
+    text = String(text || '').trim();
+    if (text.length <= DESC_LIMIT) return text;
+    var cut = text.slice(0, DESC_LIMIT), at = cut.lastIndexOf(' ');
+    if (at > 0) cut = cut.slice(0, at);
+    return cut.replace(/[\s,;:.\-]+$/, '') + '…';
+  }
+
+  function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
+  function helperById(ctx, id) {
+    var list = helperList(ctx);
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function sameIdea(a, b) {
+    if (a.idea_id && b.idea_id) return a.idea_id === b.idea_id;
+    return !!a.idea && a.idea === b.idea;
+  }
+
+  function replacesOther(v) { return !!(v && v.replaces && v.replaces.length); }
+
+  // ---- what each part is called, and what is said of it ----
+  function partNames(graph, ver) {
+    var names = {};
+    (ver.part_notes || []).forEach(function (n) { if (n.name) names[n.part] = n.name; });
+    (ver.drop_reasons || []).forEach(function (n) { if (n.name) names[n.part] = n.name; });
+    (graph.items || []).forEach(function (it) { if (it.kind === 'Choice' && it.name) names[it.id] = it.name; });
+    return names;
+  }
+
+  // ---- the parts lists ----
+  // Which helpers' work serves each part: { partId: [{helper, work}] }, earliest work first.
+  function servingOf(ctx) {
+    var serving = {};
+    helperList(ctx).forEach(function (h) {
+      (h.works || []).forEach(function (w) {
+        (w.choices || []).forEach(function (c) {
+          (serving[c.id] = serving[c.id] || []).push({ helper: h, work: w });
+        });
+      });
+    });
+    Object.keys(serving).forEach(function (id) {
+      serving[id].sort(function (a, b) {
+        var x = ms(a.work.at), y = ms(b.work.at);
+        if (x == null) x = Infinity;
+        if (y == null) y = Infinity;
+        return x !== y ? x - y : String(a.helper.name).localeCompare(String(b.helper.name), undefined, { numeric: true });
+      });
+    });
+    return serving;
+  }
+
+  // One line per helper whose work serves the part.
+  function helperLines(serving, id) {
+    var seen = {}, out = [];
+    (serving[id] || []).forEach(function (s) {
+      if (seen[s.helper.id]) return;
+      seen[s.helper.id] = 1;
+      out.push(s);
+    });
+    return out;
+  }
+
+  // The parts of one list, in order, with their depth: nested parts sit under the part they are part of.
+  // Order: new parts first, then by the earliest time the team started building the part or a part under
+  // it, parts nobody has built last, ties by name.
+  function orderParts(ids, parts, parentOf, serving, names) {
+    var inList = {}, kids = {};
+    ids.forEach(function (id) { inList[id] = true; });
+    ids.forEach(function (id) {
+      var p = parentOf[id];
+      if (p && inList[p]) (kids[p] = kids[p] || []).push(id);
+    });
+    var started = {};
+    function startedAt(id) {
+      if (id in started) return started[id];
+      started[id] = Infinity;   // guards a loop
+      var best = Infinity;
+      (serving[id] || []).forEach(function (s) {
+        var t = ms(s.work.at);
+        if (t != null && t < best) best = t;
+      });
+      (kids[id] || []).forEach(function (k) { best = Math.min(best, startedAt(k)); });
+      started[id] = best;
+      return best;
+    }
+    function cmp(a, b) {
+      var na = parts[a] === 'new' ? 0 : 1, nb = parts[b] === 'new' ? 0 : 1;
+      if (na !== nb) return na - nb;
+      var sa = startedAt(a), sb = startedAt(b);
+      if (sa !== sb) return sa === Infinity ? 1 : sb === Infinity ? -1 : sa - sb;
+      return (names[a] || a).localeCompare(names[b] || b, undefined, { numeric: true });
+    }
+    var out = [], placed = {};
+    function place(id, depth) {
+      if (placed[id]) return;
+      placed[id] = true;
+      out.push({ id: id, depth: depth });
+      (kids[id] || []).slice().sort(cmp).forEach(function (k) { place(k, depth + 1); });
+    }
+    ids.filter(function (id) { var p = parentOf[id]; return !(p && inList[p]); }).sort(cmp)
+      .forEach(function (id) { place(id, 0); });
+    ids.slice().sort(cmp).forEach(function (id) { place(id, 0); });   // a loop of parts still shows
+    return out;
+  }
+
+  // The pill for one helper on one part: its answer for the work that serves the part once it has
+  // heard, "Not heard yet" while it has not.
+  function pillFor(ctx, line, rows, sort, partId) {
+    var row = rows[line.helper.id];
+    if (!row) return '';
+    if (row.kind === 'late') return U.pill('attn', 'Not heard yet');
+    if (row.kind === 'soon') return '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
+    var kind = row.kind;
+    var sorted = sort && (sort.helpers || []).filter(function (h) { return h.id === line.helper.id; })[0];
+    if (sorted) {
+      var w = (sorted.works || []).filter(function (x) { return x.id === line.work.id; })[0];
+      if (w && KIND_OF_ANSWER[w.answer]) kind = KIND_OF_ANSWER[w.answer];
+    }
+    return PILL_OF[kind] ? U.pill(kind, PILL_OF[kind]) : '';
+  }
+
+  // Does the part, or any part under it, have a helper?
+  function anyoneUnder(o, id) {
+    function under(x) {
+      for (var at = x, n = 0; at && n < 50; at = o.parentOf[at], n++) if (at === id) return true;
+      return false;
+    }
+    return Object.keys(o.parts).some(function (x) { return under(x) && helperLines(o.serving, x).length > 0; });
+  }
+
+  function rowHtml(ctx, ver, o) {
+    var id = o.id, dropped = o.dropped, after = o.after;
+    var selected = ctx.params[0] === id;
+    var lines = helperLines(o.serving, id);
+    var status = o.parts[id];
+    var cls = 'o1 pr-row' + (o.depth ? ' ind' : '') + (dropped ? ' pr-gone' : '') + (selected ? ' sel' : '');
+    var pad = o.depth > 1 ? ' style="padding-left:' + (24 * o.depth) + 'px"' : '';
+    var desc = dropped ? o.reasons[id] : o.notes[id];
+    var mk = dropped ? 'goes' : (after && status === 'new' ? 'new' : 'stays');
+    var who = '', end = '';
+    if (lines.length) {
+      lines.forEach(function (l) {
+        var h = l.helper;
+        who += '<div class="pr-hl">' + avatar(U.helperLetter(h)) + '<span class="pr-hn">' + esc(h.name) + '</span>' +
+          (U.isMine(h) ? '<span class="mine">yours</span>' : '') + '</div>';
+        if (after) end += '<div class="pr-hl">' + pillFor(ctx, l, o.rows, o.sort, id) + '</div>';
+      });
+    } else {
+      if (!dropped && !anyoneUnder(o, id)) who = '<div class="pr-hl"><span class="t3">No one is building this yet</span></div>';
+      if (after && !dropped && status === 'new') end = '<div class="pr-hl"><span class="s12 acc">new</span></div>';
+    }
+    var to = selected ? '#/product' : '#/product/' + enc(id);
+    return '<div class="' + cls + '"' + pad + ' data-go="' + esc(to) + '">' +
+      '<span class="mk ' + mk + '"><i></i></span><span class="nm">' + esc(o.names[id] || id) + '</span>' +
+      '<span class="ds">' + esc(cutDesc(desc)) + '</span>' +
+      '<span class="who">' + who + '</span><span class="end">' + end + '</span></div>';
+  }
+
+  function listHtml(ctx, ver, o) {
+    var h = '';
+    var after = o.after;
+    var ids = Object.keys(o.parts).filter(function (id) { return (o.parts[id] === 'dropped') === o.dropped; });
+    if (o.dropped && !after) return '';
+    if (o.dropped && !ids.length) return '';
+    var ordered = orderParts(ids, o.parts, o.parentOf, o.serving, o.names);
+    h += '<div style="margin-top:' + (o.dropped ? 16 : 20) + 'px"></div>';
+    h += '<div class="o1h"><span class="c1">' + (o.dropped ? 'Dropped' : 'In it now') + '<span class="n">' + ids.length +
+      '</span></span><span class="c2"></span><span class="c3 n">' + (o.dropped ? 'who was building it' : 'who is building it') +
+      '</span><span class="c4 n">' + (!o.dropped && after ? 'last change' : '') + '</span></div>';
+    ordered.forEach(function (p) {
+      h += rowHtml(ctx, ver, Object.assign({}, o, { id: p.id, depth: p.depth }));
+    });
+    return h;
+  }
+
+  // ---- the statement ----
+  function statementHtml(ctx, ver, tag) {
+    var after = replacesOther(ver);
+    var signer = ver.signer ? personName(ver.signer) : '';
+    var at = ver.at ? clockTime(ver.at) : '';
+    var atPart = at ? ' at ' + at : '';
+    var how = after ? 'the change' + (signer ? ' ' + signer : '') + ' signed' + atPart
+      : (signer ? 'the first version, which ' + signer + ' signed' + atPart : 'the first version, signed' + atPart);
+    var to = '#/change/' + enc(ver.id);
+    var h = '<div class="ov-name">' + esc(ver.idea || '') + '</div>';
+    if (ver.product != null && ver.product !== '') h += '<div class="ov-st">' + esc(ver.product) + '</div>';
+    h += '<div class="ov-as">As of <span class="lk" data-go="' + esc(to) + '">' + esc(how) + '</span>' +
+      (tag ? '<span class="tag pr-tag" data-go="' + esc(to) + '">' + esc(tag) + '</span>' : '') + '</div>';
+    h += '<div class="ov-as" style="margin-top:6px">The full write-up is in <span class="lk" data-go="#/notes">Notes</span></div>';
+    if (after) {
+      h += '<div class="ov-as"><span class="btn sm inert">' + ico('<path d="M4.5 3.2v7.6l6-3.8z"/>') +
+        'See how it came to this version</span></div>';
+    }
+    return h;
+  }
+
+  // ---- the right-hand panel ----
+  function rowMap(ctx) {
+    var rows = {};
+    ((ctx.work && ctx.work.rows) || []).forEach(function (r) { rows[r.helper] = r; });
+    return rows;
+  }
+
+  // How many helpers have heard the current version: from the frame's rows, else (a first version has no
+  // sorting) from each helper's own record of hearing it.
+  function heardCount(ctx, ver, rows) {
+    if (rows.length) {
+      return { total: rows.length, heard: rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length };
+    }
+    var list = helperList(ctx);
+    return { total: list.length, heard: list.filter(function (h) {
+      return (h.heard || []).some(function (x) { return x.version === ver.id && x.heard; });
+    }).length };
+  }
+
+  function rightNow(ctx, ver, names) {
+    var rows = (ctx.work && ctx.work.rows) || [];
+    var h = '<div class="hd">' + esc(HEAD_NOW) + '</div>';
+    var n = heardCount(ctx, ver, rows);
+    if (!n.total) return h;
+    if (n.heard === n.total) return h + '<div style="display:flex">' + U.pill('go', 'Every AI helper has heard') + '</div>';
+    h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' AI helpers have heard the last change.</div>';
+    var parts = (ctx.graph && ctx.graph.parts) || {};
+    rows.filter(function (r) { return r.kind === 'late'; }).forEach(function (r) {
+      var rec = helperById(ctx, r.helper);
+      var name = (r.path && r.path.name) || (rec && rec.name) || r.helper;
+      var gone = [], seen = {};
+      ((rec && rec.works) || []).forEach(function (w) {
+        (w.choices || []).forEach(function (c) {
+          if (parts[c.id] === 'dropped' && !seen[c.id]) { seen[c.id] = 1; gone.push(names[c.id] || c.title || c.id); }
+        });
+      });
+      var owner = rec && U.ownerOf(rec) ? personName(U.ownerOf(rec)) : '';
+      var lead = gone.length
+        ? name + ' has not heard that ' + joinNames(gone) + (gone.length === 1 ? ' was' : ' were') + ' dropped.'
+        : name + ' has not heard the last change.';
+      var since = rec && rec.last_seen ? clockTime(rec.last_seen) : '';
+      var rest = (since ? 'No step since ' + since + ': it has stopped' : 'It has stopped') +
+        ', or is still on work it started before the change. It hears at its next step, and what it builds ' +
+        'before then is marked “built before it heard”. If it has stopped, ' + (owner || 'its owner') + ' starts it again.';
+      h += '<div class="pr-late"><span class="dot attn"></span><div class="s12 t2 pr-pre"><b>' + esc(lead) + '</b> ' +
+        esc(rest) + '</div></div>';
+      h += '<div class="acts pr-acts"><span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' +
+        esc(owner || 'its owner') + '</span><span class="btn sm ghost" data-go="#/helpers/' + enc(r.helper) + '">Open ' +
+        esc(name) + '<kbd>↵</kbd></span></div>';
+    });
+    return h;
+  }
+
+  function changeLine(g) {      // "Dropped A, B and C. New: X. 4 kept." from a version's graph parts
+    var parts = g.parts || {}, names = {};
+    (g.items || []).forEach(function (it) { if (it.kind === 'Choice') names[it.id] = it.name; });
+    function by(status) {
+      return Object.keys(parts).filter(function (id) { return parts[id] === status; })
+        .map(function (id) { return names[id] || id; }).sort();
+    }
+    var dropped = by('dropped'), added = by('new'), kept = by('kept').length;
+    var t = '';
+    if (dropped.length) t += 'Dropped ' + joinNames(dropped) + '. ';
+    if (added.length) t += 'New: ' + joinNames(added) + '. ';
+    return t + kept + ' kept.';
+  }
+
+  function howItGotHere(ctx, ver) {
+    var list = ctx.versions.filter(function (v) { return sameIdea(v, ver); });
+    var h = '<div class="hd" style="margin-top:20px">' + esc(HEAD_HOW) + '<span class="n">' + list.length + '</span></div>';
+    list.forEach(function (v) {
+      var g = v.id === ver.id ? ctx.graph : (watched && watched.older[v.id] ? watched.older[v.id].last() : null);
+      var tag = U.versionNumber(ctx.versions, v.id);
+      var signer = v.signer ? personName(v.signer) : '';
+      h += '<div class="och"><div class="cmeta">' + (signer ? avatar(U.first(signer)) : '') + '<span>' +
+        (signer ? '<b style="color:var(--text2)">' + esc(signer) + '</b> signed' : 'Signed') +
+        (v.at ? ' at ' + clockTime(v.at) : '') + '</span>' + (tag != null ? '<span class="tag">v' + tag + '</span>' : '') + '</div>';
+      h += '<div class="s">' + esc(v.sentence) + '</div>';
+      if (g) {
+        var line;
+        if (replacesOther(v)) line = changeLine(g);
+        else {
+          var n = Object.keys(g.parts || {}).filter(function (id) { return g.parts[id] === 'new' || g.parts[id] === 'kept'; }).length;
+          line = 'The first version: ' + plural(n, 'part', 'parts') + '.';
+        }
+        h += '<div class="note">' + esc(line) + '</div>';
+      }
+      if (v.reason) {
+        h += '<div class="note"><span class="t2">' + esc(signer ? signer + ': ' : '') + '“' + esc(v.reason) + '”</span></div>';
+      }
+      h += '<div class="s12"><span class="lk" data-go="#/change/' + enc(v.id) + '">Open this change</span></div></div>';
+    });
+    return h;
+  }
+
+  // ---- the empty state ----
+  function emptyHtml() {
+    return '<div class="pr-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
+      '</span><b style="color:var(--text)">No changes yet</b>' +
+      '<span class="s12">Say a change once. Every AI helper hears it at its next step.</span>' +
+      '<div class="acts" style="gap:8px"><span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>' +
+      '<span class="btn ghost inert">Show me around</span></div></div></div>';
+  }
+
+  // ---- watches: the current version's sorting, and each older version's graph once ----
+  function keepWatches(ctx) {
+    if (!watched) return;
+    var ver = ctx.ver;
+    if (!ver) return;
+    if (watched.sortId !== ver.id) {
+      if (watched.sortWatch) watched.sortWatch.stop();
+      watched.sortId = ver.id;
+      watched.sort = null;
+      watched.sortWatch = App.watch('/api/changes/' + enc(ver.id), SORT_EVERY_MS, function (json) {
+        if (watched && watched.sortId === ver.id) watched.sort = json;
+      });
+    }
+    ctx.versions.forEach(function (v) {
+      if (v.id === ver.id || !sameIdea(v, ver) || watched.older[v.id]) return;
+      watched.older[v.id] = App.watch('/api/graph?version=' + enc(v.id), OLDER_EVERY_MS);
+    });
+  }
+
+  function html(ctx) {
+    var ver = ctx.ver;
+    if (!ver) {
+      var loaded = ctx.versions.length > 0 || (watched && watched.loadWatch && watched.loadWatch.last());
+      return loaded ? emptyHtml() : '';
+    }
+    var tag = U.versionNumber(ctx.versions, ver.id);
+    var left = '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>';
+    var right = '';
+    if (ctx.graph) {
+      var graph = ctx.graph, parts = graph.parts || {}, after = replacesOther(ver);
+      var parentOf = {};
+      (graph.links || []).forEach(function (l) {
+        if (l.link === 'PART_OF' && parts[l.from] && parts[l.to]) parentOf[l.from] = l.to;
+      });
+      var notes = {}, reasons = {};
+      (ver.part_notes || []).forEach(function (n) { notes[n.part] = n.text; });
+      (ver.drop_reasons || []).forEach(function (n) { reasons[n.part] = n.reason; });
+      var o = {
+        parts: parts, parentOf: parentOf, serving: servingOf(ctx), names: partNames(graph, ver), notes: notes,
+        reasons: reasons, rows: rowMap(ctx), sort: watched && watched.sort, after: after, dropped: false
+      };
+      left += '<div class="pr-lists" data-go="#/product">' + listHtml(ctx, ver, o) +
+        listHtml(ctx, ver, Object.assign({}, o, { dropped: true })) + '</div>';
+      right = rightNow(ctx, ver, o.names);
+    }
+    right += howItGotHere(ctx, ver);
+    return '<div class="ov pr-ov"><div class="ov-col pr-col">' + left + '</div></div><aside class="ovp pr-side">' + right + '</aside>';
+  }
+
   App.screen('product', {
-    built: false, nav: 'product',
-    topbar: function () { return '<div class="crumb"><span>Product</span></div><span class="grow"></span>' + App.util.topRight('Search'); }
+    built: true, nav: 'product',
+    topbar: function () { return '<div class="crumb"><span>Product</span></div><span class="grow"></span>' + U.topRight('Search'); },
+    mount: function () {
+      watched = { older: {}, sortId: null, sort: null, sortWatch: null };
+      watched.loadWatch = App.watch('/api/changes', 5000);   // tells "no version yet" from "not loaded yet"
+    },
+    draw: function (el, ctx) {
+      keepWatches(ctx);
+      var h = html(ctx);
+      if (el._html === h) return;
+      var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });
+      U.setHtml(el, h);
+      SCROLLERS.forEach(function (sel, i) {   // a redraw keeps the scrolled list and panel where they were
+        var n = el.querySelector(sel);
+        if (n && kept[i]) n.scrollTop = kept[i];
+      });
+    },
+    unmount: function () {
+      if (watched) {
+        if (watched.sortWatch) watched.sortWatch.stop();
+        if (watched.loadWatch) watched.loadWatch.stop();
+        Object.keys(watched.older).forEach(function (k) { watched.older[k].stop(); });
+      }
+      watched = null;
+    }
   });
 })();
