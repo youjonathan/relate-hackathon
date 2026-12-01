@@ -176,7 +176,7 @@ def test_a_change_is_drafted_previewed_confirmed_signed_and_the_other_copy_recei
                         "the cloud copy to hear the first change", timeout=25)
 
         v2, text2 = a.second_draft(v1, choices)
-        assert page.get("/api/drafts")[1]["coverage"] == "2 of 2 draft files read (a file that is not a change of mind is not listed)"
+        assert page.get("/api/drafts")[1]["coverage"] == "2 of 2 draft files read (a file that is not a change is not listed)"
         assert page.get(f"/api/drafts/{v2}")[1]["statement"] == text2
         assert {d["id"] for d in page.get("/api/drafts")[1]["drafts"]} == {v1, v2}
 

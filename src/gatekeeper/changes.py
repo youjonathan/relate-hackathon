@@ -139,14 +139,14 @@ def _plain(value, what: str) -> str:
 
 def _ids(value, what: str) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-        raise ChangeError(f"{what} must be a list of choice ids")
+        raise ChangeError(f"{what} must be a list of part ids")
     if len(value) > MAX_ITEMS:
-        raise ChangeError(f"{what} names more than {MAX_ITEMS} choices")
+        raise ChangeError(f"{what} names more than {MAX_ITEMS} parts")
     for v in value:
         if not ITEM_ID.fullmatch(v):
             raise ChangeError(f"{v!r} in {what} is not a valid id")
     if len(set(value)) != len(value):
-        raise ChangeError(f"{what} names a choice twice")
+        raise ChangeError(f"{what} names a part twice")
     return tuple(value)
 
 
@@ -165,9 +165,9 @@ def parse_statement(text) -> Statement:
     if not isinstance(d, dict):
         raise ChangeError("a statement is an object")
     if d.get("what") != WHAT:
-        raise ChangeError(f"the statement is not a {WHAT}")
+        raise ChangeError("the statement is not a change")
     if d.keys() - _OPTIONAL_KEYS != _BASE_KEYS:
-        raise ChangeError("a change of mind needs exactly: " + ", ".join(sorted(_BASE_KEYS))
+        raise ChangeError("a change needs exactly: " + ", ".join(sorted(_BASE_KEYS))
                           + " (and idea_title for an idea's first version; product, part_notes "
                           "and drop_reasons when given)")
     person, copy = _text(d["person"], "person"), _text(d["copy"], "copy")
@@ -184,9 +184,9 @@ def parse_statement(text) -> Statement:
         raise ChangeError(f"the replaced version id {replaces!r} is not a valid id")
     sentence, reason = _text(d["sentence"], "the sentence"), _text(d["reason"], "the reason")
     if not sentence.strip():
-        raise ChangeError("a change of mind needs a sentence")
+        raise ChangeError("a change needs a sentence")
     if replaces and not reason.strip():
-        raise ChangeError("a change of mind needs a reason (only an idea's first version may "
+        raise ChangeError("a change needs a reason (only an idea's first version may "
                           "have none)")
     idea_title = None
     if "idea_title" in d:
@@ -198,9 +198,9 @@ def parse_statement(text) -> Statement:
             raise ChangeError("idea_title is empty")
     stays, goes = _ids(d["stays"], "stays"), _ids(d["goes"], "goes")
     if set(stays) & set(goes):
-        raise ChangeError("a choice is in both stays and goes")
+        raise ChangeError("a part cannot be both kept and dropped")
     if not replaces and (stays or goes):
-        raise ChangeError("an idea's first version replaces nothing, so no choice stays or goes")
+        raise ChangeError("an idea's first version replaces nothing, so no part is kept or dropped")
     adds_raw = d["adds"]
     if not isinstance(adds_raw, list) or len(adds_raw) > MAX_ITEMS:
         raise ChangeError(f"adds must be a list of at most {MAX_ITEMS} entries")
@@ -208,13 +208,13 @@ def parse_statement(text) -> Statement:
     for entry in adds_raw:
         parts = entry.split("|", 2) if isinstance(entry, str) else []
         if len(parts) != 3 or not ITEM_ID.fullmatch(parts[0]) or not ITEM_ID.fullmatch(parts[1]):
-            raise ChangeError("each add is <new choice id>|<parent id>|<title>")
+            raise ChangeError("each add is <new part id>|<parent id>|<title>")
         if not parts[2].strip() or not is_value(parts[2]):
-            raise ChangeError(f"the title of new choice {parts[0]} is empty or too long")
+            raise ChangeError(f"the title of new part {parts[0]} is empty or too long")
         adds.append(NewChoice(*parts))
     ids = [a.id for a in adds]
     if len(set(ids)) != len(ids):
-        raise ChangeError("adds names a new choice twice")
+        raise ChangeError("adds names a new part twice")
     named = [version, idea, *stays, *goes, *ids, *([replaces] if replaces else [])]
     if len(set(named)) != len(named):
         raise ChangeError("the statement uses one id for two things")
@@ -336,14 +336,14 @@ def require_kinds(kinds: Kinds) -> None:
     the kinds and links the change writes."""
     if not kinds.signed_kinds:
         raise ChangeError("this copy's kinds file has no [signed] table, so it takes no "
-                          "change of mind")
+                          "change")
     for k in NEEDED_KINDS:
         if k not in kinds.fields:
-            raise ChangeError(f"this copy's kinds have no {k}, so it takes no change of mind")
+            raise ChangeError(f"this copy's kinds have no {k}, so it takes no change")
     for link, a, b in NEEDED_LINKS:
         if (a, b) not in kinds.links.get(link, frozenset()):
             raise ChangeError(f"this copy's kinds allow no {link} from {a} to {b}, so it "
-                              "takes no change of mind")
+                              "takes no change")
 
 
 def require_fields(st: Statement, kinds: Kinds) -> None:
@@ -411,23 +411,23 @@ def check_facts(st: Statement, facts: ChangeFacts, copy_name: str) -> None:
                           "one")
     for cid in (*st.stays, *st.goes):
         if kind_of.get(cid) != "Choice":
-            raise ChangeError(f"there is no choice {cid} here")
+            raise ChangeError(f"there is no part {cid} here")
     named = set(st.stays) | set(st.goes)
     if named != set(facts.replaced_choices):
         left_out = sorted(set(facts.replaced_choices) - named)
         extra = sorted(named - set(facts.replaced_choices))
         if left_out:
-            raise ChangeError(f"choice {left_out[0]} of version {st.replaces} is in neither "
-                              "stays nor goes")
-        raise ChangeError(f"choice {extra[0]} is not a choice of version {st.replaces}")
+            raise ChangeError(f"part {left_out[0]} of version {st.replaces} is neither "
+                              "kept nor dropped")
+        raise ChangeError(f"part {extra[0]} is not a part of version {st.replaces}")
     allowed_parents = {st.version, *st.stays}
     for a in st.adds:
-        _new_id("Choice", a.id, copy_name, "a new choice's id")
+        _new_id("Choice", a.id, copy_name, "a new part's id")
         if kind_of.get(a.id) is not None:
             raise ChangeError(f"id {a.id} is already taken")
         if a.parent not in allowed_parents:
-            raise ChangeError(f"the parent {a.parent} of new choice {a.id} is not the new "
-                              "version, a choice that stays or an earlier new choice")
+            raise ChangeError(f"the parent {a.parent} of new part {a.id} is not the new "
+                              "version, a part that is kept or an earlier new part")
         allowed_parents.add(a.id)
     live = set(facts.kept_parts) | {a.id for a in st.adds}
     for n in st.part_notes:

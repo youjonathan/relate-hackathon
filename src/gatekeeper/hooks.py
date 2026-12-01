@@ -126,7 +126,7 @@ def hook_command(copy_dir, mode: str, person: str) -> str:
 def claim_command(copy_dir) -> str:
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} claim "
-            f"--copy {shlex.quote(str(copy_dir))} --choice CHOICE_ID \"task title\"")
+            f"--copy {shlex.quote(str(copy_dir))} --choice PART_ID \"task title\"")
 
 
 # ---- the state each session keeps in its working folder -------------------------------------
@@ -239,6 +239,16 @@ def add_link(gate, link, from_id, to_id):
 
 # ---- reading the graph ---------------------------------------------------------------------
 
+def _dropped_root(below: dict, choice) -> str | None:
+    """The part the version drops itself that `choice` is dropped under (its own title when the
+    version drops it directly), or None when `choice` is not among the dropped parts."""
+    if choice not in below:
+        return None
+    from . import sorting
+    ids = sorting._up(below, choice)  # the part, the part above it, ..., the version
+    return below[ids[-2]]["title"]
+
+
 def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
@@ -259,9 +269,11 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
             res = sorting.sort_version(conn, v["id"])
             me = next((a for a in res["agents"] if a["id"] == agent_id), None)
             entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
+            below = sorting.dropped_under(conn, v["id"])  # each dropped part and the part it is under
             if me is not None:
                 entry["answer"] = me["answer"]
                 entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
+                                 "dropped_root_title": _dropped_root(below, w.get("choice")),
                                  "file": w.get("file"), "needed_title": w.get("needed_title"),
                                  "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
                                 for w in me["why"]]
@@ -316,18 +328,72 @@ def meaning(entry: dict) -> str:
     """What one version means for this Agent's work, from the sorting's fields."""
     answer = entry["answer"]
     if answer is None:
-        return "this helper has no recorded work under a choice, so the sorting has no answer for it."
+        return "this helper has no recorded work under a part, so the sorting has no answer for it."
     if answer == "carry on":
-        return "nothing changes for this helper's work: its work serves a choice the version keeps."
+        return "nothing changes for this helper's work: its work serves a part the change keeps."
     return f"{answer}: {why_text(entry['why'])}."
 
 
 def dropped_text(entry: dict) -> str:
     names = [quoted(d["title"]) for d in entry["dropped"]]
     if not names:
-        return "This version drops no choice."
+        return "This change drops no part."
     more = f" and {len(names) - 5} more" if len(names) > 5 else ""
-    return f"This version drops: {', '.join(names[:5])}{more}."
+    return f"This change drops: {', '.join(names[:5])}{more}."
+
+
+def local_time(at) -> str | None:
+    """A saved UTC time as HH:MM on this laptop's clock, or None when it is missing or unreadable."""
+    try:
+        return datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone().strftime("%H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def person_name(name) -> str:
+    """A signer's name for a person to read: a name stored all in lower case starts with a capital."""
+    name = plain(name or "someone", 60)
+    return name[:1].upper() + name[1:] if name.islower() else name
+
+
+def _list(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def opening_text(entry: dict) -> str:
+    """The first sentence a helper hears, built from the data only: the part its work serves, who
+    signed the change and when (the laptop's own time). A stopped helper is told to stop; the
+    opening names a part only when this change drops it (directly or with the part it is under),
+    otherwise it names none. Names are plain and cut short."""
+    signer = person_name(entry["signer"])
+    at = local_time(entry["at"])
+    answer = entry["answer"]
+    if answer == "stop":
+        served, roots = [], []
+        for w in entry["why"]:
+            # a part counts only when this change drops it (directly or with the part it is under)
+            if w.get("way") == "dropped choice" and w.get("dropped_root_title"):
+                served.append(plain(w.get("choice_title")))
+                roots.append(plain(w.get("dropped_root_title")))
+        served, roots = list(dict.fromkeys(served)), list(dict.fromkeys(roots))
+        if not served:
+            return (f"{signer} signed a change" + (f" at {at}." if at else ".")
+                    + " The part your task serves is no longer in the product. Stop.")
+        withs = [s for s in served if s not in roots]
+        when = f"by {signer} at {at}" if at else f"by {signer}"
+        first = f"{_list(roots)} {'was' if len(roots) == 1 else 'were'} dropped {when}"
+        if withs:
+            first += f", and {_list(withs)} with {'it' if len(roots) == 1 else 'them'}"
+            task = f"{_list(served)} {'was' if len(served) == 1 else 'were'} your task{'' if len(served) == 1 else 's'}."
+        else:
+            task = "That was your task." if len(served) == 1 else "Those were your tasks."
+        return f"{first}. {task} Stop."
+    signed = f"{signer} signed a change at {at}." if at else f"{signer} signed a change."
+    if answer == "warning":
+        return f"{signed} Your task may be affected."
+    if answer == "carry on":
+        return f"{signed} Your task carries on."
+    return signed
 
 
 def sentence_text(sentence) -> str:
@@ -339,8 +405,9 @@ def sentence_text(sentence) -> str:
 
 
 def version_facts(entry: dict, agent_name: str) -> str:
-    signer = plain(entry["signer"] or "someone", 60)
-    lines = [f"A change of mind is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
+    signer = person_name(entry["signer"])
+    lines = [opening_text(entry),
+             f"A change is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
              f"Signed sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
              dropped_text(entry),
              f"For this helper ({plain(agent_name, 60)}): {meaning(entry)}"]
@@ -348,8 +415,8 @@ def version_facts(entry: dict, agent_name: str) -> str:
 
 
 def deny_reason(entry: dict) -> str:
-    signer = plain(entry["signer"] or "someone", 60)
-    return (f"The gatekeeper's sorting stops this helper. Version {plain(entry['id'], 64)} was signed by {signer} "
+    signer = person_name(entry["signer"])
+    return (f"{opening_text(entry)} The gatekeeper's sorting stops this helper. Version {plain(entry['id'], 64)} was signed by {signer} "
             f"at {entry['at'] or 'an unknown time'}. Signed sentence from {signer}, word for word: "
             f"\"{sentence_text(entry['sentence'])}\" {dropped_text(entry)} "
             f"For this helper: {meaning(entry)}")
@@ -359,14 +426,14 @@ def intro_text(copy_dir, live: list, work: dict | None) -> str:
     lines = ["Work in this folder is recorded with a gatekeeper that keeps a shared record for the team. "
              f"A task is recorded by running: {claim_command(copy_dir)}"]
     if work:
-        lines.append(f"This session's current task is {quoted(work.get('title'))}, serving the choice "
+        lines.append(f"This session's current task is {quoted(work.get('title'))}, serving the part "
                      f"{quoted(work.get('choice_title') or work.get('choice'))}.")
     if live:
         shown = "; ".join(f"{c} {quoted(t)}" for c, t in live[:LIVE_SHOWN])
         more = f" (and {len(live) - LIVE_SHOWN} more)" if len(live) > LIVE_SHOWN else ""
-        lines.append(f"The choices that are live now ({min(len(live), LIVE_SHOWN)} of {len(live)} shown): {shown}{more}.")
+        lines.append(f"The parts that are live now ({min(len(live), LIVE_SHOWN)} of {len(live)} shown): {shown}{more}.")
     else:
-        lines.append("No choice is live yet (0 of 0).")
+        lines.append("No part is live yet (0 of 0).")
     return "\n".join(lines)
 
 
@@ -676,11 +743,11 @@ def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = 
                     restart_note()
                     found = read_choice(copy, choice)
                 elif answer is not None and not answer.get("ok"):
-                    raise HooksError(f"the gatekeeper could not look for the choice: {answer.get('error')}")
+                    raise HooksError(f"the gatekeeper could not look for the part: {answer.get('error')}")
                 else:
                     found = answer is None or bool(answer.get("found"))
                 if not found:
-                    raise HooksError(f"no choice has the id {choice}; the task was not recorded")
+                    raise HooksError(f"no part has the id {choice}; the task was not recorded")
             run.register()
             work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
             outcomes = [add_item(gate, "Work", work_id, {"title": title}),
@@ -876,7 +943,7 @@ def main(argv=None) -> int:
     r.add_argument("--copy", required=True)
     r.add_argument("--mode", choices=MODES, required=True)
     r.add_argument("--person", default="")
-    c = sub.add_parser("claim", help="take a task: a Work that serves a choice")
+    c = sub.add_parser("claim", help="take a task: a Work that serves a part")
     c.add_argument("--copy", required=True)
     c.add_argument("--choice", required=True)
     c.add_argument("--session")

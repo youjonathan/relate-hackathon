@@ -53,7 +53,7 @@ def test_whatif_with_flags_says_nothing_was_saved():
     out = r.stdout
     assert "STOP: 3 of 5" in out and "WARNING: 1 of 5" in out and "CARRY ON: 1 of 5" in out
     assert out.count("dropped by version 2") >= 3 and 'serves "Dashboard", dropped by this draft' in out
-    assert 'draft -REPLACES-> version 2 -DROPS-> choice "Google sign-in"' in out
+    assert 'draft -REPLACES-> version 2 -DROPS-> part "Google sign-in"' in out
     assert '"Reminders" needs "Google sign-in"' in out
 
 
@@ -76,7 +76,7 @@ def test_try_plays_the_saved_example_and_removes_the_copy(tmp_path):
     env = dict(os.environ, TMPDIR=str(tmp_path))
     r = subprocess.run([str(ROOT / "try")], capture_output=True, text=True, env=env, timeout=120)
     assert r.returncode == 0 and r.stderr == ""
-    assert r.stdout.startswith('Version 2 (the current version of the Shift Match), signed by Maya: ')
+    assert r.stdout.startswith('Version 2 (the current version of Shift Match), signed by Maya: ')
     assert list(tmp_path.iterdir()) == []  # the fresh copy is gone
 
 

@@ -46,7 +46,9 @@ def _name(item: dict) -> str:
         return "draft" if item["id"] == sorting.DRAFT_ID else _label(item["id"])
     if kind == "Agent":
         return name
-    return f'{kind.lower()} {name}' if kind == "File" else f'{kind.lower()} "{name}"'
+    if kind == "File":
+        return f"file {name}"
+    return f'{"part" if kind == "Choice" else kind.lower()} "{name}"'
 
 
 def _light(path: dict) -> str:
@@ -86,7 +88,7 @@ def _why(a: dict) -> str:
             files.setdefault(w["file"], []).extend(
                 f'"{short(d["title"])}" ({_by(d["fate"])})' for d in w["dropped"])
         else:
-            more = f" (through {w['through']} other choice{'s' if w['through'] > 1 else ''})" if w["through"] else ""
+            more = f" (through {w['through']} other part{'s' if w['through'] > 1 else ''})" if w["through"] else ""
             ways.append(f'"{short(w["choice_title"])}" needs "{short(w["needed_title"])}"{more}, {_by(w["fate"])}')
     for file, titles in files.items():
         titles = list(dict.fromkeys(titles))
@@ -115,8 +117,8 @@ def _heard(a: dict, label: str) -> str:
     return f"heard {label} at {a['heard_at']}" if a["heard"] else f"has not heard {label}"
 
 
-_PARAMS = {"$live": "the ids of the live choices", "$frontier": "the choices just found",
-           "$ids": "the choices asked about", "$versions": "the versions back from the current ones"}
+_PARAMS = {"$live": "the ids of the live parts", "$frontier": "the parts just found",
+           "$ids": "the parts asked about", "$versions": "the versions back from the current ones"}
 
 
 def _query(text: str, version_id: str, after: str = "") -> list[str]:
@@ -149,11 +151,11 @@ def report(res: dict) -> list[str]:
                         for c in res["current_versions"])
         out += [f"FORK: this idea has {len(res['current_versions'])} current versions, and no version replaces "
                 f"them: {cur}.", "A person must pick one. The sorting below is for "
-                f"{_vname(v['id'])}; a choice counts as live if it is live under any current version.", ""]
+                f"{_vname(v['id'])}; a part counts as live if it is live under any current version.", ""]
     if res.get("draft"):
         out.append(f'The draft (a what-if) replaces the current version. Sentence: "{v["sentence"]}"')
     else:
-        out.append(f'{label.capitalize()} (the current version of the {v["idea"]}), signed by {_person(v["signer"])}: '
+        out.append(f'{label.capitalize()} (the current version of {v["idea"]}), signed by {_person(v["signer"])}: '
                    f'"{v["sentence"]}"')
     dropped = [short(c["title"]) for c in res["dropped"]]
     out.append("It drops: " + (", ".join(dropped) if dropped else "nothing") + ".")
@@ -177,11 +179,11 @@ def report(res: dict) -> list[str]:
         for query in queries:
             runs = {sorting.NEEDS_STEP: res["needs_runs"], sorting.LIVE_STEP: res["live_runs"]}.get(query)
             after = (f"It asks one link at a time and ran {runs} time{'' if runs == 1 else 's'}, each time on the "
-                     "choices just found, until nothing new turned up." if runs is not None else "")
+                     "parts just found, until nothing new turned up." if runs is not None else "")
             out += _query(query, v["id"], after)
     unsorted = [a for a in agents if not a["answer"]]
     if unsorted:
-        out += ["", "NOT SORTED (their work serves no choice at all): " + ", ".join(a["name"] for a in unsorted)]
+        out += ["", "NOT SORTED (their work serves no part at all): " + ", ".join(a["name"] for a in unsorted)]
     late = [a for a in agents if not a["heard"]]
     out += ["", f"NOT HEARD {label}: {len(late)} of {len(agents)} helpers"]
     for a in late:
@@ -241,7 +243,7 @@ def _parse(argv: list[str]) -> tuple[bool, list[str], str | None, str]:
                 drops.append(argv[i])
                 i += 1
             if len(drops) == start:
-                raise BadArgument("--drop needs at least one choice name")
+                raise BadArgument("--drop needs at least one part name")
         else:
             raise BadArgument(f"unknown argument {arg!r}")
     if drops and sentence is None:
@@ -257,7 +259,7 @@ def _resolve(names: list[str], choices: list[dict]) -> list[str]:
         if not found and key.isdigit() and 1 <= int(key) <= len(choices):
             found = [choices[int(key) - 1]]
         if not found:
-            raise BadArgument(f"no choice named {name!r} in the current version")
+            raise BadArgument(f"no part named {name!r} in the current version")
         ids.append(found[0]["id"])
     return list(dict.fromkeys(ids))
 
@@ -301,9 +303,9 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask) -> 
         return report(sorting.sort_version(conn, vid))
     choices = sorting.live_choices(conn)
     if sentence is None:
-        lines = [f"Choices of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]
+        lines = [f"Parts of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]
         print("\n".join(lines))
-        raw = ask("Which go? (names or numbers, separated by commas): ")
+        raw = ask("Which are dropped? (names or numbers, separated by commas): ")
         drops = [p for p in raw.split(",") if p.strip()]
         sentence = ask("The draft sentence: ").strip()
         if not sentence:
