@@ -92,7 +92,7 @@ vm.createContext(context);
 (docL.DOMContentLoaded || []).forEach((f) => f());
 const wait = (ms) => new Promise((r) => real.setTimeout(r, ms));
 const node = (attrs, extra) => Object.assign({ closest: () => node(attrs, extra), getAttribute: (k) => (k in attrs ? attrs[k] : null) }, extra || {});
-function fire(type, ev) { (docL[type] || []).slice().forEach((f) => f(ev)); }
+function fire(type, ev) { ((type === 'keydown' ? [] : (elFor('scr').listeners[type] || [])).concat(docL[type] || [])).slice().forEach((f) => f(ev)); }
 const snap = () => ({ hash, tb: els.tb ? els.tb.innerHTML : '', screen: els.scr ? els.scr.innerHTML : '', sb: els.sb ? els.sb.innerHTML : '' });
 (async () => {
   await wait(30);

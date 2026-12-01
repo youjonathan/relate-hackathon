@@ -414,6 +414,10 @@
 
   // ---- events (on the document, so the top bar and the foot are covered) ----
   function closestOf(t, sel) { return t && t.closest ? t.closest(sel) : null; }
+  function onDocClick(e) {   // the top bar is outside the screen's container
+    var n = closestOf(e.target, '[data-nw]');
+    if (n && S && n.getAttribute('data-nw') === 'discard') discard();
+  }
   function onClick(e) {
     var n = closestOf(e.target, '[data-nw]');
     if (!n || !S) return;
@@ -475,7 +479,12 @@
       S.ctx = ctx;
       var w = App.watch('/api/changes', 2000, function (j) { S.changes = j; });
       S.changes = w.last();
-      listeners = [['click', onClick], ['input', onInput], ['keydown', onKey]];
+      if (!el._nw) {   // the container outlives the screen: listen once, the handlers check the state
+        el._nw = true;
+        el.addEventListener('click', onClick);
+        el.addEventListener('input', onInput);
+      }
+      listeners = [['click', onDocClick], ['keydown', onKey]];
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
@@ -491,6 +500,10 @@
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e) { /* not a text field */ } }
       }
     },
+    // the logic as plain functions, so tests can call them
+    state: function () { return S; },
+    fields: function (ctx) { return fields(model(ctx)); },
+    review: review, sign: sign, back: back, makePasskey: makePasskey,
     unmount: function () {
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
