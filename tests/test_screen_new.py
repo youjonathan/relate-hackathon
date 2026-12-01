@@ -528,3 +528,18 @@ def test_an_admission_refusal_is_shown_in_the_panel(tmp_path):
 def test_the_screen_registers_built_with_the_notes_row_lit(tmp_path):
     out = run({"steps": []}, tmp_path)
     assert 'class="ni act" data-go="#/notes"' in out["sb"] and "not built yet" not in out["screen"]
+
+
+def test_the_shared_harness_drives_the_screen_with_its_click_and_input_steps():
+    import sys
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_pageserver import run_app
+    reason = "the harness answer"
+    out = run_app({"hash": "#/new", "person": "maya",
+                   "answers": {"/api/drafts": {"$status": 422, "$body": {"ok": False, "reason": reason}}},
+                   "steps": [{"input": {"attrs": {"data-f": "sentence"}, "value": "A change"}},
+                             {"input": {"attrs": {"data-f": "reason"}, "value": "A reason"}},
+                             {"click": {"attrs": {"data-nw": "review"}}}]}, "screen-new.js")
+    sent = [json.loads(p["body"]) for p in out["posted"] if p["path"] == "/api/drafts"]
+    assert [(b["sentence"], b["reason"], b["replaces"]) for b in sent] == [("A change", "A reason", "version-laptop-q7x2k9ab")]
+    assert reason in out["screen"] and "nw-warn" in out["screen"]

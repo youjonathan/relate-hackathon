@@ -68,6 +68,9 @@
       else if (isLive[parent[id]]) (kids[parent[id]] = kids[parent[id]] || []).push(id);
     });
     function nameOf(id) { return names[id] || (item[id] && item[id].name) || id; }
+    function natural(x, y) { return nameOf(x).localeCompare(nameOf(y), undefined, { numeric: true }); }
+    top.sort(natural);
+    Object.keys(kids).forEach(function (k) { kids[k].sort(natural); });
     return { ready: true, first: false, ver: ver, live: live, top: top, kids: kids, parent: parent, noteOf: noteOf, nameOf: nameOf };
   }
   function descendants(m, id) {
@@ -208,7 +211,8 @@
       '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;column-gap:24px">';
     var stopped = [];
     kinds.forEach(function (k) {
-      var rows = agents.filter(function (a) { return a.answer === k[1]; });
+      var rows = agents.filter(function (a) { return a.answer === k[1]; })
+        .sort(function (x, y) { return String(x.name).localeCompare(String(y.name), undefined, { numeric: true }); });
       if (k[0] === 'stop') stopped = rows;
       h += '<div><div class="pvh"><span class="dot ' + k[0] + '"></span>' + k[2] + '<span class="n">' + rows.length + '</span></div>';
       rows.forEach(function (a) {
@@ -492,9 +496,12 @@
       S.ctx = ctx;
       var html = S.step === 1 ? step1(ctx) : step2(ctx);
       if (el._html === html) return;
+      var box = el.querySelector ? el.querySelector('.nw-r') : null, scroll = box ? box.scrollTop : 0;
       var a = document.activeElement, key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
       U.setHtml(el, html);
+      var again = el.querySelector ? el.querySelector('.nw-r') : null;
+      if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
       if (key != null && el.querySelector) {
         var n = el.querySelector('[data-f="' + key + '"]');
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e) { /* not a text field */ } }

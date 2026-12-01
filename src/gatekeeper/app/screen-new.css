@@ -24,3 +24,5 @@
 .nw-spin{animation:nw-spin 1s linear infinite}
 @keyframes nw-spin{to{transform:rotate(360deg)}}
 [data-nw]{cursor:pointer}
+.srow .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv b{min-width:0;overflow:hidden;text-overflow:ellipsis}
