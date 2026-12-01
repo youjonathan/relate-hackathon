@@ -1,0 +1,33 @@
+/* The New change screen: only nw- classes and the design's own classes (look.css) */
+.nw-wrap{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+.nw-wrap .np{flex:1;min-height:0}
+.nw-r{max-width:798px;overflow-wrap:anywhere;overflow-y:auto}
+.nw-link{cursor:pointer}
+.nw-title{display:flex;align-items:flex-start;gap:8px;padding:0 0 12px}
+.nw-title .t3,.nw-edit .t3{margin-top:3px}
+.nw-title .nw-in{font:590 20px/26px Inter,system-ui,sans-serif;letter-spacing:-.012em}
+.nw-in{flex:1;min-width:0;background:transparent;border:0;border-bottom:1px solid transparent;border-radius:0;color:var(--text);
+  font:inherit;letter-spacing:inherit;outline:none;resize:none;field-sizing:content;min-height:1.4em;padding:0 0 1px;overflow:hidden}
+.nw-in::placeholder{color:var(--text3)}
+.nw-in:hover{border-bottom-color:var(--line2)}
+.nw-in:focus{border-bottom-color:var(--accent)}
+.nw-edit .nw-in{font:510 14px/20px Inter,system-ui,sans-serif}
+.srow .nw-in{font:400 13px/18px Inter,system-ui,sans-serif;flex:1}
+.nw-add .nw-in{flex:1}
+.nw-add .end{flex:none}
+.nw-warn{color:var(--attn)}
+.nw-notes{display:flex;flex-direction:column;gap:6px}
+.nw-pk{max-width:640px}
+.nw-pkbody{padding:4px 12px 12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.nw-code{align-self:stretch;font:12px/16px ui-monospace,Menlo,monospace;background:var(--raised);border:1px solid var(--line);
+  border-radius:4px;padding:6px 8px;white-space:pre-wrap;word-break:break-all;user-select:text}
+.nw-spin{animation:nw-spin 1s linear infinite}
+@keyframes nw-spin{to{transform:rotate(360deg)}}
+[data-nw]{cursor:pointer}
+.nw-wrap .srow .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nw-wrap .pv b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.nw-cut{display:inline-block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.nw-r>*{flex-shrink:0}
+.nw-wrap .sum{min-width:0}
+.nw-wrap .acts .tag{flex:none}
+.nw-title .nw-in{flex:0 1 auto;min-width:4ch;max-width:calc(100% - 24px)}
