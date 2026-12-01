@@ -1,0 +1,42 @@
+Run from main at e933d85, 2026-12-01.
+Using the newest Chromium headless shell in Playwright's cache, build 1255, because Playwright's own (build 1223) is not there.
+Started headless Chromium at 1440x900, time zone UTC.
+Started the first play (pace "instant until 11:01:30, 1x until 11:02:48, 0.0001x") (process 52938).
+Started the first page server on port 52242 (process 52939).
+Version 2 is version-maya-2; Calendar view is choice-maya-calendarview; the helper is agent-theo-codex1.
+The session clock has reached the moment; taking the pictures.
+Took OUT/stills/product.png (#/product) at session time 11:02:46 UTC.
+Took OUT/stills/product-part.png (#/product/choice-maya-calendarview) at session time 11:02:47 UTC.
+Took OUT/stills/change.png (#/change/version-maya-2) at session time 11:02:49 UTC.
+Took OUT/stills/helpers.png (#/helpers/agent-theo-codex1) at session time 11:02:49 UTC.
+Took OUT/stills/graph.png (#/graph) at session time 11:02:50 UTC.
+Took OUT/stills/notes.png (#/notes) at session time 11:02:51 UTC.
+Pictures taken between session time 11:02:46 and 11:02:51 UTC (aimed at 11:02:48, 48 s after the signing at 11:02:00).
+Started the second play (pace "instant until 11:01:30, 0.0001x") (process 53719).
+Started the second page server on port 53325 (process 53720).
+Took OUT/stills/product-before.png (#/product) at session time 11:00:57 UTC.
+Page console errors: none.
+Pictures: OUT/stills/product.png, OUT/stills/product-part.png, OUT/stills/change.png, OUT/stills/helpers.png, OUT/stills/graph.png, OUT/stills/notes.png, OUT/stills/product-before.png
+Stopped first play (pace "instant until 11:01:30, 1x until 11:02:48, 0.0001x") (process 52938), first page server on port 52242 (process 52939), second play (pace "instant until 11:01:30, 0.0001x") (process 53719), second page server on port 53325 (process 53720): all have exited.
+Removed the temporary folders.
+stills exit 0
+Using the newest Chromium headless shell in Playwright's cache, build 1255, because Playwright's own (build 1223) is not there.
+Started headless Chromium at 1440x900, time zone UTC.
+Started the first play (pace "instant until 11:01:30, 1x until 11:02:48, 0.0001x") (process 52938).
+Started the first page server on port 52242 (process 52939).
+Version 2 is version-maya-2; Calendar view is choice-maya-calendarview; the helper is agent-theo-codex1.
+The session clock has reached the moment; taking the pictures.
+Took OUT/stills/product.png (#/product) at session time 11:02:46 UTC.
+Took OUT/stills/product-part.png (#/product/choice-maya-calendarview) at session time 11:02:47 UTC.
+Took OUT/stills/change.png (#/change/version-maya-2) at session time 11:02:49 UTC.
+Took OUT/stills/helpers.png (#/helpers/agent-theo-codex1) at session time 11:02:49 UTC.
+Took OUT/stills/graph.png (#/graph) at session time 11:02:50 UTC.
+Took OUT/stills/notes.png (#/notes) at session time 11:02:51 UTC.
+Pictures taken between session time 11:02:46 and 11:02:51 UTC (aimed at 11:02:48, 48 s after the signing at 11:02:00).
+Started the second play (pace "instant until 11:01:30, 0.0001x") (process 53719).
+Started the second page server on port 53325 (process 53720).
+Took OUT/stills/product-before.png (#/product) at session time 11:00:57 UTC.
+Page console errors: none.
+Pictures: OUT/stills/product.png, OUT/stills/product-part.png, OUT/stills/change.png, OUT/stills/helpers.png, OUT/stills/graph.png, OUT/stills/notes.png, OUT/stills/product-before.png
+Stopped first play (pace "instant until 11:01:30, 1x until 11:02:48, 0.0001x") (process 52938), first page server on port 52242 (process 52939), second play (pace "instant until 11:01:30, 0.0001x") (process 53719), second page server on port 53325 (process 53720): all have exited.
+Removed the temporary folders.

@@ -243,7 +243,7 @@ def run(args):
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
-    names = ["product", "product-part", "change", "helpers", "graph", "notes", "product-before"]
+    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before"]
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         exe, why = pick_browser(pw, args.browser)
@@ -291,6 +291,7 @@ def run(args):
             moment.append(take(page, out, "helpers", "#/helpers/" + enc(helper_id), {"sel": [".hp-name"]}, port, errors))
             moment.append(take(page, out, "graph", "#/graph", {"sel": [".gwrap .gcard", "[data-helper]"]}, port, errors))
             moment.append(take(page, out, "notes", "#/notes", {"notes": True, "sel": []}, port, errors))
+            moment.append(take(page, out, "new", "#/new", {"sel": ['[data-nw="drop"]']}, port, errors))   # step 1; nothing is typed or sent
             context.close()
             stop_children_of(server, "first page server")
             stop_children_of(play, "first play")
