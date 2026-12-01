@@ -1,0 +1,530 @@
+"""The New change screen (src/gatekeeper/app/screen-new.js) run in node against a made-up page (no browser).
+
+The seam's harness (tests/js/app_harness.cjs) drives clicks on data-go only, so this file carries its own
+small driver (DRIVER below, written to a temp folder): it loads app.js, screen-graph.js and screen-new.js,
+answers GETs from canned answers and POSTs from canned replies, presses the screen's own controls
+(`data-nw`), types into its fields (`data-f`), presses keys, and stands in for the passkey and for
+crypto.subtle. It prints one JSON line: the screen's HTML after each step, every POST sent, the hash.
+"""
+import base64
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+APP = ROOT / "src" / "gatekeeper" / "app"
+
+DRIVER = r"""
+'use strict';
+const fs = require('fs'), vm = require('vm'), path = require('path');
+const APP_DIR = process.argv[3];
+const spec = JSON.parse(process.argv[2]);
+const real = { setTimeout };
+const answers = spec.answers;
+const els = {}, posted = [], errors = [], timeouts = [], docL = {}, winL = {}, credCalls = [];
+let hash = spec.hash || '#/new', clock = 0;
+const postQueues = {};
+Object.keys(spec.posts || {}).forEach((k) => { postQueues[k] = [].concat(spec.posts[k]); });
+function elFor(id) {
+  if (els[id]) return els[id];
+  const e = { id, innerHTML: '', style: {}, listeners: {}, addEventListener(t, f) { (e.listeners[t] = e.listeners[t] || []).push(f); },
+    querySelector(sel) { return sel.charAt(0) === '#' ? elFor(sel.slice(1)) : null; }, closest() { return null; } };
+  els[id] = e; return e;
+}
+const location = { get hash() { return hash; }, set hash(v) { hash = v; (winL.hashchange || []).forEach((f) => f()); }, origin: 'http://localhost:8770' };
+const bytes = (arr) => Uint8Array.from(arr);
+const credentials = {
+  get(opts) {
+    credCalls.push({ kind: 'get', rpId: opts.publicKey.rpId, uv: opts.publicKey.userVerification,
+      challenge: Buffer.from(new Uint8Array(opts.publicKey.challenge)).toString('base64url'),
+      allow: opts.publicKey.allowCredentials.map((a) => ({ type: a.type, id: Buffer.from(a.id).toString('base64url') })) });
+    if (spec.getFails) { const e = new Error('The operation either timed out or was not allowed.'); e.name = spec.getFails; return Promise.reject(e); }
+    return Promise.resolve({ response: { authenticatorData: bytes([1, 2, 3]).buffer, clientDataJSON: bytes([4, 5, 6]).buffer, signature: bytes([7, 8, 9]).buffer } });
+  },
+  create(opts) {
+    const p = opts.publicKey;
+    credCalls.push({ kind: 'create', rp: p.rp.id, uv: p.authenticatorSelection.userVerification, alg: p.pubKeyCredParams.map((x) => x.alg),
+      user: p.user.name, attestation: p.attestation });
+    return Promise.resolve({ rawId: bytes([10, 11, 12]).buffer, response: { getPublicKey() { return bytes([20, 21, 22, 23]).buffer; } } });
+  },
+};
+const context = {
+  addEventListener(t, f) { (winL[t] = winL[t] || []).push(f); },
+  console: { log: console.log, error: (m) => errors.push(String(m)) },
+  Promise, Date, Object, JSON, Math, String, Array, Number, isNaN, parseInt, encodeURIComponent, decodeURIComponent, RegExp, Error, TypeError,
+  Uint8Array, ArrayBuffer, TextEncoder, btoa, atob,
+  crypto: { subtle: crypto.subtle, getRandomValues: (a) => crypto.getRandomValues(a) },
+  navigator: { credentials },
+  document: { readyState: 'loading', getElementById: elFor,
+    addEventListener(t, f) { (docL[t] = docL[t] || []).push(f); },
+    removeEventListener(t, f) { docL[t] = (docL[t] || []).filter((x) => x !== f); } },
+  location, performance: { now: () => clock },
+  Bloom: { render() {}, versionNumber: () => 1 }, matchMedia: () => ({ matches: false }),
+  fetch(p, o) {
+    const method = (o && o.method) || 'GET';
+    if (method === 'POST') {
+      posted.push({ path: p, body: JSON.parse(o.body) });
+      const q = postQueues[p];
+      if (!q) return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
+      const r = q.length > 1 ? q.shift() : q[0];
+      const body = JSON.stringify(r.body);
+      return Promise.resolve({ ok: r.status < 400, status: r.status, text: () => Promise.resolve(body) });
+    }
+    if (!(p in answers)) return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
+    const body = JSON.stringify(answers[p]);
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(body)), text: () => Promise.resolve(body) });
+  },
+  setTimeout(f, ms) { timeouts.push({ f, ms }); return timeouts.length; },
+  setInterval() { return 1; },
+};
+if (spec.history) context.history = { length: 2, back() { posted.push({ path: 'history.back' }); } };
+context.window = context;
+vm.createContext(context);
+['app.js', 'screen-graph.js', 'screen-new.js'].forEach((n) => {
+  const p = path.join(APP_DIR, n); vm.runInContext(fs.readFileSync(p, 'utf8'), context, { filename: p });
+});
+(docL.DOMContentLoaded || []).forEach((f) => f());
+const wait = (ms) => new Promise((r) => real.setTimeout(r, ms));
+const node = (attrs, extra) => Object.assign({ closest: () => node(attrs, extra), getAttribute: (k) => (k in attrs ? attrs[k] : null) }, extra || {});
+function fire(type, ev) { (docL[type] || []).slice().forEach((f) => f(ev)); }
+const snap = () => ({ hash, tb: els.tb ? els.tb.innerHTML : '', screen: els.scr ? els.scr.innerHTML : '', sb: els.sb ? els.sb.innerHTML : '' });
+(async () => {
+  await wait(30);
+  const steps = [];
+  for (const s of spec.steps || []) {
+    if (s.nw) fire('click', { target: node(Object.assign({ 'data-nw': s.nw }, s.id ? { 'data-id': s.id } : {}, s.key ? { 'data-key': String(s.key) } : {})) });
+    if (s.f) fire('input', { target: node({ 'data-f': s.f }, { value: s.value }) });
+    if (s.key_) fire('keydown', { key: s.key_, metaKey: !!s.meta, shiftKey: !!s.shift, target: {}, preventDefault() {} });
+    if (s.hash) location.hash = s.hash;
+    await wait(40);
+    if (s.snap) steps.push(snap());
+  }
+  await wait(40);
+  console.log(JSON.stringify(Object.assign(snap(), { posted, errors, credCalls, steps })));
+})();
+"""
+
+VER = "version-maya-aaaa1111"
+SERVED = "2026-12-01T12:00:00Z"
+
+
+def b64u(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def canon(obj: dict) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def challenge_of(text: str) -> str:
+    return b64u(hashlib.sha256(text.encode("utf-8")).digest())
+
+
+PARTS = [("choice-cal", "Calendar view", VER), ("choice-drag", "Drag-to-swap", "choice-cal"),
+         ("choice-goog", "Google sign-in", VER), ("choice-rem", "Reminders", VER), ("choice-dash", "Dashboard", VER)]
+NOTES = [{"part": "choice-rem", "name": "Reminders", "text": "Reminders knows volunteers by Google sign-in"},
+         {"part": "choice-dash", "name": "Dashboard", "text": "Organizers see who is coming"}]
+PRODUCT = "A food bank fills its volunteer shifts in an app."
+
+
+def answers(first=False, person="maya", helpers=None):
+    a = {
+        "/api/copies": {"copy": "maya-desk", "replay_of": None, "served_at": SERVED, "own_records": 1, "person": person, "others": []},
+        "/api/helpers": {"helpers": helpers if helpers is not None else [
+            {"id": "h-priya", "name": "priya-claude", "tool": "claude-code", "person": "priya", "laptop": "priya-laptop", "works": []},
+            {"id": "h-theo", "name": "theo-codex-1", "tool": "codex", "person": "theo", "laptop": "theo-laptop", "works": []},
+            {"id": "h-maya", "name": "maya-opencode", "tool": "opencode", "person": "maya", "laptop": "maya-laptop", "works": []},
+            {"id": "h-none", "name": "loose-helper", "tool": "codex", "person": None, "laptop": "other", "works": []}]},
+    }
+    if first:
+        a["/api/changes"] = {"changes": []}
+        return a
+    a["/api/changes"] = {"changes": [{"id": VER, "sentence": "Volunteers sign up in an app", "idea": "Shift Match", "signer": "maya",
+                                      "at": SERVED, "current": True, "replaces": [], "product": PRODUCT,
+                                      "part_notes": NOTES, "drop_reasons": []}]}
+    a["/api/graph?version=" + VER] = {
+        "version": VER, "paths": [],
+        "items": [{"id": i, "kind": "Choice", "name": n} for i, n, _ in PARTS],
+        "links": [{"from": i, "to": p, "link": "PART_OF"} for i, _, p in PARTS],
+        "parts": {i: "kept" for i, _, _ in PARTS}}
+    return a
+
+
+def run(spec, tmp_path):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not on the path here, so the app is not run without a browser")
+    driver = tmp_path / "driver.cjs"
+    driver.write_text(DRIVER, encoding="utf-8")
+    spec = dict(spec)
+    spec.setdefault("answers", answers())
+    proc = subprocess.run([node, str(driver), json.dumps(spec), str(APP)], capture_output=True, text=True, timeout=60,
+                          env=dict(os.environ, TZ="UTC"), cwd=str(tmp_path))
+    assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert out["errors"] == [], out["errors"]
+    return out
+
+
+def drafts_posts(out):
+    return [p for p in out["posted"] if p["path"] == "/api/drafts"]
+
+
+def paths(out):
+    return [p["path"] for p in out["posted"]]
+
+
+def type_(f, value):
+    return {"f": f, "value": value}
+
+
+def click(nw, **kw):
+    return {"nw": nw, **kw}
+
+
+# ---- the statement the server would return, and the canned replies ----
+
+def statement(**over):
+    st = {"what": "change of mind", "person": "maya", "copy": "maya-desk", "version": "version-maya-bbbb2222", "idea": "idea-maya-1",
+          "sentence": "Volunteers sign up by text message", "reason": "Nobody installs an app", "replaces": VER,
+          "stays": ["choice-dash", "choice-goog", "choice-rem"], "goes": ["choice-cal"],
+          "adds": ["choice-maya-t1|version-maya-bbbb2222|Texts"],
+          "product": "A food bank fills its volunteer shifts by text message.",
+          "part_notes": ["choice-dash|Organizers see who is coming", "choice-maya-t1|Reply YES to take a shift",
+                         "choice-rem|Reminders knows volunteers by phone number"],
+          "drop_reasons": ["choice-cal|Nobody opens a calendar|"]}
+    st.update(over)
+    return {k: v for k, v in st.items() if v is not None}
+
+
+PREVIEW = {"agents": [
+    {"id": "h-priya", "name": "priya-claude", "answer": "stop"},
+    {"id": "h-theo", "name": "theo-codex-1", "answer": "stop"},
+    {"id": "h-maya", "name": "maya-opencode", "answer": "warning"},
+    {"id": "h-none", "name": "loose-helper", "answer": "carry on"}], "coverage": {}}
+
+
+def drafted(st, preview=PREVIEW, first=False):
+    text = canon(st)
+    posts = {"/api/drafts": {"status": 201, "body": {"ok": True, "id": st["version"], "statement": text}}}
+    if not first:
+        posts["/api/drafts/" + st["version"] + "/preview"] = {"status": 200, "body": {"ok": True, "preview": preview}}
+    return text, posts
+
+
+FILL = [type_("sentence", "Volunteers sign up by text message"), type_("reason", "Nobody installs an app")]
+
+
+# ---- 1. step 1: the fields sent ----
+
+def test_a_replacing_version_sends_exactly_the_draft_the_person_wrote(tmp_path):
+    steps = FILL + [
+        click("drop", id="choice-cal"), type_("dw:choice-cal", "Nobody opens a calendar"),
+        click("add"), type_("at:1", "Texts"), type_("ad:1", "Reply YES to take a shift"),
+        click("add"), type_("at:2", "Plain"),
+        type_("product", "A food bank fills its volunteer shifts by text message."),
+        {"nw": "review"}]
+    out = run({"steps": steps, "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
+    body = drafts_posts(out)[0]["body"]
+    assert body == {
+        "sentence": "Volunteers sign up by text message", "reason": "Nobody installs an app", "replaces": VER,
+        "goes": ["choice-cal"], "drop_reasons": [["choice-cal", "Nobody opens a calendar", ""]],
+        "add": ["Texts", "Plain"],
+        # every kept part carries its current description; the dropped part and the part nested under it carry none
+        "part_notes": [["choice-rem", NOTES[0]["text"]], ["choice-dash", NOTES[1]["text"]], ["Texts", "Reply YES to take a shift"]],
+        "product": "A food bank fills its volunteer shifts by text message."}
+    assert "person" not in body
+
+
+def test_nothing_dropped_and_the_product_left_alone_carries_the_current_text(tmp_path):
+    out = run({"steps": FILL + [click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
+    assert drafts_posts(out)[0]["body"] == {
+        "sentence": "Volunteers sign up by text message", "reason": "Nobody installs an app", "replaces": VER,
+        "part_notes": [["choice-rem", NOTES[0]["text"]], ["choice-dash", NOTES[1]["text"]]], "product": PRODUCT}
+
+
+def test_keep_after_drop_undoes_it_and_an_empty_drop_reason_is_not_sent(tmp_path):
+    steps = FILL + [click("drop", id="choice-goog"), click("drop", id="choice-cal"), click("keep", id="choice-cal"), click("review")]
+    out = run({"steps": steps, "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
+    body = drafts_posts(out)[0]["body"]
+    assert body["goes"] == ["choice-goog"] and "drop_reasons" not in body
+
+
+def test_an_added_part_without_a_description_or_a_title_and_a_removed_one(tmp_path):
+    steps = FILL + [click("add"), type_("at:1", "Texts"), click("add"), type_("ad:2", "no title, so it is not sent"),
+                    click("add"), type_("at:3", "Gone"), click("rm", key=3), click("review")]
+    out = run({"steps": steps, "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}}, tmp_path)
+    body = drafts_posts(out)[0]["body"]
+    assert body["add"] == ["Texts"]
+    assert [n for n in body["part_notes"] if n[0] == "Texts"] == []
+
+
+def test_a_first_version_sends_the_idea_name_and_only_added_parts(tmp_path):
+    steps = [type_("name", "Shift Match"), type_("sentence", "Volunteers sign up in an app"),
+             type_("product", "A food bank fills shifts."), click("add"), type_("at:1", "Calendar"), type_("ad:1", "Pick a day"),
+             click("review")]
+    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason="", part_notes=[], drop_reasons=[],
+                   adds=["choice-maya-c1|version-maya-bbbb2222|Calendar"])
+    text, posts = drafted(st, first=True)
+    out = run({"answers": answers(first=True), "steps": steps, "posts": posts}, tmp_path)
+    assert drafts_posts(out)[0]["body"] == {
+        "sentence": "Volunteers sign up in an app", "reason": "", "idea_title": "Shift Match", "add": ["Calendar"],
+        "part_notes": [["Calendar", "Pick a day"]], "product": "A food bank fills shifts."}
+    assert "/api/drafts/" + st["version"] + "/preview" not in paths(out)   # nothing to compare
+    assert "You are about to sign" in out["screen"] and "On signing" not in out["screen"]
+
+
+def test_a_first_version_step_has_no_keep_or_drop_list_and_asks_for_a_name(tmp_path):
+    out = run({"answers": answers(first=True), "steps": []}, tmp_path)
+    s = out["screen"]
+    assert 'data-f="name"' in s and "Add a part" in s and "Keep" not in s and "What should change<span" not in s
+    assert "What it is" in s and 'placeholder="Say the change in one sentence"' in s
+
+
+def test_step_one_is_drawn_from_the_data(tmp_path):
+    out = run({"steps": [click("drop", id="choice-cal"), click("add"), type_("at:1", "Texts"), {"nw": "keep", "id": "none", "snap": True}]}, tmp_path)
+    s = out["steps"][-1]["screen"]
+    assert "What Shift Match becomes" in s and 'placeholder="Say why"' in s and '<span class="tag">Draft</span>' in s
+    assert "Calendar view" in s and "dropped with Calendar view" in s and "Why it goes" in s
+    assert "Kept: Google sign-in, Reminders, Dashboard" in s
+    assert "2 dropped, 1 new, 3 kept" in s and "Signing as" in s and "Maya" in s and "Review and sign" in s
+    assert "What you gave it" not in s and "Accept all" not in s
+    assert out["tb"].count("Discard") == 1 and 'data-go="#/notes"' in out["tb"]
+    assert 'data-nw="drop" data-id="choice-cal"' in s
+
+
+def test_the_old_product_text_is_struck_through_only_once_it_is_edited(tmp_path):
+    out = run({"steps": [{"nw": "none", "snap": True}, type_("product", "New words"), {"nw": "none", "snap": True}]}, tmp_path)
+    before, after = out["steps"][0]["screen"], out["steps"][1]["screen"]
+    assert '<div class="was">' not in before and '<div class="was">' in after
+    assert PRODUCT in before and "New words" in after
+
+
+def test_signing_as_is_left_out_when_the_server_has_no_person(tmp_path):
+    out = run({"answers": answers(person=None), "steps": []}, tmp_path)
+    assert "Signing as" not in out["screen"]
+
+
+# ---- 2. a refusal, and the move to step 2 ----
+
+def test_a_422_refusal_stays_on_step_one_with_the_servers_reason_in_the_foot(tmp_path):
+    reason = "every top-level part of the replaced version must be kept or dropped"
+    out = run({"steps": FILL + [click("review")], "posts": {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": reason}}}}, tmp_path)
+    assert reason in out["screen"] and "nw-warn" in out["screen"] and "You are about to sign" not in out["screen"]
+    assert paths(out) == ["/api/drafts"]
+
+
+@pytest.mark.parametrize("status", [400, 503])
+def test_other_refusals_show_their_reason(tmp_path, status):
+    out = run({"steps": FILL + [click("review")], "posts": {"/api/drafts": {"status": status, "body": {"ok": False, "reason": "plain words " + str(status)}}}}, tmp_path)
+    assert "plain words " + str(status) in out["screen"]
+
+
+def test_a_preview_refusal_stays_on_step_one(tmp_path):
+    text, posts = drafted(statement())
+    posts["/api/drafts/" + statement()["version"] + "/preview"] = {"status": 503, "body": {"ok": False, "reason": "the gatekeeper is not running"}}
+    out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
+    assert "the gatekeeper is not running" in out["screen"] and "You are about to sign" not in out["screen"]
+
+
+def test_an_empty_sentence_or_reason_is_not_sent(tmp_path):
+    out = run({"steps": [type_("reason", "why"), click("review")]}, tmp_path)
+    assert paths(out) == [] and "Say the change in one sentence" in out["screen"].split("nw-warn")[1]
+    out = run({"steps": [type_("sentence", "x"), click("review")]}, tmp_path)
+    assert paths(out) == [] and "nw-warn\">Say why" in out["screen"]
+
+
+def test_step_two_shows_what_the_statement_holds_not_what_the_form_held(tmp_path):
+    st = statement(sentence="Words only the server's statement has")
+    text, posts = drafted(st)
+    out = run({"steps": FILL + [click("review", snap=True)], "posts": posts}, tmp_path)
+    s = out["screen"]
+    assert "Words only the server&#39;s statement has" in s or "Words only the server's statement has" in s
+    assert "Volunteers sign up by text message</div>" not in s    # the form's sentence is not shown
+    assert paths(out) == ["/api/drafts", "/api/drafts/" + st["version"] + "/preview"]
+    assert "You are about to sign" in s
+    # the summary row: dropped (with what is nested under it), new, kept
+    assert '<span class="k red">Dropped</span>Calendar view, Drag-to-swap' in s
+    assert '<span class="k acc">New</span>Texts' in s and "3 kept" in s
+    assert "Shift Match becomes: " in s and "by text message." in s
+    assert "Signed changes can’t be edited, only replaced." in s and "Sign as Maya" in s and "See what it reaches" in s
+    assert out["tb"].count("Discard") == 0
+
+
+def test_step_two_groups_the_preview_and_names_who_sees_why(tmp_path):
+    text, posts = drafted(statement())
+    out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
+    s = out["screen"]
+    assert "Will stop<span class=\"n\">2</span>" in s and "Will be warned<span class=\"n\">1</span>" in s and "Will carry on<span class=\"n\">1</span>" in s
+    assert "priya-claude" in s and "theo-codex-1" in s
+    assert '<b>maya-opencode</b><span class="o">yours</span>' in s
+    assert "Priya and Theo see why on their laptops." in s and "A stopped helper pauses. Nothing is deleted." in s
+
+
+def test_the_see_why_half_is_left_out_when_a_stopped_helper_has_no_owner(tmp_path):
+    preview = {"agents": [{"id": "h-priya", "name": "priya-claude", "answer": "stop"}, {"id": "h-none", "name": "loose-helper", "answer": "stop"}]}
+    text, posts = drafted(statement(), preview=preview)
+    out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
+    s = out["screen"]
+    assert "A stopped helper pauses. Nothing is deleted.</div>" in s and "see why" not in s and "sees why" not in s
+
+
+def test_step_two_note_rows_show_only_descriptions_that_differ_and_the_drop_reasons(tmp_path):
+    text, posts = drafted(statement())
+    out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
+    s = out["screen"]
+    assert s.count('<span class="tag">Note</span>') == 2
+    assert "Reply YES to take a shift" in s and "Reminders knows volunteers by phone number" in s
+    assert "Organizers see who is coming" not in s               # unchanged from the current version
+    assert '<span class="tag">Calendar view</span><span class="s12 t2">Nobody opens a calendar' in s
+
+
+def test_step_two_for_a_first_version_has_no_on_signing(tmp_path):
+    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason="", drop_reasons=[], part_notes=["choice-maya-t1|Reply YES"])
+    text, posts = drafted(st, first=True)
+    out = run({"answers": answers(first=True), "steps": [type_("name", "Shift Match"), type_("sentence", "x"), click("review")], "posts": posts}, tmp_path)
+    s = out["screen"]
+    assert "On signing" not in s and "Shift Match becomes: " in s and s.count('<span class="tag">Note</span>') == 1
+    assert "kept" not in s.split("You are about to sign")[1].split("np-f")[0]
+
+
+def test_back_returns_to_step_one_with_the_form_as_it_was_and_esc_does_the_same(tmp_path):
+    text, posts = drafted(statement())
+    out = run({"steps": FILL + [click("review"), {"nw": "back", "snap": True}, click("review"), {"key_": "Escape", "snap": True}], "posts": posts}, tmp_path)
+    for snap in out["steps"]:
+        assert "Volunteers sign up by text message" in snap["screen"] and "Review and sign" in snap["screen"]
+        assert "You are about to sign" not in snap["screen"] and snap["hash"] == "#/new"
+
+
+def test_keys_command_return_reviews_and_esc_discards(tmp_path):
+    text, posts = drafted(statement())
+    out = run({"steps": FILL + [{"key_": "Enter", "meta": True}], "posts": posts}, tmp_path)
+    assert "/api/drafts" in paths(out) and "You are about to sign" in out["screen"]
+    out = run({"steps": [{"key_": "Escape"}]}, tmp_path)
+    assert out["hash"] == "#/product"
+    out = run({"steps": [{"key_": "Escape"}], "history": True}, tmp_path)
+    assert "history.back" in paths(out)
+
+
+# ---- 3. signing ----
+
+def signing_spec(st, **kw):
+    text, posts = drafted(st)
+    chal = kw.pop("challenge", challenge_of(text))
+    posts["/api/drafts/" + st["version"] + "/challenge"] = kw.pop("challenge_reply", {"status": 200, "body": {
+        "ok": True, "id": st["version"], "statement": text, "challenge": chal, "credential": b64u(b"\x0a\x0b\x0c"), "origin": "http://localhost:8770", "person": "maya"}})
+    if "sign_reply" in kw:
+        posts["/api/drafts/" + st["version"] + "/sign"] = kw.pop("sign_reply")
+    else:
+        posts["/api/drafts/" + st["version"] + "/sign"] = {"status": 200, "body": {"ok": True, "outcome": "accepted", "id": st["version"]}}
+    return text, {"steps": FILL + [click("review"), click("sign")], "posts": posts, **kw}
+
+
+def test_signing_hashes_the_exact_text_and_sends_the_assertion_and_goes_to_the_graph(tmp_path):
+    st = statement()
+    text, spec = signing_spec(st)
+    out = run(spec, tmp_path)
+    v = st["version"]
+    assert paths(out) == ["/api/drafts", f"/api/drafts/{v}/preview", f"/api/drafts/{v}/challenge", f"/api/drafts/{v}/sign"]
+    assert out["posted"][3]["body"] == {"statement": text, "assertion": {
+        "authenticator_data": b64u(bytes([1, 2, 3])), "client_data_json": b64u(bytes([4, 5, 6])), "signature": b64u(bytes([7, 8, 9]))}}
+    assert out["credCalls"] == [{"kind": "get", "rpId": "localhost", "uv": "required", "challenge": challenge_of(text),
+                                 "allow": [{"type": "public-key", "id": b64u(b"\x0a\x0b\x0c")}]}]
+    assert out["hash"] == "#/graph"
+
+
+def test_a_challenge_that_is_not_the_hash_of_the_text_is_refused_before_the_passkey(tmp_path):
+    text, spec = signing_spec(statement(), challenge=b64u(b"\x00" * 32))
+    out = run(spec, tmp_path)
+    assert out["credCalls"] == [] and not any(p["path"].endswith("/sign") for p in out["posted"])
+    assert "Not signed: the statement does not match its fingerprint." in out["screen"] and out["hash"] == "#/new"
+
+
+def test_a_409_from_the_gatekeeper_shows_its_headline_and_reason_and_stays(tmp_path):
+    text, spec = signing_spec(statement(), sign_reply={"status": 409, "body": {
+        "ok": False, "outcome": "refused", "headline": "the passkey signature does not match this change", "reason": "the challenge differs"}})
+    out = run(spec, tmp_path)
+    assert "the passkey signature does not match this change: the challenge differs" in out["screen"]
+    assert "nw-warn" in out["screen"] and out["hash"] == "#/new" and "You are about to sign" in out["screen"]
+
+
+def test_a_503_from_the_server_shows_its_reason(tmp_path):
+    text, spec = signing_spec(statement(), sign_reply={"status": 503, "body": {"ok": False, "reason": "the gatekeeper is not running"}})
+    out = run(spec, tmp_path)
+    assert "the gatekeeper is not running" in out["screen"] and out["hash"] == "#/new"
+
+
+def test_a_cancelled_passkey_prompt_is_a_plain_line(tmp_path):
+    text, spec = signing_spec(statement(), getFails="NotAllowedError")
+    out = run(spec, tmp_path)
+    assert "Not signed: the passkey was not used." in out["screen"] and out["hash"] == "#/new"
+    assert not any(p["path"].endswith("/sign") for p in out["posted"])
+
+
+def test_the_sign_key_is_command_shift_return(tmp_path):
+    st = statement()
+    text, spec = signing_spec(st)
+    spec["steps"] = FILL + [click("review"), {"key_": "Enter", "meta": True}, {"key_": "Enter", "meta": True, "shift": True}]
+    out = run(spec, tmp_path)
+    assert out["hash"] == "#/graph" and paths(out)[-1].endswith("/sign")
+
+
+def test_the_passkey_link_is_always_there_and_the_panel_opens_with_a_refusal_for_no_slip(tmp_path):
+    st = statement()
+    refusal = {"status": 409, "body": {"ok": False, "reason": "maya has no owner-signed person slip with a passkey on this copy yet, so nothing can be signed"}}
+    text, spec = signing_spec(st, challenge_reply=refusal)
+    out = run(spec, tmp_path)
+    s = out["screen"]
+    assert "no owner-signed person slip" in s and 'class="box nw-pk"' in s and 'data-nw="pk-make"' in s
+    assert 'data-nw="pk-open">Make a passkey for this laptop' in s
+    # always there: also with the first sign not tried
+    text, spec = signing_spec(st)
+    spec["steps"] = FILL + [click("review", snap=True)]
+    assert 'data-nw="pk-open">Make a passkey for this laptop' in run(spec, tmp_path)["screen"]
+
+
+def test_the_passkey_link_is_left_out_with_no_person(tmp_path):
+    st = statement()
+    text, spec = signing_spec(st)
+    spec["answers"] = answers(person=None)
+    spec["steps"] = [type_("sentence", "x"), type_("reason", "y"), click("review")]
+    s = run(spec, tmp_path)["screen"]
+    assert "You are about to sign" not in s or "Make a passkey for this laptop" not in s
+
+
+def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_commands(tmp_path):
+    st = statement()
+    commands = ["python -m gatekeeper person-slip /t/maya maya --from /t/maya/admission/maya-x.json /t/x.slip.toml",
+                "python -m gatekeeper slip-sign /t/x.slip.toml --kinds /t/kinds.toml",
+                "python -m gatekeeper slip-install /t/maya /t/x.slip.toml  (on every copy)"]
+    text, spec = signing_spec(st)
+    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": "ab12 cd34 ef56 7890", "request_file": "/t/r.json",
+                                                              "owner_commands": commands, "note": "n"}}
+    spec["steps"] = FILL + [click("review"), click("pk-open"), click("pk-make")]
+    out = run(spec, tmp_path)
+    adm = [p for p in out["posted"] if p["path"] == "/api/admission"][0]["body"]
+    assert adm == {"name": "maya", "passkey": b64u(bytes([20, 21, 22, 23])), "credential": b64u(bytes([10, 11, 12])), "origin": "http://localhost:8770"}
+    assert out["credCalls"] == [{"kind": "create", "rp": "localhost", "uv": "required", "alg": [-7], "user": "maya", "attestation": "none"}]
+    s = out["screen"]
+    assert "ab12 cd34 ef56 7890" in s
+    for c in commands:
+        assert f'<div class="nw-code">{c}</div>' in s
+    assert "The owner runs these on every laptop; then you can sign." in s
+
+
+def test_an_admission_refusal_is_shown_in_the_panel(tmp_path):
+    text, spec = signing_spec(statement())
+    spec["posts"]["/api/admission"] = {"status": 400, "body": {"ok": False, "reason": "the key is not P-256"}}
+    spec["steps"] = FILL + [click("review"), click("pk-open"), click("pk-make")]
+    assert "the key is not P-256" in run(spec, tmp_path)["screen"]
+
+
+def test_the_screen_registers_built_with_the_notes_row_lit(tmp_path):
+    out = run({"steps": []}, tmp_path)
+    assert 'class="ni act" data-go="#/notes"' in out["sb"] and "not built yet" not in out["screen"]
