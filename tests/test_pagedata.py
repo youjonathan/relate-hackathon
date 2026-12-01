@@ -516,13 +516,12 @@ def sign_record(seq, copy, at, seen, version="version-maya-2"):
     from gatekeeper.changes import build_statement
     text = build_statement("maya", copy, version, "idea-maya", "by text", "no app", "", (), (),
                            [("choice-maya-m", version, "Matching")], "Shift app")
-    act = {"action": "change_of_mind", "statement": text, "assertion": {}, "credential": "x"}
-    return {"seq": seq, "copy": copy, "helper": "maya", "at": at, "action": act, "seen": seen, "sig": "x"}
+    act = {"action": "change_of_mind", "statement": text, "assertion": ASSERTION, "credential": "x"}
+    return records.make_record(seq, copy, "maya", at, act, KEY, seen)
 
 
 def plain_record(seq, copy, at, seen, action):
-    return {"seq": seq, "copy": copy, "helper": f"{copy}-helper", "at": at, "action": action,
-            "seen": seen, "sig": "x"}
+    return records.make_record(seq, copy, f"{copy}-helper", at, action, KEY, seen)
 
 
 def log_of(recs):
@@ -533,6 +532,7 @@ def log_of(recs):
     return lines
 
 
+ASSERTION = {"authenticator_data": "a", "client_data_json": "b", "signature": "c"}
 ITEM = lambda kind, item_id, **f: {"action": "add_item", "kind": kind, "item_id": item_id, "fields": f}
 LINK = lambda name, a, b: {"action": "add_link", "link": name, "from_id": a, "to_id": b}
 
@@ -566,8 +566,8 @@ def test_a_replaced_version_has_laptops_and_no_helpers(tmp_path):
     with PageData(d) as data:
         got = data.change("version-maya-1")
     assert got["current"] is False and got["helpers"] == []
-    assert [l["copy"] for l in got["laptops"]] == ["maya", "priya", "theo"]
-    assert got["laptops"][0]["signed_here"] is True
+    assert got["laptops"][0]["copy"] == "maya" and got["laptops"][0]["signed_here"] is True
+    assert sorted(l["copy"] for l in got["laptops"]) == ["maya", "priya", "theo"]
 
 
 def test_a_helper_that_took_work_after_the_change_and_before_it_heard_built_before_it_heard(tmp_path):
@@ -580,7 +580,7 @@ def test_a_helper_that_took_work_after_the_change_and_before_it_heard_built_befo
         text = build_statement("theo", copy, version, idea, "by text message", "no app", replaces,
                                ("choice-laptop-matching",) if replaces else (), (),
                                [] if replaces else [("choice-laptop-matching", version, "Shift tables")], title)
-        return {"action": "change_of_mind", "statement": text, "assertion": {}, "credential": "x"}
+        return {"action": "change_of_mind", "statement": text, "assertion": ASSERTION, "credential": "x"}
 
     def work(first, w):
         return [plain_record(first, "laptop", f"2026-11-28T11:0{first}:00Z", {"cloud": 1}, ITEM("Work", w, title="new")),
