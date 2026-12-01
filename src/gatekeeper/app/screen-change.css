@@ -1,0 +1,10 @@
+/* The change screen's own lines (class names start with ch-; the rest is the design's own look.css). */
+.ch-detail{overflow-y:auto}
+.ch-said{font-size:13px;line-height:18px;color:var(--text2);margin-top:12px}
+.ch-who{color:var(--text)}
+.ch-became{margin-top:16px;margin-bottom:0}
+.ch-became .hd{height:24px}
+.ch-task{overflow:hidden;text-overflow:ellipsis}
+.ch-props .pr .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch-was{font-size:12px;line-height:16px;color:var(--text3);margin:2px 0 8px;text-wrap:pretty}
+.ch-graph{align-self:flex-start}
