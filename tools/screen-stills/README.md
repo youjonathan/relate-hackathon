@@ -1,0 +1,44 @@
+# Screen stills
+
+One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server.
+
+## Run
+From the repo root:
+
+```
+/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH]
+```
+
+`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache.
+
+It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` and `src/`.
+
+## Pictures (1440 x 900, time zone UTC)
+| File | Route |
+| --- | --- |
+| `product.png` | `#/product` |
+| `product-part.png` | `#/product/<Calendar view's id>` |
+| `change.png` | `#/change/<version 2's id>` |
+| `helpers.png` | `#/helpers/<theo-codex-1's id>` (theo-codex-1 selected) |
+| `graph.png` | `#/graph` |
+| `notes.png` | `#/notes` |
+| `product-before.png` | `#/product` with only version 1 |
+
+`stills.log` beside them says what was taken, at which session time, and any page console errors.
+
+## What it does
+1. plays the example into a new folder under `$TMPDIR` at the pace `instant until 11:01:30, 1x until 11:02:48, 0.0001x` (all times UTC): the records to 11:01:30 are written at once, the signing at 11:02:00 and the four hearings at 11:02:07 in real time, then so slowly that the 11:08:00 hearing does not arrive while the pictures are taken;
+2. serves the played copy with the page server (`--person maya`) and opens headless Chromium;
+3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (its marks are on the page, no "not built" line, and its HTML has not changed for about 0.6 s);
+4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
+5. prints the page's console errors, stops everything it started and removes its temporary folders.
+
+The exit code is 0 only when all seven pictures were taken and the page console had no error.
+
+## What it starts and stops
+Two plays and two page servers, one pair after the other: the first page server and the first play are stopped, each by its printed process id, before the second pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
+
+## What it does not prove
+- The pictures are of the saved example, not of a real session.
+- The session clock runs in real time, so the pictures are taken within a few seconds after 11:02:48, not at one instant; `stills.log` gives the session time of each.
+- It does not check the pictures against the design: someone looks at them.
