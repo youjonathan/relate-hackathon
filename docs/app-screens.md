@@ -6,9 +6,9 @@ The app is one page, served by the page server (`docs/page-data.md`). `src/gatek
 - `look.css` holds every colour and the typeface: the design's whole style block plus a few lines for a live page. Screens do not edit it.
 - `app.js` is the frame (the side bar, the top bar, the routes, the polling) and `window.App`; a classic script, no outside library.
 - `bloom.js` is the graph's drawing inside the drawing area.
-- `screen-graph.js` is the Graph screen. `screen-product.js`, `screen-change.js`, `screen-helpers.js`, `screen-new.js` and `screen-notes.js` are the other five screens, each with a `.css` beside it (a screen's own lines, only class names that start with its prefix: `pr-`, `ch-`, `hp-`, `nw-`, `nt-`, or the design's own classes).
+- `screen-graph.js` is the Graph screen (it has no `.css`). `screen-product.js`, `screen-change.js`, `screen-helpers.js`, `screen-new.js` and `screen-notes.js` are the other five screens, each with a `.css` beside it (a screen's own lines, only class names that start with its prefix: `pr-`, `ch-`, `hp-`, `nw-`, `nt-`, or the design's own classes).
 
-The page is drawn at 1440 by 900. Only the Graph screen is built; the other five register as not built.
+The page is drawn at 1440 by 900. All six screens are built: each registers with `built: true`.
 
 ## Opening it
 
@@ -16,7 +16,7 @@ The page is drawn at 1440 by 900. Only the Graph screen is built; the other five
 PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--port N] [--person NAME]
 ```
 
-Then open http://localhost:8770/ (or the port given) in a browser. `DIR` is a copy folder. To look at the saved example, play it into a new folder (`python -m gatekeeper.session play demo/sessions/example --into ROOT`) and give the server `ROOT/maya`.
+Then open http://localhost:8770/ (or the port given) in a browser. `DIR` is a copy folder. To look at the saved example, play it into a new folder (`python -m gatekeeper.session play demo/sessions/example --into ROOT`) and give the server `ROOT/maya`. A played copy holds no private key, so the example can be looked at but not signed on; writing and signing need a team copy with `up` running (`docs/app-writes.md`).
 
 ## The frame
 
@@ -39,9 +39,9 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 
 `ctx.route` is the screen's name and `ctx.params` the decoded pieces after it (`#/helpers/` and `#/helpers` both give `params: []`, never `['']`).
 
-The frame runs a screen's `mount` once, when the screen is entered, and not when only its params change (`#/change/a` to `#/change/b`): `draw` runs again with the new `ctx.params`. A screen whose watches depend on its params restarts them itself in `draw` when the params change (stop the old `App.watch` and start a new one). An empty or unknown hash (or one that does not decode, or one whose screen is not loaded) opens Product when Product is built, otherwise Graph. Every link inside a screen is an element with `data-go="#/..."`; one click handler on the page follows it (`App.go`). The top bar's "New change" goes to `#/new` on every screen; the search box and the braces button do nothing.
+The frame runs a screen's `mount` once, when the screen is entered, and not when only its params change (`#/change/a` to `#/change/b`): `draw` runs again with the new `ctx.params`. A screen whose watches depend on its params restarts them itself in `draw` when the params change (stop the old `App.watch` and start a new one). An empty or unknown hash (or one that does not decode, or one whose screen is not loaded) opens Product (Graph when Product is not registered as built). Every link inside a screen is an element with `data-go="#/..."`; one click handler on the page follows it (`App.go`). The top bar's "New change" goes to `#/new` on every screen; the search box and the braces button do nothing.
 
-A screen that is not built shows the frame, its top bar and one line, "This screen is not built yet." The five that are not built are Product, the page for one change ("How it got here"), AI helpers, New change (under Notes) and Notes.
+A screen registered with `built: false` shows the frame, its top bar and one line, "This screen is not built yet." None of the six is registered that way.
 
 ### `window.App`
 
@@ -65,15 +65,14 @@ A screen that is not built shows the frame, its top bar and one line, "This scre
 - A version's number is its place in its idea's line of versions, counted along `replaces` (1 for a first version); `versionNumber` gives null for a version not in the list.
 - Times of day (`HH:MM`) are in the browser's own time zone; durations come from `dur`.
 
-## The Graph screen
+### What the frame reads
+On every screen the frame asks, and asks again, whatever the screen:
 
-`screen-graph.js` draws it. The frame reads, and asks again as often as shown:
-
-- `GET /api/changes` every second. The drawn version is the newest version with `current: true`. No such version: the drawing area is empty and the panel says "No change signed yet."
-- `GET /api/graph?version=<id>` after each changes answer: the items, links, paths and `parts`. `bloom.js` draws them (`Bloom.render`), on every redraw. While the newest version's graph has not arrived the drawing is left as it is. Leaving the Graph keeps its elements, so coming back draws into the same drawing area and the opening light does not play again.
+- `GET /api/changes` every second. The drawn version is the newest version with `current: true`. No such version: `ctx.ver` is null.
+- `GET /api/graph?version=<id>` after each changes answer: the items, links, paths and `parts` of the drawn version (`ctx.graph`, once it is for the drawn version).
 - `GET /api/helpers` and `GET /api/copies` every 2 seconds.
 
-A fetch that fails keeps the last good answer and shows nothing new.
+A fetch that fails keeps the last good answer and shows nothing new. A screen that needs another address starts its own `App.watch` (named below under each screen).
 
 ### The session clock
 
@@ -82,6 +81,64 @@ All "for 48 s", "waiting 48 s" and "after 7 s" values use one clock. Its now is 
 ### The 30-second rule
 
 A helper that has not heard the drawn version is "soon" ("Not heard yet") until 30 seconds after the version was signed on the session clock (`LATE_AFTER_S` at the top of `app.js`, handed to screens as `ctx.work.lateAfterS`), and "late" from 30 seconds on ("Not heard for 48 s"; under a minute in seconds, then whole minutes, from 60 minutes hours and minutes: "1 h 40 min"; from 100 hours ">99 h", so the longest text is "99 h 59 min" and Bloom sizes the second line for "Carried on after 99 h 59 min"). A helper that has heard is "stop", "warned" or "go" from its answer ("Stopped after 7 s", "Warned after 7 s", "Carried on after 7 s": seconds from signing to its `heard_at`).
+
+## The screens
+
+Each screen below says what it reads (the frame's answers above, and the addresses it watches itself) and what it shows in each state.
+
+### Product
+
+`screen-product.js`, `#/product` and `#/product/<part id>`. The top bar is the crumb "Product". It reads the frame's answers and starts three watches: `/api/changes` every 5 seconds (it tells "no version yet" from "not loaded yet"), `/api/changes/<drawn version id>` every 2 seconds (the sorting, for each part's pill) and `/api/graph?version=<id>` for each older version of the same idea, every 10 seconds.
+
+It shows, on the left, the idea's name, its product statement (the version's `product`, left out when empty), "As of the change <signer> signed at HH:MM" (a link to the change's page, with a `v<n>` tag), a link to Notes, and two lists of parts: "In it now" and, for a version that replaces another, "Dropped". Each row has the part's name, its description (the version's part note, or for a dropped part its drop reason, cut at 46 characters at a word), the helpers whose work serves the part ("yours" beside the ones that are the configured person's) and, for a version that replaces another, each helper's pill (Stopped, Warned, Carried on, or "Not heard yet": dashed grey for the first 30 seconds, amber after). A part nobody builds says "No one is building this yet"; a new part with no helper says "new". Nested parts sit under their parent; new parts come first, then by when the team first started building the part. Pressing a row goes to `#/product/<part id>` and lights the row; pressing it again goes back to `#/product`. On the right, "Right now" says how many AI helpers have heard the last change ("Every AI helper has heard" when all have; for each late helper, which dropped parts it has not heard about and a line for its owner) and "How it got here" lists every version of the idea: signer, time, `v<n>`, the sentence, a line of what changed (for a first version, "The first version: N parts."), the reason and a link "Open this change".
+
+States:
+- No version: a "No changes yet" box with "New change" (nothing before `/api/changes` has answered).
+- First version: "In it now" with its parts, no pills and no "last change" column, no "Dropped" list, and no "See how it came to this version".
+- After a change: both lists, a pill for each helper on each part, and "See how it came to this version" (drawn, does nothing).
+- A helper late (30 seconds or more after the signing, not heard): its pill is amber "Not heard yet", and "Right now" names it and the dropped parts it has not heard about.
+
+### The page for one change
+
+`screen-change.js`, `#/change/<version id>`; no side bar row is lit. The top bar is the crumb "Product › How it got here › v<n>". It reads `/api/changes/<id>` and `/api/graph?version=<id>` (each asked once, then watched every 2 seconds) and the frame's version list, helpers and clock. An id the server does not know ("answered 404") shows "No change with this id here." until the version list holds the id.
+
+It shows the version's `v<n>` tag, its sentence, "<signer> signed this at HH:MM, <time> ago" (with the version it replaces, as a link), the signer's reason, the line of dropped, new and kept parts (for a version that replaces another), "What <idea> became" (the product statement, with the one it had before) and a table of the helpers: those that have not heard (each with a "waiting" counter and, under it, what to do), then those that have heard (what each did and how long after the signing). A row of a helper that has heard goes to `#/helpers/<id>`. The right column lists the laptops that have the change (the signing laptop "signed here", the others by how long after) with how many helpers on each have not heard, the version it replaces and the one that replaced it, and "See it in the Graph" (`#/graph`).
+
+States: a current version shows the tabs and the helpers table; a version that a later one replaced shows no tabs and no table (its sorting is not made), and its right column says "Replaced by" the later one. A first version has no "Replaces" and no dropped or new line, only "All N parts" (drawn, does nothing); its right column says "Replaced by Nothing yet" until a later version replaces it. A helper late (30 seconds or more after the signing): the head has an amber pill "N not heard for <time>" and each row not heard has an amber "Not heard yet".
+
+### AI helpers
+
+`screen-helpers.js`, `#/helpers` and `#/helpers/<helper id>`. The top bar is the crumb "AI helpers" and three chips: Mine, All laptops, Not heard. It reads the frame's helpers and the drawn version's rows, and watches `/api/changes/<drawn version id>` every 2 seconds for each helper's "built before it heard" count.
+
+It shows a table of every helper, grouped by laptop (this laptop first): name ("yours" when it is the configured person's), program, task, the pill for the drawn version, how long it took to hear (or "waiting <time>") and how many pieces of work it built before it heard. Pressing a row opens a panel for that helper: program and laptop, task, its pill, for a helper not heard the lines about what to do, "Open the change", and a timeline (last reported step, the signing, the hearing). With no helper in the hash, the panel opens by itself for the first helper the frame calls late; the X (`#/helpers`) closes it until a row is pressed.
+
+States: no version: the table lists the helpers with "—" for the pill, the wait and the count (the panel's "Open the change" is left out); a version signed: the pill, the wait and the count of each helper for the drawn version; a helper not heard: "Not heard yet", "waiting <time>" and, in its panel, what to do with "Copy a message for <owner>" (drawn, does nothing), amber once the frame calls it late. No helper in the copy or under the chip: "No AI helpers here."
+
+### New change: writing and signing
+
+`screen-new.js`, `#/new`; Notes is lit. The top bar is the crumb "Notes › New change" and, on step 1, "Discard" (Esc). It watches `/api/changes` every 2 seconds, and writes through the page server's routes (`docs/app-writes.md`): `POST /api/drafts`, `/api/drafts/<id>/preview`, `/api/drafts/<id>/challenge`, `/api/drafts/<id>/sign` and `/api/admission`. No language model is involved.
+
+Step 1, "New change" (a Draft tag): for a first version, a Name; for every version a sentence, "Why" (required for a version that replaces another), "What <idea> is / becomes" (the product statement, started from the current version's), "What should change" (each top-level part of the current version with Keep and Drop; a dropped part has a "Why it goes" line; parts nested under a dropped part go with it), and "Add a part" (a name and a description). "Review and sign" (⌘↵) sends the fields to `POST /api/drafts` and, for a version that replaces another, then `POST /api/drafts/<id>/preview`; a refusal shows at the foot, and a first version has no preview.
+
+Step 2, "You are about to sign": the page parses the exact statement text the server returned (the saved draft) and draws everything from it, not from the form: the sentence, the name and reason, the dropped, new and kept parts, "<idea> becomes: ...", the preview ("On signing": Will stop, Will be warned, Will carry on, each with its helpers), each part note and each drop reason. "Back" (Esc) returns to step 1 with the fields kept. "Sign as <person>" (⌘⇧↵) asks `POST /api/drafts/<id>/challenge`, checks that the statement it returns is the one shown and that its challenge is the SHA-256 of that text, which the page works out itself, then asks the browser's passkey (`navigator.credentials.get`, `rpId` localhost, user verification required) to sign that hash and sends the assertion to `POST /api/drafts/<id>/sign`. On "accepted" the page goes to `#/graph`; any refusal shows at the foot.
+
+The passkey panel: with a configured person (`--person`), step 2 has "Make a passkey for this laptop"; the panel also opens by itself when the challenge is refused with a reason that names the person's slip. "Make a passkey" asks the browser to make one (`navigator.credentials.create`) and sends its public key, credential id and origin to `POST /api/admission`; the panel then shows the passkey's fingerprint and the three commands the owner runs (`docs/app-writes.md`), and says the owner runs them on every laptop and restarts the gatekeeper there before the person can sign.
+
+States: no version yet: step 1 asks for a name and the sentence, and there are no parts to keep or drop; one or more versions: the form is for a change of the drawn version (while its graph has not arrived the page is blank). "See what it reaches" on step 2 is drawn and does nothing.
+
+### Notes
+
+`screen-notes.js`, `#/notes`. It reads the frame's answers and watches `/api/changes` every 5 seconds. It shows the signed words of the drawn version as a document: the idea's name, "What it is" (the product statement), "What is in it" (each part note, in Product's order), "What was dropped, and why" (each drop reason, with the team's words when given), and "Where this came from" (a link to every version of the idea). A line at the top says "Notes shows what has been signed. Nothing else writes here yet." and the time of the version. The panel on the right says the assistant is not connected: nothing writes notes, and no language model is connected. It has a "New change" button.
+
+States: no version: a "No changes yet" box and the panel (blank before `/api/changes` has answered); a first version: the document of that version, with no dropped section unless it carries drop reasons; after a change: the document of the newest version, with every version listed under "Where this came from". A part without a note or reason is not listed.
+
+### The Graph
+
+`screen-graph.js`, `#/graph`. It reads the frame's answers only, and draws the drawing area through `bloom.js` (`Bloom.render`) on every redraw. While the newest version's graph has not arrived the drawing is left as it is. Leaving the Graph keeps its elements, so coming back draws into the same drawing area and the opening light does not play again. With no version the drawing area is empty and the panel says "No change signed yet."
+
+The panel has two states, below. Its connected controls: "Open change" goes to `#/change/<version id>`, "Open helper" to `#/helpers/<helper id>`, and the top bar's amber pill (when a helper is late) to the change's page. Pressing the change card or a helper's mark in the drawing switches the panel to that view; pressing anything else on the canvas goes back to the automatic part. The drawing marks a helper with a `data-helper` attribute holding the helper's id.
+
+States: no version; first version and after a change (the same panel, about the drawn version, with the toast for the first 30 seconds while not every helper has heard); a helper late (below).
 
 ### Two states of the side panel
 
@@ -92,4 +149,14 @@ Pressing the change card or a helper's mark in the drawing switches the panel to
 
 ## Drawn but does nothing yet
 
-The side bar's search and pencil buttons, the top bar's search box and braces button, the graph's filter chips (Parts, Tasks, Files, AI helpers, Finished tasks, Laptop), the zoom box, "Show me around", "Command menu", and the panel's buttons "Open change", "Copy a message for ..." and "Open helper". They look as drawn, do not change on hover and do nothing when pressed. The four navigation rows change the screen, and the top bar's "New change" goes to `#/new`.
+Each of these looks as drawn, does not change on hover and does nothing when pressed:
+
+- On every screen: the side bar's search and pencil buttons, "Show me around" and "Command menu"; the top bar's search box and braces button.
+- Product: "See how it came to this version", "Copy a message for <owner>" (for a late helper), and the empty state's "Show me around".
+- The page for one change: the three-dot button in its head, "All N parts", the "Parts" tab, and "Copy a message for <owner>" under each helper not heard.
+- AI helpers: "Copy a message for <owner>" in the panel of a helper not heard.
+- New change: "See what it reaches" on step 2.
+- Notes: the empty state's "Show me around".
+- The Graph: the filter chips (Parts, Tasks, Files, AI helpers, Finished tasks, Laptop), the zoom box, and "Copy a message for <owner>".
+
+The four side bar rows change the screen, and the top bar's "New change" goes to `#/new`.
