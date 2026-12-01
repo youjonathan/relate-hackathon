@@ -1,0 +1,11 @@
+/* The Notes screen: only nt- names and the design's own classes (docs/app-screens.md). */
+.nt-doc{overflow-y:auto;justify-content:flex-start}
+.nt-doc .nt-col{flex:none;padding-bottom:40px}
+.nt-li{min-width:0}
+.nt-li>span:last-child{min-width:0;overflow-wrap:anywhere}
+.nt-nm{box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nt-words{margin-left:6px}
+.nt-from{font-size:12px;line-height:16px;font-weight:510;color:var(--text3)}
+.nt-src .tag{flex:none}
+.nt-empty{align-items:center;justify-content:center;padding:0}
+.nt-empty .emptyst{max-width:420px}
