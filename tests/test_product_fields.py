@@ -133,7 +133,8 @@ def test_every_statement_in_the_saved_example_parses_and_writes_back_to_the_same
             if action.get("action") == "change_of_mind":
                 st = parse_statement(action["statement"])
                 assert changes.to_text(st) == action["statement"]
-                assert st.product is None and st.part_notes == () and st.drop_reasons == ()
+                assert st.product and st.part_notes
+                assert bool(st.drop_reasons) == (st.replaces != "")
                 seen += 1
     assert seen == 2
 
@@ -268,7 +269,12 @@ def test_replay_and_rebuild_give_the_same_graph_and_a_second_copy_holds_the_same
 
 
 def test_a_copy_made_with_the_old_kinds_file_takes_old_records_and_refuses_the_new_fields(tmp_path):
-    old = load_kinds(EXAMPLE / "kinds.toml")
+    older = TEAM_FILE.read_text().replace(
+        'fields = ["sentence", "reason", "at", "product", "part_notes", "drop_reasons"]',
+        'fields = ["sentence", "reason", "at"]')
+    assert older != TEAM_FILE.read_text()
+    (tmp_path / "older.toml").write_text(older)
+    old = load_kinds(tmp_path / "older.toml")
     assert "product" not in old.fields["Version"]
     st_old = parse_statement(second_text(product=None, notes=[], drops=[]))
     steps = statements_for_change(st_old, MAYA, "person-maya", "2026-11-28T11:02:00Z", old)
