@@ -1034,7 +1034,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--show-query", action="store_true", help="also print the Cypher query")
 
     sp = add("change-draft", cmd_change_draft,
-             "write an unsigned change of mind to DIR/drafts/ and show its text and the preview")
+             "write an unsigned change to DIR/drafts/ and show its text and the preview")
     sp.add_argument("dir")
     sp.add_argument("--person", required=True, metavar="NAME", help="who will sign it")
     sp.add_argument("--idea", metavar="ID", help="the idea the version is of")
@@ -1043,12 +1043,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--replaces", metavar="VERSION_ID", help="the version this one replaces")
     sp.add_argument("--sentence", required=True)
     sp.add_argument("--reason", required=True)
-    sp.add_argument("--goes", action="append", metavar="CHOICE_ID",
-                    help="a choice of the replaced version that goes (every other stays)")
+    sp.add_argument("--goes", action="append", metavar="PART_ID",
+                    help="a part of the replaced version that is dropped (every other part is kept)")
     sp.add_argument("--add", action="append", metavar="TITLE",
-                    help="a new choice, part of the new version")
+                    help="a new part of the new version")
     sp.add_argument("--add-under", action="append", nargs=2, metavar=("PARENT_ID", "TITLE"),
-                    help="a new choice, part of a choice that stays")
+                    help="a new part under a part that is kept")
     sp.add_argument("--product", metavar="TEXT",
                     help="what the product is as of this change (signed with the change)")
     sp.add_argument("--part-note", action="append", nargs=2, metavar=("PART", "TEXT"),

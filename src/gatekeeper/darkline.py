@@ -273,7 +273,7 @@ def stop_own(proc: subprocess.Popen) -> None:
 
 def back_helper() -> str:
     return ("back (helper): nothing to restart; the helper's next session starts as any session does "
-            "(a resumed session keeps its id, so its line lights when it is told)")
+            "(a resumed session keeps its id, so its line lights when it hears)")
 
 
 # ---- the scripted helper -----------------------------------------------------------------
@@ -544,10 +544,10 @@ def run_scene(root, kind: str, say=print) -> dict:
         line(f"5. Maya signs {v2.version}: \"{v2.sentence}\" (it drops {' and '.join(v2_drops)}).")
         answer = maya_helper.step("hook", event="UserPromptSubmit")
         if not answer["output"] or v2.sentence not in answer["output"]["hookSpecificOutput"]["additionalContext"]:
-            raise DarkLineError("Maya's helper was not told her words")
+            raise DarkLineError("Maya's helper did not hear her words")
         if kind == "helper":
             _swap(both)  # Theo's gatekeeper is up, so version 2 reaches his copy; his helper is not there to hear it
-        line("   Maya's helper takes its next step and is told her words.")
+        line("   Maya's helper takes its next step and hears her words.")
         if kind == "gatekeeper":
             title, files = MEANWHILE_TASK
             theo_helper.step("claim", choice=choice[title], title=title)
@@ -555,9 +555,9 @@ def run_scene(root, kind: str, say=print) -> dict:
             result["meanwhile_told"] = quiet
             line(f"6. The gatekeeper on Theo's laptop is down and his helper keeps working: it takes the task "
                  f"\"{title}\" and touches {' and '.join(files)}. The hooks let the work through and note it; "
-                 "nothing is told.")
+                 "nothing is heard.")
             if any(q is not None for q in quiet):
-                raise DarkLineError("a hook told something while the gatekeeper was down")
+                raise DarkLineError("a hook said something while the gatekeeper was down")
         else:
             line("6. The helper's program is ended, so it builds nothing.")
         point("during", "while the failure lasts")
@@ -589,10 +589,10 @@ def run_scene(root, kind: str, say=print) -> dict:
         told = (nxt["output"] or {}).get("hookSpecificOutput", {}).get("additionalContext", "")
         result["told"] = told
         result["told_has_maya_words"] = v2.sentence in told
-        line(f"8. {what}: the hook tells Theo's helper "
+        line(f"8. {what}: the hook gives Theo's helper "
              f"{'Maya' + chr(39) + 's words, \"' + v2.sentence + '\"' if result['told_has_maya_words'] else 'nothing of Maya' + chr(39) + 's words'}.")
         _swap(both)
-        point("after_told", "after the helper is told")
+        point("after_told", "after the helper hears")
         line()
         done = _works(maya, names, v2.version)
         result["works"] = done["works"]
@@ -611,7 +611,7 @@ def run_scene(root, kind: str, say=print) -> dict:
             "after the failure every other helper is heard (lit)":
                 row("during").get(WHO[MAYA], {}).get("heard") is True
                 and all(r["heard"] and r["lit"] for who, r in row("during").items() if who != WHO[THEO]),
-            "after it is back the helper is told Maya's words before its next action": result["told_has_maya_words"],
+            "after it is back the helper hears Maya's words before its next action": result["told_has_maya_words"],
             "after it is back Theo's helper is heard and its line is lit":
                 row("after_told").get(WHO[THEO], {}).get("heard") is True
                 and row("after_told").get(WHO[THEO], {}).get("lit") is True,

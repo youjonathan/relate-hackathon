@@ -528,7 +528,7 @@ def what_if(conn, current_id: str, sentence: str, drop_ids: list[str]) -> dict:
     own = {r["id"]: r for r in live_choices(conn) if r["version"] == current_id}
     unknown = [d for d in drop_ids if d not in own]
     if unknown:
-        raise ValueError(f"not a choice of the current version: {', '.join(unknown)}")
+        raise ValueError(f"not a part of the current version: {', '.join(unknown)}")
     stay = [c["id"] for c in own.values() if c["top"] and c["id"] not in drop_ids]
     conn.autocommit = False
     try:
