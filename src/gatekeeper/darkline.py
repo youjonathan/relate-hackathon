@@ -654,7 +654,7 @@ def run_scene(root, kind: str, say=print) -> dict:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog=f"python -m {HELPER_MARK}",
-                                description="Make one helper miss a signed change of mind on purpose, and bring it back.")
+                                description="Make one helper miss a signed change on purpose, and bring it back.")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("miss", "back"):
         s = sub.add_parser(name)

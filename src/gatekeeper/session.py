@@ -459,7 +459,7 @@ def describe(record) -> str:
             st = changes.parse_statement(act.get("statement"))
             return f'{st.person} signs {st.version}: "{_short(st.sentence, 60)}"'
         except Exception:
-            return "a change of mind"
+            return "a change"
     if kind in ("add_item", "add_if_absent"):
         fields = act.get("fields") if isinstance(act.get("fields"), dict) else {}
         name = next((fields[k] for k in ("name", "title", "path") if isinstance(fields.get(k), str)), None)

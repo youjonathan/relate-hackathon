@@ -358,7 +358,7 @@ def test_a_helper_cannot_sign_a_change_of_mind_locally(world):
     text = first(person=L)
     out = laptop.submit_change(L, text, world.sign(text), world.credential())
     assert out.outcome == "refused"
-    assert out.headline == "a helper cannot sign a change of mind"
+    assert out.headline == "a helper cannot sign a change"
     assert kinds_in(laptop, "Version") == []
 
 
@@ -371,9 +371,9 @@ def test_a_tampered_helper_gatekeeper_is_refused_on_arrival_with_a_refusal_item(
     cloud = world.open(world.cloud)
     arrivals = sync(cloud, world.shared)
     assert [a.outcome for a in arrivals] == ["refused"]
-    assert arrivals[0].headline == "a helper cannot sign a change of mind"
+    assert arrivals[0].headline == "a helper cannot sign a change"
     why = refusal_of(cloud, arrivals[0])
-    assert why["headline"] == "a helper cannot sign a change of mind"
+    assert why["headline"] == "a helper cannot sign a change"
     assert why["helper"] == L and why["step"] == "slip"
     assert kinds_in(cloud, "Version") == [] and kinds_in(cloud, "Idea") == []
     assert refusal_id_for("laptop", 1) in kinds_in(cloud, "Refusal")

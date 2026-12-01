@@ -138,7 +138,7 @@ class AppWrites:
                 raise ValueError
             return Draft(path.stem, text, changes.parse_statement(text))
         except (OSError, ValueError, KeyError, TypeError, changes.ChangeError):
-            raise WriteError(422, "the draft file cannot be read as a change of mind") from None
+            raise WriteError(422, "the draft file cannot be read as a change") from None
 
     def _draft(self, draft_id: str) -> Draft:
         path = self._draft_path(draft_id)
@@ -162,7 +162,7 @@ class AppWrites:
                 pass
         return 200, {"drafts": out,
                      "coverage": f"{len(out)} of {len(files)} draft files read (a file that is "
-                                 "not a change of mind is not listed)"}
+                                 "not a change is not listed)"}
 
     def get_draft(self, draft_id: str) -> tuple[int, dict]:
         """One draft with its product statement, part descriptions and drop reasons in the
@@ -209,7 +209,7 @@ class AppWrites:
         if not replaces and not idea_title and not idea:
             raise WriteError(400, "give idea_title (a new idea's first version) or replaces")
         if not replaces and goes:
-            raise WriteError(400, "an idea's first version replaces nothing, so no choice goes")
+            raise WriteError(400, "an idea's first version replaces nothing, so no part is dropped")
         name = self.copy.name
         try:
             changes.require_kinds(self.copy.kinds)

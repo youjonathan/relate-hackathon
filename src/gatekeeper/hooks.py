@@ -362,25 +362,28 @@ def _list(names: list[str]) -> str:
 
 def opening_text(entry: dict) -> str:
     """The first sentence a helper hears, built from the data only: the part its work serves, who
-    signed the change that dropped it and when (the laptop's own time). A stopped helper is told
-    to stop; a part dropped under another says so. Names are plain and cut short."""
+    signed the change and when (the laptop's own time). A stopped helper is told to stop; the
+    opening names a part only when this change drops it (directly or with the part it is under),
+    otherwise it names none. Names are plain and cut short."""
     signer = person_name(entry["signer"])
     at = local_time(entry["at"])
     answer = entry["answer"]
     if answer == "stop":
         served, roots = [], []
         for w in entry["why"]:
-            if w.get("way") == "dropped choice":
+            # a part counts only when this change drops it (directly or with the part it is under)
+            if w.get("way") == "dropped choice" and w.get("dropped_root_title"):
                 served.append(plain(w.get("choice_title")))
-                roots.append(plain(w.get("dropped_root_title") or w.get("choice_title")))
+                roots.append(plain(w.get("dropped_root_title")))
         served, roots = list(dict.fromkeys(served)), list(dict.fromkeys(roots))
         if not served:
-            return f"{signer} signed a change" + (f" at {at}." if at else ".") + " Stop."
+            return (f"{signer} signed a change" + (f" at {at}." if at else ".")
+                    + " The part your task serves is no longer in the product. Stop.")
         withs = [s for s in served if s not in roots]
         when = f"by {signer} at {at}" if at else f"by {signer}"
         first = f"{_list(roots)} {'was' if len(roots) == 1 else 'were'} dropped {when}"
         if withs:
-            first += f", and {_list(withs)} with it"
+            first += f", and {_list(withs)} with {'it' if len(roots) == 1 else 'them'}"
             task = f"{_list(served)} {'was' if len(served) == 1 else 'were'} your task{'' if len(served) == 1 else 's'}."
         else:
             task = "That was your task." if len(served) == 1 else "Those were your tasks."

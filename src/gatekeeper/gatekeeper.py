@@ -978,9 +978,9 @@ class Gatekeeper:
         passkey signature, or None. Step is `slip` (the person's slip does not back it) or
         `invalid`. (The demo-only tampered gatekeeper overrides this for local writes.)"""
         if slip is None or not slip.is_person:
-            return ("slip", "a helper cannot sign a change of mind",
+            return ("slip", "a helper cannot sign a change",
                     f"{helper} is not a person: its slip holds no passkey, so nothing it signs "
-                    "can be a person's change of mind.")
+                    "can be a person's change.")
         if st.person != helper:
             return ("invalid", "the statement names another person",
                     f"The statement is for {st.person}, but {helper} signed the record.")
