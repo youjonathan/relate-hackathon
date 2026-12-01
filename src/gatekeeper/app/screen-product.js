@@ -277,7 +277,7 @@
     (g.items || []).forEach(function (it) { if (it.kind === 'Choice') names[it.id] = it.name; });
     function by(status) {
       return Object.keys(parts).filter(function (id) { return parts[id] === status; })
-        .map(function (id) { return names[id] || id; });
+        .map(function (id) { return names[id] || id; }).sort();
     }
     var dropped = by('dropped'), added = by('new'), kept = by('kept').length;
     var t = '';

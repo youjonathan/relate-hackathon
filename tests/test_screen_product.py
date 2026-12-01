@@ -394,7 +394,7 @@ def test_how_it_got_here_for_two_versions():
     first, second = side.split('<div class="och">')[1:]
     assert "<b" in first and "Maya</b> signed at 11:02" in first and '<span class="tag">v2</span>' in first
     assert "Volunteers sign up by text message, not in an app." in first
-    assert "Dropped Google sign-in, Drag-to-swap and Calendar view. New: Texts. 4 kept." in first
+    assert "Dropped Calendar view, Drag-to-swap and Google sign-in. New: Texts. 4 kept." in first
     assert "Maya: “most of their volunteers are over 60 and will not install an app; they answer text messages”" in first
     assert 'data-go="#/change/version-maya-2">Open this change' in first
     assert "Maya</b> signed at 11:00" in second and '<span class="tag">v1</span>' in second
