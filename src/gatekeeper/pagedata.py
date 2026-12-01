@@ -527,8 +527,8 @@ class PageData:
             f"{sum(1 for h in out if h['heard'][i]['heard'])} of {len(out)} have heard {v}"
             for i, v in enumerate(current))
         return {"helpers": out,
-                "last_seen_note": "Last seen covers only work taken and changes heard; the hooks that "
-                                  "record each step come later, so a helper may be working without showing it here.",
+                "last_seen_note": "Last seen covers only work taken and changes heard; the files a hook "
+                                  "records as changed and other steps are not counted, so a helper may be working without showing it here.",
                 "coverage": f"{len(out)} of {len(out)} helpers" + (f"; {counts}" if counts else "")}
 
     def _laptops(self) -> dict[str, str]:
