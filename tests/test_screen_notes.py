@@ -79,7 +79,7 @@ def test_nested_parts_sit_under_their_parent_and_a_first_version_is_ordered_the_
     assert '<span class="sg">signed, v1</span>' in section(s, "What is in it")
     # Drag-to-swap is a part of Calendar view; Calendar view is started by what is under it (Drag-to-swap 11:00:10)
     assert names == ["Google sign-in", "Reminders", "Calendar view", "Drag-to-swap", "Shift tables", "Dashboard", "Groundwork"]
-    assert "padding-left" not in got[2][2] and 'style="padding-left:16px"' in got[3][2]
+    assert "padding-left" not in got[2][2] and 'class="n nt-nm" style="padding-left:8px"' in got[3][2]   # the name moves in, the row does not
     assert "What was dropped" not in s
 
 

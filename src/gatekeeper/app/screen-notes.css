@@ -3,7 +3,7 @@
 .nt-doc .nt-col{flex:none;padding-bottom:40px}
 .nt-li{min-width:0}
 .nt-li>span:last-child{min-width:0;overflow-wrap:anywhere}
-.nt-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nt-nm{box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nt-words{margin-left:6px}
 .nt-from{font-size:12px;line-height:16px;font-weight:510;color:var(--text3)}
 .nt-src .tag{flex:none}

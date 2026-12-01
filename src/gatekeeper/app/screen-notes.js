@@ -9,7 +9,7 @@
   var esc = U.esc, ico = U.ico, ICON = U.ICON, clockTime = U.clockTime, personName = U.personName;
 
   var NAME_LIMIT = 40;          // a part's name is cut at this many characters (the full name is its title)
-  var INDENT_PX = 16;           // a nested part is moved in by this much for each level
+  var INDENT_PX = 8;            // a nested part is moved in by this much for each level
   var SCROLLERS = ['.nt-doc'];  // the document scrolls; a redraw keeps where it was
   var watched = null;           // { loadWatch } of the shown screen
 
@@ -26,9 +26,10 @@
   function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
 
   // A name that fits its column: cut with an ellipsis, the whole name in a title.
-  function nameHtml(name) {
+  function nameHtml(name, depth) {
     var cut = name.length > NAME_LIMIT ? name.slice(0, NAME_LIMIT).replace(/\s+$/, '') + '…' : name;
-    return '<span class="n nt-nm" title="' + esc(name) + '">' + esc(cut) + '</span>';
+    var pad = depth ? ' style="padding-left:' + (INDENT_PX * depth) + 'px"' : '';   // the name moves in; the description stays in its column
+    return '<span class="n nt-nm"' + pad + ' title="' + esc(name) + '">' + esc(cut) + '</span>';
   }
 
   // ---- the order of the parts: Product's rule, copied from screen-product.js ----
@@ -105,8 +106,7 @@
     });
     var h = headHtml('What is in it', tag);
     orderParts(ids, parts, parentOf, startsOf(ctx), names).forEach(function (p) {
-      var pad = p.depth ? ' style="padding-left:' + (INDENT_PX * p.depth) + 'px"' : '';
-      h += '<div class="nt-li"' + pad + '>' + nameHtml(names[p.id] || p.id) + '<span>' + esc(text[p.id]) + '</span></div>';
+      h += '<div class="nt-li">' + nameHtml(names[p.id] || p.id, p.depth) + '<span>' + esc(text[p.id]) + '</span></div>';
     });
     return h;
   }
