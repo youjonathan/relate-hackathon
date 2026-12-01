@@ -31,13 +31,15 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 | Hash | Screen | Lit row |
 |---|---|---|
 | `#/product`, `#/product/<part id>` | `product` | Product |
-| `#/change/<version id>` | `change` | Product |
+| `#/change/<version id>` | `change` | none |
 | `#/helpers`, `#/helpers/<helper id>` | `helpers` | AI helpers |
 | `#/new` | `new` | Notes |
 | `#/notes` | `notes` | Notes |
 | `#/graph` | `graph` | Graph |
 
-`ctx.route` is the screen's name and `ctx.params` the decoded pieces after it. An empty or unknown hash (or one that does not decode, or one whose screen is not loaded) opens Product when Product is built, otherwise Graph. Every link inside a screen is an element with `data-go="#/..."`; one click handler on the page follows it (`App.go`). The top bar's "New change" goes to `#/new` on every screen; the search box and the braces button do nothing.
+`ctx.route` is the screen's name and `ctx.params` the decoded pieces after it (`#/helpers/` and `#/helpers` both give `params: []`, never `['']`).
+
+The frame runs a screen's `mount` once, when the screen is entered, and not when only its params change (`#/change/a` to `#/change/b`): `draw` runs again with the new `ctx.params`. A screen whose watches depend on its params restarts them itself in `draw` when the params change (stop the old `App.watch` and start a new one). An empty or unknown hash (or one that does not decode, or one whose screen is not loaded) opens Product when Product is built, otherwise Graph. Every link inside a screen is an element with `data-go="#/..."`; one click handler on the page follows it (`App.go`). The top bar's "New change" goes to `#/new` on every screen; the search box and the braces button do nothing.
 
 A screen that is not built shows the frame, its top bar and one line, "This screen is not built yet." The five that are not built are Product, the page for one change ("How it got here"), AI helpers, New change (under Notes) and Notes.
 
@@ -48,6 +50,7 @@ A screen that is not built shows the frame, its top bar and one line, "This scre
 - `App.screen(name, def)` registers a screen: `def = { built, nav, topbar(ctx), mount(el, ctx), draw(el, ctx), unmount(el) }`. `nav` is the lit side bar row (`product`, `notes`, `helpers`, `graph`, or `''`). `mount` runs on entering the screen, `draw` on every redraw (at least once a second and after every answer), `unmount` on leaving. A screen with `built: false` gets none of the three.
 - `ctx`, handed to every call: `route`, `params`, `ver` (the drawn version, or null), `versions` (the `/api/changes` list), `graph` (the `/api/graph?version=<ver.id>` answer, or null), `work` (the per-helper rows for `ver`, or null: `{rows, views, elapsed, lateAfterS}`, each row `{helper, path, kind, wait, line}` with `kind` one of stop, warned, go, soon, late), `now` (the session clock in ms), `lateCount`, `longestLate`, `copies` and `helpers` (the last answers), `person` (the configured person, or null) and `thisLaptop` (`replay_of`, else `copy`).
 - `App.watch(path, everyMs, onAnswer)` fetches `path` now and every `everyMs` while the screen is shown, keeps the last good answer, calls `onAnswer(json)` and redraws. It returns `{stop(), last()}`. The frame stops every watch a screen started when the screen is left. A failed fetch keeps the last good answer.
+- `App.screenDef(name)` returns the definition object registered for `name` (`null` for a name no screen has registered), the same object the frame calls. A screen hangs its plain functions on its own definition (`def.parse = function ...`) so a test reaches them through the harness's `eval` step (`tests/js/app_harness.cjs`).
 - `App.get(path)` is a promise of the JSON; `App.post(path, obj)` is a promise of `{status, body}` (a JSON body, `Content-Type: application/json`, same origin); `App.go(hash)` navigates; `App.redraw()` draws again now.
 - `App.util` holds what every screen shares: `esc`, `ico`, `ICON`, `setHtml` (sets only when the HTML changed), `clockTime`, `dur`, `plural`, `cutShort`, `first` (a name's capital first letter), `personName`, `programName`, `isMine(helper)`, `ownerOf(helper)`, `helperLetter(helper)`, `avatar(letter)`, `pill(kind, text)`, `versionNumber(versions, id)` and `topRight(searchLabel)`.
 
@@ -67,7 +70,7 @@ A screen that is not built shows the frame, its top bar and one line, "This scre
 `screen-graph.js` draws it. The frame reads, and asks again as often as shown:
 
 - `GET /api/changes` every second. The drawn version is the newest version with `current: true`. No such version: the drawing area is empty and the panel says "No change signed yet."
-- `GET /api/graph?version=<id>` after each changes answer: the items, links, paths and `parts`. `bloom.js` draws them (`Bloom.render`), on every redraw.
+- `GET /api/graph?version=<id>` after each changes answer: the items, links, paths and `parts`. `bloom.js` draws them (`Bloom.render`), on every redraw. While the newest version's graph has not arrived the drawing is left as it is. Leaving the Graph keeps its elements, so coming back draws into the same drawing area and the opening light does not play again.
 - `GET /api/helpers` and `GET /api/copies` every 2 seconds.
 
 A fetch that fails keeps the last good answer and shows nothing new.
@@ -89,4 +92,4 @@ Pressing the change card or a helper's mark in the drawing switches the panel to
 
 ## Drawn but does nothing yet
 
-The side bar's search and pencil buttons, the top bar's search box, braces button and "New change", the graph's filter chips (Parts, Tasks, Files, AI helpers, Finished tasks, Laptop), the zoom box, "Show me around", "Command menu", and the panel's buttons "Open change", "Copy a message for ..." and "Open helper". They look as drawn, do not change on hover and do nothing when pressed. The four navigation rows change the screen.
+The side bar's search and pencil buttons, the top bar's search box and braces button, the graph's filter chips (Parts, Tasks, Files, AI helpers, Finished tasks, Laptop), the zoom box, "Show me around", "Command menu", and the panel's buttons "Open change", "Copy a message for ..." and "Open helper". They look as drawn, do not change on hover and do nothing when pressed. The four navigation rows change the screen, and the top bar's "New change" goes to `#/new`.

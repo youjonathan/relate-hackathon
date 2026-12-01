@@ -4,7 +4,8 @@
 //
 // It loads app.js and screen-graph.js, then every file named after the spec (a path, or a bare name
 // that is in src/gatekeeper/app/), runs the first draw and prints one JSON line:
-//   { hash, sb, tb, screen, els, renders, fetched, errors, hasInterval, pending, steps }
+//   { hash, sb, tb, screen, els, renders, intros, values, fetched, errors, hasInterval, pending, posted,
+//     postResult, steps }
 // `sb`, `tb` and `screen` are the HTML of the side bar, the top bar and the shown screen's container;
 // `els` holds the HTML of every element by id (the Graph's panel is els.props); `renders` is what
 // Bloom.render was given (null to clear); `fetched` is every path asked for, in order; `errors` is
@@ -29,7 +30,35 @@
 //               { clock: 5000 }          set performance.now()
 //               { interval: true }       run the frame's once-a-second draw
 //               { fire: 2000 }           run the waiting timeouts that were set for 2000 ms
-//               { post: "/api/x", body: {} }   call App.post and keep its answer in `posted`
+//               { post: "/api/x", body: {} }   call App.post and keep its answer in `postResult`
+//               { eval: "App.screenDef('x').f(1)" }   run a JavaScript expression in the page (it sees App and
+//                                        window; a promise is waited for) and keep its JSON value: the step's
+//                                        snapshot has `value` (null for undefined) and, when the expression threw,
+//                                        `evalError`; the output's `values` lists every value in order
+//               { click: { attrs: {...}, value: "...", tag: "BUTTON" } }   a click whose target is a fake element
+//               { input: { attrs: {...}, value: "..." } }                  an input event, same target
+//               { keydown: { key: "Enter", ctrl, meta, shift, alt, attrs, value } }   a key press (target as above)
+//             A click with an object (not the string above) goes to every listener the screen added to its
+//             container (the `scr` element), then, as a real click bubbles, to the page's root listeners (so a
+//             `data-go` attribute in `attrs` navigates), then to `document` and `window` click listeners. input and
+//             keydown go to the container's listeners, then `document`'s, then `window`'s. The target has
+//             `getAttribute(name)` (null when not given), `hasAttribute`, `value`, `tagName` (`tag`, else "DIV"),
+//             `dataset` (the `data-*` attributes), `matches(sel)` and `closest(sel)`: both test the element itself
+//             against simple selectors (a tag, `.class`, `#id`, `[attr]`, `[attr="v"]` (also ^= $= *=), joined
+//             together, and comma lists; no spaces or `>`). The event has `type`, `target`, `currentTarget`, `key`,
+//             `ctrlKey`, `metaKey`, `shiftKey`, `altKey`, `preventDefault()` and `stopPropagation()`; the step's
+//             snapshot has `prevented` (true when a listener called preventDefault).
+//
+// Answers can be a list. `answers[path]` as a JSON array is used one entry per fetch of that path (GET and POST
+// counted apart); the last entry repeats. An entry is the JSON answer (status 200), or one of
+//   { "$status": 500, "$body": {...} }   answer with that status (a status of 400 or more is not ok; $body is the body)
+//   { "$fail": true }                    the fetch itself fails (the promise rejects)
+// A path in `answers` that is a POST gets the same: `{ "$status": 409, "$body": {...} }` makes App.post answer
+// { status: 409, body }. Every POST the page made is in `posted` ({ path, body }, body the JSON text sent).
+// The page's elements: an element found with querySelector('#id') is a new element each time its
+// container's innerHTML is set (as in a browser); `firstChild` and `appendChild` keep an element's children
+// across that, as a detached element does. Bloom here is a made-up one: its render draws into the element it is
+// given and records `renders` (data, or null) and `intros` (true when it drew that element for the first time).
 'use strict';
 const fs = require('fs'), vm = require('vm'), path = require('path');
 
@@ -66,39 +95,71 @@ function defaults() {
   return a;
 }
 const answers = Object.assign(spec.defaults === false ? {} : defaults(), spec.answers || {});
+const asked = {};   // how many times each method and path was fetched (for answers given as lists)
+function answerFor(method, p) {
+  const a = answers[p];
+  if (!Array.isArray(a)) return a;
+  const k = method + ' ' + p;
+  const i = Math.min(asked[k] || 0, a.length - 1);
+  asked[k] = (asked[k] || 0) + 1;
+  return a[i];
+}
 
 // ---- the made-up page ----
 const els = {};
 let clock = spec.clock || 0, interval = null;
 let postResult = null;
+const values = [];
 const renders = [], fetched = [], errors = [], timeouts = [], posted = [];
 const winL = {}, docL = {};
-function elFor(id) {
-  if (els[id]) return els[id];
-  const e = { id, innerHTML: '', style: {}, listeners: {},
+function makeEl(id) {
+  const e = { id, style: {}, listeners: {}, kids: {}, _html: '', drawn: false,
     addEventListener(t, f) { (e.listeners[t] = e.listeners[t] || []).push(f); },
-    querySelector(sel) { return sel.charAt(0) === '#' ? elFor(sel.slice(1)) : null; },
-    closest() { return null } };
-  els[id] = e;
+    removeEventListener(t, f) { e.listeners[t] = (e.listeners[t] || []).filter((g) => g !== f); },
+    querySelector(sel) {
+      if (sel.charAt(0) !== '#') return null;
+      const id2 = sel.slice(1);
+      if (!e.kids[id2]) { e.kids[id2] = makeEl(id2); els[id2] = e.kids[id2]; }   // a new one once innerHTML was set
+      return e.kids[id2];
+    },
+    closest() { return null },
+    get firstChild() { return { html: e._html, kids: e.kids }; },
+    appendChild(n) { e._html = n.html; e.kids = n.kids; Object.keys(n.kids).forEach((k) => { els[k] = n.kids[k]; }); return n; } };
+  Object.defineProperty(e, 'innerHTML', { get() { return e._html; }, set(v) { e._html = v; e.kids = {}; }, enumerable: true });
   return e;
+}
+function elFor(id) {
+  if (!els[id]) els[id] = makeEl(id);
+  return els[id];
 }
 let hash = spec.hash || '';
 const location = { get hash() { return hash; }, set hash(v) { hash = v; (winL.hashchange || []).forEach((f) => f()); } };
-const bloom = { render(g, d) { renders.push(d); } };
+const intros = [];
+const bloom = { render(g, d) {   // draws into the element it is given: the first drawing of an element is an intro
+  renders.push(d);
+  if (d) { intros.push(!g.drawn); g.drawn = true; } else g.drawn = false;
+} };
 if (!(spec.bloom && spec.bloom.versionNumber === false)) bloom.versionNumber = () => 2;
 const context = {   // the global object is the window, so window.App is also App
   Bloom: bloom, matchMedia: () => ({ matches: false }), addEventListener(t, f) { (winL[t] = winL[t] || []).push(f); },
+  removeEventListener(t, f) { winL[t] = (winL[t] || []).filter((g) => g !== f); },
   console: { log: console.log, error: (m) => errors.push(String(m)) },
   Promise, Date, Object, JSON, Math, String, Array, isNaN, parseInt, encodeURIComponent, decodeURIComponent, RegExp, Error,
-  document: { readyState: 'loading', getElementById: elFor, addEventListener(t, f) { (docL[t] = docL[t] || []).push(f); } },
+  document: { readyState: 'loading', getElementById: elFor, addEventListener(t, f) { (docL[t] = docL[t] || []).push(f); },
+    removeEventListener(t, f) { docL[t] = (docL[t] || []).filter((g) => g !== f); } },
   location, performance: { now: () => clock },
   fetch(p, o) {
     const method = (o && o.method) || 'GET';
     fetched.push(p);
     if (method === 'POST') posted.push({ path: p, body: o.body });
     if (!(p in answers)) return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
-    const body = JSON.stringify(answers[p]);
-    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(body)), text: () => Promise.resolve(body) });
+    let a = answerFor(method, p), status = 200;
+    if (a && typeof a === 'object' && !Array.isArray(a)) {
+      if (a.$fail) return Promise.reject(new Error('network down'));
+      if ('$status' in a) { status = a.$status; a = a.$body; }
+    }
+    const body = JSON.stringify(a);
+    return Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(JSON.parse(body)), text: () => Promise.resolve(body) });
   },
   setTimeout(f, ms) { timeouts.push({ f, ms, done: false }); return timeouts.length; },
   setInterval(f) { interval = f; return 1; },
@@ -117,7 +178,63 @@ const snap = () => ({ hash, sb: els.sb ? els.sb.innerHTML : '', tb: els.tb ? els
   screen: els.scr ? els.scr.innerHTML : '', els: htmls(), renders: renders.length, fetched: fetched.length });
 function press(target) { return { type: 'click', target }; }
 
+// ---- a fake element for the synthesized events ----
+function simpleMatch(el, part) {   // one simple selector: a tag, #id, .class and [attr] pieces joined together
+  const text = part.trim();
+  if (!text || /[\s>+~]/.test(text.replace(/\[[^\]]*\]/g, ''))) return false;
+  const re = /^([A-Za-z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w:-]+)(?:([~^$*]?=)"?([^\]"]*)"?)?\]/y;
+  let i = 0, m;
+  const classes = String(el.attrs.class || '').split(/\s+/).filter(Boolean);
+  while (i < text.length) {
+    re.lastIndex = i;
+    m = re.exec(text);
+    if (!m) return false;
+    i = re.lastIndex;
+    if (m[1] !== undefined) { if (el.tagName.toLowerCase() !== m[1].toLowerCase()) return false; }
+    else if (m[2] !== undefined) { if (el.attrs.id !== m[2]) return false; }
+    else if (m[3] !== undefined) { if (classes.indexOf(m[3]) < 0) return false; }
+    else {
+      const have = el.attrs[m[4]];
+      if (have === undefined) return false;
+      const want = m[6];
+      if (m[5] === '=' && String(have) !== want) return false;
+      if (m[5] === '^=' && String(have).indexOf(want) !== 0) return false;
+      if (m[5] === '$=' && String(have).slice(-want.length) !== want) return false;
+      if (m[5] === '*=' && String(have).indexOf(want) < 0) return false;
+      if (m[5] === '~=' && String(have).split(/\s+/).indexOf(want) < 0) return false;
+    }
+  }
+  return true;
+}
+function fakeTarget(o) {
+  const attrs = Object.assign({}, o.attrs || {});
+  const t = { attrs, value: o.value === undefined ? '' : o.value, tagName: String(o.tag || 'DIV').toUpperCase(),
+    getAttribute: (n) => (n in attrs ? String(attrs[n]) : null), hasAttribute: (n) => n in attrs,
+    dataset: {}, matches: (sel) => String(sel).split(',').some((p) => simpleMatch(t, p)),
+    closest: (sel) => (t.matches(sel) ? t : null) };
+  Object.keys(attrs).forEach((k) => {
+    if (k.indexOf('data-') === 0) t.dataset[k.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = String(attrs[k]);
+  });
+  return t;
+}
+// Send one event to the shown screen's container, then up the page (root for a click, document, window).
+function dispatch(type, o) {
+  const ev = { type, target: fakeTarget(o), key: o.key, ctrlKey: !!o.ctrl, metaKey: !!o.meta, shiftKey: !!o.shift,
+    altKey: !!o.alt, defaultPrevented: false, currentTarget: null, stopped: false,
+    preventDefault() { ev.defaultPrevented = true; }, stopPropagation() { ev.stopped = true; } };
+  const chain = [(elFor('scr').listeners[type] || [])];
+  if (type === 'click') chain.push(elFor('root').listeners.click || []);
+  chain.push(docL[type] || [], winL[type] || []);
+  for (const list of chain) {
+    list.slice().forEach((f) => { ev.currentTarget = ev.target; f(ev); });
+    if (ev.stopped) break;
+  }
+  return ev.defaultPrevented;
+}
+
+let evalValue, evalError, prevented;
 async function step(s) {
+  evalValue = undefined; evalError = undefined; prevented = undefined;
   if ('hash' in s) location.hash = s.hash;
   if ('clock' in s) clock = s.clock;
   if (s.interval) interval();
@@ -125,7 +242,8 @@ async function step(s) {
     const due = timeouts.filter((t) => !t.done && t.ms === s.fire);
     due.forEach((t) => { t.done = true; t.f(); });
   }
-  if ('click' in s) {
+  if (s.click && typeof s.click === 'object') prevented = dispatch('click', s.click);
+  else if ('click' in s) {
     const target = { closest: (sel) => (sel.indexOf('[data-go]') >= 0 ? { getAttribute: () => s.click } : null) };
     (elFor('root').listeners.click || []).forEach((f) => f(press(target)));
   }
@@ -138,15 +256,32 @@ async function step(s) {
     } };
     (elFor('canvas').listeners.click || []).forEach((f) => f(press(target)));
   }
-  if ('post' in s) postResult = await context.window.App.post(s.post, s.body || {});
+  if ('input' in s) prevented = dispatch('input', s.input || {});
+  if ('keydown' in s) prevented = dispatch('keydown', s.keydown || {});
+  if ('post' in s) {
+    try { postResult = await context.window.App.post(s.post, s.body || {}); } catch (e) { postResult = { error: String(e) }; }
+  }
+  if ('eval' in s) {
+    try {
+      const v = await vm.runInContext(s.eval, context, { filename: 'eval' });
+      evalValue = v === undefined ? null : JSON.parse(JSON.stringify(v));
+      values.push(evalValue);
+    } catch (e) { evalError = String(e); values.push(null); }
+  }
   await turns();
 }
 
 (async () => {
   await turns();
   const steps = [];
-  for (const s of spec.steps || []) { await step(s); steps.push(snap()); }
-  const out = Object.assign(snap(), { renders, fetched, errors, hasInterval: !!interval,
+  for (const s of spec.steps || []) {
+    await step(s);
+    const sn = snap();
+    if ('eval' in s) { sn.value = evalValue === undefined ? null : evalValue; if (evalError) sn.evalError = evalError; }
+    if (prevented !== undefined) sn.prevented = prevented;
+    steps.push(sn);
+  }
+  const out = Object.assign(snap(), { renders, intros, values, fetched, errors, hasInterval: !!interval,
     pending: timeouts.filter((t) => !t.done).map((t) => t.ms), posted: posted.slice(), postResult, steps });
   console.log(JSON.stringify(out));
 })();
