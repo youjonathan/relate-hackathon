@@ -165,8 +165,8 @@ def tampered_copy(tmp_path, mutate, index=0):
 
 
 def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
-    dest = tampered_copy(tmp_path, lambda l: l.replace("first Codex", "firsT Codex", 1))
-    assert "firsT" in (dest / "records" / "theo.jsonl").read_text()
+    dest = tampered_copy(tmp_path, lambda l: l.replace("theo-codex-1", "theo-codeX-1", 1))
+    assert "theo-codeX-1" in (dest / "records" / "theo.jsonl").read_text()
     summary, lines = play_lines(dest, tmp_path / "root")
     assert not summary.ok and summary.count("stopped") >= 1
     first = next(l for l in lines if "stopped" in l)
@@ -181,7 +181,7 @@ def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
 
 
 def test_the_command_exits_1_when_a_record_is_not_taken(tmp_path, capsys):
-    dest = tampered_copy(tmp_path, lambda l: l.replace("first Codex", "firsT Codex", 1))
+    dest = tampered_copy(tmp_path, lambda l: l.replace("theo-codex-1", "theo-codeX-1", 1))
     assert session.main(["play", str(dest), "--into", str(tmp_path / "root")]) == 1
     assert "stopped" in capsys.readouterr().out
     assert session.main(["play", str(EXAMPLE), "--into", str(tmp_path / "root2")]) == 0

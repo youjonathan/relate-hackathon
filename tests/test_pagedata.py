@@ -103,7 +103,7 @@ def test_change_paths_and_heard(data):
     path = by["priya-claude-1"]["path"]
     assert path["items"][0]["id"] == "version-2" and path["items"][-1]["id"] == "priya-claude-1"
     assert len(path["links"]) == len(path["items"]) - 1
-    assert "drag-to-swap" in by["priya-claude-1"]["why_text"]
+    assert "Drag-to-swap" in by["priya-claude-1"]["why_text"]
 
 
 def test_unknown_and_replaced_change(data):
@@ -153,7 +153,7 @@ def test_helpers(data):
     h = by["priya-claude-1"]
     assert (h["name"], h["tool"], h["person"]) == ("priya-claude", "claude-code", "Priya")
     assert h["works"][0]["id"] == "work-drag-to-swap"
-    assert h["works"][0]["choices"] == [{"id": "drag-to-swap", "title": "drag-to-swap"}]
+    assert h["works"][0]["choices"] == [{"id": "drag-to-swap", "title": "Drag-to-swap"}]
     assert h["heard"] == [{"version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z"}]
     assert h["last_seen"] == "2026-11-28T11:02:07Z"
     late = by["theo-codex-1"]
@@ -175,7 +175,7 @@ def test_graph_lists_every_item_and_link(data):
     assert names["google-sign-in"] == ("Choice", "Google sign-in")
     assert names["maya"] == ("Person", "Maya")
     assert names["file-app-py"] == ("File", "app.py")
-    assert names["version-2"] == ("Version", "Volunteers sign up by text message, not in an app.")
+    assert names["version-2"] == ("Version", "Volunteers sign up by text message, not…")
     assert names["version-1"] == ("Version", "version-1")
     assert got["paths"] == []
 

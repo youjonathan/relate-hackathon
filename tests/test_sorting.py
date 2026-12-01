@@ -75,7 +75,7 @@ def test_the_example_answers(conn):
     assert {w["way"] for w in why} == {"shared file"} and {w["file"] for w in why} == {"app.py"}
     assert {d["choice"] for w in why for d in w["dropped"]} == {"drag-to-swap", "google-sign-in"}
     assert [(w["way"], w["needed"]) for w in by["maya-opencode"]["why"]] == [("needs", "google-sign-in")]
-    assert by["priya-claude-1"]["works"][0]["title"] == "drag-to-swap"
+    assert by["priya-claude-1"]["works"][0]["title"] == "Drag-to-swap"
     # heard
     assert {a["id"] for a in res["agents"] if not a["heard"]} == {"theo-codex-1"}
     assert by["theo-codex-2"]["heard_at"] == "2026-11-28T11:02:07Z"
