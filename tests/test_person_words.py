@@ -181,8 +181,8 @@ def test_a_newer_change_that_drops_nothing_does_not_take_the_blame(tmp_path, zon
                          "CREATE (w)-[:SERVES]->(c)")
             conn.execute("MATCH (a:Agent {id: $a}), (w:Work {id: 'work-theo-x'}) CREATE (a)-[:TOOK]->(w)", {"a": theo2})
             v2 = hooks.view_on(conn, theo2, None, True)["versions"]["version-maya-2"]
-            text = hooks.opening_text(v2)
-            assert hostile not in text
+            assert hooks.opening_text(v2) == ("Maya signed a change at 11:02. "
+                                              "The part your task serves is no longer in the product. Stop.")
         finally:
             conn.rollback()
             conn.autocommit = True
