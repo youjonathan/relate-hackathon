@@ -22,6 +22,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `helpers.png` | `#/helpers/<theo-codex-1's id>` (theo-codex-1 selected) |
 | `graph.png` | `#/graph` |
 | `notes.png` | `#/notes` |
+| `new.png` | `#/new`, step 1 ("Review the change"), once its Keep/Drop list is drawn; nothing is typed or sent |
 | `product-before.png` | `#/product` with only version 1 |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.
@@ -29,11 +30,11 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 ## What it does
 1. plays the example into a new folder under `$TMPDIR` at the pace `instant until 11:01:30, 1x until 11:02:48, 0.0001x` (all times UTC): the records to 11:01:30 are written at once, the signing at 11:02:00 and the four hearings at 11:02:07 in real time, then so slowly that the 11:08:00 hearing does not arrive while the pictures are taken;
 2. serves the played copy with the page server (`--person maya`) and opens headless Chromium;
-3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (its marks are on the page, no "not built" line, and its HTML has not changed for about 0.6 s);
+3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
 5. prints the page's console errors, stops everything it started and removes its temporary folders.
 
-The exit code is 0 only when all seven pictures were taken and the page console had no error.
+The exit code is 0 only when all eight pictures were taken and the page console had no error.
 
 ## What it starts and stops
 Two plays and two page servers, one pair after the other: the first page server and the first play are stopped, each by its printed process id, before the second pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.

@@ -1,0 +1,39 @@
+Run from main at e933d85, 2026-12-01.
+started process 53737: -m gatekeeper up
+started process 53738: -u -m gatekeeper.pageserver
+ok: no stray space before a comma
+ok: a short name is not cut
+ok: the passkey panel is whole and clear of the foot
+ok: the passkey panel shows the owner's three commands
+ok: command person-slip is a gatekeeper command
+maya's slip (unsigned) is at /var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/sign-check-p24jkrbm/laptop/admission/maya-b5b3ece246e6f1f2.slip.toml; the carrier key is in /var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/sign-check-p24jkrbm/laptop/keys
+passkey fingerprint: b5b3 ece2 46e6 f1f2 (compare it with the one on the person's page)
+next: 1. python -m gatekeeper slip-sign /var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/sign-check-p24jkrbm/laptop/admission/maya-b5b3ece246e6f1f2.slip.toml --kinds /var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/sign-check-p24jkrbm/laptop/kinds.toml
+      2. python -m gatekeeper slip-install DIR /var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/sign-check-p24jkrbm/laptop/admission/maya-b5b3ece246e6f1f2.slip.toml on every copy
+ok: command slip-sign is a gatekeeper command
+/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/sign-check-p24jkrbm/laptop/admission/maya-b5b3ece246e6f1f2.slip.toml signed by 203e406f30ea7a87
+  maya's passkey fingerprint: b5b3 ece2 46e6 f1f2 (compare it with the one the person's page shows)
+ok: command slip-install is a gatekeeper command
+/var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/sign-check-p24jkrbm/laptop/admission/maya-b5b3ece246e6f1f2.slip.toml stored at /var/folders/fp/7b097q697hdc7mnlgmd8byb80000gn/T/sign-check-p24jkrbm/laptop/slips/maya.v1.95de178461ba.toml
+a gatekeeper is running on this copy: it reads slips only when it starts, so restart it for the new slip to take effect and show in the graph
+started process 53761: -m gatekeeper up
+ok: the first version signed in the app; the page went to the Graph
+ok: step 2 shows the signed reason
+ok: the second version signed in the app; the page went to the Graph
+ok: the third version lists all 25 parts (22 fillers, Calendar view, Shift tables, Texts), found 25
+ok: step 2 of the third change shows its reason
+ok: the third version signed in the app; the page went to the Graph
+ok: the first two versions are signed by maya
+ok: the first version's product line is as written
+ok: the first version's part notes read as written
+ok: the first version holds its 24 parts
+ok: the second version's product line is as written
+ok: the second version carries the part notes, including Texts
+ok: the second version drops Google sign-in with its reason
+ok: the second version has its reason and replaces the first
+ok: the third version has its reason, replaces the second, signed by maya
+ok: the third version drops no part and keeps the product line
+ok: the page console has no errors
+sign_check: every check passed; pictures new-step1.png and new-step2.png in OUT/app-check
+stopped every process it started (53737, 53738, 53761); temporary folder removed
+sign exit 0
