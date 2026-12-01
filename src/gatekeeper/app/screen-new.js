@@ -274,8 +274,11 @@
     }
     var newNames = (st.adds || []).map(function (a) { return split(a, 3)[2]; });
     var nKept = fits ? m.live.length - Object.keys(droppedSet(m, goes)).length : (st.stays || []).length;
-    function cut(t) { return '<span class="nw-cut" title="' + esc(t) + '">' + esc(t) + '</span>'; }
-    function names(list) { return list.map(cut).join(', '); }
+    function names(list) {   // each name's own span holds its comma, so none is cut off from its name
+      return list.map(function (t, i) {
+        return '<span class="nw-cut" title="' + esc(t) + '">' + esc(t) + (i < list.length - 1 ? ',' : '') + '</span>';
+      }).join(' ');
+    }
 
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to sign</div>';
     h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + '</div>';
@@ -293,6 +296,13 @@
     var rows = '';
     inListOrder((st.part_notes || []).map(function (n) { return split(n, 2); }), function (p) { return p[0]; }).forEach(function (p) {
       if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(p[0]) + ': ' + p[1]) + '</span></div>';
+    });
+    // a kept part that had a description in the replaced version and has none in the statement
+    var noted = {};
+    (st.part_notes || []).forEach(function (n) { noted[split(n, 2)[0]] = true; });
+    var keptIds = fits ? m.order.filter(function (id) { return !droppedSet(m, goes)[id]; }) : (st.stays || []);
+    inListOrder(keptIds.filter(function (id) { return oldNote[id] != null && !noted[id]; }), function (id) { return id; }).forEach(function (id) {
+      rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(id)) + ': no description</span></div>';
     });
     inListOrder((st.drop_reasons || []).map(function (d) { return split(d, 3); }), function (p) { return p[0]; }).forEach(function (p) {
       rows += '<div class="acts" style="gap:8px"><span class="tag nw-cut" title="' + esc(nameOf(p[0])) + '">' + esc(nameOf(p[0])) + '</span><span class="s12 t2">' + esc(p[1]) +

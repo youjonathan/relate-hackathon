@@ -350,7 +350,7 @@ def test_step_two_shows_what_the_statement_holds_not_what_the_form_held(tmp_path
     assert paths(out) == ["/api/drafts", "/api/drafts/" + st["version"] + "/preview"]
     assert "You are about to sign" in s
     # the summary row: dropped (with what is nested under it), new, kept
-    assert '<span class="k red">Dropped</span><span class="nw-cut" title="Calendar view">Calendar view</span>, <span class="nw-cut" title="Drag-to-swap">' in s
+    assert '<span class="k red">Dropped</span><span class="nw-cut" title="Calendar view">Calendar view,</span> <span class="nw-cut" title="Drag-to-swap">' in s
     assert '<span class="k acc">New</span><span class="nw-cut" title="Texts">Texts</span>' in s and "3 kept" in s
     assert '<span class="t3">Why</span> Nobody installs an app' in s   # the signed reason, read from the statement
     assert "Shift Match becomes: " in s and "by text message." in s
@@ -602,3 +602,20 @@ def test_a_drop_reason_with_the_teams_words_shows_them(tmp_path):
     text, posts = drafted(statement(drop_reasons=["choice-cal|Nobody opens a calendar|by phone number"]))
     out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
     assert "Nobody opens a calendar The team said: by phone number" in out["screen"]
+
+
+def test_a_kept_part_whose_description_the_statement_drops_gets_a_row(tmp_path):
+    # Reminders and Dashboard had descriptions; the statement carries only Dashboard's
+    text, posts = drafted(statement(part_notes=["choice-dash|Organizers see who is coming"]))
+    out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
+    s = out["screen"]
+    assert "Reminders: no description" in s and "Dashboard: no description" not in s
+    # a dropped part is not "kept", so no row for it
+    text, posts = drafted(statement(goes=["choice-rem"], stays=["choice-cal", "choice-dash", "choice-goog"], part_notes=["choice-dash|Organizers see who is coming"],
+                                    drop_reasons=[]))
+    assert "Reminders: no description" not in run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)["screen"]
+
+
+def test_the_passkey_panel_does_not_shrink_inside_the_scrolling_column():
+    css = (APP / "screen-new.css").read_text(encoding="utf-8")
+    assert ".nw-r>*{flex-shrink:0}" in css

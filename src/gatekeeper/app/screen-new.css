@@ -26,7 +26,8 @@
 [data-nw]{cursor:pointer}
 .nw-wrap .srow .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nw-wrap .pv b{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.nw-cut{display:inline-block;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-.nw-wrap .sum .nw-cut{max-width:240px}
+.nw-cut{display:inline-block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.nw-r>*{flex-shrink:0}
+.nw-wrap .sum{min-width:0}
 .nw-wrap .acts .tag{flex:none}
 .nw-title .nw-in{flex:0 1 auto;min-width:4ch;max-width:calc(100% - 24px)}
