@@ -187,6 +187,9 @@
   var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
+  function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
+    return Object.prototype.hasOwnProperty.call(screens, name) ? screens[name] : null;
+  }
 
   function defaultRoute() {
     return screens.product && screens.product.built ? 'product' : 'graph';
@@ -199,7 +202,8 @@
     var m = /^#\/([^\/?]+)((?:\/[^\/]*)*)$/.exec(h);
     if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]]) {
       try {
-        var params = m[2] ? m[2].slice(1).split('/').map(decodeURIComponent) : [];
+        var rest = m[2].replace(/^\//, '').replace(/\/$/, '');   // "#/helpers/" has no params
+        var params = rest === '' ? [] : rest.split('/').map(decodeURIComponent);
         return { name: m[1], params: params };
       } catch (e) { /* a malformed hash is an unknown one */ }
     }
@@ -382,7 +386,7 @@
   }
 
   window.App = {
-    screen: screen, watch: watch, get: get, post: post, go: go, redraw: redraw,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, go: go, redraw: redraw,
     util: {
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
