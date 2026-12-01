@@ -244,7 +244,7 @@ def test_the_static_addresses_keep_the_server_rules(server):
 def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     _, port, _ = server
     from gatekeeper.pageserver import APP_FILES
-    assert APP_FILES == STATIC
+    assert APP_FILES == {**STATIC, "bloom.js": "text/javascript"}
     for name in STATIC:
         assert (APP / name).is_file(), name
     for name in ("screen-product.css", "screen-change.css", "screen-helpers.css", "screen-new.css", "screen-notes.css"):
