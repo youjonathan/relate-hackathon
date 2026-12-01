@@ -37,6 +37,14 @@ Asks which of the current version's parts would be dropped and for a draft sente
 
 Shows each saved record arriving, 20 times faster than it was first written (the saved records span 8 minutes, so 24 seconds in all), then the same report as `./try`. `--pace` also takes `instant` (the default) and stretches such as `"20x until 11:01:30, 1x"`; see [docs/replay.md](docs/replay.md).
 
+```
+ROOT="${TMPDIR:-/tmp}/relate-app"
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.session play demo/sessions/example --into "$ROOT"
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/maya" --person maya
+```
+
+Opens the app on the played example: the first command plays the saved records into a new folder (`ROOT` must be new or empty), the second serves that copy, and you open http://localhost:8770/ in a browser (add `--port N` if 8770 is busy; on some Macs the system's file sharing holds it). Product, the page for one change, AI helpers, New change, Notes and the Graph are in [docs/app-screens.md](docs/app-screens.md). A played copy holds no private key, so the example can be looked at but not signed on. Stop the server with Ctrl-C.
+
 The start of `./try`'s output (the full report also lists the queries for warnings, carry on, not heard and heard late):
 
 ```
@@ -97,7 +105,7 @@ Each part below is short; the doc has the full rules.
 - **The hooks and the one switch with three settings.** For Claude Code, `src/gatekeeper/hooks.py` makes each session an Agent in the graph, records the files it changes, and lets it hear a signed change at its next step. The switch is set at install: `record` (record only), `tell` (record and tell, never block) or `stop` (also refuse a stopped helper's next tool call). Only a person's signed words travel to a helper as sentences; file names and task titles are shown as plain names, cut short. [docs/hooks.md](docs/hooks.md).
 - **The gatekeeper that stays running.** `up` opens the copy once, holds it, syncs every 5 seconds and answers the hooks on a local socket. If it is down, the hooks let work through and note what they would have recorded; `up` takes the notes in when it is back. After a crash it rebuilds the graph from the signed log. [docs/always-on.md](docs/always-on.md).
 - **The three labels.** For each piece of work under a signed version: built before the change, built before the helper heard, or built after it heard. They are worked out from the change log when asked, never decided on arrival. [docs/labels.md](docs/labels.md).
-- **The dark line.** The failure in the demo is made on purpose with `gatekeeper.darkline`; the rest is the product as it runs. One helper misses a signed change (its own program is ended, or its laptop's gatekeeper is killed), its line of light stays dark in the page's data (`pagedata.py` marks each helper's line dark or lit; the page's screens are not built yet), and the work it does meanwhile is labelled "built before it heard". [docs/darkline.md](docs/darkline.md).
+- **The dark line.** The failure in the demo is made on purpose with `gatekeeper.darkline`; the rest is the product as it runs. One helper misses a signed change (its own program is ended, or its laptop's gatekeeper is killed), its line of light stays dark in the page's data (`pagedata.py` marks each helper's line dark or lit) and in the app's Graph screen, and the work it does meanwhile is labelled "built before it heard". [docs/darkline.md](docs/darkline.md).
 - **Reset and replay.** A session's signed records can be saved, played again into a fresh copy at a chosen pace, and put back to the start. That is how `./try` works. [docs/replay.md](docs/replay.md).
 
 ## Tested by us, and not yet
@@ -122,6 +130,10 @@ Each part below is short; the doc has the full rules.
 | The hooks, fed Claude Code's hook JSON against a real running `up`: `record`, `tell` and `stop` settings, guarded settings, work noted while the gatekeeper is down | `tests/test_hooks.py` |
 | The dark line, both kinds (a helper's program ended, the gatekeeper killed), five runs each in fresh folders, with every process the scene started gone afterwards | `tests/test_darkline.py` |
 | The page's data layer and server, answering through Relate's real read-only server | `tests/test_pagedata.py`, `tests/test_pageserver.py` |
+| The app's write routes, with a software passkey: draft, preview, challenge, sign, admission, each refusal, and that the page server holds no key and no file open for writing | `tests/test_app_writes.py` |
+| The app's frame, five screens (Product, the page for one change, AI helpers, New change, Notes) and the Graph's links to other screens, run in `node` against made-up answers that hold the saved example's values. They need `node` and skip without it, so they run on the Mac, not on Modal | `tests/test_pageserver.py` (the frame), `tests/test_screen_product.py`, `tests/test_screen_change.py`, `tests/test_screen_helpers.py`, `tests/test_screen_new.py`, `tests/test_screen_notes.py`, `tests/test_screen_graph_links.py` |
+| Writing and signing in the app, in headless Chromium with Chromium's virtual authenticator in place of a fingerprint reader: a passkey made through the page, the owner's three commands, three versions signed in New change, and `/api/changes` agreeing with what was written. The tool prints one `ok:` line for each check and exits 0 only when all pass; no saved output of a run is in the repo | `tools/app-check/sign_check.py` (`tools/app-check/README.md`) |
+| A still picture of each screen on the saved example, 48 seconds after the signing (Product, a part, a change, AI helpers, Graph, Notes, and Product before the change), taken by the app's own pages in headless Chromium; the tool exits 0 only when all seven are taken and the page console has no error. It does not compare them with the design; no saved pictures are in the repo | `tools/screen-stills/stills.py` (`tools/screen-stills/README.md`) |
 | **A real Claude Code helper heard a signed change.** Claude Code in the desktop app, Haiku model, one helper in one working folder on one Mac, hooks in the `tell` setting, on 2026-11-28. The helper took a task, wrote `one.txt`, and a watcher script (not a person) signed version 2 in Maya's name, with a software passkey held in memory, the moment `one.txt` appeared (`tools/hooks-real-check/desktop_check.py`). The helper heard Maya's sentence word for word and its Heard record was made. | The saved files `check.txt`, `session-events.txt`, `signed.json` and `settings.local.json` in `checks/output/hooks-real-check-2026-11-28/`. `tools/hooks-real-check/desktop_check.py` makes the same check again. |
 | Time in that real check: **about 5 seconds** from signing (22:18:27 UTC; `signed.json` shows the same moment as 14:18:27 Pacific time) to the Heard record (22:18:32 UTC). Of the 5 seconds, 4.5 were the hook itself running. The hooks themselves took 13.2 seconds at the session's start and 4.5 seconds after a tool call. | `checks/output/hooks-real-check-2026-11-28/` |
 
@@ -140,7 +152,12 @@ The tests above are in `tests/`; run them with `.venv/bin/python -m pytest -q`. 
 | Codex's and OpenCode's hooks: there are none here; those helpers show as Agents only when something else records them | `docs/hooks.md` |
 | Syncing through a private git repository: the copies swap records through a shared folder | `docs/sync.md` |
 | Two real laptops: the tests and the scene run several copies on one Mac | `tests/test_three_copies.py`, `tests/test_darkline.py` |
-| The web app's screens: they are not built; only the data layer and its JSON server exist | `docs/page-data.md` |
+| Signing in the app with a real fingerprint reader: a run on one is not recorded; the app has been checked only with Chromium's virtual authenticator | `tools/app-check/README.md`, `docs/passkeys.md` |
+| Notes' assistant: nothing saves notes and no language model is connected; Notes shows what has been signed | `docs/app-screens.md` |
+| Pictures on Product: the screen draws none | `docs/app-screens.md` |
+| The Graph with a part pressed (pressing a part draws nothing different) and the Graph before a change is signed (it shows only "No change signed yet.") | `docs/app-screens.md` |
+| The AI helpers screen six minutes after the signing, when theo-codex-1 hears: the stills are taken at 48 seconds and `tests/test_screen_helpers.py` has no case for that time | `tools/screen-stills/README.md` |
+| Everything the app draws that does nothing when pressed: search, the braces button, the Graph's filter chips and zoom box, "Show me around", "Command menu", "Copy a message for ...", "See how it came to this version", "See what it reaches", and the change page's Parts tab and "All N parts" | `docs/app-screens.md`, "Drawn but does nothing yet" |
 | A real Touch ID (or other device) passkey: only software passkeys are tested. The device check page `tools/passkey-check/` exists but a run on a real fingerprint reader is not recorded | `docs/passkeys.md` |
 | A real Claude Code helper in the `stop` setting, and real helpers on two laptops | `checks/README.md` row (g) |
 | `tools/hooks-real-check/run.sh` (the `claude -p` version): its last run failed at login before any helper ran a step, so it shows nothing | `tools/hooks-real-check/output/real-check.txt` |

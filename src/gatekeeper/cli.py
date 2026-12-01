@@ -226,8 +226,8 @@ def _show_new_slips_in_graph(copy: Copy) -> None:
             pass
     except GatekeeperError as e:
         if "another gatekeeper or rebuild is using this copy" in str(e):
-            print("a gatekeeper is running on this copy: the graph will show the new slip "
-                  "when that gatekeeper reloads its slips or next starts")
+            print("a gatekeeper is running on this copy: it reads slips only when it starts, "
+                  "so restart it for the new slip to take effect and show in the graph")
         else:
             print(f"the slips are installed, but the graph was not updated ({e})",
                   file=sys.stderr)

@@ -42,7 +42,7 @@ An `edit` line counts if it covers the item's kind and, when it is an `own` line
 - `Gatekeeper.rebuild`: projects into the new graph after the replay.
 
 The layer is not in the change log, so the replay copy gets the same projection; that is how the startup check passes with it.
-- `slip-install`: after storing the slips, if no gatekeeper holds the copy, the command opens and closes one (a short wait for the copy lock), which remakes the layer, so `may` and `who-may` show the new slip at once. If a gatekeeper holds the copy, it prints one line saying the graph will show the new slip when that gatekeeper reloads its slips or next starts.
+- `slip-install`: after storing the slips, if no gatekeeper holds the copy, the command opens and closes one (a short wait for the copy lock), which remakes the layer, so `may` and `who-may` show the new slip at once. If a gatekeeper holds the copy, it prints one line saying that gatekeeper reads slips only when it starts, so it must be restarted for the new slip to take effect and show in the graph.
 
 ## A refused start has already remade the layer
 The projection into the real graph runs before the comparison with the replayed log, so a start that is refused ("does not match the change log ... rebuild") has already written to `graph/`. This is on purpose (it is how a hand edit to the layer is remade) and everything it puts back is only what the signed slip files say. It silently puts back:

@@ -74,8 +74,8 @@ def test_slip_install_while_a_gatekeeper_holds_the_copy_says_so(two, home, tmp_p
         r = run(home, "slip-install", two / "laptop", f)
         assert r.returncode == 0, r.stderr
         lines = [ln for ln in r.stdout.splitlines() if "gatekeeper" in ln]
-        assert lines == ["a gatekeeper is running on this copy: the graph will show the new slip "
-                         "when that gatekeeper reloads its slips or next starts"]
+        assert lines == ["a gatekeeper is running on this copy: it reads slips only when it starts, "
+                         "so restart it for the new slip to take effect and show in the graph"]
         gk.reload_slips()
     assert "cloud-helper (slip version 2) may:" in run(home, "may", two / "laptop",
                                                         "cloud-helper").stdout

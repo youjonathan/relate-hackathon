@@ -53,6 +53,8 @@ A loaded slip exposes `passkey`, `credential`, `origin`, `passkey_fingerprint` (
 
 `slip-sign` prints one line per person slip with the passkey's fingerprint. The owner compares it with the fingerprint the person's page shows, since the page and the command work it out separately from the same key; a difference means the slip holds a different key than the person made.
 
+A gatekeeper that is running (`up`) reads the slips once, when it starts (`docs/always-on.md`); no command makes it read them again. After `slip-install`, a running `up` on that copy keeps the slips it started with: it has no slip for a newly admitted person, so it refuses a change that person signs and one that arrives from another laptop. Restart it on every laptop where it runs, by the stop rule in `CLAUDE.md` (the process id in `DIR/state.json`, checked with `ps`, then `kill PID` and start `up` again). `slip-install` says so when a gatekeeper holds the copy.
+
 Admit people while no helper runs. A helper that runs on the laptop can read the passkey and `key` the owner is about to sign from any file they sit in, and could swap its own key into the slip before it is signed. Nothing in a passkey proves it lives in a fingerprint reader, so the owner's check at admission, with the person present, is the step that binds a person to a key.
 
 ## Grammar
