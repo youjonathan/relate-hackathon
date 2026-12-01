@@ -6,10 +6,16 @@
 .pr-pre{text-wrap:pretty}
 .pr-row{align-items:flex-start;cursor:pointer}
 .pr-row>.mk{height:35px}
-.pr-row>.nm,.pr-row>.ds{line-height:35px}
-.pr-row .who{flex-direction:column;align-items:flex-start;gap:0}
+.pr-row>.ds{line-height:35px}
+.pr-row>.nm{display:flex;align-items:center;min-height:35px;padding:7px 0;line-height:20px;overflow-wrap:anywhere}
+.pr-row:hover{background:var(--raised)}
+.pr-row.sel:hover{background:var(--overlay)}
+.pr-tl{max-width:432px}
+.pr-hn{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pr-hl>.av,.pr-hl>.mine{flex:none}
+.pr-row .who{flex-direction:column;align-items:stretch;gap:0;min-width:0;overflow:hidden}
 .pr-row .end{flex-direction:column;align-items:flex-end;gap:0}
-.pr-hl{display:flex;align-items:center;gap:8px;height:35px;white-space:nowrap}
+.pr-hl{display:flex;align-items:center;gap:8px;height:35px;white-space:nowrap;min-width:0}
 .pr-gone .nm{color:var(--text2)}
 .pr-gone.sel .nm{color:var(--text)}
 .pr-row.sel .nm{color:var(--text)}

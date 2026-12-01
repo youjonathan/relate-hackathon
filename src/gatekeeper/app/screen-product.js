@@ -19,6 +19,7 @@
   var PILL_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
   var KIND_OF_ANSWER = { 'stop': 'stop', 'warning': 'warned', 'carry on': 'go' };
 
+  var SCROLLERS = ['.pr-ov', '.pr-side'];
   var watched = null;   // { loaded, sortId, sort, older: {id: watch} } of the shown screen
 
   function enc(id) { return encodeURIComponent(id); }
@@ -76,7 +77,7 @@
         var x = ms(a.work.at), y = ms(b.work.at);
         if (x == null) x = Infinity;
         if (y == null) y = Infinity;
-        return x !== y ? x - y : (a.helper.name < b.helper.name ? -1 : a.helper.name > b.helper.name ? 1 : 0);
+        return x !== y ? x - y : String(a.helper.name).localeCompare(String(b.helper.name), undefined, { numeric: true });
       });
     });
     return serving;
@@ -121,8 +122,7 @@
       if (na !== nb) return na - nb;
       var sa = startedAt(a), sb = startedAt(b);
       if (sa !== sb) return sa === Infinity ? 1 : sb === Infinity ? -1 : sa - sb;
-      var x = names[a] || a, y = names[b] || b;
-      return x < y ? -1 : x > y ? 1 : 0;
+      return (names[a] || a).localeCompare(names[b] || b, undefined, { numeric: true });
     }
     var out = [], placed = {};
     function place(id, depth) {
@@ -153,6 +153,15 @@
     return PILL_OF[kind] ? U.pill(kind, PILL_OF[kind]) : '';
   }
 
+  // Does the part, or any part under it, have a helper?
+  function anyoneUnder(o, id) {
+    function under(x) {
+      for (var at = x, n = 0; at && n < 50; at = o.parentOf[at], n++) if (at === id) return true;
+      return false;
+    }
+    return Object.keys(o.parts).some(function (x) { return under(x) && helperLines(o.serving, x).length > 0; });
+  }
+
   function rowHtml(ctx, ver, o) {
     var id = o.id, dropped = o.dropped, after = o.after;
     var selected = ctx.params[0] === id;
@@ -166,12 +175,12 @@
     if (lines.length) {
       lines.forEach(function (l) {
         var h = l.helper;
-        who += '<div class="pr-hl">' + avatar(U.helperLetter(h)) + esc(h.name) +
+        who += '<div class="pr-hl">' + avatar(U.helperLetter(h)) + '<span class="pr-hn">' + esc(h.name) + '</span>' +
           (U.isMine(h) ? '<span class="mine">yours</span>' : '') + '</div>';
         if (after) end += '<div class="pr-hl">' + pillFor(ctx, l, o.rows, o.sort, id) + '</div>';
       });
     } else {
-      if (!dropped) who = '<div class="pr-hl"><span class="t3">No one is building this yet</span></div>';
+      if (!dropped && !anyoneUnder(o, id)) who = '<div class="pr-hl"><span class="t3">No one is building this yet</span></div>';
       if (after && !dropped && status === 'new') end = '<div class="pr-hl"><span class="s12 acc">new</span></div>';
     }
     var to = selected ? '#/product' : '#/product/' + enc(id);
@@ -349,7 +358,7 @@
       return loaded ? emptyHtml() : '';
     }
     var tag = U.versionNumber(ctx.versions, ver.id);
-    var left = '<div class="ov-top"><div class="ov-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>';
+    var left = '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>';
     var right = '';
     if (ctx.graph) {
       var graph = ctx.graph, parts = graph.parts || {}, after = replacesOther(ver);
@@ -381,7 +390,14 @@
     },
     draw: function (el, ctx) {
       keepWatches(ctx);
-      U.setHtml(el, html(ctx));
+      var h = html(ctx);
+      if (el._html === h) return;
+      var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });
+      U.setHtml(el, h);
+      SCROLLERS.forEach(function (sel, i) {   // a redraw keeps the scrolled list and panel where they were
+        var n = el.querySelector(sel);
+        if (n && kept[i]) n.scrollTop = kept[i];
+      });
     },
     unmount: function () {
       if (watched) {

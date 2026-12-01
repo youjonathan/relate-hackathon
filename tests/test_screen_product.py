@@ -311,7 +311,7 @@ def test_yours_by_person_when_the_helper_has_one():
     tables = [r for r in now if "theo-codex-2" in r][0]
     assert '<span class="mine">yours</span>' in tables
     assert '<span class="mine">yours</span>' not in [r for r in now if "maya-opencode" in r][0]
-    assert '<span class="av">M</span>theo-codex-2' in tables       # the letter is the owner's
+    assert '<span class="av">M</span><span class="pr-hn">theo-codex-2</span>' in tables       # the letter is the owner's
 
 
 # ---- a part pressed ----
@@ -467,3 +467,55 @@ def test_no_errors_and_no_name_in_the_screen():
     src = (ROOT / "src" / "gatekeeper" / "app" / SCREEN).read_text()
     assert "freed" not in src.lower()
     assert run(answers_after())["errors"] == []
+
+
+# ---- the fix round ----
+def test_a_redraw_that_changes_the_html_keeps_the_scroll_of_the_list_and_the_panel():
+    js = ("(function(){var nodes={'.pr-ov':{scrollTop:0},'.pr-side':{scrollTop:0}};"
+          "var el={_html:undefined,set innerHTML(v){nodes['.pr-ov'].scrollTop=0;nodes['.pr-side'].scrollTop=0;},"
+          "querySelector:function(s){return nodes[s]||null;}};var d=App.screenDef('product');"
+          "var v={id:'v',idea:'X',replaces:[],sentence:'s',signer:'maya',at:'2026-11-28T11:00:00Z',part_notes:[],drop_reasons:[]};"
+          "var base={params:[],versions:[v],helpers:null,graph:null,work:null};"
+          "d.draw(el,Object.assign({ver:null},base));nodes['.pr-ov'].scrollTop=120;nodes['.pr-side'].scrollTop=45;"
+          "d.draw(el,Object.assign({ver:v},base));return [nodes['.pr-ov'].scrollTop,nodes['.pr-side'].scrollTop];})()")
+    out = run(answers_after(), steps=[{"eval": js}])
+    assert out["steps"][0]["value"] == [120, 45], out["steps"][0]
+
+
+def test_a_part_with_a_helper_under_it_leaves_who_blank_and_a_part_with_none_says_so():
+    now = rows_of(run(answers_first())["screen"], "In it now")
+    calendar = [r for r in now if 'class="nm">Calendar view<' in r][0]
+    assert "No one is building this yet" not in calendar
+    groundwork = [r for r in now if 'class="nm">Groundwork<' in r][0]
+    assert "No one is building this yet" in groundwork
+
+
+def test_names_sort_naturally_and_ties_keep_the_start_order():
+    a = answers_after()
+    for n in (2, 10):
+        k = "extra%d" % n
+        NAMES[k] = "Extra part %d" % n
+        a["/api/graph?version=" + V2]["parts"][cid(k)] = "kept"
+        a["/api/graph?version=" + V2]["items"] = a["/api/graph?version=" + V2]["items"] + [{"id": cid(k), "kind": "Choice", "name": NAMES[k]}]
+    try:
+        now = names_in(rows_of(run(a)["screen"], "In it now"))
+    finally:
+        NAMES.pop("extra2"), NAMES.pop("extra10")
+    assert now[-3:] == ["Extra part 2", "Extra part 10", "Groundwork"]   # nobody built them: by name, numbers as numbers
+
+
+def test_long_helper_names_sit_in_a_cut_span_and_yours_stays_outside_it():
+    a = answers_after()
+    a["/api/helpers"]["helpers"][0]["name"] = "maya-opencode-with-a-very-long-name-indeed"
+    s = run(a)["screen"]
+    assert '<span class="pr-hn">maya-opencode-with-a-very-long-name-indeed</span><span class="mine">yours</span>' in s
+    css = (ROOT / "src" / "gatekeeper" / "app" / "screen-product.css").read_text()
+    assert "text-overflow:ellipsis" in css and ".pr-hl>.av,.pr-hl>.mine{flex:none}" in css
+
+
+def test_css_hover_wrapped_names_and_statement_width():
+    css = (ROOT / "src" / "gatekeeper" / "app" / "screen-product.css").read_text()
+    assert ".pr-row:hover{background:var(--raised)}" in css and ".pr-row.sel:hover{background:var(--overlay)}" in css
+    assert ".pr-tl{max-width:432px}" in css
+    assert "line-height:35px" not in css.split(".pr-row>.nm{")[1].split("}")[0]
+    assert 'class="ov-tl pr-tl"' in run(answers_after())["screen"]
