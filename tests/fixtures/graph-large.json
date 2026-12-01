@@ -4,27 +4,27 @@
   {
    "id": "agent-big-00",
    "kind": "Agent",
-   "name": "Maya's OpenCode helper"
+   "name": "maya-opencode"
   },
   {
    "id": "agent-big-01",
    "kind": "Agent",
-   "name": "Priya's first Claude Code helper"
+   "name": "priya-claude"
   },
   {
    "id": "agent-big-02",
    "kind": "Agent",
-   "name": "Priya's second Claude Code helper"
+   "name": "priya-claude-2"
   },
   {
    "id": "agent-big-03",
    "kind": "Agent",
-   "name": "Theo's first Codex helper (sign-in)"
+   "name": "theo-codex-1"
   },
   {
    "id": "agent-big-04",
    "kind": "Agent",
-   "name": "Theo's second Codex helper"
+   "name": "theo-codex-2"
   },
   {
    "id": "agent-big-05",
@@ -89,7 +89,7 @@
   {
    "id": "choice-p06",
    "kind": "Choice",
-   "name": "Organizer dashboard"
+   "name": "Dashboard"
   },
   {
    "id": "choice-p07",
@@ -239,7 +239,7 @@
   {
    "id": "idea-big",
    "kind": "Idea",
-   "name": "volunteer shift app"
+   "name": "Shift Match"
   },
   {
    "id": "person-big",
@@ -269,7 +269,7 @@
   {
    "id": "work-big-02",
    "kind": "Work",
-   "name": "Organizer dashboard"
+   "name": "Dashboard"
   },
   {
    "id": "work-big-03",
@@ -872,7 +872,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-00",
    "lit": true,
-   "name": "Maya's OpenCode helper",
+   "name": "maya-opencode",
    "path": {
     "items": [
      {
@@ -893,7 +893,7 @@
      {
       "id": "agent-big-00",
       "kind": "Agent",
-      "name": "Maya's OpenCode helper"
+      "name": "maya-opencode"
      }
     ],
     "links": [
@@ -920,7 +920,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-01",
    "lit": true,
-   "name": "Priya's first Claude Code helper",
+   "name": "priya-claude",
    "path": {
     "items": [
      {
@@ -946,7 +946,7 @@
      {
       "id": "agent-big-01",
       "kind": "Agent",
-      "name": "Priya's first Claude Code helper"
+      "name": "priya-claude"
      }
     ],
     "links": [
@@ -978,7 +978,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-02",
    "lit": true,
-   "name": "Priya's second Claude Code helper",
+   "name": "priya-claude-2",
    "path": {
     "items": [
      {
@@ -1004,12 +1004,12 @@
      {
       "id": "work-big-02",
       "kind": "Work",
-      "name": "Organizer dashboard"
+      "name": "Dashboard"
      },
      {
       "id": "agent-big-02",
       "kind": "Agent",
-      "name": "Priya's second Claude Code helper"
+      "name": "priya-claude-2"
      }
     ],
     "links": [
@@ -1046,7 +1046,7 @@
    "heard_at": null,
    "helper": "agent-big-03",
    "lit": false,
-   "name": "Theo's first Codex helper (sign-in)",
+   "name": "theo-codex-1",
    "path": {
     "items": [
      {
@@ -1067,7 +1067,7 @@
      {
       "id": "agent-big-03",
       "kind": "Agent",
-      "name": "Theo's first Codex helper (sign-in)"
+      "name": "theo-codex-1"
      }
     ],
     "links": [
@@ -1094,7 +1094,7 @@
    "heard_at": "2026-11-28T11:02:07Z",
    "helper": "agent-big-04",
    "lit": true,
-   "name": "Theo's second Codex helper",
+   "name": "theo-codex-2",
    "path": {
     "items": [
      {
@@ -1115,7 +1115,7 @@
      {
       "id": "agent-big-04",
       "kind": "Agent",
-      "name": "Theo's second Codex helper"
+      "name": "theo-codex-2"
      }
     ],
     "links": [

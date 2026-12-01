@@ -1,5 +1,5 @@
 {
- "coverage": "all 39 items and 58 links of the team kinds; 5 of 5 helpers with a path, 4 lit and 1 dark",
+ "coverage": "all 40 items and 60 links of the team kinds; 5 of 5 helpers with a path, 5 lit and 0 dark",
  "items": [
   {
    "id": "agent-maya-opencode",
@@ -29,17 +29,17 @@
   {
    "id": "choice-maya-calendarview",
    "kind": "Choice",
-   "name": "calendar view"
+   "name": "Calendar view"
   },
   {
    "id": "choice-maya-dashboard",
    "kind": "Choice",
-   "name": "dashboard"
+   "name": "Dashboard"
   },
   {
    "id": "choice-maya-dragtoswap",
    "kind": "Choice",
-   "name": "drag-to-swap"
+   "name": "Drag-to-swap"
   },
   {
    "id": "choice-maya-googlesignin",
@@ -49,22 +49,22 @@
   {
    "id": "choice-maya-groundwork",
    "kind": "Choice",
-   "name": "groundwork"
+   "name": "Groundwork"
   },
   {
    "id": "choice-maya-reminders",
    "kind": "Choice",
-   "name": "reminders"
+   "name": "Reminders"
   },
   {
    "id": "choice-maya-shiftmatching",
    "kind": "Choice",
-   "name": "shift matching"
+   "name": "Shift tables"
   },
   {
    "id": "choice-maya-texts",
    "kind": "Choice",
-   "name": "texts"
+   "name": "Texts"
   },
   {
    "id": "file-0b33aef4b18b18a3",
@@ -142,6 +142,11 @@
    "name": "heard-theo-codex1v1"
   },
   {
+   "id": "heard-theo-codex1v2",
+   "kind": "Heard",
+   "name": "heard-theo-codex1v2"
+  },
+  {
    "id": "heard-theo-codex2v1",
    "kind": "Heard",
    "name": "heard-theo-codex2v1"
@@ -154,7 +159,7 @@
   {
    "id": "idea-maya-shiftapp",
    "kind": "Idea",
-   "name": "volunteer shift app"
+   "name": "Shift Match"
   },
   {
    "id": "person-a95db5b0ac159e43",
@@ -164,27 +169,27 @@
   {
    "id": "version-maya-1",
    "kind": "Version",
-   "name": "Shift Match: an app where volunteers pi\u2026"
+   "name": "Volunteers pick food-bank shifts on a c\u2026"
   },
   {
    "id": "version-maya-2",
    "kind": "Version",
-   "name": "by text message; no app for volunteers"
+   "name": "Volunteers sign up by text message, not\u2026"
   },
   {
    "id": "work-maya-reminders",
    "kind": "Work",
-   "name": "reminders"
+   "name": "Reminders"
   },
   {
    "id": "work-priya-dashboard",
    "kind": "Work",
-   "name": "dashboard"
+   "name": "Dashboard"
   },
   {
    "id": "work-priya-dragtoswap",
    "kind": "Work",
-   "name": "drag-to-swap"
+   "name": "Drag-to-swap"
   },
   {
    "id": "work-theo-googlesignin",
@@ -194,7 +199,7 @@
   {
    "id": "work-theo-shiftmatching",
    "kind": "Work",
-   "name": "shift matching"
+   "name": "Shift tables"
   }
  ],
  "links": [
@@ -247,6 +252,11 @@
    "from": "agent-theo-codex1",
    "link": "HEARD",
    "to": "heard-theo-codex1v1"
+  },
+  {
+   "from": "agent-theo-codex1",
+   "link": "HEARD",
+   "to": "heard-theo-codex1v2"
   },
   {
    "from": "agent-theo-codex1",
@@ -367,6 +377,11 @@
    "from": "heard-theo-codex1v1",
    "link": "OF",
    "to": "version-maya-1"
+  },
+  {
+   "from": "heard-theo-codex1v2",
+   "link": "OF",
+   "to": "version-maya-2"
   },
   {
    "from": "heard-theo-codex2v1",
@@ -521,12 +536,12 @@
      {
       "id": "choice-maya-reminders",
       "kind": "Choice",
-      "name": "reminders"
+      "name": "Reminders"
      },
      {
       "id": "work-maya-reminders",
       "kind": "Work",
-      "name": "reminders"
+      "name": "Reminders"
      },
      {
       "id": "agent-maya-opencode",
@@ -574,17 +589,17 @@
      {
       "id": "choice-maya-calendarview",
       "kind": "Choice",
-      "name": "calendar view"
+      "name": "Calendar view"
      },
      {
       "id": "choice-maya-dragtoswap",
       "kind": "Choice",
-      "name": "drag-to-swap"
+      "name": "Drag-to-swap"
      },
      {
       "id": "work-priya-dragtoswap",
       "kind": "Work",
-      "name": "drag-to-swap"
+      "name": "Drag-to-swap"
      },
      {
       "id": "agent-priya-claude1",
@@ -647,7 +662,7 @@
      {
       "id": "work-priya-dashboard",
       "kind": "Work",
-      "name": "dashboard"
+      "name": "Dashboard"
      },
      {
       "id": "agent-priya-claude2",
@@ -686,9 +701,9 @@
   },
   {
    "answer": "stop",
-   "heard_at": null,
+   "heard_at": "2026-11-28T11:08:00Z",
    "helper": "agent-theo-codex1",
-   "lit": false,
+   "lit": true,
    "name": "Codex 1",
    "path": {
     "items": [
@@ -748,12 +763,12 @@
      {
       "id": "choice-maya-shiftmatching",
       "kind": "Choice",
-      "name": "shift matching"
+      "name": "Shift tables"
      },
      {
       "id": "work-theo-shiftmatching",
       "kind": "Work",
-      "name": "shift matching"
+      "name": "Shift tables"
      },
      {
       "id": "agent-theo-codex2",
