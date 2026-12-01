@@ -131,11 +131,27 @@ class Screencast:
 cast = None    # the Screencast, once the page is open
 
 
+interrupted = []   # set by the SIGTERM and SIGINT handlers; the waits below raise it in ordinary code
+
+
+def check_interrupt():
+    if interrupted:
+        raise KeyboardInterrupt()
+
+
 def nap(seconds):
-    if cast:
-        cast.pump(int(seconds * 1000))
-    else:
-        time.sleep(seconds)
+    """Waits in pieces of about 100 ms, so a stop signal is acted on at once, never inside Playwright's own wait."""
+    end = time.monotonic() + seconds
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            break
+        if cast:
+            cast.pump(int(min(left, 0.1) * 1000) or 1)
+        else:
+            time.sleep(min(left, 0.1))
+        check_interrupt()
+    check_interrupt()
 
 
 def wait_until(test, what, limit=LIMIT, step=0.05):
@@ -227,10 +243,7 @@ def make_video(frames, folder, anchor, seconds, video_path):
         raise Failure("The browser's screencast gave no frames.")
     end = anchor + seconds
     cut = [(max(t, anchor), p) for t, p in frames if t < end]
-    before = [(t, p) for t, p in frames if t <= anchor]
-    if before and (not cut or cut[0][0] > anchor):
-        cut.insert(0, (anchor, before[-1][1]))
-    elif cut and cut[0][0] > anchor:
+    if cut and cut[0][0] > anchor:
         cut[0] = (anchor, cut[0][1])
     cut = [(t, p) for i, (t, p) in enumerate(cut) if i == len(cut) - 1 or cut[i + 1][0] > t]
     listing = os.path.join(folder, "frames.txt")
@@ -407,7 +420,8 @@ def main():
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     ap.add_argument("--check-only", action="store_true", help="run the example to the first late helper and the checks; save no video")
     args = ap.parse_args()
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    signal.signal(signal.SIGTERM, lambda *_: interrupted.append("TERM"))
+    signal.signal(signal.SIGINT, lambda *_: interrupted.append("INT"))
     code = 0
     try:
         errors, still, video = run(args)
