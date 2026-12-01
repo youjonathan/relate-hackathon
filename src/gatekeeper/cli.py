@@ -850,6 +850,7 @@ def cmd_change_draft(args) -> int:
                 args.replaces or "", stays, goes, adds, args.idea_title or None,
                 args.product, notes, drops)
             st = changes.parse_statement(text)
+            changes.require_fields(st, copy.kinds)
             changes.check_facts(st, store.change_facts(st), copy.name)
             if (big := changes.size_problem(text, args.person, copy.name)) is not None:
                 raise CliError(big)
@@ -884,6 +885,7 @@ class _DropReason(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         got = list(getattr(namespace, self.dest, None) or [])
         got.append([values[0], values[1], ""])
+        namespace._words_set = False
         setattr(namespace, self.dest, got)
 
 
@@ -892,8 +894,9 @@ class _Words(argparse.Action):
         got = getattr(namespace, self.dest, None)
         if not got:
             parser.error("--words follows a --drop-reason, which it belongs to")
-        if got[-1][2]:
+        if getattr(namespace, "_words_set", False):
             parser.error("--words is given twice for one --drop-reason")
+        namespace._words_set = True
         got[-1][2] = values
 
 

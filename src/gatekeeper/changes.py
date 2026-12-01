@@ -104,6 +104,11 @@ def build_statement(person: str, copy: str, version: str, idea: str, sentence: s
     `part_notes` a list of `(part id, text)` and `drop_reasons` a list of `(part id, reason,
     words)`. `stays`, `goes`, `part_notes` and `drop_reasons` are written sorted. Raises
     `ChangeError` if the arguments are not a well-formed statement."""
+    for kind, parts in (("part note", [n[0] for n in part_notes]),
+                        ("drop reason", [r[0] for r in drop_reasons])):
+        for part in parts:  # the part id ends at the first bar, so a bar in it moves the text
+            if not isinstance(part, str) or not ITEM_ID.fullmatch(part):
+                raise ChangeError(f"the part id in a {kind} is not a valid item id: {part!r}")
     for _, why, _ in drop_reasons:
         if "|" in why:  # the words that follow are split off at the first two bars
             raise ChangeError("the reason for dropping a part holds no '|' (the team's words may)")
@@ -339,6 +344,17 @@ def require_kinds(kinds: Kinds) -> None:
         if (a, b) not in kinds.links.get(link, frozenset()):
             raise ChangeError(f"this copy's kinds allow no {link} from {a} to {b}, so it "
                               "takes no change of mind")
+
+
+def require_fields(st: Statement, kinds: Kinds) -> None:
+    """A statement that carries `product`, `part_notes` or `drop_reasons` is valid only on a
+    copy whose kinds file lists each of them on Version (`docs/kinds.md`); the line is the one
+    `cypher.statements_for_change` gives when it stores one."""
+    for name, value in (("product", st.product), ("part_notes", st.part_notes),
+                        ("drop_reasons", st.drop_reasons)):
+        if value and name not in kinds.fields["Version"]:
+            raise ChangeError(f"this copy's kinds have no {name} on a Version, so it "
+                              "takes no change that carries one (docs/kinds.md)")
 
 
 @dataclass(frozen=True)

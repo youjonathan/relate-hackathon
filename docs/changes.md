@@ -18,13 +18,13 @@ It works only on a copy whose kinds file has the `[signed]` table (`docs/kinds.m
 - `product`, `part_notes` and `drop_reasons`: each present only when it holds something (see below)
 
 ### What the product is, what each part is, why a part was dropped
-Three optional parts say what the product is as of this version. Every version carries all three whole, not only what changed, so the Product screen reads only the current version. A statement without them, which includes every statement signed before they existed, parses, verifies and replays as before, and its text is byte for byte what it was.
+Three optional parts say what the product is as of this version. Every version carries all three whole, not only what changed, so the Product screen reads only the current version. A statement without them parses, verifies and replays, and its text is the same as that of any statement without them.
 
 - `product`: one text, what the product is as of this change. Not blank; at most 2,000 characters.
 - `part_notes`: a list of `"<part id>|<description>"`, one description for each part of this version that has one. A part named is live under this version: a part kept from the replaced version (a nested one too) or a part added here. A dropped part is refused ("takes a reason, not a description"). One note for each part.
 - `drop_reasons`: a list of `"<part id>|<reason>|<the team's words>"`, one for each part this change drops that has one. A part named is dropped by this change: one the change lists in `goes` or one nested under it, and not kept some other way. The words are the team's words the reason came from, or nothing (`"<part id>|<reason>|"`). The reason holds no `|`; the words may. One reason for each part.
 
-Each list is written sorted by part id and is 1 to 200 entries when present; a key that is present and empty is not a statement. The texts follow the rules of the sentence and add a stricter one: no control characters (no line break, no tab). Each text is at most 2,000 characters. Each list as the Version keeps it (below) is also at most 2,000 characters, so a statement whose notes together run longer is refused when it is built. `size_problem` still checks the whole record against the one-line limit.
+Each list is written sorted by part id and is 1 to 200 entries when present; a key that is present and empty is not a statement. Each part id is a valid item id (a `|` in one is refused when the statement is built, for part notes and drop reasons alike). The texts follow the rules of the sentence and add a stricter one: no control characters (no line break, no tab). Each text is at most 2,000 characters. Each list as the Version keeps it (below) is also at most 2,000 characters, so a statement whose notes together run longer is refused when it is built. `size_problem` checks the whole record against the one-line limit.
 
 The record number and `seen` are not part of the statement, so a sync that arrives while the person waits for the fingerprint breaks nothing. At most 200 entries in each of `stays`, `goes` and `adds`; no id is used for two things.
 
