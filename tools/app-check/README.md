@@ -17,7 +17,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 1. makes a fresh team copy (`laptop`), an owner key with no passphrase and a shared folder in a temporary folder;
 2. starts `up` on the copy and the page server on it with `--person maya` (each process id is printed; the page server's output goes to a log in the temporary folder);
 3. opens headless Chromium at 1440 x 900 (time zone UTC) with the DevTools protocol's `WebAuthn` virtual authenticator in place of Touch ID;
-4. on New change, writes a first version of 25 parts, reviews it, makes the passkey through the page, runs the three commands the page shows (`person-slip`, `slip-sign` with the owner key, `slip-install`), restarts `up` so it reads the new slip, signs the version in the app;
+4. on New change, writes a first version of 24 parts, reviews it, makes the passkey through the page, runs the three commands the page shows (`person-slip`, `slip-sign` with the owner key, `slip-install`), restarts `up` so it reads the new slip, signs the version in the app;
 5. writes and signs a second version (drops Google sign-in and gives a drop reason, leaving the words field empty; adds Texts with a note; gives a reason for the change) and a third (drops Calendar view with no drop reason and gives a reason for the change), checking before the third that the Keep/Drop list shows all 25 parts;
 6. checks `/api/changes`: the signer of each version, the product line of the first and second, the part notes of the first and second (the third version's part notes are not checked), the second version's drop reason and empty words, the third version's empty drop reasons, the reasons and `replaces` of the second and third, and that the page console has no errors.
 

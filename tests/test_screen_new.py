@@ -517,7 +517,7 @@ def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_
     assert "ab12 cd34 ef56 7890" in s
     for c in commands:
         assert f'<div class="nw-code">{c}</div>' in s
-    assert "The owner runs the first two commands once, on this laptop, and the third on every laptop, then restarts the gatekeeper on each; then you can sign." in s
+    assert "The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign." in s
 
 
 def test_an_admission_refusal_is_shown_in_the_panel(tmp_path):
