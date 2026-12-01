@@ -226,13 +226,25 @@
     return rows;
   }
 
-  function rightNow(ctx, names) {
+  // How many helpers have heard the current version: from the frame's rows, else (a first version has no
+  // sorting) from each helper's own record of hearing it.
+  function heardCount(ctx, ver, rows) {
+    if (rows.length) {
+      return { total: rows.length, heard: rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length };
+    }
+    var list = helperList(ctx);
+    return { total: list.length, heard: list.filter(function (h) {
+      return (h.heard || []).some(function (x) { return x.version === ver.id && x.heard; });
+    }).length };
+  }
+
+  function rightNow(ctx, ver, names) {
     var rows = (ctx.work && ctx.work.rows) || [];
     var h = '<div class="hd">' + esc(HEAD_NOW) + '</div>';
-    if (!rows.length) return h;
-    var heard = rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length;
-    if (heard === rows.length) return h + '<div style="display:flex">' + U.pill('go', 'Every AI helper has heard') + '</div>';
-    h += '<div class="s12 t2 pr-pre">' + heard + ' of ' + rows.length + ' AI helpers have heard the last change.</div>';
+    var n = heardCount(ctx, ver, rows);
+    if (!n.total) return h;
+    if (n.heard === n.total) return h + '<div style="display:flex">' + U.pill('go', 'Every AI helper has heard') + '</div>';
+    h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' AI helpers have heard the last change.</div>';
     var parts = (ctx.graph && ctx.graph.parts) || {};
     rows.filter(function (r) { return r.kind === 'late'; }).forEach(function (r) {
       var rec = helperById(ctx, r.helper);
@@ -354,7 +366,7 @@
       };
       left += '<div class="pr-lists" data-go="#/product">' + listHtml(ctx, ver, o) +
         listHtml(ctx, ver, Object.assign({}, o, { dropped: true })) + '</div>';
-      right = rightNow(ctx, o.names);
+      right = rightNow(ctx, ver, o.names);
     }
     right += howItGotHere(ctx, ver);
     return '<div class="ov pr-ov"><div class="ov-col pr-col">' + left + '</div></div><aside class="ovp pr-side">' + right + '</aside>';
