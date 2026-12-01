@@ -92,12 +92,16 @@ def until(f, what, seconds=30):
     raise AssertionError("timed out waiting for " + what)
 
 
+class CheckFailed(AssertionError):
+    pass
+
+
 def check(ok, what):
     """One line per check; a failed check stops the run."""
     what = str(what)
     if not ok:
         print("FAIL: " + what[:300], flush=True)
-        raise AssertionError(what)
+        raise CheckFailed(what)
     print("ok: " + what[:160], flush=True)
 
 
@@ -127,8 +131,8 @@ def main():
         up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up.log", "w"))
         port = free_port()
         page_proc = start([PY, "-u", "-m", "gatekeeper.pageserver", str(laptop), "--port", str(port), "--person", "maya"],
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        assert "listening on" in page_proc.stdout.readline()
+                          stdout=open(tmp / "pageserver.log", "w"), stderr=subprocess.STDOUT)
+        until(lambda: "listening on" in (tmp / "pageserver.log").read_text(), "the page server's listening line")
         until(lambda: (tmp / "laptop" / "gatekeeper.sock").exists(), "up's socket")
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -264,8 +268,8 @@ def main():
         print("sign_check: every check passed; pictures new-step1.png and new-step2.png in %s" % out, flush=True)
         return 0
     except (AssertionError, KeyboardInterrupt, Exception) as e:
-        if not isinstance(e, AssertionError):
-            print("sign_check: stopped: %s: %s" % (type(e).__name__, e), flush=True)
+        if not isinstance(e, CheckFailed):
+            print("FAIL: %s: %s" % (type(e).__name__, e), flush=True)
         return 1
     finally:
         stop_all()
