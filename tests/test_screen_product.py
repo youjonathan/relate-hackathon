@@ -427,17 +427,13 @@ def test_the_two_headings_are_two_constants_used_once_each():
     assert body.count("HEAD_NOW") == 1 and body.count("HEAD_HOW") == 1
 
 
-def test_a_changed_constant_changes_the_heading():
+def test_a_changed_constant_changes_the_heading(tmp_path):
     src = (ROOT / "src" / "gatekeeper" / "app" / SCREEN).read_text()
     changed = src.replace("var HEAD_NOW = 'Right now';", "var HEAD_NOW = 'Where it is';").replace(
         "var HEAD_HOW = 'How it got here';", "var HEAD_HOW = 'The line of changes';")
-    path = ROOT / "scratch" / "screen-product-headings.js"
-    path.parent.mkdir(exist_ok=True)
+    path = tmp_path / "screen-product-headings.js"
     path.write_text(changed)
-    try:
-        out = run_app({"defaults": False, "answers": answers_after(), "hash": "#/product"}, path)
-    finally:
-        path.unlink()
+    out = run_app({"defaults": False, "answers": answers_after(), "hash": "#/product"}, path)
     assert '<div class="hd">Where it is</div>' in out["screen"]
     assert 'The line of changes<span class="n">2</span>' in out["screen"]
 
