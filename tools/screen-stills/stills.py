@@ -267,16 +267,15 @@ def run(args):
             changes = get_json(port, "/api/changes")["changes"]
             v2 = [c for c in changes if c["current"]][0]
             graph = get_json(port, "/api/graph?version=" + v2["id"])
-            parts = graph.get("parts") or []
-            part = [p for p in parts if "calendar view" in str(p.get("name", p.get("label", ""))).lower()]
+            parts = graph.get("parts") or {}
+            part = [i["id"] for i in graph["items"] if i["id"] in parts and i["name"] == "Calendar view"]
             if not part:
                 raise Failure("Calendar view is not among the version's parts in /api/graph.")
-            part_id = part[0]["id"]
-            helpers = get_json(port, "/api/helpers")
-            hl = [h for h in (helpers.get("helpers") or helpers) if h.get("name") == LATE_HELPER]
+            part_id = part[0]
+            hl = [h for h in get_json(port, "/api/helpers")["helpers"] if h["name"] == LATE_HELPER]
             if not hl:
                 raise Failure("%s is not among /api/helpers." % LATE_HELPER)
-            helper_id = hl[0].get("id", LATE_HELPER)
+            helper_id = hl[0]["id"]
             say("Version 2 is %s; Calendar view is %s; the helper is %s." % (v2["id"], part_id, helper_id))
             context, page = new_page(port)
             enc = lambda s: urllib.request.quote(s, safe="")
