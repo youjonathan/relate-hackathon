@@ -208,7 +208,7 @@
 
     var h = '<section class="detail one ch-detail"><div class="onec">';
     h += '<div class="d-head">' + (n == null ? '' : tag(n)) +
-      (late ? '<span class="pill attn"><span class="dot hollow attn"></span>' + notHeard.length + ' not heard for <span class="ch-tick" id="ch-late"></span></span>' : '') +
+      (late ? '<span class="pill attn"><span class="dot hollow attn"></span><span>' + notHeard.length + ' not heard for <span class="ch-tick" id="ch-late"></span></span></span>' : '') +
       '<span class="grow"></span><span class="ib inert">' + U.ico(DOTS) + '</span></div>';
     h += '<h1 class="d-title">' + esc(ver.sentence) + '</h1>';
     h += '<div class="d-meta">' + (signer ? U.avatar(U.first(signer)) : '') + '<span>' +
