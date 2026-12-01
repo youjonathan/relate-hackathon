@@ -48,16 +48,7 @@ def made(tmp_path_factory):
 
 def test_the_saved_example_is_what_make_example_makes(made):
     work, target = made
-    made_now, saved = tree(target), tree(EXAMPLE)
-    # the saved example keeps the team's kinds file as it was before Version gained product,
-    # part_notes and drop_reasons; making it again takes the current file
-    now_kinds, saved_kinds = made_now.pop("kinds.toml"), saved.pop("kinds.toml")
-    assert made_now == saved
-    import tomllib
-    now_t, saved_t = tomllib.loads(now_kinds.decode()), tomllib.loads(saved_kinds.decode())
-    now_t["kinds"]["Version"]["fields"] = saved_t["kinds"]["Version"]["fields"]
-    assert now_t == saved_t and saved_t["kinds"]["Version"]["fields"] == ["sentence", "reason", "at"]
-
+    assert tree(target) == tree(EXAMPLE)
 
 
 def test_two_makes_give_the_same_records(made, tmp_path):
@@ -133,8 +124,8 @@ def test_the_played_copy_sorts_as_the_scripted_example_does(tmp_path):
         ref = sorting.sort_version(conn, ex.VERSION_2)
     finally:
         conn.close()
-    # the scripted example never has Theo's first Codex helper hear; the saved example has it hear at 11:08:00
-    expected = {a["name"]: (a["answer"], a["heard"] or a["name"] == "Theo's first Codex helper") for a in ref["agents"]}
+    # the scripted example never has theo-codex-1 hear; the saved example has it hear at 11:08:00
+    expected = {a["name"]: (a["answer"], a["heard"] or a["name"] == "theo-codex-1") for a in ref["agents"]}
     assert answers_of(summary.path / "graph") == expected
 
 

@@ -16,7 +16,7 @@ def test_try_prints_the_example_sorting():
     r = try_cmd()
     assert r.returncode == 0 and r.stderr == ""
     out = r.stdout
-    assert 'signed by Maya: "by text message; no app for volunteers"' in out
+    assert 'signed by Maya: "Volunteers sign up by text message, not in an app."' in out
     block = {}
     current = None
     for line in out.splitlines():
@@ -28,14 +28,14 @@ def test_try_prints_the_example_sorting():
             block[current].append(line)
     text = {k: "\n".join(v) for k, v in block.items()}
     assert "STOP: 2 of 5" in text["STOP"]
-    assert "Priya's first Claude Code helper" in text["STOP"] and "Theo's first Codex helper" in text["STOP"]
+    assert "priya-claude" in text["STOP"] and "theo-codex-1" in text["STOP"]
     assert "WARNING: 2 of 5" in text["WARNING"]
-    assert "Priya's second Claude Code helper" in text["WARNING"] and "app.py" in text["WARNING"]
-    assert "Maya's OpenCode helper" in text["WARNING"] and '"reminders" needs "Google sign-in"' in text["WARNING"]
-    assert "CARRY ON: 1 of 5" in text["CARRY ON"] and "Theo's second Codex helper" in text["CARRY ON"]
+    assert "priya-claude-2" in text["WARNING"] and "app.py" in text["WARNING"]
+    assert "maya-opencode" in text["WARNING"] and '"reminders" needs "Google sign-in"' in text["WARNING"]
+    assert "CARRY ON: 1 of 5" in text["CARRY ON"] and "theo-codex-2" in text["CARRY ON"]
     assert "NOT HEARD version 2: 0 of 5" in text["NOT HEARD"] and "  nobody" in text["NOT HEARD"]
     assert "HEARD LATE version 2: 1 of 5 helpers" in text["HEARD LATE"]
-    assert "  Theo's first Codex helper: heard at 11:08:00, 6 min after the change" in text["HEARD LATE"]
+    assert "  theo-codex-1: heard at 11:08:00, 6 min after the change" in text["HEARD LATE"]
     assert "max(h.at) AS at" in text["HEARD LATE"]
     for t in text.values():
         assert "The query" in t and "MATCH" in t
@@ -76,7 +76,7 @@ def test_try_plays_the_saved_example_and_removes_the_copy(tmp_path):
     env = dict(os.environ, TMPDIR=str(tmp_path))
     r = subprocess.run([str(ROOT / "try")], capture_output=True, text=True, env=env, timeout=120)
     assert r.returncode == 0 and r.stderr == ""
-    assert r.stdout.startswith('Version 2 (the current version of the volunteer shift app), signed by Maya: ')
+    assert r.stdout.startswith('Version 2 (the current version of the Shift Match), signed by Maya: ')
     assert list(tmp_path.iterdir()) == []  # the fresh copy is gone
 
 

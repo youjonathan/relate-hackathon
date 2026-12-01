@@ -1,4 +1,4 @@
-"""The scripted weekend: Maya, Theo and Priya's volunteer shift app, as plain actions.
+"""The scripted weekend: Maya, Theo and Priya's Shift Match, as plain actions.
 
 Every item and link uses only the names in `kinds/team.toml`. Every time in this file
 is part of the scripted example, not a real clock. The actions have the same form as

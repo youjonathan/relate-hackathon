@@ -96,10 +96,10 @@ A change of mind adds a new Version. It has a REPLACES link to the version it re
 An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time.
 
 ## Example
-On the volunteer shift app, Maya signs version 2, "by text message; no app for volunteers". It drops the choices "calendar view" and "Google sign-in".
+On Shift Match, Maya signs version 2, "Volunteers sign up by text message, not in an app." It drops the choices "Calendar view" and "Google sign-in".
 
-- "drag-to-swap" is a choice nested under "calendar view", so it goes too.
-- "dashboard", "shift matching" and "reminders" stay, each with a PART_OF link to version 2.
-- "reminders" NEEDS "Google sign-in".
+- "Drag-to-swap" is a choice nested under "Calendar view", so it goes too.
+- "Dashboard", "Shift tables" and "Reminders" stay, each with a PART_OF link to version 2.
+- "Reminders" NEEDS "Google sign-in".
 
-In the graph, version 2 has a REPLACES link to version 1 and a SIGNED_BY link to Maya, and two DROPS links: to "calendar view" and to "Google sign-in". Version 1 is no longer current. "Calendar view" and "Google sign-in" are not live, and "drag-to-swap" is not live because its parent is dropped.
+In the graph, version 2 has a REPLACES link to version 1 and a SIGNED_BY link to Maya, and two DROPS links: to "Calendar view" and to "Google sign-in". Version 1 is no longer current. "Calendar view" and "Google sign-in" are not live, and "Drag-to-swap" is not live because its parent is dropped.

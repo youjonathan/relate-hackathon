@@ -121,7 +121,7 @@ def test_changes_newest_first(data):
     assert [c["id"] for c in got["changes"]] == ["version-2", "version-1"]
     v2, v1 = got["changes"]
     assert (v2["signer"], v2["at"], v2["replaces"], v2["current"], v2["idea"]) == (
-        "Maya", "2026-11-28T11:02:00Z", ["version-1"], True, "volunteer shift app")
+        "Maya", "2026-11-28T11:02:00Z", ["version-1"], True, "Shift Match")
     assert v1["current"] is False and v1["replaces"] == []
     assert v2["idea_forked"] is False and got["forked_ideas"] == []
     assert got["coverage"] == "all 2 versions, newest first (1 current)"
@@ -151,7 +151,7 @@ def test_helpers(data):
     by = {h["id"]: h for h in got["helpers"]}
     assert set(by) == set(EXPECTED)
     h = by["priya-claude-1"]
-    assert (h["name"], h["tool"], h["person"]) == ("Priya's first Claude Code helper", "claude-code", "Priya")
+    assert (h["name"], h["tool"], h["person"]) == ("priya-claude", "claude-code", "Priya")
     assert h["works"][0]["id"] == "work-drag-to-swap"
     assert h["works"][0]["choices"] == [{"id": "drag-to-swap", "title": "drag-to-swap"}]
     assert h["heard"] == [{"version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z"}]
@@ -175,7 +175,7 @@ def test_graph_lists_every_item_and_link(data):
     assert names["google-sign-in"] == ("Choice", "Google sign-in")
     assert names["maya"] == ("Person", "Maya")
     assert names["file-app-py"] == ("File", "app.py")
-    assert names["version-2"] == ("Version", "by text message; no app for volunteers")
+    assert names["version-2"] == ("Version", "Volunteers sign up by text message, not in an app.")
     assert names["version-1"] == ("Version", "version-1")
     assert got["paths"] == []
 

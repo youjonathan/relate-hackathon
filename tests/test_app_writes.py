@@ -103,8 +103,8 @@ class App:
         return answer["id"], answer["statement"]
 
     def first_draft(self):
-        return self.draft(idea_title="shift app", sentence="volunteers use an app", reason="",
-                          add=["calendar view", "Google sign-in", "shift matching"])
+        return self.draft(idea_title="Shift Match", sentence="volunteers use an app", reason="",
+                          add=["Calendar view", "Google sign-in", "Shift tables"])
 
     def assertion(self, text, passkey=None):
         return (passkey or self.world.passkey).assertion(text.encode("utf-8"), self.page.origin)
@@ -139,8 +139,8 @@ class App:
 
     def second_draft(self, version, choice_ids):
         return self.draft(replaces=version, goes=[choice_ids[0]],
-                          sentence="by text message; no app for volunteers",
-                          reason="volunteers will not install an app", add=["texts"])
+                          sentence="Volunteers sign up by text message, not in an app.",
+                          reason="volunteers will not install an app", add=["Texts"])
 
 
 @pytest.fixture
