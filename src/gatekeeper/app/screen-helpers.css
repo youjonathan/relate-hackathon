@@ -1,0 +1,3 @@
+/* the AI helpers screen's own lines (class names start with hp-) */
+.hp-row{cursor:pointer}
+.hpanel .ib[data-go],.hpanel .btn[data-go],.tb .chip[data-hp-filter]{cursor:pointer}
