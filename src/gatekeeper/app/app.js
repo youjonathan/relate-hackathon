@@ -1,14 +1,16 @@
-// The app's frame and the Graph screen's panel (docs/app-screens.md). A classic script, no outside
-// library. Every word is a fixed word of the design or a value read from the page server; where the
-// data lacks a value, the slot is left out. The graph's drawing is bloom.js (window.Bloom).
+// The app's frame (docs/app-screens.md): the side bar, the top bar, the routes, the polling, and
+// window.App, which every screen-*.js registers with. A classic script, no outside library. Every
+// word is a fixed word of the design or a value read from the page server; where the data lacks a
+// value, the slot is left out. Each screen's own drawing lives in its screen-*.js file.
 (function () {
   'use strict';
 
   var LATE_AFTER_S = 30;   // a helper not heard this many seconds after signing is late
   var CHANGES_EVERY_MS = 1000;
   var SLOW_EVERY_MS = 2000;
+  var NOT_BUILT = '<div class="nb note">This screen is not built yet.</div>';
 
-  // ---- small helpers ----
+  // ---- small helpers (shared with the screens as App.util) ----
   function esc(t) {
     return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -56,15 +58,6 @@
   }
   function first(text) { return text ? String(text).trim().charAt(0).toUpperCase() : ''; }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
-  function versionTag(graph, id) {   // "v2" from Bloom's count of the version's place; no tag without it
-    var B = window.Bloom;
-    if (!B || typeof B.versionNumber !== 'function') return null;
-    var n;
-    try { n = B.versionNumber(graph, id); } catch (e) { return null; }
-    if (n == null || n === '') return null;
-    n = String(n);
-    return /^v/.test(n) ? n : 'v' + n;
-  }
   function cutShort(text) {   // "Volunteers sign up by text…"
     text = String(text || '').trim();
     if (text.length <= 28) return text;
@@ -72,22 +65,73 @@
     if (at > 0) cut = cut.slice(0, at);
     return cut.replace(/[\s,;:.\-]+$/, '') + '…';
   }
+  // A name written all in lower case is shown with a capital first letter (the rule hooks.py uses);
+  // any other name as stored.
+  function personName(name) {
+    if (name == null || name === '') return '';
+    name = String(name);
+    return name === name.toLowerCase() && name !== name.toUpperCase() ? name.charAt(0).toUpperCase() + name.slice(1) : name;
+  }
+  var PROGRAMS = { 'claude-code': 'Claude Code', 'codex': 'Codex', 'opencode': 'OpenCode' };
+  function programName(tool) {
+    if (tool == null || tool === '') return '';
+    return Object.prototype.hasOwnProperty.call(PROGRAMS, tool) ? PROGRAMS[tool] : String(tool);
+  }
+  function avatar(letter) { return '<span class="av">' + esc(letter) + '</span>'; }
+  function pill(kind, text) {   // the design's .pill: kinds stop, warned, go, attn
+    if (kind === 'attn') return '<span class="pill attn"><span class="dot hollow attn"></span>' + esc(text) + '</span>';
+    return '<span class="pill"><span class="dot ' + esc(kind) + '"></span>' + esc(text) + '</span>';
+  }
+  // A version's place in its idea's line of versions: 1 for a first version, counted along `replaces`;
+  // null when the version is not in the list.
+  function versionNumber(versions, id) {
+    var byId = {};
+    (versions || []).forEach(function (v) { byId[v.id] = v; });
+    if (!id || !byId[id]) return null;
+    var n = 1, at = id, seen = {};
+    for (;;) {
+      seen[at] = 1;
+      var next = ((byId[at] && byId[at].replaces) || []).filter(function (r) { return byId[r] && !seen[r]; })[0];
+      if (!next) break;
+      n++; at = next;
+    }
+    return n;
+  }
+  function topRight(searchLabel) {   // the design's right side of the top bar
+    return '<div class="searchbox inert">' + ico(ICON.search) + '<span>' + esc(searchLabel) +
+      '</span><span class="grow"></span><kbd>/</kbd></div>' +
+      '<span class="ib inert">' + ico(ICON.braces) + '</span>' +
+      '<span class="btn" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>';
+  }
 
   // ---- state: the last good answer of each address ----
   var state = {
     changes: null,
     graph: null,
     helpers: null,
-    copies: null, copiesAt: 0,   // performance.now() when the copies answer arrived
-    selection: null              // null (automatic), {type: 'card'} or {type: 'helper', id}
+    copies: null, copiesAt: 0    // performance.now() when the copies answer arrived
   };
 
+  function versionList() { return (state.changes && state.changes.changes) || []; }
+
   function drawnVersion() {      // the newest version with current: true (changes come newest first)
-    var list = state.changes && state.changes.changes;
-    if (!list) return null;
+    var list = versionList();
     for (var i = 0; i < list.length; i++) if (list[i].current) return list[i];
     return null;
   }
+  function personOnThisLaptop() { return state.copies && state.copies.person ? state.copies.person : null; }
+  function thisLaptop() {        // a played session's copy is a viewer: the laptop it replays is this laptop
+    var c = state.copies;
+    return c ? (c.replay_of || c.copy || null) : null;
+  }
+  function helperList() { return (state.helpers && state.helpers.helpers) || []; }
+  function ownerOf(h) { return h && h.person ? h.person : null; }
+  function isMine(h) {           // "yours": the helper's person is the person signing here, else its laptop is this laptop
+    if (!h) return false;
+    if (h.person) return !!personOnThisLaptop() && h.person === personOnThisLaptop();
+    return !!thisLaptop() && h.laptop === thisLaptop();
+  }
+  function helperLetter(h) { return first(h && (h.person || h.name)); }
 
   // The session clock (ms): the largest of each other copy's newest record time plus the time since
   // that copy was last read (in the server's clock) and, when this copy has records of its own, the
@@ -107,13 +151,6 @@
     if ((c.own_records || 0) > 0 && (best == null || served > best)) best = served;
     if (best == null) best = served;
     return best + (performance.now() - state.copiesAt);
-  }
-
-  function helperRecord(id) {
-    var list = state.helpers && state.helpers.helpers;
-    if (!list) return null;
-    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
-    return null;
   }
 
   // ---- what the data says about each helper on the drawn version ----
@@ -139,40 +176,103 @@
         kind = 'soon'; line = 'Not heard yet'; wait = elapsed;
       }
       views[p.helper] = { kind: kind, line: line };
-      rows.push({ path: p, kind: kind, wait: wait });
+      rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line });
     });
-    return { views: views, rows: rows, elapsed: elapsed };
+    return { views: views, rows: rows, elapsed: elapsed, lateAfterS: LATE_AFTER_S };
   }
 
-  // The automatic choice, or the one the person pressed.
-  function choose(work) {
-    var late = work.rows.filter(function (r) { return r.kind === 'late'; });
-    var sel = state.selection;
-    if (sel && sel.type === 'card') return { focus: null, card: true };
-    if (sel && sel.type === 'helper' && work.views[sel.id]) return { focus: sel.id, card: false };
-    if (late.length) return { focus: late[0].path.helper, card: false };
-    return { focus: null, card: true };
+  // ---- screens and routes ----
+  var screens = {};
+  var current = { name: null, watches: [] };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1 };
+
+  function screen(name, def) { screens[name] = def || {}; }
+
+  function defaultRoute() {
+    return screens.product && screens.product.built ? 'product' : 'graph';
   }
 
-  // ---- the frame ----
-  var ROUTES = {
-    graph: { name: 'Graph', built: true },
-    product: { name: 'Product' },
-    notes: { name: 'Notes' },
-    helpers: { name: 'AI helpers' }
-  };
-  function route() {
-    var m = /^#\/(\w+)/.exec(location.hash || '');
-    return m && ROUTES[m[1]] ? m[1] : 'graph';
+  // The route from the hash: { name, params }. An empty or unknown hash opens Product when it is
+  // built, otherwise Graph.
+  function resolveRoute() {
+    var h = location.hash || '';
+    var m = /^#\/([^\/?]+)((?:\/[^\/]*)*)$/.exec(h);
+    if (m && Object.prototype.hasOwnProperty.call(ROUTE_NAMES, m[1]) && screens[m[1]]) {
+      try {
+        var params = m[2] ? m[2].slice(1).split('/').map(decodeURIComponent) : [];
+        return { name: m[1], params: params };
+      } catch (e) { /* a malformed hash is an unknown one */ }
+    }
+    return { name: defaultRoute(), params: [] };
   }
 
+  function makeCtx(r) {
+    var ver = drawnVersion();
+    var graph = ver && state.graph && state.graph.version === ver.id ? state.graph : null;
+    var now = sessionNow();
+    var work = ver && graph ? worked(ver, graph, now) : null;
+    var late = work ? work.rows.filter(function (x) { return x.kind === 'late'; }) : [];
+    var longest = late.reduce(function (m, x) { return Math.max(m, x.wait || 0); }, 0);
+    return {
+      route: r.name, params: r.params, ver: ver, versions: versionList(), graph: graph, work: work, now: now,
+      lateCount: late.length, longestLate: longest, copies: state.copies, helpers: state.helpers,
+      person: personOnThisLaptop(), thisLaptop: thisLaptop()
+    };
+  }
+
+  // ---- App.watch: fetched while the screen is shown, stopped on leaving it ----
+  function get(path) {
+    return fetch(path, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error(path + ' answered ' + r.status);
+      return r.json();
+    });
+  }
+
+  function post(path, obj) {
+    return fetch(path, {
+      method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj)
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        var body = null;
+        try { body = JSON.parse(t); } catch (e) { /* the body is not JSON */ }
+        return { status: r.status, body: body };
+      });
+    });
+  }
+
+  function watch(path, everyMs, onAnswer) {
+    var w = { stopped: false, answer: null };
+    function tick() {
+      if (w.stopped) return;
+      get(path).then(function (json) {
+        if (w.stopped) return;
+        w.answer = json;
+        if (onAnswer) onAnswer(json);
+        redraw();
+      }).catch(function () { /* keep the last good answer */ }).then(function () {
+        if (!w.stopped) setTimeout(tick, everyMs);
+      });
+    }
+    w.stop = function () { w.stopped = true; };
+    w.last = function () { return w.answer; };
+    current.watches.push(w);
+    tick();
+    return w;
+  }
+
+  function stopWatches() {
+    current.watches.forEach(function (w) { w.stop(); });
+    current.watches = [];
+  }
+
+  // ---- the side bar and the top bar ----
   function navItem(key, icon, label, count, active) {
-    return '<div class="ni' + (active ? ' act' : '') + '" data-route="' + key + '">' + ico(icon) + label +
+    return '<div class="ni' + (active ? ' act' : '') + '" data-go="#/' + key + '">' + ico(icon) + label +
       '<span class="cnt">' + count + '</span></div>';
   }
 
-  function sidebarHtml(ctx) {
-    var ver = ctx.ver, cur = ctx.route;
+  function sidebarHtml(ctx, nav) {
+    var ver = ctx.ver;
     var idea = ver && ver.idea ? ver.idea : '';
     var nHelpers = state.helpers && state.helpers.helpers ? state.helpers.helpers.length :
       (ctx.graph ? (ctx.graph.paths || []).length : null);
@@ -180,15 +280,15 @@
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
       ico(ICON.chevron) + '<span class="grow"></span><span class="ib inert">' + ico(ICON.search) +
       '</span><span class="ib inert">' + ico(ICON.pencil) + '</span></div>';
-    h += navItem('product', ICON.product, 'Product', '', cur === 'product');
-    h += navItem('notes', ICON.notes, 'Notes', '', cur === 'notes');
-    h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), cur === 'helpers');
-    h += navItem('graph', ICON.graph, 'Graph', '', cur === 'graph');
+    h += navItem('product', ICON.product, 'Product', '', nav === 'product');
+    h += navItem('notes', ICON.notes, 'Notes', '', nav === 'notes');
+    h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
+    h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
     var laptops = [];
     var c = state.copies;
     if (c) {
       // a played session's copy (replay_of) is a viewer: the laptop it replays is listed in its place as this laptop
-      var here = c.replay_of || c.copy;
+      var here = thisLaptop();
       laptops.push({ name: here, here: true });
       (c.others || []).forEach(function (o) { if (o.copy !== here) laptops.push({ name: o.copy, here: false }); });
     }
@@ -198,172 +298,15 @@
         (l.here ? '<span class="st">this laptop</span>' : '') + '</div>';
     });
     h += '<span class="grow"></span>';
+    if (ctx.person) {
+      h += '<div class="me">' + avatar(first(personName(ctx.person))) + esc(personName(ctx.person)) +
+        '<span class="st">you</span></div>';
+    }
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
       '</span><span>Relate</span></div>';
     h += '<div class="foot inert"><span>Show me around</span></div>';
     h += '<div class="foot inert"><span>Command menu</span><kbd>⌘</kbd><kbd>K</kbd></div>';
     return h;
-  }
-
-  function topbarHtml(ctx) {
-    if (ctx.route !== 'graph') {
-      return '<div class="crumb"><span>' + esc(ROUTES[ctx.route].name) + '</span></div><span class="grow"></span>';
-    }
-    var h = '<div class="crumb"><span>Graph</span></div>';
-    if (ctx.lateCount > 0) {
-      h += '<span style="margin-left:8px"><span class="pill attn"><span class="dot hollow attn"></span>' +
-        ctx.lateCount + ' not heard for ' + dur(ctx.longestLate) + '</span></span>';
-    }
-    h += '<span class="grow"></span><div class="searchbox inert">' + ico(ICON.search) +
-      '<span>Find in graph</span><span class="grow"></span><kbd>/</kbd></div>' +
-      '<span class="ib inert">' + ico(ICON.braces) + '</span>' +
-      '<span class="btn inert">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span>';
-    return h;
-  }
-
-  // ---- the side panel ----
-  function avatar(letter) { return '<span class="av">' + esc(letter) + '</span>'; }
-
-  function heardCounts(rows) {
-    var n = { stop: 0, warned: 0, go: 0, notHeard: 0 };
-    rows.forEach(function (r) {
-      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++; else n.notHeard++;
-    });
-    return n;
-  }
-
-  function changePanel(ver, graph, work) {
-    var rows = work.rows;
-    var n = heardCounts(rows);
-    var heard = n.stop + n.warned + n.go;
-    var laptops = {};
-    rows.forEach(function (r) {
-      var rec = helperRecord(r.path.helper);
-      if (rec && rec.laptop) laptops[rec.laptop] = true;
-    });
-    var nLaptops = Object.keys(laptops).length;
-    var reaches = plural(rows.length, 'AI helper', 'AI helpers') +
-      (nLaptops ? ', ' + plural(nLaptops, 'laptop', 'laptops') : '');
-    var seg = '';
-    rows.forEach(function (r) {
-      if (r.kind === 'stop') seg += '<i style="flex:1;background:var(--stop)"></i>';
-      else if (r.kind === 'warned') seg += '<i style="flex:1;background:var(--warned)"></i>';
-      else if (r.kind === 'go') seg += '<i style="flex:1;background:var(--go)"></i>';
-    });
-    if (n.notHeard) seg += '<i style="flex:' + n.notHeard + ';background:var(--line2)"></i>';
-    var words = [];
-    if (n.stop) words.push(n.stop + ' stopped');
-    if (n.warned) words.push(n.warned + ' warned');
-    if (n.go) words.push(n.go + ' carried on');
-    if (n.notHeard) words.push(n.notHeard + ' not heard yet');
-    var h = '<div style="font:590 15px/20px Inter,system-ui,sans-serif;letter-spacing:-.01em;margin:10px 0 8px">' +
-      esc(ver.sentence) + '</div>';
-    if (ver.signer) {
-      h += '<div class="pr"><span class="k">Signed by</span><span class="v">' + avatar(first(ver.signer)) +
-        esc(ver.signer) + (ver.at ? ' at ' + clockTime(ver.at) : '') + '</span></div>';
-    }
-    h += '<div class="pr"><span class="k">Reaches</span><span class="v">' + esc(reaches) + '</span></div>';
-    h += '<div class="gapv"></div>';
-    h += '<div class="hd">Heard<span class="n">' + heard + ' of ' + rows.length + '</span></div>';
-    h += '<div class="stack">' + seg + '</div>';
-    h += '<div class="note">' + esc(words.join(', ')) + '</div>';
-    h += '<span class="grow"></span>';
-    h += '<span class="btn sm ghost inert" style="align-self:flex-start">Open change<kbd>↵</kbd></span>';
-    return h;
-  }
-
-  var TAIL = { stop: 'will be stopped', 'carry on': 'carries on', warning: 'will be warned' };
-
-  function chainHtml(ver, row, graph) {
-    var parts = graph.parts || {};
-    var h = '<div class="chain">';
-    var items = (row.path.path && row.path.path.items) || [];
-    items.forEach(function (it, i) {
-      var arrow = i === 0 ? '' : '<span class="a">↓</span>';
-      var rec;
-      if (it.kind === 'Version') {
-        var tag = versionTag(graph, it.id);
-        h += '<div class="c">' + (tag ? '<span class="tag">' + esc(tag) + '</span>' : '') +
-          '<span class="t2">' + esc(cutShort(ver.sentence)) + '</span></div>';
-      } else if (it.kind === 'Choice') {
-        var part = parts[it.id];
-        var mk = part === 'dropped' ? 'goes' : part === 'new' ? 'new' : 'stays';
-        h += '<div class="c">' + arrow + '<span class="mk ' + mk + '"><i></i></span>' + esc(it.name) +
-          (part === 'dropped' ? '<span class="s12 red">dropped</span>' : '') + '</div>';
-      } else if (it.kind === 'Work') {
-        h += '<div class="c">' + arrow + '<span class="tk"><i></i></span>' + esc(it.name) +
-          '<span class="s12 t3">task</span></div>';
-      } else if (it.kind === 'Agent') {
-        rec = helperRecord(it.id);
-        var who = rec && rec.person ? rec.person : it.name;
-        h += '<div class="c">' + arrow + avatar(first(who)) + esc(it.name) +
-          (TAIL[row.path.answer] ? '<span class="s12 t3">' + TAIL[row.path.answer] + '</span>' : '') + '</div>';
-      } else if (it.kind === 'File') {
-        h += '<div class="c">' + arrow + esc(it.name) + '<span class="s12 t3">shares a file</span></div>';
-      } else {
-        h += '<div class="c">' + arrow + esc(it.name) + '</div>';
-      }
-    });
-    return h + '</div>';
-  }
-
-  function helperPanel(ver, graph, row) {
-    var p = row.path;
-    var rec = helperRecord(p.helper);
-    var person = rec && rec.person ? rec.person : null;
-    var h = '<div style="display:flex;align-items:center;gap:8px;font:590 15px/20px Inter,system-ui,sans-serif;margin:10px 0 8px">' +
-      avatar(first(person || p.name)) + esc(p.name) + '</div>';
-    var pill, secs = '';
-    if (row.kind === 'late') {
-      pill = '<span class="pill attn"><span class="dot hollow attn"></span>Not heard yet</span>';
-      secs = '<span class="secs">' + dur(row.wait) + '</span>';
-    } else if (row.kind === 'soon') {
-      pill = '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
-      if (row.wait != null) secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
-    } else {
-      pill = '<span class="pill"><span class="dot ' + row.kind + '"></span>' + WORD_OF[row.kind] + '</span>';
-      if (row.wait != null) secs = '<span class="secs">' + dur(row.wait) + '</span>';
-    }
-    h += '<div class="pr"><span class="k">This change</span><span class="v">' + pill + secs + '</span></div>';
-    if (rec && rec.tool) {
-      h += '<div class="pr"><span class="k">Program</span><span class="v">' + esc(rec.tool) +
-        (rec.laptop ? ', on ' + esc(rec.laptop) : '') + '</span></div>';
-    }
-    var titles = rec && rec.works ? rec.works.map(function (w) { return w.title; }).filter(Boolean) : [];
-    if (titles.length) {
-      h += '<div class="pr"><span class="k">Task</span><span class="v">' + esc(titles.join(', ')) + '</span></div>';
-    }
-    h += '<div class="gapv"></div>';
-    h += '<div class="hd">Why this change reaches it<span class="n"></span></div>';
-    h += chainHtml(ver, row, graph);
-    var notHeard = row.kind === 'late' || row.kind === 'soon';
-    if (notHeard) {
-      h += '<div class="gapv"></div>';
-      var text = '';
-      if (row.kind === 'late') {
-        if (rec && rec.last_seen) text += 'No step since ' + clockTime(rec.last_seen) + '. ';
-        text += 'It has stopped, or is still on work it started before the change. It hears at its next step. ' +
-          'Nothing for you to do: if it has stopped, ' + (person || 'its owner') + ' starts it again.';
-      } else {
-        text = 'It hears at its next step.';
-      }
-      h += '<div class="s12 t2" style="margin-top:4px">' + esc(text) + '</div>';
-    }
-    h += '<div class="acts" style="margin-top:12px;flex-wrap:wrap;gap:8px">';
-    if (notHeard) {
-      h += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(person || 'its owner') + '</span>';
-    }
-    h += '<span class="btn sm ghost inert">Open helper<kbd>↵</kbd></span></div>';
-    return h;
-  }
-
-  function toastHtml(ver, work) {
-    if (work.elapsed == null || work.elapsed >= LATE_AFTER_S) return '';
-    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length;
-    if (!total || heard >= total) return '';
-    return '<div class="toast"><span class="dot acc"></span><b>Signed.</b><span class="t2">Each AI helper hears at its next step: ' +
-      heard + ' of ' + total + ' so far</span><span class="bar"><i style="width:' +
-      Math.round(100 * heard / total) + '%"></i></span></div>';
   }
 
   // ---- the page ----
@@ -372,113 +315,56 @@
     var root = document.getElementById('root');
     root.innerHTML =
       '<section class="screen"><aside class="sb" id="sb"></aside><div class="main">' +
-      '<header class="tb" id="tb"></header>' +
-      '<div class="split" id="graphview"><div class="canvas" id="canvas"><div class="halo"></div>' +
-      '<div class="gwrap" id="gwrap"></div>' +
-      '<div class="gtools"><span class="chip on inert">Parts</span><span class="chip on inert">Tasks</span>' +
-      '<span class="chip inert">Files</span><span class="chip on inert">AI helpers</span>' +
-      '<span class="chip inert">Finished tasks</span><span class="chip inert">' + ico(ICON.laptop) + 'Laptop</span></div>' +
-      '<div id="toastbox"></div>' +
-      '<div class="glegend"><span><i></i>heard</span><span><i class="dim"></i>not affected</span>' +
-      '<span><i class="dash"></i>not heard yet</span>' +
-      '<span style="display:flex;align-items:center;gap:6px;margin-left:8px"><span class="mk stays"><i></i></span>part</span>' +
-      '<span style="display:flex;align-items:center;gap:6px"><span class="tk"><i></i></span>task</span>' +
-      '<span style="display:flex;align-items:center;gap:6px"><span class="av" style="width:14px;height:14px;line-height:14px;font-size:9px">T</span>AI helper</span></div>' +
-      '<div class="gzoom inert"><span>−</span><span>100%</span><span>+</span><span>Fit<kbd>1</kbd></span></div>' +
-      '</div><aside class="props" id="props" style="width:288px"></aside></div>' +
-      '<div class="nb note" id="nbview" style="display:none">This screen is not built yet.</div>' +
-      '</div></section>';
-    ['sb', 'tb', 'graphview', 'canvas', 'gwrap', 'toastbox', 'props', 'nbview'].forEach(function (id) {
-      els[id] = document.getElementById(id);
-    });
-    els.canvas.addEventListener('click', onCanvasClick);
-    els.sb.addEventListener('click', function (e) {
-      var n = e.target.closest('[data-route]');
-      if (n) location.hash = '#/' + n.getAttribute('data-route');
+      '<header class="tb" id="tb"></header><div class="scr" id="scr"></div></div></section>';
+    ['sb', 'tb', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
+    root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
+      var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
+      if (n) go(n.getAttribute('data-go'));
     });
   }
 
-  function onCanvasClick(e) {
-    if (e.target.closest('.gtools, .gzoom, .glegend, .toast')) return;
-    var h = e.target.closest('[data-helper]');
-    if (h) state.selection = { type: 'helper', id: h.getAttribute('data-helper') };
-    else if (e.target.closest('.gcard')) state.selection = { type: 'card' };
-    else state.selection = null;
-    draw(true);
+  function go(hash) { location.hash = hash; }
+
+  function guard(what, f) {
+    try { return f(); } catch (e) { console.error(what + ' failed: ' + e); return undefined; }
   }
 
-  var reduced = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-
-  // Draw the frame and the panel from the last good answers. `again` also asks Bloom to draw again.
-  function draw(again) {
-    var cur = route();
-    var ver = drawnVersion();
-    var graph = ver && state.graph && state.graph.version === ver.id ? state.graph : null;
-    var now = sessionNow();
-    var work = ver && graph ? worked(ver, graph, now) : null;
-    var late = work ? work.rows.filter(function (r) { return r.kind === 'late'; }) : [];
-    var longest = late.reduce(function (m, r) { return Math.max(m, r.wait || 0); }, 0);
-    var ctx = { route: cur, ver: ver, graph: graph, lateCount: late.length, longestLate: longest };
-    setHtml(els.sb, sidebarHtml(ctx));
-    setHtml(els.tb, topbarHtml(ctx));
-    var built = ROUTES[cur].built;
-    els.graphview.style.display = built ? '' : 'none';
-    els.nbview.style.display = built ? 'none' : '';
-    if (!built) return;
-    var pick = work ? choose(work) : { focus: null, card: false };
-    var html;
-    if (!ver || !work) {
-      html = ver ? '' : '<div class="note" style="margin-top:10px">No change signed yet.</div>';
-    } else if (pick.focus) {
-      var row = work.rows.filter(function (r) { return r.path.helper === pick.focus; })[0];
-      html = helperPanel(ver, graph, row);
-    } else {
-      html = changePanel(ver, graph, work);
-    }
-    setHtml(els.props, html);
-    setHtml(els.toastbox, ver && work ? toastHtml(ver, work) : '');
-    if (again) renderBloom(ver, graph, work, pick);
+  function enter(name, ctx) {   // leave the shown screen and enter the one named
+    var old = screens[current.name];
+    stopWatches();
+    if (old && old.built && old.unmount) guard(current.name + '.unmount', function () { old.unmount(els.scr); });
+    current = { name: name, watches: [] };
+    els.scr._html = undefined;
+    els.scr.innerHTML = '';
+    var def = screens[name];
+    if (def && def.built && def.mount) guard(name + '.mount', function () { def.mount(els.scr, ctx); });
   }
 
-  function renderBloom(ver, graph, work, pick) {
-    if (!window.Bloom || typeof window.Bloom.render !== 'function') return;
-    if (!ver || !graph || !work) {   // nothing to draw: Bloom clears its own area
-      try { window.Bloom.render(els.gwrap, null); } catch (e) { console.error('Bloom.render failed: ' + e); }
-      return;
-    }
-    var helpers = {};
-    Object.keys(work.views).forEach(function (id) { helpers[id] = work.views[id]; });
-    var data = {
-      graph: graph,
-      version: { id: ver.id, sentence: ver.sentence, at: ver.at },
-      view: {
-        helpers: helpers,
-        focus: pick.focus,
-        cardSelected: !!pick.card,
-        justSigned: work.elapsed != null && work.elapsed < LATE_AFTER_S
-      },
-      reducedMotion: !!(reduced && reduced.matches)
-    };
-    try { window.Bloom.render(els.gwrap, data); } catch (e) { console.error('Bloom.render failed: ' + e); }
+  // Draw the frame and the shown screen from the last good answers.
+  function draw() {
+    if (!els.sb) return;
+    var r = resolveRoute();
+    var def = screens[r.name];
+    var ctx = makeCtx(r);
+    if (current.name !== r.name) enter(r.name, ctx);
+    setHtml(els.sb, sidebarHtml(ctx, def ? def.nav : ''));
+    setHtml(els.tb, def && def.topbar ? guard(r.name + '.topbar', function () { return def.topbar(ctx); }) || '' : '');
+    if (!def) return;
+    if (!def.built) { setHtml(els.scr, NOT_BUILT); return; }
+    if (def.draw) guard(r.name + '.draw', function () { def.draw(els.scr, ctx); });
   }
+  function redraw() { draw(); }
 
   // ---- fetching: a failed fetch keeps the last good answer and shows nothing new ----
-  function get(path) {
-    return fetch(path, { cache: 'no-store' }).then(function (r) {
-      if (!r.ok) throw new Error(path + ' answered ' + r.status);
-      return r.json();
-    });
-  }
-
   function pollChanges() {
     get('/api/changes').then(function (c) {
       state.changes = c;
+      draw();
       var v = drawnVersion();
-      draw(!!(v && state.graph && state.graph.version === v.id));   // the drawing joins the redraw when its graph is there
       if (!v) return null;
       return get('/api/graph?version=' + encodeURIComponent(v.id)).then(function (g) {
         state.graph = g;
-        draw(true);
+        draw();
       });
     }).catch(function () { /* keep the last good answer */ }).then(function () {
       setTimeout(pollChanges, CHANGES_EVERY_MS);
@@ -490,15 +376,30 @@
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
-      draw(true);   // one clock reading for the top bar, the panel and the drawing
+      draw();   // one clock reading for the top bar, the screen and the drawing
       setTimeout(pollSlow, SLOW_EVERY_MS);
     });
   }
 
-  build();
-  window.addEventListener('hashchange', function () { draw(false); });
-  draw(false);
-  pollChanges();
-  pollSlow();
-  setInterval(function () { draw(true); }, 1000);   // the helpers' seconds keep time with the top bar
+  window.App = {
+    screen: screen, watch: watch, get: get, post: post, go: go, redraw: redraw,
+    util: {
+      esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
+      cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
+      ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
+      topRight: topRight
+    }
+  };
+
+  // The screens register themselves as their scripts load (after this one); the first draw waits for them.
+  function start() {
+    build();
+    window.addEventListener('hashchange', draw);
+    draw();
+    pollChanges();
+    pollSlow();
+    setInterval(draw, 1000);   // the helpers' seconds keep time with the top bar
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else setTimeout(start, 0);
 })();

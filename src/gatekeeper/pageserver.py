@@ -3,7 +3,7 @@
 Run from the repo root:
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--port N]
 
-Also serves the app's page (GET / and the four files under /app/, docs/app-screens.md).
+Also serves the app's page (GET / and the files under /app/, docs/app-screens.md).
 Listens on 127.0.0.1 only. It refuses a request whose Host or Origin is not this server's own
 page address. It reads through Relate's live read-only server and never opens the store for
 writing. The write routes (docs/app-writes.md) save unsigned drafts and admission requests as
@@ -29,8 +29,11 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission"]
 APP_DIR = Path(__file__).resolve().parent / "app"
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
-             "app.js": "text/javascript", "bloom.js": "text/javascript"}  # the only names under /app/
+             "app.js": "text/javascript", "bloom.js": "text/javascript",
+             **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
+             **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -187,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/app/"):
                 self._static(path[len("/app/"):])
             elif path == "/api/copies":
-                self._json(200, data.copies())
+                self._json(200, {**data.copies(), "person": self.server.person})
             elif path == "/api/changes":
                 self._json(200, data.changes())
             elif path.startswith("/api/changes/"):
@@ -230,6 +233,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None) -
         data.close()
         raise
     server.data = data
+    server.person = person
     return server
 
 

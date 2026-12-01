@@ -380,4 +380,5 @@ html,body{width:1440px;height:900px;margin:0;padding:0;overflow:hidden;backgroun
 .inert{cursor:default}
 .gcard,[data-helper]{cursor:pointer}
 .nb{padding:20px 16px}
-.ni[data-route]{cursor:pointer}
+[data-go]{cursor:pointer}
+.scr{flex:1;display:flex;min-height:0;min-width:0}
