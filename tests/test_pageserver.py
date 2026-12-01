@@ -247,8 +247,6 @@ def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     assert APP_FILES == {**STATIC, "bloom.js": "text/javascript"}
     for name in STATIC:
         assert (APP / name).is_file(), name
-    for name in ("screen-product.css", "screen-change.css", "screen-helpers.css", "screen-new.css", "screen-notes.css"):
-        assert (APP / name).read_bytes() == b"", name  # each screen's own CSS starts empty
     page = call_full(port, "/")[2].decode("utf-8")
     for name in STATIC:
         if name != "index.html":
@@ -309,7 +307,29 @@ def run_app(spec=None, *screens):
     return out
 
 
-STUBS = [f"screen-{n}.js" for n in SCREENS if n != "graph"]
+STUBS_JS = r"""
+// test-only stand-ins for the five screens other than the Graph: not built, with the design's top bars
+var crumbs = {
+  product: ['product', '<div class="crumb"><span>Product</span></div><span class="grow"></span>', 'Search'],
+  change: ['product', '<div class="crumb"><span>Product</span><span class="sep">›</span><span>How it got here</span></div><span class="grow"></span>', 'Search'],
+  helpers: ['helpers', '<div class="crumb"><span>AI helpers</span></div><span class="grow"></span>', 'Find a helper'],
+  'new': ['notes', '<div class="crumb"><span>Notes</span><span class="sep">›</span><span>New change</span></div><span class="grow"></span>', null],
+  notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search']
+};
+Object.keys(crumbs).forEach(function (name) {
+  var c = crumbs[name];
+  App.screen(name, { built: false, nav: c[0], topbar: function () { return c[1] + (c[2] ? App.util.topRight(c[2]) : ''); } });
+});
+"""
+
+
+@pytest.fixture(scope="session")
+def STUBS(tmp_path_factory):
+    """The test's own stand-ins for the five other screens (a file named screen-stubs.js), so the frame is tested
+    whether or not the real screens are built."""
+    f = tmp_path_factory.mktemp("stubs") / "screen-stubs.js"
+    f.write_text(STUBS_JS, encoding="utf-8")
+    return [f]
 
 
 def lit(out):
@@ -411,7 +431,7 @@ def probed(out):
     return json.loads(re.search(r"<pre>(.*)</pre>", out["screen"], re.S).group(1).replace("&quot;", '"'))
 
 
-def test_each_hash_shows_its_screen_and_lights_its_row():
+def test_each_hash_shows_its_screen_and_lights_its_row(STUBS):
     cases = [("", "graph", "#/graph"), ("#/graph", "graph", "#/graph"), ("#/product", "product", "#/product"),
              ("#/product/part-1", "product", "#/product"), ("#/change/version-1", "change", "#/product"),
              ("#/helpers", "helpers", "#/helpers"), ("#/helpers/h2", "helpers", "#/helpers"),
@@ -490,7 +510,7 @@ def test_app_watch_keeps_the_last_good_answer_when_a_fetch_fails(tmp_path):
     assert json.loads(bad["screen"]) == [None, None]
 
 
-def test_a_data_go_click_navigates_and_the_stub_shows_its_screen():
+def test_a_data_go_click_navigates_and_the_stub_shows_its_screen(STUBS):
     out = run_app({"steps": [{"click": "#/notes"}]}, *STUBS)
     assert out["hash"] == "#/notes" and lit(out) == ["#/notes"]
     assert "This screen is not built yet." in out["screen"]
@@ -504,7 +524,7 @@ def test_every_side_bar_row_is_a_data_go_link():
     assert "data-route" not in sb
 
 
-def test_top_rights_new_change_goes_to_new_on_every_screen():
+def test_top_rights_new_change_goes_to_new_on_every_screen(STUBS):
     for hash_ in ("#/graph", "#/product", "#/change/v", "#/helpers", "#/notes"):
         out = run_app({"hash": hash_}, *STUBS)
         assert '<span class="btn" data-go="#/new">' in out["tb"] and "New change<kbd>C</kbd>" in out["tb"], hash_
@@ -515,7 +535,7 @@ def test_top_rights_new_change_goes_to_new_on_every_screen():
     assert out["hash"] == "#/new" and lit(out) == ["#/notes"] and "Notes" in out["tb"] and "New change" in out["tb"]
 
 
-def test_each_stub_shows_the_frame_its_top_bar_and_the_not_built_line():
+def test_each_stub_shows_the_frame_its_top_bar_and_the_not_built_line(STUBS):
     tops = {"#/product": "Product", "#/change/v": "How it got here", "#/helpers": "AI helpers",
             "#/new": "New change", "#/notes": "Notes"}
     for hash_, word in tops.items():
@@ -534,12 +554,40 @@ def test_the_foot_row_shows_the_person_above_the_synced_line_or_nothing():
     assert "Theo" in run_app({"person": "theo"})["sb"] and "you</span>" in run_app({"person": "theo"})["sb"]
 
 
-def test_the_graph_screen_leaves_its_drawing_area_when_left():
+def drawn(out):
+    """Bloom's renders from the first drawing on (before any change has arrived Bloom is asked to clear its empty area)."""
+    first = next(i for i, r in enumerate(out["renders"]) if r is not None)
+    return out["renders"][first:]
+
+
+def test_the_graph_screen_leaves_its_drawing_and_the_opening_light_does_not_play_again_on_return(STUBS):
     out = run_app({"steps": [{"hash": "#/notes"}]}, *STUBS)
-    assert out["renders"][-1] is None   # unmount clears Bloom's area
-    assert 'class="split"' not in out["screen"]
-    back = run_app({"steps": [{"hash": "#/notes"}, {"hash": "#/graph"}]}, *STUBS)
-    assert 'class="split"' in back["screen"] and back["renders"][-1] is not None
+    assert out["renders"][-1] is not None   # leaving does not clear Bloom's memory
+    assert None not in drawn(out) and 'class="split"' not in out["screen"]
+    back = run_app({"verAt": "2026-11-28T12:01:00Z", "steps": [{"hash": "#/notes"}, {"hash": "#/graph"}]}, *STUBS)
+    assert 'class="split"' in back["screen"] and back["renders"][-1] is not None and None not in drawn(back)
+    # the same drawing area is drawn again, so Bloom has already drawn it: one intro only, at the first drawing
+    assert back["intros"].count(True) == 1 and back["intros"][0] is True and len(back["intros"]) == len(drawn(back))
+    assert back["els"]["gwrap"] == ""   # and nothing emptied it
+    # a screen that is built after a first visit and left again keeps its own place the same way
+    twice = run_app({"steps": [{"hash": "#/notes"}, {"hash": "#/graph"}, {"hash": "#/notes"}, {"hash": "#/graph"}]}, *STUBS)
+    assert twice["intros"].count(True) == 1 and None not in drawn(twice)
+
+
+def test_the_graph_keeps_its_drawing_while_the_newest_versions_graph_is_on_its_way():
+    new = "version-laptop-new"
+    first = {"changes": [{"id": "version-laptop-q7x2k9ab", "sentence": "Volunteers sign up by text", "idea": "Shift Match",
+                          "signer": "maya", "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}]}
+    second = {"changes": [{"id": new, "sentence": "Sign up by app", "idea": "Shift Match", "signer": "maya",
+                           "at": "2026-11-28T12:05:00Z", "current": True, "replaces": ["version-laptop-q7x2k9ab"]}] + first["changes"]}
+    second["changes"][1] = dict(second["changes"][1], current=False)
+    out = run_app({"answers": {"/api/changes": [first, second]}, "steps": [{"fire": 1000}, {"fire": 1000}, {"interval": True}]})
+    # the second answer names a version whose graph (404 here) has not arrived: the drawing is not touched or emptied
+    assert drawn(out) and None not in drawn(out)
+    assert len(out["renders"]) == out["steps"][0]["renders"] == out["steps"][2]["renders"]
+    assert out["fetched"].count("/api/graph?version=" + new) >= 1
+    # no change signed at all: Bloom is asked to clear its own area
+    assert run_app({"noChange": True})["renders"][-1] is None
 
 
 def test_a_failed_fetch_is_kept_out_and_post_answers_status_and_body():
