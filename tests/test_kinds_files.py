@@ -93,7 +93,7 @@ def test_shop_equals_schema():
 
 TEAM_KINDS = {
     "Idea": ["title", "text"],
-    "Version": ["sentence", "reason", "at"],
+    "Version": ["sentence", "reason", "at", "product", "part_notes", "drop_reasons"],
     "Choice": ["title", "text"],
     "Work": ["title", "at"],
     "File": ["path"],

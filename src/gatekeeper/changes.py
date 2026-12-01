@@ -104,6 +104,9 @@ def build_statement(person: str, copy: str, version: str, idea: str, sentence: s
     `part_notes` a list of `(part id, text)` and `drop_reasons` a list of `(part id, reason,
     words)`. `stays`, `goes`, `part_notes` and `drop_reasons` are written sorted. Raises
     `ChangeError` if the arguments are not a well-formed statement."""
+    for _, why, _ in drop_reasons:
+        if "|" in why:  # the words that follow are split off at the first two bars
+            raise ChangeError("the reason for dropping a part holds no '|' (the team's words may)")
     st = Statement(person, copy, version, idea, idea_title, sentence, reason, replaces,
                    tuple(stays), tuple(goes), tuple(NewChoice(*a) for a in adds), product,
                    tuple(PartNote(*n) for n in part_notes),

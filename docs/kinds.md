@@ -57,13 +57,15 @@ A copy checks everything by its own kinds file, not by the repo's.
 | Kind | Fields | What it is |
 | --- | --- | --- |
 | Idea | title, text | what the team is building |
-| Version | sentence, reason, at | one version of an idea: a person's signed sentence and the reason; may replace an earlier version |
+| Version | sentence, reason, at, product, part_notes, drop_reasons | one version of an idea: a person's signed sentence and the reason; may replace an earlier version. `product`, `part_notes` and `drop_reasons` are there only when the signed change carries them (`docs/changes.md`) |
 | Choice | title, text | a design choice: part of a version, or part of another choice |
 | Work | title, at | a task an agent took, under a choice |
 | File | path | a file a piece of work changed, recorded the first time; one item per path (`named_by = "path"`) |
 | Heard | at | an agent heard a version |
 | Person | name | a teammate who can sign; one item per name (`named_by = "name"`) |
 | Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
+
+`part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists them on Version. A copy made with the earlier team file (the saved example's `kinds.toml`) still starts, replays and takes every change that carries none of them; a change that carries one is refused there as invalid ("this copy's kinds have no product on a Version"). To take the new fields a copy is made with the current `kinds/team.toml` (`copy-init --kinds`), which is how the saved example is made again; editing a copy's `kinds.toml` in place stops it starting.
 
 ## The team's links
 | Link | From | To | What it means |
