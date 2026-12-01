@@ -172,7 +172,7 @@ def stop_children():
 
 
 def play_and_serve(label, pace, port):
-    """Plays the example at `pace` into a new folder and serves the played copy; returns (play, folder)."""
+    """Plays the example at `pace` into a new folder and serves the played copy; returns (play, page server, folder)."""
     folder = tempfile.mkdtemp(prefix="screen-stills-", dir=os.environ.get("TMPDIR") or "/tmp")
     folders.append(folder)
     play = start("%s play (pace \"%s\")" % (label, pace),
@@ -195,7 +195,7 @@ def play_and_serve(label, pace, port):
         except Exception:
             return False
     wait_until(answers, "the page server to answer /api/changes", 40, 0.2)
-    return play, folder
+    return play, server, folder
 
 
 # True when the screen in the page has finished drawing: the route's own marks are there, nothing says
@@ -261,7 +261,7 @@ def run(args):
 
             # ---- version 2 signed, theo-codex-1 not heard ----
             port = args.port or free_port()
-            play, folder = play_and_serve("first", PACE_AFTER, port)
+            play, server, folder = play_and_serve("first", PACE_AFTER, port)
             changes = get_json(port, "/api/changes")["changes"]
             wait_until(lambda: len(get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
             changes = get_json(port, "/api/changes")["changes"]
@@ -292,6 +292,7 @@ def run(args):
             moment.append(take(page, out, "graph", "#/graph", {"sel": [".gwrap .gcard", "[data-helper]"]}, port, errors))
             moment.append(take(page, out, "notes", "#/notes", {"notes": True, "sel": []}, port, errors))
             context.close()
+            stop_children_of(server, "first page server")
             stop_children_of(play, "first play")
             clocks = [m for m in moment if m]
             if clocks:
@@ -300,7 +301,7 @@ def run(args):
 
             # ---- version 1 only ----
             port2 = free_port()
-            play2, folder2 = play_and_serve("second", PACE_BEFORE, port2)
+            play2, server2, folder2 = play_and_serve("second", PACE_BEFORE, port2)
             wait_until(lambda: len(get_json(port2, "/api/changes")["changes"]) == 1, "version 1 alone in /api/changes", 60, 0.3)
             context, page = new_page(port2)
             take(page, out, "product-before", "#/product", {"sel": [".pr-lists"]}, port2, errors)
