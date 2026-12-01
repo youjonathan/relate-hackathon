@@ -55,7 +55,7 @@ def test_five_runs_in_a_row_give_the_same_result(kind, tmp_path):
         assert "not heard, line dark" in text and "RESULT: PASS" in text
         # after it is back: told before its next action, in Maya's words, and its line lights
         assert result["told_has_maya_words"], result["told"]
-        assert "by text message; no app for volunteers" in result["told"]
+        assert "Volunteers sign up by text message, not in an app." in result["told"]
         end = result["points"]["after_told"]["helpers"][darkline.WHO["theo"]]
         assert end["heard"] is True and end["lit"] is True
         mid = result["points"]["after_back"]["helpers"][darkline.WHO["theo"]]

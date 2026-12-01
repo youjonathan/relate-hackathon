@@ -136,9 +136,9 @@ def weekend(trio: Trio, rng: random.Random | None, told: list):
     extra()
     first = build_statement(
         "maya", "laptop", V1, IDEA, "volunteers use an app", "the first plan", "", (), (),
-        [("choice-laptop-calendar", V1, "calendar view"), ("choice-laptop-signin", V1, "Google sign-in"),
-         ("choice-laptop-drag", "choice-laptop-calendar", "drag-to-swap"),
-         ("choice-laptop-matching", V1, "shift matching")], "volunteer shift app")
+        [("choice-laptop-calendar", V1, "Calendar view"), ("choice-laptop-signin", V1, "Google sign-in"),
+         ("choice-laptop-drag", "choice-laptop-calendar", "Drag-to-swap"),
+         ("choice-laptop-matching", V1, "Shift tables")], "Shift Match")
     trio.change("laptop", first)
     extra()
     trio.item("laptop", "Agent", "agent-laptop-a1", name="Maya's helper", tool="claude-code")
@@ -154,14 +154,14 @@ def weekend(trio: Trio, rng: random.Random | None, told: list):
     trio.link("cloud", "TOOK", "agent-cloud-a1", "work-cloud-w1")
     extra()
     trio.change("cloud", build_statement(
-        "theo", "cloud", V2, IDEA, "by text message; no app for volunteers",
+        "theo", "cloud", V2, IDEA, "Volunteers sign up by text message, not in an app.",
         "volunteers will not install an app", V1, ["choice-laptop-matching"],
-        ["choice-laptop-calendar", "choice-laptop-signin"], [("choice-cloud-texts", V2, "texts")]))
+        ["choice-laptop-calendar", "choice-laptop-signin"], [("choice-cloud-texts", V2, "Texts")]))
     trio.export_all()
     extra()
     forced("phone")  # the cloud's file comes first: its change waits for the laptop's version
     trio.item("phone", "Agent", "agent-phone-a1", name="Priya's helper", tool="opencode")
-    trio.item("phone", "Work", "work-phone-w1", title="texts")
+    trio.item("phone", "Work", "work-phone-w1", title="Texts")
     trio.link("phone", "SERVES", "work-phone-w1", "choice-cloud-texts")
     trio.link("phone", "TOOK", "agent-phone-a1", "work-phone-w1")
     extra()

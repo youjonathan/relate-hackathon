@@ -113,20 +113,20 @@ def world(tmp_path):
 
 
 def first(version="version-laptop-v1", idea="idea-laptop-i1", sentence="volunteers use an app",
-          reason="the first plan", person=MAYA, copy="laptop", adds=None, idea_title="shift app"):
-    adds = [("choice-laptop-calendar", version, "calendar view"),
+          reason="the first plan", person=MAYA, copy="laptop", adds=None, idea_title="Shift Match"):
+    adds = [("choice-laptop-calendar", version, "Calendar view"),
             ("choice-laptop-signin", version, "Google sign-in"),
-            ("choice-laptop-drag", "choice-laptop-calendar", "drag-to-swap"),
-            ("choice-laptop-matching", version, "shift matching")] if adds is None else adds
+            ("choice-laptop-drag", "choice-laptop-calendar", "Drag-to-swap"),
+            ("choice-laptop-matching", version, "Shift tables")] if adds is None else adds
     return build_statement(person, copy, version, idea, sentence, reason, "", (), (), adds,
                            idea_title)
 
 
-def second(version="version-laptop-v2", sentence="by text message; no app for volunteers",
+def second(version="version-laptop-v2", sentence="Volunteers sign up by text message, not in an app.",
            reason="volunteers will not install an app", goes=("choice-laptop-calendar",
                                                               "choice-laptop-signin"),
            stays=("choice-laptop-matching",), adds=None, person=MAYA, copy="laptop"):
-    adds = [("choice-laptop-texts", version, "texts")] if adds is None else adds
+    adds = [("choice-laptop-texts", version, "Texts")] if adds is None else adds
     return build_statement(person, copy, version, "idea-laptop-i1", sentence, reason,
                            "version-laptop-v1", stays, goes, adds)
 
@@ -159,9 +159,9 @@ def test_a_statement_builds_to_canonical_text_and_parses_back():
     st = parse_statement(text)
     assert (st.person, st.copy, st.version, st.idea) == (MAYA, "laptop", "version-laptop-v1",
                                                          "idea-laptop-i1")
-    assert st.idea_title == "shift app" and st.replaces == "" and st.stays == st.goes == ()
-    assert [a.title for a in st.adds] == ["calendar view", "Google sign-in", "drag-to-swap",
-                                          "shift matching"]
+    assert st.idea_title == "Shift Match" and st.replaces == "" and st.stays == st.goes == ()
+    assert [a.title for a in st.adds] == ["Calendar view", "Google sign-in", "Drag-to-swap",
+                                          "Shift tables"]
     assert changes.to_text(st) == text
     d = json.loads(text)
     assert d["what"] == "change of mind"
@@ -590,7 +590,7 @@ def test_replay_refuses_a_change_whose_assertion_does_not_match_any_slip_passkey
     entry = json.loads(log.read_text())
     stmt = entry["record"]["action"]["statement"]
     # re-sign the record with the carrier key so only the passkey check can catch it
-    action = dict(entry["record"]["action"], statement=stmt.replace("shift app", "shift apq"))
+    action = dict(entry["record"]["action"], statement=stmt.replace("Shift Match", "Shift Matcx"))
     rec = entry["record"]
     entry["record"] = make_record(rec["seq"], rec["copy"], rec["helper"], rec["at"], action,
                                   world.carrier, rec["seen"])
@@ -609,7 +609,7 @@ def test_the_cli_can_draft_an_unsigned_change(world, capsys):
     code = cli.main(["change-draft", str(world.laptop), "--person", MAYA,
                      "--replaces", "version-laptop-v1", "--sentence", "by text message",
                      "--reason", "no app", "--goes", "choice-laptop-calendar", "--goes",
-                     "choice-laptop-signin", "--add", "texts"])
+                     "choice-laptop-signin", "--add", "Texts"])
     out = capsys.readouterr().out
     assert code == 0, out
     drafts = list((Path(world.laptop) / "drafts").glob("version-laptop-*.json"))
@@ -619,7 +619,7 @@ def test_the_cli_can_draft_an_unsigned_change(world, capsys):
     st = parse_statement(text)
     assert st.replaces == "version-laptop-v1" and st.stays == ("choice-laptop-matching",)
     assert st.goes == ("choice-laptop-calendar", "choice-laptop-signin")
-    assert st.adds[0].title == "texts" and st.adds[0].parent == st.version
+    assert st.adds[0].title == "Texts" and st.adds[0].parent == st.version
     # the draft is unsigned: nothing was written to the copy
     laptop = world.open(world.laptop)
     assert kinds_in(laptop, "Version") == ["version-laptop-v1"]
@@ -642,7 +642,7 @@ def test_the_cli_refuses_a_draft_that_does_not_fit(world, capsys):
 # ---- the example team, sorted by the cloud copy; the preview -----------------------------------
 
 def seed_example(world, laptop):
-    """Maya signs versions 1 and 2 of the volunteer shift app; the rest of the example is
+    """Maya signs versions 1 and 2 of the Shift Match; the rest of the example is
     written by an ordinary helper (Choices, Work, Files, Agents and Heard items only)."""
     from gatekeeper import team_example as ex
     ids = {name: f"choice-laptop-{cid.replace('-', '')}" for cid, name in ex.CHOICES}
@@ -656,7 +656,7 @@ def seed_example(world, laptop):
              and p != ex.VERSION_1 and (c, p) not in [(a, b) for a, b in ex.PART_OF
                                                        if b == ex.VERSION_2]]
     text1 = build_statement(MAYA, "laptop", v1, idea, "volunteers use an app", "the first plan",
-                            "", (), (), adds, "volunteer shift app")
+                            "", (), (), adds, "Shift Match")
     assert world.submit(laptop, text1).outcome == "accepted"
 
     def helper(action):
@@ -690,7 +690,7 @@ def seed_example(world, laptop):
     stays = [by_id[c] for c in ("shift-matching", "dashboard", "reminders", "groundwork")]
     text2 = build_statement(MAYA, "laptop", v2, idea, ex.VERSION_2_SENTENCE,
                             "volunteers will not install an app", v1, stays, goes,
-                            [(by_id["texts"], v2, "texts")])
+                            [(by_id["texts"], v2, "Texts")])
     assert world.submit(laptop, text2).outcome == "accepted"
     for aid, *_ in ex.AGENTS:
         if aid != "theo-codex-1":
@@ -737,9 +737,9 @@ def test_the_cloud_copy_sorts_a_signed_version_as_try_does_for_the_example(world
     got = answers(sorted_on(world.cloud, v2))
     assert got == reference_answers(tmp_path)
     assert {n: a for n, (a, _) in got.items()} == {
-        "Priya's first Claude Code helper": "stop", "Theo's first Codex helper": "stop",
-        "Priya's second Claude Code helper": "warning", "Maya's OpenCode helper": "warning",
-        "Theo's second Codex helper": "carry on"}
+        "priya-claude": "stop", "theo-codex-1": "stop",
+        "priya-claude-2": "warning", "maya-opencode": "warning",
+        "theo-codex-2": "carry on"}
 
 
 def test_the_preview_is_what_if_and_saves_nothing(world, tmp_path):
@@ -762,7 +762,7 @@ def test_the_preview_is_what_if_and_saves_nothing(world, tmp_path):
     finally:
         conn.close()
     assert preview == direct
-    assert answers(preview)["Priya's second Claude Code helper"][0] == "stop"
+    assert answers(preview)["priya-claude-2"][0] == "stop"
     assert preview["coverage"]["sorted"] == 5 and preview["draft"] is True
     laptop = world.open(world.laptop)
     assert same_snapshot(snap(laptop), before)
@@ -837,7 +837,7 @@ def test_a_hand_edited_change_still_stops_replay_without_advice_to_rebuild(world
     log = Path(world.laptop) / "changes.jsonl"
     entry = json.loads(log.read_text())
     rec = entry["record"]
-    action = dict(rec["action"], statement=rec["action"]["statement"].replace("shift app", "shift apq"))
+    action = dict(rec["action"], statement=rec["action"]["statement"].replace("Shift Match", "Shift Matcx"))
     entry["record"] = make_record(rec["seq"], rec["copy"], rec["helper"], rec["at"], action,
                                   world.carrier, rec["seen"])
     log.write_text(canonical(entry).decode() + "\n")

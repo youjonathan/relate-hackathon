@@ -22,7 +22,7 @@ The records in the copy's change log that were applied, its own and the received
 - `python -m gatekeeper labels DIR VERSION`: read-only; reads the copy's change log (no graph, no lock, so it works while `up` runs), prints one line per piece of work with its agent and label, then a coverage line. Exit 1 with one plain line if the version is not signed there.
 
 ## Example
-The saved example (`demo/sessions/example/`) played into a fresh copy, labelled against Maya's version 2 ("by text message; no app for volunteers"):
+The saved example (`demo/sessions/example/`) played into a fresh copy, labelled against Maya's version 2 ("Volunteers sign up by text message, not in an app."):
 
 ```
 work-maya-reminders (agent-maya-opencode): built before the change

@@ -6,9 +6,12 @@ add_only = true
 [kinds.Idea]
 fields = ["title", "text"]
 
-# one version of an idea: a person's signed sentence and the reason; may replace an earlier version
+# one version of an idea: a person's signed sentence and the reason; may replace an earlier version.
+# product, part_notes and drop_reasons are written only when the signed change carries them: the
+# product's statement, and texts holding JSON lists of [part id, description] pairs and
+# [part id, reason, words] triples
 [kinds.Version]
-fields = ["sentence", "reason", "at"]
+fields = ["sentence", "reason", "at", "product", "part_notes", "drop_reasons"]
 
 # a design choice: part of a version, or part of another choice
 [kinds.Choice]

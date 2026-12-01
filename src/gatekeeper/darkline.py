@@ -49,8 +49,8 @@ HELPER_OF = {MAYA: "maya-helper", THEO: "theo-helper"}
 SESSION = {MAYA: "3a7a1111-2222-4333-8444-555566667777", THEO: "7e0a1111-2222-4333-8444-555566667777"}
 WHO = {MAYA: "Maya's helper", THEO: "Theo's helper"}
 FIRST_TASK = ("Google sign-in", "signin.py")         # Theo's helper, before the failure
-MEANWHILE_TASK = ("drag-to-swap", ["drag.py", "app.py"])  # Theo's helper, while the gatekeeper is down
-MAYA_TASK = ("reminders", "remind.py")
+MEANWHILE_TASK = ("Drag-to-swap", ["drag.py", "app.py"])  # Theo's helper, while the gatekeeper is down
+MAYA_TASK = ("Reminders", "remind.py")
 
 
 class DarkLineError(Exception):

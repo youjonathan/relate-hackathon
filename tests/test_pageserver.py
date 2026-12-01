@@ -264,7 +264,7 @@ const el = (id) => els[id] || (els[id] = { id, innerHTML: '', style: {}, addEven
 const served = Date.parse('2026-11-28T12:01:00Z');
 const answers = {
   '/api/changes': { changes: opts.noChange ? [] : [{ id: 'version-laptop-q7x2k9ab', sentence: 'Volunteers sign up by text',
-    idea: 'Shift app', signer: 'maya', at: opts.verAt || '2026-11-28T12:00:00Z', current: true }] },
+    idea: 'Shift Match', signer: 'maya', at: opts.verAt || '2026-11-28T12:00:00Z', current: true }] },
   '/api/graph?version=version-laptop-q7x2k9ab': { version: 'version-laptop-q7x2k9ab', items: [], links: [], parts: {},
     paths: [{ helper: 'h1', name: 'Priya helper', answer: 'stop', lit: true, heard_at: '2026-11-28T12:00:07Z',
               path: { items: [], links: [] } },

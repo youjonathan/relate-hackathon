@@ -31,10 +31,10 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.darkline scene ROOT
 `ROOT` is a new, empty folder. The scene can be run again and again, each time in a new folder. It builds two laptop copies, Maya's (where she signs) and Theo's (where his helper works), each with its own `up`, sharing a folder. Then:
 
 1. Maya signs the example's first version (the saved example session's own statement).
-2. Theo's helper takes the task "Google sign-in" and touches `signin.py`; Maya's helper takes "reminders" and touches `remind.py`. The two copies swap records.
+2. Theo's helper takes the task "Google sign-in" and touches `signin.py`; Maya's helper takes "Reminders" and touches `remind.py`. The two copies swap records.
 3. `miss`.
-4. Maya signs version 2, "by text message; no app for volunteers", which drops Google sign-in and calendar view. Maya's helper takes its next step and is told her words.
-5. Kind gatekeeper: Theo's helper keeps working. It takes the task "drag-to-swap" and touches `drag.py` and `app.py`; the hooks note it and tell nothing. Kind helper: nothing is built.
+4. Maya signs version 2, "Volunteers sign up by text message, not in an app.", which drops Google sign-in and Calendar view. Maya's helper takes its next step and is told her words.
+5. Kind gatekeeper: Theo's helper keeps working. It takes the task "Drag-to-swap" and touches `drag.py` and `app.py`; the hooks note it and tell nothing. Kind helper: nothing is built.
 6. `back`. Kind gatekeeper: `up` takes in the notes and the two copies swap records. Kind helper: Theo's helper starts a new session of the same conversation.
 7. Theo's helper's next step: a prompt (kind gatekeeper) or the session start (kind helper). The hook tells it Maya's words. The copies swap records again.
 

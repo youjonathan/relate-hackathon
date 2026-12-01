@@ -42,11 +42,10 @@ NOTES = {  # the five parts of version 2, by the id each has below
 }
 REASONS = {  # the three dropped parts: reason, and the team's words where the design gives them
     "calendarview": ("Volunteers no longer use an app, so there is no calendar to pick from.",
-                     "The calendar goes too then, and the drag thing with it. I'd keep the "
-                     "organizer dashboard."),
+                     "The calendar goes too"),
     "dragtoswap": ("It was part of Calendar view.", ""),
     "googlesignin": ("Volunteers are known by their phone number now.",
-                     "Then we don't need Google sign-in at all."),
+                     "we don't need Google sign-in at all"),
 }
 V1, V2, IDEA = "version-laptop-v1", "version-laptop-v2", "idea-laptop-shiftmatch"
 
@@ -133,7 +132,8 @@ def test_every_statement_in_the_saved_example_parses_and_writes_back_to_the_same
             if action.get("action") == "change_of_mind":
                 st = parse_statement(action["statement"])
                 assert changes.to_text(st) == action["statement"]
-                assert st.product is None and st.part_notes == () and st.drop_reasons == ()
+                assert st.product and st.part_notes
+                assert bool(st.drop_reasons) == (st.replaces != "")
                 seen += 1
     assert seen == 2
 
@@ -268,7 +268,12 @@ def test_replay_and_rebuild_give_the_same_graph_and_a_second_copy_holds_the_same
 
 
 def test_a_copy_made_with_the_old_kinds_file_takes_old_records_and_refuses_the_new_fields(tmp_path):
-    old = load_kinds(EXAMPLE / "kinds.toml")
+    older = TEAM_FILE.read_text().replace(
+        'fields = ["sentence", "reason", "at", "product", "part_notes", "drop_reasons"]',
+        'fields = ["sentence", "reason", "at"]')
+    assert older != TEAM_FILE.read_text()
+    (tmp_path / "older.toml").write_text(older)
+    old = load_kinds(tmp_path / "older.toml")
     assert "product" not in old.fields["Version"]
     st_old = parse_statement(second_text(product=None, notes=[], drops=[]))
     steps = statements_for_change(st_old, MAYA, "person-maya", "2026-11-28T11:02:00Z", old)
@@ -517,7 +522,12 @@ def test_each_drop_reason_takes_its_own_words_once(world, capsys):
 @pytest.fixture(name="old_world")
 def old_world_fixture(tmp_path, monkeypatch):
     """A laptop and a cloud copy made with the earlier team kinds file (no new Version fields)."""
-    monkeypatch.setattr(test_changes, "TEAM_FILE", EXAMPLE / "kinds.toml")
+    older = tmp_path / "older-kinds.toml"
+    older.write_text((EXAMPLE / "kinds.toml").read_text().replace(
+        'fields = ["sentence", "reason", "at", "product", "part_notes", "drop_reasons"]',
+        'fields = ["sentence", "reason", "at"]'))
+    assert older.read_text() != (EXAMPLE / "kinds.toml").read_text()
+    monkeypatch.setattr(test_changes, "TEAM_FILE", older)
     w = World(tmp_path)
     gk = w.open(w.laptop)
     assert "product" not in gk.copy.kinds.fields["Version"]

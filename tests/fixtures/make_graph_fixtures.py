@@ -1,8 +1,8 @@
 """Writes the two graph fixtures the Bloom tests read.
 
   graph-example.json  the example's real /api/graph?version=version-maya-2 answer, plus `parts`
-                      (the data does not carry it yet): dropped = calendar view, drag-to-swap, Google sign-in;
-                      new = texts; kept = the rest.
+                      (the data does not carry it yet): dropped = Calendar view, Drag-to-swap, Google sign-in;
+                      new = Texts; kept = the rest.
   graph-short.json    the example with its helpers renamed to 5-8 characters ("Codex 2"), so a helper's second line is
                       wider than its name
   graph-large.json    a larger graph in the same shape: 12 helpers, 20 parts, tasks under them, names up to 40
@@ -28,8 +28,8 @@ def example():
         with PageData(tmp + "/play/maya") as pd:
             g = pd.graph("version-maya-2")
     names = {i["id"]: i["name"] for i in g["items"] if i["kind"] == "Choice"}
-    dropped = {"calendar view", "drag-to-swap", "Google sign-in"}
-    g["parts"] = {cid: ("dropped" if n in dropped else "new" if n == "texts" else "kept") for cid, n in names.items()}
+    dropped = {"Calendar view", "Drag-to-swap", "Google sign-in"}
+    g["parts"] = {cid: ("dropped" if n in dropped else "new" if n == "Texts" else "kept") for cid, n in names.items()}
     return g
 
 
@@ -64,7 +64,7 @@ def large():
 
     item(V, "Version", "version-big-5")
     item(OLD, "Version", "version-big-4")
-    item("idea-big", "Idea", "volunteer shift app")
+    item("idea-big", "Idea", "Shift Match")
     item("person-big", "Person", "maya")
     link(V, OLD, "REPLACES"); link(V, "idea-big", "OF"); link(OLD, "idea-big", "OF")
     link(V, "person-big", "SIGNED_BY"); link(OLD, "person-big", "SIGNED_BY")
@@ -75,7 +75,7 @@ def large():
         ("p03", "Google sign-in", "dropped", None, None),
         ("p04", "Reminders", "kept", None, "p03"),
         ("p05", "Shift tables", "kept", None, None),
-        ("p06", "Organizer dashboard", "kept", None, None),
+        ("p06", "Dashboard", "kept", None, None),
         ("p07", "Texts", "new", None, None),
         ("p08", "Text reply handling for volunteers", "new", "p07", None),
         ("p09", "Groundwork", "kept", None, None),
@@ -111,11 +111,11 @@ def large():
 
     # (helper name, tool, part id, work name, extra)  extra: None, ("file", other helper index) or ("needs", needed part)
     helpers = [
-        ("Maya's OpenCode helper", "p01", "Calendar view", None),
-        ("Priya's first Claude Code helper", "p02", "Drag-to-swap", None),
-        ("Priya's second Claude Code helper", "p06", "Organizer dashboard", ("file", 3)),
-        ("Theo's first Codex helper (sign-in)", "p03", "Google sign-in", None),
-        ("Theo's second Codex helper", "p05", "Shift tables", None),
+        ("maya-opencode", "p01", "Calendar view", None),
+        ("priya-claude", "p02", "Drag-to-swap", None),
+        ("priya-claude-2", "p06", "Dashboard", ("file", 3)),
+        ("theo-codex-1", "p03", "Google sign-in", None),
+        ("theo-codex-2", "p05", "Shift tables", None),
         ("Dana's Claude Code helper for texts", "p07", "Texts", ("file", 7)),
         ("Dana's second Claude Code helper (texts)", "p08", "Text reply handling for volunteers", None),
         ("Omar's Cursor helper", "p15", "Shift swap by text", None),

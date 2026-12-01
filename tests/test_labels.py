@@ -31,14 +31,14 @@ def link(name, a, b):
 def change(version, replaces, copy, idea_title=None):
     text = build_statement("theo", copy, version, IDEA, "by text message", "no app", replaces,
                            ("choice-laptop-matching",) if replaces else (), (),
-                           [] if replaces else [("choice-laptop-matching", version, "shift matching")],
+                           [] if replaces else [("choice-laptop-matching", version, "Shift tables")],
                            idea_title)
     return {"action": "change_of_mind", "statement": text, "assertion": {}, "credential": "x"}
 
 
 def base(extra_laptop=()):
     """Laptop: its first version (laptop 1), an agent, a piece of work serving the choice."""
-    return [rec("laptop", 1, change(V1, "", "laptop", "volunteer shift app"), helper="maya"),
+    return [rec("laptop", 1, change(V1, "", "laptop", "Shift Match"), helper="maya"),
             *extra_laptop]
 
 

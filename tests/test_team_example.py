@@ -46,7 +46,7 @@ def test_the_facts():
     items = {a["item_id"]: a for a in acts if a["action"] == "add_item"}
     links = {(a["link"], a["from_id"], a["to_id"]) for a in acts if a["action"] == "add_link"}
     v2 = items[team_example.VERSION_2]["fields"]
-    assert v2["sentence"] == "by text message; no app for volunteers"
+    assert v2["sentence"] == "Volunteers sign up by text message, not in an app."
     assert v2["at"] == "2026-11-28T11:02:00Z"
     assert ("REPLACES", "version-2", "version-1") in links
     assert {t for (k, f, t) in links if k == "DROPS" and f == "version-2"} == {"calendar-view", "google-sign-in"}

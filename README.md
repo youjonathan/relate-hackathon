@@ -4,7 +4,7 @@ When a person signs a change of mind, every AI helper on every laptop is told at
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper, is the only thing that writes to it.
 
-The story used throughout is a small team: Maya, Theo and Priya are building a volunteer shift app for a food bank. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. In the saved example these helpers are scripted records, not live AI sessions. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
+The story used throughout is a small team: Maya, Theo and Priya are building Shift Match, which a food bank uses to fill its volunteer shifts. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. In the saved example these helpers are scripted records, not live AI sessions. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
 
 ## Try it
 
@@ -36,14 +36,14 @@ Shows each saved record arriving, 20 times faster than it was first written (the
 The start of `./try`'s output (the full report also lists the queries for warnings, carry on, not heard and heard late):
 
 ```
-Version 2 (the current version of the volunteer shift app), signed by Maya: "by text message; no app for volunteers"
-It drops: calendar view, drag-to-swap, Google sign-in.
+Version 2 (the current version of the Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
+It drops: Calendar view, Drag-to-swap, Google sign-in.
 
 STOP: 2 of 5 helpers
-  Priya's first Claude Code helper (work: "drag-to-swap"): its work serves "drag-to-swap", dropped by version 2
-    version 2 -DROPS-> choice "calendar view" <-PART_OF- choice "drag-to-swap" <-SERVES- work "drag-to-swap" <-TOOK- Priya's first Claude Code helper
-  Theo's first Codex helper (work: "Google sign-in"): its work serves "Google sign-in", dropped by version 2
-    version 2 -DROPS-> choice "Google sign-in" <-SERVES- work "Google sign-in" <-TOOK- Theo's first Codex helper
+  priya-claude (work: "Drag-to-swap"): its work serves "Drag-to-swap", dropped by version 2
+    version 2 -DROPS-> choice "Calendar view" <-PART_OF- choice "Drag-to-swap" <-SERVES- work "Drag-to-swap" <-TOOK- priya-claude
+  theo-codex-1 (work: "Google sign-in"): its work serves "Google sign-in", dropped by version 2
+    version 2 -DROPS-> choice "Google sign-in" <-SERVES- work "Google sign-in" <-TOOK- theo-codex-1
   The query (with $v = 'version-maya-2', $frontier = the choices just found):
     MATCH (c:Choice)-[:PART_OF]->(p)
     ...
@@ -53,7 +53,7 @@ and its last lines:
 
 ```
 HEARD LATE version 2: 1 of 5 helpers
-  Theo's first Codex helper: heard at 11:08:00, 6 min after the change
+  theo-codex-1: heard at 11:08:00, 6 min after the change
   The query (with $v = 'version-maya-2'):
     ...
 
@@ -62,13 +62,13 @@ HEARD LATE version 2: 1 of 5 helpers
 
 ## What happens in the example
 
-Maya first signed "Shift Match: an app where volunteers pick food-bank shifts". Then she signs version 2: "by text message; no app for volunteers". It drops the calendar view, "drag-to-swap" (which sits under the calendar view) and Google sign-in. `./try` sorts the five helpers:
+Maya first signed "Volunteers pick food-bank shifts on a calendar, in an app." Then she signs version 2: "Volunteers sign up by text message, not in an app." It drops Calendar view, "Drag-to-swap" (which sits under Calendar view) and Google sign-in. `./try` sorts the five helpers:
 
-- **Stop (2 of 5):** Priya's first Claude Code helper, working on "drag-to-swap", and Theo's first Codex helper, working on "Google sign-in". Their tasks no longer exist in version 2.
-- **Warned (2 of 5):** Maya's OpenCode helper, because "reminders" needs "Google sign-in", which is dropped; and Priya's second Claude Code helper, because its "dashboard" work changed `app.py`, a file that the dropped "drag-to-swap" and "Google sign-in" work also changed.
-- **Carries on (1 of 5):** Theo's second Codex helper, working on "shift matching", which version 2 keeps.
+- **Stop (2 of 5):** priya-claude, working on "Drag-to-swap", and theo-codex-1, working on "Google sign-in". Their tasks no longer exist in version 2.
+- **Warned (2 of 5):** maya-opencode, because "Reminders" needs "Google sign-in", which is dropped; and priya-claude-2, because its "Dashboard" work changed `app.py`, a file that the dropped "Drag-to-swap" and "Google sign-in" work also changed.
+- **Carries on (1 of 5):** theo-codex-2, working on "Shift tables", which version 2 keeps.
 - **Has not heard (0 of 5):** all five have heard version 2 by the end of the example.
-- **Heard late (1 of 5):** Theo's first Codex helper heard version 2 at 11:08:00, six minutes after Maya signed it at 11:02:00; the other four heard seven seconds after. A hearing 30 seconds or more after the signing counts as late. The example ends with that one helper hearing six minutes late.
+- **Heard late (1 of 5):** theo-codex-1 heard version 2 at 11:08:00, six minutes after Maya signed it at 11:02:00; the other four heard seven seconds after. A hearing 30 seconds or more after the signing counts as late. The example ends with that one helper hearing six minutes late.
 
 For each answer the report prints the path the change travels, from the version to the helper, and the Cypher query that found it. Stop, warned, carry on, not heard and heard late overlap (one helper can be in two of them), so the counts add to more than 5; each count is "of 5 helpers".
 

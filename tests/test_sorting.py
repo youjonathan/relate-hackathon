@@ -69,13 +69,13 @@ def test_the_example_answers(conn):
     assert answers(res) == EXPECTED
     by = {a["id"]: a for a in res["agents"]}
     assert res["version"]["signer"] == "Maya"
-    assert res["version"]["sentence"] == "by text message; no app for volunteers"
+    assert res["version"]["sentence"] == "Volunteers sign up by text message, not in an app."
     # warnings say which way and name the file or the needed choice
     why = by["priya-claude-2"]["why"]
     assert {w["way"] for w in why} == {"shared file"} and {w["file"] for w in why} == {"app.py"}
     assert {d["choice"] for w in why for d in w["dropped"]} == {"drag-to-swap", "google-sign-in"}
     assert [(w["way"], w["needed"]) for w in by["maya-opencode"]["why"]] == [("needs", "google-sign-in")]
-    assert by["priya-claude-1"]["works"][0]["title"] == "drag-to-swap"
+    assert by["priya-claude-1"]["works"][0]["title"] == "Drag-to-swap"
     # heard
     assert {a["id"] for a in res["agents"] if not a["heard"]} == {"theo-codex-1"}
     assert by["theo-codex-2"]["heard_at"] == "2026-11-28T11:02:07Z"
@@ -485,7 +485,7 @@ def test_what_if_in_a_fork_uses_only_that_versions_choices(conn):
     stay = [r for r in sorting.live_choices(conn) if r["version"] == "v3a"]
     assert {r["id"] for r in stay} == {"shift-matching", "dashboard"}
     a = by_id(res)
-    assert a["theo-codex-2"]["answer"] == "carry on"      # shift matching stays in the draft
+    assert a["theo-codex-2"]["answer"] == "carry on"      # Shift tables stays in the draft
     assert a["maya-opencode"]["answer"] == "warning"      # live under v3b, which still stands: not a stop
 
 

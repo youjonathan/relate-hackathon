@@ -221,7 +221,7 @@ def test_an_older_up_still_tells_the_helper_and_asks_for_a_restart(world, ups):
         out, err = run_front(world, front.dir, "PostToolUse", write_tool(folder_of(world) / "x.py"))
         assert "restart `up`" in err and err.count("restart") == 1
         # the helper is told, as it is by a current `up`, and the first line says what to do
-        assert "by text message; no app for volunteers" in context(out) and "stop:" in context(out)
+        assert "Volunteers sign up by text message, not in an app." in context(out) and "stop:" in context(out)
         assert "unheard" in front.seen
         out, err = run_front(world, front.dir, "SessionStart", {"source": "startup"}, session="77777777-aaaa-0000-0000-000000000000")
         assert "restart `up`" in err and "The choices that are live now" in context(out)

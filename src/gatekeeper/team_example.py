@@ -1,4 +1,4 @@
-"""The scripted weekend: Maya, Theo and Priya's volunteer shift app, as plain actions.
+"""The scripted weekend: Maya, Theo and Priya's Shift Match, as plain actions.
 
 Every item and link uses only the names in `kinds/team.toml`. Every time in this file
 is part of the scripted example, not a real clock. The actions have the same form as
@@ -10,34 +10,35 @@ the team's kinds file.
 from .schema import IDENTIFIER, ITEM_ID
 
 IDEA = "shift-app"
+IDEA_TITLE = "Shift Match"
 VERSION_1 = "version-1"
 VERSION_2 = "version-2"
 # scripted: Maya signs version 2 at 11:02, and the helpers that hear it do so seven seconds later
 VERSION_2_AT = "2026-11-28T11:02:00Z"
 HEARD_AT = "2026-11-28T11:02:07Z"
-VERSION_2_SENTENCE = "by text message; no app for volunteers"
+VERSION_2_SENTENCE = "Volunteers sign up by text message, not in an app."
 
 PEOPLE = {"maya": "Maya", "theo": "Theo", "priya": "Priya"}
 
 # (item id, name, tool, person)
 AGENTS = [
-    ("priya-claude-1", "Priya's first Claude Code helper", "claude-code", "priya"),
-    ("priya-claude-2", "Priya's second Claude Code helper", "claude-code", "priya"),
-    ("theo-codex-1", "Theo's first Codex helper", "codex", "theo"),
-    ("theo-codex-2", "Theo's second Codex helper", "codex", "theo"),
-    ("maya-opencode", "Maya's OpenCode helper", "opencode", "maya"),
+    ("priya-claude-1", "priya-claude", "claude-code", "priya"),
+    ("priya-claude-2", "priya-claude-2", "claude-code", "priya"),
+    ("theo-codex-1", "theo-codex-1", "codex", "theo"),
+    ("theo-codex-2", "theo-codex-2", "codex", "theo"),
+    ("maya-opencode", "maya-opencode", "opencode", "maya"),
 ]
 
 # (item id, title)
 CHOICES = [
     ("google-sign-in", "Google sign-in"),
-    ("calendar-view", "calendar view"),
-    ("drag-to-swap", "drag-to-swap"),
-    ("shift-matching", "shift matching"),
-    ("dashboard", "dashboard"),
-    ("reminders", "reminders"),
-    ("groundwork", "groundwork"),
-    ("texts", "texts"),
+    ("calendar-view", "Calendar view"),
+    ("drag-to-swap", "Drag-to-swap"),
+    ("shift-matching", "Shift tables"),
+    ("dashboard", "Dashboard"),
+    ("reminders", "Reminders"),
+    ("groundwork", "Groundwork"),
+    ("texts", "Texts"),
 ]
 
 # (choice, version or choice it is part of)
@@ -51,12 +52,12 @@ PART_OF = [
 
 # (work id, title, agent, choice it serves, files it changed)
 WORK = [
-    ("work-drag-to-swap", "drag-to-swap", "priya-claude-1", "drag-to-swap",
+    ("work-drag-to-swap", "Drag-to-swap", "priya-claude-1", "drag-to-swap",
      ["calendar.py", "dates.py", "drag.py", "app.py"]),
     ("work-google-sign-in", "Google sign-in", "theo-codex-1", "google-sign-in", ["signin.py", "app.py"]),
-    ("work-shift-matching", "shift matching", "theo-codex-2", "shift-matching", ["tables.py"]),
-    ("work-dashboard", "dashboard", "priya-claude-2", "dashboard", ["dashboard.py", "app.py"]),
-    ("work-reminders", "reminders", "maya-opencode", "reminders", ["remind.py"]),
+    ("work-shift-matching", "Shift tables", "theo-codex-2", "shift-matching", ["tables.py"]),
+    ("work-dashboard", "Dashboard", "priya-claude-2", "dashboard", ["dashboard.py", "app.py"]),
+    ("work-reminders", "Reminders", "maya-opencode", "reminders", ["remind.py"]),
 ]
 
 
@@ -74,7 +75,7 @@ def _link(link: str, from_id: str, to_id: str) -> dict:
 
 def example_actions() -> list[dict]:
     a: list[dict] = []
-    a.append(_item("Idea", IDEA, title="volunteer shift app"))
+    a.append(_item("Idea", IDEA, title=IDEA_TITLE))
     for pid, name in PEOPLE.items():
         a.append(_item("Person", pid, name=name))
     a.append(_item("Version", VERSION_1))

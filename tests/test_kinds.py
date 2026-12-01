@@ -291,7 +291,7 @@ def test_team_copy_serves_team_kinds_and_refuses_shop_kinds(team):
         assert gk.slip_errors == []
         out = gk.submit(LAPTOP, add("version-laptop-1", "Version", sentence="by text", reason="r"))
         assert out.outcome == "accepted", out
-        assert gk.submit(LAPTOP, add("choice-laptop-1", "Choice", title="reminders",
+        assert gk.submit(LAPTOP, add("choice-laptop-1", "Choice", title="Reminders",
                                      text="t")).outcome == "accepted"
         assert gk.submit(LAPTOP, link("PART_OF", "choice-laptop-1", "version-laptop-1")).outcome == "accepted"
         task = gk.submit(LAPTOP, add("task-laptop-1", "Task", title="x"))

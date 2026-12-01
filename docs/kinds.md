@@ -65,7 +65,7 @@ A copy checks everything by its own kinds file, not by the repo's.
 | Person | name | a teammate who can sign; one item per name (`named_by = "name"`) |
 | Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
 
-`part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists each of them on Version; drafting, preview and storing all refuse such a change on a copy without them, with the same line ("this copy's kinds have no product on a Version, so it takes no change that carries one"), before anyone is asked for a passkey. A copy made with the earlier team file (the saved example's `kinds.toml`) starts, replays and takes every change that carries none of them. A copy needs the team kinds file with the three fields (`kinds/team.toml`, `copy-init --kinds`) to take a change that carries them; editing a copy's `kinds.toml` in place stops it starting.
+`part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists each of them on Version; drafting, preview and storing all refuse such a change on a copy without them, with the same line ("this copy's kinds have no product on a Version, so it takes no change that carries one"), before anyone is asked for a passkey. A copy made with the earlier team file (`kinds/team.toml` with the three fields taken off Version) starts, replays and takes every change that carries none of them. A copy needs the team kinds file with the three fields (`kinds/team.toml`, `copy-init --kinds`) to take a change that carries them; editing a copy's `kinds.toml` in place stops it starting.
 
 ## The team's links
 | Link | From | To | What it means |
@@ -96,10 +96,10 @@ A change of mind adds a new Version. It has a REPLACES link to the version it re
 An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time.
 
 ## Example
-On the volunteer shift app, Maya signs version 2, "by text message; no app for volunteers". It drops the choices "calendar view" and "Google sign-in".
+On Shift Match, Maya signs version 2, "Volunteers sign up by text message, not in an app." It drops the choices "Calendar view" and "Google sign-in".
 
-- "drag-to-swap" is a choice nested under "calendar view", so it goes too.
-- "dashboard", "shift matching" and "reminders" stay, each with a PART_OF link to version 2.
-- "reminders" NEEDS "Google sign-in".
+- "Drag-to-swap" is a choice nested under "Calendar view", so it goes too.
+- "Dashboard", "Shift tables" and "Reminders" stay, each with a PART_OF link to version 2.
+- "Reminders" NEEDS "Google sign-in".
 
-In the graph, version 2 has a REPLACES link to version 1 and a SIGNED_BY link to Maya, and two DROPS links: to "calendar view" and to "Google sign-in". Version 1 is no longer current. "Calendar view" and "Google sign-in" are not live, and "drag-to-swap" is not live because its parent is dropped.
+In the graph, version 2 has a REPLACES link to version 1 and a SIGNED_BY link to Maya, and two DROPS links: to "Calendar view" and to "Google sign-in". Version 1 is no longer current. "Calendar view" and "Google sign-in" are not live, and "Drag-to-swap" is not live because its parent is dropped.
