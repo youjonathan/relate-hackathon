@@ -79,10 +79,13 @@ V2_PART_NOTES = {
     "shift-matching": "Where shifts and sign-ups are kept.",
     "groundwork": "The project's setup.",
 }
-# (part, reason, the team's words it came from); the design gives no words for Drag-to-swap
+# (part, reason, the team's words it came from), as the design's suggested change maps them: Calendar
+# view's words are Priya's, Google sign-in's are Theo's, and Drag-to-swap has none ("goes with
+# Calendar view"). Maya's "Nobody at the food bank is going to install an app." belongs to the change
+# as a whole, not to a part, so it is no part's words.
 V2_DROP_REASONS = [
     ("calendar-view", "Volunteers no longer use an app, so there is no calendar to pick from.",
-     "Nobody at the food bank is going to install an app."),
+     "The calendar goes too"),
     ("drag-to-swap", "Dropped with Calendar view.", ""),
     ("google-sign-in", "Volunteers are known by their phone number now.", "we don't need Google sign-in at all"),
 ]

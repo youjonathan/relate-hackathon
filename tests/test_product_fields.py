@@ -42,11 +42,10 @@ NOTES = {  # the five parts of version 2, by the id each has below
 }
 REASONS = {  # the three dropped parts: reason, and the team's words where the design gives them
     "calendarview": ("Volunteers no longer use an app, so there is no calendar to pick from.",
-                     "The calendar goes too then, and the drag thing with it. I'd keep the "
-                     "organizer dashboard."),
+                     "The calendar goes too"),
     "dragtoswap": ("It was part of Calendar view.", ""),
     "googlesignin": ("Volunteers are known by their phone number now.",
-                     "Then we don't need Google sign-in at all."),
+                     "we don't need Google sign-in at all"),
 }
 V1, V2, IDEA = "version-laptop-v1", "version-laptop-v2", "idea-laptop-shiftmatch"
 
@@ -523,7 +522,12 @@ def test_each_drop_reason_takes_its_own_words_once(world, capsys):
 @pytest.fixture(name="old_world")
 def old_world_fixture(tmp_path, monkeypatch):
     """A laptop and a cloud copy made with the earlier team kinds file (no new Version fields)."""
-    monkeypatch.setattr(test_changes, "TEAM_FILE", EXAMPLE / "kinds.toml")
+    older = tmp_path / "older-kinds.toml"
+    older.write_text((EXAMPLE / "kinds.toml").read_text().replace(
+        'fields = ["sentence", "reason", "at", "product", "part_notes", "drop_reasons"]',
+        'fields = ["sentence", "reason", "at"]'))
+    assert older.read_text() != (EXAMPLE / "kinds.toml").read_text()
+    monkeypatch.setattr(test_changes, "TEAM_FILE", older)
     w = World(tmp_path)
     gk = w.open(w.laptop)
     assert "product" not in gk.copy.kinds.fields["Version"]
