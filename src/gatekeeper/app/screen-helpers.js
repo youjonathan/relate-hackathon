@@ -41,9 +41,11 @@
     return (h.works || []).map(function (w) { return w.title; }).filter(Boolean).join(', ');
   }
 
-  // The pill of the current version: Stopped, Warned, Carried on, or "Not heard yet" (dashed amber).
+  // The pill of the current version: Stopped, Warned, Carried on, or "Not heard yet" (dashed grey for the
+  // first 30 seconds, dashed amber once the frame calls the helper late).
   function pillOf(row) {
-    return notHeard(row) ? U.pill('attn', 'Not heard yet') : U.pill(row.kind, WORD_OF[row.kind]);
+    if (row.kind === 'soon') return '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
+    return row.kind === 'late' ? U.pill('attn', 'Not heard yet') : U.pill(row.kind, WORD_OF[row.kind]);
   }
   function secsOf(row) {   // the table's Heard cell: seconds to hear, or the wait
     if (row.wait == null) return null;

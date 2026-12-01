@@ -123,6 +123,8 @@ def test_every_column_with_each_pill_and_the_waits():
 def test_a_helper_before_the_late_mark_waits_too():
     out = run(now="2026-11-28T11:02:10Z")
     assert "waiting 10 s" in out["screen"]
+    assert '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>' in out["screen"]
+    assert "pill attn" not in out["screen"]
 
 
 def test_built_before_it_heard_shows_a_dash_for_none_and_the_number_otherwise():
