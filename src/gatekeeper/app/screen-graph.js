@@ -9,6 +9,7 @@
 
   var selection = null;   // null (automatic), {type: 'card'} or {type: 'helper', id}
   var els = {};
+  var kept = null;   // the screen's own elements, kept while another screen is shown, so the drawing keeps its place
 
   function helperRecord(ctx, id) {
     var list = ctx.helpers && ctx.helpers.helpers;
@@ -203,6 +204,11 @@
   }
 
   function mount(el) {
+    if (kept && el.appendChild) {   // back on the Graph: the same drawing area, so the opening light does not play again
+      el.appendChild(kept.view);
+      els = kept.els;
+      return;
+    }
     el.innerHTML =
       '<div class="split" id="graphview"><div class="canvas" id="canvas"><div class="halo"></div>' +
       '<div class="gwrap" id="gwrap"></div>' +
@@ -219,19 +225,18 @@
       '</div><aside class="props" id="props" style="width:288px"></aside></div>';
     ['canvas', 'gwrap', 'toastbox', 'props'].forEach(function (id) { els[id] = el.querySelector('#' + id); });
     els.canvas.addEventListener('click', onCanvasClick);
+    if (el.firstChild) kept = { view: el.firstChild, els: els };
   }
 
-  function unmount() {
-    if (window.Bloom && typeof window.Bloom.render === 'function' && els.gwrap) {
-      try { window.Bloom.render(els.gwrap, null); } catch (e) { console.error('Bloom.render failed: ' + e); }
-    }
+  function unmount() {   // the drawing is not cleared: Bloom keeps what it drew, and the elements are kept for the next visit
     els = {};
   }
 
   function renderBloom(ctx, pick) {
     if (!window.Bloom || typeof window.Bloom.render !== 'function') return;
     var ver = ctx.ver, graph = ctx.graph, work = ctx.work;
-    if (!ver || !graph || !work) {   // nothing to draw: Bloom clears its own area
+    if (ver && (!graph || !work)) return;   // the newest version's graph is on its way: the drawing stays as it is
+    if (!ver) {   // no change signed: Bloom clears its own area
       try { window.Bloom.render(els.gwrap, null); } catch (e) { console.error('Bloom.render failed: ' + e); }
       return;
     }

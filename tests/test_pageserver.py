@@ -247,8 +247,6 @@ def test_every_app_file_is_in_the_table_and_is_on_disk(server):
     assert APP_FILES == {**STATIC, "bloom.js": "text/javascript"}
     for name in STATIC:
         assert (APP / name).is_file(), name
-    for name in ("screen-product.css", "screen-change.css", "screen-helpers.css", "screen-new.css", "screen-notes.css"):
-        assert (APP / name).read_bytes() == b"", name  # each screen's own CSS starts empty
     page = call_full(port, "/")[2].decode("utf-8")
     for name in STATIC:
         if name != "index.html":
@@ -309,7 +307,29 @@ def run_app(spec=None, *screens):
     return out
 
 
-STUBS = [f"screen-{n}.js" for n in SCREENS if n != "graph"]
+STUBS_JS = r"""
+// test-only stand-ins for the five screens other than the Graph: not built, with the design's top bars
+var crumbs = {
+  product: ['product', '<div class="crumb"><span>Product</span></div><span class="grow"></span>', 'Search'],
+  change: ['', '<div class="crumb"><span>Product</span><span class="sep">›</span><span>How it got here</span></div><span class="grow"></span>', 'Search'],
+  helpers: ['helpers', '<div class="crumb"><span>AI helpers</span></div><span class="grow"></span>', 'Find a helper'],
+  'new': ['notes', '<div class="crumb"><span>Notes</span><span class="sep">›</span><span>New change</span></div><span class="grow"></span>', null],
+  notes: ['notes', '<div class="crumb"><span>Notes</span></div><span class="grow"></span>', 'Search']
+};
+Object.keys(crumbs).forEach(function (name) {
+  var c = crumbs[name];
+  App.screen(name, { built: false, nav: c[0], topbar: function () { return c[1] + (c[2] ? App.util.topRight(c[2]) : ''); } });
+});
+"""
+
+
+@pytest.fixture(scope="session")
+def STUBS(tmp_path_factory):
+    """The test's own stand-ins for the five other screens (a file named screen-stubs.js), so the frame is tested
+    whether or not the real screens are built."""
+    f = tmp_path_factory.mktemp("stubs") / "screen-stubs.js"
+    f.write_text(STUBS_JS, encoding="utf-8")
+    return [f]
 
 
 def lit(out):
@@ -381,7 +401,7 @@ PROBE = r"""
 // a test screen: shows what the frame hands it, and (for 'notes') watches an address
 ['product', 'change', 'helpers', 'new', 'notes'].forEach(function (name) {
   App.screen(name, {
-    built: true, nav: name === 'change' ? 'product' : name === 'new' ? 'notes' : name,
+    built: true, nav: name === 'change' ? '' : name === 'new' ? 'notes' : name,
     topbar: function (ctx) { return '<div class="crumb">' + App.util.esc(name) + '</div>'; },
     mount: function (el, ctx) { window.mounted = (window.mounted || 0) + 1; if (name === 'notes') App.watch('/api/probe', 1500, function () {}); },
     draw: function (el, ctx) {
@@ -411,18 +431,18 @@ def probed(out):
     return json.loads(re.search(r"<pre>(.*)</pre>", out["screen"], re.S).group(1).replace("&quot;", '"'))
 
 
-def test_each_hash_shows_its_screen_and_lights_its_row():
+def test_each_hash_shows_its_screen_and_lights_its_row(STUBS):
     cases = [("", "graph", "#/graph"), ("#/graph", "graph", "#/graph"), ("#/product", "product", "#/product"),
-             ("#/product/part-1", "product", "#/product"), ("#/change/version-1", "change", "#/product"),
+             ("#/product/part-1", "product", "#/product"), ("#/change/version-1", "change", None),
              ("#/helpers", "helpers", "#/helpers"), ("#/helpers/h2", "helpers", "#/helpers"),
              ("#/new", "new", "#/notes"), ("#/notes", "notes", "#/notes"),
              ("#/nothing", "graph", "#/graph"), ("#/", "graph", "#/graph"), ("#/%E0%A4%A", "graph", "#/graph"),
-             ("#/change/%E0%A4%A", "change", "#/product")]  # a malformed part in a known route
+             ("#/change/%E0%A4%A", "change", None)]  # a malformed part in a known route
     for hash_, screen, row in cases:
         out = run_app({"hash": hash_}, *STUBS)
         if hash_ == "#/change/%E0%A4%A":   # an undecodable id is an unknown hash
             screen, row = "graph", "#/graph"
-        assert lit(out) == [row], (hash_, lit(out))
+        assert lit(out) == ([row] if row else []), (hash_, lit(out))
         assert ('class="split"' in out["screen"]) == (screen == "graph"), hash_
         if screen != "graph":
             assert "This screen is not built yet." in out["screen"], hash_
@@ -484,13 +504,97 @@ def test_app_watch_keeps_the_last_good_answer_when_a_fetch_fails(tmp_path):
       draw: function (el) { el.innerHTML = JSON.stringify([window.w && window.w.last(), window.seen]); } });""", encoding="utf-8")
     good = run_app({"hash": "#/notes", "answers": {"/api/probe": {"n": 1}}}, f)
     assert json.loads(good["screen"]) == [{"n": 1}, [{"n": 1}]]
-    gone = run_app({"hash": "#/notes", "answers": {"/api/probe": {"n": 1}}, "steps": [{"fire": 1500}]}, f)
-    assert json.loads(gone["screen"])[0] == {"n": 1}
     bad = run_app({"hash": "#/notes"}, f)   # no such address: 404 on every try
     assert json.loads(bad["screen"]) == [None, None]
+    # a good answer, then a fetch that fails, then one that answers 500, then a good one again
+    answers = {"/api/probe": [{"n": 1}, {"$fail": True}, {"$status": 500, "$body": {"n": 9}}, {"n": 2}]}
+    out = run_app({"hash": "#/notes", "answers": answers, "steps": [{"fire": 1500}, {"fire": 1500}, {"fire": 1500}]}, f)
+    shown = [json.loads(st["screen"]) for st in out["steps"]]
+    assert shown[0] == [{"n": 1}, [{"n": 1}]]                  # the failed fetch: the last good answer stays, onAnswer not called
+    assert shown[1] == [{"n": 1}, [{"n": 1}]]                  # a 500 is a failure too
+    assert shown[2] == [{"n": 2}, [{"n": 1}, {"n": 2}]]        # and the next good one is taken
+    assert out["fetched"].count("/api/probe") == 4
 
 
-def test_a_data_go_click_navigates_and_the_stub_shows_its_screen():
+def test_a_hash_with_a_trailing_slash_has_no_empty_param_and_a_changed_param_does_not_mount_again(probe):
+    assert probed(run_app({"hash": "#/helpers/"}, probe))["params"] == []
+    assert probed(run_app({"hash": "#/helpers/h2/"}, probe))["params"] == ["h2"]
+    assert probed(run_app({"hash": "#/helpers/h2"}, probe))["params"] == ["h2"]
+    out = run_app({"hash": "#/change/a", "steps": [{"hash": "#/change/b"}, {"eval": "window.mounted"},
+                                                    {"hash": "#/notes"}, {"eval": "window.mounted"}]}, probe)
+    assert probed({"screen": out["steps"][0]["screen"]})["params"] == ["b"]   # draw sees the new params
+    assert out["values"] == [1, 2]   # mount ran once for the screen, not for a change of params; again on a new screen
+
+
+def test_screen_def_gives_the_registered_definition_so_a_screen_can_hang_functions_on_it(tmp_path):
+    f = tmp_path / "screen-d.js"
+    f.write_text("""var def = { built: false, nav: 'notes', topbar: function () { return ''; } };
+      def.twice = function (n) { return n * 2; };
+      App.screen('notes', def);""", encoding="utf-8")
+    out = run_app({"steps": [{"eval": "App.screenDef('notes').twice(21)"}, {"eval": "App.screenDef('nope')"},
+                             {"eval": "App.screenDef('notes') === App.screenDef('notes')"},
+                             {"eval": "({a: [1, undefined], b: 'x'})"}, {"eval": "Promise.resolve(5)"}, {"eval": "nothere()"}]}, f)
+    assert out["values"] == [42, None, True, {"a": [1, None], "b": "x"}, 5, None]
+    assert out["steps"][0]["value"] == 42 and "evalError" in out["steps"][5] and "nothere" in out["steps"][5]["evalError"]
+
+
+EVENTS_JS = """
+App.screen('notes', { built: true, nav: 'notes', topbar: function () { return ''; },
+  mount: function (el) {
+    window.log = [];
+    el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-act]');
+      window.log.push(['click', b ? b.getAttribute('data-act') : null, e.target.getAttribute('nope'), e.target.closest('.x, button.y[data-a="1"]') ? 'm' : '-']);
+    });
+    el.addEventListener('input', function (e) { window.log.push(['input', e.target.value, e.target.getAttribute('id')]); });
+    el.addEventListener('keydown', function (e) { window.log.push(['key', e.key, e.ctrlKey, e.metaKey, e.shiftKey, e.altKey]); if (e.key === 'Enter') e.preventDefault(); });
+    document.addEventListener('keydown', window.onDoc = function (e) { window.log.push(['doc', e.key]); });
+    window.addEventListener('keydown', function (e) { window.log.push(['win', e.key]); });
+  },
+  unmount: function () { document.removeEventListener('keydown', window.onDoc); },
+  draw: function (el) {} });
+"""
+
+
+def test_synthesized_click_input_and_keydown_reach_the_screens_listeners_and_the_key_listeners_on_the_page(tmp_path):
+    f = tmp_path / "screen-e.js"
+    f.write_text(EVENTS_JS, encoding="utf-8")
+    steps = [{"click": {"attrs": {"data-act": "save", "class": "x b"}}},
+             {"click": {"attrs": {"class": "q"}}},
+             {"click": {"tag": "button", "attrs": {"class": "y", "data-a": "1"}}},
+             {"input": {"attrs": {"id": "f"}, "value": "hello"}},
+             {"keydown": {"key": "Enter", "ctrl": True, "meta": True}},
+             {"keydown": {"key": "a", "shift": True, "alt": True}},
+             {"eval": "window.log"}, {"click": {"attrs": {"data-go": "#/graph"}}}]
+    out = run_app({"hash": "#/notes", "steps": steps}, f)
+    log = out["values"][0]
+    assert log == [["click", "save", None, "m"], ["click", None, None, "-"], ["click", None, None, "m"],
+                   ["input", "hello", "f"],
+                   ["key", "Enter", True, True, False, False], ["doc", "Enter"], ["win", "Enter"],
+                   ["key", "a", False, False, True, True], ["doc", "a"], ["win", "a"]]
+    assert out["steps"][4]["prevented"] is True and out["steps"][5]["prevented"] is False
+    assert "prevented" not in out["steps"][6]
+    assert out["hash"] == "#/graph"   # the click rose to the page's own handler: data-go navigates
+    gone = run_app({"hash": "#/notes", "steps": [{"hash": "#/graph"}, {"keydown": {"key": "z"}}, {"eval": "window.log"}]}, f)
+    assert ["doc", "z"] not in gone["values"][0] and ["win", "z"] in gone["values"][0]   # a removed listener is not called
+
+
+def test_an_answer_may_be_a_list_used_one_per_fetch_and_post_paths_answer_with_a_status(tmp_path):
+    two = {"changes": []}
+    answers = {"/api/changes": [two, {"$fail": True}], "/api/w": [{"$status": 409, "$body": {"ok": False, "reason": "no"}}, {"ok": True}]}
+    out = run_app({"answers": answers, "steps": [{"post": "/api/w", "body": {"a": 1}}, {"post": "/api/w", "body": {"a": 2}},
+                                                 {"post": "/api/w", "body": {"a": 3}}, {"fire": 1000}, {"fire": 1000}]})
+    assert [st.get("fetched") for st in out["steps"]][0] is not None
+    assert out["posted"] == [{"path": "/api/w", "body": '{"a":1}'}, {"path": "/api/w", "body": '{"a":2}'},
+                             {"path": "/api/w", "body": '{"a":3}'}]
+    assert out["postResult"] == {"status": 200, "body": {"ok": True}}   # the last entry repeats
+    first = run_app({"answers": answers, "steps": [{"post": "/api/w"}]})
+    assert first["postResult"] == {"status": 409, "body": {"ok": False, "reason": "no"}}
+    failing = run_app({"answers": {"/api/w": {"$fail": True}}, "steps": [{"post": "/api/w"}]})
+    assert "error" in failing["postResult"]
+
+
+def test_a_data_go_click_navigates_and_the_stub_shows_its_screen(STUBS):
     out = run_app({"steps": [{"click": "#/notes"}]}, *STUBS)
     assert out["hash"] == "#/notes" and lit(out) == ["#/notes"]
     assert "This screen is not built yet." in out["screen"]
@@ -504,7 +608,7 @@ def test_every_side_bar_row_is_a_data_go_link():
     assert "data-route" not in sb
 
 
-def test_top_rights_new_change_goes_to_new_on_every_screen():
+def test_top_rights_new_change_goes_to_new_on_every_screen(STUBS):
     for hash_ in ("#/graph", "#/product", "#/change/v", "#/helpers", "#/notes"):
         out = run_app({"hash": hash_}, *STUBS)
         assert '<span class="btn" data-go="#/new">' in out["tb"] and "New change<kbd>C</kbd>" in out["tb"], hash_
@@ -515,7 +619,7 @@ def test_top_rights_new_change_goes_to_new_on_every_screen():
     assert out["hash"] == "#/new" and lit(out) == ["#/notes"] and "Notes" in out["tb"] and "New change" in out["tb"]
 
 
-def test_each_stub_shows_the_frame_its_top_bar_and_the_not_built_line():
+def test_each_stub_shows_the_frame_its_top_bar_and_the_not_built_line(STUBS):
     tops = {"#/product": "Product", "#/change/v": "How it got here", "#/helpers": "AI helpers",
             "#/new": "New change", "#/notes": "Notes"}
     for hash_, word in tops.items():
@@ -534,12 +638,40 @@ def test_the_foot_row_shows_the_person_above_the_synced_line_or_nothing():
     assert "Theo" in run_app({"person": "theo"})["sb"] and "you</span>" in run_app({"person": "theo"})["sb"]
 
 
-def test_the_graph_screen_leaves_its_drawing_area_when_left():
+def drawn(out):
+    """Bloom's renders from the first drawing on (before any change has arrived Bloom is asked to clear its empty area)."""
+    first = next(i for i, r in enumerate(out["renders"]) if r is not None)
+    return out["renders"][first:]
+
+
+def test_the_graph_screen_leaves_its_drawing_and_the_opening_light_does_not_play_again_on_return(STUBS):
     out = run_app({"steps": [{"hash": "#/notes"}]}, *STUBS)
-    assert out["renders"][-1] is None   # unmount clears Bloom's area
-    assert 'class="split"' not in out["screen"]
-    back = run_app({"steps": [{"hash": "#/notes"}, {"hash": "#/graph"}]}, *STUBS)
-    assert 'class="split"' in back["screen"] and back["renders"][-1] is not None
+    assert out["renders"][-1] is not None   # leaving does not clear Bloom's memory
+    assert None not in drawn(out) and 'class="split"' not in out["screen"]
+    back = run_app({"verAt": "2026-11-28T12:01:00Z", "steps": [{"hash": "#/notes"}, {"hash": "#/graph"}]}, *STUBS)
+    assert 'class="split"' in back["screen"] and back["renders"][-1] is not None and None not in drawn(back)
+    # the same drawing area is drawn again, so Bloom has already drawn it: one intro only, at the first drawing
+    assert back["intros"].count(True) == 1 and back["intros"][0] is True and len(back["intros"]) == len(drawn(back))
+    assert back["els"]["gwrap"] == ""   # and nothing emptied it
+    # a screen that is built after a first visit and left again keeps its own place the same way
+    twice = run_app({"steps": [{"hash": "#/notes"}, {"hash": "#/graph"}, {"hash": "#/notes"}, {"hash": "#/graph"}]}, *STUBS)
+    assert twice["intros"].count(True) == 1 and None not in drawn(twice)
+
+
+def test_the_graph_keeps_its_drawing_while_the_newest_versions_graph_is_on_its_way():
+    new = "version-laptop-new"
+    first = {"changes": [{"id": "version-laptop-q7x2k9ab", "sentence": "Volunteers sign up by text", "idea": "Shift Match",
+                          "signer": "maya", "at": "2026-11-28T12:00:00Z", "current": True, "replaces": []}]}
+    second = {"changes": [{"id": new, "sentence": "Sign up by app", "idea": "Shift Match", "signer": "maya",
+                           "at": "2026-11-28T12:05:00Z", "current": True, "replaces": ["version-laptop-q7x2k9ab"]}] + first["changes"]}
+    second["changes"][1] = dict(second["changes"][1], current=False)
+    out = run_app({"answers": {"/api/changes": [first, second]}, "steps": [{"fire": 1000}, {"fire": 1000}, {"interval": True}]})
+    # the second answer names a version whose graph (404 here) has not arrived: the drawing is not touched or emptied
+    assert drawn(out) and None not in drawn(out)
+    assert len(out["renders"]) == out["steps"][0]["renders"] == out["steps"][2]["renders"]
+    assert out["fetched"].count("/api/graph?version=" + new) >= 1
+    # no change signed at all: Bloom is asked to clear its own area
+    assert run_app({"noChange": True})["renders"][-1] is None
 
 
 def test_a_failed_fetch_is_kept_out_and_post_answers_status_and_body():
