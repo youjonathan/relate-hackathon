@@ -644,6 +644,7 @@ class Gatekeeper:
         from . import sorting  # a read-only question; imported here so the writer needs it only now
         changes.require_kinds(self.copy.kinds)
         st = changes.parse_statement(statement_text)
+        changes.require_fields(st, self.copy.kinds)
         changes.check_facts(st, self._store.change_facts(st), self.copy.name)
         if (big := changes.size_problem(statement_text, st.person, self.copy.name)) is not None:
             raise changes.ChangeError(big)

@@ -7,6 +7,7 @@ back and refuses anything else, and `check_facts` checks it against what a copy'
 
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -27,6 +28,8 @@ NEEDED_LINKS = (("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
 
 _BASE_KEYS = {"what", "person", "copy", "version", "idea", "sentence", "reason", "replaces",
               "stays", "goes", "adds"}
+# keys a statement may also carry; each is written only when it holds something
+_OPTIONAL_KEYS = {"idea_title", "product", "part_notes", "drop_reasons"}
 _SUFFIX = re.compile(r"[a-z0-9]+")
 
 
@@ -43,6 +46,22 @@ class NewChoice:
 
 
 @dataclass(frozen=True)
+class PartNote:
+    """A short description of one part of the new version (kept or new)."""
+    part: str
+    text: str
+
+
+@dataclass(frozen=True)
+class DropReason:
+    """Why one part is dropped by the new version, and the team's words it came from ("" if
+    none are given)."""
+    part: str
+    reason: str
+    words: str
+
+
+@dataclass(frozen=True)
 class Statement:
     person: str
     copy: str
@@ -55,6 +74,9 @@ class Statement:
     stays: tuple[str, ...]
     goes: tuple[str, ...]
     adds: tuple[NewChoice, ...]
+    product: str | None = None  # what the product is as of this version
+    part_notes: tuple[PartNote, ...] = ()
+    drop_reasons: tuple[DropReason, ...] = ()
 
 
 def _dict(st: Statement) -> dict:
@@ -64,17 +86,36 @@ def _dict(st: Statement) -> dict:
          "adds": [f"{a.id}|{a.parent}|{a.title}" for a in st.adds]}
     if st.idea_title is not None:
         d["idea_title"] = st.idea_title
+    if st.product is not None:
+        d["product"] = st.product
+    if st.part_notes:
+        d["part_notes"] = [f"{n.part}|{n.text}" for n in sorted(st.part_notes, key=lambda n: n.part)]
+    if st.drop_reasons:
+        d["drop_reasons"] = [f"{r.part}|{r.reason}|{r.words}"
+                             for r in sorted(st.drop_reasons, key=lambda r: r.part)]
     return d
 
 
 def build_statement(person: str, copy: str, version: str, idea: str, sentence: str,
                     reason: str, replaces: str = "", stays=(), goes=(), adds=(),
-                    idea_title: str | None = None) -> str:
-    """The canonical text of a change of mind. `adds` is a list of `(id, parent, title)`.
-    `stays` and `goes` are written sorted. Raises `ChangeError` if the arguments are not a
-    well-formed statement."""
+                    idea_title: str | None = None, product: str | None = None,
+                    part_notes=(), drop_reasons=()) -> str:
+    """The canonical text of a change of mind. `adds` is a list of `(id, parent, title)`,
+    `part_notes` a list of `(part id, text)` and `drop_reasons` a list of `(part id, reason,
+    words)`. `stays`, `goes`, `part_notes` and `drop_reasons` are written sorted. Raises
+    `ChangeError` if the arguments are not a well-formed statement."""
+    for kind, parts in (("part note", [n[0] for n in part_notes]),
+                        ("drop reason", [r[0] for r in drop_reasons])):
+        for part in parts:  # the part id ends at the first bar, so a bar in it moves the text
+            if not isinstance(part, str) or not ITEM_ID.fullmatch(part):
+                raise ChangeError(f"the part id in a {kind} is not a valid item id: {part!r}")
+    for _, why, _ in drop_reasons:
+        if "|" in why:  # the words that follow are split off at the first two bars
+            raise ChangeError("the reason for dropping a part holds no '|' (the team's words may)")
     st = Statement(person, copy, version, idea, idea_title, sentence, reason, replaces,
-                   tuple(stays), tuple(goes), tuple(NewChoice(*a) for a in adds))
+                   tuple(stays), tuple(goes), tuple(NewChoice(*a) for a in adds), product,
+                   tuple(PartNote(*n) for n in part_notes),
+                   tuple(DropReason(*r) for r in drop_reasons))
     text = passkeys.canonical_statement(_dict(st)).decode("utf-8")
     parse_statement(text)  # never build a text that no copy would read
     return text
@@ -85,6 +126,14 @@ def _text(value, what: str, limit: bool = True) -> str:
         raise ChangeError(f"{what} must be text")
     if limit and not is_value(value):
         raise ChangeError(f"{what} is too long (at most {MAX_TEXT} characters) or not valid text")
+    return value
+
+
+def _plain(value, what: str) -> str:
+    """Text for one of the three product fields: as `_text`, and no control characters."""
+    _text(value, what)
+    if any(unicodedata.category(ch) == "Cc" for ch in value):
+        raise ChangeError(f"{what} holds a control character")
     return value
 
 
@@ -117,9 +166,10 @@ def parse_statement(text) -> Statement:
         raise ChangeError("a statement is an object")
     if d.get("what") != WHAT:
         raise ChangeError(f"the statement is not a {WHAT}")
-    if d.keys() - {"idea_title"} != _BASE_KEYS:
+    if d.keys() - _OPTIONAL_KEYS != _BASE_KEYS:
         raise ChangeError("a change of mind needs exactly: " + ", ".join(sorted(_BASE_KEYS))
-                          + " (and idea_title for an idea's first version)")
+                          + " (and idea_title for an idea's first version; product, part_notes "
+                          "and drop_reasons when given)")
     person, copy = _text(d["person"], "person"), _text(d["copy"], "copy")
     if not HELPER_NAME.fullmatch(person):
         raise ChangeError("the person's name is not a valid name")
@@ -168,8 +218,93 @@ def parse_statement(text) -> Statement:
     named = [version, idea, *stays, *goes, *ids, *([replaces] if replaces else [])]
     if len(set(named)) != len(named):
         raise ChangeError("the statement uses one id for two things")
-    return Statement(person, copy, version, idea, idea_title, sentence, reason, replaces,
-                     stays, goes, tuple(adds))
+    product = None
+    if "product" in d:
+        product = _plain(d["product"], "the product statement")
+        if not product.strip():
+            raise ChangeError("the product statement is empty")
+    notes, drops = _part_notes(d.get("part_notes")), _drop_reasons(d.get("drop_reasons"))
+    st = Statement(person, copy, version, idea, idea_title, sentence, reason, replaces,
+                   stays, goes, tuple(adds), product, notes, drops)
+    for what, stored in (("part_notes", stored_part_notes(st)),
+                         ("drop_reasons", stored_drop_reasons(st))):
+        if stored is not None and not is_value(stored):
+            raise ChangeError(f"the {what} together are too long to keep (at most {MAX_TEXT} "
+                              "characters as saved)")
+    return st
+
+
+def _entries(raw, what: str) -> list[list[str]] | None:
+    if raw is None:
+        return None
+    if (not isinstance(raw, list) or not raw or len(raw) > MAX_ITEMS
+            or not all(isinstance(e, str) for e in raw)):
+        raise ChangeError(f"{what} is a list of 1 to {MAX_ITEMS} entries, or left out")
+    return raw
+
+
+def _part_notes(raw) -> tuple[PartNote, ...]:
+    out: list[PartNote] = []
+    for entry in _entries(raw, "part_notes") or []:
+        part, bar, text = entry.partition("|")
+        if not bar or not ITEM_ID.fullmatch(part):
+            raise ChangeError("each part note is <part id>|<text>")
+        _plain(text, f"the note for part {part}")
+        if not text.strip():
+            raise ChangeError(f"the note for part {part} is empty")
+        out.append(PartNote(part, text))
+    if len({n.part for n in out}) != len(out):
+        raise ChangeError("part_notes gives one part two notes")
+    return tuple(out)
+
+
+def _drop_reasons(raw) -> tuple[DropReason, ...]:
+    out: list[DropReason] = []
+    for entry in _entries(raw, "drop_reasons") or []:
+        parts = entry.split("|", 2)
+        if len(parts) != 3 or not ITEM_ID.fullmatch(parts[0]):
+            raise ChangeError("each drop reason is <part id>|<reason>|<the team's words, or "
+                              "nothing>")
+        part, reason, words = parts
+        _plain(reason, f"the reason for dropping part {part}")
+        _plain(words, f"the words behind dropping part {part}")
+        if not reason.strip():
+            raise ChangeError(f"the reason for dropping part {part} is empty")
+        out.append(DropReason(part, reason, words))
+    if len({r.part for r in out}) != len(out):
+        raise ChangeError("drop_reasons gives one part two reasons")
+    return tuple(out)
+
+
+def stored_part_notes(st: Statement) -> str | None:
+    """The part notes as the Version item keeps them: a text holding a JSON list of `[part id,
+    text]` pairs sorted by part id (the kinds file has no list type); None when there are none."""
+    if not st.part_notes:
+        return None
+    return json.dumps([[n.part, n.text] for n in sorted(st.part_notes, key=lambda n: n.part)],
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def stored_drop_reasons(st: Statement) -> str | None:
+    """The drop reasons as the Version item keeps them: a text holding a JSON list of `[part
+    id, reason, words]` triples sorted by part id; None when there are none."""
+    if not st.drop_reasons:
+        return None
+    return json.dumps([[r.part, r.reason, r.words]
+                       for r in sorted(st.drop_reasons, key=lambda r: r.part)],
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def name_parts(refs: list[str], adds: list[tuple[str, str, str]]) -> list[str]:
+    """Part ids for what a person typed: an id, or the title of a part added in the same draft
+    (`adds` as `(id, parent, title)`). A title that two added parts share is refused."""
+    out = []
+    for ref in refs:
+        found = [a[0] for a in adds if a[2] == ref]
+        if len(found) > 1:
+            raise ChangeError(f"{ref!r} is the title of more than one part added here; use an id")
+        out.append(found[0] if found else ref)
+    return out
 
 
 def to_text(st: Statement) -> str:
@@ -211,6 +346,17 @@ def require_kinds(kinds: Kinds) -> None:
                               "takes no change of mind")
 
 
+def require_fields(st: Statement, kinds: Kinds) -> None:
+    """A statement that carries `product`, `part_notes` or `drop_reasons` is valid only on a
+    copy whose kinds file lists each of them on Version (`docs/kinds.md`); the line is the one
+    `cypher.statements_for_change` gives when it stores one."""
+    for name, value in (("product", st.product), ("part_notes", st.part_notes),
+                        ("drop_reasons", st.drop_reasons)):
+        if value and name not in kinds.fields["Version"]:
+            raise ChangeError(f"this copy's kinds have no {name} on a Version, so it "
+                              "takes no change that carries one (docs/kinds.md)")
+
+
 @dataclass(frozen=True)
 class ChangeFacts:
     """What a copy's graph says about the items a statement names (`Store.change_facts`)."""
@@ -219,6 +365,9 @@ class ChangeFacts:
     replaced_choices: frozenset[str]  # the choices PART_OF the replaced version
     replaced_idea: str | None  # the Idea the replaced version is OF
     idea_versions: int  # how many Versions are OF the idea
+    # only worked out when the statement has part notes or drop reasons
+    kept_parts: frozenset[str] = frozenset()  # live under the new version, from the replaced one
+    dropped_parts: frozenset[str] = frozenset()  # dropped by the new version, nested ones too
 
 
 def ids_named(st: Statement) -> list[str]:
@@ -280,3 +429,14 @@ def check_facts(st: Statement, facts: ChangeFacts, copy_name: str) -> None:
             raise ChangeError(f"the parent {a.parent} of new choice {a.id} is not the new "
                               "version, a choice that stays or an earlier new choice")
         allowed_parents.add(a.id)
+    live = set(facts.kept_parts) | {a.id for a in st.adds}
+    for n in st.part_notes:
+        if n.part in facts.dropped_parts:
+            raise ChangeError(f"part {n.part} is dropped by this change, so it takes a reason, "
+                              "not a description")
+        if n.part not in live:
+            raise ChangeError(f"there is no part {n.part} in this version to describe")
+    for r in st.drop_reasons:
+        if r.part not in facts.dropped_parts:
+            raise ChangeError(f"part {r.part} is not dropped by this change, so it takes no "
+                              "reason for dropping")

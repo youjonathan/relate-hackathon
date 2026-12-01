@@ -8,7 +8,7 @@ Nothing here talks to Relate.
 from . import actions
 from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField, Facts,
                        InvalidAction, RemoveItem, RemoveLink)
-from .changes import Statement
+from .changes import Statement, stored_drop_reasons, stored_part_notes
 from .kinds import Kinds
 from .schema import IDENTIFIER, SHOP
 
@@ -118,7 +118,15 @@ def statements_for_change(st: Statement, person: str, person_id: str, at: str,
 
     if st.idea_title is not None:
         item("Idea", st.idea, {"title": st.idea_title})
-    item("Version", st.version, {"sentence": st.sentence, "reason": st.reason, "at": at})
+    fields = {"sentence": st.sentence, "reason": st.reason, "at": at}
+    for name, value in (("product", st.product), ("part_notes", stored_part_notes(st)),
+                        ("drop_reasons", stored_drop_reasons(st))):
+        if value is not None:
+            if name not in kinds.fields["Version"]:
+                raise InvalidAction(f"this copy's kinds have no {name} on a Version, so it "
+                                    "takes no change that carries one (docs/kinds.md)")
+            fields[name] = value
+    item("Version", st.version, fields)
     link("OF", "Version", st.version, "Idea", st.idea)
     if st.replaces:
         link("REPLACES", "Version", st.version, "Version", st.replaces)
