@@ -1,15 +1,19 @@
 """Records the app's Graph screen on the saved example: a 60-second video and one still.
 
 Run from the repo root:
-    /opt/miniconda3/bin/python tools/graph-recording/record.py OUT_DIR [--seconds 60] [--port N] [--check-only]
+    /opt/miniconda3/bin/python tools/graph-recording/record.py OUT_DIR [--seconds 60] [--port N] [--check-only] [--browser PATH]
 
 It plays demo/sessions/example into a new folder under $TMPDIR at the pace below, serves the
 played copy with the page server, drives headless Chromium on the Graph screen, takes the still
-at the first moment a helper is drawn late, and cuts the video with ffmpeg. It imports nothing
+at the first moment a helper is drawn late, captures the page with the browser's own screencast
+and cuts the video from those frames with ffmpeg. It imports nothing
 from src/; any Python with Playwright runs it (tools/graph-recording/README.md).
 """
 import argparse
 import datetime
+import glob
+import base64
+import shutil
 import json
 import os
 import re
@@ -35,9 +39,12 @@ LIMIT = 90         # seconds any single wait may take
 WIDTH, HEIGHT = 1440, 900
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
 FFPROBE = "/opt/homebrew/bin/ffprobe"
+CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
+SHELL_PATH = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 REPO = os.getcwd()
 
 children = []      # (name, Popen), stopped in the end
+frame_dirs = []    # the tool's own temporary folders of screencast frames, deleted in the end
 
 
 class Failure(Exception):
@@ -87,13 +94,73 @@ class PlayLog:
                 self.first[m.group(1)] = now
 
 
+class Screencast:
+    """The browser's own screencast: each frame is kept with the time the browser gave it."""
+
+    def __init__(self, page, folder):
+        self.page, self.folder, self.frames, self.queue = page, folder, [], []
+        self.cdp = page.context.new_cdp_session(page)
+        self.cdp.on("Page.screencastFrame", lambda f: self.queue.append(f))
+        self.clock = time.time() - time.monotonic()    # the browser stamps frames in wall-clock seconds
+        self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 90, "maxWidth": WIDTH,
+                                               "maxHeight": HEIGHT, "everyNthFrame": 1})
+
+    def pump(self, ms=0):
+        """Lets the browser's events arrive, saves the frames that came and acknowledges each."""
+        self.page.wait_for_timeout(ms)
+        while self.queue:
+            f = self.queue.pop(0)
+            path = os.path.join(self.folder, "%06d.jpg" % len(self.frames))
+            with open(path, "wb") as fh:
+                fh.write(base64.b64decode(f["data"]))
+            self.frames.append((f["metadata"]["timestamp"] - self.clock, path))
+            self.cdp.send("Page.screencastFrameAck", {"sessionId": f["sessionId"]})
+
+    def refresh(self):
+        """A still page sends no frames; starting the screencast again sends the page as it stands now."""
+        self.cdp.send("Page.stopScreencast")
+        self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 90, "maxWidth": WIDTH,
+                                               "maxHeight": HEIGHT, "everyNthFrame": 1})
+        self.pump(300)
+
+    def stop(self):
+        self.pump(100)
+        self.cdp.send("Page.stopScreencast")
+
+
+cast = None    # the Screencast, once the page is open
+
+
+interrupted = []   # set by the SIGTERM and SIGINT handlers; the waits below raise it in ordinary code
+
+
+def check_interrupt():
+    if interrupted:
+        raise KeyboardInterrupt()
+
+
+def nap(seconds):
+    """Waits in pieces of about 100 ms, so a stop signal is acted on at once, never inside Playwright's own wait."""
+    end = time.monotonic() + seconds
+    while True:
+        left = end - time.monotonic()
+        if left <= 0:
+            break
+        if cast:
+            cast.pump(int(min(left, 0.1) * 1000) or 1)
+        else:
+            time.sleep(min(left, 0.1))
+        check_interrupt()
+    check_interrupt()
+
+
 def wait_until(test, what, limit=LIMIT, step=0.05):
     end = time.monotonic() + limit
     while time.monotonic() < end:
         got = test()
         if got:
             return time.monotonic()
-        time.sleep(step)
+        nap(step)
     raise Failure("Gave up after %d s waiting for %s." % (limit, what))
 
 
@@ -152,6 +219,49 @@ LABEL_OVERLAPS = """() => {
 }"""
 
 
+def pick_browser(pw, given):
+    """Returns (executable path or None, one line saying which browser and why)."""
+    if given:
+        if not os.path.isfile(given):
+            raise Failure("The browser given with --browser does not exist: %s" % given)
+        return given, "Using the browser given with --browser: %s." % given
+    own = re.search(r"-(\d+)/", pw.chromium.executable_path)
+    mine = os.path.join(CACHE, "chromium_headless_shell-%s" % own.group(1), SHELL_PATH) if own else ""
+    if os.path.isfile(mine):
+        return None, "Using Playwright's own Chromium headless shell (build %s)." % own.group(1)
+    builds = sorted(glob.glob(os.path.join(CACHE, "chromium_headless_shell-*", SHELL_PATH)),
+                    key=lambda p: int(re.search(r"shell-(\d+)/", p).group(1)))
+    if not builds:
+        raise Failure("No Chromium headless shell found in %s; install one with Playwright or give one with --browser PATH." % CACHE)
+    return builds[-1], ("Using the newest Chromium headless shell in Playwright's cache, build %s, because Playwright's own "
+                        "(build %s) is not there." % (re.search(r"shell-(\d+)/", builds[-1]).group(1), own.group(1) if own else "?"))
+
+
+def make_video(frames, folder, anchor, seconds, video_path):
+    """Holds each frame until the next one's time, from `anchor` for `seconds`, and encodes it with ffmpeg."""
+    if not frames:
+        raise Failure("The browser's screencast gave no frames.")
+    end = anchor + seconds
+    cut = [(max(t, anchor), p) for t, p in frames if t < end]
+    if cut and cut[0][0] > anchor:
+        cut[0] = (anchor, cut[0][1])
+    cut = [(t, p) for i, (t, p) in enumerate(cut) if i == len(cut) - 1 or cut[i + 1][0] > t]
+    listing = os.path.join(folder, "frames.txt")
+    with open(listing, "w") as fh:
+        for i, (t, p) in enumerate(cut):
+            nxt = cut[i + 1][0] if i + 1 < len(cut) else end
+            fh.write("file '%s'\nduration %.6f\n" % (p, nxt - t))
+        fh.write("file '%s'\n" % cut[-1][1])
+    cmd = [FFMPEG, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
+           "-vf", "fps=30,scale=%d:%d:in_range=full:out_range=limited,format=yuv420p" % (WIDTH, HEIGHT), "-frames:v", str(int(round(seconds * 30))),
+           "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", video_path]
+    subprocess.run(cmd, check=True)
+    probe = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-count_frames",
+                            "-show_entries", "stream=codec_name,width,height,r_frame_rate,nb_read_frames,pix_fmt:format=duration",
+                            "-of", "default=nw=1", video_path], capture_output=True, text=True).stdout.split()
+    return probe
+
+
 def stop_children():
     for name, p in reversed(children):
         if p.poll() is None:
@@ -208,16 +318,18 @@ def run(args):
     say("The page server answers /api/changes.")
 
     from playwright.sync_api import sync_playwright
-    video_dir = tempfile.mkdtemp(prefix="graph-recording-video-", dir=os.environ.get("TMPDIR") or "/tmp")
+    global cast
+    frame_dir = tempfile.mkdtemp(prefix="graph-recording-frames-", dir=os.environ.get("TMPDIR") or "/tmp")
+    frame_dirs.append(frame_dir)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
+        exe, why = pick_browser(pw, args.browser)
+        say(why)
+        browser = pw.chromium.launch(headless=True, executable_path=exe)
         try:
-            opts = dict(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
-            if not args.check_only:
-                opts.update(record_video_dir=video_dir, record_video_size={"width": WIDTH, "height": HEIGHT})
-            context = browser.new_context(**opts)
-            t_video0 = time.monotonic()
+            context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
             page = context.new_page()
+            if not args.check_only:
+                cast = Screencast(page, frame_dir)
             page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
             page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
             page.goto("http://localhost:%d/#/graph" % port)
@@ -227,6 +339,9 @@ def run(args):
             ev["graph"] = wait_until(lambda: state()["helpers"] > 0, "the page to draw the graph")
             if SIGN_TIME in log.first:
                 raise Failure("The page drew the graph only after the %s signing; the pace gives it too little time." % SIGN_TIME)
+            nap(1.0)
+            if cast:
+                cast.refresh()
             say("The page shows the graph before the change (%s)." % state()["tag"])
             ev["sign"] = wait_until(lambda: SIGN_TIME in log.first, "the %s signing in the play" % SIGN_TIME)
             ev["sign"] = log.first[SIGN_TIME]
@@ -237,7 +352,7 @@ def run(args):
             ev["four"] = wait_until(lambda: len(state()["lit"]) == 4 and state()["late"] == 0 and len(state()["dark"]) == 1,
                                     "four helpers drawn lit and one waiting")
             ev["late"] = wait_until(lambda: state()["late"] >= 1, "a helper drawn late")
-            time.sleep(0.3)
+            nap(0.3)
             page.screenshot(path=still_path)
             say("Saved the still %s at the first late helper." % still_path)
 
@@ -273,30 +388,26 @@ def run(args):
                 if ev["back"] + HOLD_MIN > anchor + args.seconds:
                     raise Failure("The events do not fit in %g s: the late helper's line lights at %.1f s and %g s more are needed."
                                   % (args.seconds, ev["back"] - anchor, HOLD_MIN))
-                time.sleep(max(0.0, end - time.monotonic()))
+                nap(max(0.0, end - time.monotonic()))
             events = [(k, ev[k] - (anchor if not args.check_only else ev["sign"] - PRE)) for k in
                       ("graph", "sign", "v2", "four", "late", "hearing", "back") if k in ev]
             if FOUR_TIME in log.first:
                 events.append(("four heard (play line)", log.first[FOUR_TIME] - (ev["sign"] - PRE)))
             events.sort(key=lambda e: e[1])
             say("Events, in seconds from the video's start: " + ", ".join("%s %.1f" % e for e in events))
+            if cast:
+                cast.stop()
+                cast_frames = list(cast.frames)
             context.close()
         finally:
             browser.close()
+            cast = None
     say("Page console errors: %s." % ("none" if not [e for e in errors if e.startswith(("console", "page error"))]
                                       else "; ".join(e for e in errors if e.startswith(("console", "page error")))))
 
     if not args.check_only:
-        webm = [os.path.join(video_dir, f) for f in os.listdir(video_dir) if f.endswith(".webm")][0]
-        offset = anchor - t_video0
-        cmd = [FFMPEG, "-y", "-loglevel", "error", "-i", webm, "-ss", "%.3f" % offset, "-t", "%g" % args.seconds,
-               "-vf", "fps=30,tpad=stop_mode=clone:stop_duration=2,scale=%d:%d,format=yuv420p" % (WIDTH, HEIGHT), "-c:v", "libx264", "-preset", "medium",
-               "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", video_path]
-        subprocess.run(cmd, check=True)
-        probe = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-count_frames",
-                                "-show_entries", "stream=codec_name,width,height,r_frame_rate,nb_read_frames,pix_fmt:format=duration",
-                                "-of", "default=nw=1", video_path], capture_output=True, text=True).stdout.split()
-        say("Made the video %s (cut from %.1f s into the recording): %s." % (video_path, offset, ", ".join(probe)))
+        video = make_video(cast_frames, frame_dirs[-1], anchor, args.seconds, video_path)
+        say("Made the video %s from %d screencast frames: %s." % (video_path, len(cast_frames), ", ".join(video)))
     say("The played folder is left at %s." % folder)
     return errors, still_path, video_path
 
@@ -306,9 +417,11 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("--seconds", type=float, default=60)
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     ap.add_argument("--check-only", action="store_true", help="run the example to the first late helper and the checks; save no video")
     args = ap.parse_args()
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    signal.signal(signal.SIGTERM, lambda *_: interrupted.append("TERM"))
+    signal.signal(signal.SIGINT, lambda *_: interrupted.append("INT"))
     code = 0
     try:
         errors, still, video = run(args)
@@ -328,6 +441,8 @@ def main():
     finally:
         if not stop_children():
             code = 1
+        for d in frame_dirs:
+            shutil.rmtree(d, ignore_errors=True)
     sys.exit(code)
 
 
