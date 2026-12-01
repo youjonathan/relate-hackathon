@@ -165,7 +165,22 @@ class AppWrites:
                                  "not a change of mind is not listed)"}
 
     def get_draft(self, draft_id: str) -> tuple[int, dict]:
-        return 200, self._draft(draft_id).to_dict()
+        """One draft with its product statement, part descriptions and drop reasons in the
+        shape `pagedata` gives a version's (the part names also cover parts the draft adds)."""
+        draft = self._draft(draft_id)
+        st = draft.statement
+        row = {"id": draft.id, "product": st.product,
+               "part_notes": changes.stored_part_notes(st),
+               "drop_reasons": changes.stored_drop_reasons(st)}
+        try:
+            extra = self.data._read(lambda: self.data._product_fields([row]))[draft.id]
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        added = {a.id: a.title for a in st.adds}
+        for entry in extra["part_notes"] + extra["drop_reasons"]:
+            if entry["name"] is None:
+                entry["name"] = added.get(entry["part"])
+        return 200, {**draft.to_dict(), **extra}
 
     def make_draft(self, body: dict) -> tuple[int, dict]:
         person = self._need_person()
@@ -227,6 +242,7 @@ class AppWrites:
                     [(i, n[1]) for i, n in zip(note_ids, part_notes)],
                     [(i, d[1], d[2] if len(d) == 3 else "") for i, d in zip(drop_ids, drop_reasons)])
                 st = changes.parse_statement(text)
+                changes.require_fields(st, self.copy.kinds)
                 changes.check_facts(st, store.change_facts(st), name)
                 if (big := changes.size_problem(text, person, name)) is not None:
                     raise changes.ChangeError(big)

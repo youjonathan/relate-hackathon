@@ -152,7 +152,7 @@ def raises(make, fragment):
      "one part two notes"),
     (lambda: second_text(notes=[(cid("texts"), "")]), "is empty"),
     (lambda: second_text(notes=[(cid("texts"), "line\nbreak")]), "control character"),
-    (lambda: second_text(notes=[("not an id", "x")]), "is <part id>|<text>"),
+    (lambda: second_text(notes=[("not an id", "x")]), "is not a valid item id"),
     (lambda: second_text(notes=[(cid("texts"), "x" * 2001)]), "too long"),
     (lambda: second_text(notes=[(cid(f"n{i}"), "x" * 100) for i in range(30)]),
      "together are too long"),
@@ -438,3 +438,153 @@ def test_the_page_server_drafts_previews_and_signs_all_three_and_the_other_copy_
     assert cli.main(["compare", str(world.laptop), str(world.cloud)]) == 0
     gk = world.open(world.cloud)
     assert version_fields(gk, v2)["product"] == PRODUCT
+
+
+# ---- part ids, a second --words, an older kinds file, one draft's fields ----------------------
+
+BAD_PART = f"{cid('laptopdashboard')}|Not what Maya typed"
+
+
+@pytest.mark.parametrize("make", [
+    lambda: second_text(notes=[(BAD_PART, "Her description")]),
+    lambda: second_text(drops=[(BAD_PART, "What Maya typed as the reason", "Her words")]),
+    lambda: second_text(drops=[(cid("calendarview") + "|x", "A reason", "Her words")]),
+    lambda: second_text(notes=[("", "x")]),
+])
+def test_a_part_id_that_is_not_an_item_id_is_refused_when_the_statement_is_built(make):
+    raises(make, "is not a valid item id")
+
+
+def test_the_cli_refuses_a_bar_in_a_part_id_and_stores_nothing(world, capsys):
+    gk = world.open(world.laptop)
+    assert world.submit(gk, first_text()).outcome == "accepted"
+    gk.close()
+    base = ["change-draft", str(world.laptop), "--person", MAYA, "--replaces", V1,
+            "--sentence", "s", "--reason", "r", "--goes", cid("calendarview")]
+    assert cli.main(base + ["--drop-reason", BAD_PART, "What Maya typed as the reason",
+                            "--words", "Her words"]) == 1
+    assert "not a valid item id" in capsys.readouterr().err
+    assert cli.main(base + ["--part-note", BAD_PART, "Her description"]) == 1
+    assert "not a valid item id" in capsys.readouterr().err
+    assert not (Path(world.laptop) / "drafts").exists()
+
+
+def test_the_page_server_refuses_a_bar_in_a_part_id(world):
+    gk = world.open(world.laptop)
+    assert world.submit(gk, first_text()).outcome == "accepted"
+    gk.close()
+    page = Page(world.laptop, free_port())
+    try:
+        body = {"replaces": V1, "sentence": "s", "reason": "r", "goes": [cid("calendarview")]}
+        status, answer = page.post("/api/drafts", dict(
+            body, drop_reasons=[[BAD_PART, "What Maya typed as the reason", "Her words"]]))
+        assert status == 422 and "not a valid item id" in answer["reason"], answer
+        status, answer = page.post("/api/drafts", dict(body, part_notes=[[BAD_PART, "x"]]))
+        assert status == 422 and "not a valid item id" in answer["reason"], answer
+        assert not (Path(world.laptop) / "drafts").exists()
+    finally:
+        page.stop()
+
+
+@pytest.mark.parametrize("words", ["", "first"])
+def test_a_second_words_for_one_drop_reason_is_refused_whatever_the_first_was(
+        world, words):
+    base = ["change-draft", str(world.laptop), "--person", MAYA, "--replaces", V1,
+            "--sentence", "s", "--reason", "r", "--drop-reason", cid("calendarview"), "why"]
+    with pytest.raises(SystemExit):
+        cli.main(base + ["--words", words, "--words", "second"])
+    assert not (Path(world.laptop) / "drafts").exists()
+
+
+def test_each_drop_reason_takes_its_own_words_once(world, capsys):
+    gk = world.open(world.laptop)
+    assert world.submit(gk, first_text()).outcome == "accepted"
+    gk.close()
+    code = cli.main([
+        "change-draft", str(world.laptop), "--person", MAYA, "--replaces", V1,
+        "--sentence", "s", "--reason", "r", "--goes", cid("calendarview"),
+        "--goes", cid("googlesignin"),
+        "--drop-reason", cid("calendarview"), "one", "--words", "first words",
+        "--drop-reason", cid("dragtoswap"), "two",
+        "--drop-reason", cid("googlesignin"), "three", "--words", "third words"])
+    assert code == 0, capsys.readouterr()
+    (draft,) = (Path(world.laptop) / "drafts").glob("version-laptop-*.json")
+    st = parse_statement(json.loads(draft.read_text())["statement"])
+    assert {r.part: r.words for r in st.drop_reasons} == {
+        cid("calendarview"): "first words", cid("dragtoswap"): "", cid("googlesignin"): "third words"}
+
+
+@pytest.fixture(name="old_world")
+def old_world_fixture(tmp_path, monkeypatch):
+    """A laptop and a cloud copy made with the earlier team kinds file (no new Version fields)."""
+    monkeypatch.setattr(test_changes, "TEAM_FILE", EXAMPLE / "kinds.toml")
+    w = World(tmp_path)
+    gk = w.open(w.laptop)
+    assert "product" not in gk.copy.kinds.fields["Version"]
+    gk.close()
+    yield w
+    w.close_all()
+
+
+LINE = "this copy's kinds have no product on a Version, so it takes no change that carries one"
+
+
+def test_drafting_and_preview_check_the_copys_kinds_before_any_signing(old_world, capsys):
+    world = old_world
+    gk = world.open(world.laptop)
+    assert world.submit(gk, first_text()).outcome == "accepted"
+    with pytest.raises(ChangeError) as e:
+        gk.preview_change(second_text())
+    assert LINE in str(e.value)
+    assert gk.preview_change(second_text(product=None, notes=[], drops=[]))
+    gk.close()
+    base = ["change-draft", str(world.laptop), "--person", MAYA, "--replaces", V1,
+            "--sentence", "s", "--reason", "r", "--goes", cid("calendarview")]
+    assert cli.main(base + ["--product", PRODUCT]) == 1
+    assert LINE in capsys.readouterr().err
+    assert cli.main(base + ["--part-note", cid("reminders"), "x"]) == 1
+    assert "no part_notes on a Version" in capsys.readouterr().err
+    assert not (Path(world.laptop) / "drafts").exists()
+    assert cli.main(base) == 0  # a draft without the fields still works there
+    assert len(list((Path(world.laptop) / "drafts").glob("version-laptop-*.json"))) == 1
+    page = Page(world.laptop, free_port())
+    try:
+        body = {"replaces": V1, "sentence": "s", "reason": "r", "goes": [cid("calendarview")]}
+        status, answer = page.post("/api/drafts", dict(body, product=PRODUCT))
+        assert status == 422 and LINE in answer["reason"], answer
+        status, answer = page.post("/api/drafts", dict(body, drop_reasons=[[cid("calendarview"), "y"]]))
+        assert status == 422 and "no drop_reasons on a Version" in answer["reason"], answer
+        assert len(list((Path(world.laptop) / "drafts").glob("version-laptop-*.json"))) == 1
+        assert page.post("/api/drafts", body)[0] == 201
+    finally:
+        page.stop()
+
+
+def test_one_draft_carries_the_three_fields_in_the_shape_pagedata_uses(world):
+    gk = world.open(world.laptop)
+    assert world.submit(gk, first_text()).outcome == "accepted"
+    gk.close()
+    page = Page(world.laptop, free_port())
+    try:
+        status, made = page.post("/api/drafts", {
+            "replaces": V1, "sentence": "Volunteers sign up by text message.", "reason": "r",
+            "goes": [cid("calendarview")], "add": ["Texts"], "product": PRODUCT,
+            "part_notes": [["Texts", NOTES["texts"]], [cid("reminders"), NOTES["reminders"]]],
+            "drop_reasons": [[cid("calendarview"), "No calendar", "the team's words"]]})
+        assert status == 201, made
+        status, one = page.get(f"/api/drafts/{made['id']}")
+        assert status == 200
+        assert one["product"] == PRODUCT
+        texts_id = parse_statement(made["statement"]).adds[0].id
+        assert sorted(one["part_notes"], key=lambda n: n["part"]) == sorted([
+            {"part": texts_id, "name": "Texts", "text": NOTES["texts"]},
+            {"part": cid("reminders"), "name": "Reminders", "text": NOTES["reminders"]}],
+            key=lambda n: n["part"])
+        assert one["drop_reasons"] == [{"part": cid("calendarview"), "name": "Calendar view",
+                                        "reason": "No calendar", "words": "the team's words"}]
+        status, bare = page.post("/api/drafts", {"replaces": V1, "sentence": "s", "reason": "r"})
+        assert page.get(f"/api/drafts/{bare['id']}")[1]["product"] is None
+        assert page.get(f"/api/drafts/{bare['id']}")[1]["part_notes"] == []
+        assert page.get(f"/api/drafts/{bare['id']}")[1]["drop_reasons"] == []
+    finally:
+        page.stop()
