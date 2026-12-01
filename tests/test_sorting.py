@@ -557,7 +557,7 @@ def test_an_agent_with_no_work_is_not_counted_and_a_work_with_no_choice_is_not_s
     assert by_id(res)["nc"]["answer"] is None
     assert res["coverage"] == {"with_work": 6, "sorted": 5, "heard": 4}
     lines = trycmd.report(res)
-    assert "NOT SORTED (their work serves no choice at all): No-choice helper" in lines
+    assert "NOT SORTED (their work serves no part at all): No-choice helper" in lines
     assert not any(l.startswith("NOT SORTED") and "neither" in l for l in lines)
 
 

@@ -29,7 +29,7 @@ Every answer has `"ok"`. A failed answer is `{"ok": false, "error": "<plain reas
 | `change` | `person`, `statement`, `assertion`, `credential` | `{"ok": true, "outcome": ...}` from `Gatekeeper.submit_change` |
 | `preview` | `statement` | `{"ok": true, "preview": ...}` from `Gatekeeper.preview_change`; saves nothing; a statement that does not fit is `ok: false` |
 | `unheard` | `agent`: the Agent's item id; optional `person` (item id), `all` (true: every current version is sorted, as stop mode needs), `since` (a change number) | `{"ok": true, "last_change": N, "view": {...}}`: `agent_exists`, `person` (the Person is in the graph), and `versions`: each current version with `id`, `signer`, `at`, `sentence`, `heard`, and, for an unheard one (every one with `all`), the sorting's `answer` (`stop`, `warning`, `carry on` or none) with its reason fields (`why`) and what the version drops (`dropped`), exactly as `hooks.view_on` builds them. With `since` equal to the last change number: `{"ok": true, "last_change": N, "unchanged": true}` and no view. Never writes |
-| `start` | as `unheard` | as `unheard`, with `live` in the view: the choices that are live, as `[id, title]` pairs. Never writes |
+| `start` | as `unheard` | as `unheard`, with `live` in the view: the parts that are live, as `[id, title]` pairs. Never writes |
 | `choice` | `id` | `{"ok": true, "found": true or false}`: whether a Choice has that id. Never writes |
 | `sync` | | `{"ok": true, "sync": {"exported": N, "brought": {outcome: count}, "arrivals": [one `ArrivalOutcome` per arrival that was not skipped]}}` after notes are taken in and a sync is done now |
 

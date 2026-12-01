@@ -472,7 +472,7 @@ def test_a_statement_missing_a_choice_of_the_replaced_version_is_invalid(world):
     missing = second(stays=(), goes=("choice-laptop-calendar", "choice-laptop-signin"))
     out = world.submit(laptop, missing)
     assert out.outcome == "invalid", out
-    assert "choice-laptop-matching" in out.reason and "neither stays nor goes" in out.reason
+    assert "choice-laptop-matching" in out.reason and "neither kept nor dropped" in out.reason
     assert kinds_in(laptop, "Version") == ["version-laptop-v1"]
 
 

@@ -39,7 +39,7 @@ A helper that has not heard the drawn version is "soon" ("Not heard yet") until 
 - No helper late: the change card is selected and the panel is about the change: the sentence, who signed it and when, how many helpers and laptops it reaches, "Heard x of y" with one bar segment per helper (stop, warned, go; grey for those not heard) and the counts in words. For the first 30 seconds after signing, while not every helper has heard, a toast says how many have.
 - One or more helpers late: the top bar shows an amber pill with the count and the longest wait; the panel is about the first late helper in path order: its name, the wait, its program (and laptop when known), its tasks, why the change reaches it (the path from the version to the helper, with "dropped" in red on dropped parts), and, from its last step, what to do.
 
-Pressing the change card or a helper's mark in the drawing switches the panel to that view; pressing empty canvas goes back to the automatic choice. The drawing marks a helper with a `data-helper` attribute holding the helper's id.
+Pressing the change card or a helper's mark in the drawing switches the panel to that view; pressing empty canvas goes back to the automatic part. The drawing marks a helper with a `data-helper` attribute holding the helper's id.
 
 ## Drawn but does nothing yet
 
