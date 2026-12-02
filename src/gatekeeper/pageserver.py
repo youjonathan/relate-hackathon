@@ -6,8 +6,8 @@ Run from the repo root:
 Also serves the app's page (GET / and the files under /app/, docs/app-screens.md).
 Listens on 127.0.0.1 only. It refuses a request whose Host or Origin is not this server's own
 page address. It reads through Relate's live read-only server and never opens the store for
-writing. The write routes (docs/app-writes.md) save unsigned drafts and admission requests as
-files and send every change to the running gatekeeper's socket; the server holds no key. It
+writing. The write routes (docs/app-writes.md) save unsigned drafts, admission requests and the Notes
+assistant's suggestions as files and send every change to the running gatekeeper's socket; the server holds no key. It
 prints one line per request and shuts the Relate server down on Ctrl-C and on exit.
 """
 
@@ -25,9 +25,11 @@ from .pagedata import NotFound, PageData, PageDataError
 
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
-ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph"]
+ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
+             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
-                   "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission"]
+                   "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
+                   "/api/suggestions"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
@@ -117,6 +119,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("make", None)
         if path == "/api/admission":
             return ("admission", None)
+        if path == "/api/suggestions":
+            return ("suggest", None)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
@@ -174,6 +178,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         w: AppWrites = self.server.writes
         calls = {"make": lambda: w.make_draft(body), "admission": lambda: w.admission(body),
+                 "suggest": lambda: w.make_suggestion(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])
@@ -201,6 +206,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.list_drafts)
             elif path.startswith("/api/drafts/"):
                 self._answer(lambda: self.server.writes.get_draft(path[len("/api/drafts/"):]))
+            elif path == "/api/assistant":
+                self._answer(self.server.writes.assistant)
+            elif path == "/api/suggestions":
+                self._answer(self.server.writes.list_suggestions)
+            elif path.startswith("/api/suggestions/"):
+                self._answer(lambda: self.server.writes.get_suggestion(path[len("/api/suggestions/"):]))
             elif path == "/api/graph":
                 versions = parse_qs(url.query).get("version")
                 self._json(200, data.graph(versions[0] if versions else None))

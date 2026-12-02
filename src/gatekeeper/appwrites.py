@@ -11,11 +11,15 @@ Each method returns `(status, answer)`, or raises `WriteError` with a status and
 
 import json
 import os
+import re
+import secrets
 import shlex
+import threading
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import actions, changes, client, passkeys, slips
+from . import actions, assistant, changes, client, passkeys, slips
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
 from .pagedata import PageData, PageDataError
@@ -26,6 +30,9 @@ FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add",
           "product", "part_notes", "drop_reasons"}
 PREVIEW_WAIT = 20.0
 SIGN_WAIT = 60.0
+SUGGESTION_ID = re.compile(r"suggestion-\d{14}-[0-9a-f]{8}")
+SUGGESTIONS_AT_ONCE = 3  # suggestions being written at the same time; more would only spend the key
+STOPPED = "The page server stopped before the answer came."
 
 
 class WriteError(Exception):
@@ -92,6 +99,8 @@ class AppWrites:
         self.data = data
         self.origin = origin  # the page's own origin, such as http://localhost:8770
         self._copy: Copy | None = None
+        self._writing: set[str] = set()  # suggestion ids whose call is running in this process
+        self._lock = threading.Lock()
 
     @property
     def copy(self) -> Copy:
@@ -371,3 +380,130 @@ class AppWrites:
                      "note": "this only wrote a request file. The owner makes the person's "
                              "carrier key, signs the slip and installs it at the command line, "
                              "after comparing the fingerprint with the one the page shows."}
+
+    # ---- the Notes assistant's suggestions (docs/app-writes.md, assistant.py) ------------------
+    # Files only under suggestions/, written whole and moved into place; nothing goes to `up`,
+    # nothing is written to graph/ or drafts/, and no key is ever in a file.
+
+    def assistant(self) -> tuple[int, dict]:
+        return 200, assistant.info()
+
+    def _suggestion_path(self, suggestion_id) -> Path:
+        if not isinstance(suggestion_id, str) or not SUGGESTION_ID.fullmatch(suggestion_id):
+            raise WriteError(404, "there is no such suggestion")
+        return self.root / "suggestions" / f"{suggestion_id}.json"
+
+    def _save_suggestion(self, record: dict) -> None:
+        folder = self.root / "suggestions"
+        folder.mkdir(exist_ok=True)
+        final = folder / f"{record['id']}.json"
+        tmp = folder / f".{record['id']}.{secrets.token_hex(4)}.tmp"
+        try:
+            tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, final)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
+
+    def _read_suggestion(self, path: Path) -> dict:
+        """The saved record; a file still "writing" that no running call owns is reported failed."""
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(record, dict) or record.get("id") != path.stem:
+                raise ValueError
+        except (OSError, ValueError):
+            raise WriteError(422, "the suggestion file cannot be read") from None
+        if record.get("status") == "writing":
+            with self._lock:
+                running = path.stem in self._writing
+            if not running:
+                record = {**record, "status": "failed", "reason": STOPPED}
+        return record
+
+    def make_suggestion(self, body: dict) -> tuple[int, dict]:
+        person = self._need_person()
+        unknown = sorted(set(body) - {"pasted", "version"})
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are pasted, version")
+        pasted, version = body.get("pasted"), body.get("version")
+        if not isinstance(pasted, str) or not isinstance(version, str):
+            raise WriteError(400, "give pasted and version, each as text")
+        if assistant.source() == "none":
+            raise WriteError(503, "no assistant is connected: this page server has no "
+                                  "ANTHROPIC_API_KEY and no relay address")
+        pasted = pasted.strip()
+        if not pasted:
+            raise WriteError(422, "there is nothing pasted to read")
+        if len(pasted) > assistant.LIMITS["pasted_max_chars"]:
+            raise WriteError(422, f"the pasted text is longer than "
+                                  f"{assistant.LIMITS['pasted_max_chars']} characters")
+        try:
+            state = assistant.build_state(self.data, version)
+            assistant.check_state(state)
+        except assistant.SuggestionError as e:
+            raise WriteError(422, str(e)) from None
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        with self._lock:
+            if len(self._writing) >= SUGGESTIONS_AT_ONCE:
+                raise WriteError(429, "suggestions are already being written; wait for one to "
+                                      "finish and try again")
+            now = datetime.now(timezone.utc)
+            sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
+            record = {"id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": person,
+                      "version": version, "source": assistant.source(), "pasted": pasted,
+                      "state": state, "status": "writing"}
+            try:
+                self._save_suggestion(record)
+            except OSError:
+                raise WriteError(500, "the suggestion could not be written to the "
+                                      "suggestions folder") from None
+            self._writing.add(sid)
+        threading.Thread(target=self._write_suggestion, args=(record,), daemon=True).start()
+        return 202, {"ok": True, "id": sid, "status": "writing"}
+
+    def _write_suggestion(self, record: dict) -> None:
+        """The background call: ask, validate, save the end state. Plain failures only."""
+        try:
+            try:
+                done = {**record, "status": "ready",
+                        "suggestion": assistant.suggest(record["state"], record["pasted"])}
+            except assistant.SuggestionError as e:
+                done = {**record, "status": "failed", "reason": str(e)}
+            except Exception as e:  # never leave a suggestion "writing"; the message may not be safe
+                print(f"suggestion {record['id']} failed: {type(e).__name__}", flush=True)
+                done = {**record, "status": "failed",
+                        "reason": "Something went wrong while writing the suggestion. Try again."}
+            key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+            if key and key in json.dumps(done):
+                done = {**record, "status": "failed",
+                        "reason": "Something went wrong while writing the suggestion. Try again."}
+            try:
+                self._save_suggestion(done)
+            except OSError:
+                print(f"suggestion {record['id']} could not be saved", flush=True)
+        finally:
+            with self._lock:
+                self._writing.discard(record["id"])
+
+    def list_suggestions(self) -> tuple[int, dict]:
+        folder = self.root / "suggestions"
+        files = sorted(folder.glob("suggestion-*.json")) if folder.is_dir() else []
+        out = []
+        for path in files:
+            try:
+                r = self._read_suggestion(path)
+            except WriteError:
+                continue
+            first = next((l.strip() for l in str(r.get("pasted", "")).splitlines() if l.strip()), "")
+            out.append({"id": r["id"], "created_at": r.get("created_at"), "status": r.get("status"),
+                        "version": r.get("version"), "first_line": first[:200]})
+        out.sort(key=lambda r: (r["created_at"] or "", r["id"]), reverse=True)
+        return 200, {"suggestions": out,
+                     "coverage": f"{len(out)} of {len(files)} suggestion files read"}
+
+    def get_suggestion(self, suggestion_id: str) -> tuple[int, dict]:
+        path = self._suggestion_path(suggestion_id)
+        if not path.is_file():
+            raise WriteError(404, "there is no such suggestion")
+        return 200, self._read_suggestion(path)

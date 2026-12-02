@@ -1,0 +1,43 @@
+{
+  "version": "version-maya-v2",
+  "idea": "Shift Match",
+  "product": "Volunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard.",
+  "parts": [
+    {
+      "id": "calendar-view",
+      "name": "Calendar view",
+      "description": "Volunteers pick a shift on a calendar.",
+      "under": null
+    },
+    {
+      "id": "dashboard",
+      "name": "Organizer dashboard",
+      "description": "Organizers see who is coming to each shift.",
+      "under": null
+    },
+    {
+      "id": "google-sign-in",
+      "name": "Google sign-in",
+      "description": "Volunteers sign in with their Google account.",
+      "under": null
+    },
+    {
+      "id": "reminders",
+      "name": "Reminders",
+      "description": "Volunteers get a reminder before their shift.",
+      "under": null
+    },
+    {
+      "id": "shift-matching",
+      "name": "Shift tables",
+      "description": "",
+      "under": null
+    },
+    {
+      "id": "drag-to-swap",
+      "name": "Drag-to-swap",
+      "description": "Drag a shift to swap it with someone.",
+      "under": "calendar-view"
+    }
+  ]
+}

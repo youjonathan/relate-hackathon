@@ -1,0 +1,6 @@
+Maya: Nobody at the food bank is going to install an app. What if volunteers just get a text and reply YES?
+Theo: Then we don't need Google sign-in at all.
+Priya: The calendar goes too then, and the drag thing with it. I'd keep the organizer dashboard.
+Maya: Yes, keep the dashboard and the shift tables. Reminders still go out, but by text.
+Theo: Reminders was built on sign-in though. How do we know who is who now?
+Maya: By their phone number. Let's do it.
