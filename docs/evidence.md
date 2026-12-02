@@ -33,7 +33,7 @@ How much each covers: the real hooks check covers 1 helper, in the `tell` settin
 
 The tests above are in `tests/`. Three runs, each with the commit it belongs to:
 
-- **Quick set, on the Mac, at commit `ada7392`:** `.venv/bin/python -m pytest -m quick` passed 1004 tests in 90 seconds (an earlier run of 1003 tests took 158 seconds; the Mac is busy, so expect 90 to 160 seconds). It covers the core safety checks: signatures, permission slips, refusals, replay and rebuild, sync arrival.
+- **Quick set, on the Mac, at commit `f75f53b` (the same code as `ada7392`):** `.venv/bin/python -m pytest -m quick` passed 1004 tests in 87.9 seconds (`checks/output/quick-2026-12-02.txt`); the Mac is busy, so expect 90 to 160 seconds. It covers the core safety checks: signatures, permission slips, refusals, replay and rebuild, sync arrival.
 - **Whole suite, on Modal (Linux x86_64, 6 containers, each with `./setup` and the real Linux `relate` program), at commit `15fa4d1`:** 1536 passed, 227 skipped, 0 failed, 1 deselected (the one `realtime` test), across 51 test files, in `checks/output/full-suite-modal-2026-12-02-201108Z.txt`. The 227 skipped are tests that need `node`, which Modal's machines lack; they run on the Mac. The `realtime` tests measure the real clock and run on a quiet machine: `.venv/bin/python -m pytest -m realtime`.
 - **Whole suite, on Modal, at the earlier commit `0706f87`:** 1302 passed, 1 deselected, in `checks/output/full-suite-modal-2026-11-29-021831Z.txt`; the same count passed on the Mac then. That figure belongs to that commit only: the suite has grown since. `checks/README.md` lists the Linux differences the first Modal runs found.
 
