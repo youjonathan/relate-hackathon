@@ -295,7 +295,7 @@
 
   function sgHead() {
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
-      (S.sg.status === 'ready' ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
+      (S.sg.data && S.sg.data.status === 'ready' && S.ctx && S.ctx.ver && S.sg.data.version === S.ctx.ver.id ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
         '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' : '') + '</div>';
   }
   function sgShell(left, right, foot) {
