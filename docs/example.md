@@ -1,0 +1,46 @@
+# What the example shows
+
+The saved example that `./try` plays, and what it prints. The README has the short version; this is the walk-through.
+
+## What happens in the example
+
+Maya first signed "Volunteers pick food-bank shifts on a calendar, in an app." Then she signs version 2: "Volunteers sign up by text message, not in an app." It drops Calendar view, "Drag-to-swap" (which sits under Calendar view) and Google sign-in. `./try` sorts the five helpers:
+
+- **Stop (2 of 5):** priya-claude, working on "Drag-to-swap", and theo-codex-1, working on "Google sign-in". Their tasks no longer exist in version 2.
+- **Warned (2 of 5):** maya-opencode, because "Reminders" needs "Google sign-in", which is dropped; and priya-claude-2, because its "Dashboard" work changed `app.py`, a file that the dropped "Drag-to-swap" and "Google sign-in" work also changed.
+- **Carries on (1 of 5):** theo-codex-2, working on "Shift tables", which version 2 keeps.
+- **Has not heard (0 of 5):** all five have heard version 2 by the end of the example.
+- **Heard late (1 of 5):** theo-codex-1 heard version 2 at 11:08:00, six minutes after Maya signed it at 11:02:00; the other four heard seven seconds after. A hearing 30 seconds or more after the signing counts as late. The example ends with that one helper hearing six minutes late.
+
+For each answer the report prints the path the change travels, from the version to the helper, and the Cypher query that found it. Stop, warned, carry on, not heard and heard late overlap (one helper can be in two of them), so the counts add to more than 5; each count is "of 5 helpers".
+
+The example's records are saved and scripted: they are real signed records played through the real gatekeeper, but the helpers are not live AI sessions, and Maya's passkey is a software key made for the example. The times in it are scripted.
+
+## The start and end of `./try`'s output
+
+The full report also lists the queries for warnings, carry on, not heard and heard late.
+
+```
+Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
+It drops: Calendar view, Drag-to-swap, Google sign-in.
+
+STOP: 2 of 5 helpers
+  priya-claude (work: "Drag-to-swap"): its work serves "Drag-to-swap", dropped by version 2
+    version 2 -DROPS-> part "Calendar view" <-PART_OF- part "Drag-to-swap" <-SERVES- work "Drag-to-swap" <-TOOK- priya-claude
+  theo-codex-1 (work: "Google sign-in"): its work serves "Google sign-in", dropped by version 2
+    version 2 -DROPS-> part "Google sign-in" <-SERVES- work "Google sign-in" <-TOOK- theo-codex-1
+  The query (with $v = 'version-maya-2', $frontier = the parts just found):
+    MATCH (c:Choice)-[:PART_OF]->(p)
+    ...
+```
+
+and its last lines:
+
+```
+HEARD LATE version 2: 1 of 5 helpers
+  theo-codex-1: heard at 11:08:00, 6 min after the change
+  The query (with $v = 'version-maya-2'):
+    ...
+
+5 of 5 helpers with work sorted; 5 of 5 have heard version 2
+```
