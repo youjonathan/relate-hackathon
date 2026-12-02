@@ -623,6 +623,28 @@ def test_a_suggestion_left_writing_by_a_stopped_server_reads_as_failed(keyed, co
     assert json.loads(path.read_text())["status"] == "writing"  # reading changes nothing
 
 
+def test_a_read_that_overlaps_the_end_of_the_call_never_says_stopped(tmp_path):
+    """The call saves its end state and drops out of the running set right after a reader opened
+    the old "writing" file; the reader must not call that "stopped" (it failed on Linux)."""
+    sid = "suggestion-20260101000000-abcdef01"
+    old = {"id": sid, "status": "writing", "pasted": "x"}
+    writer = appwrites.AppWrites.__new__(appwrites.AppWrites)
+    writer._lock, writer._writing = threading.Lock(), {sid}
+
+    class Racing(type(tmp_path)):
+        def read_text(self, *a, **kw):
+            text = super().read_text(*a, **kw)  # the reader sees the file still "writing"...
+            self.write_text(json.dumps({**old, "status": "failed", "reason": "plain"}), encoding="utf-8")
+            with writer._lock:  # ...and then the call ends: saved, then no longer running
+                writer._writing.discard(sid)
+            return text
+
+    path = Racing(tmp_path / f"{sid}.json")
+    path.write_text(json.dumps(old), encoding="utf-8")
+    assert writer._read_suggestion(path)["status"] == "writing"  # never "stopped" while it was running
+    assert writer._read_suggestion(path) == {**old, "status": "failed", "reason": "plain"}  # the real end state
+
+
 def test_only_a_few_suggestions_are_written_at_once(keyed, stand):
     stand.mode = "ok"
     stand.hold.clear()
