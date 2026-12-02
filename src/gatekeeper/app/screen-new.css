@@ -31,3 +31,12 @@
 .nw-wrap .sum{min-width:0}
 .nw-wrap .acts .tag{flex:none}
 .nw-title .nw-in{flex:0 1 auto;min-width:4ch;max-width:calc(100% - 24px)}
+/* suggested mode: the paste on the left, the suggestion on the right (the design's own np-l, srow, seg, ref, hl, sk) */
+.nw-l{overflow-y:auto;min-height:0;overflow-wrap:anywhere}
+.nw-l>*{flex-shrink:0}
+.nw-nref{width:16px;flex:none}
+.nw-wait{gap:8px;color:var(--text2)}
+.nw-fail{display:flex;gap:8px;align-items:flex-start;padding:12px 0 8px}
+.nw-fail .dot{margin-top:5px;flex:none}
+.nw-fail-b{padding-left:16px}
+.np-h .n{font:400 12px/16px Inter,system-ui,sans-serif;color:var(--text3)}
