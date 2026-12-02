@@ -1,0 +1,13 @@
+Started the stand-in for Anthropic on port 52148 (process 88440).
+Using the newest Chromium headless shell in Playwright's cache, build 1255, because Playwright's own (build 1223) is not there.
+Started headless Chromium at 1440x900, time zone UTC.
+Started the assistant play (pace "instant until 11:01:30, 1x until 11:02:48, 0.0001x") (process 88501).
+Started the assistant page server on port 52152 (process 88504).
+The page server's assistant source is key (a made-up key, the stand-in's address).
+Took /Users/jonathanyou/Projects/relate-hackathon-wt/assistant-stills/checks/output/assistant-stills-2026-12-02/notes-assistant-standin.png (#/notes, the team's chat in the paste box, not sent).
+Took /Users/jonathanyou/Projects/relate-hackathon-wt/assistant-stills/checks/output/assistant-stills-2026-12-02/new-suggested-standin.png (#/new/suggested/suggestion-20261202195833-33509d09, one row accepted).
+Page console errors: none.
+Pictures: /Users/jonathanyou/Projects/relate-hackathon-wt/assistant-stills/checks/output/assistant-stills-2026-12-02/notes-assistant-standin.png, /Users/jonathanyou/Projects/relate-hackathon-wt/assistant-stills/checks/output/assistant-stills-2026-12-02/new-suggested-standin.png
+Stopped stand-in for Anthropic on port 52148 (process 88440), assistant play (pace "instant until 11:01:30, 1x until 11:02:48, 0.0001x") (process 88501), assistant page server on port 52152 (process 88504): all have exited.
+Removed the temporary folders.
+exit 0

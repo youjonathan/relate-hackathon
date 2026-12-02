@@ -6,7 +6,7 @@ One still picture of each of the app's screens on the saved example (`demo/sessi
 From the repo root:
 
 ```
-/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH]
+/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--assistant]
 ```
 
 `OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache.
@@ -43,3 +43,15 @@ Two plays and two page servers, one pair after the other: the first page server 
 - The pictures are of the saved example, not of a real session.
 - The session clock runs in real time, so the pictures are taken within a few seconds after 11:02:48, not at one instant; `stills.log` gives the session time of each.
 - It does not check the pictures against the design: someone looks at them.
+
+## The assistant stills (`--assistant`)
+`stills.py OUT_DIR --assistant` takes only two pictures of the Notes assistant (`docs/assistant.md`), against a **stand-in** for Anthropic, never the real service:
+
+| File | What it shows |
+| --- | --- |
+| `notes-assistant-standin.png` | `#/notes` with the team's chat (`tests/fixtures/assistant/pasted.txt`) in the paste box, before Send |
+| `new-suggested-standin.png` | `#/new/suggested/<id>` with the ready suggestion: the pasted lines numbered, the quoted words highlighted and numbered, one row accepted (Dashboard's Keep pressed, "1 of 7 accepted") |
+
+`standin_anthropic.py` is a small server on 127.0.0.1 that answers `POST /v1/messages` in the Messages API shape with one fixed suggestion built from that chat (the text replaces the app; reminders go out by text; the new parts "Text replies" and "Phone number identity"). It reads the product's parts from the request, so the part ids are the ones the page server sent. Drops follow the chat's words (Calendar view, Google sign-in); the played example's version 2 has already dropped them, so none of its rows is a drop. The page server runs with `RELATE_ANTHROPIC_URL` pointing at the stand-in and a made-up `ANTHROPIC_API_KEY` (`sk-ant-stand-in-not-a-real-key`; never a real key), plus `--person maya`. Nothing is signed: the copy cannot sign and Review and sign is not pressed.
+
+It starts the stand-in, one play and one page server (each stopped by its printed process id) and one headless browser. The suggestion's words are the stand-in's, not a model's: the pictures show how the screens look, not how a real model answers.
