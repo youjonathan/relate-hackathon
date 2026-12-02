@@ -1,0 +1,8 @@
+commit f75f53b
+command: time ./try (on build/readme-cold, the Mac, 2026-12-02)
+Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
+...
+5 of 5 helpers with work sorted; 5 of 5 have heard version 2
+real 0.72
+user 0.27
+sys 0.10

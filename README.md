@@ -24,9 +24,9 @@ The story used throughout is a small team: Maya, Theo and Priya are building Shi
 
 ## For reviewers: two minutes
 
-1. `./setup`, then `./try` (about 5 seconds each on a Mac).
+1. `./setup`, then `./try` (`./try` took 0.72 s on a Mac with the files cached; a reviewer's clean clone measured 2.1 s; [checks/output/try-timing-2026-12-02.txt](checks/output/try-timing-2026-12-02.txt)).
 2. `KEEP=1 ./try`, then the four `relate` queries under "Look at the graph" below: the same answers, from the store.
-3. `.venv/bin/python -m pytest -m quick` (1004 tests, about 90 to 160 seconds).
+3. `.venv/bin/python -m pytest -m quick` (1004 passed in 87.9 s at commit `f75f53b`, the same code as `ada7392`: [checks/output/quick-2026-12-02.txt](checks/output/quick-2026-12-02.txt); a reviewer's clean clone took 97 s; on the busy Mac up to about 160 s).
 4. Open the app on the played example ([docs/try-more.md](docs/try-more.md)) and look at Product, AI helpers and Graph.
 5. What was not done is in "Not yet" below and in [docs/evidence.md](docs/evidence.md).
 
@@ -39,7 +39,7 @@ The story used throughout is a small team: Maya, Theo and Priya are building Shi
 
 `./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. It needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo, nothing system-wide. Machines it was run on and the steps: [docs/install.md](docs/install.md).
 
-`./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, prints what Maya's signed change means for each helper, and removes the copy. It took 1.6 seconds on a Mac on 2026-11-28 and about 5 seconds in a clean-clone run on 2026-12-02. The start of its output:
+`./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, prints what Maya's signed change means for each helper, and removes the copy. It took 0.72 seconds on a Mac on 2026-12-02 ([checks/output/try-timing-2026-12-02.txt](checks/output/try-timing-2026-12-02.txt)); a reviewer's clean clone measured 2.1 seconds. The start of its output:
 
 ```
 Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
@@ -65,7 +65,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.session play demo/s
 PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/maya" --person maya
 ```
 
-Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. No real call to the model has been made yet; the pictures below marked "stand-in" come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
+`ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. No real call to the model has been made yet; the pictures below marked "stand-in" come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
 
 ## Look at the graph
 
@@ -143,7 +143,7 @@ That is one link followed: from Maya's signed version to the parts it drops. (A 
 +-----------------------+------------------------+
 ```
 
-Maya signed at 11:02:00, so `agent-theo-codex1` heard six minutes late. (The store's ids are `agent-priya-claude1`; `./try` prints them as `priya-claude`.) When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
+Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-codex1` heard six minutes late. (The store's ids are `agent-priya-claude1`; `./try` prints them as `priya-claude`.) When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
 
 ## 1. Relate and connected context
 
@@ -165,9 +165,11 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 - **A signed change:** one exact statement, signed with a passkey and checked on every copy (`tests/test_changes.py`, `tests/test_passkeys.py`, with software passkeys).
 - **Hooks for Claude Code,** a gatekeeper that stays running, and the dark line (one helper made to miss a signed change on purpose): `tests/test_hooks.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds: `checks/output/hooks-real-check-2026-11-28/`.
 - **The app:** Product, a change, AI helpers, New change (with signing), Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
-- **The tests:** quick set at commit `ada7392`: 1004 passed in 90 seconds on the Mac (`.venv/bin/python -m pytest -m quick`). Whole set on Modal at commit `15fa4d1`: 1536 passed, 227 skipped (they need `node`, which Modal's machines lack; they run on the Mac), 0 failed, 51 test files (`checks/output/full-suite-modal-2026-12-02-201108Z.txt`). The earlier figure of 1302 belongs to commit `0706f87`. All figures and files: [docs/evidence.md](docs/evidence.md).
+- **The tests:** quick set: 1004 passed in 87.9 seconds on the Mac at commit `f75f53b`, which holds the same code as `ada7392` (`.venv/bin/python -m pytest -m quick`; [checks/output/quick-2026-12-02.txt](checks/output/quick-2026-12-02.txt)). Whole set on Modal at commit `15fa4d1`: 1536 passed, 227 skipped (they need `node`, which Modal's machines lack; they run on the Mac), 0 failed, 51 test files (`checks/output/full-suite-modal-2026-12-02-201108Z.txt`). An older Modal run, at commit `0706f87`, passed 1302 tests; the suite has grown since. All figures and files: [docs/evidence.md](docs/evidence.md).
 
 ### Pictures of the app
+
+The example's times are recorded in UTC (Maya signs at 11:02 UTC). The app shows each time in the browser's own time zone, so a judge in California sees 03:02, not 11:02; the pictures were taken with the time zone set to UTC.
 
 Taken by `tools/screen-stills/stills.py` on the saved example, 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard (how each was made: [docs/screens/README.md](docs/screens/README.md)). The first six are made with no model; the last two come from a stand-in for Anthropic, and no real model call has been made yet.
 
@@ -225,7 +227,7 @@ It leans toward the people who do not write code: what the team is building is s
 ## 4. Documentation and reproducibility
 
 - **Install and run:** "Try it" above; every platform and what was not tried: [docs/install.md](docs/install.md). A fresh clone was checked on macOS arm64 and in Linux containers (`checks/fresh_clone.sh`, `checks/output/fresh-clone-mac.txt`, `checks/output/fresh-clone-linux.txt`).
-- **Tests:** quick set `.venv/bin/python -m pytest -m quick` (1004 tests, 90 to 160 seconds on the busy Mac, at commit `ada7392`); every test `.venv/bin/python -m pytest` (10 to 25 minutes on the Mac); on Modal `modal run checks/modal_tests.py`.
+- **Tests:** quick set `.venv/bin/python -m pytest -m quick` (1004 tests, 88 seconds measured at commit `f75f53b` and up to about 160 seconds on the busy Mac, [checks/output/quick-2026-12-02.txt](checks/output/quick-2026-12-02.txt)); every test `.venv/bin/python -m pytest` (10 to 25 minutes on the Mac); on Modal `modal run checks/modal_tests.py`.
 - **Every claim and its evidence:** [docs/evidence.md](docs/evidence.md). Limits: [docs/limits.md](docs/limits.md).
 - **One document for each part:** [gatekeeper](docs/gatekeeper.md), [slips](docs/slips.md), [permissions](docs/permissions.md), [sync](docs/sync.md), [refusals](docs/refusals.md), [clashes](docs/clashes.md), [changes](docs/changes.md), [passkeys](docs/passkeys.md), [hooks](docs/hooks.md), [always on](docs/always-on.md), [labels](docs/labels.md), [dark line](docs/darkline.md), [replay](docs/replay.md), [app screens](docs/app-screens.md), [the Graph's drawing](docs/bloom.md), [app writes](docs/app-writes.md).
 - **Outside tools:** Relate (the graph database, run on each laptop), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (switched off: not deployed and not used by the app). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).

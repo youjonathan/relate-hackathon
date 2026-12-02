@@ -1,5 +1,7 @@
 # What the example shows
 
+All times here are UTC (Maya signs at 11:02). The app shows times in the browser's own time zone, so 11:02 UTC shows as 03:02 in California.
+
 The saved example that `./try` plays, and what it prints. The README has the short version; this is the walk-through.
 
 ## What happens in the example

@@ -1,0 +1,3 @@
+commit f75f53b
+command: .venv/bin/python -m pytest -m quick -q (the Mac, 2026-12-02)
+1004 passed, 760 deselected in 87.90s (0:01:27)
