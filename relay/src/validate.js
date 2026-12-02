@@ -70,8 +70,9 @@ export function validate(suggestion, state, pasted) {
   const squashed = squash(pasted);
 
   const quoteOf = (item, where) => {
-    const q = text(item, "quote", Infinity, false, where); // too long: not found, so ''
-
+    if (typeof item.quote !== "string") throw new SuggestionError(`the ${where}quote is missing or is not text`);
+    if (CONTROL.test(item.quote)) return ""; // a quote never makes a suggestion fail: not found, so ''
+    const q = strip(item.quote); // too long: not found, so ''
     return q && squashed.includes(squash(q)) ? q : "";
   };
 

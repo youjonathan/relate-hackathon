@@ -28,6 +28,7 @@ class Refusal extends Error {
 function str(obj, name, cap, label) {
   const v = obj[name];
   if (typeof v !== "string") throw new Refusal(400, `${label} is missing or is not text.`);
+  if (!v.isWellFormed()) throw new Refusal(422, `${label} holds a broken character.`);
   if (chars(v) > cap) throw new Refusal(413, `${label} is too long.`);
   return v;
 }

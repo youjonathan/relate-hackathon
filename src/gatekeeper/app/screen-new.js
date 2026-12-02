@@ -252,7 +252,7 @@
       });
       runs.forEach(function (k) {
         out += esc(ln.slice(at, k.start)) + '<span class="hl">' + esc(ln.slice(k.start, k.end)) + '</span>' +
-          k.ns.map(function (n) { return ' <span class="ref">' + n + '</span>'; }).join('');
+          k.ns.slice().sort(function (a, b) { return a - b; }).map(function (n) { return ' <span class="ref">' + n + '</span>'; }).join('');
         at = k.end;
       });
       out += esc(ln.slice(at));

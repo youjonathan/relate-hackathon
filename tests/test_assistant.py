@@ -682,3 +682,25 @@ def test_the_key_wins_over_the_relay(copy_dir, stand):
         assert done["status"] == "ready" and done["source"] == "key"
     finally:
         assert FAKE_KEY not in page.stop_and_read()
+
+
+def test_half_an_emoji_in_the_product_is_refused_with_one_plain_line():
+    for case in (c for c in STATE_CASES if c.get("status") == 422):
+        with pytest.raises(SuggestionError, match="broken character") as e:
+            assistant.check_state(state_for(case))
+        assert "\n" not in str(e.value)
+
+
+def test_a_quote_with_a_control_character_never_fails_the_suggestion():
+    s = copy.deepcopy(CASES[0]["suggestion"])
+    s["parts"][1]["quote"] = "keep the\ttext"
+    assert validate(s, STATE, PASTED)["parts"][1]["quote"] == ""
+
+
+def test_a_paste_with_half_an_emoji_is_refused_and_leaves_no_file(keyed, copy_dir):
+    folder = copy_dir / "suggestions"
+    before = sorted(p.name for p in folder.glob("*")) if folder.is_dir() else []
+    status, answer = keyed.post("/api/suggestions", {"pasted": PASTED + " \ud83d", "version": "version-2"})
+    assert status == 422 and answer["reason"] == "The pasted text holds a broken character."
+    after = sorted(p.name for p in folder.glob("*")) if folder.is_dir() else []
+    assert after == before and not any(n.endswith(".tmp") for n in after)

@@ -401,7 +401,7 @@ class AppWrites:
         try:
             tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             os.replace(tmp, final)
-        except OSError:
+        except BaseException:
             tmp.unlink(missing_ok=True)
             raise
 
@@ -431,6 +431,8 @@ class AppWrites:
         if assistant.source() == "none":
             raise WriteError(503, "no assistant is connected: this page server has no "
                                   "ANTHROPIC_API_KEY and no relay address")
+        if assistant._broken(pasted):
+            raise WriteError(422, "The pasted text holds a broken character.")
         pasted = pasted.strip()
         if not pasted:
             raise WriteError(422, "there is nothing pasted to read")

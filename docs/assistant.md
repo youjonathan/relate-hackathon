@@ -58,11 +58,11 @@ A product can be sent only if it has at least one main part, at most 100 parts (
 
 - `fits` must be true or false. When it is false, `why_not` must be non-empty; everything else is ignored and the suggestion is stored as "does not fit".
 - When it is true the object has exactly the seven fields.
-- Every text must be text, may hold no control character other than a newline, is trimmed and has a length cap from the contract: `sentence` 200, `reason` 1000, `product` 2000, `drop_reason` 500, `title` 80, `description` 500, `why_not` 500. `sentence`, `reason` and `product` must not be empty after trimming.
+- Every text but a `quote` must be text, may hold no control character other than a newline, is trimmed and has a length cap from the contract: `sentence` 200, `reason` 1000, `product` 2000, `drop_reason` 500, `title` 80, `description` 500, `why_not` 500. `sentence`, `reason` and `product` must not be empty after trimming.
 - `parts` holds every main part of the state exactly once and nothing else. A part id is matched to the state's exact id, also when the model wrote it in different capitals. A part that goes needs a non-empty `drop_reason`; a part that stays has an empty one.
 - At most 10 new parts. A new part's title is not empty, is not the name of a part that exists or of another new part (capitals do not matter).
 - It must be a change: at least one part goes, or one part is added, or the product statement differs from the current one.
-- A `quote` is kept only if its words are found in the pasted text (runs of whitespace count as one space). A quote that is too long or not found is set to an empty text; it never makes the suggestion fail.
+- A `quote` is kept only if its words are found in the pasted text (runs of whitespace count as one space). A quote that is too long, not found or holding a control character is set to an empty text; it never makes the suggestion fail.
 
 The caps on the product state itself (a part's id, name and description, the idea's name) come from the contract too, so the page server and the relay use the same ones.
 
@@ -92,7 +92,8 @@ The relay writes nothing about the request to a log. Its key is a Worker secret,
 
 **Stops:**
 - The model signing or changing anything: the assistant has no key, no route to `up` and no way to write outside `DIR/suggestions/`.
-- A suggestion that does not fit the product: an unknown part, a part listed twice or left out, a drop without a reason, a change that changes nothing, an over-long or control-character text, a quote that is not in the paste. These are refused whole.
+- A suggestion that does not fit the product: an unknown part, a part listed twice or left out, a drop without a reason, a change that changes nothing, an over-long or control-character text. These are refused whole. A quote that is not in the paste, or holds a control character, is cleared to an empty text and the suggestion stands.
+- A paste or a product text holding half of a character (a lone surrogate, such as half an emoji): the page server answers 422 "The pasted text holds a broken character." before anything is saved, and the relay refuses it too.
 - A browser page on another site calling the relay (the `Origin` refusal) or the page server's routes (`docs/app-writes.md`).
 - A caller of the relay choosing the model, the length or the instructions, or using it without limit (the limits above), within the spending limit the owner sets on the key.
 
@@ -107,7 +108,7 @@ The relay writes nothing about the request to a log. Its key is a Worker secret,
 
 - `tests/test_assistant.py`, in the quick set: the rules, the request, the page server's routes with a stand-in for Anthropic and a stand-in for the relay, the files in `tests/fixtures/assistant/` (a state, a paste and valid and invalid suggestions with the verdict each must get), and that `relay/src/contract.json` equals `src/gatekeeper/assistant_contract.json`.
 - `node --test relay/test/*.test.mjs` (Node 22 or newer, no packages): the relay's validation, limits and refusals, run on the same fixtures with a stand-in for Anthropic. They are not part of pytest or of the Modal run, so run them on the Mac.
-- The screens run in `node` through `tests/test_screen_notes.py` and `tests/test_screen_new.py`.
+- The suggested form on the New change screen runs in `node` through `tests/test_screen_suggested.py`.
 
 ## What has not been done
 

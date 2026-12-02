@@ -55,6 +55,9 @@ def _lower_ascii(text: str) -> str:
     return re.sub("[A-Z]", lambda m: m.group().lower(), text)
 
 
+BROKEN_STATE = "This product holds a broken character, so the assistant cannot read it."
+
+
 class SuggestionError(Exception):
     """One plain line for the person; never holds a key or a header."""
 
@@ -123,6 +126,8 @@ def check_state(state: dict) -> None:
     if not any(p["under"] is None for p in state["parts"]):
         raise SuggestionError("This product has no parts yet, so there is nothing to suggest "
                               "a change to.")
+    if any(_broken(v) for _, v, _ in _state_fields(state)):
+        raise SuggestionError(BROKEN_STATE)
     over = _state_field_over(state)
     if over:
         raise SuggestionError(f"{over} is too long for the assistant to read.")
@@ -133,14 +138,24 @@ def check_state(state: dict) -> None:
         raise SuggestionError("This product is too long for the assistant to read.")
 
 
-def _state_field_over(state: dict) -> str:
-    """The first state field longer than its cap in the contract, named in words, else ''."""
+def _broken(text: str) -> bool:
+    """True when the text holds a lone surrogate (half of an emoji), which cannot be sent."""
+    return any("\ud800" <= c <= "\udfff" for c in text)
+
+
+def _state_fields(state: dict) -> list:
+    """(label, value, cap name) for every text in the state."""
     checks = [("The version id", state["version"], "id"), ("The idea", state["idea"], "idea"),
               ("The product", state["product"], "product")]
     for p in state["parts"]:
         checks += [("A part's id", p["id"], "id"), ("A part's name", p["name"], "name"),
                    ("A part's description", p["description"], "description")]
-    for label, value, cap in checks:
+    return checks
+
+
+def _state_field_over(state: dict) -> str:
+    """The first state field longer than its cap in the contract, named in words, else ''."""
+    for label, value, cap in _state_fields(state):
         if len(value) > STATE_CAPS[cap]:
             return label
     return ""
@@ -279,12 +294,16 @@ def suggest(state: dict, pasted: str) -> dict:
 
 # ---- the rules --------------------------------------------------------------------------------
 
+def _has_control(value: str) -> bool:
+    return any(unicodedata.category(c) == "Cc" and c != "\n" for c in value)
+
+
 def _text(s: dict, name: str, cap: int, *, required: bool, where: str = "") -> str:
     value = s.get(name)
     label = f"{where}{name}".replace("_", " ")
     if not isinstance(value, str):
         raise SuggestionError(f"the {label} is missing or is not text")
-    if any(unicodedata.category(c) == "Cc" and c != "\n" for c in value):
+    if _has_control(value):
         raise SuggestionError(f"the {label} holds a control character")
     value = _strip(value)
     if required and not value:
@@ -309,7 +328,7 @@ def _keys(obj, want: set, label: str) -> dict:
 def validate(suggestion, state: dict, pasted: str) -> dict:
     """The cleaned suggestion, or SuggestionError with one plain line naming the first problem.
 
-    A quote not found in the pasted words becomes ''. Nothing partial is returned."""
+    A quote not found in the pasted words, or holding a control character, becomes ''. Nothing partial is returned."""
     if not isinstance(suggestion, dict):
         raise SuggestionError("the suggestion is not an object")
     if not isinstance(suggestion.get("fits"), bool):
@@ -327,7 +346,12 @@ def validate(suggestion, state: dict, pasted: str) -> dict:
     squashed = _squash(pasted)
 
     def quote_of(item: dict, where: str) -> str:
-        q = _text(item, "quote", float("inf"), required=False, where=where)  # too long: not found, so ''
+        q = item.get("quote")
+        if not isinstance(q, str):
+            raise SuggestionError(f"the {where}quote is missing or is not text")
+        if _has_control(q):  # a quote never makes a suggestion fail: not found, so ''
+            return ""
+        q = _strip(q)  # too long: not found, so ''
         return q if q and _squash(q) in squashed else ""
 
     mains = {p["id"]: p for p in state["parts"] if p["under"] is None}

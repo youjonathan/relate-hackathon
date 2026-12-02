@@ -330,7 +330,7 @@ for (const c of stateCases) {
   test(`state case: ${c.name}`, async () => {
     const { res } = await run(post({ pasted, state: stateFor(c) }), makeEnv());
     // a made-up product with 100 parts gets past the relay's checks and then fails the answer's
-    assert.ok(c.ok ? ![400, 413, 422].includes(res.status) : res.status === 413, `${res.status}`);
+    assert.ok(c.ok ? ![400, 413, 422].includes(res.status) : res.status === (c.status ?? 413), `${res.status}`);
   });
 }
 

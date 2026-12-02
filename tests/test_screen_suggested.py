@@ -401,3 +401,13 @@ def test_typing_in_the_paste_box_does_not_redraw_the_box():
 
 def test_no_errors_in_the_fix_round():
     assert run_new(saved("ready", version="version-maya-older"))["errors"] == []
+
+
+def test_merged_numbers_in_one_highlight_run_in_ascending_order():
+    sug = suggestion(parts=[{"part": "choice-cal", "keep": False, "drop_reason": "x", "quote": "calendar goes too"},
+                            {"part": "choice-goog", "keep": True, "drop_reason": "", "quote": "the calendar goes"},
+                            {"part": "choice-rem", "keep": True, "drop_reason": "", "quote": ""},
+                            {"part": "choice-dash", "keep": True, "drop_reason": "", "quote": ""}],
+                     new_parts=[])
+    left = run_new(saved("ready", suggestion=sug))["screen"].split('<div class="np-r nw-r">')[0]
+    assert '<span class="hl">the calendar goes too</span> <span class="ref">1</span> <span class="ref">2</span>' in left
