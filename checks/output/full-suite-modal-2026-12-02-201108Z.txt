@@ -1,0 +1,98 @@
+Full test suite on Modal, 2026-12-02 20:11:08 UTC
+Commit tested: 15fa4d1658c1d7ff50dbe0dd42f04e173cc5c001 (tracked files clean)
+Machine per group: 2 CPUs, 2048 MB, Linux 4.19.0-gvisor x86_64; groups: 6
+Totals: 1536 passed, 227 skipped, 1 deselected across all 51 test files
+Whole run: 106 s wall clock
+CPU-seconds: 1161 reserved (container seconds x 2 CPUs), 529 used by setup and pytest
+Per group:
+  group 1: 10 files, setup 2 s, tests 97 s, container 99 s, CPU used 90 s: 385 passed, 45 skipped, 1 deselected in 95.73s (0:01:35)
+  group 2: 10 files, setup 2 s, tests 101 s, container 103 s, CPU used 97 s: 285 passed, 46 skipped in 99.69s (0:01:39)
+  group 3: 11 files, setup 2 s, tests 90 s, container 93 s, CPU used 81 s: 299 passed, 107 skipped in 89.28s (0:01:29)
+  group 4: 7 files, setup 2 s, tests 98 s, container 100 s, CPU used 91 s: 229 passed in 96.74s (0:01:36)
+  group 5: 5 files, setup 2 s, tests 93 s, container 95 s, CPU used 90 s: 120 passed in 91.61s (0:01:31)
+  group 6: 8 files, setup 3 s, tests 87 s, container 89 s, CPU used 81 s: 218 passed, 29 skipped in 85.11s (0:01:25)
+
+===== group 1 files: tests/test_clash_convergence.py tests/test_session.py tests/test_kinds.py tests/test_permissions.py tests/test_store.py tests/test_actions.py tests/test_copy.py tests/test_screen_new.py tests/test_kinds_files.py tests/test_screen_graph_links.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+...........................................................................................................................................................................................................................................................................................................................................................................sssssssssssssssssssssssssssssssssssssss......................ssssss                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           [100%]
+385 passed, 45 skipped, 1 deselected in 95.73s (0:01:35)
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+PermissionError: [Errno 13] Permission denied: '/pkg/sitecustomize.py'
+
+===== group 2 files: tests/test_darkline.py tests/test_gatekeeper.py tests/test_changes.py tests/test_sorting.py tests/test_clashes.py tests/test_setup_script.py tests/test_passkeys.py tests/test_screen_product.py tests/test_labels.py tests/test_screen_notes.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+..............................................................................................................................................................................................................................................................................sssssssssssssssssssss.sssssssss.............sssssssssssssss.s                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              [100%]
+285 passed, 46 skipped in 99.69s (0:01:39)
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+PermissionError: [Errno 13] Permission denied: '/pkg/sitecustomize.py'
+
+===== group 3 files: tests/test_app_writes.py tests/test_assistant.py tests/test_sync.py tests/test_pageserver.py tests/test_people.py tests/test_screen_change.py tests/test_screen_suggested.py tests/test_cypher.py tests/test_bloom_js.py tests/test_name.py tests/test_schema.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+........................................................................................................................................................................................................ssssssssssssssssssssssssss.......................................................ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss................s............................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   [100%]
+299 passed, 107 skipped in 89.28s (0:01:29)
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+PermissionError: [Errno 13] Permission denied: '/pkg/sitecustomize.py'
+
+===== group 4 files: tests/test_cli.py tests/test_always_on.py tests/test_try.py tests/test_person_words.py tests/test_refusal_graph.py tests/test_slips.py tests/test_keys.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+.....................................................................................................................................................................................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    [100%]
+229 passed in 96.74s (0:01:36)
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+PermissionError: [Errno 13] Permission denied: '/pkg/sitecustomize.py'
+
+===== group 5 files: tests/test_clash_wiring.py tests/test_fast_hooks.py tests/test_product_fields.py tests/test_permissions_fixes.py tests/test_passkey_check_server.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+........................................................................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 [100%]
+120 passed in 91.61s (0:01:31)
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+PermissionError: [Errno 13] Permission denied: '/pkg/sitecustomize.py'
+
+===== group 6 files: tests/test_three_copies.py tests/test_hooks.py tests/test_pagedata.py tests/test_team_records.py tests/test_records.py tests/test_demo_seed.py tests/test_team_example.py tests/test_screen_helpers.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+..........................................................................................................................................................................................................................sssssssssssssssssssssssssssss                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  [100%]
+218 passed, 29 skipped in 85.11s (0:01:25)
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+PermissionError: [Errno 13] Permission denied: '/pkg/sitecustomize.py'
+
