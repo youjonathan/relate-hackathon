@@ -45,6 +45,15 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/m
 
 Opens the app on the played example: the first command plays the saved records into a new folder (`ROOT` must be new or empty), the second serves that copy, and you open http://localhost:8770/ in a browser (add `--port N` if 8770 is busy; on some Macs the system's file sharing holds it). Product, the page for one change, AI helpers, New change, Notes and the Graph are in [docs/app-screens.md](docs/app-screens.md). A played copy holds no private key, so the example can be looked at but not signed on. Stop the server with Ctrl-C.
 
+**The assistant on Notes needs your own Anthropic key.** It calls Anthropic's API with the model `claude-opus-5-5` (named in `src/gatekeeper/assistant_contract.json`). To use it, set your key in the terminal before you start the page server (the first line is a placeholder; put your own key in it):
+
+```
+export ANTHROPIC_API_KEY="sk-ant-...your key..."
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/maya" --person maya
+```
+
+The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. No key is in this repository. [docs/assistant.md](docs/assistant.md).
+
 The start of `./try`'s output (the full report also lists the queries for warnings, carry on, not heard and heard late):
 
 ```
