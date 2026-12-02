@@ -407,17 +407,18 @@ class AppWrites:
 
     def _read_suggestion(self, path: Path) -> dict:
         """The saved record; a file still "writing" that no running call owns is reported failed."""
+        # Ask who is running BEFORE reading the file: a call that finishes in between has already
+        # saved its end state, so a file read after the answer is never older than the answer.
+        with self._lock:
+            was_running = path.stem in self._writing
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(record, dict) or record.get("id") != path.stem:
                 raise ValueError
         except (OSError, ValueError):
             raise WriteError(422, "the suggestion file cannot be read") from None
-        if record.get("status") == "writing":
-            with self._lock:
-                running = path.stem in self._writing
-            if not running:
-                record = {**record, "status": "failed", "reason": STOPPED}
+        if record.get("status") == "writing" and not was_running:
+            record = {**record, "status": "failed", "reason": STOPPED}
         return record
 
     def make_suggestion(self, body: dict) -> tuple[int, dict]:
