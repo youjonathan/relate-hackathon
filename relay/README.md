@@ -1,5 +1,7 @@
 # The relay
 
+**Switched off: the relay is not deployed, no address is set in the app (`RELAY_URL` in `src/gatekeeper/assistant.py` is empty), and the app never uses it. A judge uses their own Anthropic key (`ANTHROPIC_API_KEY`, see the main README).** The rest of this page describes the program and how it could be deployed.
+
 A small program that runs on Cloudflare (a company that runs programs on the internet for you). It holds your Anthropic key so a laptop that has no key of its own can still get a suggestion in Notes. The app's page server sends it the pasted words and the product as it is written; the relay builds the question for Claude itself, checks the answer with the same rules as the app, and sends back only the suggestion. It is not deployed yet. Nothing in this folder has touched Cloudflare or Anthropic.
 
 What it accepts: only `POST /suggest`, only from the page server (a request that carries an `Origin` header, which is what a browser adds, is refused), only a JSON body of exactly `pasted` and `state`. The caller can never choose the model, the length of the answer or the instructions.
