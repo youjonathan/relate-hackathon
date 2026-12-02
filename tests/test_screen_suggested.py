@@ -97,7 +97,7 @@ def test_source_none_or_a_missing_route_is_todays_panel_word_for_word():
 
 def test_a_key_shows_the_box_the_notice_and_a_disabled_send():
     p = panel(run_notes(notes_answers("key")))
-    assert "What you paste is sent to Anthropic's Claude to write a suggestion." in p
+    assert "What you paste is sent to Anthropic’s Claude to write a suggestion." in p
     assert "through Jonathan" not in p
     assert "A suggestion can be wrong: you check every line before you sign." in p
     assert 'placeholder="Paste or say anything: a transcript, a chat, rough notes"' in p
@@ -107,7 +107,7 @@ def test_a_key_shows_the_box_the_notice_and_a_disabled_send():
 
 def test_a_relay_says_so_in_the_notice_before_anything_is_sent():
     p = panel(run_notes(notes_answers("relay")))
-    assert "What you paste is sent to Anthropic's Claude, through Jonathan's relay, to write a suggestion." in p
+    assert "What you paste is sent to Anthropic’s Claude, through Jonathan’s relay, to write a suggestion." in p
     assert "A suggestion can be wrong: you check every line before you sign." in p
     assert p.index("sent to Anthropic") < p.index('data-nt="send"')   # the notice is above Send
 
@@ -317,3 +317,87 @@ def test_the_suggestion_files_make_no_other_calls():
     out = run_new(saved("ready"))
     assert set(out["fetched"]) <= {"/api/changes", "/api/graph?version=" + VER, "/api/helpers", "/api/copies", SUG_URL}
     assert out["posted"] == []   # nothing is sent until Review and sign
+
+
+# ---- the fix round ----
+def test_a_suggestion_that_says_the_paste_holds_no_change_is_the_failed_box_not_an_empty_form():
+    sug = suggestion(fits=False, why_not="The team only said hello.", parts=[], new_parts=[], sentence="", reason="", product="")
+    s = run_new(saved("ready", suggestion=sug))["screen"]
+    assert "No suggestion could be written." in s and "The team only said hello. What you pasted is kept." in s
+    assert 'data-nw="sg-again">Try again' in s and 'data-nw="sg-self">Write the sentence myself' in s and 'data-nw="sg-edit">Edit what I pasted' in s
+    assert 'data-f="sentence"' not in s and "Accept all" not in s and "Written from what you pasted" not in s
+    assert "Nobody installs an app." in s and "btn pri off" in s
+
+
+def test_try_again_after_no_change_posts_the_paste_and_edit_goes_back_to_notes():
+    sug = suggestion(fits=False, why_not="Nothing was decided.")
+    a = new_spec(saved("ready", suggestion=sug), steps=[nw("sg-again")])
+    a["answers"]["/api/suggestions"] = {"$status": 202, "$body": {"id": "suggestion-maya-0002", "status": "writing"}}
+    a["answers"]["/api/suggestions/suggestion-maya-0002"] = saved("writing", id="suggestion-maya-0002")
+    out = run_app(a, "screen-new.js")
+    assert posts(out, "/api/suggestions") == [{"pasted": PASTE, "version": VER}] and out["hash"] == "#/new/suggested/suggestion-maya-0002"
+    out = run_new(saved("ready", suggestion=sug), steps=[nw("sg-edit")])
+    assert out["hash"] == "#/notes"
+
+
+def test_review_by_key_chord_or_by_click_refuses_a_stale_a_no_change_or_a_writing_suggestion():
+    chord = {"keydown": {"key": "Enter", "meta": True, "attrs": {}}}
+    for sug in (saved("ready", version="version-maya-older"), saved("ready", suggestion=suggestion(fits=False, why_not="No.")), saved("writing")):
+        out = run_new(sug, steps=[chord, nw("review")])
+        assert posts(out, "/api/drafts") == [] and out["posted"] == []
+
+
+def test_a_stale_suggestion_offers_try_again_edit_and_write_it_myself():
+    s = run_new(saved("ready", version="version-maya-older"))["screen"]
+    assert 'data-nw="sg-again">Try again' in s and 'data-nw="sg-edit">Edit what I pasted' in s and 'data-nw="sg-self">Write the sentence myself' in s
+    a = new_spec(saved("ready", version="version-maya-older"), steps=[nw("sg-again")])
+    a["answers"]["/api/suggestions"] = {"$status": 202, "$body": {"id": "suggestion-maya-0003", "status": "writing"}}
+    a["answers"]["/api/suggestions/suggestion-maya-0003"] = saved("writing", id="suggestion-maya-0003")
+    out = run_app(a, "screen-new.js")
+    assert posts(out, "/api/suggestions") == [{"pasted": PASTE, "version": VER}]   # against the current version
+    assert out["hash"] == "#/new/suggested/suggestion-maya-0003"
+
+
+def test_overlapping_quotes_on_one_line_each_show_their_number_in_one_highlight():
+    sug = suggestion(parts=[{"part": "choice-cal", "keep": False, "drop_reason": "x", "quote": "the calendar goes"},
+                            {"part": "choice-goog", "keep": True, "drop_reason": "", "quote": "calendar goes too"},
+                            {"part": "choice-rem", "keep": True, "drop_reason": "", "quote": ""},
+                            {"part": "choice-dash", "keep": True, "drop_reason": "", "quote": ""}],
+                     new_parts=[{"title": "Texts", "description": "d", "quote": "not in the paste"}])
+    s = run_new(saved("ready", suggestion=sug))["screen"]
+    left, right = s.split('<div class="np-r nw-r">')
+    assert '<span class="hl">the calendar goes too</span> <span class="ref">1</span> <span class="ref">2</span>' in left
+    assert sorted(re.findall(r'<span class="ref">(\d+)</span>', right)) == ["1", "2"]   # every number in a row has its mark; the missing quote has none
+
+
+def test_the_switches_read_keep_and_drop_and_no_line_repeats_the_kept_parts():
+    s = run_new(saved("ready"))["screen"]
+    right = s.split('<div class="np-r nw-r">')[1]
+    assert re.search(r'data-nw="sg-stays" data-id="choice-goog">Keep</span>', right) and re.search(r'data-nw="sg-goes" data-id="choice-cal">Drop</span>', right)
+    assert "Stays" not in right and "Goes" not in right and "Stays:" not in right and "Kept:" not in right
+
+
+def test_notes_top_line_follows_whether_an_assistant_is_connected():
+    for src in ("key", "relay"):
+        s = run_notes(notes_answers(src))["screen"]
+        assert "Notes shows what has been signed. The assistant suggests changes; it writes nothing here." in s
+        assert "Nothing else writes here yet." not in s
+    for a in (notes_answers("none"), notes_answers(None)):
+        assert "Notes shows what has been signed. Nothing else writes here yet." in run_notes(a)["screen"]
+
+
+def test_typing_in_the_paste_box_does_not_redraw_the_box():
+    a = notes_answers("key")
+    t = lambda v: {"input": {"attrs": {"data-nt-f": "paste"}, "value": v, "tag": "TEXTAREA"}}
+    mark = {"eval": "(document.getElementById('scr').kids.mark = 1, 1)"}
+    check = {"eval": "document.getElementById('scr').kids.mark || 0"}
+    out = run_notes(a, steps=[mark, t("nihon"), t("nihongo"), check, {"fire": 5000}, check])
+    vals = out["values"]
+    assert vals[-2] == 1 and vals[-1] == 1                    # the screen's children were never thrown away
+    assert re.search(r'<span class="btn sm" data-nt="send">', out["steps"][2]["screen"])   # Send is on
+    out = run_notes(a, steps=[t("x"), t("")])
+    assert re.search(r'<span class="btn sm off" data-nt="send">', out["screen"])
+
+
+def test_no_errors_in_the_fix_round():
+    assert run_new(saved("ready", version="version-maya-older"))["errors"] == []

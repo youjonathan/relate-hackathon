@@ -244,10 +244,15 @@
   function pasteHtml(lines, X) {
     var h = '<div class="np-l nw-l"><div class="np-h hd">What you gave it</div>';
     lines.forEach(function (ln, i) {
-      var at = 0, out = '';
-      (X ? (X.marks[i] || []).slice().sort(function (a, b) { return a.start - b.start; }) : []).forEach(function (k) {
-        if (k.start < at) return;
-        out += esc(ln.slice(at, k.start)) + '<span class="hl">' + esc(ln.slice(k.start, k.end)) + '</span> <span class="ref">' + k.n + '</span>';
+      var at = 0, out = '', runs = [];
+      (X ? (X.marks[i] || []).slice().sort(function (a, b) { return a.start - b.start || a.end - b.end; }) : []).forEach(function (k) {
+        var last = runs[runs.length - 1];   // quotes that overlap are one highlight carrying every number
+        if (last && k.start < last.end) { last.end = Math.max(last.end, k.end); last.ns.push(k.n); }
+        else runs.push({ start: k.start, end: k.end, ns: [k.n] });
+      });
+      runs.forEach(function (k) {
+        out += esc(ln.slice(at, k.start)) + '<span class="hl">' + esc(ln.slice(k.start, k.end)) + '</span>' +
+          k.ns.map(function (n) { return ' <span class="ref">' + n + '</span>'; }).join('');
         at = k.end;
       });
       out += esc(ln.slice(at));
@@ -257,8 +262,8 @@
   }
   function sgSeg(id, goes, sug) {
     var c = sug ? ' sug' : '';
-    return '<span class="seg"><span class="' + (goes ? '' : 'on' + c) + '" data-nw="sg-stays" data-id="' + esc(id) + '">Stays</span>' +
-      '<span class="' + (goes ? 'on goes' + c : '') + '" data-nw="sg-goes" data-id="' + esc(id) + '">Goes</span></span>';
+    return '<span class="seg"><span class="' + (goes ? '' : 'on' + c) + '" data-nw="sg-stays" data-id="' + esc(id) + '">Keep</span>' +
+      '<span class="' + (goes ? 'on goes' + c : '') + '" data-nw="sg-goes" data-id="' + esc(id) + '">Drop</span></span>';
   }
   function refOf(X, key) { return X.num[key] ? '<span class="ref">' + X.num[key] + '</span>' : '<span class="nw-nref"></span>'; }
   function okMark() { return '<span class="okk">' + CHECK + 'Accepted</span>'; }
@@ -293,9 +298,14 @@
   }
   function sentence(t) { t = String(t || '').trim(); return t && !/[.!?]$/.test(t) ? t + '.' : t; }
 
+  function sgNoFit(d) { return !!(d && d.status === 'ready' && d.suggestion && d.suggestion.fits === false); }
+  function sgCurrent(ctx) {   // a ready suggestion that holds a change and was written for the version that is current now
+    var d = S.sg && S.sg.data;
+    return !!(d && d.status === 'ready' && d.suggestion && d.suggestion.fits !== false && ctx && ctx.ver && d.version === ctx.ver.id);
+  }
   function sgHead() {
     return '<div class="np-h hd">Suggested change<span class="tag">Draft</span>' +
-      (S.sg.data && S.sg.data.status === 'ready' && S.ctx && S.ctx.ver && S.sg.data.version === S.ctx.ver.id ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
+      (sgCurrent(S.ctx) ? '<span class="n">Written from what you pasted. It can be wrong: check each line.</span><span class="grow"></span>' +
         '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' : '') + '</div>';
   }
   function sgShell(left, right, foot) {
@@ -311,6 +321,11 @@
       '<div class="acts nw-fail-b">' + buttons + '</div>' + (S.sg.again ? '<div class="note nw-warn nw-fail-b">' + esc(S.sg.again) + '</div>' : '');
   }
   var SELF = '<span class="btn sm" data-nw="sg-self">Write the sentence myself</span>';
+  function sgWays(m) {   // what a person can do when no usable suggestion is shown
+    return (m.first ? '' : '<span class="btn sm" data-nw="sg-again">Try again</span>') +
+      '<span class="btn sm ghost" data-nw="sg-edit">Edit what I pasted</span>' +
+      '<span class="btn sm ghost" data-nw="sg-self">Write the sentence myself</span>';
+  }
   function offFoot(ctx) {
     return '<span class="grow"></span>' + signingAs(ctx) + '<span class="btn pri off">Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
   }
@@ -329,10 +344,14 @@
       return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('No suggestion could be written.', sentence(d.reason) + ' What you pasted is kept.',
         again + (again ? '<span class="btn sm ghost" data-nw="sg-self">Write the sentence myself</span>' : SELF)), offFoot(ctx));
     }
+    if (sgNoFit(d)) {
+      return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('No suggestion could be written.',
+        sentence(d.suggestion.why_not) + ' What you pasted is kept.', sgWays(m)), offFoot(ctx));
+    }
     if (m.first || m.ver.id !== d.version) {
       var idea = m.first ? '' : m.ver.idea;
       return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('This suggestion is out of date.', 'It was written for an earlier version' +
-        (idea ? ' of ' + idea : '') + '. A newer one has been signed since. What you pasted is kept.', SELF), offFoot(ctx));
+        (idea ? ' of ' + idea : '') + '. A newer one has been signed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
     }
     var X = numbering(m, lines), t = sgTotals(m);
     var h = sgHead() + fieldBlocks(m, m.ver.idea);
@@ -340,9 +359,6 @@
       '<span class="btn sm" data-nw="sg-all">' + CHECK + 'Accept all</span></div>';
     m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
     h += sgAddRows(X);
-    var gone = droppedSet(m, chosenGoes(m));
-    var kept = m.order.filter(function (id) { return !gone[id]; }).map(m.nameOf);
-    if (kept.length) h += '<div class="srow"><span class="nw-nref"></span><span class="mk stays"><i></i></span><span class="t2">Stays: ' + esc(kept.join(', ')) + '</span></div>';
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div><div class="gapv"></div>';
     var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Signing accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
       '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
@@ -350,7 +366,7 @@
   }
 
   // The suggestion's answer fills the form once: every field stays the person's to edit.
-  function fillFrom(s) {
+  function fillFrom(s) {   // never called for a suggestion that says the paste holds no change
     S.sentence = s.sentence || ''; S.reason = s.reason || ''; S.product = s.product || '';
     (s.parts || []).forEach(function (p) {
       S.sg.sugOf[p.part] = p;
@@ -363,7 +379,7 @@
   function onSuggestion(id, j) {
     if (!S || !S.sg || S.sg.id !== id) return;
     S.sg.data = j;
-    if (j && j.status === 'ready' && j.suggestion && !S.sg.filled) { S.sg.filled = true; fillFrom(j.suggestion); }
+    if (j && j.status === 'ready' && j.suggestion && j.suggestion.fits !== false && !S.sg.filled) { S.sg.filled = true; fillFrom(j.suggestion); }
   }
   function pollSuggestion(id) {
     function tick() {
@@ -562,6 +578,7 @@
     if (S.busy || S.step !== 1 || !ctx) return;
     var m = model(ctx);
     if (!m.ready) return;
+    if (S.sg && !sgCurrent(ctx)) return;   // nothing is signed from a suggestion that is out of date, empty or still being written
     if (m.first && !nonEmpty(S.name)) { S.foot = { text: 'Give the idea a name' }; return render(); }
     if (!nonEmpty(S.sentence)) { S.foot = { text: 'Say the change in one sentence' }; return render(); }
     if (!m.first && !nonEmpty(S.reason)) { S.foot = { text: 'Say why' }; return render(); }

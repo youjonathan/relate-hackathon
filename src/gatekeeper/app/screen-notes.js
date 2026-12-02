@@ -19,6 +19,7 @@
   var sending = false, sendError = '';
   var lastCtx = null;           // the newest drawn context, for Send
   var listeners = null;         // the document listeners to remove on leaving
+  var root = null;              // the screen's container
   var BOX_HINT = 'Paste or say anything: a transcript, a chat, rough notes';
 
   function enc(id) { return encodeURIComponent(id); }
@@ -27,6 +28,7 @@
     if (a.idea_id && b.idea_id) return a.idea_id === b.idea_id;
     return !!a.idea && a.idea === b.idea;
   }
+  function connected() { return !!(assistant && (assistant.source === 'key' || assistant.source === 'relay')); }
   function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
 
   // A name that fits its column: cut with an ellipsis, the whole name in a title.
@@ -143,7 +145,7 @@
     var n = U.versionNumber(ctx.versions, ver.id);
     var tag = 'signed' + (n != null ? ', v' + n : '');
     var h = '<div class="nt-col"><div class="nt-ro">' + ico(ICON.notes) +
-      '<span>Notes shows what has been signed. Nothing else writes here yet.</span><span class="grow"></span>' +
+      '<span>Notes shows what has been signed. ' + (connected() ? 'The assistant suggests changes; it writes nothing here.' : 'Nothing else writes here yet.') + '</span><span class="grow"></span>' +
       (ver.at ? '<span>Updated ' + esc(clockTime(ver.at)) + '</span>' : '') + '</div>';
     h += '<div class="nt-t">' + esc(ver.idea || '') + '</div>';
     if (ver.product != null && ver.product !== '') {
@@ -164,7 +166,7 @@
 
   // ---- the panel ----
   function panelHtml(ctx) {
-    var source = assistant && (assistant.source === 'key' || assistant.source === 'relay') ? assistant.source : null;
+    var source = connected() ? assistant.source : null;
     if (!source) {   // not connected: the panel as it always was
       return '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b">' +
         '<div class="note">The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you.</div>' +
@@ -176,14 +178,15 @@
       return h + '<div class="note">A first version is written by hand, with the New change button.</div>' +
         '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
     }
-    h += '<div class="note">What you paste is sent to Anthropic\'s Claude' + (source === 'relay' ? ', through Jonathan\'s relay,' : '') +
+    h += '<div class="note">What you paste is sent to Anthropic\u2019s Claude' + (source === 'relay' ? ', through Jonathan\u2019s relay,' : '') +
       ' to write a suggestion.</div><div class="note">A suggestion can be wrong: you check every line before you sign.</div>';
     if (sendError) h += '<div class="note nt-warn">' + esc(sendError) + '</div>';
-    var off = sending || pasted.trim() === '';
     return h + '</div><div class="asst-in"><textarea class="nt-in" rows="4" data-nt-f="paste" placeholder="' + esc(BOX_HINT) + '">' + esc(pasted) +
-      '</textarea><div class="acts" style="gap:8px"><span class="grow"></span><span class="btn sm' + (off ? ' off' : '') +
+      '</textarea><div class="acts" style="gap:8px"><span class="grow"></span><span class="btn sm' + (sendOff() ? ' off' : '') +
       '" data-nt="send">Send<kbd>\u2318</kbd><kbd>\u21b5</kbd></span></div></div></aside>';
   }
+
+  function sendOff() { return sending || pasted.trim() === ''; }
 
   function send() {
     var ctx = lastCtx;
@@ -217,8 +220,15 @@
     var t = e.target;
     if (!t || !t.getAttribute || t.getAttribute('data-nt-f') !== 'paste') return;
     pasted = String(t.value == null ? '' : t.value);
-    if (sendError) sendError = '';
-    App.redraw();
+    // Typing does not redraw: the box stays the same element, so an input method keeps its composition. Only
+    // the Send button, and a refusal's line, are changed in place; the cached drawing is brought level.
+    sendError = '';
+    if (!root) return;
+    var b = root.querySelector ? root.querySelector('[data-nt="send"]') : null;
+    if (b) b.className = 'btn sm' + (sendOff() ? ' off' : '');
+    var w = root.querySelector ? root.querySelector('.nt-warn') : null;
+    if (w && w.parentNode) w.parentNode.removeChild(w);
+    if (lastCtx) root._html = html(lastCtx);
   }
   function onKey(e) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && assistant) {
@@ -231,6 +241,7 @@
     built: true, nav: 'notes',
     topbar: function () { return '<div class="crumb"><span>Notes</span></div><span class="grow"></span>' + U.topRight('Search'); },
     mount: function (el) {
+      root = el;
       watched = { loadWatch: App.watch('/api/changes', 5000) };   // tells "no version yet" from "not loaded yet"
       assistant = null; sending = false; sendError = '';
       if (App.notesPaste != null) { pasted = String(App.notesPaste); App.notesPaste = null; }   // "Edit what I pasted"
@@ -267,7 +278,7 @@
     },
     unmount: function () {
       if (watched && watched.loadWatch) watched.loadWatch.stop();
-      watched = null; assistant = null; lastCtx = null;
+      watched = null; assistant = null; lastCtx = null; root = null;
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
     }
