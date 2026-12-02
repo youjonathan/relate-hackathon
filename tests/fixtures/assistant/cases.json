@@ -1,0 +1,3232 @@
+[
+  {
+    "name": "a full valid suggestion",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "fits false with a why",
+    "suggestion": {
+      "fits": false,
+      "why_not": "Nobody agreed on anything; it is only a question.",
+      "sentence": "",
+      "reason": "",
+      "product": "",
+      "parts": [],
+      "new_parts": []
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "fits false ignores the rest",
+    "suggestion": {
+      "fits": false,
+      "why_not": "Only a question so far.",
+      "parts": "anything"
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "a quote not in the paste is blanked",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "Nobody said this at all."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "parts.0.quote": ""
+    }
+  },
+  {
+    "name": "a quote found after squeezing spaces is kept",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd  keep the\n organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "parts.1.quote": "I'd  keep the\n organizer dashboard."
+    }
+  },
+  {
+    "name": "only a new part",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "google-sign-in",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "only the product statement changes",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "google-sign-in",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        }
+      ],
+      "new_parts": []
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "only a part goes",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": false,
+          "drop_reason": "Texts replace reminders.",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": []
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "not an object",
+    "suggestion": [
+      "fits"
+    ],
+    "valid": false,
+    "reason_contains": "not an object"
+  },
+  {
+    "name": "fits is not a boolean",
+    "suggestion": {
+      "fits": "yes",
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "fits"
+  },
+  {
+    "name": "fits is missing",
+    "suggestion": {
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "fits"
+  },
+  {
+    "name": "fits false with no why",
+    "suggestion": {
+      "fits": false,
+      "why_not": "  "
+    },
+    "valid": false,
+    "reason_contains": "why not is empty"
+  },
+  {
+    "name": "fits false with a why that is too long",
+    "suggestion": {
+      "fits": false,
+      "why_not": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "valid": false,
+    "reason_contains": "longer than 500"
+  },
+  {
+    "name": "a field is missing",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "wrong fields"
+  },
+  {
+    "name": "an extra field",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ],
+      "thinking": "..."
+    },
+    "valid": false,
+    "reason_contains": "wrong fields"
+  },
+  {
+    "name": "empty sentence",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": " ",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "sentence is empty"
+  },
+  {
+    "name": "empty reason",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "reason is empty"
+  },
+  {
+    "name": "empty product",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "product is empty"
+  },
+  {
+    "name": "sentence too long",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "longer than 200"
+  },
+  {
+    "name": "reason too long",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "longer than 1000"
+  },
+  {
+    "name": "product too long",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "longer than 2000"
+  },
+  {
+    "name": "the sentence is not text",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": 5,
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "not text"
+  },
+  {
+    "name": "a control character in the reason",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "line\u0007bell",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "control character"
+  },
+  {
+    "name": "a tab in the sentence",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "a\tb",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "control character"
+  },
+  {
+    "name": "a newline in the product is fine",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "One.\nTwo.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "parts is not a list",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": "all",
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "parts is not a list"
+  },
+  {
+    "name": "a part id that is not in the product",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "invented-part",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "not one of the product's main parts"
+  },
+  {
+    "name": "a nested part is listed",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        },
+        {
+          "part": "drag-to-swap",
+          "keep": false,
+          "drop_reason": "gone",
+          "quote": ""
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "not one of the product's main parts"
+  },
+  {
+    "name": "a part listed twice",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "more than once"
+  },
+  {
+    "name": "a main part left out",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "not listed"
+  },
+  {
+    "name": "a part with an extra field",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it.",
+          "why": "x"
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "wrong fields"
+  },
+  {
+    "name": "keep is not a boolean",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": "true",
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "keep is not true or false"
+  },
+  {
+    "name": "a dropped part with no reason",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": " ",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "drop reason is empty"
+  },
+  {
+    "name": "a kept part with a reason",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "why not",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "stays but has a reason"
+  },
+  {
+    "name": "a drop reason that is too long",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "longer than 500"
+  },
+  {
+    "name": "new_parts is not a list",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": {}
+    },
+    "valid": false,
+    "reason_contains": "new_parts is not a list"
+  },
+  {
+    "name": "a new part with no title",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": " ",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "title is empty"
+  },
+  {
+    "name": "a new part title that is too long",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "longer than 80"
+  },
+  {
+    "name": "a new part description that is too long",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "longer than 500"
+  },
+  {
+    "name": "two new parts with the same title",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "text REPLIES",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "name of a part that exists or is added twice"
+  },
+  {
+    "name": "a new part named like an existing one",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "organizer DASHBOARD",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "name of a part that exists or is added twice"
+  },
+  {
+    "name": "a new part named like a nested one",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Drag-to-swap",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "name of a part that exists or is added twice"
+  },
+  {
+    "name": "more than ten new parts",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Part 0",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 1",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 2",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 3",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 4",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 5",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 6",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 7",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 8",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 9",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 10",
+          "description": "",
+          "quote": ""
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "more than 10 new parts"
+  },
+  {
+    "name": "ten new parts are fine",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Part 0",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 1",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 2",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 3",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 4",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 5",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 6",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 7",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 8",
+          "description": "",
+          "quote": ""
+        },
+        {
+          "title": "Part 9",
+          "description": "",
+          "quote": ""
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "a new part with an extra field",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?",
+          "id": "x"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "wrong fields"
+  },
+  {
+    "name": "nothing changes",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "  Volunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard. ",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "google-sign-in",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        }
+      ],
+      "new_parts": []
+    },
+    "valid": false,
+    "reason_contains": "changes nothing"
+  },
+  {
+    "name": "a quote longer than the paste is blanked, not refused",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. I'd keep the organizer dashboard. "
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "parts.1.quote": ""
+    }
+  },
+  {
+    "name": "a new part quote longer than the paste is blanked",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "new_parts.0.quote": ""
+    }
+  },
+  {
+    "name": "a quote spaced with an em space is kept",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd\u2003keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "parts.1.quote": "I'd\u2003keep the organizer dashboard."
+    }
+  },
+  {
+    "name": "a quote with a byte-order mark inside is not found and is blanked",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep\ufeff the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "parts.1.quote": ""
+    }
+  },
+  {
+    "name": "a file separator in the sentence is a control character",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text.\u001c",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "control character"
+  },
+  {
+    "name": "a next-line character in the reason is a control character",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Because.\u0085 They agreed.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "control character"
+  },
+  {
+    "name": "a sentence of only a byte-order mark is not empty",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "\ufeff",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "sentence": "\ufeff"
+    }
+  },
+  {
+    "name": "a byte-order mark is kept at the ends of the sentence",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "\ufeff Volunteers get a text. \ufeff",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "sentence": "\ufeff Volunteers get a text. \ufeff"
+    }
+  },
+  {
+    "name": "an em space and a no-break space are stripped from the ends",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "\u2003\u00a0Volunteers get a text.\u3000",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "sentence": "Volunteers get a text."
+    }
+  },
+  {
+    "name": "a product that differs only by a byte-order mark is a change",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "\ufeffVolunteers sign up for food bank shifts in an app. They sign in with Google, pick a shift on a calendar and get a reminder before it. Organizers watch the shifts on a dashboard.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "google-sign-in",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": ""
+        }
+      ],
+      "new_parts": []
+    },
+    "valid": true,
+    "reason_contains": ""
+  },
+  {
+    "name": "a part id in other capitals is matched to the exact id",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "CALENDAR-View",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "parts.0.part": "calendar-view"
+    }
+  },
+  {
+    "name": "a part id in other capitals and the exact id are the same part twice",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "CALENDAR-VIEW",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "more than once"
+  },
+  {
+    "name": "a part id that is only like another by more than capitals is refused",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar_view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": false,
+    "reason_contains": "not one of the product's main parts"
+  },
+  {
+    "name": "a quote with a tab is blanked, not refused",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes\ttoo then"
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers just get a text and reply YES?"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "parts.0.quote": "",
+      "parts.1.quote": "I'd keep the organizer dashboard."
+    }
+  },
+  {
+    "name": "a new part quote with a control character is blanked",
+    "suggestion": {
+      "fits": true,
+      "why_not": "",
+      "sentence": "Volunteers get a text and reply YES to take a shift, so nobody has to install an app.",
+      "reason": "Nobody at the food bank will install an app, so volunteers get a text and reply YES. Reminders were built on sign-in, so they now find out who is who by phone number.",
+      "product": "Volunteers get a text and reply YES to take a food bank shift. Organizers watch the shifts on a dashboard and on shift tables. Reminders go out by text, and volunteers are known by their phone number.",
+      "parts": [
+        {
+          "part": "calendar-view",
+          "keep": false,
+          "drop_reason": "Volunteers no longer pick a shift on a calendar.",
+          "quote": "The calendar goes too then, and the drag thing with it."
+        },
+        {
+          "part": "dashboard",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "I'd keep the organizer dashboard."
+        },
+        {
+          "part": "google-sign-in",
+          "keep": false,
+          "drop_reason": "Nobody signs in any more, so Google sign-in is not needed.",
+          "quote": "Then we don't need Google sign-in at all."
+        },
+        {
+          "part": "reminders",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "Reminders still go out, but by text."
+        },
+        {
+          "part": "shift-matching",
+          "keep": true,
+          "drop_reason": "",
+          "quote": "keep the dashboard and the shift tables"
+        }
+      ],
+      "new_parts": [
+        {
+          "title": "Text replies",
+          "description": "Volunteers get a text and reply YES to take a shift.",
+          "quote": "What if volunteers\u0007 just get a text"
+        },
+        {
+          "title": "Phone number identity",
+          "description": "A volunteer is known by their phone number.",
+          "quote": "By their phone number."
+        }
+      ]
+    },
+    "valid": true,
+    "reason_contains": "",
+    "cleaned": {
+      "new_parts.0.quote": "",
+      "new_parts.1.quote": "By their phone number."
+    }
+  }
+]

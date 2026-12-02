@@ -1,0 +1,20 @@
+[
+  {"name": "a version id at its cap", "field": "version", "length": 200, "ok": true},
+  {"name": "a version id over its cap", "field": "version", "length": 201, "ok": false},
+  {"name": "an idea at 2000", "field": "idea", "length": 2000, "ok": true},
+  {"name": "an idea over 2000", "field": "idea", "length": 2001, "ok": false},
+  {"name": "a product at 2000", "field": "product", "length": 2000, "ok": true},
+  {"name": "a product over 2000", "field": "product", "length": 2001, "ok": false},
+  {"name": "a part id at its cap", "field": "part.id", "length": 200, "ok": true},
+  {"name": "a part id over its cap", "field": "part.id", "length": 201, "ok": false},
+  {"name": "a part name at 2000", "field": "part.name", "length": 2000, "ok": true},
+  {"name": "a part name over 2000", "field": "part.name", "length": 2001, "ok": false},
+  {"name": "a part description at 2000", "field": "part.description", "length": 2000, "ok": true},
+  {"name": "a part description over 2000", "field": "part.description", "length": 2001, "ok": false},
+  {"name": "a name of 2000 emoji (one character each)", "field": "part.name", "length": 2000, "char": "😀", "ok": true},
+  {"name": "a name of 2001 emoji", "field": "part.name", "length": 2001, "char": "😀", "ok": false},
+  {"name": "100 parts", "parts": 100, "ok": true},
+  {"name": "101 parts", "parts": 101, "ok": false},
+  {"name": "a part name that is half an emoji", "field": "part.name", "length": 1, "char": "\ud83d", "ok": false, "status": 422},
+  {"name": "an idea that is half an emoji", "field": "idea", "length": 1, "char": "\ude00", "ok": false, "status": 422}
+]
