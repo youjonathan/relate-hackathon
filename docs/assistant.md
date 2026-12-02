@@ -16,8 +16,8 @@ The code is `src/gatekeeper/assistant.py` (what to ask, what to accept), `src/ga
 
 The page server decides for each request, in this order:
 
-1. `key`: the environment of the page server holds `ANTHROPIC_API_KEY`. The page server calls Anthropic directly (never the browser).
-2. `relay`: no key, but a relay address: the one setting `RELAY_URL` in `src/gatekeeper/assistant.py` (an empty string until the relay is deployed), or the environment variable `RELATE_RELAY_URL`, which wins when it is set.
+1. `key`: the environment of the page server holds `ANTHROPIC_API_KEY`. This is where a judge enters their own key: `export ANTHROPIC_API_KEY="sk-ant-...your key..."` in the terminal, then start the page server from that same terminal (the README gives the command). The provider is Anthropic and the model is `claude-opus-5-5`. The page server calls Anthropic directly (never the browser); the key is read only from its environment, is not committed and is not saved anywhere, and each suggestion is one call paid on that key.
+2. `relay`: no key, but a relay address: the one setting `RELAY_URL` in `src/gatekeeper/assistant.py` (an empty string, because the relay is not deployed), or the environment variable `RELATE_RELAY_URL`, which wins when it is set. With neither set, the app never uses the relay; it is an optional program in `relay/`, not how a judge gets suggestions.
 3. `none`: neither. Notes shows its "not connected" panel and `POST /api/suggestions` answers 503.
 
 `RELATE_ANTHROPIC_URL` replaces Anthropic's messages address and is for tests only: a stand-in server on 127.0.0.1. `GET /api/assistant` says which source is in use (`docs/app-writes.md`). The key is never printed, never written to a file and never in an error message or a saved suggestion; a saved suggestion that would contain it is saved as a failure instead.
