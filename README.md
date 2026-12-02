@@ -131,6 +131,8 @@ Each part below is short; the doc has the full rules.
 | The dark line, both kinds (a helper's program ended, the gatekeeper killed), five runs each in fresh folders, with every process the scene started gone afterwards | `tests/test_darkline.py` |
 | The page's data layer and server, answering through Relate's real read-only server | `tests/test_pagedata.py`, `tests/test_pageserver.py` |
 | The app's write routes, with a software passkey: draft, preview, challenge, sign, admission, each refusal, and that the page server holds no key and no file open for writing | `tests/test_app_writes.py` |
+| The Notes assistant's suggestions, with a stand-in for Anthropic: the rules every suggestion must pass (on shared fixtures), the request's shape, each failure ending as one plain line without the key, the page server's four routes and the suggestions folder, the key, relay and none sources, and that the relay's copy of the contract is byte-identical. No real model is called | `tests/test_assistant.py`, `tests/fixtures/assistant/`, `docs/assistant.md` |
+| The relay (`relay/`), run locally in `node` with a stand-in for Anthropic and a fake Cloudflare environment: what it accepts and refuses, its limits (100 a day, 10 an hour per address), the same rules on the same fixtures, and that no key reaches a log or an answer. It needs `node`; it is not part of pytest or Modal | `relay/test/relay.test.mjs` (`node --test relay/test/*.test.mjs`), `relay/README.md` |
 | The app's frame, five screens (Product, the page for one change, AI helpers, New change, Notes) and the Graph's links to other screens, run in `node` against made-up answers that hold the saved example's values. They need `node` and skip without it, so they run on the Mac, not on Modal | `tests/test_pageserver.py` (the frame), `tests/test_screen_product.py`, `tests/test_screen_change.py`, `tests/test_screen_helpers.py`, `tests/test_screen_new.py`, `tests/test_screen_notes.py`, `tests/test_screen_graph_links.py` |
 | Writing and signing in the app, in headless Chromium with Chromium's virtual authenticator in place of a fingerprint reader: a passkey made through the page, the owner's three commands, three versions signed in New change, and `/api/changes` agreeing with what was written. The tool prints one `ok:` line for each check and exits 0 only when all pass. The run on `main` at e933d85 on 2026-12-01 passed every check and exited 0 | `tools/app-check/sign_check.py` (`tools/app-check/README.md`), `checks/output/app-check-2026-12-01.txt` |
 | A still picture of each screen on the saved example, 48 seconds after the signing (Product, a part, a change, AI helpers, Graph, Notes, New change, and Product before the change), taken by the app's own pages in headless Chromium; the tool exits 0 only when all eight are taken and the page console has no error. It does not compare them with the design; no saved pictures are in the repo. The run on `main` at e933d85 on 2026-12-01 took the first seven (New change was added after it), had no page console error, exited 0 and left nothing running | `tools/screen-stills/stills.py` (`tools/screen-stills/README.md`), `checks/output/screen-stills-2026-12-01.txt` |
@@ -153,7 +155,9 @@ The tests above are in `tests/`; run them with `.venv/bin/python -m pytest -q`. 
 | Syncing through a private git repository: the copies swap records through a shared folder | `docs/sync.md` |
 | Two real laptops: the tests and the scene run several copies on one Mac | `tests/test_three_copies.py`, `tests/test_darkline.py` |
 | Signing in the app with a real fingerprint reader: a run on one is not recorded; the app has been checked only with Chromium's virtual authenticator | `tools/app-check/README.md`, `docs/passkeys.md` |
-| Notes' assistant: nothing saves notes and no language model is connected; Notes shows what has been signed | `docs/app-screens.md` |
+| A real model call: no Anthropic key was on the build Mac, so the assistant has only answered through a stand-in. How Claude answers (quality, whether its quotes are exact, time, cost) and the request against the real service are untested | `docs/assistant.md` |
+| The relay deployed: it has run only in tests; nothing has touched Cloudflare. The steps are written for the owner | `relay/README.md`, `docs/assistant.md` |
+| Notes' own unsigned sections ("Who it is for", "Not decided yet"), a suggestion's edits shown as added lines like a code editor, the assistant's chat and "Add a picture": not built. Notes shows what has been signed | `docs/app-screens.md` |
 | Pictures on Product: the screen draws none | `docs/app-screens.md` |
 | The Graph with a part pressed (pressing a part draws nothing different) and the Graph before a change is signed (it shows only "No change signed yet.") | `docs/app-screens.md` |
 | A picture of the AI helpers screen six minutes after the signing, when theo-codex-1 hears: no picture is taken then. `tests/test_screen_helpers.py` runs the screen on made-up answers in which every helper has heard (theo-codex-1 at 360 seconds) and checks the Not heard chip is then empty | `tests/test_screen_helpers.py` |
@@ -193,9 +197,13 @@ A person signs a change with a passkey. This is what that does and does not prot
 
 The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 5 of 5 have heard version 2".
 
+## Outside tools
+
+Relate (the graph database, run on each laptop), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (not deployed). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).
+
 ## AI use and reused code
 
-Claude Code (Anthropic) was used to plan, build and review this project; the details, and what was and was not reused, are in [DISCLOSURES.md](DISCLOSURES.md).
+Claude Code (Anthropic) was used to plan, build and review this project; the app also calls Anthropic's Claude at run time, only for the Notes assistant's suggestions; the details, and what was and was not reused, are in [DISCLOSURES.md](DISCLOSURES.md).
 
 ## Licence
 
