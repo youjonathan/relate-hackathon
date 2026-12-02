@@ -82,7 +82,8 @@ def run_group(index, files):
         for name in dirs + names:
             os.chown(os.path.join(dirpath, name), user.pw_uid, user.pw_gid, follow_symlinks=False)
     os.chown(REPO_IN_BOX, user.pw_uid, user.pw_gid)
-    env = dict(os.environ, DO_NOT_TRACK="1", HOME=user.pw_dir, USER="tester",
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}   # Modal's PYTHONPATH (/pkg, root-only) makes every Python exit print a sitecustomize PermissionError
+    env.update(DO_NOT_TRACK="1", HOME=user.pw_dir, USER="tester",
                COLUMNS="2000")   # procps `ps` cuts a piped command line at 80 characters unless told the width
     as_user = {"user": user.pw_uid, "group": user.pw_gid}
     for exe in ("setup", "try"):
