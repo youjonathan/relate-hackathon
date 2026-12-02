@@ -8,6 +8,7 @@ const fix = (name) => fileURLToPath(new URL(`../../tests/fixtures/assistant/${na
 export const state = JSON.parse(readFileSync(fix("state.json"), "utf8"));
 export const pasted = readFileSync(fix("pasted.txt"), "utf8");
 export const cases = JSON.parse(readFileSync(fix("cases.json"), "utf8"));
+export const stateCases = JSON.parse(readFileSync(fix("state_cases.json"), "utf8"));
 export const FAKE_KEY = "sk-ant-made-up-for-the-tests-0000";
 
 export function fakeNamespace() {
