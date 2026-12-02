@@ -1,0 +1,14 @@
+name = "relate-relay"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# The counters for the limits: one named Durable Object, SQLite-backed.
+[[durable_objects.bindings]]
+name = "COUNTERS"
+class_name = "Counters"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Counters"]
+
+# No account_id, no routes, no secrets here. The key is set with `wrangler secret put ANTHROPIC_API_KEY`.
