@@ -62,9 +62,9 @@ def free_port():
     return port
 
 
-def start(name, args, log_path=None):
+def start(name, args, log_path=None, extra_env=None):
     """Starts a child with the repo's Python; its output goes to `log_path`, or is read by the caller."""
-    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1")
+    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1", **(extra_env or {}))
     sink = open(log_path, "w", encoding="utf-8") if log_path else subprocess.PIPE
     p = subprocess.Popen([os.path.join(REPO, ".venv/bin/python")] + args, cwd=REPO, env=env,
                          stdout=sink, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -171,7 +171,7 @@ def stop_children():
     return gone
 
 
-def play_and_serve(label, pace, port):
+def play_and_serve(label, pace, port, extra_env=None):
     """Plays the example at `pace` into a new folder and serves the played copy; returns (play, page server, folder)."""
     folder = tempfile.mkdtemp(prefix="screen-stills-", dir=os.environ.get("TMPDIR") or "/tmp")
     folders.append(folder)
@@ -184,7 +184,7 @@ def play_and_serve(label, pace, port):
         raise Failure("The %s play stopped early." % label)
     server = start("%s page server on port %d" % (label, port),
                    ["-m", "gatekeeper.pageserver", os.path.join(folder, "maya"), "--port", str(port), "--person", "maya"],
-                   log_path=os.path.join(folder, "pageserver.log"))
+                   log_path=os.path.join(folder, "pageserver.log"), extra_env=extra_env)
 
     def answers():
         if server.poll() is not None:
@@ -312,6 +312,78 @@ def run(args):
     return errors, [os.path.join(out, n + ".png") for n in names]
 
 
+FAKE_KEY = "sk-ant-stand-in-not-a-real-key"   # made up; the stand-in never checks it
+PASTE = os.path.join("tests", "fixtures", "assistant", "pasted.txt")
+
+
+def run_assistant(args):
+    """The two assistant pictures, against a stand-in for Anthropic (standin_anthropic.py): Notes with the
+    paste box holding the team's chat (before Send), and New change with the ready suggestion, one row accepted."""
+    out = os.path.abspath(args.out_dir)
+    os.makedirs(out, exist_ok=True)
+    errors = []
+    paste = open(os.path.join(REPO, PASTE), encoding="utf-8").read().strip()
+    from playwright.sync_api import sync_playwright
+    standin_port = free_port()
+    start("stand-in for Anthropic on port %d" % standin_port,
+          [os.path.join("tools", "screen-stills", "standin_anthropic.py"), str(standin_port)])
+
+    def listening():
+        s = socket.socket()
+        try:
+            return s.connect_ex(("127.0.0.1", standin_port)) == 0
+        finally:
+            s.close()
+    wait_until(listening, "the stand-in to listen", 20, 0.2)
+    with sync_playwright() as pw:
+        exe, why = pick_browser(pw, args.browser)
+        say(why)
+        browser = pw.chromium.launch(headless=True, executable_path=exe)
+        say("Started headless Chromium at %dx%d, time zone UTC." % (WIDTH, HEIGHT))
+        try:
+            port = args.port or free_port()
+            env = {"RELATE_ANTHROPIC_URL": "http://127.0.0.1:%d/v1/messages" % standin_port, "ANTHROPIC_API_KEY": FAKE_KEY}
+            play, server, folder = play_and_serve("assistant", PACE_AFTER, port, env)
+            wait_until(lambda: len(get_json(port, "/api/changes")["changes"]) == 2, "version 2 in /api/changes", 120, 0.3)
+            info = get_json(port, "/api/assistant")
+            if info.get("source") != "key":
+                raise Failure("The page server does not report the key source: %s" % info)
+            say("The page server's assistant source is %s (a made-up key, the stand-in's address)." % info["source"])
+            context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+            page = context.new_page()
+            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+            page.goto("http://localhost:%d/#/notes" % port)
+            wait_until(lambda: page.query_selector('[data-nt-f="paste"]') is not None, "the paste box on Notes", 40, 0.2)
+            page.fill('[data-nt-f="paste"]', paste)
+            nap(0.8)
+            path = os.path.join(out, "notes-assistant-standin.png")
+            page.screenshot(path=path)
+            say("Took %s (#/notes, the team's chat in the paste box, not sent)." % path)
+            posts = []
+            page.on("response", lambda r: posts.append("%s %s %d" % (r.request.method, r.url.split("/", 3)[3], r.status))
+                    if "/api/suggestions" in r.url else None)
+            page.click('[data-nt="send"]')
+            try:
+                wait_until(lambda: "#/new/suggested/" in page.evaluate("location.hash"), "the suggested form to open", 20, 0.2)
+            except Failure:
+                warn = page.query_selector(".nt-warn")
+                raise Failure("Send did not open the suggested form; the panel says: %s; page at %s; answers: %s"
+                              % (warn.inner_text() if warn else "nothing", page.url, posts))
+            wait_until(lambda: page.query_selector('[data-nw="sg-all"]') is not None, "the ready suggestion to show", 40, 0.2)
+            page.click('[data-nw="sg-stays"]')
+            settled(page, {"sel": ['[data-nw="sg-all"]', '[data-nw="review"]']}, "suggested New change")
+            path2 = os.path.join(out, "new-suggested-standin.png")
+            page.screenshot(path=path2)
+            say("Took %s (%s, one row accepted)." % (path2, page.evaluate("location.hash")))
+            context.close()
+            stop_children_of(server, "page server")
+            stop_children_of(play, "play")
+        finally:
+            browser.close()
+    return errors, [os.path.join(out, n + ".png") for n in ("notes-assistant-standin", "new-suggested-standin")]
+
+
 def stop_children_of(proc, label):
     """Stops one child early by its process id (the first play, once its pictures are taken)."""
     if proc.poll() is None:
@@ -327,6 +399,8 @@ def main():
     ap = argparse.ArgumentParser(description="Take a still picture of each app screen on the saved example.")
     ap.add_argument("out_dir")
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--assistant", action="store_true",
+                    help="take only the two Notes assistant pictures, against a stand-in for Anthropic")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     args = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: interrupted.append("TERM"))
@@ -334,7 +408,7 @@ def main():
     code = 0
     files = []
     try:
-        errors, files = run(args)
+        errors, files = (run_assistant if args.assistant else run)(args)
         console = [e for e in errors if e.startswith(("console", "page error"))]
         say("Page console errors: %s." % ("none" if not console else "; ".join(console)))
         missing = [f for f in files if not os.path.isfile(f)]
