@@ -1,7 +1,9 @@
 // The Notes screen (docs/app-screens.md): the signed parts of the idea's current version as a document
-// (what it is, what is in it, what was dropped and why, where it came from) and a panel that says the
-// assistant is not connected. Nothing here saves notes or calls a language model. A classic script that
-// registers with window.App.
+// (what it is, what is in it, what was dropped and why, where it came from) and a panel: it says the
+// assistant is not connected, or, when the page server says it has a way to ask one (GET /api/assistant),
+// holds a paste box. Send posts the paste to the page server (POST /api/suggestions) and opens New change
+// on the suggestion; nothing in this file calls a language model itself. A classic script that registers
+// with window.App.
 (function () {
   'use strict';
 
@@ -12,6 +14,12 @@
   var INDENT_PX = 8;            // a nested part is moved in by this much for each level
   var SCROLLERS = ['.nt-doc'];  // the document scrolls; a redraw keeps where it was
   var watched = null;           // { loadWatch } of the shown screen
+  var assistant = null;         // the page server's answer to /api/assistant: { source } or null (not connected)
+  var pasted = '';              // what is in the paste box; kept while the person moves between screens
+  var sending = false, sendError = '';
+  var lastCtx = null;           // the newest drawn context, for Send
+  var listeners = null;         // the document listeners to remove on leaving
+  var BOX_HINT = 'Paste or say anything: a transcript, a chat, rough notes';
 
   function enc(id) { return encodeURIComponent(id); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -154,42 +162,114 @@
       '<span class="btn ghost inert">Show me around</span></div></div></div>';
   }
 
-  // ---- the panel: the assistant is not connected ----
-  function panelHtml() {
-    return '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b">' +
-      '<div class="note">The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you.</div>' +
-      '<div class="note">To change the product, write the change yourself.</div>' +
-      '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
+  // ---- the panel ----
+  function panelHtml(ctx) {
+    var source = assistant && (assistant.source === 'key' || assistant.source === 'relay') ? assistant.source : null;
+    if (!source) {   // not connected: the panel as it always was
+      return '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b">' +
+        '<div class="note">The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you.</div>' +
+        '<div class="note">To change the product, write the change yourself.</div>' +
+        '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
+    }
+    var h = '<aside class="asst"><div class="asst-h">' + ico(ICON.helpers) + 'Assistant</div><div class="asst-b">';
+    if (!ctx.ver) {
+      return h + '<div class="note">A first version is written by hand, with the New change button.</div>' +
+        '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
+    }
+    h += '<div class="note">What you paste is sent to Anthropic\'s Claude' + (source === 'relay' ? ', through Jonathan\'s relay,' : '') +
+      ' to write a suggestion.</div><div class="note">A suggestion can be wrong: you check every line before you sign.</div>';
+    if (sendError) h += '<div class="note nt-warn">' + esc(sendError) + '</div>';
+    var off = sending || pasted.trim() === '';
+    return h + '</div><div class="asst-in"><textarea class="nt-in" rows="4" data-nt-f="paste" placeholder="' + esc(BOX_HINT) + '">' + esc(pasted) +
+      '</textarea><div class="acts" style="gap:8px"><span class="grow"></span><span class="btn sm' + (off ? ' off' : '') +
+      '" data-nt="send">Send<kbd>\u2318</kbd><kbd>\u21b5</kbd></span></div></div></aside>';
+  }
+
+  function send() {
+    var ctx = lastCtx;
+    if (sending || !ctx || !ctx.ver || pasted.trim() === '') return;
+    sending = true; sendError = '';
+    App.redraw();
+    App.post('/api/suggestions', { pasted: pasted, version: ctx.ver.id }).then(function (r) {
+      sending = false;
+      if (r.status === 202 && r.body && r.body.id) { pasted = ''; App.go('#/new/suggested/' + encodeURIComponent(r.body.id)); return; }
+      sendError = (r.body && r.body.reason) || 'The server answered ' + r.status + '.';
+    }, function () {
+      sending = false; sendError = 'The server could not be reached.';
+    }).then(function () { App.redraw(); });
   }
 
   function html(ctx) {
     var ver = ctx.ver;
     if (!ver) {
       var loaded = ctx.versions.length > 0 || (watched && watched.loadWatch && watched.loadWatch.last());
-      return loaded ? '<div class="split">' + emptyHtml() + panelHtml() + '</div>' : '';
+      return loaded ? '<div class="split">' + emptyHtml() + panelHtml(ctx) + '</div>' : '';
     }
-    return '<div class="split"><div class="nt nt-doc">' + docHtml(ctx, ver) + '</div>' + panelHtml() + '</div>';
+    return '<div class="split"><div class="nt nt-doc">' + docHtml(ctx, ver) + '</div>' + panelHtml(ctx) + '</div>';
+  }
+
+  function closestOf(t, sel) { return t && t.closest ? t.closest(sel) : null; }
+  function onClick(e) {
+    var n = closestOf(e.target, '[data-nt]');
+    if (n && n.getAttribute('data-nt') === 'send') send();
+  }
+  function onInput(e) {
+    var t = e.target;
+    if (!t || !t.getAttribute || t.getAttribute('data-nt-f') !== 'paste') return;
+    pasted = String(t.value == null ? '' : t.value);
+    if (sendError) sendError = '';
+    App.redraw();
+  }
+  function onKey(e) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && assistant) {
+      if (e.preventDefault) e.preventDefault();
+      send();
+    }
   }
 
   App.screen('notes', {
     built: true, nav: 'notes',
     topbar: function () { return '<div class="crumb"><span>Notes</span></div><span class="grow"></span>' + U.topRight('Search'); },
-    mount: function () {
+    mount: function (el) {
       watched = { loadWatch: App.watch('/api/changes', 5000) };   // tells "no version yet" from "not loaded yet"
+      assistant = null; sending = false; sendError = '';
+      if (App.notesPaste != null) { pasted = String(App.notesPaste); App.notesPaste = null; }   // "Edit what I pasted"
+      var mine = watched;
+      App.get('/api/assistant').then(function (a) {
+        if (watched !== mine) return;
+        assistant = a && typeof a === 'object' ? a : null;
+        App.redraw();
+      }, function () { /* no answer: the assistant is not connected */ });
+      if (!el._nt) {   // the container outlives the screen: listen once, the handlers check what is shown
+        el._nt = true;
+        el.addEventListener('click', onClick);
+        el.addEventListener('input', onInput);
+      }
+      listeners = [['keydown', onKey]];
+      listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
+      lastCtx = ctx;
       var h = html(ctx);
       if (el._html === h) return;
       var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });
+      var a = document.activeElement, typing = !!(a && a.getAttribute && a.getAttribute('data-nt-f')), s0, s1;
+      if (typing) { s0 = a.selectionStart; s1 = a.selectionEnd; }
       U.setHtml(el, h);
       SCROLLERS.forEach(function (sel, i) {   // a redraw keeps the scrolled document where it was
         var n = el.querySelector(sel);
         if (n && kept[i]) n.scrollTop = kept[i];
       });
+      if (typing) {   // and the cursor stays in the paste box
+        var box = el.querySelector('.nt-in');
+        if (box && box.focus) { box.focus(); try { box.setSelectionRange(s0, s1); } catch (x) { /* not a text field */ } }
+      }
     },
     unmount: function () {
       if (watched && watched.loadWatch) watched.loadWatch.stop();
-      watched = null;
+      watched = null; assistant = null; lastCtx = null;
+      (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+      listeners = null;
     }
   });
 })();
