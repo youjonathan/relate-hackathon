@@ -8,14 +8,33 @@ const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/; // category Cc, exc
 const chars = (s) => [...s].length; // count characters, as Python does
 
 const isObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
-const squash = (s) => s.split(/\s+/).filter(Boolean).join(" ");
+
+/** Strip the contract's whitespace (not JavaScript's own trim, which differs from Python's). */
+export function strip(s) {
+  const a = [...s];
+  let start = 0, end = a.length;
+  while (start < end && config.whitespace.has(a[start])) start++;
+  while (end > start && config.whitespace.has(a[end - 1])) end--;
+  return a.slice(start, end).join("");
+}
+/** Runs of the contract's whitespace become one space; the ends are dropped. */
+export function squash(s) {
+  const words = [];
+  let word = "";
+  for (const c of s) {
+    if (config.whitespace.has(c)) { if (word) words.push(word); word = ""; } else word += c;
+  }
+  if (word) words.push(word);
+  return words.join(" ");
+}
+const lowerAscii = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 function text(s, name, cap, required, where = "") {
   const label = `${where}${name}`.replaceAll("_", " ");
   const value = s[name];
   if (typeof value !== "string") throw new SuggestionError(`the ${label} is missing or is not text`);
   if (CONTROL.test(value)) throw new SuggestionError(`the ${label} holds a control character`);
-  const v = value.trim();
+  const v = strip(value);
   if (required && !v) throw new SuggestionError(`the ${label} is empty`);
   if (chars(v) > cap) throw new SuggestionError(`the ${label} is longer than ${cap} characters`);
   return v;
@@ -51,7 +70,8 @@ export function validate(suggestion, state, pasted) {
   const squashed = squash(pasted);
 
   const quoteOf = (item, where) => {
-    const q = text(item, "quote", chars(pasted) + 1, false, where);
+    const q = text(item, "quote", Infinity, false, where); // too long: not found, so ''
+
     return q && squashed.includes(squash(q)) ? q : "";
   };
 
@@ -63,7 +83,11 @@ export function validate(suggestion, state, pasted) {
     const i = idx + 1;
     const where = `part ${i}'s `;
     const item = keys(raw, ["part", "keep", "drop_reason", "quote"], `part ${i}`);
-    const pid = item.part;
+    let pid = item.part;
+    if (typeof pid === "string" && !mains.has(pid)) {
+      const same = [...mains.keys()].filter((id) => lowerAscii(id) === lowerAscii(pid));
+      if (same.length === 1) pid = same[0]; // the same id in other capitals, when unambiguous
+    }
     if (typeof pid !== "string" || !mains.has(pid)) throw new SuggestionError(`part ${i} is not one of the product's main parts`);
     if (seen.has(pid)) throw new SuggestionError(`the part '${mains.get(pid).name}' is listed more than once`);
     seen.add(pid);
@@ -77,7 +101,7 @@ export function validate(suggestion, state, pasted) {
   }
   if (!Array.isArray(s.new_parts)) throw new SuggestionError("new_parts is not a list");
   if (s.new_parts.length > caps.new_parts_max) throw new SuggestionError(`more than ${caps.new_parts_max} new parts`);
-  const taken = new Set(state.parts.map((p) => p.name.trim().toLowerCase()));
+  const taken = new Set(state.parts.map((p) => strip(p.name).toLowerCase()));
   const added = [];
   s.new_parts.forEach((raw, idx) => {
     const i = idx + 1;
@@ -90,7 +114,7 @@ export function validate(suggestion, state, pasted) {
     taken.add(title.toLowerCase());
     added.push({ title, description: text(item, "description", caps.description, false, where), quote: quoteOf(item, where) });
   });
-  if (parts.every((p) => p.keep) && !added.length && product === state.product.trim()) {
+  if (parts.every((p) => p.keep) && !added.length && product === strip(state.product)) {
     throw new SuggestionError("it changes nothing: no part goes, none is added and the product statement is the same");
   }
   return { fits: true, why_not: why, sentence, reason, product, parts, new_parts: added };

@@ -3,7 +3,7 @@
 // and the limits itself from contract.json; the caller sends only the pasted words and the
 // product state. Nothing here logs the key, a header or the pasted words.
 import { config, contractData as contract } from "./config.js";
-import { SuggestionError, validate } from "./validate.js";
+import { SuggestionError, strip, validate } from "./validate.js";
 
 const chars = (s) => [...s].length;
 const isObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
@@ -47,7 +47,7 @@ export function cleanState(state) {
   const clean = {
     version: str(state, "version", config.maxIdChars, "The version"),
     idea: str(state, "idea", config.maxIdeaChars, "The idea"),
-    product: str(state, "product", config.productMaxChars, "The product"),
+    product: str(state, "product", config.maxProductFieldChars, "The product"),
     parts: [],
   };
   const ids = new Set();
@@ -85,7 +85,7 @@ function parseBody(raw) {
     throw new Refusal(400, "The body must hold exactly pasted and state.");
   }
   const pasted = str(body, "pasted", config.pastedMaxChars, "The pasted text");
-  if (!pasted.trim()) throw new Refusal(422, "The pasted text is empty.");
+  if (!strip(pasted)) throw new Refusal(422, "The pasted text is empty.");
   return { pasted, state: cleanState(body.state) };
 }
 
@@ -160,6 +160,35 @@ async function count(env, address) {
   return res.json(); // {ok: true} or {ok: false, which: "address"|"day"}
 }
 
+/** What is counted as one caller: an IPv4 address whole, an IPv6 address by its first 64 bits
+ * (one person owns a whole /64). Anything that is not an address is counted as it is. */
+export function addressKey(address) {
+  let a = String(address).trim().toLowerCase().replace(/%.*$/, "");
+  if (!a.includes(":")) return a;
+  const mapped = a.match(/^(.*:)(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (mapped) {
+    const [, head, p, q, r, s] = mapped;
+    if ([p, q, r, s].some((n) => Number(n) > 255)) return a;
+    const hex = (x, y) => ((Number(x) << 8) | Number(y)).toString(16);
+    a = `${head}${hex(p, q)}:${hex(r, s)}`;
+  }
+  const halves = a.split("::");
+  if (halves.length > 2) return a;
+  const side = (x) => (x === "" ? [] : x.split(":"));
+  const head = side(halves[0]);
+  const tail = halves.length === 2 ? side(halves[1]) : [];
+  const fill = 8 - head.length - tail.length;
+  if (halves.length === 1 ? head.length !== 8 : fill < 1) return a;
+  const groups = [...head, ...Array(halves.length === 2 ? fill : 0).fill("0"), ...tail];
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return a;
+  const v4 = groups.slice(0, 5).every((g) => Number.parseInt(g, 16) === 0) && groups[5] === "ffff";
+  if (v4) { // an IPv4 address written the IPv6 way is that IPv4 address
+    const hi = Number.parseInt(groups[6], 16), lo = Number.parseInt(groups[7], 16);
+    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  }
+  return "v6:" + groups.slice(0, 4).map((g) => g.padStart(4, "0")).join(":");
+}
+
 /** The Durable Object that holds the counters: one named instance, SQLite-backed. */
 export class Counters {
   constructor(ctx) {
@@ -167,7 +196,8 @@ export class Counters {
   }
 
   async fetch(request) {
-    const { address } = await request.json();
+    const { address: raw } = await request.json();
+    const address = addressKey(raw);
     const now = Date.now();
     const day = new Date(now).toISOString().slice(0, 10);
     // Reads and writes without waiting on anything else run one at a time, so no request slips between.

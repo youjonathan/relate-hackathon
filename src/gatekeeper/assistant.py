@@ -31,6 +31,28 @@ CONTRACT_PATH = Path(__file__).resolve().parent / "assistant_contract.json"
 CONTRACT = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
 LIMITS = CONTRACT["limits"]
 CAPS = CONTRACT["suggestion_limits"]
+STATE_CAPS = CONTRACT["state_limits"]
+WHITESPACE = frozenset(CONTRACT["whitespace"])  # one definition of whitespace, the relay reads the same
+
+
+def _strip(text: str) -> str:
+    """Strip the contract's whitespace (not Python's own, which differs from JavaScript's)."""
+    start, end = 0, len(text)
+    while start < end and text[start] in WHITESPACE:
+        start += 1
+    while end > start and text[end - 1] in WHITESPACE:
+        end -= 1
+    return text[start:end]
+
+
+def _squash(text: str) -> str:
+    """Runs of the contract's whitespace become one space; the ends are dropped."""
+    return " ".join(w for w in re.split("[" + re.escape("".join(sorted(WHITESPACE))) + "]+", text) if w)
+
+
+def _lower_ascii(text: str) -> str:
+    """Lower-case A to Z only, so Python and JavaScript agree on every id."""
+    return re.sub("[A-Z]", lambda m: m.group().lower(), text)
 
 
 class SuggestionError(Exception):
@@ -101,11 +123,27 @@ def check_state(state: dict) -> None:
     if not any(p["under"] is None for p in state["parts"]):
         raise SuggestionError("This product has no parts yet, so there is nothing to suggest "
                               "a change to.")
+    over = _state_field_over(state)
+    if over:
+        raise SuggestionError(f"{over} is too long for the assistant to read.")
     if len(state["parts"]) > LIMITS["parts_max"]:
         raise SuggestionError(f"This product has more than {LIMITS['parts_max']} parts, which is "
                               "too many for the assistant.")
     if len(state_text(state)) > LIMITS["product_max_chars"]:
         raise SuggestionError("This product is too long for the assistant to read.")
+
+
+def _state_field_over(state: dict) -> str:
+    """The first state field longer than its cap in the contract, named in words, else ''."""
+    checks = [("The version id", state["version"], "id"), ("The idea", state["idea"], "idea"),
+              ("The product", state["product"], "product")]
+    for p in state["parts"]:
+        checks += [("A part's id", p["id"], "id"), ("A part's name", p["name"], "name"),
+                   ("A part's description", p["description"], "description")]
+    for label, value, cap in checks:
+        if len(value) > STATE_CAPS[cap]:
+            return label
+    return ""
 
 
 def state_text(state: dict) -> str:
@@ -149,8 +187,10 @@ def anthropic_body(state: dict, pasted: str) -> dict:
 
 def _post(url: str, headers: dict, body: dict) -> tuple[int, bytes]:
     """(status, body bytes) of one POST; an HTTP error status is an answer, not an exception."""
-    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), headers=headers,
-                                 method="POST")
+    data = json.dumps(body, ensure_ascii=False).encode("utf-8")  # UTF-8, not six bytes a character
+    if len(data) > LIMITS["max_body_bytes"]:
+        raise SuggestionError("This text and product are too long to send in one request.")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             return r.status, r.read()
@@ -239,10 +279,6 @@ def suggest(state: dict, pasted: str) -> dict:
 
 # ---- the rules --------------------------------------------------------------------------------
 
-def _squash(text: str) -> str:
-    return " ".join(text.split())
-
-
 def _text(s: dict, name: str, cap: int, *, required: bool, where: str = "") -> str:
     value = s.get(name)
     label = f"{where}{name}".replace("_", " ")
@@ -250,7 +286,7 @@ def _text(s: dict, name: str, cap: int, *, required: bool, where: str = "") -> s
         raise SuggestionError(f"the {label} is missing or is not text")
     if any(unicodedata.category(c) == "Cc" and c != "\n" for c in value):
         raise SuggestionError(f"the {label} holds a control character")
-    value = value.strip()
+    value = _strip(value)
     if required and not value:
         raise SuggestionError(f"the {label} is empty")
     if len(value) > cap:
@@ -291,10 +327,13 @@ def validate(suggestion, state: dict, pasted: str) -> dict:
     squashed = _squash(pasted)
 
     def quote_of(item: dict, where: str) -> str:
-        q = _text(item, "quote", len(pasted) + 1, required=False, where=where)
+        q = _text(item, "quote", float("inf"), required=False, where=where)  # too long: not found, so ''
         return q if q and _squash(q) in squashed else ""
 
     mains = {p["id"]: p for p in state["parts"] if p["under"] is None}
+    by_lower: dict[str, list] = {}
+    for mid in mains:
+        by_lower.setdefault(_lower_ascii(mid), []).append(mid)
     if not isinstance(s["parts"], list):
         raise SuggestionError("parts is not a list")
     parts, seen = [], set()
@@ -302,6 +341,8 @@ def validate(suggestion, state: dict, pasted: str) -> dict:
         where = f"part {i}'s "
         item = _keys(raw, {"part", "keep", "drop_reason", "quote"}, f"part {i}")
         pid = item["part"]
+        if isinstance(pid, str) and pid not in mains and len(by_lower.get(_lower_ascii(pid), [])) == 1:
+            pid = by_lower[_lower_ascii(pid)][0]  # the same id in other capitals, when unambiguous
         if not isinstance(pid, str) or pid not in mains:
             raise SuggestionError(f"part {i} is not one of the product's main parts")
         if pid in seen:
@@ -321,7 +362,7 @@ def validate(suggestion, state: dict, pasted: str) -> dict:
         raise SuggestionError("new_parts is not a list")
     if len(s["new_parts"]) > CAPS["new_parts_max"]:
         raise SuggestionError(f"more than {CAPS['new_parts_max']} new parts")
-    taken = {p["name"].strip().lower() for p in state["parts"]}
+    taken = {_strip(p["name"]).lower() for p in state["parts"]}
     new = []
     for i, raw in enumerate(s["new_parts"], 1):
         where = f"new part {i}'s "
@@ -334,7 +375,7 @@ def validate(suggestion, state: dict, pasted: str) -> dict:
         new.append({"title": title,
                     "description": _text(item, "description", CAPS["description"], required=False, where=where),
                     "quote": quote_of(item, where)})
-    if all(p["keep"] for p in parts) and not new and product == state["product"].strip():
+    if all(p["keep"] for p in parts) and not new and product == _strip(state["product"]):
         raise SuggestionError("it changes nothing: no part goes, none is added and the product "
                               "statement is the same")
     return {"fits": True, "why_not": why, "sentence": sentence, "reason": reason, "product": product,
