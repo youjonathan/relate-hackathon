@@ -34,6 +34,7 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 | `#/change/<version id>` | `change` | none |
 | `#/helpers`, `#/helpers/<helper id>` | `helpers` | AI helpers |
 | `#/new` | `new` | Notes |
+| `#/new/suggested/<suggestion id>` | `new`, in suggested mode | Notes |
 | `#/notes` | `notes` | Notes |
 | `#/graph` | `graph` | Graph |
 
@@ -116,7 +117,7 @@ States: no version: the table lists the helpers with "—" for the pill, the wai
 
 ### New change: writing and signing
 
-`screen-new.js`, `#/new`; Notes is lit. The top bar is the crumb "Notes › New change" and, on step 1, "Discard" (Esc). It watches `/api/changes` every 2 seconds, and writes through the page server's routes (`docs/app-writes.md`): `POST /api/drafts`, `/api/drafts/<id>/preview`, `/api/drafts/<id>/challenge`, `/api/drafts/<id>/sign` and `/api/admission`. No language model is involved.
+`screen-new.js`, `#/new`; Notes is lit. The top bar is the crumb "Notes › New change" and, on step 1, "Discard" (Esc). It watches `/api/changes` every 2 seconds, and writes through the page server's routes (`docs/app-writes.md`): `POST /api/drafts`, `/api/drafts/<id>/preview`, `/api/drafts/<id>/challenge`, `/api/drafts/<id>/sign` and `/api/admission`. In suggested mode (below) it also reads `GET /api/suggestions/<id>` every second while the suggestion is being written. The screen itself calls no language model; what writes a suggestion is in `docs/assistant.md`.
 
 Step 1, "New change" (a Draft tag): for a first version, a Name; for every version a sentence, "Why" (required for a version that replaces another), "What <idea> is / becomes" (the product statement, started from the current version's), "What should change" (each top-level part of the current version with Keep and Drop; a dropped part has a "Why it goes" line; parts nested under a dropped part go with it), and "Add a part" (a name and a description). "Review and sign" (⌘↵) sends the fields to `POST /api/drafts` and, for a version that replaces another, then `POST /api/drafts/<id>/preview`; a refusal shows at the foot, and a first version has no preview.
 
@@ -126,9 +127,29 @@ The passkey panel: with a configured person (`--person`), step 2 has "Make a pas
 
 States: no version yet: step 1 asks for a name and the sentence, and there are no parts to keep or drop; one or more versions: the form is for a change of the drawn version (while its graph has not arrived the page is blank). "See what it reaches" on step 2 is drawn and does nothing.
 
+### New change, written from a suggestion
+
+`#/new/suggested/<suggestion id>`, the same screen (`screen-new.js`) and the same signing path. Notes' Send makes the suggestion (`POST /api/suggestions`) and goes here; the screen reads `GET /api/suggestions/<id>` every second until it is no longer `writing`, and when it is `ready` fills the form once from the suggestion. Every field stays the person's to edit, and "Review and sign" is step 1's button: it makes the draft, shows the exact text and asks for the passkey exactly as above. Nothing the assistant wrote is signed or sent to `up` before that.
+
+Step 1 has two columns. On the left, "What you gave it": the paste, line by line as pasted, each line with its number. The words a suggested row quotes are highlighted and carry the row's number, the numbers running in the order of the rows (suggested parts, then suggested new parts); a quote not found in the paste gets no number. On the right, a "Suggested change" head with a Draft tag and, when ready, "Written from what you pasted. It can be wrong: check each line." with "Edit what I pasted", then the form of step 1: the sentence, "Why", "What <idea> becomes" (the suggested statement), "What should change" with a count of the suggested rows and "Accept all", a row for each top-level part with the suggestion's choice shown as suggested, a row for each suggested new part, the list of what stays, and "Add a part". The foot says "N of M accepted. Signing accepts the rest." and holds "Review and sign".
+
+A suggested part's switches read Keep and Drop, shown as suggested until the person presses one of them or "Accept all" (an "Accepted" mark then shows and the switch looks as a person's choice). A suggested new part has "Accept" and "Remove". Accepting marks a row only; it changes no text, and a row the person never touches counts as accepted when they sign. The counts N and M are the suggested rows accepted and all suggested rows. A part that is not suggested (a part the person adds by hand) is not counted.
+
+States:
+- Writing: "Reading what the team said…" with grey shapes where the form will be, the paste already shown, and "Review and sign" off.
+- Ready: as above.
+- Failed (the call or the answer failed, with `reason`): "No suggestion could be written. <reason> What you pasted is kept." with Try again (a new suggestion from the same paste against the current version), "Write the sentence myself" (to `#/new`) and "Edit what I pasted" (to Notes with the paste in the box).
+- The assistant answered that the paste does not decide a change (`fits` false): the same box, "No suggestion could be written. <why_not> What you pasted is kept.", with Try again, "Write the sentence myself" and "Edit what I pasted".
+- Out of date (a newer version was signed since the suggestion was written): the suggestion cannot be sent to review; the box says it was written for an earlier version, and offers Try again (against the current version), "Edit what I pasted" and "Write the sentence myself".
+- No such suggestion on this laptop: "No suggestion was found." with "Write the sentence myself".
+
+Drawn but without data here: the "Confirm" row and "N to confirm", the "If you sign this" preview on this step (the preview shows on the review step, as always), and speakers' names in "What you gave it": the paste is free text, so its lines are shown as pasted.
+
 ### Notes
 
-`screen-notes.js`, `#/notes`. It reads the frame's answers and watches `/api/changes` every 5 seconds. It shows the signed words of the drawn version as a document: the idea's name, "What it is" (the product statement), "What is in it" (each part note, in Product's order), "What was dropped, and why" (each drop reason, with the team's words when given), and "Where this came from" (a link to every version of the idea). A line at the top says "Notes shows what has been signed. Nothing else writes here yet." and the time of the version. The panel on the right ("Assistant") says "The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you." and "To change the product, write the change yourself." It has a "New change" button.
+`screen-notes.js`, `#/notes`. It reads the frame's answers and watches `/api/changes` every 5 seconds. It shows the signed words of the drawn version as a document: the idea's name, "What it is" (the product statement), "What is in it" (each part note, in Product's order), "What was dropped, and why" (each drop reason, with the team's words when given), and "Where this came from" (a link to every version of the idea). A line at the top says "Notes shows what has been signed. The assistant suggests changes; it writes nothing here." when an assistant is connected, and "Notes shows what has been signed. Nothing else writes here yet." when none is, with the time of the version. The screen asks `GET /api/assistant` once when it is entered (`docs/assistant.md`).
+
+The panel on the right ("Assistant"), with no assistant connected (the source is `none`, or the answer has not come), says "The assistant is not connected yet. Nothing here reads what you paste or writes Notes for you." and "To change the product, write the change yourself." and has a "New change" button. With one connected (the source is `key` or `relay`) and a signed version, it says before anything is sent: "What you paste is sent to Anthropic's Claude" (", through Jonathan's relay," when the source is the relay) "to write a suggestion." and "A suggestion can be wrong: you check every line before you sign.", and holds a paste box ("Paste or say anything: a transcript, a chat, rough notes") and "Send" (⌘↵; off while the box is empty or a send is under way). Send posts the paste and the drawn version to `POST /api/suggestions` and goes to `#/new/suggested/<id>`; a refusal shows in the panel in the server's words ("notice words": for example no assistant is connected, the paste is too long, three suggestions are already being written). The paste is kept in the box while the person moves between screens, and "Edit what I pasted" on New change puts it back. With no signed version the panel says "A first version is written by hand, with the New change button." and has no box.
 
 States: no version: a "No changes yet" box and the panel (blank before `/api/changes` has answered); a first version: the document of that version, with no dropped section unless it carries drop reasons; after a change: the document of the newest version, with every version listed under "Where this came from". A part without a note or reason is not listed.
 
@@ -155,9 +176,11 @@ Each of these looks as drawn, does not change on hover and does nothing when pre
 - Product: "See how it came to this version", "Copy a message for <owner>" (for a late helper), and the empty state's "Show me around".
 - The page for one change: the three-dot button in its head, "All N parts", the "Parts" tab, and "Copy a message for <owner>" under each helper not heard.
 - AI helpers: "Copy a message for <owner>" in the panel of a helper not heard.
-- New change: "See what it reaches" on step 2.
+- New change: "See what it reaches" on step 2; in suggested mode, the "Confirm" row and "N to confirm", the "If you sign this" preview (it shows on the review step) and speakers' names in "What you gave it" (the paste is free text, its lines are shown as pasted).
 - Notes: the empty state's "Show me around".
 - The Graph: the filter chips (Parts, Tasks, Files, AI helpers, Finished tasks, Laptop), the zoom box, and "Copy a message for <owner>".
 - The keyboard labels beside buttons: "C" on every "New change" button, "↵" on "Open <helper>" (Product and the change page) and on the Graph's "Open change" and "Open helper", and "G G" on "See it in the Graph". The New change screen's own keys work (Esc, ⌘↵, ⌘⇧↵); no other key does anything.
+
+Not built in this cut: Notes' own unsigned sections ("Who it is for", "Not decided yet"), edits shown as added lines like a code editor, the assistant's chat and "Add a picture".
 
 The four side bar rows change the screen, and the top bar's "New change" goes to `#/new`.
