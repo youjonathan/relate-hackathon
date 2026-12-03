@@ -498,9 +498,14 @@ def describe(record) -> str:
         try:
             st = demo.parse_statement(act.get("statement"))
         except Exception:
-            return "a demo statement"
+            return "a person's statement"
         if isinstance(st, demo.DemoRun):
             return f"{st.person} ran step {st.step}: it worked"
+        if st.what == "event":
+            return (f'{st.person} signs the event "{_short(st.name, 60)}" '
+                    f"({len(st.lines)} scoring lines, {len(st.items)} required items)")
+        if st.what == "answers":
+            return f"{st.person} signs the answers for event {st.event} ({len(st.marks)} marks)"
         return f"{st.person} signs the demo steps ({len(st.steps)} steps)"
     if kind == "upgrade_kinds":
         return "the owner puts newer kinds in force"

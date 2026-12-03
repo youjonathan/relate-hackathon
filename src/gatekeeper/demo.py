@@ -97,7 +97,22 @@ class DemoRun:
         return self.step
 
 
-Statement = DemoSteps | DemoRun
+Statement = DemoSteps | DemoRun  # the demo's two; `event.py` holds the event's two (`parse_statement`
+# reads all four, and every check below hands an event or answers statement to `event.py`)
+
+
+def what_of(st) -> str:
+    """The `what` of any of the four statements a person signs with the `person_statement`
+    action."""
+    if isinstance(st, DemoRun):
+        return WHAT_RUN
+    if isinstance(st, DemoSteps):
+        return WHAT_STEPS
+    return st.what
+
+
+def _is_event_kind(st) -> bool:
+    return not isinstance(st, (DemoSteps, DemoRun))
 
 
 def order_text(st: DemoSteps) -> str:
@@ -174,8 +189,9 @@ def _id(value, what: str) -> str:
 
 
 def parse_statement(text) -> Statement:
-    """Read a statement's text; anything that is not exactly a demo statement in canonical form
-    raises `DemoError`."""
+    """Read a statement's text, one of the four a person signs with `person_statement` (`demo steps`,
+    `demo run`, `event`, `answers`, chosen by `what`); anything that is not exactly one of them in
+    canonical form raises `DemoError`."""
     if not isinstance(text, str):
         raise DemoError("a statement is text")
     try:
@@ -188,8 +204,11 @@ def parse_statement(text) -> Statement:
     if not isinstance(d, dict):
         raise DemoError("a statement is an object")
     what = d.get("what")
+    if what in ("event", "answers"):
+        from . import event  # event reads this module, so import late
+        return event.parse(text)
     if what not in (WHAT_STEPS, WHAT_RUN):
-        raise DemoError("the statement is not demo steps or a demo run")
+        raise DemoError("the statement is not demo steps, a demo run, an event or an answers list")
     keys = _STEPS_KEYS if what == WHAT_STEPS else _RUN_KEYS
     if d.keys() != keys:
         raise DemoError(f"a {what} statement needs exactly: " + ", ".join(sorted(keys)))
@@ -259,6 +278,9 @@ def require_kinds(kinds: Kinds, st: Statement) -> None:
     kinds and links it writes, their fields, and lists each kind and link as signed. A copy made
     before the demo's kinds existed is refused here, in one plain line, before anyone is asked for
     a passkey; it must be made again to take them (`docs/kinds.md`)."""
+    if _is_event_kind(st):
+        from . import event
+        return event.require_kinds(kinds, st)
     what = "demo steps" if isinstance(st, DemoSteps) else "a demo run"
     if not kinds.signed_kinds:
         raise DemoError(f"this copy's kinds file has no [signed] table, so it cannot take {what}")
@@ -331,6 +353,9 @@ def current_demo(conn, idea: str) -> str | None:
 
 def ids_named(st: Statement) -> list[str]:
     """Every id a statement names, once each."""
+    if _is_event_kind(st):
+        from . import event
+        return event.ids_named(st)
     if isinstance(st, DemoRun):
         return [st.run, st.step]
     out = [st.demo, st.idea, *(e.id for e in st.steps), *(p for e in st.steps for p in e.parts)]
@@ -341,6 +366,9 @@ def ids_named(st: Statement) -> list[str]:
 
 def check_facts(st: Statement, facts: DemoFacts, copy_name: str) -> None:
     """Check a statement against this copy's graph; `DemoError` says the first problem."""
+    if _is_event_kind(st):
+        from . import event
+        return event.check_facts(st, facts, copy_name)
     kind_of = facts.kind_of
     if st.copy != copy_name:
         raise DemoError(f"the statement is for copy {st.copy}, not {copy_name}")

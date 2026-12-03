@@ -28,6 +28,10 @@ from .store import Store
 
 FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add", "add_under",
           "product", "part_notes", "drop_reasons", "needs"}
+# a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
+# event, an answers list), not a change of mind: it is signed on the `person_statement` operation
+# and is not counted in New change's "N of M"
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
 PREVIEW_WAIT = 20.0
@@ -59,7 +63,8 @@ class Draft:
 
 @dataclass(frozen=True)
 class DemoDraft:
-    """A saved, unsigned demo statement: demo steps (`demo-...`) or a run (`run-...`)."""
+    """A saved, unsigned person statement: demo steps (`demo-...`), a run (`run-...`), an event
+    (`event-...`) or an answers list (`answers-...`)."""
     id: str
     text: str
     statement: demo.Statement
@@ -178,7 +183,7 @@ class AppWrites:
         return draft
 
     def _demo_draft(self, draft_id: str) -> DemoDraft:
-        path = self._draft_path(draft_id, ("demo-", "run-"))
+        path = self._draft_path(draft_id, PERSON_DRAFTS)
         if not path.is_file():
             raise WriteError(404, "there is no such draft")
         try:
@@ -188,14 +193,14 @@ class AppWrites:
                 raise ValueError
             st = demo.parse_statement(text)
         except (OSError, ValueError, KeyError, TypeError, changes.ChangeError):
-            raise WriteError(422, "the draft file cannot be read as a demo statement") from None
+            raise WriteError(422, "the draft file cannot be read as a person's statement") from None
         if st.item_id != draft_id:
-            raise WriteError(422, "the draft file's name is not its demo or run id")
+            raise WriteError(422, "the draft file's name is not its statement's id")
         return DemoDraft(draft_id, text, st)
 
     def _signable(self, draft_id: str) -> Draft | DemoDraft:
         """A change draft or a demo draft, whichever the id names."""
-        if isinstance(draft_id, str) and draft_id.startswith(("demo-", "run-")):
+        if isinstance(draft_id, str) and draft_id.startswith(PERSON_DRAFTS):
             return self._demo_draft(draft_id)
         return self._draft(draft_id)
 
@@ -204,7 +209,7 @@ class AppWrites:
     def list_drafts(self) -> tuple[int, dict]:
         folder = self.root / "drafts"
         files = sorted(p for p in folder.glob("*.json")
-                       if not p.name.startswith(("demo-", "run-"))) if folder.is_dir() else []
+                       if not p.name.startswith(PERSON_DRAFTS)) if folder.is_dir() else []
         out = []
         for path in files:
             try:
@@ -324,10 +329,10 @@ class AppWrites:
     # ---- preview, confirm, sign ----------------------------------------------------------
 
     def preview(self, draft_id: str) -> tuple[int, dict]:
-        if isinstance(draft_id, str) and draft_id.startswith(("demo-", "run-")):
+        if isinstance(draft_id, str) and draft_id.startswith(PERSON_DRAFTS):
             self._demo_draft(draft_id)
-            raise WriteError(422, "a demo draft has no preview; it is checked when the passkey "
-                                  "is asked for")
+            raise WriteError(422, "a demo, event or answers draft has no preview; it is checked "
+                                  "when the passkey is asked for")
         draft = self._draft(draft_id)
         answer = self._call({"op": "preview", "statement": draft.text}, PREVIEW_WAIT)
         if not answer.get("ok"):

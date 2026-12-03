@@ -1137,7 +1137,7 @@ def test_a_helper_request_cannot_carry_a_demo_statement_through_up(world, ups):
               "credential": world.credential()}
     out = up.submit(action)["outcome"]
     assert out["outcome"] == "refused" and out["helper"] == L
-    assert out["headline"] == "a person's demo statement does not go this way"
+    assert out["headline"] == "a person's statement does not go this way"
     other = up.call({"op": "person_statement", "person": L, "statement": text,
                      "assertion": world.sign(text), "credential": world.credential()})
     assert other["outcome"]["outcome"] == "refused"
@@ -1156,7 +1156,7 @@ def test_a_demo_record_is_described_in_plain_words():
     rec = forge_plain(steps_text())
     assert session.describe(rec) == f"{MAYA} signs the demo steps (2 steps)"
     assert session.describe(forge_plain(run_text())) == f"{MAYA} ran step {S1}: it worked"
-    assert session.describe(forge_plain("junk")) == "a demo statement"
+    assert session.describe(forge_plain("junk")) == "a person's statement"
 
 
 def forge_plain(text):
