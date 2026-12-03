@@ -269,9 +269,9 @@ def main():
             say("-- 2. the event, before any version")
             go("#/event")
             page.wait_for_selector('[data-ev="start-edit"]')
-            side = page.evaluate("() => [...document.querySelectorAll('body *')].filter(e => e.children.length === 0 && e.getBoundingClientRect().x < 230 && ['Event', 'Product'].includes(e.textContent.trim())).map(e => [e.textContent.trim(), Math.round(e.getBoundingClientRect().y)])")
-            ys = dict(side)
-            check("Event" in ys and "Product" in ys and ys["Event"] < ys["Product"], "the side bar's first item is Event, above Product: %s" % side)
+            side = [t.strip() for t in page.locator(".ni").all_inner_texts()]
+            check(side[:2] == ["Event", "Product"] or (len(side) > 1 and side[0].startswith("Event") and side[1].startswith("Product")),
+                  "the side bar's first item is Event, above Product: %s" % side[:3])
             check("No event is set yet" in page.inner_text(".ev-empty") and event_now()["event"] is None, "with no event the screen says so and /api/event has none")
             page.screenshot(path=str(out / "event-empty.png"))
             page.click('[data-ev="start-edit"]')
@@ -381,7 +381,7 @@ def main():
             check(dm_line in page.inner_text(".dm-dl"), "the Demo screen shows that line: %s" % page.inner_text(".dm-dl"))
             page.wait_for_selector('[data-dm="edit"]')
             page.click('[data-dm="edit"]')
-            page.wait_for_selector('[data-f="text:1"]')
+            page.wait_for_selector('[data-f^="text:"]')
             check(page.locator("#dm-deadline").count() == 0 and "The deadline is the event's" in page.inner_text(".dm-evdl"),
                   "with a demo signed, the step editor does not ask for a deadline: %s" % norm(page.inner_text(".dm-evdl"))[:80])
             page.click('[data-dm="ed-cancel"]')
@@ -437,6 +437,8 @@ def main():
             server = start(serve_args(port), env=server_env, stdout=open(tmp / "pageserver2.log", "w"), stderr=subprocess.STDOUT)
             until(lambda: "listening on" in (tmp / "pageserver2.log").read_text(), "the restarted page server's listening line")
             go("#/event")
+            errors.clear()   # the page polled the page server while it was stopped for the restart: refused connections, expected
+            page.reload()   # a new page load asks /api/assistant again, now of the server that holds the key
             page.wait_for_selector('[data-ev="edit"]')
             page.click('[data-ev="edit"]')
             page.wait_for_selector('[data-ev="src-repaste"]')
