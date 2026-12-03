@@ -82,7 +82,7 @@ def test_the_hook_text_is_what_the_old_read_would_give(world, ups):
     old = hooks.read_view(world.laptop, agent_id(world), None, True)
     entry = old["versions"]["version-laptop-v2"]
     assert context(out) == hooks.version_facts(
-        entry, hooks.plain(f"{folder_of(world).name} {SESSION[:8]}", 100), world.laptop)
+        entry, hooks.plain(f"{folder_of(world).name} {SESSION[:8]}", 100), world.laptop, SESSION)
 
 
 def test_the_reads_never_write(world, ups):
