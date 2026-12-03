@@ -35,6 +35,7 @@
     plus: '<path d="M7 3v8M3 7h8"/>',
     laptop: '<path d="M2.5 4h9M4.2 7h5.6M5.8 10h2.4"/>',
     demo: '<rect x="2.5" y="3" width="9" height="8" rx="1.5"/><path d="M6 5.6v2.8l2.4-1.4z"/>',
+    event: '<path d="M4 12V2.5"/><path d="M4 3h6.2l-1.4 2.3 1.4 2.3H4"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
       '<path d="M9 5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v4.1A1.2 1.2 0 0 0 3.7 9H5"/>'
   };
@@ -185,7 +186,7 @@
   // ---- screens and routes ----
   var screens = {};
   var current = { name: null, watches: [] };
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -346,6 +347,7 @@
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
       ico(ICON.chevron) + '<span class="grow"></span><span class="ib inert">' + ico(ICON.search) +
       '</span><span class="ib inert">' + ico(ICON.pencil) + '</span></div>';
+    h += navItem('event', ICON.event, 'Event', '', nav === 'event');
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
     h += navItem('demo', ICON.demo, 'Demo', '', nav === 'demo');
     h += navItem('notes', ICON.notes, 'Notes', '', nav === 'notes');

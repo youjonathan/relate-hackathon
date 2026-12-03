@@ -1,0 +1,317 @@
+"""The Event screen (docs/event-screen.md), run in node through tests/js/app_harness.cjs with stand-in answers in the
+shape of GET /api/event and GET /api/assistant. The routes are tested with the server (tests/test_event_routes.py); here
+the answers are made up."""
+
+import copy
+import json
+import re
+
+import pytest
+
+from gatekeeper import event, eventtext
+from test_pageserver import run_app
+
+SCREEN = "screen-event.js"
+RULES = "Rules\nUsefulness (20 points): How useful it is.\nCreativity (10 points): How fresh it is.\nSubmit\n☐ A short video.\n"
+LINES = [
+    {"id": "line-1", "name": "Usefulness", "points": 20, "words": "Usefulness (20 points): How useful it is.", "source": "a",
+     "source_address": "https://x.example/rules", "source_read": "2026-11-27", "answered_by": [{"id": "c-cal", "title": "Calendar view"}], "not_counting": []},
+    {"id": "line-2", "name": "Creativity", "points": 10, "words": "Creativity (10 points): How fresh it is.", "source": "a",
+     "source_address": "https://x.example/rules", "source_read": "2026-11-27", "answered_by": [],
+     "not_counting": [{"id": "c-old", "title": "Old part", "why": "it was cut by theo at 2026-11-28T11:30:00Z"}]},
+]
+ITEMS = [
+    {"id": "item-1", "words": "A short video.", "source": "a", "shown_by": [{"id": "s1", "title": "Open the calendar", "state": "worked"}], "not_counting": []},
+    {"id": "item-2", "words": "A link to the repository.", "source": "a", "shown_by": [], "not_counting": []},
+]
+EVENT = {"id": "event-1", "name": "Relate Hackathon", "deadline": "2026-12-12T02:00:00Z", "deadline_words": "Dec 11, 2026 @ 6:00pm PST",
+         "at": "2026-11-27T10:00:00Z", "signed_by": "maya",
+         "sources": [{"key": "a", "address": "https://x.example/rules", "read": "2026-11-27", "sha256": "ab" * 32}]}
+CLOCK = {"at": "2026-12-12T02:00:00Z", "line": "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left.", "source": "event"}
+PARTS = [{"id": "c-cal", "title": "Calendar view"}, {"id": "c-match", "title": "Shift tables"}]
+STEPS = [{"id": "s1", "title": "Open the calendar"}, {"id": "s2", "title": "See the shift tables"}]
+
+
+def answer(event_=EVENT, lines=LINES, items=ITEMS, marks=None, person="maya", **kw):
+    a = {"ok": True, "idea": "idea-1", "person": person, "event": copy.deepcopy(event_), "clock": CLOCK,
+         "lines": copy.deepcopy(lines) if event_ else [], "items": copy.deepcopy(items) if event_ else [],
+         "answers": {"id": "answers-1", "at": "2026-11-28T10:00:00Z", "signed_by": "maya", "event": "event-1",
+                     "marks": marks if marks is not None else [["c-cal", "line-1"], ["s1", "item-1"]]},
+         "parts": PARTS, "steps": STEPS, "queries": [], "cannot_see": ["Whether a part really answers a line."]}
+    a.update(kw)
+    return a
+
+
+def spec(ans=None, steps=(), key=False, person="maya", extra=None):
+    answers = {"/api/event": answer() if ans is None else ans,
+               "/api/assistant": {"source": "key" if key else "none", "model": "m", "relay_host": None}}
+    answers.update(extra or {})
+    return {"hash": "#/event", "person": person, "answers": answers, "steps": list(steps)}
+
+
+def run(*a, **kw):
+    return run_app(spec(*a, **kw), SCREEN)
+
+
+def text(html):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip().replace("&#39;", "'").replace("&quot;", '"')
+
+
+def click(action, **attrs):
+    return {"click": {"attrs": dict({"data-ev": action}, **{"data-" + k: v for k, v in attrs.items()})}}
+
+
+def type_into(field, value):
+    return {"input": {"attrs": {"data-f": field}, "value": value}}
+
+
+def payload():
+    return {"eval": "App.screenDef('event').payload()"}
+
+
+SIGN_STUB = """
+window.signCalls = [];
+App.signDraft = function (id, shown) {
+  window.signCalls.push([id, shown]);
+  return Promise.resolve(window.signAnswer || { ok: true, outcome: { ok: true } });
+};
+"""
+
+
+@pytest.fixture
+def stub(tmp_path):
+    f = tmp_path / "screen-sign-stub.js"
+    f.write_text(SIGN_STUB, encoding="utf-8")
+    return f
+
+
+# ---- the frame ----
+
+def test_the_screen_is_the_event_route_and_the_event_row_is_above_product():
+    out = run()
+    assert out["hash"] == "#/event"
+    rows = re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', out["sb"])
+    assert rows[0] == "#/event" and rows[1] == "#/product"
+    assert re.findall(r'class="ni act" data-go="(#/\w+)"', out["sb"]) == ["#/event"]
+    assert text(out["tb"]).startswith("Event Mark what answers what Correct the event")
+    assert out["fetched"].count("/api/event") == 1 and "/api/assistant" in out["fetched"]
+
+
+def test_nothing_is_drawn_before_the_first_answer():
+    out = run_app({"hash": "#/event", "answers": {}}, SCREEN)
+    assert out["screen"] == "" and "Correct the event" not in out["tb"]
+
+
+# ---- the read view ----
+
+def test_the_read_view_shows_the_event_the_deadline_the_sources_the_lines_and_the_items():
+    t = text(run()["screen"])
+    assert "Relate Hackathon" in t and "326.5 hours left" in t
+    assert "The page says: “Dec 11, 2026 @ 6:00pm PST”" in t
+    assert "https://x.example/rules, read on 2026-11-27" in t
+    assert "Usefulness 20 points Usefulness (20 points): How useful it is." in t
+    assert "Answered by Calendar view" in t
+    assert t.index("Creativity 10 points") > t.index("Usefulness 20 points")
+    assert "A short video." in t and "Shown by Open the calendar worked" in t
+
+
+def test_what_nothing_answers_or_shows_is_said_plainly_and_marks_that_do_not_count_say_why():
+    t = text(run()["screen"])
+    assert t.count("Nothing answers it.") == 1
+    assert t.count("Nothing in the record shows it yet.") == 1
+    assert "A mark on “Old part” does not count: it was cut by theo at 2026-11-28T11:30:00Z." in t
+    plain = text(run(answer(lines=[dict(LINES[0], answered_by=[])], items=[dict(ITEMS[0], shown_by=[])]))["screen"])
+    assert plain.count("Nothing answers it.") == 1 and plain.count("Nothing in the record shows it yet.") == 1
+
+
+def test_with_no_event_one_paragraph_says_what_it_is_for_and_a_button_sets_it():
+    out = run(answer(event_=None))
+    t = text(out["screen"])
+    assert "No event is set yet" in t and "deadline" in t and "scoring lines" in t
+    assert out["screen"].count('data-ev="start-edit"') == 1 and "Set the event" in t
+    assert "Mark what answers what" not in out["tb"] and "Correct the event" not in out["tb"]
+
+
+# ---- the editor ----
+
+def test_the_editor_checks_each_row_against_the_paste_as_the_person_types():
+    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), click("ln-add"),
+                                     type_into("lwords:1", "Usefulness (20 points): How useful it is."),
+                                     type_into("lname:1", "Usefulness"), type_into("lpoints:1", "20"),
+                                     click("ln-add"), type_into("lwords:2", "Creativity (10 points): How fresh it WAS."),
+                                     click("it-add"), type_into("iwords:3", "☐ A short video."),
+                                     click("it-add"), type_into("iwords:4", "A song.")])
+    screen = out["steps"][-1]["screen"]
+    rows = screen.split('class="ev-row ev-ed"')[1:]
+    assert len(rows) == 4
+    assert "Not in the page" not in rows[0] and "Not in the page" in rows[1]
+    assert "Not in the page" not in rows[2] and "Not in the page" in rows[3]
+    assert "Fill the rows from the page by hand." in text(screen) and "Suggest from this page" not in screen
+
+
+def test_a_name_outside_the_words_and_points_not_in_the_words_are_shown_on_the_row():
+    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), click("ln-add"),
+                                     type_into("lwords:1", "Usefulness (20 points): How useful it is."),
+                                     type_into("lname:1", "Great"), type_into("lpoints:1", "20"),
+                                     type_into("lname:1", "Usefulness"), type_into("lpoints:1", "21")])
+    assert "The points are not a number in the line’s words." in text(out["steps"][-1]["screen"])
+    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), click("ln-add"),
+                                     type_into("lwords:1", "Usefulness (20 points): How useful it is."),
+                                     type_into("lname:1", "Great"), type_into("lpoints:1", "20")])
+    assert "The name is not inside the line’s words." in text(out["steps"][-1]["screen"])
+
+
+def test_the_deadline_is_shown_in_the_page_words_the_utc_time_and_the_persons_own_time():
+    out = run(answer(event_=None), [click("start-edit"), type_into("words", "Dec 11, 2026 @ 6:00pm PST"),
+                                     type_into("utc", "2026-12-12T02:00:00Z")])   # the harness runs in UTC
+    t = text(out["steps"][-1]["screen"])
+    assert "That is 12 Dec 2026, 02:00 (UTC+0) in your time zone." in t
+    out = run(answer(event_=None), [click("start-edit"), type_into("words", "Dec 11, 2026 @ 6:00pm PST")])
+    assert "the server reads the words" in text(out["steps"][-1]["screen"])
+    out = run(answer(event_=None), [click("start-edit"), type_into("utc", "tomorrow")])
+    assert "Not a UTC time" in text(out["steps"][-1]["screen"])
+
+
+def test_the_suggest_button_is_there_only_when_the_server_says_a_key_is_set():
+    steps = [click("start-edit"), type_into("paste:a", RULES)]
+    assert 'data-ev="suggest"' not in run(answer(event_=None), steps)["steps"][-1]["screen"]
+    with_key = run(answer(event_=None), steps, key=True)["steps"][-1]["screen"]
+    assert with_key.count('data-ev="suggest"') == 1 and "Suggest from this page" in with_key
+
+
+def test_suggest_posts_the_page_fills_the_rows_and_names_what_was_left_out():
+    sug = {"ok": True, "id": "suggestion-1", "source": "a", "sha256": "0" * 64, "name": "Rules",
+           "deadline": {"words": "Dec 11, 2026 @ 6:00pm PST", "utc": "2026-12-12T02:00:00Z"},
+           "lines": [{"name": "Usefulness", "points": "20", "words": "Usefulness (20 points): How useful it is."}],
+           "items": [{"words": "A short video."}],
+           "left_out": [{"what": "scoring line 2", "words": "Made up", "reason": "the sentence is not in the pasted page"}]}
+    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), click("suggest", key="a")], key=True,
+              extra={"/api/event/suggest": sug})
+    assert out["posted"][-1]["path"] == "/api/event/suggest"
+    assert json.loads(out["posted"][-1]["body"]) == {"source": "a", "paste": RULES}
+    screen = out["steps"][-1]["screen"]
+    t = text(screen)
+    assert screen.count('class="ev-row ev-ed"') == 2 and "Check each one against the page" in t
+    assert "scoring line 2: the sentence is not in the pasted page" in t
+    assert "Not in the page" not in screen
+    p = json.loads(json.dumps(run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES),
+                                                         click("suggest", key="a"), payload()], key=True,
+                                  extra={"/api/event/suggest": sug})["steps"][-1]["value"]))
+    assert p["name"] == "Rules" and p["deadline"] == "2026-12-12T02:00:00Z"
+    assert p["lines"] == [{"source": "a", "name": "Usefulness", "points": "20", "words": "Usefulness (20 points): How useful it is."}]
+    assert p["items"] == [{"source": "a", "words": "A short video."}]
+
+
+def test_a_refused_suggestion_says_why_and_changes_no_row():
+    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), click("suggest", key="a")], key=True,
+              extra={"/api/event/suggest": {"$status": 503, "$body": {"ok": False, "reason": "The event suggestion needs your own ANTHROPIC_API_KEY: x"}}})
+    screen = out["steps"][-1]["screen"]
+    assert "needs your own ANTHROPIC_API_KEY" in text(screen) and 'class="ev-row ev-ed"' not in screen
+
+
+def test_a_correction_opens_with_the_event_filled_and_sends_ids_only_for_unchanged_rows():
+    out = run(None, [click("edit"), payload(), type_into("lwords:2", "Creativity (10 points): How fresh it is"), type_into("iwords:4", "A link to the repo."), payload()])
+    first, second = out["steps"][1]["value"], out["steps"][-1]["value"]
+    assert first["name"] == "Relate Hackathon" and first["deadline"] == "2026-12-12T02:00:00Z"
+    assert first["sources"] == [{"key": "a", "address": "https://x.example/rules", "read": "2026-11-27", "sha256": "ab" * 32}]
+    assert [l["id"] for l in first["lines"]] == ["line-1", "line-2"] and [i["id"] for i in first["items"]] == ["item-1", "item-2"]
+    assert first["lines"][0]["points"] == "20"
+    assert "id" in second["lines"][0] and "id" not in second["lines"][1] and "id" in second["items"][0] and "id" not in second["items"][1]
+    t = text(out["steps"][-1]["screen"])
+    assert "Changed: becomes a new line." in t and "Unchanged: keeps its marks." in t
+
+
+def test_a_second_page_is_another_source_and_each_row_names_its_source():
+    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), click("src-add"), type_into("paste:b", "Overview\nA second page line."),
+                                     click("it-add"), type_into("iwords:1", "A second page line."), type_into("isource:1", "b"), payload()])
+    screen = out["steps"][-2]["screen"]
+    assert 'data-source="b"' in screen and "Page b" in screen and "ev-sel" in screen
+    p = out["steps"][-1]["value"]
+    assert [s["key"] for s in p["sources"]] == ["a", "b"] and p["items"] == [{"source": "b", "words": "A second page line."}]
+    assert "Not in the page" not in text(out["steps"][-2]["screen"])
+
+
+def test_review_is_refused_on_the_screen_for_an_incomplete_row_before_any_post():
+    out = run(answer(event_=None), [click("start-edit"), click("ed-review")])
+    assert "The event has no name yet" in text(out["steps"][-1]["screen"]) and out["posted"] == []
+    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), type_into("name", "Rules"), click("ln-add"),
+                                     type_into("lwords:1", "Usefulness (20 points): How useful it is."), click("ed-review")])
+    assert "Scoring line 1 needs its words, its name and its points." in text(out["steps"][-1]["screen"]) and out["posted"] == []
+
+
+def statement():
+    sha = eventtext.sha256_text(RULES.strip())
+    return event.build_event("maya", "laptop", "event-laptop-1", "Rules", [("a", "2026-12-03", sha, "https://x.example/rules")],
+                             [("line-laptop-1", "a", "20", "Usefulness", "Usefulness (20 points): How useful it is.")],
+                             [("item-laptop-1", "a", "A short video.")], deadline="2026-12-12T02:00:00Z",
+                             deadline_words="Dec 11, 2026 @ 6:00pm PST")
+
+
+def test_review_shows_the_exact_statement_and_signing_goes_through_sign_draft(stub):
+    text_ = statement()
+    steps = [click("start-edit"), type_into("paste:a", RULES), type_into("name", "Rules"), type_into("words", "Dec 11, 2026 @ 6:00pm PST"),
+             type_into("utc", "2026-12-12T02:00:00Z"), click("ln-add"), type_into("lwords:1", "Usefulness (20 points): How useful it is."),
+             type_into("lname:1", "Usefulness"), type_into("lpoints:1", "20"), click("it-add"), type_into("iwords:2", "☐ A short video."),
+             click("ed-review"), click("ed-sign"), {"eval": "window.signCalls"},
+             {"eval": "App.screenDef('event').state().mode"}]
+    out = run_app(spec(answer(event_=None), steps, extra={"/api/event/drafts": {"$status": 201, "$body": {
+        "ok": True, "id": "event-laptop-1", "statement": text_, "deadline": "2026-12-12T02:00:00Z", "deadline_words": "Dec 11, 2026 @ 6:00pm PST"}}}),
+        stub, SCREEN)
+    sent = json.loads(out["posted"][0]["body"])
+    assert out["posted"][0]["path"] == "/api/event/drafts" and sent["lines"][0]["points"] == "20" and sent["items"][0]["words"] == "A short video."
+    review = out["steps"][11]["screen"]
+    assert "You are about to sign" in review and "Your passkey will sign exactly this text:" in review
+    assert re.search(r'<div class="ev-code">(.*?)</div>', review, re.S).group(1).replace("&quot;", '"').replace("&#39;", "'").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">") == text_
+    assert "or 12 Dec 2026, 02:00 (UTC+0) in your time zone" in text(review) and "Sign as Maya" in text(review)
+    assert out["values"][-2] == [["event-laptop-1", text_]]
+    assert out["values"][-1] == "read"   # signed: back to the read view
+
+
+def test_a_refusal_from_the_server_is_shown_on_the_editor_and_nothing_is_signed(stub):
+    steps = [click("start-edit"), type_into("paste:a", RULES), type_into("name", "Rules"), click("ed-review"), {"eval": "window.signCalls"}]
+    out = run_app(spec(answer(event_=None), steps, extra={"/api/event/drafts": {"$status": 422, "$body": {"ok": False, "reason": "scoring line 2: not in the page: x"}}}),
+                  stub, SCREEN)
+    assert "scoring line 2: not in the page: x" in text(out["steps"][-2]["screen"]) and out["values"][-1] == []
+
+
+# ---- the marks editor ----
+
+def test_the_marks_editor_is_prefilled_from_the_current_answers_and_lists_parts_and_steps():
+    out = run(None, [click("marks")])
+    screen = out["steps"][0]["screen"]
+    ticks = re.findall(r'data-thing="([^"]+)" data-target="([^"]+)" role="checkbox" aria-checked="(\w+)"', screen)
+    assert ticks == [("c-cal", "line-1", "true"), ("c-match", "line-1", "false"), ("c-cal", "line-2", "false"), ("c-match", "line-2", "false"),
+                     ("s1", "item-1", "true"), ("s2", "item-1", "false"), ("s1", "item-2", "false"), ("s2", "item-2", "false")]
+    assert "Calendar view" in screen and "Open the calendar" in screen and "2 marks ticked" in text(screen)
+
+
+def test_marks_that_no_longer_fit_are_left_out_of_the_ticks_and_counted():
+    out = run(answer(marks=[["c-cal", "line-1"], ["c-gone", "line-1"], ["s1", "line-1"]]), [click("marks")])
+    screen = out["steps"][0]["screen"]
+    assert "2 earlier marks left out of the ticks" in text(screen) and "1 mark ticked" in text(screen)
+
+
+def test_ticking_changes_the_marks_and_review_posts_exactly_the_ticked_pairs(stub):
+    body = {"ok": True, "id": "answers-laptop-1", "statement": event.build_answers("maya", "laptop", "answers-laptop-1", "idea-1", "event-1",
+                                                                                    [("c-match", "line-2")], "answers-1")}
+    steps = [click("marks"), click("mk-toggle", thing="c-cal", target="line-1"), click("mk-toggle", thing="c-match", target="line-2"),
+             {"eval": "App.screenDef('event').markList()"}, click("mk-review"), click("mk-sign"), {"eval": "window.signCalls"}]
+    out = run_app(spec(None, steps, extra={"/api/answers/drafts": {"$status": 201, "$body": body}}), stub, SCREEN)
+    assert out["values"][0] == [["c-match", "line-2"], ["s1", "item-1"]]
+    assert out["posted"][0]["path"] == "/api/answers/drafts" and json.loads(out["posted"][0]["body"]) == {"marks": [["c-match", "line-2"], ["s1", "item-1"]]}
+    review = text(out["steps"][4]["screen"])
+    assert "signs 1 mark, replacing the list now signed" in review and "“Shift tables” answers or shows “Creativity”" in review
+    assert out["values"][1] == [["answers-laptop-1", body["statement"]]]
+
+
+def test_with_no_parts_or_steps_the_marks_editor_says_so_and_links_to_where_they_are_made():
+    out = run(answer(parts=[], steps=[], marks=[]), [click("marks")])
+    t = text(out["steps"][0]["screen"])
+    assert "No part of the product is live yet" in t and "The demo has no steps yet" in t
+    assert 'data-go="#/new"' in out["steps"][0]["screen"] and 'data-go="#/demo"' in out["steps"][0]["screen"]
+
+
+def test_cancel_and_escape_go_back_to_the_read_view():
+    out = run(None, [click("marks"), click("mk-cancel"), click("edit"), {"keydown": {"key": "Escape"}}])
+    assert "Relate Hackathon" in text(out["steps"][1]["screen"]) and "Tick the parts" not in out["steps"][1]["screen"]
+    assert "Correct the event" in out["steps"][3]["tb"] and "Paste the hackathon" not in out["steps"][3]["screen"]
