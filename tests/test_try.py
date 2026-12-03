@@ -4,6 +4,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).parent.parent
 
 
@@ -119,12 +121,22 @@ def test_try_refuses_a_bad_pace_in_one_line():
         assert r.returncode == 1 and len(r.stdout.strip().splitlines()) == 1
 
 
-def test_the_said_back_section_cuts_and_cleans_a_line_and_survives_kinds_without_it():
-    from gatekeeper import trycmd
-    assert trycmd._line("a\x00b\n  c") == "a b c"
-    assert "\n" not in trycmd._line("one\ntwo\x1b[0m") and len(trycmd._line("x" * 300)) == 200
+def test_the_said_back_section_cleans_a_line_and_prints_nobody_only_for_a_copy_without_the_kind(tmp_path):
+    import relate
+    from gatekeeper import saidback, trycmd
+    from gatekeeper.store import Store
+    assert saidback.shown("a\x00b\n  c\x85d\u2028e\u200ef") == "a b c d e f"
+    assert "\n" not in saidback.shown("one\ntwo\x1b[0m") and len(saidback.shown("x" * 300)) == 200
+    # the real path: a graph made with the shop's kinds (no SaidBack) answers with no rows
+    Store.open(tmp_path / "graph")._conn.close()
+    conn = relate.connect(str(tmp_path / "graph"), read_only=True)
+    try:
+        assert trycmd._said_back(conn, "version-maya-2") == []
+    finally:
+        conn.close()
 
-    class NoKind:
+    class Broken:  # any other error is not hidden
         def __call__(self, statement, params):
-            raise RuntimeError("unknown label SaidBack")
-    assert trycmd._said_back(NoKind(), "version-maya-2") == []
+            raise RuntimeError("the read failed")
+    with pytest.raises(RuntimeError, match="the read failed"):
+        trycmd._said_back(Broken(), "version-maya-2")
