@@ -20,7 +20,7 @@
 .nw-pk{max-width:640px}
 .nw-pkbody{padding:4px 12px 12px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
 .nw-code{align-self:stretch;font:12px/16px ui-monospace,Menlo,monospace;background:var(--raised);border:1px solid var(--line);
-  border-radius:4px;padding:6px 8px;white-space:pre-wrap;overflow-wrap:normal;word-break:normal;overflow-x:auto;user-select:text}
+  border-radius:4px;padding:6px 8px;white-space:pre;overflow-x:auto;user-select:text}
 .nw-team{align-self:stretch;overflow-wrap:normal}
 .nw-team>summary{cursor:pointer;font-size:12px;color:var(--text2)}
 .nw-team>.nw-code{margin-top:6px}

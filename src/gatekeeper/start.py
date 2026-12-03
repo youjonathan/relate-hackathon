@@ -556,7 +556,8 @@ def choose_admission(requests: list[tuple[Path, dict, bytes]], reload) -> tuple[
                              "Run the same command again")
         current = again
     need_terminal("choose which passkey is yours")
-    say(f"There are {len(current)} passkey requests for this name. Their fingerprints:")
+    say(f"There {'is' if len(current) == 1 else 'are'} {len(current)} passkey "
+        f"{'request' if len(current) == 1 else 'requests'} for this name. Their fingerprints:")
     for _path, _data, der in current:
         say(f"  {passkeys.key_fingerprint(der)}")
     say("Only one is yours: the one your page shows as \"Your passkey's fingerprint\". Any other was made by "
@@ -785,8 +786,8 @@ def run(args) -> int:
         raise StartError(
             f"The copy at {home.copy} exists, but there is no owner key at {key_path}. The copy was made with "
             f"the owner key whose public key file is {home.copy / 'owner.pub'}{made_with}, "
-            "and this command will not make a new key for an existing copy, so nothing was changed. Put that "
-            "key back at the path above (or give --key its path), or start a new copy with a new --home.")
+            "and this command will not make a new key for an existing copy, so nothing was changed. Put the key file "
+            "back at the saved path above, or start a new copy with a new --home.")
     key_present = check_owner_key(key_path)
     pub_path = key_path.parent / "owner.pub"
     copy_exists = check_copy(home, copy_name, pub_path if key_present else None)

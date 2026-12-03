@@ -567,8 +567,10 @@
       return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and sign it.</span></div>' : '';
     }
     var p = S.pk || {}, h = '<div class="box nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
-    var intro = '<div class="t2">Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
-    if (!(a.state === 'waiting' && p.mine && p.mine.fingerprint)) h += intro;   // with a fingerprint to show, that comes first
+    // with a fingerprint to show, the why sits under the compare line and is the same size as it (s12)
+    var withFp = a.state === 'waiting' && p.mine && p.mine.fingerprint;
+    var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
+    if (!withFp) h += intro;   // with a fingerprint to show, that comes first
     if (a.state === 'waiting') {
       var mine = p.mine ? p.mine.fingerprint : '', who = esc(U.personName(ctx.person));
       if (mine) {
