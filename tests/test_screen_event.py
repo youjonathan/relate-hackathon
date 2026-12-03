@@ -119,7 +119,8 @@ def test_what_nothing_answers_or_shows_is_said_plainly_and_marks_that_do_not_cou
     t = text(run()["screen"])
     assert t.count("Nothing answers it.") == 1
     assert t.count("Nothing in the record shows it yet.") == 1
-    assert "A mark on “Old part” does not count: it was cut by theo at 2026-11-28T11:30:00Z." in t
+    assert "A mark on “Old part” does not count: it was cut by theo at 28 Nov 2026, 11:30 (UTC+0)." in t   # the harness runs in UTC
+    assert "2026-11-28T11:30:00Z" not in t
     plain = text(run(answer(lines=[dict(LINES[0], answered_by=[])], items=[dict(ITEMS[0], shown_by=[])]))["screen"])
     assert plain.count("Nothing answers it.") == 1 and plain.count("Nothing in the record shows it yet.") == 1
 
@@ -179,27 +180,53 @@ def test_the_suggest_button_is_there_only_when_the_server_says_a_key_is_set():
     assert with_key.count('data-ev="suggest"') == 1 and "Suggest from this page" in with_key
 
 
-def test_suggest_posts_the_page_fills_the_rows_and_names_what_was_left_out():
-    sug = {"ok": True, "id": "suggestion-1", "source": "a", "sha256": "0" * 64, "name": "Rules",
-           "deadline": {"words": "Dec 11, 2026 @ 6:00pm PST", "utc": "2026-12-12T02:00:00Z"},
-           "lines": [{"name": "Usefulness", "points": "20", "words": "Usefulness (20 points): How useful it is."}],
-           "items": [{"words": "A short video."}],
-           "left_out": [{"what": "scoring line 2", "words": "Made up", "reason": "the sentence is not in the pasted page"}]}
-    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), click("suggest", key="a")], key=True,
-              extra={"/api/event/suggest": sug})
+SUG = {"ok": True, "id": "suggestion-1", "status": "ready", "sha256": "0" * 64, "name": "Rules",
+       "deadline": {"words": "Dec 11, 2026 @ 6:00pm PST", "utc": "2026-12-12T02:00:00Z"},
+       "lines": [{"name": "Usefulness", "points": "20", "words": "Usefulness (20 points): How useful it is."}],
+       "items": [{"words": "A short video."}],
+       "left_out": [{"what": "scoring line 2", "words": "Made up", "reason": "the sentence is not in the pasted page"}]}
+STARTED = {"$status": 202, "$body": {"ok": True, "id": "suggestion-1", "source": "a", "status": "writing"}}
+POLL = "/api/event/suggest/suggestion-1"
+SUGGEST_STEPS = [click("start-edit"), type_into("paste:a", RULES), click("suggest", key="a")]
+
+
+def test_suggest_posts_the_page_then_asks_until_it_is_written_and_fills_the_rows():
+    out = run(answer(event_=None), SUGGEST_STEPS, key=True, extra={"/api/event/suggest": STARTED, POLL: SUG})
     assert out["posted"][-1]["path"] == "/api/event/suggest"
     assert json.loads(out["posted"][-1]["body"]) == {"source": "a", "paste": RULES}
+    assert POLL in out["fetched"]
     screen = out["steps"][-1]["screen"]
     t = text(screen)
     assert screen.count('class="ev-row ev-ed"') == 2 and "Check each one against the page" in t
     assert "scoring line 2: the sentence is not in the pasted page" in t
     assert "Not in the page" not in screen
-    p = json.loads(json.dumps(run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES),
-                                                         click("suggest", key="a"), payload()], key=True,
-                                  extra={"/api/event/suggest": sug})["steps"][-1]["value"]))
+    p = run(answer(event_=None), SUGGEST_STEPS + [payload()], key=True,
+            extra={"/api/event/suggest": STARTED, POLL: SUG})["steps"][-1]["value"]
     assert p["name"] == "Rules" and p["deadline"] == "2026-12-12T02:00:00Z"
     assert p["lines"] == [{"source": "a", "name": "Usefulness", "points": "20", "words": "Usefulness (20 points): How useful it is."}]
     assert p["items"] == [{"source": "a", "words": "A short video."}]
+
+
+def test_a_suggestion_still_being_written_is_asked_again_and_the_button_waits():
+    writing = {"ok": True, "id": "suggestion-1", "status": "writing"}
+    out = run(answer(event_=None), SUGGEST_STEPS + [{"fire": 1500}], key=True,
+              extra={"/api/event/suggest": STARTED, POLL: [writing, writing, SUG]})
+    before, after = out["steps"][-2]["screen"], out["steps"][-1]["screen"]
+    assert "ev-spin" in before and 'class="ev-row ev-ed"' not in before   # asked once, still writing
+    assert "ev-spin" in after and 'class="ev-row ev-ed"' not in after     # asked twice, still writing
+    out = run(answer(event_=None), SUGGEST_STEPS + [{"fire": 1500}, {"fire": 1500}], key=True,
+              extra={"/api/event/suggest": STARTED, POLL: [writing, writing, SUG]})
+    done = out["steps"][-1]["screen"]
+    assert "ev-spin" not in done and done.count('class="ev-row ev-ed"') == 2
+    assert out["fetched"].count(POLL) == 3
+
+
+def test_a_suggestion_that_failed_says_why_and_changes_no_row():
+    failed = {"ok": True, "id": "suggestion-1", "status": "failed", "reason": "The assistant's answer could not be used: x."}
+    out = run(answer(event_=None), SUGGEST_STEPS, key=True, extra={"/api/event/suggest": STARTED, POLL: failed})
+    screen = out["steps"][-1]["screen"]
+    assert "The assistant's answer could not be used" in text(screen) and 'class="ev-row ev-ed"' not in screen
+    assert "ev-spin" not in screen
 
 
 def test_a_refused_suggestion_says_why_and_changes_no_row():
@@ -207,6 +234,7 @@ def test_a_refused_suggestion_says_why_and_changes_no_row():
               extra={"/api/event/suggest": {"$status": 503, "$body": {"ok": False, "reason": "The event suggestion needs your own ANTHROPIC_API_KEY: x"}}})
     screen = out["steps"][-1]["screen"]
     assert "needs your own ANTHROPIC_API_KEY" in text(screen) and 'class="ev-row ev-ed"' not in screen
+    assert POLL not in out["fetched"]
 
 
 def test_a_correction_opens_with_the_event_filled_and_sends_ids_only_for_unchanged_rows():
@@ -298,7 +326,7 @@ def test_ticking_changes_the_marks_and_review_posts_exactly_the_ticked_pairs(stu
              {"eval": "App.screenDef('event').markList()"}, click("mk-review"), click("mk-sign"), {"eval": "window.signCalls"}]
     out = run_app(spec(None, steps, extra={"/api/answers/drafts": {"$status": 201, "$body": body}}), stub, SCREEN)
     assert out["values"][0] == [["c-match", "line-2"], ["s1", "item-1"]]
-    assert out["posted"][0]["path"] == "/api/answers/drafts" and json.loads(out["posted"][0]["body"]) == {"marks": [["c-match", "line-2"], ["s1", "item-1"]]}
+    assert out["posted"][0]["path"] == "/api/answers/drafts" and json.loads(out["posted"][0]["body"]) == {"marks": [["c-match", "line-2"], ["s1", "item-1"]], "idea": "idea-1"}
     review = text(out["steps"][4]["screen"])
     assert "signs 1 mark, replacing the list now signed" in review and "“Shift tables” answers or shows “Creativity”" in review
     assert out["values"][1] == [["answers-laptop-1", body["statement"]]]
@@ -315,3 +343,68 @@ def test_cancel_and_escape_go_back_to_the_read_view():
     out = run(None, [click("marks"), click("mk-cancel"), click("edit"), {"keydown": {"key": "Escape"}}])
     assert "Relate Hackathon" in text(out["steps"][1]["screen"]) and "Tick the parts" not in out["steps"][1]["screen"]
     assert "Correct the event" in out["steps"][3]["tb"] and "Paste the hackathon" not in out["steps"][3]["screen"]
+
+
+# ---- the fixes of the final review ----
+
+def test_changing_the_deadline_words_clears_the_old_utc_time():
+    out = run(None, [click("edit"), payload(), type_into("words", "Dec 12, 2026 @ 6:00pm PST"), payload()])
+    assert out["steps"][1]["value"]["deadline"] == "2026-12-12T02:00:00Z"
+    assert out["steps"][-1]["value"]["deadline"] == "" and out["steps"][-1]["value"]["deadline_words"] == "Dec 12, 2026 @ 6:00pm PST"
+    # the same words (only the spacing differs) keep the UTC time; a typed UTC time after the words stays
+    out = run(None, [click("edit"), type_into("words", "Dec 11, 2026  @ 6:00pm PST"), payload(),
+                     type_into("words", "Dec 13, 2026 @ 6:00pm PST"), type_into("utc", "2026-12-14T02:00:00Z"), payload()])
+    assert out["steps"][2]["value"]["deadline"] == "2026-12-12T02:00:00Z"
+    assert out["steps"][-1]["value"]["deadline"] == "2026-12-14T02:00:00Z"
+
+
+def test_a_source_saved_on_this_laptop_says_so_and_one_that_is_not_opens_as_an_empty_paste_box():
+    kept = dict(EVENT, sources=[dict(EVENT["sources"][0], saved=True)])
+    t = text(run(answer(event_=kept), [click("edit")])["steps"][-1]["screen"])
+    assert "This page is saved on this laptop" in t and "not saved" not in t
+    gone = dict(EVENT, sources=[dict(EVENT["sources"][0], saved=False)])
+    out = run(answer(event_=gone), [click("edit"), payload()])
+    screen = out["steps"][-1 - 1]["screen"]
+    t = text(screen)
+    assert "saved on this laptop (read" not in t and "This page is not saved on this laptop; paste it again to check new lines." in t
+    assert 'data-f="paste:a"' in screen and "Paste this page again" not in screen
+    assert out["steps"][-1]["value"]["sources"] == [{"key": "a", "address": "https://x.example/rules", "read": "2026-11-27", "paste": ""}]
+    # a review before pasting it again is refused on the screen
+    out = run(answer(event_=gone), [click("edit"), click("ed-review")])
+    assert "Page a has nothing pasted." in text(out["steps"][-1]["screen"]) and out["posted"] == []
+    # once pasted, the line is gone and rows are checked against the page
+    out = run(answer(event_=gone), [click("edit"), type_into("paste:a", RULES)])
+    assert "not saved on this laptop" not in text(out["steps"][-1]["screen"])
+    # an answer that does not say (an older server) is read as saved
+    assert "This page is saved on this laptop" in text(run(None, [click("edit")])["steps"][-1]["screen"])
+
+
+def test_the_marks_are_sent_with_the_idea_the_screen_shows():
+    body = {"ok": True, "id": "answers-laptop-1", "statement": event.build_answers("maya", "laptop", "answers-laptop-1", "idea-1", "event-1",
+                                                                                    [("c-cal", "line-1")], "answers-1")}
+    out = run(answer(idea="idea-2"), [click("marks"), click("mk-review")],
+              extra={"/api/answers/drafts": {"$status": 201, "$body": body}})
+    assert json.loads(out["posted"][0]["body"])["idea"] == "idea-2"
+    assert json.loads(out["posted"][0]["body"])["marks"] == [["c-cal", "line-1"], ["s1", "item-1"]]
+
+
+def test_the_row_check_folds_the_white_space_the_server_folds_and_nothing_else():
+    page = "A line\x1cwith\x1dodd\x1espaces\x1fand\x85more\u00a0words"
+    cases = [(page, "A line with odd spaces and more words"),
+             ("one\ufefftwo", "one two"), ("one\ufefftwo", "one\ufefftwo"),
+             ("A\u3000B\u2028C\u200aD", "A B C D"), ("x\u200by", "x y"), ("x\u180ey", "x y"),
+             ("tab\there", "tab here")]
+    exprs = [{"eval": "App.screenDef('event').found(%s, %s)" % (json.dumps(a), json.dumps(b))} for a, b in cases]
+    out = run(None, exprs)
+    assert out["values"] == [eventtext.found(a, b) for a, b in cases]
+    assert out["values"][:1] == [True] and out["values"][1:3] == [False, True]   # a no-break FEFF is not white space
+    cleaned = [{"eval": "App.screenDef('event').cleanItem(%s)" % json.dumps(w)} for w in
+               ["\ufeff\u2610 x", "\x1c\u2610\x85 x\x1f", "\u2610\ufeffx"]]
+    values = run(None, cleaned)["values"]
+    assert values == [eventtext.clean_item(w) for w in ["\ufeff\u2610 x", "\x1c\u2610\x85 x\x1f", "\u2610\ufeffx"]]
+
+
+def test_a_name_with_an_invisible_character_is_refused_on_the_screen():
+    out = run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES), type_into("name", "Rules\u200b"),
+                                     click("ed-review")])
+    assert "cannot be seen" in text(out["steps"][-1]["screen"]) and out["posted"] == []
