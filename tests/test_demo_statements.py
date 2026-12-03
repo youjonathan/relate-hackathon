@@ -1,0 +1,1032 @@
+"""A person's signed demo statements, `demo steps` and `demo run`, and the `needs` key of a change
+of mind (docs/demo.md, docs/changes.md): the statements, every check, arrival on a second copy,
+replay at start and rebuild, waiting by `seen`, and the `up` operations.
+
+Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): its private key is an
+ordinary object in memory, so these tests show the checks work, not that a real passkey
+protects anyone."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import actions, changes, cli, demo, keys, passkeys, records, slips
+from gatekeeper.actions import InvalidAction
+from gatekeeper.changes import ChangeError, build_statement, parse_statement
+from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
+from gatekeeper.demo import DemoError, build_run, build_steps
+from gatekeeper.gatekeeper import Gatekeeper, GatekeeperError
+from gatekeeper.kinds import load as load_kinds
+from gatekeeper.records import canonical, make_record
+from gatekeeper.store import refusal_id_for, same_snapshot
+from gatekeeper.sync import sync
+from gatekeeper.tampered import TamperedGatekeeper
+from test_always_on import items_of, log_entries, wait_for, ups  # noqa: F401  (ups is a fixture)
+from test_changes import (C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, links_in,
+                          memory_only, second, snap)
+
+IDEA = "idea-laptop-i1"
+DEMO1, DEMO2, DEMO3 = "demo-laptop-d1", "demo-laptop-d2", "demo-laptop-d3"
+S1, S2, S3, S4 = ("demostep-laptop-s1", "demostep-laptop-s2", "demostep-laptop-s3",
+                  "demostep-laptop-s4")
+CAL, SIGNIN, MATCHING, TEXTS = ("choice-laptop-calendar", "choice-laptop-signin",
+                                "choice-laptop-matching", "choice-laptop-texts")
+RUN1, RUN2 = "run-laptop-r1", "run-laptop-r2"
+ASSERTION = {"authenticator_data": "a", "client_data_json": "b", "signature": "c"}
+
+
+@pytest.fixture
+def world(tmp_path):
+    w = World(tmp_path)
+    yield w
+    w.close_all()
+
+
+def steps_text(demo_id=DEMO1, steps=None, replaces="", deadline="", person=MAYA, copy="laptop",
+               idea=IDEA):
+    steps = steps if steps is not None else [
+        (S1, [CAL], "Open the calendar and sign up for a shift"),
+        (S2, [MATCHING, SIGNIN], "Sign in with Google | and see the shift tables"),
+    ]
+    return build_steps(person, copy, demo_id, idea, steps, replaces, deadline)
+
+
+def run_text(run=RUN1, step=S1, person=MAYA, copy="laptop"):
+    return build_run(person, copy, run, step)
+
+
+def sign(world, gk, text, **kw):
+    """Maya signs the text on the laptop's gatekeeper."""
+    return gk.submit_person_statement(kw.get("person", MAYA), text,
+                                      kw.get("assertion", world.sign(text)),
+                                      kw.get("credential", world.credential()))
+
+
+def with_idea(world):
+    """The laptop with Maya's first version of the idea (four parts) signed."""
+    laptop = world.open(world.laptop)
+    assert world.submit(laptop, first()).outcome == "accepted"
+    return laptop
+
+
+def with_demo(world):
+    laptop = with_idea(world)
+    out = sign(world, laptop, steps_text())
+    assert out.outcome == "accepted", out
+    return laptop
+
+
+def forge(world, seq, text, what="person_statement", seen=None, assertion=None, credential=None,
+          at="2026-11-28T10:00:00Z", helper=MAYA, copy="laptop"):
+    """A record as Maya's laptop could have sent it (signed with her carrier key)."""
+    action = {"action": what, "statement": text, "assertion": assertion or world.sign(text),
+              "credential": credential or world.credential()}
+    return make_record(seq, copy, helper, at, action, world.carrier, seen or {})
+
+
+def items(gk, item_id):
+    return next(i for i in snap(gk)["items"] if i["id"] == item_id)
+
+
+# ---- the statements -----------------------------------------------------------------------
+
+def test_a_steps_statement_builds_to_canonical_text_and_parses_back():
+    text = steps_text(replaces="", deadline="2026-12-05T17:00:00Z")
+    assert passkeys.is_canonical(text.encode())
+    d = json.loads(text)
+    assert d == {"what": "demo steps", "person": MAYA, "copy": "laptop", "demo": DEMO1,
+                 "idea": IDEA, "replaces": "", "deadline": "2026-12-05T17:00:00Z",
+                 "steps": [f"{S1}|{CAL}|Open the calendar and sign up for a shift",
+                           f"{S2}|{MATCHING},{SIGNIN}|Sign in with Google | and see the shift tables"]}
+    st = demo.parse_statement(text)
+    assert isinstance(st, demo.DemoSteps) and (st.person, st.copy, st.demo, st.idea) == (
+        MAYA, "laptop", DEMO1, IDEA)
+    assert [(e.id, e.parts) for e in st.steps] == [(S1, (CAL,)), (S2, (MATCHING, SIGNIN))]
+    assert st.steps[1].text == "Sign in with Google | and see the shift tables"  # the words may hold |
+    assert demo.to_text(st) == text
+    assert demo.order_text(st) == json.dumps([S1, S2], separators=(",", ":"))
+
+
+def test_the_steps_are_written_in_the_order_given_not_sorted():
+    text = steps_text(steps=[(S3, [CAL], "c"), (S1, [CAL], "a"), (S2, [CAL], "b")])
+    assert [e.id for e in demo.parse_statement(text).steps] == [S3, S1, S2]
+
+
+def test_a_run_statement_builds_to_canonical_text_and_parses_back():
+    text = run_text()
+    assert json.loads(text) == {"what": "demo run", "person": MAYA, "copy": "laptop",
+                                "run": RUN1, "step": S1, "result": "worked"}
+    st = demo.parse_statement(text)
+    assert isinstance(st, demo.DemoRun) and (st.run, st.step, st.result) == (RUN1, S1, "worked")
+    assert demo.to_text(st) == text
+
+
+def good_steps(**over):
+    d = json.loads(steps_text())
+    d.update(over)
+    return json.dumps(d, sort_keys=True, separators=(",", ":"))
+
+
+def good_run(**over):
+    d = json.loads(run_text())
+    d.update(over)
+    return json.dumps(d, sort_keys=True, separators=(",", ":"))
+
+
+def dropping(text, key):
+    d = json.loads(text)
+    del d[key]
+    return json.dumps(d, sort_keys=True, separators=(",", ":"))
+
+
+@pytest.mark.parametrize("make", [
+    lambda: "not json",
+    lambda: json.dumps(json.loads(steps_text()), indent=2),  # not canonical
+    lambda: good_steps(what="change of mind"),
+    lambda: good_steps(extra="x"),
+    lambda: dropping(steps_text(), "deadline"),
+    lambda: good_steps(person="Not A Name"),
+    lambda: good_steps(copy="a b"),
+    lambda: good_steps(demo="Not-An-Id"),
+    lambda: good_steps(idea="bad id"),
+    lambda: good_steps(replaces="bad id"),
+    lambda: good_steps(deadline="tomorrow"),
+    lambda: good_steps(deadline="2026-13-45T25:61:61Z"),
+    lambda: good_steps(deadline="2026-12-05 17:00:00"),
+    lambda: good_steps(steps=[]),
+    lambda: good_steps(steps="x|y|z"),
+    lambda: good_steps(steps=[f"{S1}|{CAL}|w"] * 2),  # one step listed twice
+    lambda: good_steps(steps=[f"s{i:02}|{CAL}|w" for i in range(31)]),  # 31 steps
+    lambda: good_steps(steps=[f"{S1}|{CAL}"]),  # no words field
+    lambda: good_steps(steps=[f"{S1}||words"]),  # no parts
+    lambda: good_steps(steps=[f"{S1}|{CAL},{CAL}|words"]),  # a part twice
+    lambda: good_steps(steps=[f"{S1}|{CAL},|words"]),
+    lambda: good_steps(steps=[f"{S1}|{','.join(f'p{i}' for i in range(11))}|words"]),  # 11 parts
+    lambda: good_steps(steps=[f"{S1}|Bad Id|words"]),
+    lambda: good_steps(steps=[f"Bad Id|{CAL}|words"]),
+    lambda: good_steps(steps=[f"{S1}|{CAL}|   "]),  # blank words
+    lambda: good_steps(steps=[f"{S1}|{CAL}|two\nlines"]),
+    lambda: good_steps(steps=[f"{S1}|{CAL}|tab\there"]),
+    lambda: good_steps(steps=[f"{S1}|{CAL}|{'w' * 2001}"]),
+    lambda: good_steps(steps=[5]),
+    lambda: good_steps(demo=IDEA),  # one id for two things
+    lambda: good_steps(demo=S1),
+    lambda: good_steps(replaces=DEMO1),  # a demo replacing itself
+    lambda: "[]",
+    lambda: json.dumps({"what": "demo steps"}),
+    lambda: good_run(what="demo steps"),
+    lambda: good_run(result="failed"),
+    lambda: good_run(result=""),
+    lambda: good_run(extra="x"),
+    lambda: dropping(run_text(), "step"),
+    lambda: good_run(run="Bad Id"),
+    lambda: good_run(step="bad id"),
+    lambda: good_run(run=S1),  # one id for two things
+    lambda: good_run(person="x y"),
+])
+def test_anything_but_a_demo_statement_is_refused_by_the_parser(make):
+    with pytest.raises(DemoError):
+        demo.parse_statement(make())
+
+
+def test_a_change_of_mind_is_not_a_demo_statement_and_the_other_way():
+    with pytest.raises(DemoError):
+        demo.parse_statement(first())
+    with pytest.raises(ChangeError):
+        parse_statement(steps_text())
+    with pytest.raises(ChangeError):
+        parse_statement(run_text())
+
+
+def test_the_step_ids_together_must_fit_the_text_limit():
+    long = "demostep-laptop-" + "a" * 48
+    with pytest.raises(DemoError, match="too long to keep"):
+        build_steps(MAYA, "laptop", DEMO1, IDEA,
+                    [(long[:-2] + f"{i:02}", [CAL], "w") for i in range(30)])
+
+
+def test_the_builder_refuses_what_the_parser_would():
+    with pytest.raises(DemoError):
+        build_steps(MAYA, "laptop", DEMO1, IDEA, [(S1, ["a|b"], "w")])  # a bar moves the text
+    with pytest.raises(DemoError):
+        build_steps(MAYA, "laptop", DEMO1, IDEA, [(S1, ["a,b"], "w")])
+    with pytest.raises(DemoError):
+        build_steps(MAYA, "laptop", DEMO1, IDEA, [(S1, [CAL], "w")], deadline="soon")
+    with pytest.raises(DemoError):
+        build_run(MAYA, "laptop", RUN1, S1, "failed")
+    with pytest.raises(DemoError):
+        build_steps(MAYA, "laptop", DEMO1, IDEA, [(5, [CAL], "w")])
+
+
+def test_the_action_round_trips_through_its_dict_form():
+    d = {"action": "person_statement", "statement": steps_text(), "assertion": dict(ASSERTION),
+         "credential": "cred"}
+    assert actions.to_dict(actions.from_dict(d)) == d
+    assert isinstance(actions.from_dict(d), actions.PersonStatement)
+    for bad in ({**d, "assertion": {"signature": "c"}}, {**d, "credential": 5},
+                {**d, "extra": 1}, {k: v for k, v in d.items() if k != "statement"}):
+        with pytest.raises(InvalidAction):
+            actions.from_dict(bad)
+    # `parse_record` reads the action's shape, so a record can carry it
+    rec = make_record(1, "laptop", MAYA, "2026-11-28T10:00:00Z", d, keys.generate_keypair()[0], {})
+    assert records.parse_record(rec)["action"] == d
+
+
+def test_the_action_is_valid_only_where_the_kinds_hold_the_demo_kinds(tmp_path):
+    from conftest import unsigned_team_kinds
+    for text in (steps_text(), run_text()):
+        action = actions.PersonStatement(text, dict(ASSERTION), "cred")
+        actions.validate(action, load_kinds(TEAM_FILE), "laptop")
+        for kinds in (load_kinds(unsigned_team_kinds()), actions.SHOP, load_kinds(older_kinds(tmp_path))):
+            with pytest.raises(InvalidAction):
+                actions.validate(action, kinds, "laptop")
+        with pytest.raises(InvalidAction, match="record is from"):
+            actions.validate(action, load_kinds(TEAM_FILE), "cloud")
+
+
+def older_kinds(tmp_path) -> Path:
+    """The team's kinds file as it was before the demo's kinds (still with its [signed] table)."""
+    text = TEAM_FILE.read_text()
+    start, end = text.index("# the team's demo:"), text.index("[links]")
+    text = text[:start] + text[end:]
+    for old, new in (
+            ('''OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
+             ["Run", "DemoStep"]]''', 'OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"]]'),
+            ('REPLACES  = [["Version", "Version"], ["Demo", "Demo"]]', 'REPLACES  = [["Version", "Version"]]'),
+            ('STEP_OF   = [["DemoStep", "Demo"]]\nSHOWS     = [["DemoStep", "Choice"]]\n', ''),
+            ('SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]',
+             'SIGNED_BY = [["Version", "Person"]]'),
+            ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run"]', 'kinds = ["Idea", "Version", "Person"]')):
+        assert old in text, old
+        text = text.replace(old, new)
+    text = text[:text.index('  ["OF", "Demo", "Idea"],')] + "]\n"
+    path = tmp_path / "older-team.toml"
+    path.write_text(text)
+    load_kinds(path)  # it is a valid kinds file
+    return path
+
+
+def test_no_slip_line_grants_a_demo_kind_or_link():
+    kinds = load_kinds(TEAM_FILE)
+    for line in ("add Demo (at, deadline, order)", "add DemoStep (title)", "add Run (at)",
+                 "link Demo OF Idea", "link Run OF DemoStep", "link Demo REPLACES Demo",
+                 "link DemoStep STEP_OF Demo", "link DemoStep SHOWS Choice",
+                 "link Demo SIGNED_BY Person", "link Run SIGNED_BY Person"):
+        with pytest.raises(slips.SlipError):
+            slips.parse_grant(line, kinds)
+    slips.parse_grant("link Choice NEEDS Choice", kinds)  # NEEDS stays grantable
+
+
+# ---- demo steps: what one statement writes ------------------------------------------------
+
+def test_a_first_demo_is_accepted_and_written_in_one_batch(world):
+    laptop = with_idea(world)
+    text = steps_text(deadline="2026-12-05T17:00:00Z")
+    out = sign(world, laptop, text)
+    assert out.outcome == "accepted", out
+    assert out.seq == 2 and out.item_id == DEMO1
+    assert kinds_in(laptop, "Demo") == [DEMO1]
+    assert kinds_in(laptop, "DemoStep") == [S1, S2]
+    d = items(laptop, DEMO1)
+    assert d["fields"]["order"] == json.dumps([S1, S2], separators=(",", ":"))
+    assert d["fields"]["deadline"] == "2026-12-05T17:00:00Z"
+    assert d["fields"]["at"] == laptop.own_records()[1]["at"]  # the record's own time
+    assert d["fields"]["created_by"] == MAYA
+    assert items(laptop, S1)["fields"]["title"] == "Open the calendar and sign up for a shift"
+    assert links_in(laptop, "OF").count((DEMO1, IDEA)) == 1
+    assert sorted(links_in(laptop, "STEP_OF")) == [(S1, DEMO1), (S2, DEMO1)]
+    assert sorted(links_in(laptop, "SHOWS")) == sorted([(S1, CAL), (S2, SIGNIN), (S2, MATCHING)])
+    assert links_in(laptop, "REPLACES") == []
+    assert len(kinds_in(laptop, "Person")) == 1  # Maya is there once
+    signed = dict(links_in(laptop, "SIGNED_BY"))
+    assert signed[DEMO1] == signed["version-laptop-v1"]  # the same Person item
+
+
+def test_an_empty_deadline_is_kept_as_empty_text(world):
+    laptop = with_demo(world)
+    assert items(laptop, DEMO1)["fields"]["deadline"] == ""
+
+
+def test_a_second_demo_replaces_and_reuses_a_step_unchanged(world):
+    laptop = with_demo(world)
+    text = steps_text(DEMO2, replaces=DEMO1, steps=[
+        (S2, [MATCHING, SIGNIN], "Sign in with Google | and see the shift tables"),  # reused
+        (S3, [MATCHING], "A new step"),
+        (S1, [CAL], "Open the calendar and sign up for a shift")])
+    out = sign(world, laptop, text)
+    assert out.outcome == "accepted", out
+    assert links_in(laptop, "REPLACES") == [(DEMO2, DEMO1)]
+    assert kinds_in(laptop, "DemoStep") == [S1, S2, S3]  # no copy of a reused step
+    steps_of = sorted(links_in(laptop, "STEP_OF"))
+    assert steps_of == sorted([(S1, DEMO1), (S2, DEMO1), (S1, DEMO2), (S2, DEMO2), (S3, DEMO2)])
+    assert len([1 for a, b in links_in(laptop, "SHOWS") if a == S2]) == 2  # unchanged
+    assert items(laptop, DEMO2)["fields"]["order"] == json.dumps([S2, S3, S1], separators=(",", ":"))
+
+
+def test_a_reused_step_may_show_a_part_that_is_no_longer_live(world):
+    laptop = with_demo(world)  # S1 shows the calendar
+    assert world.submit(laptop, second()).outcome == "accepted"  # version 2 drops the calendar
+    text = steps_text(DEMO2, replaces=DEMO1, steps=[
+        (S1, [CAL], "Open the calendar and sign up for a shift"),
+        (S3, [TEXTS], "Check the texts")])
+    out = sign(world, laptop, text)
+    assert out.outcome == "accepted", out
+    # a new step cannot show it
+    bad = steps_text(DEMO3, replaces=DEMO2, steps=[(S4, [CAL], "x")])
+    out = sign(world, laptop, bad)
+    assert out.outcome == "invalid" and "not live" in out.reason, out
+
+
+def test_a_demo_replaced_more_than_once_or_by_a_wrong_idea_is_refused(world):
+    laptop = with_demo(world)
+    assert sign(world, laptop, steps_text(DEMO2, replaces=DEMO1)).outcome == "accepted"
+    again = sign(world, laptop, steps_text(DEMO3, replaces=DEMO1))
+    assert again.outcome == "invalid" and "already replaced" in again.reason
+
+
+def other_idea(world, laptop):
+    text = first(version="version-laptop-w1", idea="idea-laptop-i2", sentence="x",
+                 adds=[("choice-laptop-other", "version-laptop-w1", "Other")])
+    assert world.submit(laptop, text).outcome == "accepted"
+
+
+def test_the_statement_must_fit_the_graph(world):
+    laptop = with_demo(world)
+    other_idea(world, laptop)
+    ok = [(S3, [MATCHING], "fine")]
+    cases = {
+        "an idea's second demo that replaces nothing": steps_text(DEMO2, ok),
+        "a replaced demo that is not there": steps_text(DEMO2, ok, replaces="demo-laptop-nope"),
+        "a replaced item that is not a demo": steps_text(DEMO2, ok, replaces=S1),
+        "a demo of another idea": steps_text(DEMO2, ok, replaces=DEMO1, idea="idea-laptop-i2"),
+        "an idea that is not there": steps_text(DEMO2, ok, replaces=DEMO1, idea="idea-laptop-no"),
+        "an idea that is a version": steps_text(DEMO2, ok, replaces=DEMO1, idea="version-laptop-v1"),
+        "a demo id that is taken": steps_text(DEMO1, ok, replaces="demo-laptop-zz"),
+        "a demo id of another copy": steps_text("demo-cloud-d9", ok, replaces=DEMO1),
+        "a demo id with letters and a hyphen": steps_text("demo-laptop-d-2", ok, replaces=DEMO1),
+        "a demo id of another kind": steps_text("version-laptop-d2", ok, replaces=DEMO1),
+        "a new step id of another copy": steps_text(DEMO2, [("demostep-cloud-s9", [MATCHING], "w")],
+                                                   replaces=DEMO1),
+        "a new step id of another kind": steps_text(DEMO2, [("step-laptop-s9", [MATCHING], "w")],
+                                                   replaces=DEMO1),
+        "a new step id with a hyphen": steps_text(DEMO2, [("demostep-laptop-s-9", [MATCHING], "w")],
+                                                 replaces=DEMO1),
+        "a step id that is another kind of item": steps_text(
+            DEMO2, [("version-laptop-v1", [MATCHING], "w")], replaces=DEMO1),
+        "a part that is not there": steps_text(DEMO2, [(S3, ["choice-laptop-none"], "w")],
+                                              replaces=DEMO1),
+        "a part that is not a choice": steps_text(DEMO2, [(S3, [IDEA], "w")], replaces=DEMO1),
+        "a part of another idea": steps_text(DEMO2, [(S3, ["choice-laptop-other"], "w")],
+                                            replaces=DEMO1),
+    }
+    before = snap(laptop)
+    for what, text in cases.items():
+        out = sign(world, laptop, text)
+        assert out.outcome == "invalid", (what, out)
+        assert same_snapshot(snap(laptop), before), what
+    assert len(laptop.own_records()) == 3  # the idea, other idea and the demo only
+
+
+def test_a_reused_step_changed_in_words_or_parts_is_refused(world):
+    laptop = with_demo(world)
+    for step in ((S1, [CAL], "Open the calendar and sign up for a shift!"),
+                 (S1, [CAL, MATCHING], "Open the calendar and sign up for a shift"),
+                 (S1, [MATCHING], "Open the calendar and sign up for a shift"),
+                 (S2, [MATCHING], "Sign in with Google | and see the shift tables"),
+                 (S2, [MATCHING, SIGNIN, CAL], "Sign in with Google | and see the shift tables")):
+        out = sign(world, laptop, steps_text(DEMO2, [step], replaces=DEMO1))
+        assert out.outcome == "invalid" and "already exists" in out.reason, (step, out)
+    # the same step with its parts in another order is the same parts
+    same = (S2, [SIGNIN, MATCHING], "Sign in with Google | and see the shift tables")
+    assert sign(world, laptop, steps_text(DEMO2, [same], replaces=DEMO1)).outcome == "accepted"
+
+
+def test_a_step_of_another_ideas_demo_cannot_be_reused(world):
+    laptop = with_demo(world)
+    other_idea(world, laptop)
+    text = steps_text("demo-laptop-e1", idea="idea-laptop-i2", steps=[
+        (S1, [CAL], "Open the calendar and sign up for a shift")])
+    out = sign(world, laptop, text)
+    assert out.outcome == "invalid" and "another idea" in out.reason, out
+
+
+# ---- demo run -----------------------------------------------------------------------------
+
+def test_a_run_is_accepted_and_written(world):
+    laptop = with_demo(world)
+    out = sign(world, laptop, run_text())
+    assert out.outcome == "accepted", out
+    assert out.item_id == RUN1 and out.seq == 3
+    assert kinds_in(laptop, "Run") == [RUN1]
+    run = items(laptop, RUN1)
+    assert run["fields"]["at"] == laptop.own_records()[2]["at"] and run["fields"]["created_by"] == MAYA
+    assert links_in(laptop, "OF").count((RUN1, S1)) == 1
+    assert [b for a, b in links_in(laptop, "SIGNED_BY") if a == RUN1] == [
+        b for a, b in links_in(laptop, "SIGNED_BY") if a == DEMO1]  # Maya, one Person item
+    assert len(kinds_in(laptop, "Person")) == 1
+    assert sign(world, laptop, run_text(RUN2, S1)).outcome == "accepted"  # runs again
+    assert kinds_in(laptop, "Run") == [RUN1, RUN2]
+
+
+def test_a_run_of_a_step_not_in_the_current_demo_is_refused(world):
+    laptop = with_demo(world)
+    new = steps_text(DEMO2, replaces=DEMO1, steps=[(S3, [MATCHING], "only this one")])
+    assert sign(world, laptop, new).outcome == "accepted"  # S1 and S2 leave the demo
+    before = snap(laptop)
+    for step in (S1, S2, "demostep-laptop-none", DEMO1, CAL):
+        out = sign(world, laptop, run_text(RUN1, step))
+        assert out.outcome == "invalid", (step, out)
+    assert "not in the current demo" in sign(world, laptop, run_text(RUN1, S1)).reason
+    assert same_snapshot(snap(laptop), before)
+    assert sign(world, laptop, run_text(RUN1, S3)).outcome == "accepted"
+
+
+def test_a_run_id_that_is_taken_or_not_this_copys_is_refused(world):
+    laptop = with_demo(world)
+    assert sign(world, laptop, run_text()).outcome == "accepted"
+    for run in (RUN1, "run-cloud-r1", "run-laptop-r-1", "step-laptop-r1", S2):
+        assert sign(world, laptop, run_text(run, S1)).outcome == "invalid", run
+
+
+# ---- who may sign -------------------------------------------------------------------------
+
+def test_a_helper_cannot_sign_a_demo_step_or_run_locally(world):
+    laptop = with_idea(world)
+    for text in (steps_text(person=L), run_text(person=L)):
+        out = laptop.submit_person_statement(L, text, world.sign(text), world.credential())
+        assert out.outcome == "refused"
+        assert out.headline == "a helper cannot sign a demo step or run"
+    assert laptop.submit(L, {"action": "person_statement", "statement": steps_text(),
+                             "assertion": world.sign(steps_text()),
+                             "credential": world.credential()}).outcome == "refused"
+    assert kinds_in(laptop, "Demo") == [] and len(laptop.own_records()) == 1
+
+
+def test_another_persons_statement_is_refused(world):
+    laptop = with_idea(world)
+    text = steps_text(person="theo")
+    out = sign(world, laptop, text)  # Maya signs a statement that names Theo
+    assert out.outcome == "invalid" and out.headline == "the statement names another person"
+    out = sign(world, laptop, run_text(person="theo"))
+    assert out.outcome == "invalid" and out.headline == "the statement names another person"
+    text = steps_text(copy="cloud")
+    out = sign(world, laptop, text)
+    assert out.outcome == "invalid"
+    assert kinds_in(laptop, "Demo") == []
+
+
+def test_a_bad_or_moved_assertion_or_credential_is_refused(world):
+    laptop = with_idea(world)
+    text = steps_text()
+    other = passkeys.SoftwarePasskey()
+    cases = {
+        "an assertion for another statement": dict(assertion=world.sign(run_text())),
+        "an assertion from another passkey": dict(assertion=world.sign(text, other)),
+        "an assertion for another origin": dict(assertion=world.sign(text, origin="http://elsewhere:1")),
+        "another passkey's credential": dict(credential=world.credential(other)),
+    }
+    for what, kw in cases.items():
+        out = sign(world, laptop, text, **kw)
+        assert out.outcome == "refused", (what, out)
+        assert out.headline in ("the passkey signature does not match this demo step or run",
+                                "the passkey is not the one in the slip"), (what, out.headline)
+    one_letter = text.replace("calendar", "calendas")
+    out = sign(world, laptop, one_letter, assertion=world.sign(text))
+    assert out.outcome == "refused"
+    assert kinds_in(laptop, "Demo") == [] and len(laptop.own_records()) == 1
+    # the same checks for a run
+    out = sign(world, laptop, run_text(), assertion=world.sign(text))
+    assert out.outcome == "refused"
+
+
+def test_a_person_with_no_carrier_key_on_this_copy_is_refused(world):
+    cloud = world.open(world.cloud)
+    out = sign(world, cloud, steps_text())
+    assert out.outcome == "refused" and "holds no key" in out.reason
+
+
+def test_a_demo_statement_is_not_a_change_of_mind_and_the_ops_do_not_cross(world):
+    laptop = with_idea(world)
+    text = steps_text()
+    out = laptop.submit_change(MAYA, text, world.sign(text), world.credential())
+    assert out.outcome == "invalid"
+    out = laptop.submit_person_statement(MAYA, second(), world.sign(second()), world.credential())
+    assert out.outcome == "invalid"
+
+
+# ---- copies made before the demo's kinds --------------------------------------------------
+
+def old_world(tmp_path, kinds_path):
+    """A copy on the given kinds file, with Maya as a person on it."""
+    owner, owner_pub = keys.generate_keypair()
+    keys.save_public_key(owner_pub, tmp_path / "owner.pub")
+    root = init_copy(tmp_path / "old", "laptop", tmp_path / "owner.pub", kinds_path)
+    copy = Copy.open(root)
+    pk, (carrier, carrier_pub) = passkeys.SoftwarePasskey(), keys.generate_keypair()
+    data = (f'helper = "{MAYA}"\nversion = 1\nkey = "{b64(carrier_pub)}"\ncopy = "laptop"\n'
+            f'passkey = "{passkeys.b64u_encode(pk.public_key_spki_der)}"\n'
+            f'credential = "{passkeys.b64u_encode(pk.credential_id)}"\norigin = "{ORIGIN}"\n'
+            'allow = ["add Choice (text, title)"]\n').encode()
+    install_slip(copy, data, keys.sign(owner, data))
+    store_helper_key(copy, MAYA, carrier)
+    return root, pk
+
+
+def test_a_copy_made_before_the_demo_kinds_refuses_with_one_plain_line(tmp_path):
+    root, pk = old_world(tmp_path, older_kinds(tmp_path))
+    with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
+        first_text = first()
+        assert gk.submit_change(MAYA, first_text, pk.assertion(first_text.encode(), ORIGIN),
+                                passkeys.b64u_encode(pk.credential_id)).outcome == "accepted"
+        for text in (steps_text(), run_text()):
+            with pytest.raises(DemoError, match="this copy's kinds have no Demo"):
+                gk.check_person_statement(text)
+            out = gk.submit_person_statement(MAYA, text, pk.assertion(text.encode(), ORIGIN),
+                                             passkeys.b64u_encode(pk.credential_id))
+            assert out.outcome == "invalid" and "this copy's kinds have no Demo" in out.reason, out
+            assert "make the copy again" in out.reason
+    assert len(log_entries(root)) == 1  # nothing was logged for either
+
+
+def test_a_copy_with_no_signed_table_refuses_demo_statements(tmp_path):
+    from conftest import unsigned_team_kinds
+    root, pk = old_world(tmp_path, unsigned_team_kinds())
+    with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
+        text = steps_text()
+        out = gk.submit_person_statement(MAYA, text, pk.assertion(text.encode(), ORIGIN),
+                                         passkeys.b64u_encode(pk.credential_id))
+        assert out.outcome == "invalid" and "no [signed] table" in out.reason
+
+
+def test_an_older_copy_refuses_a_demo_record_on_arrival(world, tmp_path):
+    laptop = with_demo(world)
+    sync(laptop, world.shared)
+    root = init_copy(tmp_path / "older", "older", tmp_path / "owner.pub", older_kinds(tmp_path))
+    copy = Copy.open(root)
+    for data in (p.read_bytes() for p in sorted((world.cloud / "slips").glob("*.toml"))):
+        install_slip(copy, data, keys.sign(world.owner, data))
+    with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as older:
+        outs = sync(older, world.shared)
+        assert [o.outcome for o in outs] == ["received", "refused"], outs
+        assert "this copy's kinds have no Demo" in outs[1].reason
+
+
+# ---- the check before a passkey ------------------------------------------------------------
+
+def test_check_person_statement_says_whether_a_draft_fits_and_saves_nothing(world):
+    laptop = with_idea(world)
+    before, records_before = snap(laptop), len(laptop.own_records())
+    assert laptop.check_person_statement(steps_text()) == {"what": "demo steps", "item": DEMO1}
+    assert laptop.check_person_statement(steps_text(DEMO2)) == {"what": "demo steps", "item": DEMO2}
+    with pytest.raises(DemoError, match="no demo step"):
+        laptop.check_person_statement(run_text())
+    with pytest.raises(DemoError, match="no part"):
+        laptop.check_person_statement(steps_text(steps=[(S1, ["choice-laptop-none"], "w")]))
+    with pytest.raises(DemoError, match="not valid|not in canonical"):
+        laptop.check_person_statement("nonsense")
+    with pytest.raises(DemoError):
+        laptop.check_person_statement(first())
+    assert same_snapshot(snap(laptop), before) and len(laptop.own_records()) == records_before
+    assert (world.laptop / "refusals.jsonl").read_text() == ""
+    assert sign(world, laptop, steps_text()).outcome == "accepted"
+    assert laptop.check_person_statement(run_text()) == {"what": "demo run", "item": RUN1}
+    with pytest.raises(DemoError, match="already has a demo"):
+        laptop.check_person_statement(steps_text(DEMO2))
+
+
+def test_a_statement_too_big_to_sync_is_refused_before_it_is_signed_or_logged(world, monkeypatch):
+    laptop = with_idea(world)
+    text = steps_text()
+    assert demo.size_problem(text, MAYA, "laptop") is None
+    monkeypatch.setattr(records, "MAX_RECORD_LINE", 400)
+    assert "bytes" in demo.size_problem(text, MAYA, "laptop")
+    with pytest.raises(DemoError, match="bytes"):
+        laptop.check_person_statement(text)
+    out = sign(world, laptop, text)
+    assert out.outcome == "invalid" and out.headline == "the record is too big to share"
+    assert kinds_in(laptop, "Demo") == []
+    assert len(laptop.own_records()) == 1
+
+
+# ---- the second copy, replay and rebuild -----------------------------------------------------
+
+def sign_everything(world, laptop):
+    texts = [steps_text(deadline="2026-12-05T17:00:00Z"), run_text(RUN1, S1),
+             steps_text(DEMO2, replaces=DEMO1, steps=[
+                 (S1, [CAL], "Open the calendar and sign up for a shift"),
+                 (S3, [MATCHING], "Check the shift tables")]),
+             run_text(RUN2, S3)]
+    for text in texts:
+        assert sign(world, laptop, text).outcome == "accepted"
+
+
+def test_the_cloud_copy_accepts_demo_records_and_both_graphs_are_identical(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    assert world.submit(laptop, first()).outcome == "accepted"
+    sign_everything(world, laptop)
+    sync(laptop, world.shared)
+    outcomes = sync(cloud, world.shared)
+    assert [o.outcome for o in outcomes] == ["received"] * 5, outcomes
+    assert same_snapshot(snap(laptop), snap(cloud))
+    assert kinds_in(cloud, "Run") == [RUN1, RUN2]
+    assert cloud.positions() == {"laptop": 5}
+
+
+def test_replay_at_start_and_rebuild_give_the_same_graph(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    assert world.submit(laptop, first()).outcome == "accepted"
+    sign_everything(world, laptop)
+    sync(laptop, world.shared)
+    sync(cloud, world.shared)
+    before = snap(cloud)
+    laptop.close()
+    cloud.close()
+    cloud = world.open(world.cloud)  # replay at start checks every passkey signature again
+    assert same_snapshot(snap(cloud), before)
+    cloud.close()
+    Gatekeeper.rebuild(world.cloud)
+    cloud = world.open(world.cloud)
+    assert same_snapshot(snap(cloud), before)
+    Gatekeeper.rebuild(world.laptop)
+    laptop = world.open(world.laptop)
+    assert same_snapshot(snap(laptop), before)
+    laptop.close()
+    cloud.close()
+    assert cli.main(["compare", str(world.laptop), str(world.cloud)]) == 0
+
+
+def test_the_same_demo_record_arriving_twice_changes_nothing(world):
+    laptop, cloud = with_demo(world), world.open(world.cloud)
+    record = laptop.own_records()[1]
+    assert cloud.receive(laptop.own_records()[0]).outcome == "received"
+    assert cloud.receive(record).outcome == "received"
+    after = snap(cloud)
+    assert cloud.receive(record).outcome == "skipped"
+    assert same_snapshot(snap(cloud), after)
+
+
+def test_a_newer_slip_that_changes_only_the_origin_leaves_earlier_demo_records_replaying(world):
+    laptop = with_demo(world)
+    assert sign(world, laptop, run_text()).outcome == "accepted"
+    before = memory_only(snap(laptop))
+    laptop.close()
+    newer = (f'helper = "{MAYA}"\nversion = 2\nkey = "{keys.public_key_b64(world.carrier.public_key())}"\n'
+             f'copy = "laptop"\npasskey = "{passkeys.b64u_encode(world.passkey.public_key_spki_der)}"\n'
+             f'credential = "{passkeys.b64u_encode(world.passkey.credential_id)}"\n'
+             'origin = "http://localhost:9000"\nallow = ["add Choice (text, title)"]\n').encode()
+    install_slip(Copy.open(world.laptop), newer, keys.sign(world.owner, newer))
+    laptop = world.open(world.laptop)
+    assert same_snapshot(memory_only(snap(laptop)), before)
+    laptop.close()
+    Gatekeeper.rebuild(world.laptop)
+    laptop = world.open(world.laptop)
+    assert same_snapshot(memory_only(snap(laptop)), before)
+
+
+def test_replay_refuses_a_hand_edited_demo_record(world):
+    laptop = with_demo(world)
+    laptop.close()
+    log = Path(world.laptop) / "changes.jsonl"
+    lines = log.read_text().splitlines()
+    entry = json.loads(lines[1])
+    rec = entry["record"]
+    action = dict(rec["action"], statement=rec["action"]["statement"].replace("sign up", "sign uq"))
+    entry["record"] = make_record(rec["seq"], rec["copy"], rec["helper"], rec["at"], action,
+                                  world.carrier, rec["seen"])
+    log.write_text(lines[0] + "\n" + canonical(entry).decode() + "\n")
+    with pytest.raises(GatekeeperError, match="passkey"):
+        Gatekeeper.open(world.laptop, lock_attempts=2, lock_wait=0.05)
+    with pytest.raises(GatekeeperError, match="passkey"):
+        Gatekeeper.rebuild(world.laptop)
+
+
+def arrive_idea(world, laptop, cloud):
+    assert world.submit(laptop, first()).outcome == "accepted"
+    assert cloud.receive(laptop.own_records()[0]).outcome == "received"
+
+
+def test_a_hand_edited_demo_record_is_refused_on_arrival_with_a_refusal_item(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    arrive_idea(world, laptop, cloud)
+    text = steps_text()
+    edited = text.replace("sign up", "sign uq")
+    # re-signed with the carrier key, so only the passkey check can catch it
+    arrival = cloud.receive(forge(world, 2, edited, assertion=world.sign(text)))
+    assert arrival.outcome == "refused", arrival
+    assert arrival.headline == "the passkey signature does not match this demo step or run"
+    why = cloud.why_refused(arrival.refusal_id)
+    assert why["step"] == "slip" and why["helper"] == MAYA
+    assert kinds_in(cloud, "Demo") == [] and refusal_id_for("laptop", 2) in kinds_in(cloud, "Refusal")
+    # a record whose own text is changed breaks its carrier signature, so it is stopped
+    rec = forge(world, 3, text)
+    rec = {**rec, "action": {**rec["action"], "statement": edited}}
+    assert cloud.receive(rec).outcome == "stopped"
+
+
+def test_a_statement_that_does_not_fit_is_refused_on_arrival(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    arrive_idea(world, laptop, cloud)
+    text = steps_text(steps=[(S1, ["choice-laptop-none"], "w")])
+    arrival = cloud.receive(forge(world, 2, text))
+    assert arrival.outcome == "refused" and arrival.headline == "the change is not valid here"
+    why = cloud.why_refused(arrival.refusal_id)
+    assert why["step"] == "invalid" and "no part" in why["reason"]
+    run = cloud.receive(forge(world, 3, run_text()))  # a step that is not there
+    assert run.outcome == "refused"
+    assert cloud.why_refused(run.refusal_id)["step"] == "invalid"
+
+
+def test_a_tampered_helper_gatekeeper_demo_record_is_refused_on_arrival(world):
+    tampered = world.open(world.laptop, TamperedGatekeeper)
+    assert world.submit(tampered, first(person=L)).outcome == "accepted"  # skips the person check
+    text = steps_text(person=L)
+    out = tampered.submit_person_statement(L, text, world.sign(text), world.credential())
+    assert out.outcome == "accepted"
+    sync(tampered, world.shared)
+    cloud = world.open(world.cloud)
+    arrivals = sync(cloud, world.shared)
+    assert [a.outcome for a in arrivals] == ["refused", "refused"]
+    assert arrivals[1].headline == "a helper cannot sign a demo step or run"
+    assert kinds_in(cloud, "Demo") == []
+
+
+def test_a_bad_carrier_signature_on_a_demo_record_is_stopped(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    arrive_idea(world, laptop, cloud)
+    text = steps_text()
+    other_key, _ = keys.generate_keypair()
+    rec = make_record(2, "laptop", MAYA, "2026-11-28T10:00:00Z",
+                      {"action": "person_statement", "statement": text,
+                       "assertion": world.sign(text), "credential": world.credential()},
+                      other_key, {})
+    assert cloud.receive(rec).outcome == "stopped"
+    assert cloud.positions() == {"laptop": 1} and kinds_in(cloud, "Demo") == []
+
+
+def test_a_demo_record_waits_for_what_its_writer_had_read(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    arrive_idea(world, laptop, cloud)
+    text = steps_text()
+    # its writer had read a record of a third copy that this copy has not read
+    record = forge(world, 2, text, seen={"phone": 1})
+    arrival = cloud.receive(record)
+    assert arrival.outcome == "waiting" and arrival.waiting_for == (("phone", 1),)
+    assert cloud.positions() == {"laptop": 1} and kinds_in(cloud, "Demo") == []
+    assert len(log_entries(world.cloud)) == 1  # not logged, nothing refused
+    # a run whose step has not arrived waits behind the record that makes it
+    run = forge(world, 3, run_text(), seen={"phone": 1})
+    assert cloud.receive(run).outcome == "stopped"  # record 2 from laptop is not here: a gap
+    # a record that names more of this copy's own records than it ever wrote is stopped
+    bad = forge(world, 2, text, seen={"cloud": 5})
+    assert cloud.receive(bad).outcome == "stopped"
+
+
+# ---- needs on a change of mind ---------------------------------------------------------------
+
+def needs_first(needs, adds=None):
+    adds = adds if adds is not None else [
+        ("choice-laptop-calendar", "version-laptop-v1", "Calendar view"),
+        ("choice-laptop-signin", "version-laptop-v1", "Google sign-in"),
+        ("choice-laptop-drag", "choice-laptop-calendar", "Drag-to-swap"),
+        ("choice-laptop-matching", "version-laptop-v1", "Shift tables")]
+    return build_statement(MAYA, "laptop", "version-laptop-v1", IDEA, "volunteers use an app",
+                           "the first plan", "", (), (), adds, "Shift Match", needs=needs)
+
+
+def test_a_statement_without_needs_is_byte_for_byte_what_it_was():
+    text = first()
+    assert "needs" not in json.loads(text)
+    assert changes.to_text(parse_statement(text)) == text
+    assert build_statement(MAYA, "laptop", "version-laptop-v1", IDEA, "volunteers use an app",
+                           "the first plan", "", (), (), [
+                               ("choice-laptop-calendar", "version-laptop-v1", "Calendar view"),
+                               ("choice-laptop-signin", "version-laptop-v1", "Google sign-in"),
+                               ("choice-laptop-drag", "choice-laptop-calendar", "Drag-to-swap"),
+                               ("choice-laptop-matching", "version-laptop-v1", "Shift tables")],
+                           "Shift Match", needs=()) == text
+    assert set(json.loads(second())) == {"what", "person", "copy", "version", "idea", "sentence",
+                                         "reason", "replaces", "stays", "goes", "adds"}
+
+
+def test_needs_builds_sorted_and_parses_back():
+    text = needs_first([("choice-laptop-signin", "choice-laptop-calendar"),
+                        ("choice-laptop-drag", "choice-laptop-signin")])
+    d = json.loads(text)
+    assert d["needs"] == ["choice-laptop-drag|choice-laptop-signin",
+                          "choice-laptop-signin|choice-laptop-calendar"]
+    st = parse_statement(text)
+    assert [(n.part, n.needs) for n in st.needs] == [("choice-laptop-drag", "choice-laptop-signin"),
+                                                     ("choice-laptop-signin", "choice-laptop-calendar")]
+    assert changes.to_text(st) == text
+
+
+def with_needs(**over):
+    d = json.loads(needs_first([("choice-laptop-signin", "choice-laptop-calendar")]))
+    d.update(over)
+    return json.dumps(d, sort_keys=True, separators=(",", ":"))
+
+
+@pytest.mark.parametrize("make", [
+    lambda: with_needs(needs=[]),  # present and empty
+    lambda: with_needs(needs="a|b"),
+    lambda: with_needs(needs=["no-bar"]),
+    lambda: with_needs(needs=["a|"]),
+    lambda: with_needs(needs=["|b"]),
+    lambda: with_needs(needs=["Bad Id|b"]),
+    lambda: with_needs(needs=["a|b|c"]),
+    lambda: with_needs(needs=["choice-laptop-signin|choice-laptop-signin"]),  # itself
+    lambda: with_needs(needs=["choice-laptop-signin|choice-laptop-calendar"] * 2),  # twice
+    lambda: with_needs(needs=["choice-laptop-signin|choice-laptop-calendar",
+                              "choice-laptop-drag|choice-laptop-calendar"]),  # not sorted
+    lambda: with_needs(needs=[f"p{i:03}|q{i:03}" for i in range(201)]),
+    lambda: with_needs(needs=[5]),
+])
+def test_a_bad_needs_list_is_refused_by_the_parser(make):
+    with pytest.raises(ChangeError):
+        parse_statement(make())
+
+
+def test_the_builder_refuses_a_bar_in_a_need():
+    with pytest.raises(ChangeError):
+        needs_first([("a|b", "choice-laptop-calendar")])
+    with pytest.raises(ChangeError):
+        needs_first([("choice-laptop-signin", "choice-laptop-signin")])
+
+
+def test_a_first_version_may_state_needs_and_each_is_written_as_a_link(world):
+    laptop = world.open(world.laptop)
+    text = needs_first([("choice-laptop-signin", "choice-laptop-calendar"),
+                        ("choice-laptop-drag", "choice-laptop-signin")])
+    out = world.submit(laptop, text)
+    assert out.outcome == "accepted", out
+    assert sorted(links_in(laptop, "NEEDS")) == [("choice-laptop-drag", "choice-laptop-signin"),
+                                                 ("choice-laptop-signin", "choice-laptop-calendar")]
+
+
+def test_needs_in_a_later_version_may_name_kept_nested_and_added_parts(world):
+    laptop = with_idea(world)
+    st = build_statement(MAYA, "laptop", "version-laptop-v2", IDEA, "s", "r", "version-laptop-v1",
+                         ("choice-laptop-calendar", MATCHING), ("choice-laptop-signin",),
+                         [(TEXTS, "version-laptop-v2", "Texts")],
+                         needs=[("choice-laptop-drag", MATCHING),  # a nested part needs a kept one
+                                (TEXTS, "choice-laptop-calendar")])  # an added part needs a kept one
+    out = world.submit(laptop, st)
+    assert out.outcome == "accepted", out
+    assert sorted(links_in(laptop, "NEEDS")) == [("choice-laptop-drag", MATCHING),
+                                                 (TEXTS, "choice-laptop-calendar")]
+
+
+def v2(needs, **kw):
+    return build_statement(MAYA, "laptop", "version-laptop-v2", IDEA, "s", "r", "version-laptop-v1",
+                           kw.get("stays", ("choice-laptop-calendar", MATCHING)),
+                           kw.get("goes", ("choice-laptop-signin",)),
+                           kw.get("adds", [(TEXTS, "version-laptop-v2", "Texts")]), needs=needs)
+
+
+def test_every_check_on_needs(world):
+    laptop = with_idea(world)
+    cases = {
+        "a part that is dropped": [(MATCHING, SIGNIN)],
+        "a part that needs a dropped one": [(SIGNIN, MATCHING)],
+        "a part that is not there": [(MATCHING, "choice-laptop-none")],
+        "an id that is not a part": [(MATCHING, "version-laptop-v1")],
+        "the new version": [(MATCHING, "version-laptop-v2")],
+        "a part of another idea or none": [(MATCHING, "idea-laptop-i1")],
+    }
+    before = snap(laptop)
+    for what, needs in cases.items():
+        out = world.submit(laptop, v2(needs))
+        assert out.outcome == "invalid", (what, out)
+        assert same_snapshot(snap(laptop), before), what
+    assert len(laptop.own_records()) == 1
+    # a part that is nested under a dropped part is dropped with it
+    out = world.submit(laptop, v2([("choice-laptop-drag", MATCHING)],
+                                  stays=(MATCHING,), goes=("choice-laptop-calendar",
+                                                           "choice-laptop-signin")))
+    assert out.outcome == "invalid" and "not in this version" in out.reason, out
+
+
+def test_a_pair_that_is_already_a_needs_link_is_refused(world):
+    laptop = with_idea(world)
+    assert laptop.submit(L, {"action": "add_link", "link": "NEEDS", "from_id": MATCHING,
+                             "to_id": "choice-laptop-calendar"}).outcome == "accepted"
+    out = world.submit(laptop, v2([(MATCHING, "choice-laptop-calendar")]))
+    assert out.outcome == "invalid" and "already needs" in out.reason, out
+    assert world.submit(laptop, v2([("choice-laptop-calendar", MATCHING)])).outcome == "accepted"
+
+
+def test_needs_on_the_other_copy_and_after_replay_and_rebuild(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    assert world.submit(laptop, needs_first([("choice-laptop-signin", "choice-laptop-calendar")])
+                        ).outcome == "accepted"
+    assert world.submit(laptop, v2([(MATCHING, "choice-laptop-calendar")])).outcome == "accepted"
+    sync(laptop, world.shared)
+    assert [o.outcome for o in sync(cloud, world.shared)] == ["received", "received"]
+    assert same_snapshot(snap(laptop), snap(cloud))
+    before = snap(cloud)
+    cloud.close()
+    cloud = world.open(world.cloud)
+    assert same_snapshot(snap(cloud), before)
+    cloud.close()
+    Gatekeeper.rebuild(world.cloud)
+    assert same_snapshot(snap(world.open(world.cloud)), before)
+
+
+def test_a_copy_whose_kinds_allow_no_needs_refuses_a_change_that_carries_one(tmp_path):
+    kinds = load_kinds(TEAM_FILE)
+    st = parse_statement(needs_first([("choice-laptop-signin", "choice-laptop-calendar")]))
+    changes.require_fields(st, kinds)
+    from dataclasses import replace
+    bare = replace(kinds, links={k: v for k, v in kinds.links.items() if k != "NEEDS"})
+    with pytest.raises(ChangeError, match="no NEEDS from Choice to Choice"):
+        changes.require_fields(st, bare)
+    changes.require_fields(parse_statement(first()), bare)  # one with no needs is fine
+
+
+# ---- up -------------------------------------------------------------------------------------
+
+def test_the_up_operations_sign_and_check_demo_statements(world, ups):
+    laptop = ups(world.laptop, world.shared, L, every="30").ready()
+    cloud = ups(world.cloud, world.shared, C, every="0.3").ready()
+    text = first()
+    assert laptop.call({"op": "change", "person": MAYA, "statement": text,
+                        "assertion": world.sign(text), "credential": world.credential()}
+                       )["outcome"]["outcome"] == "accepted"
+    steps = steps_text()
+    checked = laptop.call({"op": "check_statement", "statement": steps})
+    assert checked == {"ok": True, "checked": {"what": "demo steps", "item": DEMO1}}
+    bad = laptop.call({"op": "check_statement", "statement": run_text()})
+    assert bad["ok"] is False and "no demo step" in bad["error"]
+    assert laptop.call({"op": "check_statement"})["ok"] is False
+    answer = laptop.call({"op": "person_statement", "person": MAYA, "statement": steps,
+                          "assertion": world.sign(steps), "credential": world.credential()})
+    assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
+    # the laptop's timer is 30 s, so only "sync straight after" explains the cloud copy hearing it
+    wait_for(lambda: cloud.call({"op": "status"})["status"]["positions"].get("laptop") == 2,
+             "the cloud copy to hear the demo steps", timeout=25)
+    run = run_text()
+    answer = laptop.call({"op": "person_statement", "person": MAYA, "statement": run,
+                          "assertion": world.sign(run), "credential": world.credential()})
+    assert answer["outcome"]["outcome"] == "accepted", answer
+    wait_for(lambda: cloud.call({"op": "status"})["status"]["positions"].get("laptop") == 3,
+             "the cloud copy to hear the run", timeout=25)
+    assert laptop.call({"op": "person_statement", "person": 1})["ok"] is False
+    assert laptop.stop() == 0 and cloud.stop() == 0
+    assert cli.main(["compare", str(world.laptop), str(world.cloud)]) == 0
+    assert items_of(world.cloud, "Run") == [RUN1]
+
+
+def test_a_helper_request_cannot_carry_a_demo_statement_through_up(world, ups):
+    up = ups(world.laptop, world.shared, L).ready()
+    text = steps_text()
+    action = {"action": "person_statement", "statement": text, "assertion": world.sign(text),
+              "credential": world.credential()}
+    out = up.submit(action)["outcome"]
+    assert out["outcome"] == "refused" and out["helper"] == L
+    assert out["headline"] == "a person's demo statement does not go this way"
+    other = up.call({"op": "person_statement", "person": L, "statement": text,
+                     "assertion": world.sign(text), "credential": world.credential()})
+    assert other["outcome"]["outcome"] == "refused"
+    cross = up.call({"op": "change", "person": MAYA, "statement": text,
+                     "assertion": world.sign(text), "credential": world.credential()})
+    assert cross["outcome"]["outcome"] == "invalid"
+    up.stop()
+    assert log_entries(world.laptop) == []
+    assert len((world.laptop / "refusals.jsonl").read_text().splitlines()) == 3
+
+
+# ---- what the other records' readers make of a demo record -------------------------------------
+
+def test_a_demo_record_is_described_in_plain_words():
+    from gatekeeper import session
+    rec = forge_plain(steps_text())
+    assert session.describe(rec) == f"{MAYA} signs the demo steps (2 steps)"
+    assert session.describe(forge_plain(run_text())) == f"{MAYA} ran step {S1}: it worked"
+    assert session.describe(forge_plain("junk")) == "a demo statement"
+
+
+def forge_plain(text):
+    return {"action": {"action": "person_statement", "statement": text,
+                       "assertion": dict(ASSERTION), "credential": "c"}}
+
+
+def test_a_refusal_of_a_demo_statement_points_at_the_item_it_meant(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    arrive_idea(world, laptop, cloud)
+    assert sign(world, laptop, steps_text()).outcome == "accepted"
+    new = steps_text(DEMO2, replaces=DEMO1, steps=[(S3, [MATCHING], "only this one")])
+    assert sign(world, laptop, new).outcome == "accepted"
+    for rec in laptop.own_records()[1:]:
+        assert cloud.receive(rec).outcome == "received"
+    # a run of a step that left the demo: refused, and the refusal touches that step
+    run = cloud.receive(forge(world, 4, run_text(RUN1, S1)))
+    assert run.outcome == "refused"
+    refusal = run.refusal_id
+    assert items(cloud, refusal)["fields"]["target_id"] == S1
+    assert (refusal, "TOUCHED", S1) in [tuple(x[:3]) for x in snap(cloud)["links"]]
+    # steps that replace a demo already replaced: the refusal touches the demo it meant to replace
+    again = cloud.receive(forge(world, 5, steps_text("demo-laptop-d9", [(S3, [MATCHING], "w")],
+                                                      replaces=DEMO1)))
+    assert again.outcome == "refused"
+    assert items(cloud, again.refusal_id)["fields"]["target_id"] == DEMO1

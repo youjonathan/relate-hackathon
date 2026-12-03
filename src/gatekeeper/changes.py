@@ -481,10 +481,11 @@ def check_facts(st: Statement, facts: ChangeFacts, copy_name: str) -> None:
                               "reason for dropping")
     for n in st.needs:
         for part in (n.part, n.needs):
+            if part in live:
+                continue
             if kind_of.get(part) != "Choice":
                 raise ChangeError(f"there is no part {part} here, so it cannot be in a need")
-            if part not in live:
-                raise ChangeError(f"part {part} is not in this version (it is dropped, or "
-                                  "was never part of it), so it cannot be in a need")
+            raise ChangeError(f"part {part} is not in this version (it is dropped, or "
+                              "was never part of it), so it cannot be in a need")
         if (n.part, n.needs) in facts.existing_needs:
             raise ChangeError(f"part {n.part} already needs {n.needs}")
