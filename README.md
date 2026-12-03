@@ -19,8 +19,7 @@ The problem: when someone changes their mind, a helper keeps building the old th
 - Mode: directory
 - Why this mode:
   - One program, the gatekeeper, is the only thing that writes the store (`src/gatekeeper/store.py`); everything else only reads it.
-  - A reader can open a directory store while its writer holds it, and a single-file `.rl` store refuses a reader while a writer holds it: [docs/relate-notes.md](docs/relate-notes.md), "Opening a directory store" (checked in [checks/output/a_writer_and_readers.txt](checks/output/a_writer_and_readers.txt)), and Relate's page [choose a store layout](https://relatedb.ai/docs/guides/storage/choose-a-store-layout), which says "a `--read-only` open of a directory works beside its writer, and a `.rl` file refuses it". Following a store live (`--read-only=live`) is the command-line program's option; the app's page uses it ([docs/relate-notes.md](docs/relate-notes.md), [checks/output/c_mcp_follows_writer.txt](checks/output/c_mcp_follows_writer.txt)).
-  - A directory store can be committed to the repo for a judge to open: `demo/store/graph`.
+  - A reader can open a directory store while its writer holds it, and a single-file `.rl` store refuses a reader while a writer holds it: [docs/relate-notes.md](docs/relate-notes.md), "Opening a directory store" (the directory half checked in [checks/output/a_writer_and_readers.txt](checks/output/a_writer_and_readers.txt)), and Relate's page [choose a store layout](https://relatedb.ai/docs/guides/storage/choose-a-store-layout), which says "a `--read-only` open of a directory works beside its writer, and a `.rl` file refuses it". Following a store live (`--read-only=live`) is the command-line program's option; the app's page uses it ([docs/relate-notes.md](docs/relate-notes.md), [checks/output/c_mcp_follows_writer.txt](checks/output/c_mcp_follows_writer.txt)).
 - What the graph models: the team's ideas and each signed version of one (who signed it and what it replaces); the parts (`Choice`) a version is made of, which part sits under or needs which, and which parts a version drops; the work a helper (`Agent`) took, which part it serves and which files it changed; and each helper's `Heard` record and `SaidBack` line for a version. The links are `OF`, `REPLACES`, `SIGNED_BY`, `PART_OF`, `DROPS`, `NEEDS`, `SERVES`, `TOOK`, `CHANGED`, `HEARD`, `SAID` and `WORKS_FOR` (`kinds/team.toml`). The gatekeeper adds its own items for permissions, refusals and clashes (`src/gatekeeper/schema.py`).
 
 ## Setup and run
@@ -32,7 +31,7 @@ Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
 ./try
 ```
 
-The first result is the report of what Maya's signed change means for each helper: it starts `STOP: 2 of 5 helpers` and ends `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. More under "Try it" below.
+The first result is the report of what Maya's signed change means for each helper: its first section is `STOP: 2 of 5 helpers`, and it ends `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. More under "Try it" below.
 
 ## Where the data lives
 
@@ -204,9 +203,9 @@ Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-co
 +-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
 ```
 
-The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The five commands and their output, as run at commit `da05e1a`: [checks/output/look-at-the-graph-2026-12-03.txt](checks/output/look-at-the-graph-2026-12-03.txt).
-
 The two lines are written by the example's script, not by a real helper. When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
+
+The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The commands as written above, and the first query of "Where the data lives", run on `demo/store/graph` at commit `COMMIT`, with their output: [checks/output/look-at-the-graph-store-2026-12-03.txt](checks/output/look-at-the-graph-store-2026-12-03.txt). The five commands run on a `KEEP=1` copy, as run at commit `da05e1a`: [checks/output/look-at-the-graph-2026-12-03.txt](checks/output/look-at-the-graph-2026-12-03.txt).
 
 ## 1. Relate and connected context
 
@@ -216,7 +215,7 @@ The graph is the product, not a store beside it. What a signed change means for 
 - **Cypher for the answers:** the sorting is a set of read-only queries in `src/gatekeeper/sorting.py` ([docs/sorting.md](docs/sorting.md)).
 - **Relate's live read-only server** (`relate serve --mcp stdio --read-only=live`) feeds the app's page, so the page never opens the store for writing (`src/gatekeeper/pagedata.py`, [docs/page-data.md](docs/page-data.md)). Checked: [checks/output/f_readonly_server_writes-mac.txt](checks/output/f_readonly_server_writes-mac.txt).
 - **Kinds read from a file:** the graph's item and link kinds come from a TOML file ([docs/kinds.md](docs/kinds.md)).
-- **An index** on `id` for each kind (8.3 ms against 0.34 ms for one lookup among 10,000 items, on one laptop; [docs/sync.md](docs/sync.md)).
+- **An index** on `id` for each kind (the measured effect of one lookup by id is in [docs/sync.md](docs/sync.md)).
 - What was checked about Relate itself: [docs/relate-notes.md](docs/relate-notes.md), [checks/README.md](checks/README.md). More on how the pieces work: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## 2. Functionality and completeness
@@ -226,7 +225,7 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 - **The sorting:** stop, warned, carry on, not heard, heard late, with the path and query for each (`tests/test_sorting.py`, `tests/test_try.py`).
 - **The gatekeeper:** permission slips, signed records, refusals that become items in the graph, syncing between copies in any order, clashes the owner settles (`tests/test_gatekeeper.py`, `tests/test_sync.py`, `tests/test_clashes.py`).
 - **A signed change:** one exact statement, signed with a passkey and checked on every copy (`tests/test_changes.py`, `tests/test_passkeys.py`, with software passkeys).
-- **Hooks for Claude Code,** a gatekeeper that stays running, and the dark line (one helper made to miss a signed change on purpose): `tests/test_hooks.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds: `checks/output/hooks-real-check-2026-11-28/`. Saying it back, checked on 2026-12-03 with 4 real helpers (2 haiku, 2 sonnet): from the hooks' statement alone 0 of 4 recorded a line; with one standing line in the project's `CLAUDE.md`, 4 of 4 did (`tools/hooks-real-check/output/say-back-*.txt`, [docs/evidence.md](docs/evidence.md)).
+- **Hooks for Claude Code,** a gatekeeper that stays running, and the dark line (one helper made to miss a signed change on purpose): `tests/test_hooks.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds (signed at 22:18:27 UTC, `Heard` record at 22:18:32 UTC; `checks/output/hooks-real-check-2026-11-28/`, saved at commit `9f96a83`). Saying it back, checked on 2026-12-03 with 4 real helpers (2 haiku, 2 sonnet): from the hooks' statement alone 0 of 4 recorded a line; with one standing line in the project's `CLAUDE.md`, 4 of 4 did (`tools/hooks-real-check/output/say-back-*.txt`, saved at commit `691cf6f`; [docs/evidence.md](docs/evidence.md)).
 - **The app:** Product, a change, AI helpers, New change (with signing), Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
 - **The tests:** quick set: 1005 passed in 162.31 seconds on the Mac at commit `318e520` (`.venv/bin/python -m pytest -m quick`; [checks/output/quick-2026-12-03.txt](checks/output/quick-2026-12-03.txt)). Whole set on Modal at commit `e94b852`: 1612 passed, 245 skipped (they need `node`, which Modal's machines lack; they run on the Mac), 0 failed, 52 test files, 118 seconds wall clock (`checks/output/full-suite-modal-2026-12-03-171632Z.txt`). All figures and files: [docs/evidence.md](docs/evidence.md).
 
