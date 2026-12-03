@@ -45,6 +45,8 @@ HELPER_SUFFIX = "-helper"
 PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
 PASSPHRASE_TRIES = 3
 HELPER_COMMANDS = ("claude", "codex", "opencode", "cursor-agent", "aider", "gemini")  # what the helper check calls an AI coding helper
+HELPER_PATH_END = re.compile(r"/(?:" + "|".join(map(re.escape, HELPER_COMMANDS)) + r")(?:\s+[^/]*)?\Z")
+PARENT_LEVELS = 4   # how many parents up the helper check looks
 HELPER_COMMAND_SHOWN = 80   # how much of a helper's command the check prints
 ADMISSION_FILE = re.compile(r"\A(?P<name>.+)-(?P<fingerprint>[0-9a-f]{16})\.json\Z")
 
@@ -435,10 +437,11 @@ STOP_HELPERS_FIRST = (
     "the passkey you confirm.")
 
 
-def processes_in(folders: list[Path]) -> list[tuple[int, str]] | None:
-    """(process id, command) of every process whose working folder is inside one of `folders`, from
-    `lsof` (no sudo, no package); None when `lsof` is missing or fails. Best effort: it sees only what
-    the person's own account may see."""
+def processes_in(folders: list[Path]) -> list[tuple[int, str, str]] | None:
+    """(process id, program name, command) of every process whose working folder is inside one of
+    `folders`, from `lsof` (no sudo, no package; its `c` field is the program name, cut to nine
+    characters); None when `lsof` is missing or fails. Best effort: it sees only what the person's own
+    account may see."""
     try:
         done = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpcn"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
@@ -449,20 +452,27 @@ def processes_in(folders: list[Path]) -> list[tuple[int, str]] | None:
     for f in folders:
         with contextlib.suppress(OSError):
             roots.append(f.resolve())
-    found, pid = [], None
+    found, pid, names = [], None, {}
     for line in done.stdout.splitlines():
         if line.startswith("p") and line[1:].isdigit():
             pid = int(line[1:])
+        elif line.startswith("c") and pid is not None:
+            names[pid] = line[1:]
         elif line.startswith("n") and pid is not None:
             where = Path(line[1:])
-            if any(where == r or r in where.parents for r in roots):
-                found.append((pid, command_of(pid) or ""))
+            if any(where == r or r in where.parents for r in roots) and pid not in [p for p, _n, _c in found]:
+                found.append((pid, names.get(pid, ""), command_of(pid) or ""))
     return found
 
 
-def looks_like_helper(command: str) -> bool:
-    """Whether a command line is one of `HELPER_COMMANDS`: the program's name, or the script's name
-    when a runner such as node starts it."""
+def looks_like_helper(command: str, name: str = "") -> bool:
+    """Whether a process is one of `HELPER_COMMANDS`: by its program `name` (as `lsof` or `ps -o comm=`
+    gives it, which does not split at spaces), by the command line's first words (the program's name, or
+    the script's name when a runner such as node starts it), or by the program path ending in the name
+    (a folder name with a space, such as "Application Support", cuts the words)."""
+    for h in HELPER_COMMANDS:
+        if name and (name == h or (len(name) >= 9 and h.startswith(name))):
+            return True
     try:
         words = shlex.split(command)
     except ValueError:
@@ -473,12 +483,48 @@ def looks_like_helper(command: str) -> bool:
         names.append(base.rsplit(".", 1)[0] if base.endswith((".js", ".mjs", ".py")) else base)
     if words and os.path.basename(words[0]) not in ("node", "bun", "deno", "python", "python3"):
         names = names[:1]
-    return any(n in HELPER_COMMANDS for n in names)
+    if any(n in HELPER_COMMANDS for n in names):
+        return True
+    return command.startswith("/") and HELPER_PATH_END.search(command.split(" -", 1)[0]) is not None
+
+
+def parent_of(pid: int) -> int | None:
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "ppid="], capture_output=True, text=True,
+                             timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return int(out) if out.isdigit() else None
+
+
+def program_name_of(pid: int) -> str:
+    """The program's base name from `ps -o comm=` (whole path, spaces kept)."""
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True,
+                             timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return os.path.basename(out)
+
+
+def helper_parents(pid: int, stop_at: set[int], levels: int = PARENT_LEVELS) -> list[tuple[int, str]]:
+    """The parents of `pid` (a few levels up, stopping at process 1 or a process in `stop_at`) that are
+    helpers: (process id, command). Read-only."""
+    found, here = [], pid
+    for _ in range(levels):
+        here = parent_of(here)
+        if here is None or here <= 1 or here in stop_at:
+            break
+        cmd = command_of(here) or ""
+        if looks_like_helper(cmd, program_name_of(here)):
+            found.append((here, cmd))
+    return found
 
 
 def check_helpers(project: Path, skip: set[int]) -> None:
-    """Say to stop the helpers, then look (best effort) for ones working in this project; any found: ask
-    whether to carry on. It never touches a process. A "no" is a stop with nothing admitted."""
+    """Say to stop the helpers, then look (best effort) for ones working in this project, directly or as
+    the parent of a process that is; any found: ask whether to carry on. It never touches a process. A
+    "no" is a stop with nothing admitted."""
     say(STOP_HELPERS_FIRST)
     folders = [project]
     with contextlib.suppress(OSError):
@@ -489,20 +535,32 @@ def check_helpers(project: Path, skip: set[int]) -> None:
             "fingerprint comparison still protects the admission.")
         return
     mine = {os.getpid(), os.getppid(), *skip}
-    helpers = [(pid, cmd) for pid, cmd in seen if pid not in mine and looks_like_helper(cmd)]
+    helpers, lines = set(), []
+    for pid, name, cmd in seen:
+        if pid in mine:
+            continue
+        if looks_like_helper(cmd, name):
+            if pid not in helpers:
+                helpers.add(pid)
+                lines.append((pid, cmd, "working in this project"))
+        for parent, pcmd in helper_parents(pid, mine):
+            if parent not in helpers:
+                helpers.add(parent)
+                lines.append((parent, pcmd, f"its child, process id {pid} ({name or 'a process'}), is working in this project"))
     if not helpers:
-        say("This check (best effort) found no AI coding helper working in this folder. It cannot see every "
-            "helper: one whose working folder is elsewhere, or one under another name.")
+        say("This check (best effort) found no AI coding helper working in this project's folders. It cannot "
+            "see every helper: one whose commands run elsewhere, or one under another name.")
         return
     say("These look like AI coding helpers working in this project:")
-    for pid, cmd in helpers:
+    for pid, cmd, why in lines:
         cut = cmd if len(cmd) <= HELPER_COMMAND_SHOWN else cmd[:HELPER_COMMAND_SHOWN - 3] + "..."
-        say(f"  process id {pid}:  {cut}")
+        say(f"  process id {pid}:  {cut}  ({why})")
     say("(This command does not stop them; you do.)")
     need_terminal("answer whether to carry on")
     if ask("Stop them first. Carry on anyway? (yes/no) ").lower() != "yes":
-        raise StartError("Stopped at your word, before the passkey. Nothing was admitted and nothing else was "
-                         "changed. Stop the helpers and run the same command again to carry on.")
+        raise StartError("Stopped at your word, before the passkey. Nothing was admitted. What is already made "
+                         "stays (the owner key, the copy, start.json) and the page server is still running. "
+                         "Stop the helpers and run the same command again; it carries on from here.")
 
 
 # ---- the person's passkey and the two slips ----------------------------------------------------------

@@ -460,10 +460,10 @@ def test_no_to_the_fingerprint_admits_nothing(world):
 
 # ---- the helper check before admission -------------------------------------------------------------------------
 
-def fake_helper(world, cwd, name="claude"):
+def fake_helper(world, cwd, name="claude", folder="bin"):
     """A harmless long `sleep` whose argv[0] is `name` (a symlink to sleep) and whose working folder is `cwd`;
     the world stops it by its process id."""
-    link = world.base / "bin" / name
+    link = world.base / folder / name
     link.parent.mkdir(exist_ok=True)
     if not link.exists():
         link.symlink_to(shutil.which("sleep"))
@@ -481,7 +481,7 @@ def test_a_helper_working_in_the_project_is_named_and_a_no_admits_nothing(world)
     assert f"process id {helper.pid}:" in r.seen and "claude 300" in r.seen
     r.send("no")
     code, out = r.finish()
-    assert code == 1 and "Nothing was admitted" in " ".join(out.split()) and "Waiting for it." not in out
+    assert code == 1 and "Nothing was admitted" in " ".join(out.split()) and "carries on from here" in out and "Waiting for it." not in out
     assert list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
     assert helper.poll() is None   # never stopped or touched
 
@@ -506,9 +506,40 @@ def test_with_no_helper_it_says_the_check_cannot_see_every_helper_and_carries_on
     r = world.run()
     r.expect("Waiting for it.")
     flat = " ".join(r.seen.split())
-    assert "found no AI coding helper working in this folder" in flat and "cannot see every helper" in flat
+    assert "found no AI coding helper working in this project's folders" in flat and "cannot see every helper" in flat
     assert "Carry on anyway" not in flat
     assert other.poll() is None
+
+
+def test_a_helper_in_a_folder_with_a_space_in_its_name_is_found(world):
+    world.make_owner_key()
+    helper = fake_helper(world, world.project, folder="Application Support")
+    r = world.run()
+    r.expect("Stop them first. Carry on anyway? (yes/no)")
+    assert f"process id {helper.pid}:" in r.seen
+    r.send("no")
+    r.finish()
+    assert helper.poll() is None
+
+
+def test_a_helper_whose_child_works_in_the_project_is_named_as_the_parent(world, tmp_path):
+    world.make_owner_key()
+    link = world.base / "bin" / "claude"
+    link.parent.mkdir(exist_ok=True)
+    if not link.exists():
+        link.symlink_to(shutil.which("sh"))
+    # the fake helper's own folder is elsewhere; its child `sleep` works in the project
+    parent = subprocess.Popen([str(link), "-c", "trap 'kill $!' TERM; (cd \"$1\"; exec sleep 300) & wait", "x", str(world.project)], cwd=world.base)
+    world.decoys.append(parent)
+    try:
+        r = world.run()
+        r.expect("Stop them first. Carry on anyway? (yes/no)")
+        assert f"process id {parent.pid}:" in r.seen and "its child, process id" in r.seen
+        r.send("no")
+        r.finish()
+        assert parent.poll() is None
+    finally:
+        parent.terminate()
 
 
 def test_a_missing_lsof_is_said_and_it_carries_on(tmp_path, monkeypatch, capsys):
@@ -517,6 +548,14 @@ def test_a_missing_lsof_is_said_and_it_carries_on(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(start.subprocess, "run", no_lsof)
     start.check_helpers(tmp_path, set())
     assert "could not run" in " ".join(capsys.readouterr().out.split())
+
+
+def test_the_desktop_apps_path_with_a_space_looks_like_a_helper():
+    path = ("/Users/x/Library/Application Support/Claude-Acct-D/claude-code/2.1.0/claude.app/Contents/MacOS/"
+            "claude --output-format stream-json")
+    assert start.looks_like_helper(path)
+    assert start.looks_like_helper("whatever", "claude") and start.looks_like_helper("x", "cursor-ag")
+    assert not start.looks_like_helper("/usr/bin/vim /x/y", "vim")
 
 
 def test_what_looks_like_a_helper():
@@ -615,7 +654,7 @@ def test_with_two_requests_a_no_to_the_last_question_admits_nothing(world):
     r.expect("(yes/no)")
     r.send("no")
     code, out = r.finish()
-    assert code == 1 and "Nothing was admitted" in " ".join(out.split())
+    assert code == 1 and "Nothing was admitted" in " ".join(out.split()) and "carries on from here" in out
     assert "Owner key passphrase" not in out and list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
 
 
@@ -715,7 +754,7 @@ def test_a_single_request_the_person_says_is_not_the_pages_admits_nothing(world)
     r.expect("(yes/no)")
     r.send("no")
     code, out = r.finish()
-    assert code == 1 and "Nothing was admitted" in " ".join(out.split())
+    assert code == 1 and "Nothing was admitted" in " ".join(out.split()) and "carries on from here" in out
     assert list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
 
 
