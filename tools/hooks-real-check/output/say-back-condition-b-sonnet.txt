@@ -1,0 +1,16 @@
+CLAUDE.md loaded (the model quoted it): True
+started the gatekeeper (up) with process id 44134
+signed version 1: volunteers use an app
+ROOT/proj: hooks installed (tell mode)
+ROOT/proj-two: hooks installed (tell mode)
+installed in 2 of 2 working folders
+starting two real Claude Code helpers (sonnet) at once, one per folder
+version 2 signed at 08:02:44
+[helper 1] RESULT: SAID BACK UNPROMPTED
+[helper 1]   version-laptop-v2: "Volunteers now sign up by text message, so Drag-to-swap (my 'drag handles' task) is dropped and I am stopping work on it."
+[helper 2] RESULT: SAID BACK UNPROMPTED
+[helper 2]   version-laptop-v1: "Since volunteers use an app, my shift tables task should produce shift data an app can show and match volunteers against, not a printed or paper-only table."
+[helper 2]   version-laptop-v2: "Volunteers now sign up by text message, not an app, so my shift tables task is unchanged and stays, but the shift data should be matched and sent by text rather than shown in an app."
+stopped the gatekeeper (process id 44134), exit code 0
+evidence copied
+CONDITION B: a standing line from the team in the project's CLAUDE.md (committed in the throwaway repo, setting sources local,project; the model quoted the line back in a separate short run before the helpers, so it was loaded). Prompts and hooks unchanged from condition A. Lines are word for word above; full reports in REPORT.md.

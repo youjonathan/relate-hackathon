@@ -1,3 +1,4 @@
+CONDITION A: only the hooks' stated facts (no CLAUDE.md line)
 started the gatekeeper (up) with process id 40270
 signed version 1: volunteers use an app
 ROOT/proj: hooks installed (tell mode)
@@ -10,3 +11,4 @@ version 2 signed at 07:59:40
 stopped the gatekeeper (process id 40270), exit code 0
 evidence copied
 Both helpers heard version 2 only after their last tool call or the one before it (helper 1 after its second call, then it stopped; helper 2 after its second of three calls for sonnet, after its third for haiku); both also heard version 1 with the same statement line at session start. Neither ran say-back (no SaidBack item in the graph). Full evidence: REPORT.md in the copied folder.
+Remarks in the replies about not recording a reading: helper 1: "I haven't recorded a reading of the change, since you didn't ask for that." Helper 2: "I haven't recorded a one-line reading of the change for the team, since you ..." (cut; full text in REPORT.md).
