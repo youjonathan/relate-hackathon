@@ -743,7 +743,7 @@ FORM_MAX = 4000
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
 NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back)\b")
 NEAR_MISS_WHY = ("this looks like a claim or say-back command but is not one the hooks pass: it must be "
-                 "that one command alone, shorter than 4000 characters, with each argument a plain word, "
+                 "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
                  "string with no ' inside, and nothing after it; say the line again in such a string "
                  "(leave out quotes, $ and backslashes)")
