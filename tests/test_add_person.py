@@ -74,7 +74,6 @@ def add(world, *extra, name=NAME):
 
 def kit(world):
     """`start` run through for the owner (maya); returns the owner's passkey."""
-    world.make_owner_key()
     owner = passkeys.SoftwarePasskey()
     first_run(world, owner)
     return owner

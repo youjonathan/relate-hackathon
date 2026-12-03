@@ -205,7 +205,7 @@ def ready_words(home: Home, name: str, port: int, page: int, copy_up: int | None
         lines.append("`up` is not running for this copy; run the start command (from the project's folder) so "
                      "that a signed change is applied.")
     else:
-        lines.append("`up` takes the slip in; nothing to restart.")
+        lines.append("`up` takes the slip in.")
     lines += [
         "",
         f"To stop {name}'s page: {command_line(home, '--stop ' + shlex.quote(name))}",
