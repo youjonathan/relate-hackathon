@@ -18,6 +18,8 @@
       working: false,      // step 2: signing
       draft: null,         // { id, statement } as the server returned it
       preview: null,       // the preview's answer (null for an idea's first version)
+      breaks: null,        // the preview's read of the demo steps a cut breaks (null: no demo steps yet)
+      needs: [], needOpen: {},   // step 1: [{ from, to }] (refs 'p:<part id>' | 'n:<added part's key>'), and the open pickers
       pk: null,            // the passkey panel: { open, working, result, error }
       pass: null,          // what GET /api/passkey last said: { person, state, fingerprint, slip_origin }
       admittedNow: false,  // the state turned to admitted while this screen was open
@@ -98,6 +100,65 @@
   function chosenGoes(m) { return m.top.filter(function (id) { return S.drops[id]; }); }
   function titledAdds() { return S.adds.filter(function (a) { return nonEmpty(a.title); }); }
 
+  // ---- step 1: which part needs which ----
+  // A ref names one part of this draft: 'p:<id>' a part kept (not dropped), 'n:<key>' a part added here that has a title.
+  function candidates(m) {   // [{ ref, name }] in the list's order: the kept parts, then the new ones
+    var gone = m.first ? {} : droppedSet(m, chosenGoes(m)), out = [];
+    m.order.forEach(function (id) { if (!gone[id]) out.push({ ref: 'p:' + id, name: m.nameOf(id) }); });
+    titledAdds().forEach(function (a) { out.push({ ref: 'n:' + a.key, name: a.title.trim() }); });
+    return out;
+  }
+  function inGraph(ctx, from, to) {   // the graph already holds this need (parts kept from the replaced version only)
+    var links = (ctx && ctx.graph && ctx.graph.links) || [];
+    return from.indexOf('p:') === 0 && to.indexOf('p:') === 0 && links.some(function (l) {
+      return l.link === 'NEEDS' && l.from === from.slice(2) && l.to === to.slice(2);
+    });
+  }
+  function needPairs(m) {   // the chosen needs that still hold: neither part dropped or removed, not itself, not twice
+    var live = {}, seen = {};
+    candidates(m).forEach(function (c) { live[c.ref] = true; });
+    return S.needs.filter(function (n) {
+      var k = n.from + '>' + n.to;
+      if (!live[n.from] || !live[n.to] || n.from === n.to || seen[k]) return false;
+      return (seen[k] = true);
+    });
+  }
+  function refSent(m, ref) {   // a kept part is sent by id, a new part by its title
+    if (ref.indexOf('p:') === 0) return ref.slice(2);
+    var key = Number(ref.slice(2)), t = '';
+    S.adds.forEach(function (a) { if (a.key === key) t = a.title.trim(); });
+    return t;
+  }
+  function needsOf(m, ref) { return needPairs(m).filter(function (n) { return n.from === ref; }); }
+  function needsControl(m, ref, depth) {   // { btn, row }: a quiet button on the part's row, and the row under it when open or set
+    var mine = needsOf(m, ref), open = !!S.needOpen[ref], cands = candidates(m);
+    var names = {};
+    cands.forEach(function (c) { names[c.ref] = c.name; });
+    var btn = '<span class="btn sm ghost nw-needb' + (open ? ' on' : '') + '" data-nw="need-open" data-id="' + esc(ref) + '" title="Say which other part this one needs">' +
+      'Needs' + (mine.length ? ' <span class="t3">' + mine.length + '</span>' : '') + '</span>';
+    var pad = ' style="padding-left:' + (24 * (depth + 1)) + 'px"', row = '';
+    if (open) {
+      var chips = '';
+      cands.forEach(function (c) {
+        if (c.ref === ref) return;
+        var on = mine.some(function (n) { return n.to === c.ref; });
+        if (!on && inGraph(S.ctx, ref, c.ref)) return;
+        chips += '<span class="btn sm nw-chip' + (on ? ' on' : ' ghost') + '" data-nw="need" data-id="' + esc(ref) + '" data-to="' + esc(c.ref) + '">' +
+          (on ? '<span class="dot acc"></span>' : '') + '<span class="nw-cut">' + esc(c.name) + '</span></span>';
+      });
+      row = '<div class="srow ind nw-need"' + pad + '><span class="t2">Needs</span><span class="nw-chips">' +
+        (chips || '<span class="q">No other part to pick.</span>') + '</span></div>';
+    } else if (mine.length) {
+      row = '<div class="srow ind nw-need"' + pad + '><span class="q nw-cut">Needs ' + esc(mine.map(function (n) { return names[n.to]; }).join(', ')) + '</span></div>';
+    }
+    return { btn: btn, row: row };
+  }
+  function toggleNeed(from, to) {
+    var before = S.needs.length;
+    S.needs = S.needs.filter(function (n) { return !(n.from === from && n.to === to); });
+    if (S.needs.length === before && from !== to) S.needs.push({ from: from, to: to });
+  }
+
   // ---- step 1: the fields sent to POST /api/drafts ----
   function fields(m) {
     var out = { sentence: S.sentence.trim(), reason: S.reason.trim() };
@@ -117,6 +178,8 @@
       adds.forEach(function (a) { if (nonEmpty(a.desc)) notes.push([a.title.trim(), a.desc.trim()]); });
     }
     if (notes.length) out.part_notes = notes;
+    var needs = needPairs(m).map(function (n) { return [refSent(m, n.from), refSent(m, n.to)]; });
+    if (needs.length) out.needs = needs;
     var product = S.product != null ? S.product : (m.ver && m.ver.product) || '';
     if (nonEmpty(product)) out.product = product.trim();
     return out;
@@ -143,21 +206,24 @@
       '<span class="' + (dropped ? 'on goes' : '') + '" data-nw="drop" data-id="' + esc(id) + '">Drop</span></span>';
   }
   function partRows(m, id, depth, topOf, dropped) {
-    var isTop = depth === 0, nm = m.nameOf(id), goes = !!dropped;
+    var isTop = depth === 0, nm = m.nameOf(id), goes = !!dropped, nd = goes ? null : needsControl(m, 'p:' + id, depth);
     var h = '<div class="srow' + (isTop ? '' : ' ind') + '"' + (depth > 1 ? ' style="padding-left:' + (24 * depth) + 'px"' : '') + '>' +
       '<span class="mk ' + (goes ? 'goes' : 'stays') + '"><i></i></span><span class="nm">' + esc(nm) + '</span><span class="end">' +
-      (isTop ? seg(id, goes) : (goes ? '<span class="q">dropped with ' + esc(m.nameOf(topOf)) + '</span>' : '')) + '</span></div>';
+      (nd ? nd.btn : '') + (isTop ? seg(id, goes) : (goes ? '<span class="q">dropped with ' + esc(m.nameOf(topOf)) + '</span>' : '')) + '</span></div>' +
+      (nd ? nd.row : '');
     (m.kids[id] || []).forEach(function (k) { h += partRows(m, k, depth + 1, isTop ? id : topOf, goes); });
     if (isTop && goes) {
       h += '<div class="srow ind"><span class="t2">Why it goes</span>' + field('dw:' + id, S.dropWhy[id] || '', '', 'input') + pencil() + '</div>';
     }
     return h;
   }
-  function addRows() {
+  function addRows(m) {
     return S.adds.map(function (a) {
+      var nd = nonEmpty(a.title) ? needsControl(m, 'n:' + a.key, 0) : null;
       return '<div class="srow nw-add"><span class="mk new"><i></i></span>' +
         field('at:' + a.key, a.title, 'Name', 'input') + field('ad:' + a.key, a.desc, 'Description', 'input') +
-        '<span class="end"><span class="s12 acc">new</span><span class="btn sm ghost" data-nw="rm" data-key="' + a.key + '">Remove</span></span></div>';
+        '<span class="end"><span class="s12 acc">new</span>' + (nd ? nd.btn : '') + '<span class="btn sm ghost" data-nw="rm" data-key="' + a.key + '">Remove</span></span></div>' +
+        (nd ? nd.row : '');
     }).join('');
   }
   function signingAs(ctx) {
@@ -200,7 +266,7 @@
     } else {
       h += '<div class="hd" style="height:28px">What should change</div>';
     }
-    h += addRows();
+    h += addRows(m);
     if (!m.first) {
       var gone = droppedSet(m, chosenGoes(m));
       var kept = m.order.filter(function (id) { return !gone[id]; }).map(m.nameOf);
@@ -272,25 +338,27 @@
   function okMark() { return '<span class="okk">' + CHECK + 'Accepted</span>'; }
   function sgPartRows(m, id, depth, topOf, dropped, X) {
     var isTop = depth === 0, nm = m.nameOf(id), goes = !!dropped, s = isTop ? S.sg.sugOf[id] : null, acc = !!S.sg.acc['p:' + id];
-    var end = !isTop ? (goes ? '<span class="q">dropped with ' + esc(m.nameOf(topOf)) + '</span>' : '')
-      : s ? (acc ? okMark() : '') + sgSeg(id, goes, !acc) : seg(id, goes);
+    var nd = goes ? null : needsControl(m, 'p:' + id, depth);
+    var end = (nd ? nd.btn : '') + (!isTop ? (goes ? '<span class="q">dropped with ' + esc(m.nameOf(topOf)) + '</span>' : '')
+      : s ? (acc ? okMark() : '') + sgSeg(id, goes, !acc) : seg(id, goes));
     var h = '<div class="srow' + (isTop ? '' : ' ind') + '"' + (depth > 1 ? ' style="padding-left:' + (24 * depth) + 'px"' : '') + '>' +
       (isTop ? refOf(X, 'p:' + id) : '<span class="nw-nref"></span>') + '<span class="mk ' + (goes ? 'goes' : 'stays') + '"><i></i></span>' +
-      '<span class="nm">' + esc(nm) + '</span><span class="end">' + end + '</span></div>';
+      '<span class="nm">' + esc(nm) + '</span><span class="end">' + end + '</span></div>' + (nd ? nd.row : '');
     (m.kids[id] || []).forEach(function (k) { h += sgPartRows(m, k, depth + 1, isTop ? id : topOf, goes, X); });
     if (isTop && goes) {
       h += '<div class="srow ind"><span class="nw-nref"></span><span class="t2">Why it goes</span>' + field('dw:' + id, S.dropWhy[id] || '', '', 'input') + pencil() + '</div>';
     }
     return h;
   }
-  function sgAddRows(X) {
+  function sgAddRows(m, X) {
     return S.adds.map(function (a) {
+      var nd = nonEmpty(a.title) ? needsControl(m, 'n:' + a.key, 0) : null;
       var acc = a.sug && !!S.sg.acc['n:' + a.key];
       return '<div class="srow nw-add">' + (a.sug ? refOf(X, 'n:' + a.key) : '<span class="nw-nref"></span>') + '<span class="mk new"><i></i></span>' +
         field('at:' + a.key, a.title, 'Name', 'input') + field('ad:' + a.key, a.desc, 'Description', 'input') +
         '<span class="end">' + (acc ? okMark() : '<span class="s12 acc">new</span>' +
           (a.sug ? '<span class="btn sm ghost" data-nw="sg-acc-new" data-key="' + a.key + '">Accept</span>' : '')) +
-        '<span class="btn sm ghost" data-nw="rm" data-key="' + a.key + '">Remove</span></span></div>';
+        (nd ? nd.btn : '') + '<span class="btn sm ghost" data-nw="rm" data-key="' + a.key + '">Remove</span></span></div>' + (nd ? nd.row : '');
     }).join('');
   }
   function sgTotals(m) {   // { rows, done }: the suggested rows and how many are accepted
@@ -361,7 +429,7 @@
     h += '<div class="hd" style="height:28px">What should change<span class="n">' + t.rows + '</span><span class="grow"></span>' +
       '<span class="btn sm" data-nw="sg-all">' + CHECK + 'Accept all</span></div>';
     m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
-    h += sgAddRows(X);
+    h += sgAddRows(m, X);
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div><div class="gapv"></div>';
     var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Signing accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
       '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
@@ -480,6 +548,48 @@
     return h;
   }
 
+  // What the cut would do to the demo steps (docs/demo-check.md), read from the answer's `breaks`:
+  // { break: [{ number, text, reasons: [{ part, within, needed, via, cut_part, nested }] }],
+  //   run_again: [{ number, text, dropped: [{ part, how, cut_part, nested }] }], already_broken: [{ number, text }] }.
+  // Every name and text comes from the graph, so it is only ever set as text. Nothing here stops the signing.
+  function q(p) { return '\u201c' + esc(p && (p.title || p.id) || '') + '\u201d'; }
+  function dropState(r) { return r.cut_part && r.nested ? 'dropped with ' + q(r.cut_part) : r.cut_part ? 'dropped' : 'not kept'; }
+  function reasonText(r) {   // one sentence: which part, and why it is gone
+    var origin = r.within ? q(r.within) + ' (nested under the step\u2019s part ' + q(r.part) + ')' : q(r.part);
+    if (r.needed) {
+      var via = (r.via || []).length ? ', through ' + r.via.map(q).join(', ') : '';
+      return origin + ' needs ' + q(r.needed) + via + ', which is ' + dropState(r) + '.';
+    }
+    return origin + ' is ' + dropState(r) + '.';
+  }
+  var HOW = { 'part': 'the step\u2019s part', 'nested under a part': 'nested under the step\u2019s part',
+    'needed': 'a part the step needs', 'nested under a needed part': 'nested under a part the step needs' };
+  function againText(d) {
+    return q(d.part) + ' (' + (HOW[d.how] || esc(d.how)) + ') is ' + dropState(d) + '.';
+  }
+  function stepRows(steps, why) {   // a step's number and text, then one line for each reason
+    return steps.map(function (st) {
+      return '<div class="nw-bk"><div class="nw-bh"><span class="tag">' + esc(st.number) + '</span><span class="nw-bt">' + esc(st.text) + '</span></div>' +
+        why(st).map(function (t) { return '<div class="nw-bw">' + t + '</div>'; }).join('') + '</div>';
+    }).join('');
+  }
+  function breaksHtml(b) {
+    if (!b) return '';
+    var br = b['break'] || [], again = b.run_again || [], already = b.already_broken || [];
+    var h = '<div class="gapv"></div><div class="hd nw-loud"><span class="dot stop"></span>This cut breaks<span class="n">' + br.length + '</span></div>';
+    h += br.length ? stepRows(br, function (st) { return (st.reasons || []).map(reasonText); })
+      : '<div class="note nw-bn">No demo step is broken by this change.</div>';
+    if (again.length) {
+      h += '<div class="gapv"></div><div class="hd nw-quiet">It sends back to run it again<span class="n">' + again.length + '</span></div>' +
+        stepRows(again, function (st) { return (st.dropped || []).map(againText); });
+    }
+    if (already.length) {
+      h += '<div class="gapv"></div><div class="hd nw-quiet">Already broken<span class="n">' + already.length + '</span></div>' +
+        stepRows(already, function () { return []; });
+    }
+    return h;
+  }
+
   function step2(ctx) {
     var st;
     try { st = parseStatement(); } catch (e) { return '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="note">The statement could not be read.</div></div></div></div>'; }
@@ -530,6 +640,7 @@
       h += '<div class="s12 t2" style="margin-top:10px">' + esc(idea) + ' becomes: <span style="color:var(--text)">' + esc(st.product) + '</span></div>';
     }
     if (S.preview) h += previewGroups(ctx);
+    h += breaksHtml(S.breaks);
     var rows = '';
     inListOrder((st.part_notes || []).map(function (n) { return split(n, 2); }), function (p) { return p[0]; }).forEach(function (p) {
       if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(p[0]) + ': ' + p[1]) + '</span></div>';
@@ -544,6 +655,9 @@
     inListOrder((st.drop_reasons || []).map(function (d) { return split(d, 3); }), function (p) { return p[0]; }).forEach(function (p) {
       rows += '<div class="acts" style="gap:8px"><span class="tag nw-cut" title="' + esc(nameOf(p[0])) + '">' + esc(nameOf(p[0])) + '</span><span class="s12 t2">' + esc(p[1]) +
         (nonEmpty(p[2]) ? ' The team said: ' + esc(p[2]) : '') + '</span></div>';
+    });
+    (st.needs || []).map(function (n) { return split(n, 2); }).forEach(function (p) {
+      rows += '<div class="acts" style="gap:8px"><span class="tag">Needs</span><span class="s12 t2">' + esc(nameOf(p[0]) + ' needs ' + nameOf(p[1])) + '</span></div>';
     });
     if (rows) h += '<div class="gapv"></div><div class="nw-notes">' + rows + '</div>';
     h += '<div style="margin-top:16px"><span class="btn sm ghost">' + U.ico(U.ICON.graph) + 'See what it reaches</span></div>';
@@ -656,10 +770,15 @@
         return p;
       });
     }).then(function (p) {
-      if (p && S) { S.draft = made; S.preview = p.body.preview; S.step = 2; S.foot = null; if (S.sg) sgAll(ctx); }
+      if (p && S) { S.draft = made; S.preview = p.body.preview; S.breaks = breaksOf(p.body); S.step = 2; S.foot = null; if (S.sg) sgAll(ctx); }
     }, function () {
       if (S) S.foot = { text: 'The server could not be reached.' };
     }).then(function () { if (S) { S.busy = false; render(); } });
+  }
+
+  function breaksOf(body) {   // the cut's read of the demo steps: next to the preview in the answer, or inside it; null with no demo steps
+    var b = body && body.breaks !== undefined ? body.breaks : body && body.preview ? body.preview.breaks : null;
+    return b && typeof b === 'object' ? b : null;
   }
 
   function back() { S.step = 1; S.foot = null; render(); }
@@ -758,6 +877,8 @@
     var a = n.getAttribute('data-nw'), id = n.getAttribute('data-id');
     if (a === 'keep') { delete S.drops[id]; render(); }
     else if (a === 'drop') { S.drops[id] = true; render(); }
+    else if (a === 'need-open') { S.needOpen[id] = !S.needOpen[id]; render(); }
+    else if (a === 'need') { toggleNeed(id, n.getAttribute('data-to')); render(); }
     else if (a === 'add') { S.adds.push({ key: S.nextKey++, title: '', desc: '' }); render(); }
     else if (a === 'rm') {
       var key = Number(n.getAttribute('data-key'));
