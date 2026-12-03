@@ -381,7 +381,7 @@ class AlwaysOn:
 
         def read(conn, last):
             if since is not None and since == last:
-                return {"ok": True, "last_change": last, "unchanged": True, "say_back": say_back}
+                return {"ok": True, "last_change": last, "unchanged": True}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
             return {"ok": True, "last_change": last, "view": view, "say_back": say_back}
         return self._read(read)
