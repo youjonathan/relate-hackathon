@@ -261,28 +261,28 @@ def require_kinds(kinds: Kinds, st: Statement) -> None:
     a passkey; it must be made again to take them (`docs/kinds.md`)."""
     what = "demo steps" if isinstance(st, DemoSteps) else "a demo run"
     if not kinds.signed_kinds:
-        raise DemoError(f"this copy's kinds file has no [signed] table, so it takes no {what}")
+        raise DemoError(f"this copy's kinds file has no [signed] table, so it cannot take {what}")
     key = WHAT_STEPS if isinstance(st, DemoSteps) else WHAT_RUN
     for k in NEEDED_KINDS[key]:
         if k not in kinds.fields:
-            raise DemoError(f"this copy's kinds have no {k}, so it takes no {what}; make the "
+            raise DemoError(f"this copy's kinds have no {k}, so it cannot take {what}; make the "
                             "copy again with the team's current kinds file (docs/kinds.md)")
         for field in NEEDED_FIELDS.get(k, ()):
             if field not in kinds.fields[k]:
-                raise DemoError(f"this copy's kinds have no {field} on a {k}, so it takes no "
+                raise DemoError(f"this copy's kinds have no {field} on a {k}, so it cannot take "
                                 f"{what}; make the copy again with the team's current kinds "
                                 "file (docs/kinds.md)")
     for k in ("Demo", "DemoStep", "Run"):
         if k in NEEDED_KINDS[key] and k not in kinds.signed_kinds:
-            raise DemoError(f"this copy's kinds do not list {k} as signed, so it takes no {what}")
+            raise DemoError(f"this copy's kinds do not list {k} as signed, so it cannot take {what}")
     for link, a, b in NEEDED_LINKS[key]:
         if (a, b) not in kinds.links.get(link, frozenset()):
-            raise DemoError(f"this copy's kinds allow no {link} from {a} to {b}, so it takes "
-                            f"no {what}; make the copy again with the team's current kinds "
+            raise DemoError(f"this copy's kinds allow no {link} from {a} to {b}, so it cannot take "
+                            f"{what}; make the copy again with the team's current kinds "
                             "file (docs/kinds.md)")
         if (link, a, b) not in kinds.signed_links:
             raise DemoError(f"this copy's kinds do not list {link} from {a} to {b} as signed, "
-                            f"so it takes no {what}")
+                            f"so it cannot take {what}")
 
 
 @dataclass(frozen=True)

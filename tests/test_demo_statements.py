@@ -778,9 +778,9 @@ def test_a_demo_record_waits_for_what_its_writer_had_read(world):
     assert arrival.outcome == "waiting" and arrival.waiting_for == (("phone", 1),)
     assert cloud.positions() == {"laptop": 1} and kinds_in(cloud, "Demo") == []
     assert len(log_entries(world.cloud)) == 1  # not logged, nothing refused
-    # a run whose step has not arrived waits behind the record that makes it
+    # a record that follows one of the same copy's records this copy lacks is stopped: a gap
     run = forge(world, 3, run_text(), seen={"phone": 1})
-    assert cloud.receive(run).outcome == "stopped"  # record 2 from laptop is not here: a gap
+    assert cloud.receive(run).outcome == "stopped"  # record 2 from laptop is not here
     # a record that names more of this copy's own records than it ever wrote is stopped
     bad = forge(world, 2, text, seen={"cloud": 5})
     assert cloud.receive(bad).outcome == "stopped"
@@ -1183,3 +1183,92 @@ def test_a_refusal_of_a_demo_statement_points_at_the_item_it_meant(world):
                                                                           "w")], replaces=DEMO1)))
     assert again.outcome == "refused"
     assert items(cloud, again.refusal_id)["fields"]["target_id"] == DEMO1
+
+
+# ---- a run that arrives before its step waits, then is taken in ------------------------------
+
+def test_a_run_that_arrives_before_its_step_waits_and_is_taken_in_when_the_step_arrives(tmp_path):
+    w = World(tmp_path)
+    noor = Noor(w)
+    third = init_copy(tmp_path / "third", "third", tmp_path / "owner.pub", TEAM_FILE)
+    for p in sorted((w.cloud / "slips").glob("*.toml")):
+        data = p.read_bytes()
+        install_slip(Copy.open(third), data, keys.sign(w.owner, data))
+    try:
+        laptop, cloud, other = w.open(w.laptop), w.open(w.cloud), w.open(third)
+        assert w.submit(laptop, first()).outcome == "accepted"
+        assert sign(w, laptop, steps_text()).outcome == "accepted"
+        idea_rec, steps_rec = laptop.own_records()
+        assert [cloud.receive(r).outcome for r in (idea_rec, steps_rec)] == ["received"] * 2
+        # Noor signs a run of the step on the cloud copy, which has read both laptop records
+        assert noor.sign(w, cloud, run_text(run="run-cloud-r1", step=S1, person=NOOR,
+                                            copy="cloud")).outcome == "accepted"
+        run_rec = cloud.own_records()[0]
+        assert run_rec["seen"] == {"laptop": 2}
+        assert other.receive(idea_rec).outcome == "received"
+        before = other.positions()
+        # the run reaches the third copy first: it waits, nothing is logged, nothing refused
+        entries = len(log_entries(third))
+        assert other.receive(run_rec).outcome == "waiting"
+        assert other.positions() == before and len(log_entries(third)) == entries
+        assert kinds_in(other, "Run") == [] and kinds_in(other, "Refusal") == []
+        # the step arrives, and the run is taken in when it is offered again
+        assert other.receive(steps_rec).outcome == "received"
+        assert other.receive(run_rec).outcome == "received"
+        assert kinds_in(other, "Run") == ["run-cloud-r1"] and kinds_in(other, "Refusal") == []
+        assert other.positions() == {"laptop": 2, "cloud": 1}
+    finally:
+        w.close_all()
+
+
+# ---- a person's needs and a helper's link of the same pair, made while apart -----------------
+
+def test_known_limit_a_persons_needs_and_a_helpers_link_of_the_same_pair_leave_different_graphs(
+        world):
+    """docs/limits.md: the copy that took the person's change first refuses the helper's link as
+    already there, so only that copy holds a Refusal. The same split exists when two helpers add
+    one link while apart. This records what happens, so a later change to it is noticed."""
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    assert world.submit(laptop, first()).outcome == "accepted"
+    sync_both(world, laptop, cloud)
+    assert world.submit(laptop, v2([(MATCHING, CAL)])).outcome == "accepted"
+    assert cloud.submit(C, {"action": "add_link", "link": "NEEDS", "from_id": MATCHING,
+                            "to_id": CAL}).outcome == "accepted"
+    sync_both(world, laptop, cloud)
+    assert not same_snapshot(snap(laptop), snap(cloud))
+    assert len(kinds_in(laptop, "Refusal")) == 1 and kinds_in(cloud, "Refusal") == []
+    assert links_in(laptop, "NEEDS") == links_in(cloud, "NEEDS") == [(MATCHING, CAL)]
+
+
+def test_known_limit_two_helpers_adding_the_same_link_while_apart_each_copy_holds_a_refusal(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    assert world.submit(laptop, first()).outcome == "accepted"
+    sync_both(world, laptop, cloud)
+    for gk, helper in ((laptop, L), (cloud, C)):
+        assert gk.submit(helper, {"action": "add_link", "link": "NEEDS", "from_id": MATCHING,
+                                  "to_id": CAL}).outcome == "accepted"
+    sync_both(world, laptop, cloud)
+    assert not same_snapshot(snap(laptop), snap(cloud))
+    assert len(kinds_in(laptop, "Refusal")) == 1 and len(kinds_in(cloud, "Refusal")) == 1
+
+
+# ---- the kinds check for needs holds at signing, arrival and replay --------------------------
+
+def test_a_copy_whose_kinds_allow_needs_only_between_other_kinds_refuses_at_signing(tmp_path):
+    text = TEAM_FILE.read_text()
+    old = 'NEEDS     = [["Choice", "Choice"]]'
+    assert old in text
+    kinds_path = tmp_path / "needs-other-pair.toml"
+    kinds_path.write_text(text.replace(old, 'NEEDS     = [["Work", "Choice"]]'))
+    root, pk = old_world(tmp_path, kinds_path)
+    st = needs_first([("choice-laptop-signin", "choice-laptop-calendar")])
+    with Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05) as gk:
+        out = gk.submit_change(MAYA, st, pk.assertion(st.encode(), ORIGIN),
+                               passkeys.b64u_encode(pk.credential_id))
+        assert out.outcome == "invalid" and "no NEEDS from Choice to Choice" in out.reason, out
+        assert links_in(gk, "NEEDS") == [] and kinds_in(gk, "Version") == []
+    # the check is in the statements themselves, so arrival and replay refuse it too
+    from gatekeeper import cypher
+    with pytest.raises(InvalidAction, match="no NEEDS from Choice to Choice"):
+        cypher.statements_for_change(parse_statement(st), MAYA, "person-maya",
+                                     "2026-11-28T10:00:00Z", load_kinds(kinds_path))

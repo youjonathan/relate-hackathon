@@ -140,6 +140,9 @@ def statements_for_change(st: Statement, person: str, person_id: str, at: str,
     for a in st.adds:
         item("Choice", a.id, {"title": a.title})
         link("PART_OF", "Choice", a.id, kinds_of[a.parent], a.parent)
+    if st.needs and ("Choice", "Choice") not in kinds.links.get("NEEDS", frozenset()):
+        raise InvalidAction("this copy's kinds allow no NEEDS from Choice to Choice, so it takes "
+                            "no change that carries needs (docs/kinds.md)")
     for n in sorted(st.needs, key=lambda n: (n.part, n.needs)):
         # MERGE, not CREATE: a pair that is a NEEDS link already is accepted and adds nothing, so
         # the order two copies' records arrive in cannot change their graphs
