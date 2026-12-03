@@ -59,3 +59,24 @@ Also run by hand on 2026-11-28: a wrong SHA256 in a local copy of the release (s
 - macOS x86_64 and Linux arm64 on real hardware. The macOS x86_64 file is in the release and listed in `./setup`, but was not run; Linux arm64 ran in an arm64 container on an Apple silicon Mac, not on a separate Linux machine.
 - Linux distributions other than Debian (the `python:3.12-slim` image), and Linux machines whose `python3` is older than 3.11 with no `uv`.
 - A run with no network after the first `./setup`: the second `./setup` fetches `SHA256SUMS` again.
+
+## After `./setup`: `start`
+`./setup` makes the kit's program; `start` makes it run for you and your project (`docs/start.md`). Run it in your project's folder, by the path of this repo's `start` script.
+
+**What it needs beyond `./setup`.** Nothing to install. It uses the same `.venv` and `.tools/relate`, a terminal (it asks your name once, the owner key's passphrase, and "yes" to the passkey fingerprint), `git` if your project is a git repo (it puts the hooks in each of the repo's working folders), and a browser on the same laptop with a passkey, which is a fingerprint reader, a device password or a security key. It opens the browser with the system's `open` (macOS) or `xdg-open`; `--no-open` only prints the address.
+
+**Where it writes.** Nothing inside your project except one file in each working folder, `.claude/settings.local.json`, which holds the hooks. Everything else is in one home folder outside the project: by default `~/.local/share/relate-hackathon/<project folder name>-<8 hex of the project's path>/` (or the folder you give `--home`), holding the copy, the shared folder, the logs, `start.json` and `pageserver.json`. The owner key is at `~/.config/relate-hackathon/owner.key` with `owner.pub` beside it (or the path you give `--key`); it is made with a passphrase, and a key with no passphrase is refused. Details and the table of paths: `docs/start.md`.
+
+**Tested on.**
+
+| Date | Machine | Commit | What was run |
+|---|---|---|---|
+| 2026-12-03 | MacBook, Apple M5, 24 GB, macOS 26.6.2; the repo's `.venv` on Python 3.12.8; Chromium headless shell 1255 | `bd6f9bd` (the merge of the start command and the passkey panel, plus `tools/start-check/`) | `/opt/miniconda3/bin/python tools/start-check/start_check.py`, twice, each time every check passed (22 lines of `ok:`, exit 0); and `.venv/bin/python -m pytest -m quick tests/test_start.py tests/test_passkey_state.py tests/test_screen_new.py` (RESULT) |
+
+The check runs the real `start` under a pseudo-terminal in a temporary project (a git repo with a second working folder) and drives the real page in headless Chromium with its virtual authenticator: the passkey is made on the page, the fingerprint on the page and on the terminal is the same, "yes" admits it, the page turns to "Your passkey is admitted" by itself, a first version is signed in New change and shows on `/api/changes` signed by `maya`, a second `start` asks nothing and changes no byte of the slips, `start.json` or the two settings files, and `start --stop` stops the page server and `up` and nothing else. `tests/test_start.py` covers the command's other paths (a wrong passphrase, a "no" to the fingerprint, a key with no passphrase, a taken port, a restart) with a software passkey posted to the page server. Steps and what the check does not prove: `tools/start-check/README.md`.
+
+**Not tested.**
+- `start` on Linux, end to end (its pieces are Linux-neutral and `./setup` ran in Linux containers, but `start` itself was not run there).
+- A real fingerprint reader, Touch ID, a security key or the system's own passkey prompt: the check uses Chromium's virtual authenticator, which answers at once. `tools/passkey-check/` is the check for a real device.
+- Two laptops: `start` makes a one-person kit on one laptop, and joining a second laptop is not built (`docs/start.md`, last section).
+- A passphrase typed by a person, and a non-test browser (Safari, Chrome, Firefox) for the passkey.
