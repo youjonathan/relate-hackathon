@@ -164,7 +164,7 @@ def analyse(world, helper, ev_dir):
                                  "RETURN v.id AS version, s.line AS line, s.at AS at ORDER BY s.at", a=agent),
     }
     (ev_dir / f"graph-{helper.label}.json").write_text(json.dumps(graph, indent=2, default=str))
-    ran = [c for c in calls if c["tool"] == "Bash" and "say-back" in c["input"]]
+    ran = [c for c in calls if c["tool"] == "Bash" and "gatekeeper.hooks say-back" in c["input"]]
     stmt_lines = sorted({ln.strip() for t in texts for ln in t["text"].splitlines() if STATEMENT_START in ln})
     return {"helper": helper, "events": events, "calls": calls, "texts": texts, "heard_at": heard_at,
             "result": result, "graph": graph, "ran": ran, "statements": stmt_lines}

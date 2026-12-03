@@ -14,5 +14,5 @@ cd "$TMP" || exit 1
 EXTRA=()
 [ -n "${2:-}" ] && EXTRA=(--copy-evidence "$2")
 DO_NOT_TRACK=1 "$REPO/.venv/bin/python" "$HERE/say_back_check.py" "$TMP" --model "$MODEL" ${EXTRA[@]+"${EXTRA[@]}"} 2>&1 \
-  | sed "s#$TMP#ROOT#g" | tee "$HERE/output/say-back-$MODEL.txt"
+  | sed -e "s#/private$TMP#ROOT#g" -e "s#$TMP#ROOT#g" -e "s#$HOME#~#g" | tee "$HERE/output/say-back-$MODEL.txt"
 exit "${PIPESTATUS[0]}"
