@@ -192,6 +192,7 @@ def test_new_work_under_the_step_is_new_and_names_who_and_when(world, clock):
     assert (c["kind"], c["source"], c["work"], c["who"], c["at"]) == (
         "new work", "the change log", "work-laptop-w2", "agent-laptop-a1", "2026-11-28T11:40:00Z")
     assert c["part"] == {"id": CAL, "title": "Calendar view"}
+    assert (c["work_title"], c["agent_name"]) == ("task 2", "Priya")   # names beside the ids
     assert states(a)[S2] == states(a)[S3] == demostate.WORKED
 
 
@@ -239,7 +240,36 @@ def test_a_file_touched_for_the_first_time_by_work_under_the_step_is_named(world
     [c] = step(a, S1)["changes"]
     assert (c["kind"], c["source"], c["file"], c["work"], c["who"]) == (
         "new file", "the change log", "filters.py", "work-laptop-w1", "agent-laptop-a1")
+    assert (c["work_title"], c["agent_name"]) == ("task 1", "Priya")
     assert states(a)[S2] == states(a)[S3] == demostate.WORKED
+
+
+def test_a_name_the_graph_read_does_not_have_yet_comes_from_the_change_logs_own_record(world, clock, monkeypatch):
+    """The graph read can be a moment behind the log: here the three name reads find nothing."""
+    laptop = scene(world, clock)
+    take(laptop, 2, CAL)
+    touch(laptop, "work-laptop-w2", "src/new.py")
+    for name, var in (("WORK_TITLES", "w"), ("AGENT_NAMES", "a"), ("FILE_PATHS", "f")):
+        monkeypatch.setattr(demostate, name, getattr(demostate, name).replace(
+            f"WHERE {var}.id IN $ids", f"WHERE {var}.id IN $ids AND {var}.id = 'not there yet'"))
+    changes = {c["kind"]: c for c in step(read(laptop), S1)["changes"]}
+    assert changes["new file"]["file"] == "src/new.py"   # the path of the log's add_if_absent, found by its hash
+    assert changes["new file"]["work_title"] == changes["new work"]["work_title"] == "task 2"
+    assert changes["new work"]["agent_name"] == "Priya"
+
+
+def test_a_name_in_neither_the_graph_nor_the_log_is_not_shown_as_the_id(world, clock, monkeypatch, today, capsys):
+    laptop = scene(world, clock)
+    monkeypatch.setattr(demostate._Log, "_name", lambda self, act: None)   # no record carries a name
+    for name, var in (("WORK_TITLES", "w"), ("AGENT_NAMES", "a")):
+        monkeypatch.setattr(demostate, name, getattr(demostate, name).replace(
+            f"WHERE {var}.id IN $ids", f"WHERE {var}.id IN $ids AND {var}.id = 'not there yet'"))
+    take(laptop, 2, CAL)
+    [c] = step(read(laptop), S1)["changes"]
+    assert c["work_title"] is None and c["agent_name"] is None and c["work"] == "work-laptop-w2"
+    from gatekeeper import cli
+    line = cli._change_line(c)
+    assert demostate.NOT_READ in line and "work-laptop-w2" not in line and "agent-laptop-a1" not in line
 
 
 def test_a_file_touched_under_an_unrelated_step_does_not_mark_this_one(world, clock):
@@ -601,9 +631,9 @@ def test_the_command_prints_the_deadline_each_step_and_what_it_cannot_see(world,
     assert any("broken: a part of the step, 'Reports': 'Reports' was cut by maya at 2026-11-28T12:00:00Z "
                "(version version-laptop-v2)" in ln for ln in lines)
     assert "1. Open the calendar  [run it again]" in lines
-    assert any("changed since the run: new work work-laptop-w2 for 'Calendar view'" in ln
+    assert any("changed since the run: new work 'task 2' for 'Calendar view', taken by Priya" in ln
                and ln.endswith("[the change log]") for ln in lines)
-    assert any("filters.py touched for the first time by work-laptop-w2" in ln for ln in lines)
+    assert any("filters.py touched for the first time by 'task 2' (Priya)" in ln for ln in lines)
     assert "2. See the shift tables  [worked]" in lines
     assert any("last run: maya at 2026-11-28T11:20:00Z, and nothing recorded in the graph changed since "
                "(this laptop's files were not compared)" in ln for ln in lines)
@@ -799,7 +829,7 @@ def test_work_with_no_agent_recorded_as_taking_it_says_so(world, clock, today, c
     assert c["who"] is None and c["recorded_through"] == "laptop-helper"
     world.close_all()
     _, out, _ = run_cli(capsys, world.laptop)
-    assert ("new work work-laptop-w9 for 'Calendar view' (choice-laptop-calendar), no agent recorded as taking it, "
+    assert ("new work 'untaken' for 'Calendar view', no agent recorded as taking it, "
             "record written through laptop-helper, this copy's helper identity") in out
     assert "taken by laptop-helper" not in out
 

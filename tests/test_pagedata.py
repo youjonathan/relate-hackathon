@@ -495,7 +495,7 @@ def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
         assert l["signed_here"] is False and l["has_it_at"] == first["at"]
     times = [l["has_it_at"] for l in got["laptops"][1:]]
     assert times == sorted(times)
-    assert "3 laptops found in 79 log records read" in got["coverage"]
+    assert "3 laptops found in 87 log records read" in got["coverage"]
 
 
 def data_changes(d):
@@ -503,15 +503,22 @@ def data_changes(d):
         return data.changes()["changes"]
 
 
-def test_in_the_played_example_every_helper_built_its_one_work_before_the_change(tmp_path):
+def test_in_the_played_example_every_helper_built_its_work_before_the_change_but_one_task_after(tmp_path):
+    """The demo story gives priya-claude-2 a second task, "Dashboard filters", taken after the
+    change and after it heard it; every other helper has its one work, built before the change."""
     with PageData(played_example(tmp_path)) as data:
         got = data.change("version-maya-2")
     assert len(got["helpers"]) == 5
     for h in got["helpers"]:
-        assert len(h["built"]) == 1 and h["built"][0]["label"] == "built before the change"
-        assert h["built"][0]["work"] == h["works"][0]["id"] and h["built"][0]["title"] == h["works"][0]["title"]
+        assert [w["id"] for w in h["works"]] == [b["work"] for b in h["built"]]
+        assert [w["title"] for w in h["works"]] == [b["title"] for b in h["built"]]
         assert h["built_before_heard"] == 0
-    assert "all 5 pieces of work labelled" in got["coverage"]
+        if h["id"] == "agent-priya-claude2":
+            assert [(b["title"], b["label"]) for b in h["built"]] == [
+                ("Dashboard", "built before the change"), ("Dashboard filters", "built after it heard")]
+        else:
+            assert len(h["built"]) == 1 and h["built"][0]["label"] == "built before the change"
+    assert "all 6 pieces of work labelled" in got["coverage"]
 
 
 def sign_record(seq, copy, at, seen, version="version-maya-2"):
@@ -632,7 +639,7 @@ def test_a_work_taken_after_the_change_and_before_the_agent_heard_it_is_built_be
         "work-theo-shiftmatching": "built before the change", w: "built before it heard"}
     assert codex2["built_before_heard"] == 1
     assert all(h["built_before_heard"] == 0 for k, h in by.items() if k != "agent-theo-codex2")
-    assert "all 6 pieces of work labelled" in got["coverage"]
+    assert "all 7 pieces of work labelled" in got["coverage"]
 
 
 # ---- "say it back": a helper's own line beside its heard ----

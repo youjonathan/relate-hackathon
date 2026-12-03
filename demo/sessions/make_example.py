@@ -30,7 +30,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import actions, changes, hooks, gatekeeper as gk_module, keys, passkeys, session, slips, team_example as ex
+from gatekeeper import actions, changes, demo, hooks, gatekeeper as gk_module, keys, passkeys, session, slips, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -101,6 +101,21 @@ SAID_BACK = [
      "The dashboard stays, but Google sign-in is gone; I am taking the sign-in check out of app.py "
      "and listing volunteers by phone number."),
 ]
+# The demo story (docs/example.md): Maya signs four demo steps for Shift Match at 11:20 with a
+# deadline, runs and signs steps 1 and 2 ("it worked"), then priya-claude-2 takes a new task under
+# Dashboard and touches filters.py for the first time. Each step is (id, parts by key, words).
+# The words are written here, for the example.
+DEMO_AT = "11:20:00"
+DEMO_DEADLINE = f"{DAY}T17:00:00Z"
+DEMO_STEPS = [
+    ("demostep-maya-s1", ("texts", "shift-matching"), "A volunteer replies YES to a text and gets the shift."),
+    ("demostep-maya-s2", ("dashboard",), "The coordinator opens the dashboard and sees the filled shifts."),
+    ("demostep-maya-s3", ("reminders",), "A volunteer gets a reminder the day before their shift."),
+    ("demostep-maya-s4", ("groundwork",), "Start the app on a fresh laptop with the setup steps."),
+]
+DEMO_RUNS = [("11:22:30", "run-maya-r1", "demostep-maya-s1"), ("11:24:10", "run-maya-r2", "demostep-maya-s2")]
+NEW_TASK_AT = "11:26:00"
+NEW_TASK = ("work-priya-dashboardfilters", "Dashboard filters", "priya-claude-2", "dashboard", ["filters.py"])
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
                   "theo-codex-2": "theo", "maya-opencode": "maya"}
@@ -193,6 +208,14 @@ class Script:
 
     def sign(self, statement: str):
         out = self.gk["maya"].submit_change(
+            "maya", statement, self.passkey.assertion(statement.encode("utf-8"), ORIGIN),
+            passkeys.b64u_encode(self.passkey.credential_id))
+        assert out.outcome == "accepted", out
+        return out
+
+    def sign_demo(self, statement: str):
+        """Maya signs a demo statement (demo steps or a run) with her passkey, as `sign` does a change."""
+        out = self.gk["maya"].submit_person_statement(
             "maya", statement, self.passkey.assertion(statement.encode("utf-8"), ORIGIN),
             passkeys.b64u_encode(self.passkey.credential_id))
         assert out.outcome == "accepted", out
@@ -295,6 +318,27 @@ def build(work: Path, target: Path) -> Path:
                                   "item_id": "heard-theo-codex1v2"})
             s.do("theo", {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})
             s.do("theo", {"action": "add_link", "link": "HEARD", "from_id": ids["theo-codex-1"], "to_id": heard})
+            s.swap()
+            # 11:20:00 Maya signs the demo steps, with a deadline; 11:22:30 and 11:24:10 she runs steps 1
+            # and 2 and signs "it worked" for each (the example's own software passkey, as for a version)
+            s.at(DEMO_AT)
+            s.sign_demo(demo.build_steps("maya", "maya", "demo-maya-d1", idea,
+                                         [(sid, [_cid(c) for c in parts], text) for sid, parts, text in DEMO_STEPS],
+                                         "", DEMO_DEADLINE))
+            for hms, run_id, step in DEMO_RUNS:
+                s.at(hms)
+                s.sign_demo(demo.build_run("maya", "maya", run_id, step))
+            s.swap()
+            # 11:26:00 priya-claude-2 takes a new task under Dashboard and touches filters.py for the
+            # first time (through Priya's helper slip), so step 2 reads "run it again"
+            s.at(NEW_TASK_AT)
+            wid, title, agent, choice, paths = NEW_TASK
+            work_id = s.do("priya", {"action": "add_item", "kind": "Work", "item_id": wid, "fields": {"title": title}})
+            s.do("priya", {"action": "add_link", "link": "SERVES", "from_id": work_id, "to_id": _cid(choice)})
+            s.do("priya", {"action": "add_link", "link": "TOOK", "from_id": ids[agent], "to_id": work_id})
+            for path in paths:
+                file_id = s.do("priya", {"action": "add_if_absent", "kind": "File", "fields": {"path": path}})
+                s.do("priya", {"action": "add_link", "link": "CHANGED", "from_id": work_id, "to_id": file_id})
             s.swap()
     finally:
         s.close()
