@@ -112,6 +112,17 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/m
 
 `ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. No real call to the model has been made yet; the pictures below marked "stand-in" come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
 
+### Use it on your own project
+
+After `./setup`, stand in your project's folder (the one your AI helpers work in) and run the repo's `start` by its path, for example `~/Projects/relate-hackathon/start`. In one run it:
+
+- makes your owner key, protected by a passphrase you type, and your own copy of the kit, kept outside your project;
+- opens the app, where you make your passkey, and shows the same fingerprint on the terminal for you to compare with the page's;
+- admits that passkey only after you confirm its fingerprint with `yes` (with several requests for your name, after you also type the first four characters of the one your page shows), starts the page server and the always-on gatekeeper, and puts the hooks in every working folder of your project.
+- offers, once, to add one sentence to your project's `CLAUDE.md`, because a helper records its own reading of a signed change (`say-back`) only when the project's instructions ask: 0 of 4 real helpers did without it, 4 of 4 with it (`docs/evidence.md`, "Real helpers and saying it back", commit `7aead88`). It adds it only on `yes` or `y`; to add it by hand, paste this as its own paragraph and commit it: "When the hooks tell you about a signed change, record in one line, with the say-back command they name, what the change means for your task."
+
+It signs nothing for you: the first version of your idea is yours to write and sign in the app, with your fingerprint. Running it again is safe: it asks nothing and changes nothing that is already in place. To stop everything it started, run it again with `--stop`. All of it: [docs/start.md](docs/start.md). It was run end to end on a MacBook (Apple M5, macOS 26.6.2) on 2026-12-03, at commit `336724a`, with `tools/start-check/start_check.py` (every check passed), which uses Chromium's virtual authenticator, not a real fingerprint reader; what was not tested is in [docs/install.md](docs/install.md).
+
 ## Look at the graph
 
 `./try` keeps nothing, so keep a copy and open its Relate store with the `relate` program that `./setup` put in `.tools/`.

@@ -1,0 +1,1131 @@
+"""`start`: from a finished `./setup` to the kit running for one person and their AI helpers
+(docs/start.md).
+
+One command, run from the project's folder: it makes (or finds) the owner's key, the laptop's
+copy on the team's kinds, the page server, the person's passkey (made in the browser, admitted
+here after the person compares its fingerprint), the laptop's one helper identity, `up` and the
+hooks. It signs the two permission slips with the owner key, asking its passphrase on the
+terminal, and nothing else: it never makes or uses a passkey, signs no change, writes no version.
+
+Everything it keeps is outside the project, in one folder (`--home`). Running it again with
+everything in place asks nothing and changes nothing.
+"""
+
+import argparse
+import contextlib
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import shlex
+import socket
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+from . import copy as copy_mod, hooks, keys, passkeys, slips
+from .cli import CliError, _ask_passphrase, _make_owner_key, _new_passphrase, default_key_path
+from .copy import Copy, CopyError
+from .name import PRODUCT_NAME
+from .schema import COPY_NAME_MAX
+
+REPO = Path(__file__).resolve().parents[2]
+TEAM_KINDS = REPO / "kinds" / "team.toml"
+START_SCRIPT = REPO / "start"
+FIRST_PORT = 8770
+LAST_PORT = 8870
+DEFAULT_MODE = "tell"
+WAIT_PASSKEY_SECONDS = 20 * 60  # how long a run waits for the person to make their passkey
+COPY_SUFFIX = "-laptop"
+HELPER_SUFFIX = "-helper"
+PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
+PASSPHRASE_TRIES = 3
+HELPER_COMMANDS = ("claude", "codex", "opencode", "cursor-agent", "aider", "gemini")  # what the helper check calls an AI coding helper
+SHELL_MARKER = "/.claude/shell-snapshots/"   # a shell Claude Code starts carries this in its command line
+RUNNERS = re.compile(r"(?i)python(?:\d+(?:\.\d+)*)?|node|bun|deno")   # programs that run a script: look at the script
+HELPER_PATH_END = re.compile(r"/(?:" + "|".join(map(re.escape, HELPER_COMMANDS)) + r")(?:\s+[^/]*)?\Z")
+PARENT_LEVELS = 4   # how many parents up the helper check looks
+HELPER_COMMAND_SHOWN = 80   # how much of a helper's command the check prints
+ADMISSION_FILE = re.compile(r"\A(?P<name>.+)-(?P<fingerprint>[0-9a-f]{16})\.json\Z")
+
+
+class StartError(Exception):
+    """A plain reason the command cannot go on; printed as one line, exit 1."""
+
+
+def say(text: str = "") -> None:
+    print(text, flush=True)
+
+
+# ---- where things live -------------------------------------------------------------------
+
+def project_of(folder: Path) -> Path:
+    """The project is the main working folder of the git repo the person stands in (the first
+    `git worktree list` shows), whichever folder or worktree of it that is; outside a repo it is the
+    folder itself."""
+    folder = folder.resolve()
+    try:
+        main = hooks.worktrees(folder)[0]
+    except (OSError, IndexError):
+        return folder
+    return main if main.is_dir() else folder
+
+
+def default_home(project: Path) -> Path:
+    label = re.sub(r"[^A-Za-z0-9._-]", "-", project.name) or "project"
+    digest = hashlib.sha256(str(project).encode("utf-8")).hexdigest()[:8]
+    return Path.home() / ".local" / "share" / PRODUCT_NAME / f"{label}-{digest}"
+
+
+class Home:
+    def __init__(self, root: Path):
+        self.root = root
+
+    copy = property(lambda s: s.root / "copy")
+    shared = property(lambda s: s.root / "shared")
+    logs = property(lambda s: s.root / "logs")
+    state = property(lambda s: s.root / "start.json")
+    page = property(lambda s: s.root / "pageserver.json")
+
+
+def read_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        raise StartError(f"{path} cannot be read; it should be a small JSON file this command wrote") from None
+    if not isinstance(data, dict):
+        raise StartError(f"{path} cannot be read; it should be a small JSON file this command wrote")
+    return data
+
+
+def write_json(path: Path, data: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ---- processes: found and stopped only by process id, after a check ------------------------
+
+def command_of(pid) -> str | None:
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True,
+                             text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out or None
+
+
+def up_pid(copy_root: Path) -> int | None:
+    """The process id of this copy's running `up`, by the stop rule in CLAUDE.md: the copy's
+    state file says "up": true and `ps` shows `gatekeeper up` with this copy folder."""
+    try:
+        state = read_json(copy_root / "state.json")
+    except StartError:
+        return None
+    if not state or state.get("up") is not True:
+        return None
+    cmd = command_of(state.get("pid"))
+    return state["pid"] if cmd and f"gatekeeper up {copy_root} --shared" in cmd else None
+
+
+def page_pid(home: Home) -> int | None:
+    """The page server's process id, by the same rule, from `pageserver.json` in the home."""
+    try:
+        state = read_json(home.page)
+    except StartError:
+        return None
+    if not state or state.get("up") is not True:
+        return None
+    cmd = command_of(state.get("pid"))
+    ok = cmd and f"gatekeeper.pageserver {home.copy} --port {state.get('port')}" in cmd
+    return state["pid"] if ok else None
+
+
+def pid_gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return command_of(pid) is None  # a zombie is gone for our purposes
+
+
+def wait_until(check, seconds: float, step: float = 0.2):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = check()
+        if value:
+            return value
+        time.sleep(step)
+    return None
+
+
+def log_tail(path: Path, offset: int = 0, lines: int = 6) -> str:
+    try:
+        text = path.read_bytes()[offset:].decode("utf-8", "replace")
+    except OSError:
+        return ""
+    return "\n".join(text.strip().splitlines()[-lines:])
+
+
+def spawn(argv: list[str], log_path: Path, cwd: Path) -> subprocess.Popen:
+    """Start a program that keeps running after this command ends: a new session, no input,
+    its output in a log."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1")
+    with open(log_path, "ab") as log:
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                cwd=str(cwd), env=env, start_new_session=True)
+
+
+def port_is_free(port: int) -> bool:
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+        except (OSError, OverflowError):
+            return False
+    return True
+
+
+def check_port(port: int) -> int:
+    if not 1 <= port <= 65535:
+        raise StartError(f"--port {port} is not a port number; give a whole number from 1 to 65535 "
+                         "(for example 8770). Nothing was made")
+    return port
+
+
+def check_wait_seconds(seconds: float) -> float:
+    if not (isinstance(seconds, (int, float)) and math.isfinite(seconds) and seconds > 0):
+        raise StartError(f"--wait-seconds {seconds} is not a number of seconds to wait; give a number above 0 "
+                         "(for example 1200). Nothing was made")
+    return seconds
+
+
+def first_free_port() -> int:
+    for port in range(FIRST_PORT, LAST_PORT + 1):
+        if port_is_free(port):
+            return port
+    raise StartError(f"no free port from {FIRST_PORT} to {LAST_PORT}; close something and run again, "
+                     "or give --port")
+
+
+# ---- the terminal ---------------------------------------------------------------------------
+
+def need_terminal(why: str) -> None:
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise StartError(f"this needs a terminal to {why}; run it in a terminal window")
+
+
+def ask(prompt: str) -> str:
+    try:
+        return input(prompt).strip()
+    except (EOFError, KeyboardInterrupt):
+        raise StartError("no answer was typed; nothing more was done. Run the same command again to carry on") from None
+
+
+# ---- the checks that come before anything is made -------------------------------------------
+
+def check_person(name: str) -> str:
+    if (not isinstance(name, str) or not slips.HELPER_NAME.fullmatch(name) or name == slips.OWNER
+            or len(name) > PERSON_MAX):
+        raise StartError(f"{name!r} is not a name this can use: lowercase letters, digits and hyphens, "
+                         f"starting with a letter, at most {PERSON_MAX} characters, and not \"{slips.OWNER}\" "
+                         "(for example maya)")
+    return name
+
+
+def check_owner_key(key_path: Path) -> bool:
+    """True when the key is there and encrypted (to use); False when there is none (to make).
+    An existing key is never changed: one with no passphrase is refused."""
+    pub_path = key_path.parent / "owner.pub"
+    if key_path.exists():
+        try:
+            encrypted = keys.is_encrypted(key_path)
+        except (OSError, keys.KeyFileError) as e:
+            raise StartError(f"the owner key at {key_path} cannot be read ({e}); nothing was changed") from None
+        if not encrypted:
+            raise StartError(
+                f"The owner key at {key_path} has no passphrase, and this command never uses a key like that. "
+                "Either give --key a new path (a key with a passphrase is made there), or move the old key "
+                "aside yourself and run again. Nothing was made or changed.")
+        if not pub_path.exists():
+            raise StartError(f"{pub_path} is missing next to the owner key; nothing was changed. "
+                             "Put the public key back, or give --key a new path")
+        return True
+    if pub_path.exists():
+        raise StartError(f"{pub_path} is there but the key is not; not overwriting. Give --key a new path")
+    return False
+
+
+def check_copy(home: Home, copy_name: str, pub_path: Path | None) -> bool:
+    """True when the copy is already made and fits; False when it still has to be made.
+    A copy made with another kinds file, another name or another owner is never touched."""
+    toml_path = home.copy / "copy.toml"
+    if not toml_path.exists():
+        return False
+    try:
+        wanted = hashlib.sha256(TEAM_KINDS.read_bytes()).hexdigest()
+        data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise StartError(f"{toml_path} cannot be read; nothing was changed") from None
+    if data.get("kinds_sha256") != wanted:
+        raise StartError(
+            f"The copy at {home.copy} was made with an older kinds file than this repo's kinds/team.toml, "
+            "so the newer pieces would not work in it. Nothing was changed. To start a new copy, stop this "
+            f"one ({shlex.quote(str(START_SCRIPT))} --stop), then run again with a new --home.")
+    if data.get("name") != copy_name:
+        raise StartError(f"the copy at {home.copy} is named {data.get('name')!r}, not {copy_name!r}; "
+                         "nothing was changed")
+    if pub_path is not None:
+        try:
+            same = (home.copy / "owner.pub").read_text().strip() == pub_path.read_text().strip()
+        except OSError:
+            same = False
+        if not same:
+            raise StartError(f"the copy at {home.copy} was made for a different owner key than the one at "
+                             f"{pub_path.parent}; nothing was changed. Run with the key it was made with "
+                             "(--key), or start a new copy with a new --home")
+    return True
+
+
+# ---- the owner key: loaded only to sign, dropped straight after ----------------------------
+
+def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
+    """Ask the passphrase on the terminal, sign each text, and let the key go. The passphrase and
+    the loaded key live only inside this function."""
+    need_terminal("ask the owner key's passphrase")
+    for attempt in range(PASSPHRASE_TRIES):
+        try:
+            passphrase = _ask_passphrase("Owner key passphrase (signs this laptop's slips): ")
+        except CliError as e:
+            raise StartError(str(e)) from None
+        if not passphrase:
+            say("Nothing was typed; the owner key's passphrase is not empty. That counts as one wrong try.")
+            continue
+        try:
+            private = keys.load_private_key(key_path, passphrase)
+        except keys.WrongPassphrase:
+            say("That passphrase does not open the owner key.")
+            continue
+        except Exception:
+            raise StartError(f"cannot read the owner key at {key_path}") from None
+        finally:
+            passphrase = None
+        try:
+            return [keys.sign(private, data) for data in jobs]
+        finally:
+            private = None
+    raise StartError("the passphrase was wrong three times; nothing was signed. Run the same command again")
+
+
+def make_owner_key(key_path: Path) -> None:
+    need_terminal("ask for the owner key's passphrase")
+    say(f"No owner key at {key_path} yet. It will be made now, protected by a passphrase you type twice.")
+    say("Nothing shows as you type. You will be asked for it again each time something new must be signed.")
+    try:
+        passphrase = _new_passphrase()
+        _make_owner_key(key_path, passphrase)
+    except CliError as e:
+        raise StartError(str(e).replace("; pick one, or use --no-passphrase", "; run again and type one")) from None
+    finally:
+        passphrase = None
+    say(f"Made the owner key at {key_path} (key id {keys.key_id(keys.load_public_key(key_path.parent / 'owner.pub'))}).")
+
+
+# ---- the copy, the page server, `up` -----------------------------------------------------------
+
+def make_copy(home: Home, copy_name: str, pub_path: Path) -> None:
+    try:
+        copy_mod.init_copy(home.copy, copy_name, pub_path, TEAM_KINDS)
+    except CopyError as e:
+        raise StartError(str(e)) from None
+    say(f"Made the copy {copy_name} at {home.copy} with the team's kinds.")
+
+
+def make_graph_once(copy: Copy) -> None:
+    """The page server cannot start on a graph nobody has opened; open and close it once."""
+    from .gatekeeper import Gatekeeper, GatekeeperError
+    if any(copy.graph_dir.iterdir()):
+        return
+    try:
+        Gatekeeper.open(copy.root, lock_attempts=2, lock_wait=0.1).close()
+    except GatekeeperError as e:
+        raise StartError(f"the copy's graph could not be made: {e}") from None
+
+
+def start_page_server(home: Home, port: int, person: str) -> int:
+    log_path = home.logs / "pageserver.log"
+    offset = log_path.stat().st_size if log_path.exists() else 0
+    proc = spawn([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(home.copy), "--port", str(port),
+                  "--person", person], log_path, home.root)
+    # its process id is kept at once, so that an interrupted wait leaves nothing running untracked
+    record = {"up": True, "pid": proc.pid, "port": port, "copy": str(home.copy), "person": person,
+              "log": str(log_path)}
+    write_json(home.page, record)
+
+    def give_up() -> None:
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+            with contextlib.suppress(subprocess.SubprocessError):
+                proc.wait(timeout=30)
+        with contextlib.suppress(OSError):
+            write_json(home.page, {**record, "up": False})
+
+    listening = f"listening on http://localhost:{port}/"
+    try:
+        ok = wait_until(lambda: proc.poll() is not None or listening in log_tail(log_path, offset, 50), 90)
+    except BaseException:   # Ctrl-C included: stop what was started, then let it go on
+        give_up()
+        raise
+    if proc.poll() is not None or not ok:
+        give_up()
+        raise StartError(f"the page server did not start (log: {log_path}): {log_tail(log_path, offset)}")
+    return proc.pid
+
+
+def start_up(home: Home, copy: Copy, helper: str) -> int:
+    log_path = home.logs / "up.log"
+    offset = log_path.stat().st_size if log_path.exists() else 0
+    proc = spawn([sys.executable, "-m", "gatekeeper", "up", str(home.copy), "--shared", str(home.shared),
+                  "--helper", helper], log_path, home.root)
+
+    def ready():
+        if proc.poll() is not None:
+            return True
+        try:
+            state = read_json(copy.state_path)
+        except StartError:
+            return False
+        return bool(state and state.get("up") is True and state.get("pid") == proc.pid
+                    and copy.socket_path.exists())
+
+    try:
+        wait_until(ready, 180)
+    except BaseException:   # Ctrl-C included: `up` has no process id kept yet, so stop what was started
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        raise
+    if proc.poll() is not None or up_pid(home.copy) != proc.pid:
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        raise StartError(f"`up` did not start (log: {log_path}): {log_tail(log_path, offset)}")
+    return proc.pid
+
+
+def open_in_browser(url: str) -> None:
+    if os.environ.get("RELATE_NO_BROWSER") == "1":   # tests and checks set this: never a browser on the laptop
+        say(f"Opening the browser is switched off (RELATE_NO_BROWSER=1); open {url} yourself.")
+        return
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    try:
+        subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        say(f"Could not run {opener}; open {url} yourself.")
+
+
+# ---- the helper check before a person is admitted --------------------------------------------
+
+STOP_HELPERS_FIRST = (
+    "Before you make your passkey, stop every AI coding helper working in this project. A helper could "
+    "leave a passkey request of its own. This command shows you the fingerprint to compare and admits only "
+    "the passkey you confirm.")
+
+
+def processes_in(folders: list[Path]) -> list[tuple[int, str, str]] | None:
+    """(process id, program name, command) of every process whose working folder is inside one of
+    `folders`, from `lsof` (no sudo, no package; its `c` field is the program name: whole on this Mac, but other
+    systems may cut it, so `looks_like_helper` also takes a cut name); None when `lsof` is missing or fails. Best effort: it sees only what the person's own
+    account may see."""
+    try:
+        done = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpcn"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode not in (0, 1) or not done.stdout:
+        return None
+    roots = []
+    for f in folders:
+        with contextlib.suppress(OSError):
+            roots.append(f.resolve())
+    found, pid, names = [], None, {}
+    for line in done.stdout.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("c") and pid is not None:
+            names[pid] = line[1:]
+        elif line.startswith("n") and pid is not None:
+            where = Path(line[1:])
+            if any(where == r or r in where.parents for r in roots) and pid not in [p for p, _n, _c in found]:
+                found.append((pid, names.get(pid, ""), command_of(pid) or ""))
+    return found
+
+
+def looks_like_helper(command: str, name: str = "") -> bool:
+    """Whether a process is one of `HELPER_COMMANDS`: by its program `name` (as `lsof` or `ps -o comm=`
+    gives it, which does not split at spaces), by the command line's program name, by the script's name
+    when a runner (`RUNNERS`: `node`, `python3.12`, `…/MacOS/Python` and so on) starts it, by the program
+    path ending in the name (a folder name with a space, such as "Application Support", cuts the words), or
+    by the marker of a shell Claude Code started (`SHELL_MARKER`).
+    It errs to safe: a program started by full path whose last argument names a helper (for example
+    `/usr/bin/less /Users/x/notes/claude`) is flagged too, and the person is only asked."""
+    if SHELL_MARKER in command:
+        return True
+    for h in HELPER_COMMANDS:
+        if name and (name == h or (len(name) >= 9 and h.startswith(name))):
+            return True
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    names = []
+    if words:
+        names.append(os.path.basename(words[0]))
+        if RUNNERS.fullmatch(names[0]):
+            script = next((w for w in words[1:] if not w.startswith("-") and w not in ("run", "x")), None)   # `deno run`, `bun run`
+            if script:
+                names.append(os.path.basename(script))
+    names = [n.rsplit(".", 1)[0] if n.endswith((".js", ".mjs", ".cjs", ".ts", ".py")) else n for n in names]
+    if any(n in HELPER_COMMANDS for n in names):
+        return True
+    return command.startswith("/") and HELPER_PATH_END.search(command.split(" -", 1)[0]) is not None
+
+
+def parent_of(pid: int) -> int | None:
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "ppid="], capture_output=True, text=True,
+                             timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return int(out) if out.isdigit() else None
+
+
+def program_name_of(pid: int) -> str:
+    """The program's base name from `ps -o comm=` (whole path, spaces kept)."""
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "comm="], capture_output=True, text=True,
+                             timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return os.path.basename(out)
+
+
+def helper_parents(pid: int, stop_at: set[int], levels: int = PARENT_LEVELS) -> list[tuple[int, str]]:
+    """The parents of `pid` (a few levels up, stopping at process 1 or a process in `stop_at`) that are
+    helpers: (process id, command). Read-only."""
+    found, here = [], pid
+    for _ in range(levels):
+        here = parent_of(here)
+        if here is None or here <= 1 or here in stop_at:
+            break
+        cmd = command_of(here) or ""
+        if looks_like_helper(cmd, program_name_of(here)):
+            found.append((here, cmd))
+    return found
+
+
+def check_helpers(project: Path, skip: set[int]) -> None:
+    """Say to stop the helpers, then look (best effort) for ones working in this project, directly or as
+    the parent of a process that is; any found: ask whether to carry on. It never touches a process. A
+    "no" is a stop with nothing admitted."""
+    say(STOP_HELPERS_FIRST)
+    folders = [project]
+    with contextlib.suppress(OSError):
+        folders += hooks.worktrees(project)
+    seen = processes_in(folders)
+    if seen is None:
+        say("The check for running helpers could not run (lsof did not work here); carrying on. The "
+            "fingerprint comparison still protects the admission.")
+        return
+    mine = {os.getpid(), os.getppid(), *skip}
+    helpers, lines = set(), []
+    for pid, name, cmd in seen:
+        if pid in mine:
+            continue
+        if looks_like_helper(cmd, name):
+            if pid not in helpers:
+                helpers.add(pid)
+                lines.append((pid, cmd, "working in this project"))
+        for parent, pcmd in helper_parents(pid, mine):
+            if parent not in helpers:
+                helpers.add(parent)
+                lines.append((parent, pcmd, f"its child, process id {pid} ({name or 'a process'}), is working in this project"))
+    if not helpers:
+        say("This check (best effort) found no AI coding helper working in this project's folders. It cannot "
+            "see every helper. A Claude Code session whose own working folder is elsewhere is seen only while "
+            "one of its commands is running in this project and still attached to it; between commands, or "
+            "when a command was left running on its own, it is not seen. Nor is one under another name.")
+        return
+    say("These look like AI coding helpers working in this project:")
+    for pid, cmd, why in lines:
+        cut = cmd if len(cmd) <= HELPER_COMMAND_SHOWN else cmd[:HELPER_COMMAND_SHOWN - 3] + "..."
+        say(f"  process id {pid}:  {cut}  ({why})")
+    say("(This command does not stop them; you do.)")
+    need_terminal("answer whether to carry on")
+    if ask("Stop them first. Carry on anyway? (yes/no) ").lower() != "yes":
+        raise StartError("Stopped at your word, before the passkey. Nothing was admitted. What is already made "
+                         "stays (the owner key, the copy, start.json) and the page server is still running. "
+                         "Stop the helpers and run the same command again; it carries on from here.")
+
+
+# ---- the person's passkey and the two slips ----------------------------------------------------------
+
+def person_slip_of(copy: Copy, person: str, origin: str):
+    """The person's passkey slip when it is for this page's address; None when there is none. A slip
+    for another address could never sign here, so it stops the run with the plain reason."""
+    book, _errors = copy_mod.load_slipbook(copy)
+    slip = book.current(person)
+    if slip is None or not slip.is_person:
+        return None
+    if slip.origin != origin:
+        raise StartError(
+            f"{person}'s passkey slip in this copy is for {slip.origin}, but this page is at {origin}, so it "
+            f"could not sign here and nothing was changed. Run again with --port {slip.origin.rsplit(':', 1)[-1]} "
+            "(the port the passkey was made on), or start a new copy with a new --home.")
+    return slip
+
+
+def admission_files(copy: Copy, person: str) -> list[Path]:
+    """Every request file the page wrote for `person` (`<person>-<16 hex>.json`), by name."""
+    folder = copy.root / "admission"
+    if not folder.is_dir():
+        return []
+    found = []
+    for p in folder.glob(f"{person}-*.json"):
+        m = ADMISSION_FILE.fullmatch(p.name)
+        if m and m["name"] == person:
+            found.append(p)
+    return sorted(found)
+
+
+def read_admission(path: Path, origin: str) -> tuple[dict, bytes]:
+    """One request file, checked with the rules a slip holds its passkey lines by."""
+    def bad(why: str) -> StartError:
+        return StartError(f"the passkey request {path} {why}; nothing was admitted. You may delete that file "
+                          "yourself (it is only a request)")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise bad("cannot be read") from None
+    names = ("passkey", "credential", "origin")
+    if not isinstance(data, dict) or set(data) != set(names) or not all(isinstance(data[n], str) for n in names):
+        raise bad("is not a request the page makes")
+    try:
+        _p, _c, _o, _f = slips._parse_passkey_lines(data)
+        der = passkeys.b64u_decode(data["passkey"], "passkey")
+    except (slips.SlipError, passkeys.PasskeyError) as e:
+        raise bad(f"is bad ({e})") from None
+    if data["origin"] != origin:
+        raise bad(f"was made on {data['origin']}, not on {origin}, so it could never sign here")
+    return data, der
+
+
+def readable_admissions(copy: Copy, person: str, origin: str) -> tuple[list[tuple[Path, dict, bytes]], list[StartError]]:
+    good, bad = [], []
+    for path in admission_files(copy, person):
+        try:
+            data, der = read_admission(path, origin)
+        except StartError as e:
+            bad.append(e)
+        else:
+            good.append((path, data, der))
+    return good, bad
+
+
+def wait_for_admission(copy: Copy, person: str, origin: str, seconds: float) -> list[tuple[Path, dict, bytes]]:
+    """Wait for the page to write `admission/<person>-<fingerprint>.json`; the requests that can be
+    used come back, and a file that cannot is said plainly. Ctrl-C and a long wait end with a plain
+    line; the next run carries on from here."""
+    try:
+        found = wait_until(lambda: admission_files(copy, person), seconds, step=0.5)
+    except KeyboardInterrupt:
+        raise StartError("Stopped while waiting for the passkey. Nothing was admitted; the next run "
+                         "carries on from here.") from None
+    if not found:
+        waited = f"{int(seconds // 60)} minutes" if seconds >= 120 else f"{seconds:g} seconds"
+        raise StartError(f"No passkey arrived in {waited}. Nothing was admitted; "
+                         "run the same command again to carry on from here.")
+    good, bad = readable_admissions(copy, person, origin)
+    for e in bad:
+        say(f"Skipping: {e}")
+    if not good:
+        raise bad[0]
+    return good
+
+
+def confirm_fingerprint(der: bytes, question: str = "Does the page show the same fingerprint? (yes/no) ") -> bool:
+    need_terminal("compare the passkey's fingerprint")
+    say(f"The passkey that was made has the fingerprint:  {passkeys.key_fingerprint(der)}")
+    for _ in range(3):
+        answer = ask(question).lower()
+        if answer in ("yes", "y"):
+            return True
+        if answer in ("no", "n"):
+            return False
+        say("Please type yes or no.")
+    return False
+
+
+def fresh_requests(copy: Copy, person: str, origin: str) -> list[tuple[Path, dict, bytes]]:
+    """The folder read again, now: a request that arrived since the last look is in it. A file that
+    cannot be used is left out here (it was said plainly the first time)."""
+    return readable_admissions(copy, person, origin)[0]
+
+
+def not_yours(path: Path) -> StartError:
+    return StartError("Nothing was admitted: you said the page's fingerprint is not the same, so the "
+                      f"passkey request at {path} may not be yours. Delete that file yourself, "
+                      "make the passkey again on the page, and run the same command again.")
+
+
+def choose_admission(requests: list[tuple[Path, dict, bytes]], reload) -> tuple[Path, dict, bytes]:
+    """Which request is the person's. The folder is read again (`reload()`) at each step that
+    decides, because a program on the laptop can post a request at any moment and the person's own
+    may arrive after the first look. One request: the person compares its fingerprint with the page's
+    (yes/no). More than one: every fingerprint is listed and the person types the first group of four
+    characters of the one the page shows; the folder is read again, only a group that matches exactly
+    one request in that fresh list goes on, and then that request's whole fingerprint is shown for a
+    last yes/no. The newest is never picked silently."""
+    current = reload() or requests
+    if len(current) == 1:
+        path, _data, der = current[0]
+        if not confirm_fingerprint(der):
+            raise not_yours(path)
+        again = reload()    # one more look: a second request may have come while the person compared
+        if len(again) == 1 and again[0][0] == path:
+            return current[0]
+        if not again:
+            raise StartError(f"the passkey request at {path} is gone; nothing was admitted. "
+                             "Run the same command again")
+        current = again
+    need_terminal("choose which passkey is yours")
+    say(f"There {'is' if len(current) == 1 else 'are'} {len(current)} passkey "
+        f"{'request' if len(current) == 1 else 'requests'} for this name. Their fingerprints:")
+    for _path, _data, der in current:
+        say(f"  {passkeys.key_fingerprint(der)}")
+    say("Only one is yours: the one your page shows as \"Your passkey's fingerprint\". Any other was made by "
+        "something else on this laptop.")
+    typed = "".join(ask("Type the first four characters of the fingerprint your page shows: ").lower().split())
+    fresh = reload()    # the person's own request may have arrived only now: match against what is there now
+    hits = [r for r in fresh if passkeys.key_fingerprint(r[2]).split()[0] == typed]
+    if len(typed) != 4 or not hits:
+        raise StartError(f"Nothing was admitted: {typed or 'nothing'!r} is not the first four characters of any "
+                         "of the fingerprints in the folder now. Check your page, and run the same command again.")
+    if len(hits) > 1:
+        files = "\n".join(f"  {r[0]}" for r in hits)
+        raise StartError(
+            f"Nothing was admitted: more than one request for this name starts with {typed!r}. That can mean "
+            "another program on this laptop sent one. The files are:\n"
+            f"{files}\n"
+            "Delete the requests you did not make (they are only requests), make your passkey again on the "
+            "page, and run the same command again.")
+    path, _data, der = hits[0]
+    say("One request starts that way. Check its whole fingerprint against your page's.")
+    if not confirm_fingerprint(der, "Is that exactly the fingerprint your page shows? (yes/no) "):
+        raise not_yours(path)
+    return hits[0]
+
+
+def carrier_public_b64(copy: Copy, name: str) -> str:
+    """The public half of `name`'s key kept in the copy: made if there is none, reused if an
+    earlier run was stopped between making the key and installing the slip."""
+    try:
+        private = copy_mod.load_helper_key(copy, name)
+        if private is None:
+            return keys.public_key_b64(copy_mod.create_helper_key(copy, name))
+        return keys.public_key_b64(private.public_key())
+    except (CopyError, OSError) as e:
+        raise StartError(f"{e}. It is this copy's own key for {name}; nothing was signed or changed by this "
+                         "step. Put the key file back from a backup, or start a new copy with a new --home") from None
+
+
+def helper_slip_text(name: str, key_b64: str, copy_name: str, lines) -> bytes:
+    allow = "".join(f'  "{line}",\n' for line in lines)
+    return (f'helper = "{name}"\nversion = 1\nkey = "{key_b64}"\ncopy = "{copy_name}"\n'
+            f"allow = [\n{allow}]\n").encode("utf-8")
+
+
+def canonical_lines(lines, kinds) -> set[str]:
+    return {slips.parse_grant(line, kinds).line() for line in lines}
+
+
+# ---- hooks -------------------------------------------------------------------------------------------
+
+def hook_rows(project: Path):
+    return [hooks.status_of(f) for f in hooks.worktrees(project)]
+
+
+def hooks_in_place(rows, copy_root: Path, person: str, mode: str) -> bool:
+    return all(r["installed"] and r.get("copy") == str(copy_root) and r.get("person") == person
+               and r.get("mode") == mode for r in rows)
+
+
+def install_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = hooks.main(["install", str(project), "--copy", str(copy_root), "--person", person,
+                           "--mode", mode])
+    if code != 0:
+        raise StartError(f"the hooks were not installed: {err.getvalue().strip() or out.getvalue().strip()}")
+
+
+# ---- the standing sentence that makes a helper say a signed change back ---------------------------------------
+
+SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
+                     "command they name, what the change means for your task.")
+
+
+def offer_say_back_sentence(project: Path, state: dict) -> bool:
+    """Once per project (answer kept in `state["say_back_sentence"]`: "added", "declined" or "present"):
+    show the standing sentence and ask to put it in the project's `CLAUDE.md`. Only yes or y adds it, as its
+    own paragraph, touching nothing else. True when `state` changed. Needs a terminal to ask; without one it
+    asks nothing and keeps nothing."""
+    if state.get("say_back_sentence"):
+        return False
+    path = project / "CLAUDE.md"
+    try:
+        text = path.read_bytes().decode("utf-8") if path.exists() else None
+    except (OSError, UnicodeDecodeError):
+        say(f"Could not read {path}, so the say-back sentence was not offered; add it by hand: {SAY_BACK_SENTENCE}")
+        return False
+    if text is not None and SAY_BACK_SENTENCE in " ".join(text.split()):   # wrapped or spaced differently by hand
+        state["say_back_sentence"] = "present"
+        return True
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        say(f"Not asked (no terminal): to make helpers record what a signed change means for them, add this "
+            f"sentence to {path}: {SAY_BACK_SENTENCE}")
+        return False
+    say("A helper records its own one-line reading of a signed change only when the project's instructions "
+        "ask it to. This is the sentence:")
+    say(f"  {SAY_BACK_SENTENCE}")
+    verb = "Add this sentence to" if text is not None else "Create the file and add this sentence to"
+    if ask(f"{verb} {path}? (yes/no) ").lower() not in ("yes", "y"):
+        state["say_back_sentence"] = "declined"
+        say(f"Nothing was added. To add it by hand later, put that sentence in {path} as its own paragraph.")
+        return True
+    crlf = (text or "").count("\r\n")
+    eol = "\r\n" if crlf > (text or "").count("\n") - crlf else "\n"   # the file's own line ending
+    if not text:
+        new = SAY_BACK_SENTENCE + eol
+    else:
+        ends = text[len(text.rstrip("\r\n")):].count("\n")   # blank lines are kept, never removed
+        new = text + ("" if ends >= 2 else eol if ends == 1 else eol * 2) + SAY_BACK_SENTENCE + eol
+    try:
+        path.write_bytes(new.encode("utf-8"))
+    except OSError as e:
+        raise StartError(f"could not write {path}: {e}; the sentence was not added") from None
+    state["say_back_sentence"] = "added"
+    say(f"Added the sentence to {path}. That changed a file in your repo: helpers in other worktrees see it only "
+        "once it is committed and in their checkout, and you commit it yourself.")
+    return True
+
+
+# ---- the closing words ---------------------------------------------------------------------------------
+
+def command_line(home: Home, extra: str = "") -> str:
+    """The start command with the home named, so it works pasted into a terminal in any folder."""
+    parts = [shlex.quote(str(START_SCRIPT)), "--home", shlex.quote(str(home.root))]
+    if extra:
+        parts.append(extra)
+    return " ".join(parts)
+
+
+def has_version(copy_root: Path) -> bool | None:
+    """Whether the copy's change log already holds a signed Version (read only; the same entries
+    the app's list is made from); None when the log cannot be read."""
+    try:
+        raw = (copy_root / "changes.jsonl").read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in raw.split("\n")[:-1]:
+        try:
+            entry = json.loads(line)
+            if entry["kind"] in ("own", "received") and entry["record"]["action"]["action"] == "change_of_mind":
+                return True
+        except (ValueError, KeyError, TypeError):
+            continue
+    return False
+
+
+def next_step_line(has: bool | None) -> str:
+    if has is None:
+        return ("Next, in the app: sign your next change in New change (the idea's first version, if none is "
+                "signed yet). Nothing has been signed for you.")
+    if has:
+        return "The app is ready for the next change: write and sign it in New change. Nothing has been signed for you."
+    return "Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you."
+
+
+def closing_words(home: Home, state: dict, up: int, page: int, rows) -> list[str]:
+    copy_root = home.copy
+    have = sum(1 for r in rows if r["installed"])
+    try:
+        claim = hooks.claim_command(copy_root)
+    except Exception:
+        claim = (f'python -m gatekeeper.hooks claim --copy {shlex.quote(str(copy_root))} '
+                 '--choice PART_ID "task title"')
+    return [
+        "",
+        f"Ready. The kit is running for {state['person']} on this laptop.",
+        "",
+        f"  The app:         http://localhost:{state['port']}/   (the New change screen: http://localhost:{state['port']}/#/new)",
+        f"  up (gatekeeper): running, process id {up}",
+        f"  Page server:     running, process id {page}",
+        f"  The copy folder: {copy_root}",
+        f"  Hooks:           {have} of {len(rows)} working folders of {state['project']}, in {state['mode']} mode",
+        f"  Logs:            {home.logs}",
+        "",
+        next_step_line(has_version(copy_root)),
+        "",
+        "What a helper does next. Before it works, it takes a task, with this command in its working folder:",
+        f"  {claim}",
+        "A helper's work is recorded only after it has taken a task this way.",
+        "",
+        f"To stop everything this started (from any folder): {command_line(home, '--stop')}",
+        f"After a restart of this laptop, run the same command again (from any folder of {state['project']}): "
+        f"cd {shlex.quote(state['project'])} && {command_line(home)}",
+    ]
+
+
+# ---- stopping ----------------------------------------------------------------------------------------
+
+def stop_everything(home: Home) -> int:
+    """Stop this project's page server and `up` by the rule in CLAUDE.md: the process id from its
+    file, only if the file says it is up and `ps` shows that program with this copy folder; then
+    SIGTERM. A check that fails stops nothing and says so. Never by name or pattern."""
+    if not home.root.is_dir():
+        raise StartError(f"nothing was started with this --home ({home.root}); nothing to stop")
+    problems = 0
+    for label, state_path, finder in (("The page server", home.page, lambda: page_pid(home)),
+                                       ("up", home.copy / "state.json", lambda: up_pid(home.copy))):
+        try:
+            state = read_json(state_path)
+        except StartError as e:
+            say(f"{label}: {e}; stopped nothing of it")
+            problems += 1
+            continue
+        if not state or state.get("up") is not True:
+            say(f"{label}: not running (its file does not say it is up).")
+            continue
+        pid = finder()
+        if pid is None:
+            say(f"{label}: its file says it is up, but process {state.get('pid')} is not that program "
+                f"running on {home.copy}; stopped nothing of it. If it died, run the start command again.")
+            problems += 1
+            continue
+        try:
+            os.kill(pid, 15)
+        except ProcessLookupError:
+            pass   # it ended between the check and the stop: that is what was asked for
+        except OSError as e:
+            say(f"{label}: could not stop process id {pid} ({e.strerror or e}); stopped nothing more of it.")
+            problems += 1
+            continue
+        if not wait_until(lambda: pid_gone(pid), 90):
+            say(f"{label}: sent it a stop (process id {pid}) but it is still running; stopped nothing more of it.")
+            problems += 1
+            continue
+        if label == "The page server":
+            write_json(home.page, {**state, "up": False})
+        say(f"{label}: stopped (process id {pid}).")
+    return 1 if problems else 0
+
+
+# ---- the run -----------------------------------------------------------------------------------------
+
+def run(args) -> int:
+    project = project_of(Path.cwd())
+    home = Home(Path(args.home).expanduser().resolve() if args.home else default_home(project))
+    if args.stop:
+        return stop_everything(home)
+    if args.port is not None:
+        check_port(args.port)
+    check_wait_seconds(args.wait_seconds)
+    key_path = Path(args.key).expanduser().resolve() if args.key else None
+    saved = read_json(home.state)
+
+    # -- what this run is about, from the saved state first --
+    person = args.person or (saved or {}).get("person")
+    if saved and args.person and args.person != saved["person"]:
+        raise StartError(f"this project's kit is set up for {saved['person']!r}, so {args.person!r} cannot be "
+                         "used with it (the person's slip is bound to the name); nothing was changed")
+    if saved and key_path and str(key_path) != saved["key"]:
+        raise StartError(f"this project's kit uses the owner key at {saved['key']}, not {key_path}; "
+                         "nothing was changed")
+    if saved and args.port and args.port != saved["port"]:
+        raise StartError(f"this project's page is on port {saved['port']} and keeps it (the passkey is tied "
+                         f"to that address), so --port {args.port} cannot be used; nothing was changed")
+    if saved and saved.get("project") != str(project):
+        raise StartError(f"{home.root} belongs to the project at {saved.get('project')}; nothing was changed")
+    if person is None:
+        need_terminal("ask your name")
+        person = ask(f"Your name, for the signature on your changes (lowercase, like maya): ")
+    person = check_person(person)
+    key_path = key_path or Path(saved["key"] if saved else default_key_path())
+    mode = args.mode or (saved or {}).get("mode") or DEFAULT_MODE
+    copy_name = f"{person}{COPY_SUFFIX}"
+    helper = f"{copy_name}{HELPER_SUFFIX}"
+    if saved and (saved.get("copy") != copy_name or saved.get("helper") != helper):
+        raise StartError(f"{home.state} names a different copy; nothing was changed")
+
+    # -- every check before anything is made --
+    if (home.copy / "copy.toml").exists() and not key_path.exists():
+        try:
+            made_with = keys.key_id(keys.load_public_key(home.copy / "owner.pub"))
+            made_with = f" (key id {made_with})"
+        except Exception:
+            made_with = ""
+        raise StartError(
+            f"The copy at {home.copy} exists, but there is no owner key at {key_path}. The copy was made with "
+            f"the owner key whose public key file is {home.copy / 'owner.pub'}{made_with}, "
+            "and this command will not make a new key for an existing copy, so nothing was changed. Put the key file "
+            "back at the saved path above, or start a new copy with a new --home.")
+    key_present = check_owner_key(key_path)
+    pub_path = key_path.parent / "owner.pub"
+    copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
+    page_running = page_pid(home)
+    if saved:
+        port = saved["port"]
+        if page_running is None and not port_is_free(port):
+            raise StartError(
+                f"Port {port} is taken by something else. This project's passkey is tied to "
+                f"http://localhost:{port}, so a different port would make every signature fail; nothing was "
+                f"changed. Close what uses port {port} and run the same command again.")
+    else:
+        port = args.port or first_free_port()
+        if not port_is_free(port):
+            raise StartError(f"port {port} is taken by something else; pick another with --port")
+
+    # -- make --
+    home.root.mkdir(parents=True, exist_ok=True)
+    os.chmod(home.root, 0o700)
+    home.shared.mkdir(exist_ok=True)
+    home.logs.mkdir(exist_ok=True)
+    if not key_present:
+        make_owner_key(key_path)
+    state = {"version": 1, "project": str(project), "person": person, "copy": copy_name, "helper": helper,
+             "port": port, "key": str(key_path), "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
+             "shared": str(home.shared)}
+    if saved and saved.get("say_back_sentence"):
+        state["say_back_sentence"] = saved["say_back_sentence"]
+    if not copy_exists:
+        make_copy(home, copy_name, pub_path)
+    copy = Copy.open(home.copy)
+    make_graph_once(copy)
+    origin = f"http://localhost:{port}"
+    person_slip = person_slip_of(copy, person, origin)   # before anything starts or is saved: one for another address stops here
+    if saved != state:
+        write_json(home.state, state)
+
+    started_page = False
+    if page_running is None:
+        page_running = start_page_server(home, port, person)
+        started_page = True
+        say(f"Started the page server at {origin}/ (process id {page_running}).")
+
+    # -- the passkey and the two slips --
+    book, _errors = copy_mod.load_slipbook(copy)
+    helper_slip = book.current(helper)
+    jobs: list[tuple[str, bytes]] = []   # (what, slip text) to sign together with one passphrase
+    if person_slip is None:
+        check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
+        url = f"{origin}/#/new"
+        say(f"Next: make your passkey. Open {url} in your browser and choose \"Make a passkey for this laptop\".")
+        if args.no_open:
+            say("(--no-open: nothing was opened for you.)")
+        else:
+            open_in_browser(url)
+            started_page = False
+        say("Waiting for it. Press Ctrl-C to stop; the next run carries on from here.")
+        requests = wait_for_admission(copy, person, origin, args.wait_seconds)
+        _found, data, _der = choose_admission(requests, lambda: fresh_requests(copy, person, origin))
+        text = slips.person_slip_text(person, carrier_public_b64(copy, person), copy.name, data["passkey"],
+                                      data["credential"], data["origin"], copy.kinds)
+        jobs.append((person, text.encode("utf-8")))
+    elif started_page and not args.no_open:
+        open_in_browser(f"{origin}/#/new")
+    wanted = canonical_lines(hooks.SLIP_LINES, copy.kinds)
+    if helper_slip is None:
+        text = helper_slip_text(helper, carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES)
+        slips.parse_slip(text, kinds=copy.kinds)   # an unusable slip is found before the passphrase is asked
+        jobs.append((helper, text))
+    elif {g.line() for g in helper_slip.grants} != wanted:
+        say(f"Note: the helper's slip in this copy is older than this code's list of lines, so some of what "
+            f"the hooks record may be refused. Start a new copy with a new --home to get the new list.")
+    if jobs:
+        sigs = sign_with_owner_key(key_path, [data for _name, data in jobs])
+        for (name, data), sig in zip(jobs, sigs):
+            try:
+                copy_mod.install_slip(copy, data, sig)
+            except slips.SlipError as e:
+                raise StartError(f"the slip for {name} was not installed: {e}") from None
+            say(f"Signed and installed the slip for {name}.")
+
+    # -- up, after both slips are in --
+    up = up_pid(home.copy)
+    if up is None:
+        up = start_up(home, copy, helper)
+        say(f"Started up for {helper} (process id {up}).")
+
+    # -- hooks --
+    rows = hook_rows(project)
+    if not hooks_in_place(rows, home.copy, person, mode):
+        install_hooks(project, home.copy, person, mode)
+        rows = hook_rows(project)
+        say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
+
+    if offer_say_back_sentence(project, state):
+        write_json(home.state, state)
+
+    for line in closing_words(home, state, up, page_running, rows):
+        say(line)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="start",
+        description="From a finished ./setup to the kit running for you and your AI helpers. Run it in your "
+                    "project's folder. Safe to run again.")
+    p.add_argument("--person", metavar="NAME", help="your name (asked once, then kept)")
+    p.add_argument("--key", metavar="PATH", help=f"the owner key (default {default_key_path()})")
+    p.add_argument("--home", metavar="DIR", help="where this project's copy, shared folder and logs live "
+                   "(default under ~/.local/share/%s)" % PRODUCT_NAME)
+    p.add_argument("--mode", choices=hooks.MODES, help=f"what the hooks do (default {DEFAULT_MODE}; kept)")
+    p.add_argument("--port", type=int, metavar="N", help=f"the page's port on the first run (default: the first "
+                   f"free one from {FIRST_PORT}; kept for good)")
+    p.add_argument("--no-open", action="store_true", help="do not open the browser; just print the address")
+    p.add_argument("--wait-seconds", type=float, default=WAIT_PASSKEY_SECONDS, metavar="N",
+                   help=f"how long to wait for your passkey (default {WAIT_PASSKEY_SECONDS})")
+    p.add_argument("--stop", action="store_true", help="stop this project's page server and up, and nothing else")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return run(args)
+    except StartError as e:
+        print(str(e), file=sys.stderr, flush=True)
+        return 1
+    except KeyboardInterrupt:
+        print("Stopped. Nothing is half done that the next run cannot carry on from.", file=sys.stderr, flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

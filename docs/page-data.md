@@ -44,6 +44,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--p
 - `GET /api/changes/<id>`: `change(id)`; 404 when the id is unknown.
 - `GET /api/helpers`: `helpers()`.
 - `GET /api/graph` and `GET /api/graph?version=<id>`: `graph()`; 404 when the version is unknown.
+- `GET /api/passkey`: where the page server's `--person` passkey stands (`state` `none`, `waiting` or `admitted`, the newest request's or the admitted slip's `fingerprint`, and `slip_origin`). It reads files under `DIR/admission/` and the slips, not the graph; 503 without a `--person`. A page never labels its `fingerprint` as the person's own, since it can be a request any program on the laptop posted (`docs/app-writes.md`, "Where the person's passkey stands").
 - `GET /api/assistant`: `{"source": "key" | "relay" | "none", "model": "<model name>", "relay_host": "<host>" | null}`, where a Notes suggestion would come from. It never carries a key.
 - `GET /api/suggestions`: the saved suggestions, newest first (`id`, `created_at`, `status`, `version`, `first_line`) and a `coverage` line. `GET /api/suggestions/<id>`: one saved suggestion, with its `status` (`writing`, `ready` or `failed`); 404 for an unknown id. These read files under `DIR/suggestions/`, not the graph. `POST /api/suggestions` starts one (`docs/app-writes.md`; what the assistant is, `docs/assistant.md`).
 
