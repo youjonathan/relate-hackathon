@@ -327,6 +327,16 @@ def run(args):
                 steps = (get_json(port3, "/api/demo").get("demo") or {}).get("steps") or []
                 return any(s["state"] == "run it again" for s in steps)
             wait_until(story_in, "the demo story (step 2 'run it again') in /api/demo", 60, 0.3)
+            # the review of a draft is asked of a running gatekeeper (`up`) on the copy; it signs nothing here
+            shared = tempfile.mkdtemp(prefix="screen-stills-shared-", dir=os.environ.get("TMPDIR") or "/tmp")
+            folders.append(shared)
+            up = start("gatekeeper (up) on the third copy",
+                       ["-m", "gatekeeper", "up", os.path.join(folder3, "maya"), "--shared", shared, "--helper", "maya-helper"],
+                       log_path=os.path.join(folder3, "up.log"))
+            wait_until(lambda: up.poll() is not None or os.path.exists(os.path.join(folder3, "maya", "gatekeeper.sock")),
+                       "the gatekeeper's socket", 30, 0.2)
+            if up.poll() is not None:
+                raise Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder3, "up.log")).read()[-300:])
             context, page = new_page(port3)
             take(page, out, "demo", "#/demo", {"sel": [".dm-step"]}, port3, errors)
             # a cut drafted, never signed: Dashboard dropped, the review step open (nothing is sent but the draft)
