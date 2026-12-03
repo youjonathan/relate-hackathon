@@ -13,8 +13,8 @@ from test_pageserver import run_app
 
 SCREEN = "screen-demo.js"
 UNDER = []
-WORKED_NO_PROJECT = "no new work, no file touched for the first time and no signed change in the change log since the run (this laptop's files were not compared)"
-WORKED_PROJECT = "no new work, no file touched for the first time and no signed change in the change log since the run, and no recorded file in the project's working folders on this laptop newer than the run"
+WORKED_NO_PROJECT = "no new work and no file touched for the first time under this step, and, in the change log since the run, no signed change that drops a part under it, adds a part under its parts or adds a need from a part under it (this laptop's files were not compared)"
+WORKED_PROJECT = "no new work and no file touched for the first time under this step, and, in the change log since the run, no signed change that drops a part under it, adds a part under its parts or adds a need from a part under it; and no recorded file under it newer than the run in the project's working folders on this laptop (in a linked working folder, newer than that folder's own creation too)"
 LOG = "the change log"
 FILE_TIME = "on this laptop, by the file's modification time"
 CANNOT = ["Edits to recorded files made on other laptops.", "Whether the demo really still works."]
@@ -46,7 +46,8 @@ STEPS = [
         {"kind": "file changed on this laptop", "source": FILE_TIME, "file": "src/match.py", "folder": "/work/app-wt", "at": "2026-11-28T11:27:00Z", "run_at": "2026-11-28T11:20:00Z"}]),
     step(4, "s4", "Open the reports", "never run", parts=("c-auth",)),
 ]
-DEADLINE = {"at": "2026-12-05T17:00:00Z", "hours_left": 129.3, "line": "Deadline 2026-12-05T17:00:00Z: 129.3 hours left."}
+DEADLINE = {"at": "2026-12-05T17:00:00Z", "hours_left": 129.3, "minutes_left": 7758, "seconds_left": 465480, "passed": False,
+            "span": "129.3 hours", "line": "Deadline 2026-12-05T17:00:00Z: 129.3 hours left."}
 
 
 def answer(steps=None, deadline=DEADLINE, compared=False, person="maya", demo=True, parts=None, **kw):
@@ -184,13 +185,13 @@ def test_a_never_run_step_says_nobody_signed_it_and_can_be_run():
 def test_a_worked_step_says_who_when_and_what_worked_means_without_a_project_folder():
     row = text(step_rows(run()["screen"])[1])
     assert "Signed as worked by Maya at 28 Nov, 11:20." in row
-    assert "Worked means: no new work, no file touched for the first time and no signed change in the change log since the run (this laptop's files were not compared)." in row
+    assert "Worked means: " + WORKED_NO_PROJECT + "." in row
 
 
 def test_a_worked_step_with_a_project_folder_says_that_files_were_compared():
     ans = answer(steps=[step(1, "s1", "Open the calendar", "worked", run=RUN1, worked_means=WORKED_PROJECT)], compared=True)
     out = run(ans)
-    assert "no recorded file in the project's working folders on this laptop newer than the run" in text(out["screen"])
+    assert "no recorded file under it newer than the run in the project's working folders" in text(out["screen"])
     assert "This laptop's files were compared with the run times, in /work/shop." in text(out["screen"])
     assert "were not compared" not in text(out["screen"])
 
@@ -233,7 +234,7 @@ def test_work_with_no_recorded_agent_is_not_given_the_helpers_identity_as_its_ag
 
 def test_recorded_files_missing_from_the_project_folder_are_named():
     s = step(1, "s1", "x", "worked", run=RUN1, files_missing=["gone.py"])
-    assert "Recorded files that are not in the project folder: gone.py." in text(run(answer(steps=[s]))["screen"])
+    assert "Recorded files that are in none of the project's working folders: gone.py." in text(run(answer(steps=[s]))["screen"])
 
 
 def test_what_this_cannot_see_is_folded_away_and_lists_the_answers_lines():
@@ -251,20 +252,29 @@ def test_the_summary_counts_the_states_and_claims_nothing_more():
 
 # ---- the deadline ----
 
+def dl(span, passed, seconds, **kw):
+    return dict({"at": "2026-12-05T17:00:00Z", "hours_left": 0.0, "minutes_left": 0, "seconds_left": seconds,
+                 "passed": passed, "span": span, "line": "x"}, **kw)
+
+
 def test_the_deadline_line_set_unset_passed_and_unreadable():
     assert "129.3 hours left to the demo deadline, 5 Dec, 17:00." in text(run()["screen"])
-    one = dict(DEADLINE, hours_left=1.0)
-    assert "1 hour left to the demo deadline" in text(run(answer(deadline=one))["screen"])
     unset = {"at": None, "hours_left": None, "line": "No deadline is set for this demo."}
     assert "No deadline is set for this demo." in text(run(answer(deadline=unset))["screen"])
-    passed = {"at": "2026-11-28T09:00:00Z", "hours_left": -2.5, "line": "x"}
+    passed = dl("2.5 hours", True, -9000, at="2026-11-28T09:00:00Z")
     assert "The demo deadline passed 2.5 hours ago (28 Nov, 09:00)." in text(run(answer(deadline=passed))["screen"])
-    near = {"at": "2026-12-05T17:00:00Z", "hours_left": 0.0, "minutes_left": -2, "line": "x"}
-    assert "The demo deadline passed 2 minutes ago (5 Dec, 17:00)." in text(run(answer(deadline=near))["screen"])
-    soon = dict(near, hours_left=0.3, minutes_left=17)
-    assert "17 minutes left to the demo deadline" in text(run(answer(deadline=soon))["screen"])
+    assert "The demo deadline passed 2 minutes ago (5 Dec, 17:00)." in text(run(answer(deadline=dl("2 minutes", True, -120)))["screen"])
+    assert "17 minutes left to the demo deadline" in text(run(answer(deadline=dl("17 minutes", False, 1020)))["screen"])
     odd = {"at": "soon", "hours_left": None, "line": "Deadline soon (not a time I can read)."}
     assert "Deadline soon (not a time I can read)." in text(run(answer(deadline=odd))["screen"])
+
+
+def test_the_deadline_screen_says_the_servers_words_near_the_moment():
+    # 20 seconds after: passed; 40 seconds before: less than a minute (never "1 minute"); rounded fields do not decide
+    after = text(run(answer(deadline=dl("less than a minute", True, -20)))["screen"])
+    assert "passed less than a minute ago" in after and "left to the demo deadline" not in after
+    before = text(run(answer(deadline=dl("less than a minute", False, 40, minutes_left=1)))["screen"])
+    assert "less than a minute left to the demo deadline" in before and "1 minute" not in before
 
 
 # ---- "I ran it and it worked" ----

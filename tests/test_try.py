@@ -63,7 +63,7 @@ def test_try_prints_the_demo_section_after_the_others():
     assert [s.split("  [")[1] for s in steps] == ["broken by a cut]", "worked]", "run it again]", "never run]"]
     assert [s[2] for s in steps] == ["3", "1", "2", "4"]  # broken first, then the demo's order
     assert "broken: 'Reminders' needs 'Google sign-in': 'Google sign-in' was cut by maya at 2026-11-28T11:02:00Z" in demo
-    assert "last run: maya at 11:22:30, and no new work, no file touched for the first time and no signed change in the change log since the run" in demo
+    assert "last run: maya at 11:22:30, and no new work and no file touched for the first time under this step" in demo
     assert "last run: maya at 11:24:10" in demo
     assert "changed since the run: file filters.py touched for the first time by 'Dashboard filters' (priya-claude-2)" in demo
     assert "changed since the run: new work 'Dashboard filters' for 'Dashboard', taken by priya-claude-2" in demo

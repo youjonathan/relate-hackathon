@@ -341,9 +341,10 @@ class AppWrites:
 
     def _breaks(self, st: changes.Statement) -> tuple[dict | None, str | None]:
         """What the draft's cut would do to the idea's current demo (`demostate.cut_breaks`):
-        `({"break", "run_again", "already_broken"}, note)`. The first is None only when the idea has
-        no Demo. `note` is one plain line or None: why the cut could not be read against the demo, or
-        that it was read against both of the idea's current versions."""
+        `({"break", "run_again", "already_broken"}, note)`. The first is None when the idea has no
+        Demo (the note is None) or when the cut cannot be read against it (the note says why).
+        `note` is one plain line or None: why the cut could not be read, or that it was read against
+        all of the idea's current versions when there are several."""
         def ask():
             reader = demostate.Reader(self.data.conn)
             if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": st.idea})) is None:
@@ -354,7 +355,7 @@ class AppWrites:
                                            needs=[(n.part, n.needs) for n in st.needs])
             except demostate.DemoStateError as e:
                 return None, f"This cut could not be read against the demo steps: {e}."
-            note = ("This cut was read against both current versions of the idea."
+            note = (f"This cut was read against all {len(cut['versions'])} current versions of the idea."
                     if len(cut["versions"]) > 1 else None)
             return {"break": cut["breaks"], "run_again": cut["run_again"],
                     "already_broken": cut["already_broken"]}, note

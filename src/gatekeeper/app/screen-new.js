@@ -19,7 +19,7 @@
       draft: null,         // { id, statement } as the server returned it
       preview: null,       // the preview's answer (null for an idea's first version)
       breaks: null,        // the preview's read of the demo steps a cut breaks (null: no demo steps yet, or see breaksNote)
-      breaksNote: '',      // one plain line beside it: why the cut could not be read, or that both current versions were read
+      breaksNote: '',      // one plain line beside it: why the cut could not be read, or that all current versions were read
       needs: [], needOpen: {},   // step 1: [{ from, to }] (refs 'p:<part id>' | 'n:<added part's key>'), and the open pickers
       pk: null,            // the passkey panel: { open, working, result, error }
       pass: null,          // what GET /api/passkey last said: { person, state, fingerprint, slip_origin }

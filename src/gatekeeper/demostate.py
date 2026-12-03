@@ -29,7 +29,8 @@ CANNOT_SEE = (
     "Files no task recorded: no `claim`, Codex or OpenCode helpers, and Bash edits that Claude Code "
     "did not report.",
     "Code a part depends on that is not recorded under it.",
-    "A NEEDS link a helper adds under its slip: it is in the graph, but it is not read here.",
+    "A NEEDS link added through a helper's slip is never named as a change since the run (a need "
+    "added by a signed change is). A helper's link does still count for \"broken by a cut\".",
     "Whether the demo really still works.",
     "A file's time can move for a checkout or a rebase, which errs towards \"run it again\".",
 )
@@ -191,20 +192,29 @@ def _span(minutes: float) -> str:
 
 
 def deadline_line(deadline: str | None, now) -> dict:
-    """`{"at", "hours_left", "minutes_left", "line"}`: the demo's deadline and the time left to it
-    from `now` (negative when it has passed); all but `line` are None when there is no deadline or
-    it cannot be read. The line says minutes within the last hour either side of the deadline, hours
-    beyond, and how long ago once it has passed: never "-0" or "0 hours left"."""
+    """`{"at", "hours_left", "minutes_left", "seconds_left", "passed", "span", "line"}`: the demo's
+    deadline and the time left to it from `now`. `seconds_left` is exact and negative once the
+    deadline has passed; `passed` says whether it has (`seconds_left < 0`, so at the very second it
+    is not yet passed); `span` is the length of time in words ("less than a minute", "5 minutes",
+    "2.5 hours"), the same words whether it is left or ago, and `line` is the sentence made from them.
+    The screen says `span` and `passed` as they are, so the command and the screen never differ.
+    `hours_left` and `minutes_left` are rounded (to a tenth of an hour, to a minute), so they are 0
+    for a while on either side of the deadline: use `passed` and `seconds_left` for which side it is
+    on. All but `line` are None when there is no deadline or it cannot be read."""
+    none = {"at": None, "hours_left": None, "minutes_left": None, "seconds_left": None, "passed": None,
+            "span": None}
     if not deadline:
-        return {"at": None, "hours_left": None, "minutes_left": None, "line": "No deadline is set for this demo."}
+        return {**none, "line": "No deadline is set for this demo."}
     due = _epoch(deadline)
     if due is None:
-        return {"at": deadline, "hours_left": None, "minutes_left": None,
-                "line": f"Deadline {deadline} (not a time I can read)."}
-    minutes = (due - _as_datetime(now).timestamp()) / 60
+        return {**none, "at": deadline, "line": f"Deadline {deadline} (not a time I can read)."}
+    seconds = due - _as_datetime(now).timestamp()
+    minutes = seconds / 60
+    passed = seconds < 0
     span = _span(abs(minutes))
-    line = (f"Deadline {deadline}: {span} left." if minutes >= 0 else f"Deadline {deadline}: passed {span} ago.")
-    return {"at": deadline, "hours_left": round(minutes / 60, 1) or 0.0, "minutes_left": round(minutes), "line": line}
+    line = f"Deadline {deadline}: passed {span} ago." if passed else f"Deadline {deadline}: {span} left."
+    return {"at": deadline, "hours_left": round(minutes / 60, 1) or 0.0, "minutes_left": round(minutes),
+            "seconds_left": round(seconds), "passed": passed, "span": span, "line": line}
 
 
 # ---- the graph -----------------------------------------------------------------------------
@@ -593,14 +603,88 @@ def working_folders(project) -> list[Path]:
     return [main] + [f for f in hooks.worktrees(main) if f != main]
 
 
-def _file_times(graph: _Graph, log: _Log, works: set[str], flagged: set[str], run_at: str, folders) -> tuple[list[dict], list[str]]:
+BORN_MARGIN = 5.0   # seconds: git writes a new worktree's files a moment after it makes the admin folder
+
+
+def _worktree_born(folder: Path) -> float | None:
+    """When git made a linked working folder (a worktree): the earliest of the creation time of its
+    admin folder (`<main .git>/worktrees/<name>`, found from the `gitdir:` line of the folder's own
+    `.git` file; where the system keeps a creation time, `st_birthtime`) and the modification times
+    of the two files git writes there once, `gitdir` and `commondir`. (The admin folder's own
+    modification time is not used: git moves it at every index write.) None for a folder whose
+    `.git` is a folder (the main one), or when the admin folder cannot be found."""
+    dot_git = folder / ".git"
+    try:
+        if not dot_git.is_file():
+            return None
+        first = dot_git.read_text(encoding="utf-8").strip().splitlines()[0]
+        if not first.startswith("gitdir:"):
+            return None
+        admin = Path(first[len("gitdir:"):].strip())
+        if not admin.is_absolute():
+            admin = folder / admin
+        admin = admin.resolve()
+        times = []
+        born = getattr(admin.stat(), "st_birthtime", None)
+        if born is not None:
+            times.append(born)
+        for name in ("gitdir", "commondir"):
+            try:
+                times.append((admin / name).stat().st_mtime)
+            except OSError:
+                pass
+        return min(times) if times else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class _FileTimes:
+    """One answer's look at the recorded files: each file id's path read once, each (working folder,
+    path) looked up once however many steps record it, and each linked folder's birth read once.
+    A file counts in the main folder (the first) when it is newer than the run, and in any other
+    folder only when it is newer than both the run and the folder's own creation (plus a margin)."""
+
+    def __init__(self, graph: _Graph, folders):
+        self.graph, self.folders = graph, [Path(f) for f in folders]
+        self.floor = {f: (None if i == 0 else _worktree_born(f)) for i, f in enumerate(self.folders)}
+        self.paths: dict[str, str | None] = {}
+        self.times: dict[tuple[Path, str], float | None] = {}
+        self.lookups = 0   # stat calls made: one per folder and path, however many steps
+
+    def path_of(self, ids) -> dict[str, str | None]:
+        new = sorted(set(ids) - set(self.paths))
+        if new:
+            found = {r["id"]: r["path"] for r in self.graph.reader(FILE_PATHS, {"ids": new})}
+            for i in new:
+                self.paths[i] = found.get(i)
+        return {i: self.paths[i] for i in ids}
+
+    def mtime(self, root: Path, path: str) -> float | None:
+        key = (root, path)
+        if key not in self.times:
+            self.lookups += 1
+            try:
+                target = (root / path).resolve()
+                target.relative_to(root)
+                self.times[key] = target.stat().st_mtime
+            except (OSError, ValueError):
+                self.times[key] = None
+        return self.times[key]
+
+    def newer(self, root: Path, mtime: float, run_epoch: float) -> bool:
+        born = self.floor[root]
+        return mtime > run_epoch and (born is None or mtime > born + BORN_MARGIN)
+
+
+def _file_times(graph: _Graph, log: _Log, works: set[str], flagged: set[str], run_at: str, files: _FileTimes) -> tuple[list[dict], list[str]]:
     """Files recorded under the step (and not already named as a new file) whose modification time
-    in any working folder of the project is later than the run: (items, paths that are in none of
-    the folders). A file edited in two folders gives one item for each."""
+    in any working folder of the project is later than the run (and, in a linked folder, than that
+    folder's own creation): (items, paths that are in none of the folders). A file edited in two
+    folders gives one item for each."""
     ids = sorted({f for w, f, _ in log.changed if w in works} - flagged)
     if not ids:
         return [], []
-    paths = {r["id"]: r["path"] for r in graph.reader(FILE_PATHS, {"ids": ids})}
+    paths = files.path_of(ids)
     run_epoch = _epoch(run_at)
     items, missing = [], []
     for f in ids:
@@ -608,15 +692,12 @@ def _file_times(graph: _Graph, log: _Log, works: set[str], flagged: set[str], ru
         if path is None:
             continue
         found = False
-        for root in folders:
-            try:
-                target = (root / path).resolve()
-                target.relative_to(root)
-                mtime = target.stat().st_mtime
-            except (OSError, ValueError):
+        for root in files.folders:
+            mtime = files.mtime(root, path)
+            if mtime is None:
                 continue
             found = True
-            if run_epoch is not None and mtime > run_epoch:
+            if run_epoch is not None and files.newer(root, mtime, run_epoch):
                 items.append({"kind": "file changed on this laptop", "source": FILE_TIME_SOURCE, "file": path,
                               "folder": str(root), "at": _iso(mtime), "run_at": run_at})
         if not found:
@@ -649,10 +730,13 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
             newest[r["step"]] = r
     log = _Log(labels.read_log(changes_path))
     folders = working_folders(project) if project is not None else []
-    read = ("no new work, no file touched for the first time and no signed change in the change log "
-            "since the run")
-    worked_means = (f"{read}, and no recorded file in the project's working folders on this laptop newer "
-                    f"than the run" if project is not None else
+    file_times = _FileTimes(graph, folders) if project is not None else None
+    read = ("no new work and no file touched for the first time under this step, and, in the change log "
+            "since the run, no signed change that drops a part under it, adds a part under its parts or "
+            "adds a need from a part under it")
+    worked_means = (f"{read}; and no recorded file under it newer than the run in the project's working "
+                    f"folders on this laptop (in a linked working folder, newer than that folder's own "
+                    f"creation too)" if project is not None else
                     f"{read} (this laptop's files were not compared)")
     out = []
     for step in graph.steps:
@@ -681,7 +765,7 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
                 items, works = _changes_since(graph, log, run_rec, ids, graph.titles)
                 if project is not None:
                     flagged = {i["file_id"] for i in items if i["kind"] == "new file"}
-                    times, answer["files_missing"] = _file_times(graph, log, works, flagged, run["at"], folders)
+                    times, answer["files_missing"] = _file_times(graph, log, works, flagged, run["at"], file_times)
                     items = sorted(items + times, key=lambda i: (i["at"], i["kind"]))
                 paths = _name_all(graph, log, FILE_PATHS, (i["file_id"] for i in items if i["kind"] == "new file"),
                                   "path")
