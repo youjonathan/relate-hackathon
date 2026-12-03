@@ -97,9 +97,9 @@ def play_lines(folder, root, **kw):
 
 def test_play_takes_every_saved_record(tmp_path):
     summary, lines = play_lines(EXAMPLE, tmp_path / "root")
-    assert summary.total == len(lines) == 87 and summary.ok
-    assert summary.count("received") == 87
-    assert summary.lines()[0].startswith("Played 87 of 87 saved records into maya-replay: 87 accepted, 0 refused, 0 stopped")
+    assert summary.total == len(lines) == 89 and summary.ok
+    assert summary.count("received") == 89
+    assert summary.lines()[0].startswith("Played 89 of 89 saved records into maya-replay: 89 accepted, 0 refused, 0 stopped")
     assert lines[0].startswith("11:00:00  maya") and "signs version-maya-1" in lines[0]
     assert [l[:8] for l in lines] == sorted(l[:8] for l in lines)
 
@@ -140,14 +140,14 @@ def test_two_plays_agree_step_for_step(tmp_path):
     def logged(path):
         return [(e["kind"], e["record"]["copy"], e["record"]["seq"]) for e in
                 (json.loads(l) for l in (path / "changes.jsonl").read_text().splitlines())]
-    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 87
+    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 89
 
 
 def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"maya": 18, "priya": 43, "theo": 26}
+        assert gk.positions() == {"maya": 20, "priya": 43, "theo": 26}
     finally:
         gk.close()
 
@@ -173,11 +173,11 @@ def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
     assert "bad signature" in first and " theo " in first
     text = "\n".join(summary.lines())
     assert "stopped" in text and "was not taken" in text and "Not every record was taken" in text
-    assert summary.count("received") < 87
+    assert summary.count("received") < 89
     # nothing of the changed line reached the graph; the other copies' records still arrived
     # (a record whose writer had read the changed one waits for it: it is not refused)
     assert (summary.count("received") + summary.count("stopped") + summary.count("refused")
-            + summary.count("waiting")) == 87
+            + summary.count("waiting")) == 89
 
 
 def test_the_command_exits_1_when_a_record_is_not_taken(tmp_path, capsys):
@@ -237,7 +237,7 @@ def test_play_keeps_to_its_pace_on_a_fake_clock(tmp_path):
     first = t("11:00:00")
     for at, stamp in stamps:
         assert at == pytest.approx(pace.wall(first, t(stamp)), abs=1e-6)
-    assert now[0] == pytest.approx(87.5)  # 90/20 + 10 + 1460/20 = 4.5 + 10 + 73 (the last record is at 11:26:00)
+    assert now[0] == pytest.approx(93.5)  # 90/20 + 10 + 1580/20 = 4.5 + 10 + 79 (the last record is at 11:28:00)
 
 
 @pytest.mark.realtime  # measures the real clock: run with `pytest -m realtime`
