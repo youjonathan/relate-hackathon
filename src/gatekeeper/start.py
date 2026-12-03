@@ -45,6 +45,8 @@ HELPER_SUFFIX = "-helper"
 PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
 PASSPHRASE_TRIES = 3
 HELPER_COMMANDS = ("claude", "codex", "opencode", "cursor-agent", "aider", "gemini")  # what the helper check calls an AI coding helper
+SHELL_MARKER = "/.claude/shell-snapshots/"   # a shell Claude Code starts carries this in its command line
+RUNNERS = re.compile(r"(?i)python(?:\d+(?:\.\d+)*)?|node|bun|deno")   # programs that run a script: look at the script
 HELPER_PATH_END = re.compile(r"/(?:" + "|".join(map(re.escape, HELPER_COMMANDS)) + r")(?:\s+[^/]*)?\Z")
 PARENT_LEVELS = 4   # how many parents up the helper check looks
 HELPER_COMMAND_SHOWN = 80   # how much of a helper's command the check prints
@@ -408,7 +410,13 @@ def start_up(home: Home, copy: Copy, helper: str) -> int:
         return bool(state and state.get("up") is True and state.get("pid") == proc.pid
                     and copy.socket_path.exists())
 
-    wait_until(ready, 180)
+    try:
+        wait_until(ready, 180)
+    except BaseException:   # Ctrl-C included: `up` has no process id kept yet, so stop what was started
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+        raise
     if proc.poll() is not None or up_pid(home.copy) != proc.pid:
         if proc.poll() is None:
             with contextlib.suppress(OSError):
@@ -439,8 +447,8 @@ STOP_HELPERS_FIRST = (
 
 def processes_in(folders: list[Path]) -> list[tuple[int, str, str]] | None:
     """(process id, program name, command) of every process whose working folder is inside one of
-    `folders`, from `lsof` (no sudo, no package; its `c` field is the program name, cut to nine
-    characters); None when `lsof` is missing or fails. Best effort: it sees only what the person's own
+    `folders`, from `lsof` (no sudo, no package; its `c` field is the program name: whole on this Mac, but other
+    systems may cut it, so `looks_like_helper` also takes a cut name); None when `lsof` is missing or fails. Best effort: it sees only what the person's own
     account may see."""
     try:
         done = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpcn"], capture_output=True, text=True, timeout=30)
@@ -467,9 +475,14 @@ def processes_in(folders: list[Path]) -> list[tuple[int, str, str]] | None:
 
 def looks_like_helper(command: str, name: str = "") -> bool:
     """Whether a process is one of `HELPER_COMMANDS`: by its program `name` (as `lsof` or `ps -o comm=`
-    gives it, which does not split at spaces), by the command line's first words (the program's name, or
-    the script's name when a runner such as node starts it), or by the program path ending in the name
-    (a folder name with a space, such as "Application Support", cuts the words)."""
+    gives it, which does not split at spaces), by the command line's program name, by the script's name
+    when a runner (`RUNNERS`: `node`, `python3.12`, `…/MacOS/Python` and so on) starts it, by the program
+    path ending in the name (a folder name with a space, such as "Application Support", cuts the words), or
+    by the marker of a shell Claude Code started (`SHELL_MARKER`).
+    It errs to safe: a program started by full path whose last argument names a helper (for example
+    `/usr/bin/less /Users/x/notes/claude`) is flagged too, and the person is only asked."""
+    if SHELL_MARKER in command:
+        return True
     for h in HELPER_COMMANDS:
         if name and (name == h or (len(name) >= 9 and h.startswith(name))):
             return True
@@ -478,11 +491,13 @@ def looks_like_helper(command: str, name: str = "") -> bool:
     except ValueError:
         words = command.split()
     names = []
-    for w in words[:2]:
-        base = os.path.basename(w)
-        names.append(base.rsplit(".", 1)[0] if base.endswith((".js", ".mjs", ".py")) else base)
-    if words and os.path.basename(words[0]) not in ("node", "bun", "deno", "python", "python3"):
-        names = names[:1]
+    if words:
+        names.append(os.path.basename(words[0]))
+        if RUNNERS.fullmatch(names[0]):
+            script = next((w for w in words[1:] if not w.startswith("-") and w not in ("run", "x")), None)   # `deno run`, `bun run`
+            if script:
+                names.append(os.path.basename(script))
+    names = [n.rsplit(".", 1)[0] if n.endswith((".js", ".mjs", ".cjs", ".ts", ".py")) else n for n in names]
     if any(n in HELPER_COMMANDS for n in names):
         return True
     return command.startswith("/") and HELPER_PATH_END.search(command.split(" -", 1)[0]) is not None
@@ -549,7 +564,9 @@ def check_helpers(project: Path, skip: set[int]) -> None:
                 lines.append((parent, pcmd, f"its child, process id {pid} ({name or 'a process'}), is working in this project"))
     if not helpers:
         say("This check (best effort) found no AI coding helper working in this project's folders. It cannot "
-            "see every helper: one whose commands run elsewhere, or one under another name.")
+            "see every helper. A Claude Code session whose own working folder is elsewhere is seen only while "
+            "one of its commands is running in this project and still attached to it; between commands, or "
+            "when a command was left running on its own, it is not seen. Nor is one under another name.")
         return
     say("These look like AI coding helpers working in this project:")
     for pid, cmd, why in lines:
@@ -783,7 +800,7 @@ def offer_say_back_sentence(project: Path, state: dict) -> bool:
     except (OSError, UnicodeDecodeError):
         say(f"Could not read {path}, so the say-back sentence was not offered; add it by hand: {SAY_BACK_SENTENCE}")
         return False
-    if text is not None and SAY_BACK_SENTENCE in text:
+    if text is not None and SAY_BACK_SENTENCE in " ".join(text.split()):   # wrapped or spaced differently by hand
         state["say_back_sentence"] = "present"
         return True
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -798,10 +815,13 @@ def offer_say_back_sentence(project: Path, state: dict) -> bool:
         state["say_back_sentence"] = "declined"
         say(f"Nothing was added. To add it by hand later, put that sentence in {path} as its own paragraph.")
         return True
-    if text is None or not text.strip():
-        new = SAY_BACK_SENTENCE + "\n"
+    crlf = (text or "").count("\r\n")
+    eol = "\r\n" if crlf > (text or "").count("\n") - crlf else "\n"   # the file's own line ending
+    if not text:
+        new = SAY_BACK_SENTENCE + eol
     else:
-        new = text + ("" if text.endswith("\n\n") else "\n" if text.endswith("\n") else "\n\n") + SAY_BACK_SENTENCE + "\n"
+        ends = text[len(text.rstrip("\r\n")):].count("\n")   # blank lines are kept, never removed
+        new = text + ("" if ends >= 2 else eol if ends == 1 else eol * 2) + SAY_BACK_SENTENCE + eol
     try:
         path.write_bytes(new.encode("utf-8"))
     except OSError as e:

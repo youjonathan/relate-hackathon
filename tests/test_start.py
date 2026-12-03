@@ -7,6 +7,7 @@ software passkey (`passkeys.SoftwarePasskey`) posted to the page server the way 
 so these tests show the command's steps work, not that a real passkey protects anyone. Every process
 a test starts is stopped by its process id."""
 
+import contextlib
 import hashlib
 import http.client
 import json
@@ -119,11 +120,27 @@ class Run:
             self.pid = None
 
 
+TEST_FOLDERS = []   # every World's folder of this run, for the check at the end of the module
+
+
+def processes_naming(folders):
+    """(process id, command) of every process, by `ps`, whose command names one of `folders` (the tests'
+    own random folder names, never a pattern that could match another session's processes)."""
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=30).stdout
+    found = []
+    for line in out.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if pid.isdigit() and int(pid) != os.getpid() and any(str(f) in cmd for f in folders):
+            found.append((int(pid), cmd.strip()))
+    return found
+
+
 class World:
     """A project (a git repo with a second working folder), an owner key folder, a home and a port."""
 
     def __init__(self):
         self.base = Path(tempfile.mkdtemp(prefix="start-test-", dir="/tmp")).resolve()
+        TEST_FOLDERS.append(self.base)
         self.project = self.base / "project"
         self.second = self.base / "project-second"
         self.project.mkdir()
@@ -209,24 +226,57 @@ class World:
                 out[label] = data["pid"]
         return out
 
+    def stop_all_naming_the_folder(self):
+        """Stop, by process id, every process whose command names this test's folder (`up`, the page
+        server, its `relate` reader, a fake helper): TERM, then KILL for one still there after 20 seconds.
+        A run abandoned while `up` was starting leaves one that no record names yet, so the records are
+        not enough."""
+        end = time.monotonic() + 20
+        sent = set()
+        while True:
+            left = processes_naming([self.base])
+            if not left:
+                return
+            for pid, _cmd in left:
+                if pid not in sent or time.monotonic() > end:
+                    with contextlib.suppress(OSError):
+                        os.kill(pid, signal.SIGTERM if time.monotonic() <= end else signal.SIGKILL)
+                    sent.add(pid)
+            if time.monotonic() > end + 20:
+                return
+            time.sleep(0.3)
+
     def cleanup(self):
         for r in self.runs:
             r.abandon()
-        # stop what the command started, by process id and only after the same check the command makes
+        # stop what the command started, by process id and only after the same check the command makes;
+        # the ids are taken before anything is stopped, since a stopping process rewrites its record
         home = start.Home(self.home)
-        for pid in (start.page_pid(home), start.up_pid(home.copy)):
-            if pid is not None:
+        wanted = [pid for pid in (start.page_pid(home), start.up_pid(home.copy)) if pid is not None]
+        for pid in wanted:
+            with contextlib.suppress(OSError):
                 os.kill(pid, signal.SIGTERM)
         for d in self.decoys:
             if d.poll() is None:
                 d.terminate()
                 d.wait(timeout=30)
         end = time.monotonic() + 60
-        for pid in self.pids().values():
+        for pid in wanted:
             while time.monotonic() < end and not start.pid_gone(pid):
                 time.sleep(0.2)
+        self.stop_all_naming_the_folder()   # whatever is left that names this folder, before the folder goes
         subprocess.run(["git", "-C", str(self.project), "worktree", "prune"], capture_output=True)
         shutil.rmtree(self.base, ignore_errors=True)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def nothing_left_running_at_the_end():
+    yield
+    left = processes_naming(TEST_FOLDERS)
+    for pid, _cmd in left:   # stopped by process id, then reported
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+    assert not left, f"processes of this run's test folders were left running: {left}"
 
 
 @pytest.fixture
@@ -346,29 +396,57 @@ def test_a_missing_file_is_created_only_on_yes(world, answer):
         assert not claude_md(world).exists()
 
 
-def test_the_sentence_is_appended_after_a_missing_final_newline(tmp_path):
+def offer_on(monkeypatch, project, answer="yes"):
+    """`offer_say_back_sentence` with a terminal that answers `answer`; returns (changed, state)."""
+    class Tty:
+        def isatty(self): return True
+        def write(self, x): return len(x)
+        def flush(self): pass
+    monkeypatch.setattr(start, "ask", lambda prompt: answer)
+    monkeypatch.setattr(start.sys, "stdin", Tty())
+    monkeypatch.setattr(start.sys, "stdout", Tty())
+    state = {}
+    return start.offer_say_back_sentence(project, state), state
+
+
+def test_the_sentence_is_appended_after_a_missing_final_newline(tmp_path, monkeypatch):
     path = tmp_path / "CLAUDE.md"
     path.write_bytes(b"line")
-    state = {}
-    import builtins
-    old_ask, old_isatty = start.ask, None
-    start.ask = lambda prompt: "yes"
-    try:
-        class T:
-            def isatty(self): return True
-        real_in, real_out = start.sys.stdin, start.sys.stdout
-        start.sys.stdin = T()
-        class Out(T):
-            def write(self, x): return len(x)
-            def flush(self): pass
-        start.sys.stdout = Out()
-        try:
-            assert start.offer_say_back_sentence(tmp_path, state)
-        finally:
-            start.sys.stdin, start.sys.stdout = real_in, real_out
-    finally:
-        start.ask = old_ask
-    assert path.read_bytes() == b"line\n\n" + SAY_BACK.encode() + b"\n" and state == {"say_back_sentence": "added"}
+    changed, state = offer_on(monkeypatch, tmp_path)
+    assert changed and state == {"say_back_sentence": "added"}
+    assert path.read_bytes() == b"line\n\n" + SAY_BACK.encode() + b"\n"
+
+
+def test_a_sentence_wrapped_over_two_lines_or_spaced_differently_is_already_there(tmp_path, monkeypatch):
+    path = tmp_path / "CLAUDE.md"
+    words = SAY_BACK.split()
+    before = ("# Notes\n\n" + " ".join(words[:8]) + "\n  " + "   ".join(words[8:]) + "\n").encode()
+    path.write_bytes(before)
+    changed, state = offer_on(monkeypatch, tmp_path)
+    assert changed and state == {"say_back_sentence": "present"} and path.read_bytes() == before
+
+
+def test_the_files_own_line_ending_is_kept(tmp_path, monkeypatch):
+    path = tmp_path / "CLAUDE.md"
+    path.write_bytes(b"# Notes\r\n\r\nSome notes.\r\n")
+    offer_on(monkeypatch, tmp_path)
+    assert path.read_bytes() == b"# Notes\r\n\r\nSome notes.\r\n\r\n" + SAY_BACK.encode() + b"\r\n"
+    path.write_bytes(b"x\r\ny")   # no final newline, Windows endings
+    offer_on(monkeypatch, tmp_path)
+    assert path.read_bytes() == b"x\r\ny\r\n\r\n" + SAY_BACK.encode() + b"\r\n"
+
+
+def test_blank_lines_in_the_file_are_kept_and_the_sentence_goes_after_them(tmp_path, monkeypatch):
+    path = tmp_path / "CLAUDE.md"
+    path.write_bytes(b"\n\n\n")
+    offer_on(monkeypatch, tmp_path)
+    assert path.read_bytes() == b"\n\n\n" + SAY_BACK.encode() + b"\n"
+    path.write_bytes(b"\r\n\r\n")
+    offer_on(monkeypatch, tmp_path)
+    assert path.read_bytes() == b"\r\n\r\n" + SAY_BACK.encode() + b"\r\n"
+    path.write_bytes(b"text\n\n\n")   # already ends in blank lines: nothing is added before the sentence
+    offer_on(monkeypatch, tmp_path)
+    assert path.read_bytes() == b"text\n\n\n" + SAY_BACK.encode() + b"\n"
 
 
 def closing(output: str) -> str:
@@ -652,6 +730,31 @@ def test_a_helper_whose_child_works_in_the_project_is_named_as_the_parent(world,
         parent.terminate()
 
 
+def test_a_process_left_running_on_its_own_with_the_claude_code_marker_is_a_helper(world):
+    """A shell Claude Code started carries `/.claude/shell-snapshots/` in its command line; here a fake whose
+    own working folder is the project and whose parent is gone (process 1 after the launcher ends)."""
+    world.make_owner_key()
+    marker = start.SHELL_MARKER
+    script = f"trap 'kill $!' TERM; sleep 300 & wait # source {world.base}{marker}snapshot-zsh-1.sh"
+    proc = subprocess.Popen(["/bin/sh", "-c", script], cwd=world.project)
+    world.decoys.append(proc)
+    r = world.run()
+    r.expect("Stop them first. Carry on anyway? (yes/no)")
+    assert f"process id {proc.pid}:" in r.seen
+    r.send("no")
+    r.finish()
+    assert proc.poll() is None
+
+
+def test_the_marker_in_a_parents_command_line_makes_the_parent_a_helper(monkeypatch):
+    assert start.looks_like_helper(f"/bin/zsh -c source /Users/x{start.SHELL_MARKER}snapshot-zsh-1.sh && eval 'ls'")
+    assert not start.looks_like_helper("/bin/zsh -c ls")
+    monkeypatch.setattr(start, "parent_of", lambda pid: {10: 11, 11: 1}.get(pid))
+    monkeypatch.setattr(start, "command_of", lambda pid: f"/bin/zsh source {start.SHELL_MARKER}x.sh" if pid == 11 else "")
+    monkeypatch.setattr(start, "program_name_of", lambda pid: "zsh")
+    assert [p for p, _c in start.helper_parents(10, set())] == [11]
+
+
 def test_a_missing_lsof_is_said_and_it_carries_on(tmp_path, monkeypatch, capsys):
     def no_lsof(*a, **k):
         raise FileNotFoundError("lsof")
@@ -666,6 +769,15 @@ def test_the_desktop_apps_path_with_a_space_looks_like_a_helper():
     assert start.looks_like_helper(path)
     assert start.looks_like_helper("whatever", "claude") and start.looks_like_helper("x", "cursor-ag")
     assert not start.looks_like_helper("/usr/bin/vim /x/y", "vim")
+
+
+def test_runners_are_judged_by_their_script():
+    for yes in ("/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python /opt/homebrew/bin/aider --model x",
+                "python3.12 /usr/local/bin/aider", "/usr/bin/python3 -u /x/opencode.py", "bun /x/codex.ts run",
+                "deno run /x/gemini.js", "node --inspect /x/claude.mjs", "python -m aider"):
+        assert start.looks_like_helper(yes), yes
+    for no in ("python3.12 /x/server.py --name claude-notes", "Python /x/build.py", "node /x/app.js claude", "/usr/bin/python3 -m pytest"):
+        assert not start.looks_like_helper(no), no
 
 
 def test_what_looks_like_a_helper():

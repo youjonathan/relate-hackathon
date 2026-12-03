@@ -332,7 +332,7 @@ def main():
               "the second run printed the same closing words, but says the app is ready for the next change now that a version is signed")
         check(recorded_pids(home) == pids, "the second run kept the same process ids: %s" % pids)
         check({str(p): p.read_bytes() for p in watched} == before and tree(home / "copy" / "slips") == before_slips,
-              "the slips, start.json and both settings.local.json files are byte for byte the same")
+              "the slips, CLAUDE.md, start.json, pageserver.json, copy.toml and both settings.local.json files are byte for byte the same")
 
         # ---- 6. start --stop, as the closing words say ----
         line = next(l for l in first_words.splitlines() if l.startswith("To stop everything this started"))
