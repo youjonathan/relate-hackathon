@@ -54,6 +54,10 @@ Prints, in order: the demo's title line, the deadline line, each step (number, t
 
 It takes no lock and works while `up` runs. It reads the graph as `why`, `may` and `who-may` do: an embedded read-only connection (`relate.connect(graph, read_only=True)`), which Relate allows while a writer holds a directory store and which sees the graph as of the moment it opens (`docs/relate-notes.md`); it reads the change log as `labels` does, from the copy folder (a last line `up` has not finished writing is left out). The graph is read first and the log after, so a record that arrives between the two reads can show in one and not the other, for one run of the command.
 
+## Names beside the ids
+
+A change under a step carries names as well as ids: a new work and a new file carry `work_title` and `agent_name` (and the file's `file` path); the command, `./try` and the Demo screen say these, never the ids. Each name is read from the graph (one read each for the works' titles and the agents' names, the file paths read as before, none when nothing changed); where the graph read is a moment behind the change log, the name is taken from the log's own record of the item (a work's title, an agent's name, a file's path, found by its hash when the record has no id). A name neither has is said as "(name not read yet)", never as the id.
+
 ## How many reads
 A `Reader` is for one answer: it runs a statement once for the same parameters, asks about each part's links once (the one-link reads on a frontier only ask the parts not asked yet), and spreads once from every step's parts so each step's own spread costs no read. The page server calls the same functions through Relate's live read-only server, one round trip per read, so the count matters: on the four-step test copy the command with `--cut` and `--project` ran 62 reads and now runs 25 (39 and 20 without `--cut`).
 
