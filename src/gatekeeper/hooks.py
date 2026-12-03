@@ -27,7 +27,7 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, client
+from . import actions, client, saidback
 from .client import GatekeeperDown, NoAnswer
 
 MODES = ("record", "tell", "stop")
@@ -43,7 +43,7 @@ SESSION_ENV = "RELATE_HOOKS_SESSION"
 NAME_MAX = 40  # a choice, file or task name shown to a helper is cut here
 SENTENCE_MAX = 1500  # a signed sentence longer than this is cut, and says so
 LIVE_SHOWN = 12
-SAID_MAX = 200  # the most characters in a helper's own line about a change
+SAID_MAX = saidback.SAID_MAX  # the most characters in a helper's own line about a change
 CONTEXT_MAX = 9000  # the most characters one hook adds to a helper's context
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # the events this program is installed for; PreToolUse only in stop mode
@@ -56,6 +56,27 @@ SLIP_LINES = (
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
     "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version")
+
+
+def kinds_allow_say_back(kinds) -> bool:
+    """True when the kinds file has the SaidBack kind with its two links."""
+    return ("SaidBack" in kinds.fields and ("Agent", "SaidBack") in kinds.links.get("SAID", ())
+            and ("SaidBack", "Version") in kinds.links.get("OF", ()))
+
+
+def slip_allows_say_back(slip) -> bool:
+    """True when the helper's slip grants the three lines the say-back command needs."""
+    if slip is None:
+        return False
+    adds = any(g.verb == "add" and g.kind == "SaidBack" and {"line", "at"} <= set(g.fields) for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and {("Agent", "SAID", "SaidBack"), ("SaidBack", "OF", "Version")} <= links
+
+
+def may_say_back(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record a line: the copy's kinds have SaidBack and
+    its slip grants `add SaidBack (line, at)`, `link Agent SAID SaidBack`, `link SaidBack OF Version`."""
+    return kinds_allow_say_back(kinds) and slip_allows_say_back(slip)
 
 
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
@@ -110,10 +131,8 @@ def said_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
 
 
 def said_line(text) -> str:
-    """A helper's line on one line: control characters and line breaks (also \\x85 and the Unicode
-    line and paragraph separators) become spaces, runs of white space collapse, the ends are cut."""
-    text = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", str(text or ""))
-    return re.sub(r"\s+", " ", text).strip()
+    """A helper's line on one line (`saidback.clean`)."""
+    return saidback.clean(text)
 
 
 def _kinds(copy_dir):
@@ -533,7 +552,8 @@ class Run:
         view = answer.get("view")
         if not isinstance(view, dict):
             return None
-        view.update(last_change=answer.get("last_change"), all=all_versions)
+        view.update(last_change=answer.get("last_change"), all=all_versions,
+                    say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None)
         ag["view"] = view
         return view
 
@@ -548,9 +568,24 @@ class Run:
             view = read_view(self.copy, self.agent_id, self.person_id, all_versions)
         except Exception:
             return None
-        view.update(last_change=status["status"].get("last_change"), all=all_versions)
+        view.update(last_change=status["status"].get("last_change"), all=all_versions, say_back=None)
         ag["view"] = view
         return view
+
+    def says_back(self, view: dict) -> bool:
+        """Whether the statement of the say-back command is true here and for this helper: the
+        running gatekeeper's answer when it sends one, else the copy's kinds file (no statement
+        when that cannot be read). An inner helper is never told it: the command records under the
+        session's main Agent."""
+        if self.inner:
+            return False
+        flag = view.get("say_back")
+        if isinstance(flag, bool):
+            return flag
+        try:
+            return kinds_allow_say_back(_kinds(self.copy))
+        except Exception:
+            return False
 
     def pending(self, view: dict) -> list[dict]:
         told = set(self.st.agent(self.key).setdefault("told", []))
@@ -581,7 +616,9 @@ class Run:
         used = len(parts[0]) if parts else 0
         told = []
         for e in entries:
-            facts = version_facts(e, self.agent_name, self.copy)
+            # a stopped helper in stop mode cannot run any command, so it is not told one
+            tell_command = self.says_back(view) and not (self.mode == "stop" and e["answer"] == "stop")
+            facts = version_facts(e, self.agent_name, self.copy if tell_command else None)
             if used + len(facts) + 2 > CONTEXT_MAX and (told or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
@@ -673,11 +710,25 @@ def guard_reason(run: Run) -> str | None:
     return None
 
 
-# one claim command and nothing else on the line
-CLAIM_FORM = re.compile(r"\A\s*(?:[A-Za-z_]+=\S+\s+)*\S*python\S*\s+-m\s+gatekeeper\.hooks\s+claim\s+[^;&|`$<>()\n\\]*\Z")
+# What the guard lets through is one claim or say-back command and nothing else on the line. An
+# assignment's value and the program path hold only path-safe characters or quoted strings with no
+# `$`, backtick or backslash, so no `;`, `&`, `|`, `$( )` or redirection can ride in them.
+_SAFE = r"[A-Za-z0-9_./:=+\-@,~]"
+_QUOTED = r"""(?:'[^'$`\\\n]*'|"[^"$`\\\n]*")"""
+_WORD = rf"(?:{_SAFE}|{_QUOTED})"
+_PYTHON_IN_QUOTES = r"""(?:'[^'$`\\\n]*python[^'$`\\\n]*'|"[^"$`\\\n]*python[^"$`\\\n]*")"""
+_PROGRAM = rf"(?:{_WORD}*python{_WORD}*|{_WORD}*{_PYTHON_IN_QUOTES}{_WORD}*)"
+_START = (rf"\A[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*={_WORD}*[ \t]+)*{_PROGRAM}[ \t]+"
+          r"-m[ \t]+gatekeeper\.hooks[ \t]+")
 
-# one say-back command and nothing else on the line
-SAY_BACK_FORM = re.compile(CLAIM_FORM.pattern.replace("claim", "say-back"))
+# one claim command and nothing else on the line
+CLAIM_FORM = re.compile(_START + r"claim[ \t]+[^;&|`$<>()\n\\]*\Z")
+
+# one say-back command and nothing else on the line: after `say-back`, words of path-safe characters
+# and quoted strings, so the line may be one single-quoted string (anything but `'`) or one
+# double-quoted string (anything but `"`, `$`, backtick and backslash) with any punctuation inside
+_LINE_WORD = rf"""(?:{_SAFE}|'[^']*'|"[^"$`\\]*")"""
+SAY_BACK_FORM = re.compile(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
 
 def handle(run: Run) -> dict | None:
@@ -855,15 +906,25 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
                                       "fields": {"line": text}}, note=False),
                  lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
                  lambda: gate.submit({"action": "add_link", "link": "OF", "from_id": sid, "to_id": version}, note=False))
+        item_there, made = False, []  # the item was there already; the links this run made
         for n, step in enumerate(steps):
             outcome = step()
             if outcome is None:
                 raise HooksError(down if n == 0 else
-                                 "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted")
-            if outcome.get("outcome") != "accepted":
-                if n == 0 and "taken" in str(outcome.get("reason")):
-                    raise HooksError(f"A line for {version} is already recorded for this helper; it stays as it was.")
+                                 "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted. "
+                                 "Run the command again to finish it")
+            if outcome.get("outcome") == "accepted":
+                if n:
+                    made.append(("SAID", "OF")[n - 1])
+            elif n == 0 and "taken" in str(outcome.get("reason")):
+                item_there = True  # an earlier run made the item; the links are made below if missing
+            elif not (n and settled(outcome)):  # a link that is already there counts as done
                 raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+        if item_there and not made:
+            raise HooksError(f"A line for {version} is already recorded for this helper; it stays as it was.")
+        if item_there:
+            return [f"Finished the line for {version} that was only partly recorded: the {' and '.join(made)} link "
+                    "was missing and is made now; the line already there stays as it was"]
     except Abandon:
         raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
                          "recorded, and nothing was noted. Check again before asking twice") from None

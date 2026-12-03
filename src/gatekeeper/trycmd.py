@@ -19,7 +19,7 @@ from pathlib import Path
 
 import relate
 
-from . import session, sorting
+from . import saidback, session, sorting
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -116,21 +116,12 @@ def _late_lines(a: dict, gap: float) -> str:
 SAID_BACK = (
     "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(:Version {id: $v}) "
     "RETURN a.name AS agent, s.at AS at, s.line AS line ORDER BY at, agent")
-SAID_BACK_MAX = 200
 
 
 def _said_back(conn, version_id: str) -> list[dict]:
-    """The lines helpers said back about a version; none if the copy's kinds have no SaidBack."""
-    try:
-        return sorting.run(conn, SAID_BACK, {"v": version_id})
-    except Exception:
-        return []
-
-
-def _line(text) -> str:
-    """A helper's line as people read it: one line, control characters gone, at most 200 characters."""
-    text = re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", str(text or ""))).strip()
-    return text if len(text) <= SAID_BACK_MAX else text[: SAID_BACK_MAX - 1].rstrip() + "…"
+    """The lines helpers said back about a version; none for a copy whose kinds have no SaidBack
+    (the query finds nothing). Any other error is the caller's."""
+    return sorting.run(conn, SAID_BACK, {"v": version_id})
 
 
 def _heard(a: dict, label: str) -> str:
@@ -218,7 +209,7 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     out += _query(sorting.HEARD, v["id"])
     if said is not None:
         out += ["", f"SAID BACK {label}: {len(said)} of {len(agents)} helpers"]
-        out += [f'  {r["agent"]}: said at {str(r["at"])[11:19]}: "{_line(r["line"])}"' for r in said] or ["  nobody"]
+        out += [f'  {r["agent"]}: said at {str(r["at"])[11:19]}: "{saidback.shown(r["line"]) or ""}"' for r in said] or ["  nobody"]
         out += _query(SAID_BACK, v["id"])
     c = res["coverage"]
     out += ["", f"{c['sorted']} of {c['with_work']} helpers with work sorted; "

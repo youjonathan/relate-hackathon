@@ -377,11 +377,13 @@ class AlwaysOn:
             return _error('"since" is a change number or nothing')
         from . import hooks  # the one place the answer's shape is made, shared with the hook's old path
 
+        say_back = hooks.may_say_back(self.copy.kinds, self.gk._book.current(self.helper))
+
         def read(conn, last):
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view}
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:

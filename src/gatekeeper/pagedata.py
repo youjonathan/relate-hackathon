@@ -9,7 +9,6 @@ read only. Every answer says how much it covers.
 import asyncio
 import json
 import os
-import re
 import shutil
 import threading
 import tomllib
@@ -18,6 +17,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
+from . import saidback
 from . import sorting
 from .records import RecordError, parse_entry, saw
 from .kinds import loads as load_kinds
@@ -63,9 +63,6 @@ READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
                 "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
 
 
-SAID_MAX = 200  # characters of a helper's line on the page, the ellipsis included
-# control characters (with \x85), line and paragraph separators, and the bidirectional controls
-_SAID_ODD = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
 NOT_DRAWN_KINDS = ("SaidBack",)
 NOT_DRAWN_LINKS = ("SAID",)
@@ -77,10 +74,7 @@ def clean_said(line) -> str | None:
     is not text, or is empty once cleaned, is None."""
     if not isinstance(line, str):
         return None
-    text = " ".join(_SAID_ODD.sub(" ", line).split())
-    if len(text) > SAID_MAX:
-        text = text[:SAID_MAX - 1].rstrip() + "…"
-    return text or None
+    return saidback.shown(line)
 
 
 class PageDataError(Exception):
@@ -519,7 +513,7 @@ class PageData:
 
     def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None]]:
         """{(Agent id, Version id): (cleaned line, its time)} for the lines helpers recorded; empty
-        when the copy's kinds have no SaidBack or no SAID link (every copy made before the kind)."""
+        when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds file lacks them)."""
         if not all(k in self.kinds.fields for k in NOT_DRAWN_KINDS) or not all(
                 k in self.kinds.links for k in NOT_DRAWN_LINKS):
             return {}
