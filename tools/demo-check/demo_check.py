@@ -311,9 +311,13 @@ def main():
             (project / "src" / "calendar.py").write_text("# calendar\n")
             until(lambda: step(1)["state"] == "run it again", "step 1 to read run it again")
             kinds = {c["kind"]: c for c in step(1)["changes"]}
+            if kinds.get("new file", {}).get("file") != "src/calendar.py":   # a known race: the log shows the file before the graph read does (a finding, README)
+                print("note: step 1 named the new file by its id first (%s); waiting for its path" % kinds.get("new file", {}).get("file"), flush=True)
+                until(lambda: [c for c in step(1)["changes"] if c["kind"] == "new file" and c["file"] == "src/calendar.py"], "the new file's path to be read", 15)
+                kinds = {c["kind"]: c for c in step(1)["changes"]}
             check({"new work", "new file"} <= set(kinds), "step 1's changes name new work and a new file: %s" % sorted(kinds))
             check(kinds["new file"]["file"] == "src/calendar.py" and kinds["new work"]["source"] == "the change log" and kinds["new file"]["source"] == "the change log",
-                  "new file src/calendar.py and the new work each carry their source: the change log")
+                  "new file src/calendar.py and the new work each carry their source: the change log (got %s)" % json.dumps(kinds)[:300])
             until(lambda: page.inner_text('.dm-step[data-step="%s"] .dm-st' % s1["id"]).strip() == "Run it again" and "calendar.py" in page.inner_text('.dm-step[data-step="%s"]' % s1["id"]), "the page to show step 1 as Run it again")
             t1 = page.inner_text('.dm-step[data-step="%s"]' % s1["id"])
             check("New work on" in t1 and "build the calendar" not in t1 and "src/calendar.py" in t1 and t1.count("from the change log") >= 2,
