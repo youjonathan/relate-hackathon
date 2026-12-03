@@ -1,0 +1,574 @@
+// The Demo screen (docs/demo-check.md, "The Demo screen"): "Can we demo right now?". It shows the team's
+// demo steps in order with the state of each, the hours left to the deadline a person set, lets a person
+// sign "I ran it and it worked" for a step and write the steps, both with their passkey. It reads
+// GET /api/demo and writes through POST /api/demo/runs and /api/demo/drafts, then App.signDraft.
+// Everything shown comes from the answer; text from the graph is set as text, never as markup.
+// A classic script that registers with window.App.
+(function () {
+  'use strict';
+
+  var U = App.util;
+  var esc = U.esc, ico = U.ico, ICON = U.ICON, plural = U.plural, personName = U.personName;
+
+  var EVERY_MS = 3000;           // the demo answer is read again this often while the screen is shown
+  var MAX_STEPS = 30, MAX_PARTS = 10, MAX_TEXT = 2000;   // the limits docs/demo.md gives a list of steps
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var SPIN = '<svg class="ico dm-spin" width="14" height="14" viewBox="0 0 14 14" fill="none"><circle cx="7" cy="7" r="5" stroke="currentColor" ' +
+    'stroke-opacity=".25" stroke-width="1.6"/><path d="M7 2a5 5 0 0 1 5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+  var S = null;          // the shown screen's state; null when it is not shown
+  var listeners = null;
+
+  function fresh() {
+    return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read',
+      run: null, ed: null, seeOpen: false, nextKey: 1 };
+  }
+
+  // ---- small helpers ----
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function when(iso) {   // "28 Nov, 11:20" in the browser's own time zone
+    var t = Date.parse(iso);
+    if (isNaN(t)) return '';
+    var d = new Date(t);
+    return d.getDate() + ' ' + MONTHS[d.getMonth()] + ', ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function oneLine(t) { return String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f]+/g, ' '); }
+  function quoted(part) { return '“' + esc(part && part.title != null ? part.title : (part && part.id) || '') + '”'; }
+  function nameList(parts) { return parts.map(quoted).join(', '); }
+  function refusal(r) {   // a server refusal as one plain line
+    var b = r && r.body;
+    if (b && (b.reason || b.headline)) return String(b.reason || b.headline);
+    return 'The server answered ' + (r ? r.status : 'nothing') + '.';
+  }
+  function demo() { return S && S.ans && S.ans.demo ? S.ans.demo : null; }
+  function signer() { return (S && S.ans && S.ans.person) || (S && S.ctx && S.ctx.person) || null; }
+  function liveParts() { return (S && S.ans && S.ans.parts) || []; }
+  function titleOf(id) {
+    var out = null;
+    liveParts().forEach(function (p) { if (p.id === id) out = p.title; });
+    var d = demo();
+    if (out == null && d) d.steps.forEach(function (st) { (st.parts || []).forEach(function (p) { if (p.id === id) out = p.title; }); });
+    return out == null ? id : out;
+  }
+  function isLive(id) { return liveParts().some(function (p) { return p.id === id; }); }
+  function versionLink(version) {   // "v2" as a link to the change's page, else "a signed change"
+    var n = version && S && S.ctx ? U.versionNumber(S.ctx.versions, version) : null;
+    return n == null ? 'a signed change' : '<span class="lk dm-link" data-go="#/change/' + encodeURIComponent(version) + '">v' + n + '</span>';
+  }
+
+  // ---- the answer, in words ----
+  function deadlineLine(dl) {
+    if (!dl) return '';
+    if (!dl.at) return 'No deadline is set for this demo.';
+    if (dl.hours_left == null) return esc(dl.line || '');
+    var h = Math.abs(dl.hours_left), hours = h + (h === 1 ? ' hour' : ' hours');
+    if (dl.hours_left >= 0) return '<b>' + hours + ' left</b> to the demo deadline, ' + esc(when(dl.at)) + '.';
+    return 'The demo deadline passed <b>' + hours + ' ago</b> (' + esc(when(dl.at)) + ').';
+  }
+
+  var SOURCE = { 'the change log': 'from the change log',
+    "on this laptop, by the file's modification time": "from this laptop's files, by each file's modification time" };
+  function sourceOf(text) { return Object.prototype.hasOwnProperty.call(SOURCE, text) ? SOURCE[text] : String(text || ''); }
+
+  // Why a step is broken, one reason: which part, which cut part, who cut it and when.
+  function reasonLine(r) {
+    var culprit = r.culprit || r.needed || r.within || r.part;
+    var lead = r.within ? quoted(r.within) + ', inside its part ' + quoted(r.part) : 'its part ' + quoted(r.part);
+    var via = r.via && r.via.length ? ' (through ' + nameList(r.via) + ')' : '';
+    var text;
+    if (r.needed) text = 'The step shows ' + lead + ', which needs ' + quoted(r.needed) + via + '. ';
+    else text = 'The step shows ' + lead + '. ';
+    var cut = r.cut_part;
+    if (cut && r.nested) text += quoted(cut) + ' was cut, and ' + quoted(culprit) + ' is nested under it';
+    else if (cut) text += quoted(culprit) + ' was cut';
+    else text += quoted(culprit) + ' is no longer in the product';
+    if (cut && r.version) {
+      text += ', by ' + esc(personName(r.version.signer) || 'someone') + (r.version.at ? ' at ' + esc(when(r.version.at)) : '') +
+        ' in ' + versionLink(r.version.id);
+    }
+    return text + '.';
+  }
+
+  function changeLine(c) {
+    var by = c.who ? 'by ' + esc(c.who) : 'by no recorded agent (no TOOK link says who took it; it was recorded through this copy’s helper identity ' +
+      esc(c.recorded_through || '?') + ')';
+    var at = c.at ? ' at ' + esc(when(c.at)) : '';
+    var who = esc(personName(c.who) || 'someone');
+    switch (c.kind) {
+      case 'new work': return 'New work on ' + quoted(c.part) + ', taken ' + by + at + '.';
+      case 'new file': return 'A file touched for the first time, ' + esc(c.file || c.file_id || '') + ', in work ' + esc(c.work || '') + ', ' + by + at + '.';
+      case 'part dropped': return who + ' dropped ' + quoted(c.part) + (c.nested && c.cut_part ? ' (nested under ' + quoted(c.cut_part) + ', which was dropped)' : '') +
+        ' in ' + versionLink(c.version) + at + '.';
+      case 'part added': return who + ' added ' + quoted(c.part) + (c.parent ? ' under ' + quoted(c.parent) : '') + ' in ' + versionLink(c.version) + at + '.';
+      case 'need added': return who + ' made ' + quoted(c.part) + ' need ' + quoted(c.needed) + ' in ' + versionLink(c.version) + at + '.';
+      case 'file changed on this laptop': return 'The file ' + esc(c.file || '') + ' was changed on this laptop after the run' + at + '.';
+      default: return esc(c.what || c.kind || '') + (c.at ? ' (' + esc(when(c.at)) + ')' : '');
+    }
+  }
+
+  // ---- the four states ----
+  var PILLS = {
+    'broken by a cut': '<span class="pill dm-st"><span class="dot stop"></span>Broken by a cut</span>',
+    'run it again': '<span class="pill attn dm-st"><span class="dot hollow attn"></span>Run it again</span>',
+    'never run': '<span class="pill soon dm-st"><span class="dot hollow"></span>Never run</span>',
+    'worked': '<span class="pill dm-st"><span class="dot go"></span>Worked</span>'
+  };
+
+  function partsHtml(parts) {
+    if (!parts || !parts.length) return '';
+    return '<div class="dm-parts">' + parts.map(function (p) {
+      var t = p.title != null ? p.title : p.id;
+      return '<span class="tag dm-part" title="' + esc(t) + '"><span class="trunc">' + esc(t) + '</span></span>';
+    }).join('') + '</div>';
+  }
+
+  function stepDetail(st) {
+    var h = '';
+    if (st.state === 'broken by a cut') {
+      (st.reasons || []).forEach(function (r) { h += '<div class="dm-det">' + reasonLine(r) + '</div>'; });
+    } else if (st.state === 'never run') {
+      h += '<div class="dm-det">Nobody has signed that this step ran and worked.</div>';
+    } else if (st.state === 'worked') {
+      var run = st.run || {};
+      h += '<div class="dm-det">Signed as worked by <b>' + esc(personName(run.who) || 'someone') + '</b>' + (run.at ? ' at ' + esc(when(run.at)) : '') + '.</div>';
+      if (st.worked_means) h += '<div class="dm-det t3">Worked means: ' + esc(st.worked_means) + '.</div>';
+    } else if (st.state === 'run it again') {
+      var r = st.run || {};
+      h += '<div class="dm-det">Last signed as worked by <b>' + esc(personName(r.who) || 'someone') + '</b>' + (r.at ? ' at ' + esc(when(r.at)) : '') +
+        '. Since then:</div><div class="dm-chs">';
+      (st.changes || []).forEach(function (c) {
+        h += '<div class="dm-li"><span class="tk"><i></i></span><span class="dm-lt">' + changeLine(c) +
+          ' <span class="t3">(' + esc(sourceOf(c.source)) + ')</span></span></div>';
+      });
+      h += '</div>';
+    }
+    if (st.files_missing && st.files_missing.length) {
+      h += '<div class="dm-det t3">Recorded files that are not in the project folder: ' + st.files_missing.map(esc).join(', ') + '.</div>';
+    }
+    return h;
+  }
+
+  function runPanel(st) {
+    var r = S.run;
+    if (!r || r.step !== st.id) return '';
+    var h = '<div class="dm-run">';
+    if (r.passkey) {
+      h += '<div class="s12 t2">You have no admitted passkey on this page, so nothing can be signed yet. ' +
+        'Make one in New change; this step stays as it is.</div>' +
+        '<div class="acts"><span class="btn sm" data-go="#/new">Open New change</span><span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
+    } else if (r.done) {
+      h += '<div class="acts"><span class="dot go"></span><span class="s12 t2">Signed. This step shows Worked after the next read, in a few seconds.</span>' +
+        '<span class="grow"></span><span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
+    } else if (r.draft) {
+      var p = parseRun(r.draft.statement, st);
+      h += '<div class="s12 t2">Your passkey will sign exactly this text.</div>';
+      if (p.ok) {
+        h += '<div class="dm-says"><b>' + esc(personName(p.person)) + '</b> says: “' + esc(st.text) + '” was run and it worked.</div>';
+      }
+      h += '<div class="dm-code">' + esc(r.draft.statement) + '</div>';
+      if (r.error) h += '<div class="note dm-warn">' + esc(r.error) + '</div>';
+      if (!p.ok) h += '<div class="note dm-warn">' + esc(p.why) + '</div>';
+      h += '<div class="acts"><span class="btn sm pri' + (r.working || !p.ok ? ' off' : '') + '" data-dm="run-sign">' + (r.working ? SPIN : '') +
+        'Sign as ' + esc(personName(p.ok ? p.person : signer() || '')) + '</span>' +
+        '<span class="btn sm ghost' + (r.working ? ' off' : '') + '" data-dm="run-cancel">Cancel</span></div>';
+    } else {
+      h += '<div class="acts">' + (r.error ? '' : '<span class="s12 t2">' + SPIN + ' Making the statement…</span>') + '</div>';
+      if (r.error) h += '<div class="note dm-warn">' + esc(r.error) + '</div><div class="acts"><span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
+    }
+    return h + '</div>';
+  }
+
+  function stepHtml(st) {
+    var broken = st.state === 'broken by a cut';
+    var h = '<div class="dm-step" data-step="' + esc(st.id) + '"><span class="dm-n">' + esc(st.number) + '</span><div class="dm-b">' +
+      '<div class="dm-top"><span class="dm-text">' + esc(st.text) + '</span>' + (PILLS[st.state] || '<span class="pill dm-st">' + esc(st.state) + '</span>') + '</div>' +
+      partsHtml(st.parts) + stepDetail(st);
+    if (!broken && !(S.run && S.run.step === st.id)) {
+      h += '<div class="acts dm-acts"><span class="btn sm" data-dm="ran" data-id="' + esc(st.id) + '">I ran it and it worked</span></div>';
+    }
+    return h + runPanel(st) + '</div></div>';
+  }
+
+  function summary(steps) {
+    var n = { 'broken by a cut': 0, 'run it again': 0, 'never run': 0, 'worked': 0 };
+    steps.forEach(function (st) { if (st.state in n) n[st.state]++; });
+    return 'Of ' + plural(steps.length, 'step', 'steps') + ': ' + n['broken by a cut'] + ' broken by a cut, ' + n['run it again'] +
+      ' to run again, ' + n['never run'] + ' never run, ' + n['worked'] + ' worked.';
+  }
+
+  function readHtml() {
+    var d = demo(), a = S.ans;
+    var steps = d.steps.slice().sort(function (x, y) { return (x.rank - y.rank) || (x.number - y.number); });
+    var h = '<div class="dm-wrap"><div class="dm-col" id="dm-col"><div class="dm-name">Can we demo right now?</div>';
+    h += '<div class="dm-dl">' + deadlineLine(d.deadline) + '</div>';
+    h += '<div class="s12 t2 dm-sum">' + esc(summary(steps)) + '</div>';
+    if (d.files && d.files.line) h += '<div class="s12 t3 dm-files">' + esc(d.files.line) + '</div>';
+    if (d.demo && d.demo.signer) {
+      h += '<div class="s12 t3 dm-by">Steps signed by ' + esc(personName(d.demo.signer)) + (d.demo.at ? ' at ' + esc(when(d.demo.at)) : '') + '.</div>';
+    }
+    if (!signer()) h += '<div class="note dm-warn dm-nosigner">No one is set to sign on this laptop, so nothing here can be signed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
+    h += '<div class="dm-list">' + steps.map(stepHtml).join('') + '</div>';
+    h += '<details class="dm-see"' + (S.seeOpen ? ' open' : '') + '><summary data-dm="see-toggle">What this cannot see</summary><div class="dm-seeb">';
+    (d.cannot_see || []).forEach(function (t) { h += '<div class="dm-li"><span class="tk"><i></i></span><span class="dm-lt">' + esc(t) + '</span></div>'; });
+    h += '</div></details></div></div>';
+    return h;
+  }
+
+  function emptyHtml() {
+    return '<div class="dm-wrap"><div class="dm-col"><div class="dm-empty"><div class="emptyst"><span class="ic">' + ico(ICON.demo) + '</span>' +
+      '<b style="color:var(--text)">No demo steps yet</b>' +
+      '<span class="s12">Demo steps are the few things a person does, in order, to show the product, each tied to the parts it shows. ' +
+      'Once they are signed, this page says for each step whether it worked, needs running again or is broken by a cut.</span>' +
+      '<div class="acts" style="gap:8px"><span class="btn pri" data-dm="start-write">Write the demo steps</span></div></div></div></div></div>';
+  }
+
+  // ---- the run: draft, show, sign ----
+  function parseRun(text, st) {   // what the page shows is read back from the statement, never from the click
+    var o = null;
+    try { o = JSON.parse(text); } catch (e) { /* not JSON */ }
+    if (!o || o.what !== 'demo run') return { ok: false, why: 'Not signable: this page could not read the statement as a demo run.' };
+    if (o.step !== st.id) return { ok: false, why: 'Not signable: the statement is for another step than the one pressed.' };
+    return { ok: true, person: o.person, run: o.run };
+  }
+
+  function passkeyReady() {   // true when this person has an admitted passkey here (or the page cannot tell)
+    if (!signer()) return Promise.resolve(false);
+    return App.get('/api/passkey').then(function (a) { return !a || a.state === 'admitted'; }, function () { return true; });
+  }
+
+  function startRun(id) {
+    if (!S || (S.run && S.run.working)) return;
+    var r = S.run = { step: id, working: true, draft: null, error: null, passkey: false, done: false };
+    render();
+    passkeyReady().then(function (ok) {
+      if (!ok) { r.passkey = true; r.working = false; return null; }
+      return App.post('/api/demo/runs', { step: id }).then(function (res) {
+        if (res.status === 201 && res.body && res.body.id && typeof res.body.statement === 'string') r.draft = { id: res.body.id, statement: res.body.statement };
+        else r.error = refusal(res);
+        r.working = false;
+      });
+    }).then(null, function () { r.error = 'The server could not be reached.'; r.working = false; })
+      .then(function () { if (S && S.run === r) render(); });
+  }
+
+  function signRun() {
+    var r = S && S.run;
+    if (!r || !r.draft || r.working) return;
+    var d = demo(), st = d && d.steps.filter(function (x) { return x.id === r.step; })[0];
+    if (!st || !parseRun(r.draft.statement, st).ok) return;
+    r.working = true; r.error = null;
+    render();
+    App.signDraft(r.draft.id, r.draft.statement).then(function (res) {
+      r.working = false;
+      if (res.ok) { r.done = true; r.signed = parseRun(r.draft.statement, st).run; r.draft = null; refresh(); }
+      else if (res.passkey) { r.passkey = true; r.draft = null; }
+      else r.error = res.reason;
+      if (S && S.run === r) render();
+    });
+  }
+
+  function refresh() {
+    var path = answerPath();
+    App.get(path).then(function (j) { if (S) { S.ans = j; S.loaded = true; render(); } }, function () { /* the watch asks again */ });
+  }
+
+  // ---- writing the steps ----
+  function blankStep() { return { key: S.nextKey++, id: null, text: '', parts: [], origText: null, origParts: [] }; }
+
+  function localOf(utc) {   // "2026-12-05T17:00:00Z" as the value of a datetime-local field, in the browser's time zone
+    var t = Date.parse(utc);
+    if (isNaN(t)) return '';
+    var d = new Date(t);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function utcOf(local) {   // a datetime-local value, in the browser's time zone, as UTC text; null when it cannot be read
+    if (local === '') return '';
+    var t = Date.parse(local);
+    return isNaN(t) ? null : new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  }
+
+  function openEditor(blank) {
+    var d = blank ? null : demo();
+    var steps = d ? d.steps.slice().sort(function (a, b) { return a.number - b.number; }).map(function (st) {
+      var ids = (st.parts || []).map(function (p) { return p.id; });
+      return { key: S.nextKey++, id: st.id, text: st.text, parts: ids.slice(), origText: st.text, origParts: ids.slice() };
+    }) : [blankStep()];
+    var at = d && d.deadline && d.deadline.at ? d.deadline.at : '';
+    S.ed = { steps: steps, deadline: localOf(at), deadlineText: at, deadlineEdited: false, draft: null, busy: false, foot: null, mode: 'edit' };
+    S.run = null;
+    S.mode = 'edit';
+    render();
+  }
+
+  function sameSet(a, b) {
+    if (a.length !== b.length) return false;
+    return a.every(function (x) { return b.indexOf(x) >= 0; });
+  }
+  function changedStep(st) { return !!st.id && (st.text !== st.origText || !sameSet(st.parts, st.origParts)); }
+  function stepByKey(key) { var f = null; S.ed.steps.forEach(function (st) { if (String(st.key) === String(key)) f = st; }); return f; }
+
+  function payload() {   // the steps as POST /api/demo/drafts takes them; a changed step has no id
+    var steps = S.ed.steps.map(function (st) {
+      var o = { text: st.id && !changedStep(st) ? st.origText : st.text.trim(), parts: st.id && !changedStep(st) ? st.origParts.slice() : st.parts.slice() };
+      if (st.id && !changedStep(st)) o.id = st.id;
+      return o;
+    });
+    return { steps: steps, deadline: S.ed.deadlineEdited ? utcOf(S.ed.deadline) : S.ed.deadlineText };
+  }
+
+  function problem() {   // the first thing in the way of reviewing, as one plain line, or null
+    var steps = S.ed.steps;
+    if (!steps.length) return 'Add at least one step.';
+    if (steps.length > MAX_STEPS) return 'A demo has at most ' + MAX_STEPS + ' steps.';
+    for (var i = 0; i < steps.length; i++) {
+      var st = steps[i], n = i + 1;
+      if (!st.text.trim()) return 'Step ' + n + ' has no words yet.';
+      if (st.text.length > MAX_TEXT) return 'Step ' + n + ' is longer than ' + MAX_TEXT + ' characters.';
+      if (!st.parts.length) return 'Step ' + n + ' shows no part yet. Pick at least one.';
+      if (st.parts.length > MAX_PARTS) return 'Step ' + n + ' shows more than ' + MAX_PARTS + ' parts.';
+    }
+    if (S.ed.deadlineEdited && utcOf(S.ed.deadline) === null) return 'The deadline is not a time this page can read.';
+    return null;
+  }
+
+  function review() {
+    var ed = S && S.ed;
+    if (!ed || ed.busy) return;
+    var why = problem();
+    if (why) { ed.foot = why; render(); return; }
+    ed.busy = true; ed.foot = null;
+    render();
+    App.post('/api/demo/drafts', payload()).then(function (r) {
+      if (r.status === 201 && r.body && r.body.id && typeof r.body.statement === 'string') {
+        ed.draft = { id: r.body.id, statement: r.body.statement }; ed.mode = 'review'; S.mode = 'review';
+      } else ed.foot = refusal(r);
+    }, function () { ed.foot = 'The server could not be reached.'; })
+      .then(function () { ed.busy = false; if (S && S.ed === ed) render(); });
+  }
+
+  function parseSteps(text) {   // the statement read back: { person, deadline, steps: [{id, parts, text}] } or null
+    var o = null;
+    try { o = JSON.parse(text); } catch (e) { return null; }
+    if (!o || o.what !== 'demo steps' || !Array.isArray(o.steps) || typeof o.deadline !== 'string') return null;
+    var steps = [];
+    for (var i = 0; i < o.steps.length; i++) {
+      var s = String(o.steps[i]), a = s.indexOf('|'), b = a < 0 ? -1 : s.indexOf('|', a + 1);
+      if (b < 0) return null;
+      steps.push({ id: s.slice(0, a), parts: s.slice(a + 1, b).split(',').filter(Boolean), text: s.slice(b + 1) });
+    }
+    return { person: o.person, deadline: o.deadline, steps: steps };
+  }
+
+  function signSteps() {
+    var ed = S && S.ed;
+    if (!ed || !ed.draft || ed.busy || !parseSteps(ed.draft.statement)) return;
+    ed.busy = true; ed.foot = null;
+    render();
+    App.signDraft(ed.draft.id, ed.draft.statement).then(function (res) {
+      ed.busy = false;
+      if (res.ok) { S.ed = null; S.mode = 'read'; refresh(); }
+      else if (res.passkey) ed.passkey = true;
+      else ed.foot = res.reason;
+      if (S) render();
+    });
+  }
+
+  function editHtml() {
+    var ed = S.ed, h = '<div class="dm-wrap"><div class="dm-col" id="dm-col"><div class="dm-name">Edit the demo steps <span class="tag">Draft</span></div>';
+    h += '<div class="s12 t2 dm-sum">Write what a person does, in order, and pick the parts each step shows. ' +
+      'A step you leave as it is keeps its runs. Change its words or its parts and it becomes a new step, which starts as “Never run”.</div>';
+    h += '<div class="dm-list">';
+    ed.steps.forEach(function (st, i) {
+      var changed = changedStep(st);
+      h += '<div class="dm-step dm-ed"><span class="dm-n">' + (i + 1) + '</span><div class="dm-b">' +
+        '<textarea class="dm-in" rows="1" data-f="text:' + st.key + '" placeholder="What a person does, for example: Open the calendar and sign up for a shift" maxlength="' + MAX_TEXT + '">' + esc(st.text) + '</textarea>';
+      h += '<div class="dm-parts">';
+      st.parts.forEach(function (id) {
+        var t = titleOf(id), live = isLive(id);
+        h += '<span class="tag dm-part" title="' + esc(t) + '"><span class="trunc">' + esc(t) + (live ? '' : ' (cut)') + '</span>' +
+          '<span class="dm-x" data-dm="ed-part-rm" data-key="' + st.key + '" data-part="' + esc(id) + '" title="Remove this part">×</span></span>';
+      });
+      var free = liveParts().filter(function (p) { return st.parts.indexOf(p.id) < 0; });
+      if (free.length && st.parts.length < MAX_PARTS) {
+        h += '<select class="dm-sel" data-f="addpart:' + st.key + '"><option value="">Add a part…</option>' +
+          free.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.title) + '</option>'; }).join('') + '</select>';
+      }
+      h += '</div>';
+      if (st.id) {
+        h += '<div class="s12 dm-note' + (changed ? ' dm-warn' : ' t3') + '">' + (changed ?
+          'Changed: this becomes a new step and starts as “Never run”. The old step and its runs stay with the old demo. ' +
+          '<span class="lk dm-link" data-dm="ed-undo" data-key="' + st.key + '">Put the old words and parts back</span>' :
+          'Unchanged: this step keeps its runs.') + '</div>';
+      } else {
+        h += '<div class="s12 t3 dm-note">New step: it starts as “Never run”.</div>';
+      }
+      h += '<div class="acts dm-acts">' +
+        '<span class="btn sm ghost' + (i === 0 ? ' off' : '') + '" data-dm="ed-up" data-key="' + st.key + '">Move up</span>' +
+        '<span class="btn sm ghost' + (i === ed.steps.length - 1 ? ' off' : '') + '" data-dm="ed-down" data-key="' + st.key + '">Move down</span>' +
+        '<span class="btn sm ghost" data-dm="ed-rm" data-key="' + st.key + '">Remove step</span></div>';
+      h += '</div></div>';
+    });
+    h += '</div><div class="acts dm-acts"><span class="btn' + (ed.steps.length >= MAX_STEPS ? ' off' : '') + '" data-dm="ed-add">' + ico(ICON.plus) + 'Add a step</span></div>';
+    h += '<div class="dm-dlrow"><label class="s12 t2" for="dm-deadline">Deadline (your time)</label>' +
+      '<input class="dm-in dm-date" id="dm-deadline" type="datetime-local" data-f="deadline" value="' + esc(ed.deadline) + '">' +
+      '<span class="btn sm ghost' + (ed.deadline === '' ? ' off' : '') + '" data-dm="ed-deadline-clear">No deadline</span></div>';
+    if (ed.foot) h += '<div class="note dm-warn dm-foot">' + esc(ed.foot) + '</div>';
+    h += '<div class="acts dm-bar"><span class="btn pri' + (ed.busy ? ' off' : '') + '" data-dm="ed-review">' + (ed.busy ? SPIN : '') + 'Review and sign</span>' +
+      '<span class="btn ghost" data-dm="ed-cancel">Cancel<kbd>Esc</kbd></span></div>';
+    return h + '</div></div>';
+  }
+
+  function reviewHtml() {
+    var ed = S.ed, st = ed.draft.statement, p = parseSteps(st);
+    var h = '<div class="dm-wrap"><div class="dm-col" id="dm-col"><div class="dm-name">You are about to sign <span class="tag">Draft</span></div>';
+    var known = {};
+    (demo() ? demo().steps : []).forEach(function (s) { known[s.id] = true; });
+    if (p) {
+      h += '<div class="s12 t2 dm-sum"><b>' + esc(personName(p.person)) + '</b> signs these demo steps, in this order:</div><div class="dm-list">';
+      p.steps.forEach(function (s, i) {
+        h += '<div class="dm-step"><span class="dm-n">' + (i + 1) + '</span><div class="dm-b"><div class="dm-top"><span class="dm-text">' + esc(s.text) + '</span>' +
+          (known[s.id] ? '<span class="tag">Same step, keeps its runs</span>' : '<span class="tag">New step, starts as Never run</span>') + '</div>' +
+          partsHtml(s.parts.map(function (id) { return { id: id, title: titleOf(id) }; })) + '</div></div>';
+      });
+      h += '</div><div class="dm-dl">' + (p.deadline === '' ? 'No deadline is set.' : 'Deadline: ' + esc(when(p.deadline)) + ' (' + esc(p.deadline) + ').') + '</div>';
+    } else {
+      h += '<div class="note dm-warn">This page could not read the statement, so nothing can be signed. The exact text is below.</div>';
+    }
+    h += '<div class="s12 t2 dm-sum">Your passkey will sign exactly this text:</div><div class="dm-code">' + esc(st) + '</div>';
+    if (ed.passkey) {
+      h += '<div class="note dm-warn">You have no admitted passkey on this page, so nothing can be signed yet. Make one in New change. ' +
+        '<span class="lk dm-link" data-go="#/new">Open New change</span></div>';
+    }
+    if (ed.foot) h += '<div class="note dm-warn dm-foot">' + esc(ed.foot) + '</div>';
+    h += '<div class="acts dm-bar"><span class="btn pri' + (ed.busy || !p ? ' off' : '') + '" data-dm="ed-sign">' + (ed.busy ? SPIN : '') +
+      'Sign as ' + esc(personName(p ? p.person : signer() || '')) + '</span><span class="btn ghost' + (ed.busy ? ' off' : '') + '" data-dm="ed-back">Back<kbd>Esc</kbd></span></div>';
+    return h + '</div></div>';
+  }
+
+  // ---- drawing ----
+  function answerPath() {
+    return '/api/demo' + (S && S.idea ? '?idea=' + encodeURIComponent(S.idea) : '');
+  }
+  function startWatch(idea) {
+    if (S.watch) S.watch.stop();
+    S.idea = idea;
+    S.watch = App.watch(answerPath(), EVERY_MS, function (j) {
+      if (!S) return;
+      S.ans = j; S.loaded = true;
+      var r = S.run, d = j && j.demo;
+      if (r && r.done && d) d.steps.forEach(function (st) { if (st.run && st.run.id === r.signed) S.run = null; });   // the next read shows it
+    });
+    if (S.watch.last()) { S.ans = S.watch.last(); S.loaded = true; }
+  }
+
+  function render() { App.redraw(); }
+
+  function html() {
+    if (!S.loaded) return '';
+    if (!S.ans || !S.ans.demo) return S.mode === 'read' ? emptyHtml() : (S.mode === 'review' ? reviewHtml() : editHtml());
+    return S.mode === 'review' ? reviewHtml() : S.mode === 'edit' ? editHtml() : readHtml();
+  }
+
+  var CRUMB = '<div class="crumb"><span>Demo</span></div><span class="grow"></span>';
+
+  // ---- events (on the document, so the top bar is covered too) ----
+  function closestOf(t, sel) { return t && t.closest ? t.closest(sel) : null; }
+  function attr(n, name) { return n.getAttribute(name); }
+
+  function onClick(e) {
+    if (!S) return;
+    var n = closestOf(e.target, '[data-dm]');
+    if (!n) return;
+    var a = attr(n, 'data-dm'), key = attr(n, 'data-key'), ed = S.ed;
+    if (a === 'ran') startRun(attr(n, 'data-id'));
+    else if (a === 'run-sign') signRun();
+    else if (a === 'run-cancel') { if (!S.run || !S.run.working) { S.run = null; render(); } }
+    else if (a === 'edit') openEditor(false);
+    else if (a === 'start-write') openEditor(true);
+    else if (a === 'see-toggle') { S.seeOpen = !S.seeOpen; render(); }
+    else if (a === 'ed-cancel') cancelEdit();
+    else if (a === 'ed-review') review();
+    else if (a === 'ed-back') { if (ed && !ed.busy) { ed.mode = 'edit'; S.mode = 'edit'; ed.draft = null; ed.foot = null; ed.passkey = false; render(); } }
+    else if (a === 'ed-sign') signSteps();
+    else if (ed && S.mode === 'edit') {
+      var st = key != null ? stepByKey(key) : null, i = st ? ed.steps.indexOf(st) : -1;
+      if (a === 'ed-add') { if (ed.steps.length < MAX_STEPS) { ed.steps.push(blankStep()); ed.foot = null; render(); } }
+      else if (a === 'ed-rm' && st) { ed.steps.splice(i, 1); ed.foot = null; render(); }
+      else if (a === 'ed-up' && st && i > 0) { ed.steps.splice(i - 1, 0, ed.steps.splice(i, 1)[0]); render(); }
+      else if (a === 'ed-down' && st && i < ed.steps.length - 1) { ed.steps.splice(i + 1, 0, ed.steps.splice(i, 1)[0]); render(); }
+      else if (a === 'ed-undo' && st) { st.text = st.origText; st.parts = st.origParts.slice(); render(); }
+      else if (a === 'ed-part-rm' && st) { var id = attr(n, 'data-part'); st.parts = st.parts.filter(function (p) { return p !== id; }); render(); }
+      else if (a === 'ed-deadline-clear') { ed.deadline = ''; ed.deadlineEdited = true; render(); }
+    }
+  }
+
+  function cancelEdit() {
+    if (!S || !S.ed || S.ed.busy) return;
+    S.ed = null; S.mode = 'read'; render();
+  }
+
+  function onInput(e) {
+    if (!S || !S.ed || S.mode !== 'edit') return;
+    var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
+    if (f == null) return;
+    var ed = S.ed, i = f.indexOf(':'), name = i < 0 ? f : f.slice(0, i), key = i < 0 ? null : f.slice(i + 1);
+    if (name === 'text') { var st = stepByKey(key); if (st) st.text = oneLine(t.value); }
+    else if (name === 'addpart') {
+      var s2 = stepByKey(key);
+      if (s2 && t.value && s2.parts.indexOf(t.value) < 0 && s2.parts.length < MAX_PARTS) s2.parts.push(t.value);
+    } else if (name === 'deadline') { ed.deadline = t.value || ''; ed.deadlineEdited = true; }
+    ed.foot = null;
+    render();
+  }
+
+  function onKey(e) {
+    if (!S || e.key !== 'Escape') return;
+    if (S.mode === 'edit') cancelEdit();
+    else if (S.mode === 'review' && S.ed && !S.ed.busy) { S.ed.mode = 'edit'; S.mode = 'edit'; S.ed.draft = null; S.ed.foot = null; S.ed.passkey = false; render(); }
+  }
+
+  var def = {
+    built: true, nav: 'demo',
+    topbar: function () {
+      var edit = S && S.mode === 'read' && demo() ? '<span class="btn" data-dm="edit">' + ico(ICON.pencil) + 'Edit the steps</span>' : '';
+      return CRUMB + edit + U.topRight('Search');
+    },
+    mount: function (el, ctx) {
+      S = fresh();
+      S.ctx = ctx;
+      startWatch(ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null);
+      listeners = [['click', onClick], ['input', onInput], ['keydown', onKey]];
+      listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
+    },
+    draw: function (el, ctx) {
+      if (!S) return;
+      S.ctx = ctx;
+      var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null;
+      if (idea && idea !== S.idea) startWatch(idea);   // the drawn idea is known: ask for its demo
+      var out = html();
+      if (el._html === out) return;
+      var box = el.querySelector ? el.querySelector('.dm-wrap') : null, scroll = box ? box.scrollTop : 0;
+      var a = typeof document !== 'undefined' ? document.activeElement : null;
+      var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
+      if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
+      U.setHtml(el, out);
+      var again = el.querySelector ? el.querySelector('.dm-wrap') : null;
+      if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
+      if (key != null && el.querySelector) {
+        var n = el.querySelector('[data-f="' + key + '"]');
+        if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
+      }
+    },
+    unmount: function () {
+      (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+      listeners = null;
+      if (S && S.watch) S.watch.stop();
+      S = null;
+    },
+    // the plain functions, so tests can call them
+    state: function () { return S; },
+    payload: function () { return S && S.ed ? payload() : null; },
+    reasonLine: reasonLine, changeLine: changeLine, deadlineLine: deadlineLine
+  };
+  App.screen('demo', def);
+})();

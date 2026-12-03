@@ -34,6 +34,7 @@
     braces: '<path d="M5 2.5c-1.2 0-1.6.6-1.6 1.6v1.3c0 .8-.4 1.3-1.2 1.6.8.3 1.2.8 1.2 1.6v1.3c0 1 .4 1.6 1.6 1.6M9 2.5c1.2 0 1.6.6 1.6 1.6v1.3c0 .8.4 1.3 1.2 1.6-.8.3-1.2.8-1.2 1.6v1.3c0 1-.4 1.6-1.6 1.6"/>',
     plus: '<path d="M7 3v8M3 7h8"/>',
     laptop: '<path d="M2.5 4h9M4.2 7h5.6M5.8 10h2.4"/>',
+    demo: '<rect x="2.5" y="3" width="9" height="8" rx="1.5"/><path d="M6 5.6v2.8l2.4-1.4z"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
       '<path d="M9 5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v4.1A1.2 1.2 0 0 0 3.7 9H5"/>'
   };
@@ -184,7 +185,7 @@
   // ---- screens and routes ----
   var screens = {};
   var current = { name: null, watches: [] };
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -244,6 +245,67 @@
     });
   }
 
+  // ---- signing a saved draft with the person's passkey (shared: the Demo screen uses it) ----
+  function b64u(buf) {
+    var u = new Uint8Array(buf), bin = '';
+    for (var i = 0; i < u.length; i++) bin += String.fromCharCode(u[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function unb64u(s) {
+    s = String(s).replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var bin = atob(s), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+  function refusal(r) {   // a server refusal as one plain line
+    var b = r && r.body;
+    if (b && (b.reason || b.headline)) return String(b.reason || b.headline);
+    return 'The server answered ' + (r ? r.status : 'nothing') + '.';
+  }
+  // The same steps as New change's own signing: ask for the challenge, check that the statement is the
+  // one the person was shown (when `shown` is given) and that the challenge is its SHA-256, ask the
+  // browser's passkey to sign it, send the signature. Resolves { ok: true, outcome } (the server's
+  // answer) or { ok: false, reason, passkey } (a plain reason; `passkey` is true when the reason says
+  // the person has no admitted passkey on this page). It never rejects and signs only on the person's
+  // own gesture at the passkey.
+  function signDraft(id, shown) {
+    var path = '/api/drafts/' + encodeURIComponent(id);
+    function fail(reason, passkey) { return { ok: false, reason: reason, passkey: !!passkey }; }
+    var text = null, got = null;
+    return post(path + '/challenge', {}).then(function (r) {
+      if (r.status !== 200 || !r.body || !r.body.challenge) {
+        var why = refusal(r);
+        return fail(why, /person slip/i.test(why));
+      }
+      got = r.body; text = got.statement;
+      if (shown != null && text !== shown) return fail('Not signed: the server’s statement is not the one shown.');
+      if (typeof crypto === 'undefined' || !crypto.subtle || typeof TextEncoder === 'undefined') {
+        return fail('Not signed: this browser cannot work out the statement’s fingerprint here.');
+      }
+      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (hash) {
+        if (b64u(hash) !== got.challenge) return fail('Not signed: the statement does not match its fingerprint.');
+        if (typeof navigator === 'undefined' || !navigator.credentials) return fail('Not signed: this browser cannot use a passkey here.');
+        return navigator.credentials.get({ publicKey: {
+          rpId: 'localhost', challenge: hash, userVerification: 'required',
+          allowCredentials: [{ type: 'public-key', id: unb64u(got.credential) }]
+        } }).then(function (cred) {
+          var a = cred.response;
+          return post(path + '/sign', { statement: text, assertion: {
+            authenticator_data: b64u(a.authenticatorData), client_data_json: b64u(a.clientDataJSON), signature: b64u(a.signature)
+          } }).then(function (s) {
+            return s.status === 200 && s.body && s.body.ok ? { ok: true, outcome: s.body } : fail(refusal(s));
+          });
+        }, function (e) {
+          return fail(e && e.name === 'NotAllowedError' ? 'Not signed: the passkey was not used.' :
+            'Not signed: ' + (e && e.message ? e.message : 'the passkey was not used.'));
+        });
+      });
+    }).then(null, function (e) {
+      return fail('Not signed: ' + (e && e.message ? e.message : 'the server could not be reached.'));
+    });
+  }
+
   function watch(path, everyMs, onAnswer) {
     var w = { stopped: false, answer: null };
     function tick() {
@@ -285,6 +347,7 @@
       ico(ICON.chevron) + '<span class="grow"></span><span class="ib inert">' + ico(ICON.search) +
       '</span><span class="ib inert">' + ico(ICON.pencil) + '</span></div>';
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
+    h += navItem('demo', ICON.demo, 'Demo', '', nav === 'demo');
     h += navItem('notes', ICON.notes, 'Notes', '', nav === 'notes');
     h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
     h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
@@ -386,7 +449,7 @@
   }
 
   window.App = {
-    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, go: go, redraw: redraw,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, go: go, redraw: redraw,
     util: {
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
