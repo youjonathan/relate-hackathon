@@ -1,5 +1,6 @@
 """The page server (docs/page-data.md): each address, a wrong Host, a wrong Origin and a POST."""
 
+import base64
 import http.client
 import json
 import re
@@ -604,7 +605,7 @@ def test_a_data_go_click_navigates_and_the_stub_shows_its_screen(STUBS):
 
 def test_every_side_bar_row_is_a_data_go_link():
     sb = run_app()["sb"]
-    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', sb) == ["#/product", "#/notes", "#/helpers", "#/graph"]
+    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', sb) == ["#/product", "#/demo", "#/notes", "#/helpers", "#/graph"]
     assert "data-route" not in sb
 
 
@@ -685,3 +686,123 @@ def test_the_workspace_name_is_one_line_cut_with_an_ellipsis():
     css = (ROOT / "src" / "gatekeeper" / "app" / "look.css").read_text(encoding="utf-8")
     rule = next(line for line in css.splitlines() if line.startswith(".ws b{"))
     assert "text-overflow:ellipsis" in rule and "white-space:nowrap" in rule and "overflow:hidden" in rule
+
+
+# ---- App.signDraft: the challenge, the passkey, the signature (shared by the Demo screen) ----
+
+HASH = bytes(range(32))
+CHALLENGE = base64.urlsafe_b64encode(HASH).rstrip(b"=").decode()
+CREDENTIAL = base64.urlsafe_b64encode(b"credential-bytes").rstrip(b"=").decode()
+STATEMENT = '{"what":"demo run","step":"s1"}'
+
+# test-only stand-ins for what a browser holds: base64, the encoder, SHA-256 (a fixed answer that records what it
+# was given) and the passkey (records what it was asked and answers with fixed bytes, or refuses)
+PASSKEY_JS = r"""
+window.log = [];
+var CH = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+window.btoa = function (bin) {
+  var out = '';
+  for (var i = 0; i < bin.length; i += 3) {
+    var a = bin.charCodeAt(i), b = bin.charCodeAt(i + 1), c = bin.charCodeAt(i + 2), n = (a << 16) | ((b || 0) << 8) | (c || 0);
+    out += CH[(n >> 18) & 63] + CH[(n >> 12) & 63] + (i + 1 < bin.length ? CH[(n >> 6) & 63] : '=') + (i + 2 < bin.length ? CH[n & 63] : '=');
+  }
+  return out;
+};
+window.atob = function (s) {
+  var out = '', bits = 0, acc = 0;
+  s = s.replace(/=+$/, '');
+  for (var i = 0; i < s.length; i++) { acc = (acc << 6) | CH.indexOf(s[i]); bits += 6; if (bits >= 8) { bits -= 8; out += String.fromCharCode((acc >> bits) & 255); } }
+  return out;
+};
+window.TextEncoder = function () { this.encode = function (s) { var u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }; };
+window.crypto = { subtle: { digest: function (alg, data) {
+  var text = ''; for (var i = 0; i < data.length; i++) text += String.fromCharCode(data[i]);
+  window.log.push(['digest', alg, text]);
+  var h = new Uint8Array(32); for (var j = 0; j < 32; j++) h[j] = j;
+  return Promise.resolve(h.buffer);
+} } };
+window.navigator = { credentials: { get: function (o) {
+  var p = o.publicKey, ch = [], cu = new Uint8Array(p.challenge); for (var i = 0; i < cu.length; i++) ch.push(cu[i]);
+  var id = ''; for (var k = 0; k < p.allowCredentials[0].id.length; k++) id += String.fromCharCode(p.allowCredentials[0].id[k]);
+  window.log.push(['get', p.rpId, p.userVerification, ch.length, ch[31], id, p.allowCredentials[0].type]);
+  if (window.deny) return Promise.reject({ name: 'NotAllowedError' });
+  return Promise.resolve({ response: { authenticatorData: new Uint8Array([1, 2, 3]).buffer, clientDataJSON: new Uint8Array([4, 5]).buffer, signature: new Uint8Array([6]).buffer } });
+} } };
+"""
+
+
+@pytest.fixture
+def passkey(tmp_path):
+    f = tmp_path / "screen-passkey.js"
+    f.write_text(PASSKEY_JS, encoding="utf-8")
+    return f
+
+
+def sign_spec(challenge=None, sign=None, shown=STATEMENT, pre=None, answers=None):
+    chall = challenge if challenge is not None else {"ok": True, "statement": STATEMENT, "challenge": CHALLENGE, "credential": CREDENTIAL}
+    answers = dict({"/api/drafts/d%201/challenge": chall, "/api/drafts/d%201/sign": sign or {"ok": True, "outcome": "accepted"}}, **(answers or {}))
+    expr = "App.signDraft('d 1', %s)" % json.dumps(shown)
+    steps = ([{"eval": pre}] if pre else []) + [{"eval": expr}, {"eval": "window.log"}]
+    return {"answers": answers, "steps": steps}
+
+
+def test_sign_draft_asks_the_challenge_the_passkey_and_signs_the_statement(passkey):
+    out = run_app(sign_spec(), passkey)
+    assert out["values"][0] == {"ok": True, "outcome": {"ok": True, "outcome": "accepted"}}
+    assert [p["path"] for p in out["posted"]] == ["/api/drafts/d%201/challenge", "/api/drafts/d%201/sign"]
+    sent = json.loads(out["posted"][1]["body"])
+    assert sent == {"statement": STATEMENT, "assertion": {"authenticator_data": "AQID", "client_data_json": "BAU", "signature": "Bg"}}
+    # SHA-256 of the statement, then the passkey asked for that hash, for localhost, user verification, that credential
+    assert out["values"][1] == [["digest", "SHA-256", STATEMENT], ["get", "localhost", "required", 32, 31, "credential-bytes", "public-key"]]
+
+
+def test_sign_draft_without_a_shown_statement_signs_the_one_the_server_returns(passkey):
+    out = run_app(sign_spec(shown=None), passkey)
+    assert out["values"][0]["ok"] is True
+    assert json.loads(out["posted"][1]["body"])["statement"] == STATEMENT
+
+
+def test_sign_draft_gives_a_plain_reason_when_the_server_refuses_the_challenge(passkey):
+    refused = {"$status": 409, "$body": {"ok": False, "reason": "the steps name a part that is not live"}}
+    out = run_app(sign_spec(challenge=refused), passkey)
+    assert out["values"][0] == {"ok": False, "reason": "the steps name a part that is not live", "passkey": False}
+    assert [p["path"] for p in out["posted"]] == ["/api/drafts/d%201/challenge"] and out["values"][1] == []   # no passkey asked
+    slip = {"$status": 403, "$body": {"ok": False, "reason": "no person slip for maya on this copy"}}
+    out = run_app(sign_spec(challenge=slip), passkey)
+    assert out["values"][0]["ok"] is False and out["values"][0]["passkey"] is True and out["values"][1] == []
+    bare = run_app(sign_spec(challenge={"$status": 500, "$body": None}), passkey)
+    assert bare["values"][0] == {"ok": False, "reason": "The server answered 500.", "passkey": False}
+
+
+def test_sign_draft_signs_nothing_when_the_statement_is_not_the_one_shown_or_not_its_fingerprint(passkey):
+    out = run_app(sign_spec(shown='{"what":"demo run","step":"s2"}'), passkey)
+    assert out["values"][0] == {"ok": False, "reason": "Not signed: the server’s statement is not the one shown.", "passkey": False}
+    assert out["values"][1] == [] and len(out["posted"]) == 1
+    wrong = {"ok": True, "statement": STATEMENT, "challenge": "AAAA", "credential": CREDENTIAL}
+    out = run_app(sign_spec(challenge=wrong), passkey)
+    assert out["values"][0]["reason"] == "Not signed: the statement does not match its fingerprint."
+    assert out["values"][1] == [["digest", "SHA-256", STATEMENT]] and len(out["posted"]) == 1   # the passkey was never asked
+
+
+def test_sign_draft_says_when_the_passkey_was_not_used_or_the_signature_is_refused(passkey):
+    out = run_app(sign_spec(pre="window.deny = true"), passkey)
+    assert out["values"][1] == {"ok": False, "reason": "Not signed: the passkey was not used.", "passkey": False}
+    assert len(out["posted"]) == 1   # nothing was sent to /sign
+    refused = {"$status": 409, "$body": {"ok": False, "reason": "the passkey signature does not match this demo step or run"}}
+    out = run_app(sign_spec(sign=refused), passkey)
+    assert out["values"][0] == {"ok": False, "reason": "the passkey signature does not match this demo step or run", "passkey": False}
+
+
+def test_sign_draft_never_throws_without_a_passkey_api_or_a_server(passkey):
+    out = run_app(sign_spec(pre="delete window.navigator.credentials"), passkey)
+    assert out["values"][1]["reason"] == "Not signed: this browser cannot use a passkey here." and len(out["posted"]) == 1
+    bare = run_app(sign_spec())   # no browser stand-ins at all: no crypto, no passkey
+    assert bare["values"][0]["ok"] is False and bare["values"][0]["reason"].startswith("Not signed:")
+    down = run_app(sign_spec(challenge={"$fail": True}), passkey)
+    assert down["values"][0] == {"ok": False, "reason": "Not signed: network down", "passkey": False}
+
+
+def test_sign_draft_is_on_app_and_the_side_bar_has_a_demo_row_that_lights_on_demo(STUBS):
+    out = run_app({"steps": [{"eval": "typeof App.signDraft"}]})
+    assert out["values"] == ["function"]
+    assert 'data-go="#/demo"' in out["sb"] and ">Demo<" in out["sb"]
