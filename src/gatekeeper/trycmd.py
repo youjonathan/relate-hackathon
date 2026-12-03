@@ -283,8 +283,8 @@ def event_section(conn, changes_path) -> list[str]:
         out += [f"      does not count: step {n['title']!r}: {n['why']}" for n in it["not_counting"]]
     asked = {q["cypher"]: q for q in state["queries"]}
     for cypher in (eventstate.LINE_WALK, eventstate.ITEM_WALK):
-        out += _query(cypher, "")
-    assert all(c in asked for c in (eventstate.LINE_WALK, eventstate.ITEM_WALK))
+        if cypher in asked:   # an event with no answers list never ran the two walks
+            out += _query(cypher, "")
     out.append("  A mark says what its signer thinks answers a line or shows an item; nothing here judges whether it does.")
     return out
 
