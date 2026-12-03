@@ -138,9 +138,9 @@ def remark(trio, copy, n="r1", text="hello"):
         "action": "add_item", "kind": "Remark", "item_id": f"remark-{copy}-{n}", "fields": {"text": text}})
 
 
-def sign_version(trio, copy, version, replaces, adds=()):
+def sign_version(trio, copy, version, replaces, adds=(), stays=()):
     trio.change(copy, build_statement(
-        PERSON[copy], copy, version, IDEA, f"sentence of {version}", "a reason", replaces, [], [], adds,
+        PERSON[copy], copy, version, IDEA, f"sentence of {version}", "a reason", replaces, stays, [], adds,
         "Shift Match" if not replaces else None))
 
 
@@ -271,12 +271,14 @@ def test_a_record_that_uses_new_kinds_with_no_upgrade_behind_it_is_refused_and_s
     upgrade(trio)
     trio.gk["laptop"].close()
     trio.gk["laptop"] = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=2, lock_wait=0.05)  # replay
-    assert "remark-ahead-a1" not in json.dumps(trio.gk["laptop"].snapshot())
+    def has_remark():
+        return any(i["id"] == "remark-ahead-a1" for i in trio.gk["laptop"].snapshot()["items"])
+
+    assert not has_remark()
     trio.gk["laptop"].close()
     Gatekeeper.rebuild(trio.dirs["laptop"])
     trio.gk["laptop"] = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=2, lock_wait=0.05)
-    snap = json.dumps(trio.gk["laptop"].snapshot())
-    assert "remark-ahead-a1" not in snap and "Refusal" in snap  # the refusal replays as it was
+    assert not has_remark() and "Refusal" in json.dumps(trio.gk["laptop"].snapshot())  # refused as it was
 
 
 def test_the_waiting_rule_holds_a_third_copys_record_until_the_upgrade_has_arrived(trio):
@@ -297,7 +299,8 @@ def test_the_waiting_rule_holds_a_third_copys_record_until_the_upgrade_has_arriv
     install_v2(trio, ["phone"])
     assert [t.outcome for t in trio.pull("phone", ["cloud"])] == ["received"]
     assert "remark-cloud-r1" in json.dumps(trio.gk["phone"].snapshot())
-    # one pull of both files in any order reaches the same end
+    # the owner's own copy takes it too once its slip for the cloud's helper allows Remark
+    install_v2(trio, ["laptop"])
     t2 = trio.pull("laptop", ["cloud"])
     assert [t.outcome for t in t2] == ["received"]
 
@@ -325,7 +328,8 @@ def test_replay_and_rebuild_across_the_upgrade_give_the_same_graph_and_slips_and
     install_v2(trio, ["laptop"])
     assert remark(trio, "laptop").outcome == "accepted"
     # the same software passkey signs again after the upgrade: no new admission, no new slip for it
-    sign_version(trio, "laptop", "version-laptop-v2", V1, [("choice-laptop-b", "version-laptop-v2", "Part B")])
+    sign_version(trio, "laptop", "version-laptop-v2", V1, [("choice-laptop-b", "version-laptop-v2", "Part B")],
+                 ["choice-laptop-a"])
     trio.item("laptop", "Work", "work-laptop-w2", title="after")
     assert sorted(p.name for p in (trio.dirs["laptop"] / "slips").iterdir() if PERSON["laptop"] in p.name) == \
         [n for n in slip_files_before if PERSON["laptop"] in n]
@@ -337,12 +341,16 @@ def test_replay_and_rebuild_across_the_upgrade_give_the_same_graph_and_slips_and
     Gatekeeper.rebuild(trio.dirs["laptop"])
     trio.gk["laptop"] = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=2, lock_wait=0.05)
     assert same_snapshot(trio.gk["laptop"].snapshot(), live)
-    # a second copy that takes everything in log order holds the same graph (`compare`)
+
+
+def test_two_copies_end_with_the_same_graph_across_an_upgrade(trio):
+    sign_version(trio, "laptop", V1, "", [("choice-laptop-a", V1, "Part A")])
+    upgrade(trio)
+    sign_version(trio, "laptop", "version-laptop-v2", V1, [("choice-laptop-b", "version-laptop-v2", "Part B")],
+                 ["choice-laptop-a"])
+    trio.item("laptop", "Work", "work-laptop-w2", title="after")
     export_records(trio.gk["laptop"], trio.shared)
-    for _ in range(2):
-        trio.pull("cloud", ["laptop"])
-        install_v2(trio, ["cloud"])
-    trio.pull("cloud", ["laptop"])
+    assert [t.outcome for t in trio.pull("cloud", ["laptop"])] == ["received"] * 4
     assert same_snapshot(trio.gk["cloud"].snapshot(), trio.gk["laptop"].snapshot())
     for c in ("laptop", "cloud"):
         trio.gk[c].close()
