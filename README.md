@@ -75,7 +75,7 @@ After `./setup`, stand in your project's folder (the one your AI helpers work in
 - opens the app, where you make your passkey, and shows the same fingerprint on the terminal for you to compare with the page's;
 - admits that passkey only after you confirm its fingerprint with `yes` (with several requests for your name, after you also type the first four characters of the one your page shows), starts the page server and the always-on gatekeeper, and puts the hooks in every working folder of your project.
 
-It signs nothing for you: the first version of your idea is yours to write and sign in the app, with your fingerprint. Running it again is safe: it asks nothing and changes nothing that is already in place. To stop everything it started, run it again with `--stop`. All of it: [docs/start.md](docs/start.md). It was run end to end on a MacBook (Apple M5, macOS 26.6.2) on 2026-12-03 with `tools/start-check/start_check.py`, which uses Chromium's virtual authenticator, not a real fingerprint reader; what was not tested is in [docs/install.md](docs/install.md).
+It signs nothing for you: the first version of your idea is yours to write and sign in the app, with your fingerprint. Running it again is safe: it asks nothing and changes nothing that is already in place. To stop everything it started, run it again with `--stop`. All of it: [docs/start.md](docs/start.md). It was run end to end on a MacBook (Apple M5, macOS 26.6.2) on 2026-12-03, at commit `336724a`, with `tools/start-check/start_check.py` (every check passed), which uses Chromium's virtual authenticator, not a real fingerprint reader; what was not tested is in [docs/install.md](docs/install.md).
 
 ## Look at the graph
 
