@@ -2,11 +2,57 @@
 
 When a person signs a change, every AI helper on every laptop hears at its next step what it means for its own task, and the graph shows who has heard, who has not, and which work was built before each helper heard, even after a crash.
 
+It is for a team of 3-4 people who each have their own AI agents, or one person with many, where working that way is not optimized for prototyping and iterating quickly while still building efficiently.
+
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper, is the only thing that writes to it.
+
+**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked separately ([evidence](docs/evidence.md)). And the app's page loads its typeface from Google Fonts over the network.
+
+## Use case
 
 The story used throughout is a small team: Maya, Theo and Priya are building Shift Match, which a food bank uses to fill its volunteer shifts. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
 
-**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked separately ([evidence](docs/evidence.md)). And the app's page loads its typeface from Google Fonts over the network.
+The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The relationships that carry the answer: a signed version drops parts; a part sits under or needs another part; a helper's work serves a part; a helper took that work; and a helper heard the version (or has not).
+
+## How it uses Relate
+
+- Mode: directory
+- Why this mode:
+  - One program, the gatekeeper, is the only thing that writes the store (`src/gatekeeper/store.py`); everything else only reads it.
+  - A reader can open a directory store while its writer holds it, and a single-file `.rl` store refuses a reader while a writer holds it: [docs/relate-notes.md](docs/relate-notes.md), "Opening a directory store" (checked in [checks/output/a_writer_and_readers.txt](checks/output/a_writer_and_readers.txt)), and Relate's page [choose a store layout](https://relatedb.ai/docs/guides/storage/choose-a-store-layout), which says "a `--read-only` open of a directory works beside its writer, and a `.rl` file refuses it". Following a store live (`--read-only=live`) is the command-line program's option; the app's page uses it ([docs/relate-notes.md](docs/relate-notes.md), [checks/output/c_mcp_follows_writer.txt](checks/output/c_mcp_follows_writer.txt)).
+  - A directory store can be committed to the repo for a judge to open: `demo/store/graph`.
+- What the graph models: the team's ideas and each signed version of one (who signed it and what it replaces); the parts (`Choice`) a version is made of, which part sits under or needs which, and which parts a version drops; the work a helper (`Agent`) took, which part it serves and which files it changed; and each helper's `Heard` record and `SaidBack` line for a version. The links are `OF`, `REPLACES`, `SIGNED_BY`, `PART_OF`, `DROPS`, `NEEDS`, `SERVES`, `TOOK`, `CHANGED`, `HEARD`, `SAID` and `WORKS_FOR` (`kinds/team.toml`). The gatekeeper adds its own items for permissions, refusals and clashes (`src/gatekeeper/schema.py`).
+
+## Setup and run
+
+Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
+
+```
+./setup
+./try
+```
+
+The first result is the report of what Maya's signed change means for each helper: it starts `STOP: 2 of 5 helpers` and ends `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. More under "Try it" below.
+
+## Where the data lives
+
+`demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, the first query of "Look at the graph" runs on it:
+
+```
+export DO_NOT_TRACK=1
+.tools/relate --database demo/store/graph --read-only --mode table "MATCH (v:Version {id: 'version-maya-2'})-[:DROPS]->(d:Choice) RETURN v.sentence AS sentence, d.title AS dropped ORDER BY dropped"
+```
+
+```
++------------------------------------------------------+------------------+
+| sentence                                             | dropped          |
++------------------------------------------------------+------------------+
+| "Volunteers sign up by text message, not in an app." | "Calendar view"  |
+| "Volunteers sign up by text message, not in an app." | "Google sign-in" |
++------------------------------------------------------+------------------+
+```
+
+On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
 
 ## Words used here
 
@@ -24,9 +70,9 @@ The story used throughout is a small team: Maya, Theo and Priya are building Shi
 
 ## For reviewers: two minutes
 
-1. `./setup`, then `./try` (`./try` took 0.72 s on a Mac with the files cached; a reviewer's clean clone measured 2.1 s; [checks/output/try-timing-2026-12-02.txt](checks/output/try-timing-2026-12-02.txt)).
+1. `./setup`, then `./try` (`./try` took 0.66 s on a Mac with the files cached and 2.4 s in a fresh clone, at commit `318e520`: [checks/output/try-timing-2026-12-03.txt](checks/output/try-timing-2026-12-03.txt)).
 2. `KEEP=1 ./try`, then the five `relate` queries under "Look at the graph" below: the same answers, from the store.
-3. `.venv/bin/python -m pytest -m quick` (1004 passed in 87.9 s at commit `f75f53b`, the same code as `ada7392`: [checks/output/quick-2026-12-02.txt](checks/output/quick-2026-12-02.txt); a reviewer's clean clone took 97 s; on the busy Mac up to about 160 s).
+3. `.venv/bin/python -m pytest -m quick` (1005 passed in 162.31 s at commit `318e520`: [checks/output/quick-2026-12-03.txt](checks/output/quick-2026-12-03.txt)).
 4. Open the app on the played example ([docs/try-more.md](docs/try-more.md)) and look at Product, AI helpers and Graph.
 5. What was not done is in "Not yet" below and in [docs/evidence.md](docs/evidence.md).
 
@@ -39,7 +85,7 @@ The story used throughout is a small team: Maya, Theo and Priya are building Shi
 
 `./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. It needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo, nothing system-wide. Machines it was run on and the steps: [docs/install.md](docs/install.md).
 
-`./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, prints what Maya's signed change means for each helper, and removes the copy. It took 0.72 seconds on a Mac on 2026-12-02 ([checks/output/try-timing-2026-12-02.txt](checks/output/try-timing-2026-12-02.txt)); a reviewer's clean clone measured 2.1 seconds. The start of its output:
+`./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, prints what Maya's signed change means for each helper, and removes the copy. It took 0.66 seconds on a Mac with the files cached and 2.4 seconds in a fresh clone, at commit `318e520` ([checks/output/try-timing-2026-12-03.txt](checks/output/try-timing-2026-12-03.txt)). The start of its output:
 
 ```
 Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
@@ -158,13 +204,15 @@ Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-co
 +-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
 ```
 
+The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The five commands and their output, as run at commit `da05e1a`: [checks/output/look-at-the-graph-2026-12-03.txt](checks/output/look-at-the-graph-2026-12-03.txt).
+
 The two lines are written by the example's script, not by a real helper. When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
 
 ## 1. Relate and connected context
 
 The graph is the product, not a store beside it. What a signed change means for a helper is a path through links (`DROPS`, `PART_OF`, `NEEDS`, `SERVES`, `TOOK`, `CHANGED`, `HEARD`), found by read-only Cypher queries that `./try` prints beside each answer.
 
-- **An embedded store on each laptop,** opened with `relate.connect` by the gatekeeper only (`src/gatekeeper/store.py`).
+- **An embedded store on each laptop,** written only by the gatekeeper, which opens it with `relate.connect` (`src/gatekeeper/store.py`); other commands open it read-only (`src/gatekeeper/cli.py`, `src/gatekeeper/trycmd.py`).
 - **Cypher for the answers:** the sorting is a set of read-only queries in `src/gatekeeper/sorting.py` ([docs/sorting.md](docs/sorting.md)).
 - **Relate's live read-only server** (`relate serve --mcp stdio --read-only=live`) feeds the app's page, so the page never opens the store for writing (`src/gatekeeper/pagedata.py`, [docs/page-data.md](docs/page-data.md)). Checked: [checks/output/f_readonly_server_writes-mac.txt](checks/output/f_readonly_server_writes-mac.txt).
 - **Kinds read from a file:** the graph's item and link kinds come from a TOML file ([docs/kinds.md](docs/kinds.md)).
@@ -180,7 +228,7 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 - **A signed change:** one exact statement, signed with a passkey and checked on every copy (`tests/test_changes.py`, `tests/test_passkeys.py`, with software passkeys).
 - **Hooks for Claude Code,** a gatekeeper that stays running, and the dark line (one helper made to miss a signed change on purpose): `tests/test_hooks.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds: `checks/output/hooks-real-check-2026-11-28/`. Saying it back, checked on 2026-12-03 with 4 real helpers (2 haiku, 2 sonnet): from the hooks' statement alone 0 of 4 recorded a line; with one standing line in the project's `CLAUDE.md`, 4 of 4 did (`tools/hooks-real-check/output/say-back-*.txt`, [docs/evidence.md](docs/evidence.md)).
 - **The app:** Product, a change, AI helpers, New change (with signing), Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
-- **The tests:** quick set: 1004 passed in 87.9 seconds on the Mac at commit `f75f53b`, which holds the same code as `ada7392` (`.venv/bin/python -m pytest -m quick`; [checks/output/quick-2026-12-02.txt](checks/output/quick-2026-12-02.txt)). Whole set on Modal at commit `15fa4d1`: 1536 passed, 227 skipped (they need `node`, which Modal's machines lack; they run on the Mac), 0 failed, 51 test files (`checks/output/full-suite-modal-2026-12-02-201108Z.txt`). An older Modal run, at commit `0706f87`, passed 1302 tests; the suite has grown since. All figures and files: [docs/evidence.md](docs/evidence.md).
+- **The tests:** quick set: 1005 passed in 162.31 seconds on the Mac at commit `318e520` (`.venv/bin/python -m pytest -m quick`; [checks/output/quick-2026-12-03.txt](checks/output/quick-2026-12-03.txt)). Whole set on Modal at commit `e94b852`: 1612 passed, 245 skipped (they need `node`, which Modal's machines lack; they run on the Mac), 0 failed, 52 test files, 118 seconds wall clock (`checks/output/full-suite-modal-2026-12-03-171632Z.txt`). All figures and files: [docs/evidence.md](docs/evidence.md).
 
 ### Pictures of the app
 
@@ -231,7 +279,6 @@ The full table, with where each item is stated: [docs/evidence.md](docs/evidence
 - Codex's and OpenCode's hooks: there are none; hooks cover Claude Code only.
 - A real Claude Code helper in the `stop` setting.
 - Many things the app draws do nothing yet when pressed (search, filter chips, "Show me around" and others): listed in [docs/app-screens.md](docs/app-screens.md), "Drawn but does nothing yet".
-- No licence has been chosen yet.
 
 ## 3. Usefulness
 
@@ -241,11 +288,12 @@ It leans toward the people who do not write code: what the team is building is s
 
 ## 4. Documentation and reproducibility
 
-- **Install and run:** "Try it" above; every platform and what was not tried: [docs/install.md](docs/install.md). A fresh clone was checked on macOS arm64 and in Linux containers (`checks/fresh_clone.sh`, `checks/output/fresh-clone-mac.txt`, `checks/output/fresh-clone-linux.txt`).
-- **Tests:** quick set `.venv/bin/python -m pytest -m quick` (1004 tests, 88 seconds measured at commit `f75f53b` and up to about 160 seconds on the busy Mac, [checks/output/quick-2026-12-02.txt](checks/output/quick-2026-12-02.txt)); every test `.venv/bin/python -m pytest` (10 to 25 minutes on the Mac); on Modal `modal run checks/modal_tests.py`.
+- **Install and run:** "Try it" above; every platform and what was not tried: [docs/install.md](docs/install.md). A fresh clone was checked at commit `edfabf0` on macOS arm64 and in Linux containers (amd64 and arm64), `./try` identical to the main checkout's (`checks/fresh_clone.sh`, `checks/output/fresh-clone-mac.txt`, `checks/output/fresh-clone-linux.txt`).
+- **Tests:** quick set `.venv/bin/python -m pytest -m quick` (1005 tests, 162.31 seconds at commit `318e520`, [checks/output/quick-2026-12-03.txt](checks/output/quick-2026-12-03.txt)); every test `.venv/bin/python -m pytest`, or on Modal `modal run checks/modal_tests.py` (118 seconds at commit `e94b852`, [checks/output/full-suite-modal-2026-12-03-171632Z.txt](checks/output/full-suite-modal-2026-12-03-171632Z.txt)).
 - **Every claim and its evidence:** [docs/evidence.md](docs/evidence.md). Limits: [docs/limits.md](docs/limits.md).
 - **One document for each part:** [gatekeeper](docs/gatekeeper.md), [slips](docs/slips.md), [permissions](docs/permissions.md), [sync](docs/sync.md), [refusals](docs/refusals.md), [clashes](docs/clashes.md), [changes](docs/changes.md), [passkeys](docs/passkeys.md), [hooks](docs/hooks.md), [always on](docs/always-on.md), [labels](docs/labels.md), [dark line](docs/darkline.md), [replay](docs/replay.md), [app screens](docs/app-screens.md), [the Graph's drawing](docs/bloom.md), [app writes](docs/app-writes.md).
 - **Outside tools:** Relate (the graph database, run on each laptop), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (switched off: not deployed and not used by the app). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).
+- **Licence:** MIT ([LICENSE](LICENSE)).
 - **AI use and reused code:** Claude Code (Anthropic) was used to plan, build and review this project; the app also calls Anthropic's Claude at run time, only for the Notes assistant's suggestions. Details, and what was and was not reused: [DISCLOSURES.md](DISCLOSURES.md).
 
 ## 5. Creativity
