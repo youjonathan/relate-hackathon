@@ -547,7 +547,7 @@ def test_after_play_the_late_helper_heard_at_11_08_00_and_the_rest_at_11_02_07(t
     assert set(heard.values()) == {"2026-11-28T11:02:07Z"} and len(heard) == 4
 
 
-def test_a_paced_play_shows_the_late_hearing_last_and_accepted(tmp_path):
+def test_a_paced_play_shows_the_late_hearing_then_the_demo_story_all_accepted(tmp_path):
     summary, lines = play_lines(EXAMPLE, tmp_path / "root", pace="20000x until 11:02:30, 5000x")
     assert summary.ok
     late = [l for l in lines if l.startswith("11:08:00")]

@@ -13,8 +13,8 @@ from test_pageserver import run_app
 
 SCREEN = "screen-demo.js"
 UNDER = []
-WORKED_NO_PROJECT = "nothing recorded in the graph changed since (this laptop's files were not compared)"
-WORKED_PROJECT = "nothing recorded in the graph changed since, and no recorded file on this laptop is newer than the run"
+WORKED_NO_PROJECT = "no new work, no file touched for the first time and no signed change in the change log since the run (this laptop's files were not compared)"
+WORKED_PROJECT = "no new work, no file touched for the first time and no signed change in the change log since the run, and no recorded file in the project's working folders on this laptop newer than the run"
 LOG = "the change log"
 FILE_TIME = "on this laptop, by the file's modification time"
 CANNOT = ["Edits to recorded files made on other laptops.", "Whether the demo really still works."]
@@ -43,7 +43,7 @@ STEPS = [
     step(2, "s2", "See the shift tables", "run it again", parts=("c-match",), run=RUN1, changes=[
         {"kind": "new work", "source": LOG, "work": "w1", "work_title": "Shift tables API", "part": part("c-match"), "who": "agent-priya", "agent_name": "priya-claude", "recorded_through": "laptop", "at": "2026-11-28T11:25:00Z"},
         {"kind": "new file", "source": LOG, "work": "w1", "work_title": "Shift tables API", "file_id": "f1", "file": "src/shifts.py", "who": "agent-priya", "agent_name": "priya-claude", "recorded_through": "laptop", "at": "2026-11-28T11:26:00Z"},
-        {"kind": "file changed on this laptop", "source": FILE_TIME, "file": "src/match.py", "at": "2026-11-28T11:27:00Z"}]),
+        {"kind": "file changed on this laptop", "source": FILE_TIME, "file": "src/match.py", "folder": "/work/app-wt", "at": "2026-11-28T11:27:00Z", "run_at": "2026-11-28T11:20:00Z"}]),
     step(4, "s4", "Open the reports", "never run", parts=("c-auth",)),
 ]
 DEADLINE = {"at": "2026-12-05T17:00:00Z", "hours_left": 129.3, "line": "Deadline 2026-12-05T17:00:00Z: 129.3 hours left."}
@@ -184,13 +184,13 @@ def test_a_never_run_step_says_nobody_signed_it_and_can_be_run():
 def test_a_worked_step_says_who_when_and_what_worked_means_without_a_project_folder():
     row = text(step_rows(run()["screen"])[1])
     assert "Signed as worked by Maya at 28 Nov, 11:20." in row
-    assert "Worked means: nothing recorded in the graph changed since (this laptop's files were not compared)." in row
+    assert "Worked means: no new work, no file touched for the first time and no signed change in the change log since the run (this laptop's files were not compared)." in row
 
 
 def test_a_worked_step_with_a_project_folder_says_that_files_were_compared():
     ans = answer(steps=[step(1, "s1", "Open the calendar", "worked", run=RUN1, worked_means=WORKED_PROJECT)], compared=True)
     out = run(ans)
-    assert "no recorded file on this laptop is newer than the run" in text(out["screen"])
+    assert "no recorded file in the project's working folders on this laptop newer than the run" in text(out["screen"])
     assert "This laptop's files were compared with the run times, in /work/shop." in text(out["screen"])
     assert "were not compared" not in text(out["screen"])
 
@@ -205,7 +205,7 @@ def test_a_run_it_again_step_lists_each_change_with_its_source_said_plainly():
     assert "Last signed as worked by Maya at 28 Nov, 11:20. Since then:" in row
     assert "New work “Shift tables API” on “Shift tables”, taken by priya-claude at 28 Nov, 11:25. (from the change log)" in row
     assert "A file touched for the first time, src/shifts.py, in work “Shift tables API”, by priya-claude at 28 Nov, 11:26. (from the change log)" in row
-    assert ("The file src/match.py was changed on this laptop after the run at 28 Nov, 11:27. "
+    assert ("The file src/match.py was changed on this laptop in /work/app-wt at 28 Nov, 11:27, after the run at 28 Nov, 11:20. "
             "(from this laptop's files, by each file's modification time)") in row
 
 
@@ -259,6 +259,10 @@ def test_the_deadline_line_set_unset_passed_and_unreadable():
     assert "No deadline is set for this demo." in text(run(answer(deadline=unset))["screen"])
     passed = {"at": "2026-11-28T09:00:00Z", "hours_left": -2.5, "line": "x"}
     assert "The demo deadline passed 2.5 hours ago (28 Nov, 09:00)." in text(run(answer(deadline=passed))["screen"])
+    near = {"at": "2026-12-05T17:00:00Z", "hours_left": 0.0, "minutes_left": -2, "line": "x"}
+    assert "The demo deadline passed 2 minutes ago (5 Dec, 17:00)." in text(run(answer(deadline=near))["screen"])
+    soon = dict(near, hours_left=0.3, minutes_left=17)
+    assert "17 minutes left to the demo deadline" in text(run(answer(deadline=soon))["screen"])
     odd = {"at": "soon", "hours_left": None, "line": "Deadline soon (not a time I can read)."}
     assert "Deadline soon (not a time I can read)." in text(run(answer(deadline=odd))["screen"])
 

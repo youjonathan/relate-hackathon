@@ -1011,6 +1011,19 @@ def test_with_no_demo_steps_nothing_about_steps_shows(tmp_path):
     assert "This cut breaks" not in s
 
 
+def test_a_note_beside_the_cut_is_one_quiet_line_with_or_without_the_breaks(tmp_path):
+    for note, breaks in (("This cut could not be read against the demo steps: x.", None),
+                         ("This cut was read against both current versions of the idea.",
+                          {"break": [], "run_again": [], "already_broken": []})):
+        st = statement()
+        text, posts = drafted(st)
+        pv = posts["/api/drafts/" + st["version"] + "/preview"]["body"]
+        pv["breaks"], pv["breaks_note"] = breaks, note
+        s = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)["screen"]
+        assert s.count(note) == 1 and 'class="note nw-bn nw-quiet"' in s
+        assert ("This cut breaks" in s) == (breaks is not None)
+
+
 def test_breaks_inside_the_preview_are_read_too(tmp_path):
     s = screen2(BREAKS, tmp_path, inside=True)
     assert 'This cut breaks<span class="n">5</span>' in s

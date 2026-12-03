@@ -61,9 +61,13 @@
     if (!dl) return '';
     if (!dl.at) return 'No deadline is set for this demo.';
     if (dl.hours_left == null) return esc(dl.line || '');
-    var h = Math.abs(dl.hours_left), hours = h + (h === 1 ? ' hour' : ' hours');
-    if (dl.hours_left >= 0) return '<b>' + hours + ' left</b> to the demo deadline, ' + esc(when(dl.at)) + '.';
-    return 'The demo deadline passed <b>' + hours + ' ago</b> (' + esc(when(dl.at)) + ').';
+    var m = Math.abs(dl.minutes_left != null ? dl.minutes_left : Math.round(dl.hours_left * 60)), span;
+    if (m < 1) span = 'less than a minute';
+    else if (m < 60) span = m + (m === 1 ? ' minute' : ' minutes');
+    else { var h = Math.round(m / 6) / 10; span = h + (h === 1 ? ' hour' : ' hours'); }
+    var past = dl.minutes_left != null ? dl.minutes_left < 0 : dl.hours_left < 0;
+    if (!past) return '<b>' + span + ' left</b> to the demo deadline, ' + esc(when(dl.at)) + '.';
+    return 'The demo deadline passed <b>' + span + ' ago</b> (' + esc(when(dl.at)) + ').';
   }
 
   var SOURCE = { 'the change log': 'from the change log',
@@ -102,7 +106,7 @@
         ' in ' + versionLink(c.version) + at + '.';
       case 'part added': return who + ' added ' + quoted(c.part) + (c.parent ? ' under ' + quoted(c.parent) : '') + ' in ' + versionLink(c.version) + at + '.';
       case 'need added': return who + ' made ' + quoted(c.part) + ' need ' + quoted(c.needed) + ' in ' + versionLink(c.version) + at + '.';
-      case 'file changed on this laptop': return 'The file ' + esc(c.file || '') + ' was changed on this laptop after the run' + at + '.';
+      case 'file changed on this laptop': return 'The file ' + esc(c.file || '') + ' was changed on this laptop' + (c.folder ? ' in ' + esc(c.folder) : '') + at + (c.run_at ? ', after the run at ' + esc(when(c.run_at)) : ', after the run') + '.';
       default: return esc(c.what || c.kind || '') + (c.at ? ' (' + esc(when(c.at)) + ')' : '');
     }
   }

@@ -25,9 +25,11 @@ STATES = (BROKEN, RUN_AGAIN, NEVER_RUN, WORKED)
 # what no answer can see; the page, the command and docs/demo-check.md show these lines word for word
 CANNOT_SEE = (
     "Edits to recorded files made on other laptops.",
+    "Working folders of the project that this laptop's git does not list (for example a worktree on another laptop).",
     "Files no task recorded: no `claim`, Codex or OpenCode helpers, and Bash edits that Claude Code "
     "did not report.",
     "Code a part depends on that is not recorded under it.",
+    "A NEEDS link a helper adds under its slip: it is in the graph, but it is not read here.",
     "Whether the demo really still works.",
     "A file's time can move for a checkout or a rebase, which errs towards \"run it again\".",
 )
@@ -177,18 +179,32 @@ def _as_datetime(now) -> datetime:
     return now if now.tzinfo else now.replace(tzinfo=timezone.utc)
 
 
+def _span(minutes: float) -> str:
+    """A length of time as people say it: under a minute, whole minutes under an hour, else hours."""
+    if minutes < 1:
+        return "less than a minute"
+    m = round(minutes)
+    if m < 60:
+        return f"{m} minute" + ("" if m == 1 else "s")
+    h = round(minutes / 60, 1)
+    return f"{h:g} " + ("hour" if h == 1 else "hours")
+
+
 def deadline_line(deadline: str | None, now) -> dict:
-    """`{"at", "hours_left", "line"}`: the demo's deadline and the hours left to it from `now`
-    (negative when it has passed); `at` and `hours_left` are None when there is no deadline."""
+    """`{"at", "hours_left", "minutes_left", "line"}`: the demo's deadline and the time left to it
+    from `now` (negative when it has passed); all but `line` are None when there is no deadline or
+    it cannot be read. The line says minutes within the last hour either side of the deadline, hours
+    beyond, and how long ago once it has passed: never "-0" or "0 hours left"."""
     if not deadline:
-        return {"at": None, "hours_left": None, "line": "No deadline is set for this demo."}
+        return {"at": None, "hours_left": None, "minutes_left": None, "line": "No deadline is set for this demo."}
     due = _epoch(deadline)
     if due is None:
-        return {"at": deadline, "hours_left": None, "line": f"Deadline {deadline} (not a time I can read)."}
-    hours = round((due - _as_datetime(now).timestamp()) / 3600, 1)
-    line = (f"Deadline {deadline}: {hours:g} hours left." if hours >= 0
-            else f"Deadline {deadline}: passed {-hours:g} hours ago.")
-    return {"at": deadline, "hours_left": hours, "line": line}
+        return {"at": deadline, "hours_left": None, "minutes_left": None,
+                "line": f"Deadline {deadline} (not a time I can read)."}
+    minutes = (due - _as_datetime(now).timestamp()) / 60
+    span = _span(abs(minutes))
+    line = (f"Deadline {deadline}: {span} left." if minutes >= 0 else f"Deadline {deadline}: passed {span} ago.")
+    return {"at": deadline, "hours_left": round(minutes / 60, 1) or 0.0, "minutes_left": round(minutes), "line": line}
 
 
 # ---- the graph -----------------------------------------------------------------------------
@@ -302,8 +318,9 @@ class _Graph:
         """Everything under a step, exactly: its parts, and every part reached from them by a link
         in, from a part to the parts nested under it (PART_OF pointing in, any depth), or out, from
         a part to the parts it needs (NEEDS, any depth), in any order and one link at a time. Never
-        up to a version. Each is {"id", "title", "how"}: `part`, `nested under a part`, `needed`, or
-        `nested under a needed part` (a part reached through any need that is then nested or needed)."""
+        up to a version. Each is {"id", "title", "how"}: `part`, `nested under a part`, `needed` (through
+        needs from a part, or from a part nested under one, of the step), `nested under a needed part`,
+        or `needed by a part nested under a needed part` (a need the broken rule does not follow)."""
         if step["id"] not in self._under:
             if not self._prefetched:  # one spread from every step's parts: each part's links are read once
                 self._prefetched = True
@@ -327,7 +344,9 @@ class _Graph:
                     new[r["id"]] = {"id": r["id"], "title": r["title"], "how": h, "parent": r["parent"]}
             for r in self.reader(NEEDS_OUT, {"frontier": frontier}):
                 if r["id"] not in seen and r["id"] not in new:
-                    new[r["id"]] = {"id": r["id"], "title": r["title"], "how": "needed", "parent": r["parent"]}
+                    h = "needed" if how[r["parent"]] in ("part", "nested under a part", "needed") \
+                        else "needed by a part nested under a needed part"
+                    new[r["id"]] = {"id": r["id"], "title": r["title"], "how": h, "parent": r["parent"]}
             for c, f in new.items():
                 how[c] = f["how"]
                 if f["title"]:
@@ -565,31 +584,44 @@ def _changes_since(graph: _Graph, log: _Log, run_rec: dict, under: set[str], tit
     return sorted(items, key=lambda i: (i["at"], i["kind"], json.dumps(i, sort_keys=True))), works
 
 
-def _file_times(graph: _Graph, log: _Log, works: set[str], flagged: set[str], run_at: str, project) -> tuple[list[dict], list[str]]:
+def working_folders(project) -> list[Path]:
+    """The project's main folder first, then every other working folder (git worktree) of its
+    repo that this laptop lists, as `hooks.install` finds them. A File's path is relative to the
+    working folder of the helper that touched it (`hooks.py`), so a path is looked for in each."""
+    from . import hooks   # not at the top: the reads need nothing else from the hooks
+    main = Path(project).resolve()
+    return [main] + [f for f in hooks.worktrees(main) if f != main]
+
+
+def _file_times(graph: _Graph, log: _Log, works: set[str], flagged: set[str], run_at: str, folders) -> tuple[list[dict], list[str]]:
     """Files recorded under the step (and not already named as a new file) whose modification time
-    in the project folder is later than the run: (items, paths that are not on this laptop)."""
+    in any working folder of the project is later than the run: (items, paths that are in none of
+    the folders). A file edited in two folders gives one item for each."""
     ids = sorted({f for w, f, _ in log.changed if w in works} - flagged)
     if not ids:
         return [], []
     paths = {r["id"]: r["path"] for r in graph.reader(FILE_PATHS, {"ids": ids})}
-    root = Path(project).resolve()
     run_epoch = _epoch(run_at)
     items, missing = [], []
     for f in ids:
         path = paths.get(f)
         if path is None:
             continue
-        try:
-            target = (root / path).resolve()
-            target.relative_to(root)
-            mtime = target.stat().st_mtime
-        except (OSError, ValueError):
+        found = False
+        for root in folders:
+            try:
+                target = (root / path).resolve()
+                target.relative_to(root)
+                mtime = target.stat().st_mtime
+            except (OSError, ValueError):
+                continue
+            found = True
+            if run_epoch is not None and mtime > run_epoch:
+                items.append({"kind": "file changed on this laptop", "source": FILE_TIME_SOURCE, "file": path,
+                              "folder": str(root), "at": _iso(mtime), "run_at": run_at})
+        if not found:
             missing.append(path)
-            continue
-        if run_epoch is not None and mtime > run_epoch:
-            items.append({"kind": "file changed on this laptop", "source": FILE_TIME_SOURCE, "file": path,
-                          "at": _iso(mtime)})
-    return sorted(items, key=lambda i: (i["at"], i["file"])), sorted(missing)
+    return sorted(items, key=lambda i: (i["at"], i["file"], i["folder"])), sorted(missing)
 
 
 # ---- the steps now -------------------------------------------------------------------------
@@ -616,9 +648,12 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
         if r["step"] not in newest or (r["at"] or "", r["id"]) > (newest[r["step"]]["at"] or "", newest[r["step"]]["id"]):
             newest[r["step"]] = r
     log = _Log(labels.read_log(changes_path))
-    worked_means = ("nothing recorded in the graph changed since, and no recorded file on this laptop is "
-                    "newer than the run" if project is not None else
-                    "nothing recorded in the graph changed since (this laptop's files were not compared)")
+    folders = working_folders(project) if project is not None else []
+    read = ("no new work, no file touched for the first time and no signed change in the change log "
+            "since the run")
+    worked_means = (f"{read}, and no recorded file in the project's working folders on this laptop newer "
+                    f"than the run" if project is not None else
+                    f"{read} (this laptop's files were not compared)")
     out = []
     for step in graph.steps:
         under = graph.under(step)
@@ -646,7 +681,7 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
                 items, works = _changes_since(graph, log, run_rec, ids, graph.titles)
                 if project is not None:
                     flagged = {i["file_id"] for i in items if i["kind"] == "new file"}
-                    times, answer["files_missing"] = _file_times(graph, log, works, flagged, run["at"], project)
+                    times, answer["files_missing"] = _file_times(graph, log, works, flagged, run["at"], folders)
                     items = sorted(items + times, key=lambda i: (i["at"], i["kind"]))
                 paths = _name_all(graph, log, FILE_PATHS, (i["file_id"] for i in items if i["kind"] == "new file"),
                                   "path")
@@ -661,10 +696,13 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
     other = [f"{LOG_SOURCE} ({Path(changes_path).name}), in causal order: a record counts as new when the "
              "run's own record had not seen it"]
     if project is not None:
-        other.append(f"file modification times in {project} ({FILE_TIME_SOURCE})")
-        files = {"compared": True, "line": f"This laptop's files were compared with the run times, in {project}."}
+        other.append(f"file modification times in {', '.join(str(f) for f in folders)} ({FILE_TIME_SOURCE})")
+        files = {"compared": True, "folders": [str(f) for f in folders],
+                 "line": "This laptop's files were compared with the run times, in "
+                         + (f"{folders[0]}." if len(folders) == 1 else
+                            f"{len(folders)} working folders of the project: {', '.join(str(f) for f in folders)}.")}
     else:
-        files = {"compared": False, "line": "This laptop's files were not compared: no project folder was given."}
+        files = {"compared": False, "folders": [], "line": "This laptop's files were not compared: no project folder was given."}
     return {"idea": graph.idea, "demo": {"id": graph.demo["id"], "at": graph.demo["at"], "signer": graph.demo["signer"]},
             "deadline": deadline_line(graph.demo["deadline"], now), "steps": out, "files": files,
             "cannot_see": list(CANNOT_SEE), "queries": reader.queries(), "reads": reader.reads,
@@ -702,7 +740,8 @@ def cut_breaks(conn, idea: str | None = None, cut=(), adds=(), needs=()) -> dict
     parts the draft adds (live), `needs` (part, needed part) pairs it adds. The draft is worked out
     from reads alone: the parts live after it are found with the sorting's live spread less the cut.
     A step already broken is `already_broken`, never broken by this cut. Returns `{"cut", "breaks",
-    "run_again", "already_broken", "unaffected", "queries", "reads"}`."""
+    "run_again", "already_broken", "unaffected", "versions", "queries", "reads"}` (`versions` are the
+    ids of the current versions of the idea the cut was read against)."""
     return _cut(_Graph(conn, idea), cut, adds, needs)
 
 
@@ -730,7 +769,7 @@ def _cut(graph: _Graph, cut, adds, needs) -> dict:
     return {"cut": [graph.part(c) for c in ids], "breaks": breaks, "run_again": again,
             "already_broken": already,
             "unaffected": len(graph.steps) - len(breaks) - len(again) - len(already),
-            "queries": graph.reader.queries(), "reads": graph.reader.reads}
+            "versions": list(graph.versions), "queries": graph.reader.queries(), "reads": graph.reader.reads}
 
 
 def demo_and_cut(conn, changes_path, idea: str | None = None, now=None, project=None, cut=(), adds=(),

@@ -170,11 +170,39 @@ def test_the_deadline_and_the_hours_left_from_the_clock_given(world, clock):
     laptop = scene(world, clock)
     a = read(laptop, now="2026-12-05T05:00:00Z")
     assert a["deadline"] == {"at": "2026-12-05T17:00:00Z", "hours_left": 12.0,
-                             "line": "Deadline 2026-12-05T17:00:00Z: 12 hours left."}
+                             "minutes_left": 720, "line": "Deadline 2026-12-05T17:00:00Z: 12 hours left."}
     late = read(laptop, now=datetime(2026, 12, 5, 19, 30, tzinfo=timezone.utc))["deadline"]
     assert late["hours_left"] == -2.5 and "passed 2.5 hours ago" in late["line"]
     assert demostate.deadline_line("", "2026-12-05T05:00:00Z") == {
-        "at": None, "hours_left": None, "line": "No deadline is set for this demo."}
+        "at": None, "hours_left": None, "minutes_left": None, "line": "No deadline is set for this demo."}
+
+
+@pytest.mark.parametrize("now, line", [
+    ("2026-12-05T17:02:00Z", "passed 2 minutes ago."), ("2026-12-05T17:00:20Z", "passed less than a minute ago."),
+    ("2026-12-05T16:59:50Z", "less than a minute left."), ("2026-12-05T16:43:00Z", "17 minutes left."),
+    ("2026-12-05T16:59:00Z", "1 minute left."), ("2026-12-05T16:00:00Z", "1 hour left."),
+    ("2026-12-05T18:30:00Z", "passed 1.5 hours ago."), ("2026-12-05T05:00:00Z", "12 hours left.")])
+def test_the_deadline_says_minutes_near_it_and_never_minus_zero_or_zero_hours(now, line):
+    d = demostate.deadline_line("2026-12-05T17:00:00Z", now)
+    assert d["line"].endswith(line) and "-0" not in d["line"].split(": ", 1)[1] and " 0 hours" not in d["line"]
+    assert str(d["hours_left"]) != "-0.0"
+
+
+def test_a_recorded_file_edited_again_in_a_worktree_after_the_run_is_run_it_again_and_names_the_folder(
+        world, clock, tmp_path, monkeypatch):
+    laptop = scene(world, clock)
+    main = project(tmp_path, name="main", **{"calendar.py": RUN_EPOCH - 600})
+    wt = project(tmp_path, name="wt", **{"calendar.py": RUN_EPOCH + 600})
+    monkeypatch.setattr("gatekeeper.hooks.worktrees", lambda folder: [Path(folder).resolve(), wt.resolve()])
+    a = read(laptop, project=main)
+    assert states(a)[S1] == demostate.RUN_AGAIN
+    [c] = step(a, S1)["changes"]
+    assert (c["file"], c["folder"], c["at"]) == ("calendar.py", str(wt.resolve()), "2026-11-28T11:30:00Z")
+    assert a["files"]["folders"] == [str(main.resolve()), str(wt.resolve())] and "2 working folders" in a["files"]["line"]
+    # a file only the main folder has, or one edited before the run everywhere, leaves the step worked
+    (wt / "calendar.py").unlink()
+    assert states(read(laptop, project=main))[S1] == demostate.WORKED
+    assert step(read(laptop, project=main), S1)["files_missing"] == []
 
 
 # ---- what changed since the run, by source ----------------------------------------------------
@@ -328,11 +356,12 @@ def test_a_part_that_needs_a_part_nested_under_a_dropped_part_breaks_the_step_no
 
 def test_a_need_of_a_part_nested_under_a_needed_part_is_under_the_step_and_only_run_it_again(world, clock):
     # shift tables need sign-in; help, nested under sign-in, needs the widget (nested under the
-    # reports): the help part is under the step as nested under a needed part, the widget as needed
+    # reports): the help part is under the step as nested under a needed part, the widget as needed by
+    # a part nested under a needed part (the broken rule follows no such need)
     laptop = scene_with(world, clock, adds=[(HELP, SIGNIN, "Sign-in help")], needs=[(HELP, WIDGET)])
     assert {u["id"]: u["how"] for u in step(read(laptop), S2)["under"]} == {
         MATCHING: "part", SIGNIN: "needed", AUTH: "needed", HELP: "nested under a needed part",
-        WIDGET: "needed"}
+        WIDGET: "needed by a part nested under a needed part"}
 
 
 def test_a_signed_change_that_adds_a_part_nested_under_the_steps_parts_is_named(world, clock):
@@ -371,6 +400,13 @@ def test_a_change_signed_before_the_run_does_not_mark_the_step(world, clock):
 
 # ---- this laptop's files ------------------------------------------------------------------------
 
+WORKED_NO_PROJECT = ("no new work, no file touched for the first time and no signed change in the change log "
+                     "since the run (this laptop's files were not compared)")
+WORKED_PROJECT = ("no new work, no file touched for the first time and no signed change in the change log "
+                  "since the run, and no recorded file in the project's working folders on this laptop newer "
+                  "than the run")
+
+
 def project(tmp_path, name="project", **files):
     root = tmp_path / name
     root.mkdir()
@@ -388,6 +424,7 @@ def test_a_recorded_file_changed_on_this_laptop_after_the_run_says_where_it_know
     assert (c["kind"], c["source"], c["file"], c["at"]) == (
         "file changed on this laptop", "on this laptop, by the file's modification time", "calendar.py",
         "2026-11-28T11:30:00Z")
+    assert c["folder"] == str(root.resolve()) and c["run_at"] == "2026-11-28T11:20:00Z"
     assert states(a)[S1] == demostate.RUN_AGAIN and states(a)[S2] == demostate.WORKED
     assert a["project"] == str(root) and "file modification times" in a["other_sources"][1]
 
@@ -635,8 +672,7 @@ def test_the_command_prints_the_deadline_each_step_and_what_it_cannot_see(world,
                and ln.endswith("[the change log]") for ln in lines)
     assert any("filters.py touched for the first time by 'task 2' (Priya)" in ln for ln in lines)
     assert "2. See the shift tables  [worked]" in lines
-    assert any("last run: maya at 2026-11-28T11:20:00Z, and nothing recorded in the graph changed since "
-               "(this laptop's files were not compared)" in ln for ln in lines)
+    assert any(f"last run: maya at 2026-11-28T11:20:00Z, and {WORKED_NO_PROJECT}" in ln for ln in lines)
     assert "What this cannot see:" in lines
     for line in demostate.CANNOT_SEE:
         assert f"  {line}" in lines
@@ -687,8 +723,8 @@ def test_the_command_reports_a_file_time_when_a_project_folder_is_given(world, c
     world.close_all()
     root = project(tmp_path, **{"calendar.py": RUN_EPOCH + 120})
     _, out, _ = run_cli(capsys, world.laptop, "--project", root)
-    assert "changed since the run: file calendar.py was changed, at 2026-11-28T11:22:00Z " \
-           "[on this laptop, by the file's modification time]" in out
+    assert f"changed since the run: file calendar.py was changed in {root.resolve()} at 2026-11-28T11:22:00Z, " \
+           "after the run at 2026-11-28T11:20:00Z [on this laptop, by the file's modification time]" in out
     _, out, _ = run_cli(capsys, world.laptop, "--project", project(tmp_path, "empty"))
     assert "not on this laptop (not checked): calendar.py" in out
 
@@ -782,7 +818,7 @@ def test_a_cut_lists_separately_the_steps_it_would_only_send_to_run_it_again(wor
     assert again["id"] == S2 and again["number"] == 2
     [d] = again["dropped"]
     assert (d["part"]["id"], d["how"], d["cut_part"]["id"], d["nested"], d["version"]) == (
-        WIDGET, "needed", REPORTS, True, None)
+        WIDGET, "needed by a part nested under a needed part", REPORTS, True, None)
     assert r["unaffected"] == 2  # the calendar and the drag steps
 
 
@@ -791,7 +827,7 @@ def test_the_command_cut_says_which_steps_it_would_send_to_run_it_again(world, c
     world.close_all()
     _, out, _ = run_cli(capsys, world.laptop, "--cut", "Reports")
     assert "  would send step 2, See the shift tables, to run it again, without breaking it" in out
-    assert "    'Widget' is nested under 'Reports', which the cut drops (needed)" in out
+    assert "    'Widget' is nested under 'Reports', which the cut drops (needed by a part nested under a needed part)" in out
 
 
 # ---- what the answer says about this laptop's files and about who took work -------------------------
@@ -799,25 +835,22 @@ def test_the_command_cut_says_which_steps_it_would_send_to_run_it_again(world, c
 def test_without_a_project_folder_every_answer_says_this_laptops_files_were_not_compared(world, clock, tmp_path):
     laptop = scene(world, clock)
     a = read(laptop)
-    assert a["files"] == {"compared": False,
+    assert a["files"] == {"compared": False, "folders": [],
                           "line": "This laptop's files were not compared: no project folder was given."}
-    assert step(a, S2)["worked_means"] == ("nothing recorded in the graph changed since "
-                                           "(this laptop's files were not compared)")
+    assert step(a, S2)["worked_means"] == WORKED_NO_PROJECT
     b = read(laptop, project=project(tmp_path))
-    assert b["files"]["compared"] is True and "no recorded file on this laptop is newer" in step(b, S2)["worked_means"]
+    assert b["files"]["compared"] is True and step(b, S2)["worked_means"] == WORKED_PROJECT
 
 
 def test_the_command_says_worked_means_nothing_recorded_in_the_graph_changed(world, clock, today, capsys, tmp_path):
     scene(world, clock)
     world.close_all()
     _, out, _ = run_cli(capsys, world.laptop)
-    assert ("   last run: maya at 2026-11-28T11:20:00Z, and nothing recorded in the graph changed since "
-            "(this laptop's files were not compared)") in out
+    assert f"   last run: maya at 2026-11-28T11:20:00Z, and {WORKED_NO_PROJECT}" in out
     assert "nothing under the step has changed since" not in out
     assert "This laptop's files were not compared: no project folder was given." in out.splitlines()
     _, out, _ = run_cli(capsys, world.laptop, "--project", project(tmp_path))
-    assert "and nothing recorded in the graph changed since, and no recorded file on this laptop is newer than " \
-           "the run" in out
+    assert f", and {WORKED_PROJECT}" in out
     assert "were not compared" not in out
 
 

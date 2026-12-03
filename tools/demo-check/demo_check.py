@@ -320,7 +320,7 @@ def main():
                   "new file src/calendar.py and the new work each carry their source: the change log (got %s)" % json.dumps(kinds)[:300])
             until(lambda: page.inner_text('.dm-step[data-step="%s"] .dm-st' % s1["id"]).strip() == "Run it again" and "calendar.py" in page.inner_text('.dm-step[data-step="%s"]' % s1["id"]), "the page to show step 1 as Run it again")
             t1 = page.inner_text('.dm-step[data-step="%s"]' % s1["id"])
-            check("New work on" in t1 and "build the calendar" not in t1 and "src/calendar.py" in t1 and t1.count("from the change log") >= 2,
+            check("New work \u201cbuild the calendar\u201d on \u201c" in t1 and "src/calendar.py" in t1 and t1.count("from the change log") >= 2,
                   "the page lists the new work and src/calendar.py, each marked from the change log")
             # step 2: run it (auth.py was recorded before), then move auth.py's file time
             page.click('[data-dm="ran"][data-id="%s"]' % s2["id"])
@@ -336,6 +336,9 @@ def main():
                   and ch2[0]["source"] == "on this laptop, by the file's modification time",
                   "step 2 reads run it again from src/auth.py's modification time only: %s" % json.dumps(ch2)[:120])
             until(lambda: "modification time" in page.inner_text('.dm-step[data-step="%s"]' % s2["id"]), "the page to show step 2's file-time source")
+            t2 = page.inner_text('.dm-step[data-step="%s"]' % s2["id"])
+            check("src/auth.py was changed on this laptop in " in t2 and ", after the run at " in t2,
+                  "the page says where the file was changed, at what time, and the run's own time")
             page.screenshot(path=str(out / "demo-run-again.png"))
 
             # ---- 6. a cut that breaks step 3 (it shows Reminders, which needs Google sign-in) ----
