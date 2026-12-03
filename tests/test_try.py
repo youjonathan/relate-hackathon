@@ -20,7 +20,7 @@ def test_try_prints_the_example_sorting():
     block = {}
     current = None
     for line in out.splitlines():
-        for title in ("STOP", "WARNING", "CARRY ON", "NOT HEARD", "HEARD LATE"):
+        for title in ("STOP", "WARNING", "CARRY ON", "NOT HEARD", "HEARD LATE", "SAID BACK"):
             if line.startswith(title):
                 current = title
                 block[current] = []
@@ -40,6 +40,13 @@ def test_try_prints_the_example_sorting():
     for t in text.values():
         assert "The query" in t and "MATCH" in t
     assert out.index("HEARD LATE") < out.index("5 of 5 helpers with work sorted") and out.index("NOT HEARD") < out.index("HEARD LATE")
+    assert "SAID BACK version 2: 2 of 5 helpers" in text["SAID BACK"]
+    said = [l for l in text["SAID BACK"].splitlines() if l.startswith("  priya-")]
+    assert len(said) == 2 and said[0].startswith('  priya-claude: said at 11:02:19: "Drag-to-swap went with Calendar view')
+    assert said[1].startswith('  priya-claude-2: said at 11:02:24: "The dashboard stays')
+    assert not any(n in text["SAID BACK"] for n in ("theo-", "maya-opencode"))
+    assert "(a:Agent)-[:SAID]->(s:SaidBack)" in text["SAID BACK"]
+    assert out.index("HEARD LATE") < out.index("SAID BACK") < out.index("5 of 5 helpers with work sorted")
     assert out.rstrip().endswith("5 of 5 helpers with work sorted; 5 of 5 have heard version 2")
     assert "freed" not in out
 
@@ -92,9 +99,9 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 73 of 73 saved records")
-    assert head.count("\n") == 73 and "accepted" in head
-    assert "73 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 79 of 79 saved records")
+    assert head.count("\n") == 79 and "accepted" in head
+    assert "79 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
 
@@ -102,7 +109,7 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
 def test_try_with_a_stretch_pace_ends_on_the_late_hearing():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 73 of 73")[0].splitlines()
+    records = paced.stdout.partition("Played 79 of 79")[0].splitlines()
     assert records[-1].startswith("11:08:00  theo") and "accepted" in records[-1]
 
 
@@ -110,3 +117,14 @@ def test_try_refuses_a_bad_pace_in_one_line():
     for args in (("--pace",), ("--pace", "fast"), ("--pace", "20x until 11:01:00")):
         r = try_cmd(*args)
         assert r.returncode == 1 and len(r.stdout.strip().splitlines()) == 1
+
+
+def test_the_said_back_section_cuts_and_cleans_a_line_and_survives_kinds_without_it():
+    from gatekeeper import trycmd
+    assert trycmd._line("a\x00b\n  c") == "a b c"
+    assert "\n" not in trycmd._line("one\ntwo\x1b[0m") and len(trycmd._line("x" * 300)) == 200
+
+    class NoKind:
+        def __call__(self, statement, params):
+            raise RuntimeError("unknown label SaidBack")
+    assert trycmd._said_back(NoKind(), "version-maya-2") == []
