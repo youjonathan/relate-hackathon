@@ -27,9 +27,9 @@ const APP_DIR = process.argv[3];
 const spec = JSON.parse(process.argv[2]);
 const real = { setTimeout };
 const answers = spec.answers;
-const els = {}, posted = [], errors = [], timeouts = [], docL = {}, winL = {}, credCalls = [];
+const els = {}, posted = [], errors = [], timeouts = [], docL = {}, winL = {}, credCalls = [], fetched = [];
 let hash = spec.hash || '#/new', clock = 0;
-const postQueues = {};
+const postQueues = {}, asked = {};
 Object.keys(spec.posts || {}).forEach((k) => { postQueues[k] = [].concat(spec.posts[k]); });
 function elFor(id) {
   if (els[id]) return els[id];
@@ -68,6 +68,7 @@ const context = {
   Bloom: { render() {}, versionNumber: () => 1 }, matchMedia: () => ({ matches: false }),
   fetch(p, o) {
     const method = (o && o.method) || 'GET';
+    if (method === 'GET') fetched.push(p);
     if (method === 'POST') {
       posted.push({ path: p, body: JSON.parse(o.body) });
       const q = postQueues[p];
@@ -76,8 +77,11 @@ const context = {
       const body = JSON.stringify(r.body);
       return Promise.resolve({ ok: r.status < 400, status: r.status, text: () => Promise.resolve(body) });
     }
-    if (!(p in answers)) return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
-    const body = JSON.stringify(answers[p]);
+    const lists = spec.answerLists || {};   // a path answered one entry per ask, the last one repeating
+    if (!(p in answers) && !(p in lists)) return Promise.resolve({ ok: false, status: 404, text: () => Promise.resolve('') });
+    let given = answers[p];
+    if (p in lists) { asked[p] = (asked[p] || 0) + 1; given = lists[p][Math.min(asked[p] - 1, lists[p].length - 1)]; }
+    const body = JSON.stringify(given);
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(body)), text: () => Promise.resolve(body) });
   },
   setTimeout(f, ms) { timeouts.push({ f, ms }); return timeouts.length; },
@@ -102,16 +106,26 @@ const snap = () => ({ hash, tb: els.tb ? els.tb.innerHTML : '', screen: els.scr 
     if (s.f) fire('input', { target: node({ 'data-f': s.f }, { value: s.value }) });
     if (s.key_) fire('keydown', { key: s.key_, metaKey: !!s.meta, shiftKey: !!s.shift, target: {}, preventDefault() {} });
     if (s.hash) location.hash = s.hash;
+    if (s.tick) timeouts.splice(0).forEach((t) => t.f());   // the waiting polls run now
     await wait(40);
     if (s.snap) steps.push(snap());
   }
   await wait(40);
-  console.log(JSON.stringify(Object.assign(snap(), { posted, errors, credCalls, steps })));
+  console.log(JSON.stringify(Object.assign(snap(), { posted, errors, credCalls, fetched, steps })));
 })();
 """
 
 VER = "version-maya-aaaa1111"
 SERVED = "2026-12-01T12:00:00Z"
+
+
+def fingerprint_of(raw: bytes) -> str:
+    h = hashlib.sha256(raw).hexdigest()[:16]
+    return " ".join(h[i:i + 4] for i in range(0, 16, 4))
+
+
+MADE_KEY = bytes([20, 21, 22, 23])   # the key the driver's stand-in passkey makes
+MADE_FP = fingerprint_of(MADE_KEY)   # what the page must work out from it
 
 
 def b64u(raw: bytes) -> str:
@@ -506,7 +520,7 @@ def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_
                 "python -m gatekeeper slip-sign /t/x.slip.toml --kinds /t/kinds.toml",
                 "python -m gatekeeper slip-install /t/maya /t/x.slip.toml  (on every copy)"]
     text, spec = signing_spec(st)
-    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": "ab12 cd34 ef56 7890", "request_file": "/t/r.json",
+    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "/t/r.json",
                                                               "owner_commands": commands, "note": "n"}}
     spec["steps"] = FILL + [click("review"), click("pk-open"), click("pk-make")]
     out = run(spec, tmp_path)
@@ -514,7 +528,7 @@ def test_making_a_passkey_posts_the_admission_and_shows_the_fingerprint_and_the_
     assert adm == {"name": "maya", "passkey": b64u(bytes([20, 21, 22, 23])), "credential": b64u(bytes([10, 11, 12])), "origin": "http://localhost:8770"}
     assert out["credCalls"] == [{"kind": "create", "rp": "localhost", "uv": "required", "alg": [-7], "user": "maya", "attestation": "none"}]
     s = out["screen"]
-    assert "ab12 cd34 ef56 7890" in s
+    assert f"Fingerprint: <b>{MADE_FP}</b>" in s
     for c in commands:
         assert f'<div class="nw-code">{c}</div>' in s
     assert "The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign." in s
@@ -654,13 +668,41 @@ def test_the_panel_is_the_first_thing_on_step_one_when_there_is_no_passkey_and_t
     assert s.index('class="np-h hd">New change') < s.index("nw-pk1")
 
 
-def test_waiting_shows_the_fingerprint_large_and_both_ways_of_being_admitted_team_sentence_last():
+def test_waiting_after_a_reload_shows_no_fingerprint_as_the_persons_and_offers_a_new_passkey():
     s = pk_app([waiting()])["screen"]
-    assert f'<div class="nw-fp">{FP}</div>' in s and "Waiting to be admitted." in s
-    assert 'data-nw="pk-make"' not in s
-    start, team = s.index("If you started the kit with the start command"), s.index("On a team, the owner admits you with these three commands.")
-    assert "your terminal shows the same fingerprint and asks you to compare it with this one" in s and start < team
+    assert FP not in s and "nw-fp" not in s and "Waiting to be admitted." not in s
+    assert "This page cannot show which key is yours" in s and 'data-nw="pk-make">Make a passkey' in s
     assert 'data-f="sentence"' in s   # the first version can still be written
+
+
+def made_waiting(*polls, **kw):
+    """The page makes its passkey (the driver's stand-in), then each poll answers in turn."""
+    return {"answers": {**answers(), "/api/passkey": NONE}, "answerLists": {"/api/passkey": [NONE, *polls]},
+            "posts": {"/api/admission": {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "r",
+                                                                  "owner_commands": ["cmd-one"], "note": "n"}}}, **kw}
+
+
+def test_after_the_page_makes_its_key_it_shows_the_fingerprint_it_worked_out_from_that_key_and_both_ways_of_being_admitted(tmp_path):
+    spec = made_waiting(waiting(MADE_FP), steps=[click("pk-make"), {"tick": True}])
+    s = run(spec, tmp_path)["screen"]
+    assert f'<div class="nw-fp">{MADE_FP}</div>' in s and "Waiting to be admitted." in s and "Another request" not in s
+    start, team = s.index("If you started the kit with the start command"), s.index("On a team, the owner admits you with these three commands.")
+    assert "asks you to compare it with the one above" in s and start < team and 'data-nw="pk-make"' not in s
+
+
+def test_a_newer_request_after_the_page_made_its_key_does_not_replace_the_pages_fingerprint_and_is_called_out(tmp_path):
+    other = "dead beef 0123 4567"
+    spec = made_waiting(waiting(MADE_FP), waiting(other), steps=[click("pk-make"), {"tick": True}, {"tick": True}])
+    s = run(spec, tmp_path)["screen"]
+    assert f'<div class="nw-fp">{MADE_FP}</div>' in s and f'<div class="nw-fp">{other}</div>' not in s
+    assert f"Another request for Maya arrived, with the fingerprint <b>{other}</b>" in s
+    assert "Do not answer yes to it on the terminal" in s and "Waiting to be admitted." not in s
+
+
+def test_a_reload_after_making_a_key_shows_no_fingerprint_until_the_person_makes_one_again(tmp_path):
+    spec = made_waiting(waiting(MADE_FP), steps=[click("pk-make"), {"tick": True}, {"hash": "#/graph"}, {"hash": "#/new"}, {"tick": True}])
+    s = run(spec, tmp_path)["screen"]
+    assert "nw-fp" not in s and "This page cannot show which key is yours" in s and 'data-nw="pk-make">Make a passkey' in s
 
 
 def test_the_panel_is_gone_when_admitted_and_nothing_about_a_passkey_shows_on_step_one():
@@ -671,7 +713,7 @@ def test_the_panel_is_gone_when_admitted_and_nothing_about_a_passkey_shows_on_st
 def test_it_polls_every_two_seconds_says_admitted_in_one_line_and_stops_when_the_screen_is_left():
     out = pk_app([waiting(), waiting(), ADMITTED], [{}, TICK, TICK, TICK])
     first, second, third = out["steps"][0]["screen"], out["steps"][1]["screen"], out["steps"][2]["screen"]
-    assert "nw-fp" in first and "nw-fp" in second and "nw-pk1" not in third
+    assert "nw-pk1" in first and "nw-pk1" in second and "nw-pk1" not in third
     assert third.count("Your passkey is admitted. Write the change below and sign it.") == 1 and 'data-f="sentence"' in third
     asked = out["fetched"].count("/api/passkey")
     assert asked == 4 and "nw-pk1" not in out["screen"]
@@ -685,7 +727,8 @@ def test_a_person_who_was_admitted_when_the_screen_opened_sees_no_line_about_it(
 
 
 def test_nothing_shows_with_no_person_or_before_the_first_answer():
-    assert "nw-pk1" not in pk_app([NONE], person=None)["screen"]
+    no_person = pk_app([NONE], [{}, TICK, TICK], person=None)
+    assert "nw-pk1" not in no_person["screen"] and "/api/passkey" not in no_person["fetched"]   # no person: the 503 is never asked for
     assert "nw-pk1" not in pk_app([{"$status": 503, "$body": {"ok": False, "reason": "no person"}}])["screen"]
 
 
@@ -694,10 +737,11 @@ def test_a_slip_for_another_page_is_said_plainly_and_a_new_passkey_can_be_made()
     assert "Your admitted passkey is for http://localhost:9999, not this page, so it cannot sign here." in s and 'data-nw="pk-make"' in s
 
 
-def test_the_fingerprint_the_origin_and_the_name_are_text_never_markup():
+def test_the_fingerprint_the_origin_and_the_name_are_text_never_markup(tmp_path):
     evil = '<img src=x onerror=alert(1)>'
-    s = pk_app([waiting(fp=evil)], person="ma<i>ya")["screen"]
-    assert evil not in s and "&lt;img src=x onerror=alert(1)&gt;" in s and "<i>" not in s
+    spec = made_waiting(waiting(evil), steps=[click("pk-make"), {"tick": True}])
+    s = run(spec, tmp_path)["screen"]
+    assert evil not in s and "&lt;img src=x onerror=alert(1)&gt;" in s
     s = pk_app([{**NONE, "person": "ma<i>ya", "slip_origin": "http://x/<b>"}], person="ma<i>ya")["screen"]
     assert "<b>" not in s and "http://x/&lt;b&gt;" in s
 
@@ -719,14 +763,14 @@ def test_making_a_passkey_from_step_one_posts_the_same_admission_and_then_waits_
                 "python -m gatekeeper slip-sign /t/x.slip.toml --kinds /t/kinds.toml",
                 "python -m gatekeeper slip-install /t/maya /t/x.slip.toml  (on every copy)"]
     spec = {"answers": {**answers(), "/api/passkey": NONE}, "steps": [click("pk-make")],
-            "posts": {"/api/admission": {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": FP, "request_file": "/t/r.json",
+            "posts": {"/api/admission": {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "/t/r.json",
                                                                   "owner_commands": commands, "note": "n"}}}}
     out = run(spec, tmp_path)
     adm = [p for p in out["posted"] if p["path"] == "/api/admission"]
     assert [p["body"] for p in adm] == [{"name": "maya", "passkey": b64u(bytes([20, 21, 22, 23])), "credential": b64u(bytes([10, 11, 12])),
                                          "origin": "http://localhost:8770"}]
     s = out["screen"]
-    assert f'<div class="nw-fp">{FP}</div>' in s and "Waiting to be admitted." in s and 'data-nw="pk-make"' not in s
+    assert f'<div class="nw-fp">{MADE_FP}</div>' in s and "Waiting to be admitted." in s and 'data-nw="pk-make"' not in s
     team = s.index("On a team, the owner admits you with these three commands.")
     assert all(s.index(f'<div class="nw-code">{c}</div>') > team for c in commands)
     assert paths(out) == ["/api/admission"]   # the page signs and installs nothing
@@ -741,7 +785,7 @@ def test_a_refused_first_sign_still_opens_step_twos_own_panel_after_a_passkey_wa
     refusal = {"status": 409, "body": {"ok": False, "reason": "maya has no owner-signed person slip with a passkey on this copy yet, so nothing can be signed"}}
     text, spec = signing_spec(st, challenge_reply=refusal)
     spec["answers"] = {**answers(), "/api/passkey": NONE}
-    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": FP, "request_file": "r", "owner_commands": [], "note": "n"}}
+    spec["posts"]["/api/admission"] = {"status": 200, "body": {"ok": True, "name": "maya", "fingerprint": MADE_FP, "request_file": "r", "owner_commands": [], "note": "n"}}
     spec["steps"] = [click("pk-make")] + FILL + [click("review"), click("sign")]
     s = run(spec, tmp_path)["screen"]
     assert 'class="box nw-pk"' in s and "no owner-signed person slip" in s
