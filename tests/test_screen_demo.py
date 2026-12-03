@@ -297,6 +297,18 @@ def test_signing_the_run_calls_app_sign_draft_with_the_draft_and_the_shown_state
     assert out["fetched"].count("/api/demo") >= 2   # it reads the answer again at once
 
 
+def test_the_signed_line_goes_when_the_next_read_shows_the_step_as_worked(stub):
+    now_worked = copy.deepcopy(STEPS)
+    now_worked[3] = step(4, "s4", "Open the reports", "worked", parts=("c-auth",), run={"id": "run-laptop-r9", "who": "maya", "at": "2026-11-28T12:00:00Z"})
+    s = runs_spec(passkey=ADMITTED)
+    s["answers"]["/api/demo"] = [answer(), answer(steps=now_worked)]   # the first read, then the read after the signing
+    s["steps"] = [click("ran", id="s4"), click("run-sign")]
+    out = run_signing(s, stub)
+    rows = step_rows(out["screen"])
+    assert "Worked" in text(rows[-1]) and "Open the reports" in text(rows[-1])
+    assert "Signed. This step shows Worked" not in text(out["screen"])
+
+
 def test_a_signing_that_fails_shows_the_plain_reason_and_keeps_the_statement(stub):
     s = runs_spec(passkey=ADMITTED)
     s["steps"] = [{"eval": "window.signAnswer = { ok: false, reason: 'Not signed: the passkey was not used.', passkey: false }"},

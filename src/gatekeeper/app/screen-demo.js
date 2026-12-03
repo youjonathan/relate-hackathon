@@ -260,7 +260,7 @@
     render();
     App.signDraft(r.draft.id, r.draft.statement).then(function (res) {
       r.working = false;
-      if (res.ok) { r.done = true; r.signed = parseRun(r.draft.statement, st).run; r.draft = null; refresh(); }
+      if (res.ok) { r.done = true; r.signed = parseRun(r.draft.statement, st).run; r.before = st.state; r.draft = null; refresh(); }
       else if (res.passkey) { r.passkey = true; r.draft = null; }
       else r.error = res.reason;
       if (S && S.run === r) render();
@@ -269,7 +269,7 @@
 
   function refresh() {
     var path = answerPath();
-    App.get(path).then(function (j) { if (S) { S.ans = j; S.loaded = true; render(); } }, function () { /* the watch asks again */ });
+    App.get(path).then(function (j) { takeAnswer(j); if (S) render(); }, function () { /* the watch asks again */ });
   }
 
   // ---- writing the steps ----
@@ -449,15 +449,18 @@
   function answerPath() {
     return '/api/demo' + (S && S.idea ? '?idea=' + encodeURIComponent(S.idea) : '');
   }
+  function takeAnswer(j) {
+    if (!S) return;
+    S.ans = j; S.loaded = true;
+    var r = S.run, d = j && j.demo;   // the read that shows the run ends the "Signed" line: this step's run, or a step that now says Worked
+    if (r && r.done && d) d.steps.forEach(function (st) {
+      if (st.id === r.step && ((st.run && st.run.id === r.signed) || (st.state === 'worked' && r.before !== 'worked'))) S.run = null;
+    });
+  }
   function startWatch(idea) {
     if (S.watch) S.watch.stop();
     S.idea = idea;
-    S.watch = App.watch(answerPath(), EVERY_MS, function (j) {
-      if (!S) return;
-      S.ans = j; S.loaded = true;
-      var r = S.run, d = j && j.demo;
-      if (r && r.done && d) d.steps.forEach(function (st) { if (st.run && st.run.id === r.signed) S.run = null; });   // the next read shows it
-    });
+    S.watch = App.watch(answerPath(), EVERY_MS, takeAnswer);
     if (S.watch.last()) { S.ans = S.watch.last(); S.loaded = true; }
   }
 
