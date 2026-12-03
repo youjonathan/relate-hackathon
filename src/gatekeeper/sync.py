@@ -12,6 +12,7 @@ import re
 import stat
 import sys
 import tempfile
+from os import replace as _replace  # slips only: a test breaks `os.replace` to fail the export
 from pathlib import Path
 
 from . import keys, slips
@@ -137,7 +138,7 @@ def _write_new(path: Path, data: bytes) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
-        os.replace(tmp, path)
+        _replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
