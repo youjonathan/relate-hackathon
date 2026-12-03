@@ -56,6 +56,18 @@ def say(text: str = "") -> None:
 
 # ---- where things live -------------------------------------------------------------------
 
+def project_of(folder: Path) -> Path:
+    """The project is the main working folder of the git repo the person stands in (the first
+    `git worktree list` shows), whichever folder or worktree of it that is; outside a repo it is the
+    folder itself."""
+    folder = folder.resolve()
+    try:
+        main = hooks.worktrees(folder)[0]
+    except (OSError, IndexError):
+        return folder
+    return main if main.is_dir() else folder
+
+
 def default_home(project: Path) -> Path:
     label = re.sub(r"[^A-Za-z0-9._-]", "-", project.name) or "project"
     digest = hashlib.sha256(str(project).encode("utf-8")).hexdigest()[:8]
@@ -173,9 +185,16 @@ def port_is_free(port: int) -> bool:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
-        except OSError:
+        except (OSError, OverflowError):
             return False
     return True
+
+
+def check_port(port: int) -> int:
+    if not 1 <= port <= 65535:
+        raise StartError(f"--port {port} is not a port number; give a whole number from 1 to 65535 "
+                         "(for example 8770). Nothing was made")
+    return port
 
 
 def first_free_port() -> int:
@@ -276,6 +295,9 @@ def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
             passphrase = _ask_passphrase("Owner key passphrase (signs this laptop's slips): ")
         except CliError as e:
             raise StartError(str(e)) from None
+        if not passphrase:
+            say("Nothing was typed; the owner key's passphrase is not empty. That counts as one wrong try.")
+            continue
         try:
             private = keys.load_private_key(key_path, passphrase)
         except keys.WrongPassphrase:
@@ -300,7 +322,7 @@ def make_owner_key(key_path: Path) -> None:
         passphrase = _new_passphrase()
         _make_owner_key(key_path, passphrase)
     except CliError as e:
-        raise StartError(str(e)) from None
+        raise StartError(str(e).replace("; pick one, or use --no-passphrase", "; run again and type one")) from None
     finally:
         passphrase = None
     say(f"Made the owner key at {key_path} (key id {keys.key_id(keys.load_public_key(key_path.parent / 'owner.pub'))}).")
@@ -332,15 +354,29 @@ def start_page_server(home: Home, port: int, person: str) -> int:
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(home.copy), "--port", str(port),
                   "--person", person], log_path, home.root)
-    listening = f"listening on http://localhost:{port}/"
-    ok = wait_until(lambda: proc.poll() is not None or listening in log_tail(log_path, offset, 50), 90)
-    if proc.poll() is not None or not ok:
+    # its process id is kept at once, so that an interrupted wait leaves nothing running untracked
+    record = {"up": True, "pid": proc.pid, "port": port, "copy": str(home.copy), "person": person,
+              "log": str(log_path)}
+    write_json(home.page, record)
+
+    def give_up() -> None:
         if proc.poll() is None:
             with contextlib.suppress(OSError):
                 proc.terminate()
+            with contextlib.suppress(subprocess.SubprocessError):
+                proc.wait(timeout=30)
+        with contextlib.suppress(OSError):
+            write_json(home.page, {**record, "up": False})
+
+    listening = f"listening on http://localhost:{port}/"
+    try:
+        ok = wait_until(lambda: proc.poll() is not None or listening in log_tail(log_path, offset, 50), 90)
+    except BaseException:   # Ctrl-C included: stop what was started, then let it go on
+        give_up()
+        raise
+    if proc.poll() is not None or not ok:
+        give_up()
         raise StartError(f"the page server did not start (log: {log_path}): {log_tail(log_path, offset)}")
-    write_json(home.page, {"up": True, "pid": proc.pid, "port": port, "copy": str(home.copy),
-                           "person": person, "log": str(log_path)})
     return proc.pid
 
 
@@ -380,56 +416,86 @@ def open_in_browser(url: str) -> None:
 
 # ---- the person's passkey and the two slips ----------------------------------------------------------
 
-def person_slip_of(copy: Copy, person: str):
+def person_slip_of(copy: Copy, person: str, origin: str):
+    """The person's passkey slip when it is for this page's address; None when there is none. A slip
+    for another address could never sign here, so it stops the run with the plain reason."""
     book, _errors = copy_mod.load_slipbook(copy)
     slip = book.current(person)
-    return slip if slip is not None and slip.is_person else None
+    if slip is None or not slip.is_person:
+        return None
+    if slip.origin != origin:
+        raise StartError(
+            f"{person}'s passkey slip in this copy is for {slip.origin}, but this page is at {origin}, so it "
+            f"could not sign here and nothing was changed. Run again with --port {slip.origin.rsplit(':', 1)[-1]} "
+            "(the port the passkey was made on), or start a new copy with a new --home.")
+    return slip
 
 
-def newest_admission(copy: Copy, person: str) -> Path | None:
+def admission_files(copy: Copy, person: str) -> list[Path]:
+    """Every request file the page wrote for `person` (`<person>-<16 hex>.json`), by name."""
     folder = copy.root / "admission"
     if not folder.is_dir():
-        return None
+        return []
     found = []
     for p in folder.glob(f"{person}-*.json"):
         m = ADMISSION_FILE.fullmatch(p.name)
         if m and m["name"] == person:
-            found.append((p.stat().st_mtime_ns, p.name, p))
-    return max(found)[2] if found else None
+            found.append(p)
+    return sorted(found)
 
 
 def read_admission(path: Path, origin: str) -> tuple[dict, bytes]:
+    """One request file, checked with the rules a slip holds its passkey lines by."""
+    def bad(why: str) -> StartError:
+        return StartError(f"the passkey request {path} {why}; nothing was admitted. You may delete that file "
+                          "yourself (it is only a request)")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        raise StartError(f"the passkey request {path} cannot be read; nothing was admitted") from None
+        raise bad("cannot be read") from None
     names = ("passkey", "credential", "origin")
     if not isinstance(data, dict) or set(data) != set(names) or not all(isinstance(data[n], str) for n in names):
-        raise StartError(f"the passkey request {path} is not a request the page makes; nothing was admitted")
+        raise bad("is not a request the page makes")
     try:
+        _p, _c, _o, _f = slips._parse_passkey_lines(data)
         der = passkeys.b64u_decode(data["passkey"], "passkey")
-    except passkeys.PasskeyError as e:
-        raise StartError(f"the passkey request {path} is bad ({e}); nothing was admitted") from None
-    if not passkeys.is_p256_key(der):
-        raise StartError(f"the passkey in {path} is not a P-256 key; nothing was admitted")
+    except (slips.SlipError, passkeys.PasskeyError) as e:
+        raise bad(f"is bad ({e})") from None
     if data["origin"] != origin:
-        raise StartError(f"the passkey in {path} was made on {data['origin']}, not on {origin}, so it could "
-                         "never sign here; nothing was admitted")
+        raise bad(f"was made on {data['origin']}, not on {origin}, so it could never sign here")
     return data, der
 
 
-def wait_for_admission(copy: Copy, person: str, origin: str, seconds: float) -> Path:
-    """Wait for the page to write `admission/<person>-<fingerprint>.json`. Ctrl-C and a long wait end
-    with a plain line; the next run carries on from here."""
+def readable_admissions(copy: Copy, person: str, origin: str) -> tuple[list[tuple[Path, dict, bytes]], list[StartError]]:
+    good, bad = [], []
+    for path in admission_files(copy, person):
+        try:
+            data, der = read_admission(path, origin)
+        except StartError as e:
+            bad.append(e)
+        else:
+            good.append((path, data, der))
+    return good, bad
+
+
+def wait_for_admission(copy: Copy, person: str, origin: str, seconds: float) -> list[tuple[Path, dict, bytes]]:
+    """Wait for the page to write `admission/<person>-<fingerprint>.json`; the requests that can be
+    used come back, and a file that cannot is said plainly. Ctrl-C and a long wait end with a plain
+    line; the next run carries on from here."""
     try:
-        found = wait_until(lambda: newest_admission(copy, person), seconds, step=0.5)
+        found = wait_until(lambda: admission_files(copy, person), seconds, step=0.5)
     except KeyboardInterrupt:
         raise StartError("Stopped while waiting for the passkey. Nothing was admitted; the next run "
                          "carries on from here.") from None
     if not found:
         raise StartError(f"No passkey arrived in {int(seconds // 60)} minutes. Nothing was admitted; "
                          "run the same command again to carry on from here.")
-    return found
+    good, bad = readable_admissions(copy, person, origin)
+    for e in bad:
+        say(f"Skipping: {e}")
+    if not good:
+        raise bad[0]
+    return good
 
 
 def confirm_fingerprint(der: bytes) -> bool:
@@ -445,13 +511,49 @@ def confirm_fingerprint(der: bytes) -> bool:
     return False
 
 
+def choose_admission(requests: list[tuple[Path, dict, bytes]]) -> tuple[Path, dict, bytes]:
+    """Which request is the person's. One request: the person compares its fingerprint with the page's
+    (yes/no). More than one: every fingerprint is listed and the person types the first group of four
+    characters of the one the page shows; only a group that matches exactly one request admits it.
+    The newest is never picked silently."""
+    if len(requests) == 1:
+        path, data, der = requests[0]
+        if confirm_fingerprint(der):
+            return requests[0]
+        raise StartError("Nothing was admitted: you said the page's fingerprint is not the same, so the "
+                         f"passkey request at {path} may not be yours. Delete that file yourself, "
+                         "make the passkey again on the page, and run the same command again.")
+    need_terminal("choose which passkey is yours")
+    say(f"There are {len(requests)} passkey requests for this name. Their fingerprints:")
+    for path, _data, der in requests:
+        say(f"  {passkeys.key_fingerprint(der)}")
+    say("Only one is yours: the one your page shows as \"Your passkey's fingerprint\". Any other was made by "
+        "something else on this laptop.")
+    typed = "".join(ask("Type the first four characters of the fingerprint your page shows: ").lower().split())
+    firsts = [passkeys.key_fingerprint(der).split()[0] for _p, _d, der in requests]
+    hits = [r for r, f in zip(requests, firsts) if f == typed]
+    if len(typed) != 4 or not hits:
+        raise StartError(f"Nothing was admitted: {typed or 'nothing'!r} is not the first four characters of any "
+                         "of those fingerprints. Check your page, and run the same command again.")
+    if len(hits) > 1:
+        raise StartError(f"Nothing was admitted: {typed!r} starts more than one of those fingerprints, so it "
+                         "cannot tell yours from the other. Delete the requests that are not yours from the "
+                         f"copy's admission folder ({requests[0][0].parent}), make your passkey again on the "
+                         "page if needed, and run the same command again.")
+    return hits[0]
+
+
 def carrier_public_b64(copy: Copy, name: str) -> str:
     """The public half of `name`'s key kept in the copy: made if there is none, reused if an
     earlier run was stopped between making the key and installing the slip."""
-    private = copy_mod.load_helper_key(copy, name)
-    if private is None:
-        return keys.public_key_b64(copy_mod.create_helper_key(copy, name))
-    return keys.public_key_b64(private.public_key())
+    try:
+        private = copy_mod.load_helper_key(copy, name)
+        if private is None:
+            return keys.public_key_b64(copy_mod.create_helper_key(copy, name))
+        return keys.public_key_b64(private.public_key())
+    except (CopyError, OSError) as e:
+        raise StartError(f"{e}. It is this copy's own key for {name}; nothing was signed or changed by this "
+                         "step. Put the key file back from a backup, or start a new copy with a new --home") from None
 
 
 def helper_slip_text(name: str, key_b64: str, copy_name: str, lines) -> bytes:
@@ -486,16 +588,15 @@ def install_hooks(project: Path, copy_root: Path, person: str, mode: str) -> Non
 
 # ---- the closing words ---------------------------------------------------------------------------------
 
-def command_line(home: Home, default: Path, extra: str = "") -> str:
-    parts = [shlex.quote(str(START_SCRIPT))]
-    if home.root != default:
-        parts += ["--home", shlex.quote(str(home.root))]
+def command_line(home: Home, extra: str = "") -> str:
+    """The start command with the home named, so it works pasted into a terminal in any folder."""
+    parts = [shlex.quote(str(START_SCRIPT)), "--home", shlex.quote(str(home.root))]
     if extra:
         parts.append(extra)
     return " ".join(parts)
 
 
-def closing_words(home: Home, default: Path, state: dict, up: int, page: int, rows) -> list[str]:
+def closing_words(home: Home, state: dict, up: int, page: int, rows) -> list[str]:
     copy_root = home.copy
     have = sum(1 for r in rows if r["installed"])
     try:
@@ -520,9 +621,9 @@ def closing_words(home: Home, default: Path, state: dict, up: int, page: int, ro
         f"  {claim}",
         "A helper's work is recorded only after it has taken a task this way.",
         "",
-        f"To stop everything this started: {command_line(home, default, '--stop')}",
-        f"After a restart of this laptop, run the same command again, from {state['project']}: "
-        f"{command_line(home, default)}",
+        f"To stop everything this started (from any folder): {command_line(home, '--stop')}",
+        f"After a restart of this laptop, run the same command again (from any folder of {state['project']}): "
+        f"cd {shlex.quote(state['project'])} && {command_line(home)}",
     ]
 
 
@@ -552,7 +653,14 @@ def stop_everything(home: Home) -> int:
                 f"running on {home.copy}; stopped nothing of it. If it died, run the start command again.")
             problems += 1
             continue
-        os.kill(pid, 15)
+        try:
+            os.kill(pid, 15)
+        except ProcessLookupError:
+            pass   # it ended between the check and the stop: that is what was asked for
+        except OSError as e:
+            say(f"{label}: could not stop process id {pid} ({e.strerror or e}); stopped nothing more of it.")
+            problems += 1
+            continue
         if not wait_until(lambda: pid_gone(pid), 90):
             say(f"{label}: sent it a stop (process id {pid}) but it is still running; stopped nothing more of it.")
             problems += 1
@@ -566,11 +674,12 @@ def stop_everything(home: Home) -> int:
 # ---- the run -----------------------------------------------------------------------------------------
 
 def run(args) -> int:
-    project = Path.cwd().resolve()
-    default = default_home(project)
-    home = Home(Path(args.home).expanduser().resolve() if args.home else default)
+    project = project_of(Path.cwd())
+    home = Home(Path(args.home).expanduser().resolve() if args.home else default_home(project))
     if args.stop:
         return stop_everything(home)
+    if args.port is not None:
+        check_port(args.port)
     key_path = Path(args.key).expanduser().resolve() if args.key else None
     saved = read_json(home.state)
 
@@ -633,6 +742,7 @@ def run(args) -> int:
         write_json(home.state, state)
     origin = f"http://localhost:{port}"
 
+    person_slip = person_slip_of(copy, person, origin)   # before anything starts: one for another address stops here
     started_page = False
     if page_running is None:
         page_running = start_page_server(home, port, person)
@@ -640,7 +750,6 @@ def run(args) -> int:
         say(f"Started the page server at {origin}/ (process id {page_running}).")
 
     # -- the passkey and the two slips --
-    person_slip = person_slip_of(copy, person)
     book, _errors = copy_mod.load_slipbook(copy)
     helper_slip = book.current(helper)
     jobs: list[tuple[str, bytes]] = []   # (what, slip text) to sign together with one passphrase
@@ -653,12 +762,8 @@ def run(args) -> int:
             open_in_browser(url)
             started_page = False
         say("Waiting for it. Press Ctrl-C to stop; the next run carries on from here.")
-        found = wait_for_admission(copy, person, origin, args.wait_seconds)
-        data, der = read_admission(found, origin)
-        if not confirm_fingerprint(der):
-            raise StartError(f"Nothing was admitted: you said the page's fingerprint is not the same, so the "
-                             f"passkey request at {found} may not be yours. Delete that file yourself, "
-                             "make the passkey again on the page, and run the same command again.")
+        requests = wait_for_admission(copy, person, origin, args.wait_seconds)
+        _found, data, _der = choose_admission(requests)
         text = slips.person_slip_text(person, carrier_public_b64(copy, person), copy.name, data["passkey"],
                                       data["credential"], data["origin"], copy.kinds)
         jobs.append((person, text.encode("utf-8")))
@@ -694,7 +799,7 @@ def run(args) -> int:
         rows = hook_rows(project)
         say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
 
-    for line in closing_words(home, default, state, up, page_running, rows):
+    for line in closing_words(home, state, up, page_running, rows):
         say(line)
     return 0
 
