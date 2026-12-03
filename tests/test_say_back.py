@@ -167,12 +167,13 @@ def test_the_statement_follows_each_unheard_version_once_and_is_a_fact(world, up
     for n in range(3):
         sign(world, up, first(version=f"version-laptop-w{n}", idea=f"idea-laptop-j{n}", sentence=f"plan {n}",
                               adds=[(f"choice-laptop-c{n}", f"version-laptop-w{n}", f"c{n}")]))
-    texts = []
+    texts, texts_session = [], {}
     for event in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
         # a fresh session each time, so each one hears all of them
         session = f"{event[:3].lower()}-{SESSION}"
         out, _, _ = hook(world, event, "tell", session=session, extra={"source": "startup", "prompt": "x"})
         texts.append(context(out))
+        texts_session[id(texts[-1])] = session
     for text in texts:
         found = statements(text)
         assert len(found) == text.count("-m gatekeeper.hooks say-back") == 4, text
@@ -180,6 +181,7 @@ def test_the_statement_follows_each_unheard_version_once_and_is_a_fact(world, up
             assert sum(f"--version version-laptop-{v} " in l for l in found) == 1
         for line in found:
             assert "--copy" in line and str(world.laptop) in line and line.endswith('"one line"')
+            assert f"--session {texts_session[id(text)]} " in line
             sentence = line[: line.index("running:")]
             assert not re.search(r"\b(please|must|should|you|your|shall)\b", sentence, re.I)
             assert sentence.startswith("This helper's")
@@ -195,9 +197,10 @@ def test_the_statement_command_runs_as_written(world, ups):
     # a second session of the same folder hears version 2 and reads the command from its context
     out, _, _ = hook(world, "SessionStart", "tell", session=SESSION_B, extra={"source": "startup"})
     line = statements(context(out))[0]
+    assert f"--session {SESSION_B} " in line
     command = line.split("running: ", 1)[1].replace('"one line"', '"read from the context"')
     done = subprocess.run(command, shell=True, capture_output=True, text=True, cwd=folder_of(world),
-                          env={**ENV, hooks.SESSION_ENV: SESSION_B}, timeout=120)
+                          env=ENV, timeout=120)  # no variable: the statement names the session
     assert done.returncode == 0, done.stderr
     assert [r["line"] for r in said(world, SESSION_B)] == ["read from the context"]
     assert heard_v2_session is not None
@@ -667,3 +670,51 @@ def test_claim_and_say_back_pass_the_guard_for_a_copy_path_with_punctuation(copy
         assert len(cmd) < hooks.FORM_MAX
     assert hooks.CLAIM_FORM.match(claim_cmd) and hooks.SAY_BACK_FORM.match(say_cmd)
     assert shlex.split(claim_cmd)[-1] == "Build the (login) page; now"
+
+
+# ---- the command never files a line under a session it was not told is speaking ----------------
+
+def say_unnamed(world, line, env=None):
+    return subprocess.run(
+        [sys.executable, "-m", "gatekeeper.hooks", "say-back", "--copy", str(world.laptop), "--version", V2, line],
+        capture_output=True, text=True, cwd=folder_of(world), env={**ENV, **(env or {})}, timeout=120)
+
+
+def test_the_statement_command_passes_the_stop_guard_with_its_session(world, ups):
+    cmd = hooks.say_back_command(world.laptop, V2, SESSION).replace("one line", "a; (b)")
+    assert f"--session {SESSION} " in cmd and hooks.SAY_BACK_FORM.match(cmd)
+    assert len(cmd) < hooks.FORM_MAX
+    out = guard(world, cmd)
+    assert "deny" not in json.dumps(out)
+
+
+def test_two_sessions_and_no_name_records_nothing(world, ups):
+    heard_v2(world, ups)
+    out, _, _ = hook(world, "SessionStart", "tell", session=SESSION_B, extra={"source": "startup"})
+    done = say_unnamed(world, "who am I")
+    assert done.returncode == 1 and done.stdout == ""
+    assert done.stderr.strip() == ("error: this working folder has 2 sessions and the command was not told which one "
+                                   "is speaking (no --session and no RELATE_HOOKS_SESSION), so no line was recorded.")
+    assert every_saidback(world) == []
+
+
+def test_one_session_and_no_name_records_under_it(world, ups):
+    heard_v2(world, ups)
+    done = say_unnamed(world, "only one")
+    assert done.returncode == 0, done.stderr
+    assert [r["line"] for r in said(world)] == ["only one"]
+
+
+def test_a_named_session_wins_over_a_newer_one(world, ups):
+    heard_v2(world, ups)
+    hook(world, "SessionStart", "tell", session=SESSION_B, extra={"source": "startup"})  # newer state
+    done = say(world, V2, "mine", session=SESSION)
+    assert done.returncode == 0, done.stderr
+    assert [r["line"] for r in said(world)] == ["mine"] and said(world, SESSION_B) == []
+
+
+def test_claim_still_takes_the_newest_session_with_no_name(world, ups):
+    stopped_helper(world, ups)
+    hook(world, "SessionStart", "tell", session=SESSION_B, extra={"source": "startup"})
+    base, session = hooks.find_session(folder_of(world), None, "the task")
+    assert session == SESSION_B
