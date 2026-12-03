@@ -9,6 +9,7 @@ read only. Every answer says how much it covers.
 import asyncio
 import json
 import os
+import re
 import shutil
 import threading
 import tomllib
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import demostate, eventstate, saidback
+from . import demostate, eventstate, eventtext, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw

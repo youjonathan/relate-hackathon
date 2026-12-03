@@ -653,7 +653,7 @@ class AppWrites:
 
     def get_event_suggestion(self, suggestion_id: str) -> tuple[int, dict]:
         """`GET /api/event/suggest/<id>`: 200 `{"ok", "id", "status": "writing"}` while the call runs; 200 with
-        the suggestion (as the screen fills rows from it) when ready; 502 with the plain reason when it failed."""
+        the suggestion (as the screen fills rows from it) when ready; 200 with status "failed" and the plain reason when it failed."""
         path = self._suggestion_path(suggestion_id)
         if not path.is_file():
             raise WriteError(404, "there is no such suggestion")
@@ -663,7 +663,8 @@ class AppWrites:
         if rec.get("status") == "writing":
             return 200, {"ok": True, "id": rec["id"], "status": "writing"}
         if rec.get("status") != "ready":
-            raise WriteError(502, str(rec.get("reason", "the suggestion could not be written")))
+            return 200, {"ok": True, "id": rec["id"], "status": "failed",
+                         "reason": str(rec.get("reason", "the suggestion could not be written"))}
         s = rec["suggestion"]
         return 200, {"ok": True, "id": rec["id"], "status": "ready", "sha256": rec["pasted_sha256"],
                      "name": s["name"], "deadline": s["deadline"],
