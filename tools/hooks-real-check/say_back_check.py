@@ -241,7 +241,7 @@ def main(root: Path, model: str, copy_evidence: Path | None) -> int:
         say("signed version 1: volunteers use an app")
         inst = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "install", str(proj), "--copy", str(world.laptop),
                                "--person", MAYA, "--mode", "tell"], capture_output=True, text=True, env=ENV)
-        say(inst.stdout.strip().replace(str(root), "ROOT"))
+        say(inst.stdout.strip().replace(str(root.resolve()), "ROOT").replace(str(root), "ROOT"))
         h1 = Helper("helper 1", proj, "choice-laptop-drag", "drag handles")
         h2 = Helper("helper 2", two, "choice-laptop-matching", "shift tables")
 
