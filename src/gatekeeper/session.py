@@ -251,9 +251,11 @@ def _own_records(copy: Copy) -> list[dict]:
     """A copy's own records, read from its change log without opening a gatekeeper."""
     found = []
     try:
-        lines = copy.changes_path.read_bytes().splitlines()
+        lines = copy.changes_path.read_bytes().split(b"\n")   # "\n" only, as every log reader does
     except OSError:
         raise SessionError(f"cannot read {copy.changes_path}") from None
+    if lines and not lines[-1]:
+        lines.pop()   # the log ends with a newline
     for number, line in enumerate(lines, 1):
         try:
             entry = json.loads(line.decode("utf-8"))

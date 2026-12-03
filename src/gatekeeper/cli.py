@@ -583,9 +583,10 @@ def cmd_settle(args) -> int:
     return 0
 
 
-def read_newer_kinds(copy: Copy, path) -> tuple[bytes, "kinds_mod.Kinds"]:
+def read_newer_kinds(copy: Copy, path) -> tuple[bytes, "kinds_mod.Kinds"] | None:
     """The newer kinds file at `path` and its kinds, checked to only add to the copy's kinds in
-    force; a CliError with the plain reason (which kind, link or field) if it cannot be taken."""
+    force; None when the kinds in force already are, once were or hold everything in it; a
+    CliError with the plain reason (which kind, link or field) if it cannot be taken."""
     p = Path(path)
     try:
         data = p.read_bytes()
@@ -596,9 +597,10 @@ def read_newer_kinds(copy: Copy, path) -> tuple[bytes, "kinds_mod.Kinds"]:
     except kindsupgrade.UpgradeError as e:
         raise CliError(str(e)) from None
     if new.sha256 in copy.kinds_history:
-        raise CliError(f"the kinds of {copy.name} already are, or once were, {p.name}'s; "
-                       "nothing to upgrade")
+        return None
     if wrong := kindsupgrade.problems(copy.kinds, new):
+        if kindsupgrade.held(copy.kinds, new):
+            return None
         raise CliError(f"{p.name} cannot be taken as an upgrade of {copy.name}'s kinds, since it "
                        "does more than add: " + "; ".join(wrong))
     return data, new
@@ -606,7 +608,12 @@ def read_newer_kinds(copy: Copy, path) -> tuple[bytes, "kinds_mod.Kinds"]:
 
 def cmd_kinds_upgrade(args) -> int:
     copy = Copy.open(args.dir)
-    data, new = read_newer_kinds(copy, args.kinds)
+    found = read_newer_kinds(copy, args.kinds)
+    if found is None:
+        print(f"The kinds in force in {copy.name} already hold everything {Path(args.kinds).name} has: "
+              "already in force, nothing to upgrade.")
+        return 0
+    data, new = found
     print(f"{Path(args.kinds).name} only adds to the kinds of {copy.name}:")
     for line in kindsupgrade.additions(copy.kinds, new):
         print(f"  {line}")

@@ -639,6 +639,9 @@ def test_a_gatekeeper_waiting_for_the_copy_lock_starts_with_the_kinds_in_force_a
 
 
 def test_rebuild_waiting_for_the_copy_lock_replays_by_the_kinds_in_force_after_it(trio):
+    """The record after the upgrade uses Remark, which only the kinds in force after the upgrade (and
+    the version 2 slip read against them) can replay: a rebuild that worked out the kinds before it
+    held the lock leaves that item out of the new graph."""
     import threading, time
     done = {}
 
@@ -650,12 +653,18 @@ def test_rebuild_waiting_for_the_copy_lock_replays_by_the_kinds_in_force_after_i
 
     th = threading.Thread(target=rebuilding)
     th.start()
-    time.sleep(0.5)
+    time.sleep(0.5)                         # it has read the copy (old kinds) and waits for the lock
     assert upgrade(trio).outcome == "accepted"
+    data = v2_slip(HELPER["laptop"], "laptop", trio.helper_key["laptop"][1])      # allows Remark
+    install_slip(Copy.open(trio.dirs["laptop"]), data, keys.sign(trio.owner, data))
+    trio.gk["laptop"].reload_slips()
+    assert remark(trio, "laptop").outcome == "accepted"
     trio.gk["laptop"].close()
     th.join(120)
     assert "err" not in done, done
-    assert "Remark" in reopen(trio, "laptop").copy.kinds.fields
+    gk = reopen(trio, "laptop")
+    assert "Remark" in gk.copy.kinds.fields
+    assert "remark-laptop-r1" in {i["id"] for i in gk.snapshot()["items"]}
 
 
 def memo_text() -> str:
@@ -774,3 +783,134 @@ def test_an_upgrade_reaching_a_running_gatekeeper_does_not_read_the_slips_folder
     assert trio.gk["cloud"]._book.current(HELPER["cloud"]).version == 1
     trio.gk["laptop"].reload_slips()
     assert trio.gk["laptop"]._book.current(HELPER["laptop"]).version == 2        # a reload still does
+
+
+# ---- the helper's next slip keeps its key; up restarts; a held file is nothing to do; U+2028 ----------------
+
+def slip_files(copy_dir):
+    return sorted(p.name for p in (Path(copy_dir) / "slips").iterdir())
+
+
+def test_the_next_helper_slip_names_the_same_key_and_the_copy_restarts_and_replays(trio):
+    trio.item("laptop", "Agent", "agent-laptop-before", name="a", tool="t")
+    trio.gk["laptop"].close()
+    copy = Copy.open(trio.dirs["laptop"])
+    key_file = copy.keys_dir / f"{HELPER['laptop']}.key"
+    before = key_file.read_bytes()
+    book, _ = copy_mod_load(copy)
+    current = book.current(HELPER["laptop"])
+    text = start.helper_slip_job(copy, HELPER["laptop"], current)
+    assert f'key = "{b64(trio.helper_key["laptop"][1])}"'.encode() in text and key_file.read_bytes() == before
+    install_slip(copy, text, keys.sign(trio.owner, text))
+    gk = reopen(trio, "laptop")               # every older record still verifies and replays
+    assert "agent-laptop-before" in {i["id"] for i in gk.snapshot()["items"]}
+
+
+@pytest.mark.parametrize("how", ["missing", "other key"])
+def test_the_next_helper_slip_stops_plainly_when_the_key_file_is_missing_or_another_key(trio, how):
+    from gatekeeper import copy as copy_mod
+    trio.gk["laptop"].close()
+    copy = Copy.open(trio.dirs["laptop"])
+    book, _ = copy_mod_load(copy)
+    current = book.current(HELPER["laptop"])
+    key_file = copy.keys_dir / f"{HELPER['laptop']}.key"
+    key_file.unlink()
+    if how == "other key":
+        copy_mod.create_helper_key(copy, HELPER["laptop"])
+    files, keys_now = slip_files(copy.root), sorted(p.name for p in copy.keys_dir.iterdir())
+    with pytest.raises(start.StartError) as e:
+        start.helper_slip_job(copy, HELPER["laptop"], current)
+    assert "key file" in str(e.value) and "Nothing was signed or changed" in str(e.value) and "\n" not in str(e.value)
+    assert slip_files(copy.root) == files and sorted(p.name for p in copy.keys_dir.iterdir()) == keys_now
+    if how == "missing":
+        assert not key_file.exists()          # no new key was made
+
+
+def fake_up(copy_root, shared="x"):
+    """A stand-in process that `up_pid` takes for this copy's `up` (the stop rule's two checks)."""
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "gatekeeper", "up",
+                             str(copy_root), "--shared", shared], start_new_session=True)
+    (Path(copy_root) / "state.json").write_text(json.dumps({"up": True, "pid": proc.pid}))
+    import threading
+    threading.Thread(target=proc.wait, daemon=True).start()     # reaped as init would, so it is not left a zombie
+    return proc
+
+
+def test_stop_up_stops_this_copys_up_by_the_stop_rule_and_waits_for_it(tmp_path):
+    home = start.Home(tmp_path / "kit")
+    home.copy.mkdir(parents=True)
+    proc = fake_up(home.copy)
+    try:
+        assert start.up_pid(home.copy) == proc.pid
+        start.stop_up(home)
+        proc.wait(10)
+        assert start.pid_gone(proc.pid)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_stop_up_says_how_to_carry_on_when_the_process_is_not_that_up(tmp_path):
+    home = start.Home(tmp_path / "kit")
+    home.copy.mkdir(parents=True)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+    try:
+        (home.copy / "state.json").write_text(json.dumps({"up": True, "pid": other.pid}))
+        with pytest.raises(start.StartError, match="new slip is not in force until you .*--stop"):
+            start.stop_up(home)
+        assert other.poll() is None           # nothing was signalled
+    finally:
+        other.kill()
+
+
+def test_run_restarts_a_running_up_only_when_a_slip_was_installed_in_the_run():
+    import inspect
+    src = inspect.getsource(start.run)
+    assert "if up is not None and jobs:" in src and src.index("stop_up(home)") < src.index("start_up(home, copy, helper)")
+
+
+def test_a_bigger_file_the_copy_took_from_a_teammate_is_nothing_to_do_in_start(tmp_path, monkeypatch):
+    home, key, newer = old_kinds_copy(tmp_path)
+    bigger = tmp_path / "memo.toml"
+    bigger.write_text(memo_text())
+    gk = Gatekeeper.open(home.copy)
+    assert gk.upgrade_kinds(bigger.read_bytes(), keys.load_private_key(key, "pw")).outcome == "accepted"
+    gk.close()
+    monkeypatch.setattr(start, "TEAM_KINDS", newer)       # the repo's file is the smaller one
+    assert start.pending_upgrade(home) is None and start.check_copy(home, "maya-laptop", None) is True
+
+
+def test_a_bigger_file_the_copy_took_is_already_in_force_for_the_command_and_exit_0(tmp_path, capsys):
+    home, key, newer = old_kinds_copy(tmp_path)
+    bigger = tmp_path / "memo.toml"
+    bigger.write_text(memo_text())
+    gk = Gatekeeper.open(home.copy)
+    assert gk.upgrade_kinds(bigger.read_bytes(), keys.load_private_key(key, "pw")).outcome == "accepted"
+    gk.close()
+    before = (home.copy / "changes.jsonl").read_bytes()
+    capsys.readouterr()
+    assert cli.main(["kinds-upgrade", str(home.copy), "--kinds", str(newer), "--key", str(key)]) == 0
+    assert "already in force" in capsys.readouterr().out
+    assert (home.copy / "changes.jsonl").read_bytes() == before
+
+
+def test_a_bigger_file_the_copy_took_is_already_in_force_for_the_owners_own_upgrade(tmp_path):
+    home, key, newer = old_kinds_copy(tmp_path)
+    owner = keys.load_private_key(key, "pw")
+    gk = Gatekeeper.open(home.copy)
+    assert gk.upgrade_kinds(memo_text().encode(), owner).outcome == "accepted"
+    before = (home.copy / "changes.jsonl").read_bytes()
+    out = gk.upgrade_kinds(newer.read_bytes(), owner)
+    gk.close()
+    assert out.outcome == "invalid" and out.headline == "already in force"
+    assert (home.copy / "changes.jsonl").read_bytes() == before
+
+
+def test_labels_read_the_whole_log_when_an_upgrade_comment_holds_u2028(trio):
+    from gatekeeper import labels
+    text = newer_text().replace("# a teammate who can sign", "# pasted from the\u2028wiki: a teammate who can sign", 1)
+    assert upgrade(trio, text=text).outcome == "accepted"
+    trio.item("laptop", "Agent", "agent-laptop-after", name="a", tool="t")
+    log = trio.dirs["laptop"] / "changes.jsonl"
+    assert "\u2028" in log.read_text(encoding="utf-8")
+    assert len(labels.read_log(log)) == log.read_bytes().count(b"\n")

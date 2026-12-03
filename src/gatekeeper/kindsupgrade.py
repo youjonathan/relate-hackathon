@@ -110,6 +110,12 @@ def problems(old: Kinds, new: Kinds) -> list[str]:
     return out
 
 
+def held(current: Kinds, new: Kinds) -> bool:
+    """True when `new` does more than add to `current` only because `current` already holds
+    everything `new` has (a bigger file taken from a teammate): there is nothing to upgrade."""
+    return bool(problems(current, new)) and not problems(new, current)
+
+
 def additions(old: Kinds, new: Kinds) -> list[str]:
     """What a file that only adds adds, as plain lines: the new kinds with their fields, the
     new links, the new pairs under old links, and the new signed entries."""

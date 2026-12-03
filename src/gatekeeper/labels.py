@@ -189,8 +189,8 @@ def read_log(changes_path) -> list[dict]:
     if not path.exists():
         return []
     entries = []
-    for line in path.read_text(encoding="utf-8").splitlines(keepends=True):
-        if not line.endswith("\n"):
-            break
-        entries.append(parse_entry(line))
+    # split on "\n" only: the log writes U+2028, U+2029 and U+0085 raw, and str.splitlines splits on them
+    *lines, last = path.read_text(encoding="utf-8").split("\n")   # last: "" or a line not yet finished
+    for line in lines:
+        entries.append(parse_entry(line + "\n"))
     return entries

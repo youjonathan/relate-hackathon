@@ -917,6 +917,9 @@ class Gatekeeper:
             return no("invalid", "already in force",
                       "This copy has these kinds in force already; nothing to upgrade.")
         wrong = kindsupgrade.problems(self.copy.kinds, new)
+        if wrong and kindsupgrade.held(self.copy.kinds, new):
+            return no("invalid", "already in force",
+                      "The kinds in force here hold everything in this file already; nothing to upgrade.")
         if wrong:
             return no("invalid", "the newer kinds do more than add",
                       "Only adding is taken: " + "; ".join(wrong) + ".")

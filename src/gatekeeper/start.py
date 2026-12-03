@@ -332,8 +332,8 @@ def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
 
 
 def pending_upgrade(home: Home):
-    """None when the copy in the home already has the repo's `kinds/team.toml` in force (or once did);
-    otherwise `(copy, newer kinds, the file's bytes)` when that file only adds to the copy's kinds in
+    """None when the copy in the home already has the repo's `kinds/team.toml` in force (or once did),
+    or its kinds in force already hold everything the file has; otherwise `(copy, newer kinds, the file's bytes)` when that file only adds to the copy's kinds in
     force. A StartError, with the reason (which kind, link or field), when it does more than add."""
     try:
         data = TEAM_KINDS.read_bytes()
@@ -344,6 +344,8 @@ def pending_upgrade(home: Home):
     if new.sha256 == copy.kinds.sha256 or new.sha256 in copy.kinds_history:
         return None
     if wrong := kindsupgrade.problems(copy.kinds, new):
+        if kindsupgrade.held(copy.kinds, new):
+            return None   # the kinds in force hold everything this file has: nothing to offer
         raise StartError(
             f"The copy at {home.copy} was made with an older kinds file than this repo's kinds/team.toml, "
             "so the newer pieces would not work in it, and the newer file cannot be taken as an upgrade "
@@ -808,6 +810,27 @@ def carrier_public_b64(copy: Copy, name: str) -> str:
                          "step. Put the key file back from a backup, or start a new copy with a new --home") from None
 
 
+def installed_key_b64(copy: Copy, helper: str, current) -> str:
+    """The key the installed slip names, if this copy's key file for `helper` still is that key.
+    A missing or other key file stops the run: a new key would fail every older record by this helper."""
+    try:
+        private = copy_mod.load_helper_key(copy, helper)
+    except (CopyError, OSError) as e:
+        raise StartError(f"{e}. It is this copy's own key for {helper}; nothing was signed or changed. Put "
+                         "the key file back from a backup, or start a new copy with a new --home") from None
+    if current.key is None or current.copy is None:
+        raise StartError(f"the installed slip for {helper} names no key or copy, so a next version cannot "
+                         "follow it; nothing was signed or changed")
+    wanted = keys.public_key_b64(current.key)
+    if private is None or keys.public_key_b64(private.public_key()) != wanted:
+        raise StartError(
+            f"this copy's key file for {helper} ({copy.keys_dir / (helper + '.key')}) is "
+            f"{'missing' if private is None else 'not the key the installed slip names'}, so a newer slip for it "
+            "cannot be made: a new key would make every older record by this helper fail its check. Nothing "
+            "was signed or changed. Put the key file back from a backup, or start a new copy with a new --home")
+    return wanted
+
+
 def helper_slip_text(name: str, key_b64: str, copy_name: str, lines, version: int = 1) -> bytes:
     allow = "".join(f'  "{line}",\n' for line in lines)
     return (f'helper = "{name}"\nversion = {version}\nkey = "{key_b64}"\ncopy = "{copy_name}"\n'
@@ -816,12 +839,17 @@ def helper_slip_text(name: str, key_b64: str, copy_name: str, lines, version: in
 
 def helper_slip_job(copy: Copy, helper: str, current) -> bytes | None:
     """The helper slip to sign now, or None when the installed one already lists this code's lines:
-    version 1 when the copy has none, else the next version of the same slip (same helper, key and
-    copy; `hooks.SLIP_LINES` read against the kinds in force). An unusable slip is found here, before
-    the passphrase is asked."""
+    version 1 when the copy has none, else the next version of the same slip: the key and copy of
+    the installed slip (`hooks.SLIP_LINES` read against the kinds in force), and only if the
+    helper's key file here is that key, else a StartError and nothing is made. An unusable slip is
+    found here, before the passphrase is asked."""
     if current is not None and {g.line() for g in current.grants} == canonical_lines(hooks.SLIP_LINES, copy.kinds):
         return None
-    text = helper_slip_text(helper, carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES,
+    if current is None:
+        key_b64, copy_name = carrier_public_b64(copy, helper), copy.name
+    else:
+        key_b64, copy_name = installed_key_b64(copy, helper, current), current.copy
+    text = helper_slip_text(helper, key_b64, copy_name, hooks.SLIP_LINES,
                             1 if current is None else current.version + 1)
     slips.parse_slip(text, kinds=copy.kinds)
     return text
@@ -1015,6 +1043,25 @@ def stop_everything(home: Home) -> int:
     return 1 if problems else 0
 
 
+def stop_up(home: Home) -> None:
+    """Stop this copy's `up` by the stop rule in CLAUDE.md (`up_pid`, then SIGTERM, then wait for
+    it to exit); a StartError, with how to carry on, if it cannot be."""
+    pid = up_pid(home.copy)
+    how = f"stop it ({command_line(home, '--stop')}) and run the start command again"
+    if pid is None:
+        raise StartError(f"`up` is not the program its file says; its new slip is not in force until you {how}")
+    try:
+        os.kill(pid, 15)
+    except ProcessLookupError:
+        return
+    except OSError as e:
+        raise StartError(f"could not stop `up` (process id {pid}: {e.strerror or e}); its new slip is not "
+                         f"in force until you {how}") from None
+    if not wait_until(lambda: pid_gone(pid), 90):
+        raise StartError(f"`up` (process id {pid}) is still running after a stop; its new slip is not in "
+                         f"force until you {how}")
+
+
 # ---- the run -----------------------------------------------------------------------------------------
 
 def run(args) -> int:
@@ -1148,6 +1195,10 @@ def run(args) -> int:
 
     # -- up, after both slips are in --
     up = up_pid(home.copy)
+    if up is not None and jobs:
+        say(f"Restarting up (process id {up}) so the new slip is in force.")
+        stop_up(home)
+        up = None
     if up is None:
         up = start_up(home, copy, helper)
         say(f"Started up for {helper} (process id {up}).")
