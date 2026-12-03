@@ -63,3 +63,4 @@
 .nw-quiet,.nw-quiet .n{color:var(--text3)}
 .nw-quiet+.nw-bk .nw-bt,.nw-quiet~.nw-bk .nw-bt{color:var(--text2)}
 .nw-bn{padding:8px 0}
+.nw-loud{color:var(--text2)}

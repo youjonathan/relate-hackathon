@@ -576,7 +576,7 @@
   function breaksHtml(b) {
     if (!b) return '';
     var br = b['break'] || [], again = b.run_again || [], already = b.already_broken || [];
-    var h = '<div class="gapv"></div><div class="hd">This cut breaks<span class="n">' + br.length + '</span></div>';
+    var h = '<div class="gapv"></div><div class="hd nw-loud"><span class="dot stop"></span>This cut breaks<span class="n">' + br.length + '</span></div>';
     h += br.length ? stepRows(br, function (st) { return (st.reasons || []).map(reasonText); })
       : '<div class="note nw-bn">No demo step is broken by this change.</div>';
     if (again.length) {
