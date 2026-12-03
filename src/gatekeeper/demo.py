@@ -70,6 +70,8 @@ class DemoSteps:
     deadline: str  # a UTC time as text, or ""
     steps: tuple[StepEntry, ...]  # in the order shown
 
+    what = WHAT_STEPS
+
     @property
     def item_id(self) -> str:
         return self.demo
@@ -88,6 +90,8 @@ class DemoRun:
     step: str
     result: str
 
+    what = WHAT_RUN
+
     @property
     def item_id(self) -> str:
         return self.run
@@ -104,10 +108,6 @@ Statement = DemoSteps | DemoRun  # the demo's two; `event.py` holds the event's 
 def what_of(st) -> str:
     """The `what` of any of the four statements a person signs with the `person_statement`
     action."""
-    if isinstance(st, DemoRun):
-        return WHAT_RUN
-    if isinstance(st, DemoSteps):
-        return WHAT_STEPS
     return st.what
 
 

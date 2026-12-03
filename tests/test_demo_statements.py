@@ -245,6 +245,11 @@ def test_the_action_is_valid_only_where_the_kinds_hold_the_demo_kinds(tmp_path):
             actions.validate(action, load_kinds(TEAM_FILE), "cloud")
 
 
+# the event's links in kinds/team.toml (their own lines, after WORKS_FOR)
+EVENT_LINKS = TEAM_FILE.read_text()[TEAM_FILE.read_text().index("SUPERSEDES    ="):
+                                    TEAM_FILE.read_text().index("\n# what only a person's")]
+
+
 def older_kinds(tmp_path) -> Path:
     """The team's kinds file as it was before the demo's kinds (still with its [signed] table)."""
     text = TEAM_FILE.read_text()
@@ -257,7 +262,9 @@ def older_kinds(tmp_path) -> Path:
             ('STEP_OF   = [["DemoStep", "Demo"]]\nSHOWS     = [["DemoStep", "Choice"]]\n', ''),
             ('SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]',
              'SIGNED_BY = [["Version", "Person"]]'),
-            ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run"]', 'kinds = ["Idea", "Version", "Person"]')):
+            ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark"]',
+             'kinds = ["Idea", "Version", "Person"]'),
+            (EVENT_LINKS, "")):
         assert old in text, old
         text = text.replace(old, new)
     text = text[:text.index('  ["OF", "Demo", "Idea"],')] + "]\n"

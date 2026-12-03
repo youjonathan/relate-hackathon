@@ -1,34 +1,39 @@
 {
   "format_version": 5,
-  "next_node_id": 136,
-  "next_rel_id": 244,
-  "checkpoint_lsn": 106,
-  "commit_ts": 106,
+  "next_node_id": 156,
+  "next_rel_id": 259,
+  "checkpoint_lsn": 111,
+  "commit_ts": 111,
   "node_parts": [
     {
-      "path": "nodes/0-262144-c69fd50dafca85918937709143111abe.parquet",
+      "path": "nodes/0-262144-3edc1283d1b591090f7f16a04b0951cb.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 136,
-      "bytes": 7039
+      "rows": 156,
+      "bytes": 7648
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-c01cb20963d283d36bdd2f3e05fb2fa3.parquet",
+      "path": "relationships/0-262144-69843a3c4d0bc058817d18cf4fab5c89.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 244,
-      "bytes": 4131
+      "rows": 259,
+      "bytes": 4342
     }
   ],
-  "bytes_per_node": 51.75735294117647,
-  "bytes_per_rel": 16.93032786885246,
+  "bytes_per_node": 49.02564102564103,
+  "bytes_per_rel": 16.764478764478763,
   "codec": "parquet",
   "indexes": [
     {
       "name": "item_id_Agent",
       "label": "Agent",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Answers",
+      "label": "Answers",
       "property": "id"
     },
     {
@@ -54,6 +59,11 @@
     {
       "name": "item_id_DemoStep",
       "label": "DemoStep",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Event",
+      "label": "Event",
       "property": "id"
     },
     {
@@ -87,6 +97,11 @@
       "property": "id"
     },
     {
+      "name": "item_id_Mark",
+      "label": "Mark",
+      "property": "id"
+    },
+    {
       "name": "item_id_Person",
       "label": "Person",
       "property": "id"
@@ -97,6 +112,11 @@
       "property": "id"
     },
     {
+      "name": "item_id_RequiredItem",
+      "label": "RequiredItem",
+      "property": "id"
+    },
+    {
       "name": "item_id_Run",
       "label": "Run",
       "property": "id"
@@ -104,6 +124,11 @@
     {
       "name": "item_id_SaidBack",
       "label": "SaidBack",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ScoringLine",
+      "label": "ScoringLine",
       "property": "id"
     },
     {
@@ -149,6 +174,17 @@
         "relationship": false,
         "labels": [
           "Agent"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Answers": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Answers"
         ],
         "properties": [
           "id"
@@ -204,6 +240,17 @@
         "relationship": false,
         "labels": [
           "DemoStep"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Event": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Event"
         ],
         "properties": [
           "id"
@@ -276,6 +323,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Mark": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Mark"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Person": {
         "kind": "Range",
         "relationship": false,
@@ -298,6 +356,17 @@
         ],
         "with_properties": []
       },
+      "item_id_RequiredItem": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "RequiredItem"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Run": {
         "kind": "Range",
         "relationship": false,
@@ -314,6 +383,17 @@
         "relationship": false,
         "labels": [
           "SaidBack"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ScoringLine": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ScoringLine"
         ],
         "properties": [
           "id"
@@ -367,21 +447,26 @@
     },
     "index_options": {
       "item_id_Agent": {},
+      "item_id_Answers": {},
       "item_id_Choice": {},
       "item_id_Clash": {},
       "item_id_ClashValue": {},
       "item_id_Demo": {},
       "item_id_DemoStep": {},
+      "item_id_Event": {},
       "item_id_Field": {},
       "item_id_File": {},
       "item_id_Heard": {},
       "item_id_Helper": {},
       "item_id_Idea": {},
       "item_id_Kind": {},
+      "item_id_Mark": {},
       "item_id_Person": {},
       "item_id_Refusal": {},
+      "item_id_RequiredItem": {},
       "item_id_Run": {},
       "item_id_SaidBack": {},
+      "item_id_ScoringLine": {},
       "item_id_Slip": {},
       "item_id_SlipLine": {},
       "item_id_Version": {},
