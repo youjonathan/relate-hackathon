@@ -53,9 +53,23 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, code: int, obj) -> None:
         self._send(code, json.dumps(obj).encode("utf-8"))
 
+    def _drain(self) -> None:
+        """Read the request's body (up to MAX_BODY) before the refusal is sent: Linux resets a
+        connection that is closed with unread data, and the 403 would never arrive. A body
+        over the limit is not read; the connection is closed after the answer instead."""
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return
+        if length > MAX_BODY:
+            self.close_connection = True
+        elif length > 0:
+            self.rfile.read(length)
+
     def _refuse_request(self) -> bool:
         if self._allowed():
             return False
+        self._drain()
         log(f"refused {self.command} {self.path}: Host or Origin is not localhost:{self.server.server_address[1]}")
         self._json(403, {"ok": False, "reason": "the request's Host or Origin is not this page"})
         return True

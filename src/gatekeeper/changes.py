@@ -29,7 +29,7 @@ NEEDED_LINKS = (("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
 _BASE_KEYS = {"what", "person", "copy", "version", "idea", "sentence", "reason", "replaces",
               "stays", "goes", "adds"}
 # keys a statement may also carry; each is written only when it holds something
-_OPTIONAL_KEYS = {"idea_title", "product", "part_notes", "drop_reasons"}
+_OPTIONAL_KEYS = {"idea_title", "product", "part_notes", "drop_reasons", "needs"}
 _SUFFIX = re.compile(r"[a-z0-9]+")
 
 
@@ -62,6 +62,13 @@ class DropReason:
 
 
 @dataclass(frozen=True)
+class Need:
+    """A new NEEDS link between two parts of the new version: `part` needs `needs`."""
+    part: str
+    needs: str
+
+
+@dataclass(frozen=True)
 class Statement:
     person: str
     copy: str
@@ -77,6 +84,7 @@ class Statement:
     product: str | None = None  # what the product is as of this version
     part_notes: tuple[PartNote, ...] = ()
     drop_reasons: tuple[DropReason, ...] = ()
+    needs: tuple[Need, ...] = ()  # new NEEDS links, written with the change
 
 
 def _dict(st: Statement) -> dict:
@@ -93,19 +101,23 @@ def _dict(st: Statement) -> dict:
     if st.drop_reasons:
         d["drop_reasons"] = [f"{r.part}|{r.reason}|{r.words}"
                              for r in sorted(st.drop_reasons, key=lambda r: r.part)]
+    if st.needs:
+        d["needs"] = sorted(f"{n.part}|{n.needs}" for n in st.needs)
     return d
 
 
 def build_statement(person: str, copy: str, version: str, idea: str, sentence: str,
                     reason: str, replaces: str = "", stays=(), goes=(), adds=(),
                     idea_title: str | None = None, product: str | None = None,
-                    part_notes=(), drop_reasons=()) -> str:
+                    part_notes=(), drop_reasons=(), needs=()) -> str:
     """The canonical text of a change of mind. `adds` is a list of `(id, parent, title)`,
     `part_notes` a list of `(part id, text)` and `drop_reasons` a list of `(part id, reason,
-    words)`. `stays`, `goes`, `part_notes` and `drop_reasons` are written sorted. Raises
+    words)`, `needs` a list of `(part id, part id it needs)`. `stays`, `goes`, `part_notes`,
+    `drop_reasons` and `needs` are written sorted. Raises
     `ChangeError` if the arguments are not a well-formed statement."""
     for kind, parts in (("part note", [n[0] for n in part_notes]),
-                        ("drop reason", [r[0] for r in drop_reasons])):
+                        ("drop reason", [r[0] for r in drop_reasons]),
+                        ("need", [p for n in needs for p in n])):
         for part in parts:  # the part id ends at the first bar, so a bar in it moves the text
             if not isinstance(part, str) or not ITEM_ID.fullmatch(part):
                 raise ChangeError(f"the part id in a {kind} is not a valid item id: {part!r}")
@@ -115,7 +127,7 @@ def build_statement(person: str, copy: str, version: str, idea: str, sentence: s
     st = Statement(person, copy, version, idea, idea_title, sentence, reason, replaces,
                    tuple(stays), tuple(goes), tuple(NewChoice(*a) for a in adds), product,
                    tuple(PartNote(*n) for n in part_notes),
-                   tuple(DropReason(*r) for r in drop_reasons))
+                   tuple(DropReason(*r) for r in drop_reasons), tuple(Need(*n) for n in needs))
     text = passkeys.canonical_statement(_dict(st)).decode("utf-8")
     parse_statement(text)  # never build a text that no copy would read
     return text
@@ -168,8 +180,8 @@ def parse_statement(text) -> Statement:
         raise ChangeError("the statement is not a change")
     if d.keys() - _OPTIONAL_KEYS != _BASE_KEYS:
         raise ChangeError("a change needs exactly: " + ", ".join(sorted(_BASE_KEYS))
-                          + " (and idea_title for an idea's first version; product, part_notes "
-                          "and drop_reasons when given)")
+                          + " (and idea_title for an idea's first version; product, part_notes, "
+                          "drop_reasons and needs when given)")
     person, copy = _text(d["person"], "person"), _text(d["copy"], "copy")
     if not HELPER_NAME.fullmatch(person):
         raise ChangeError("the person's name is not a valid name")
@@ -225,7 +237,7 @@ def parse_statement(text) -> Statement:
             raise ChangeError("the product statement is empty")
     notes, drops = _part_notes(d.get("part_notes")), _drop_reasons(d.get("drop_reasons"))
     st = Statement(person, copy, version, idea, idea_title, sentence, reason, replaces,
-                   stays, goes, tuple(adds), product, notes, drops)
+                   stays, goes, tuple(adds), product, notes, drops, _needs(d.get("needs")))
     for what, stored in (("part_notes", stored_part_notes(st)),
                          ("drop_reasons", stored_drop_reasons(st))):
         if stored is not None and not is_value(stored):
@@ -255,6 +267,25 @@ def _part_notes(raw) -> tuple[PartNote, ...]:
         out.append(PartNote(part, text))
     if len({n.part for n in out}) != len(out):
         raise ChangeError("part_notes gives one part two notes")
+    return tuple(out)
+
+
+def _needs(raw) -> tuple[Need, ...]:
+    entries = _entries(raw, "needs")
+    if entries is None:
+        return ()
+    if entries != sorted(entries):
+        raise ChangeError("needs is written sorted")
+    out: list[Need] = []
+    for entry in entries:
+        part, bar, needed = entry.partition("|")
+        if not bar or not ITEM_ID.fullmatch(part) or not ITEM_ID.fullmatch(needed):
+            raise ChangeError("each need is <part id>|<part id it needs>")
+        if part == needed:
+            raise ChangeError(f"part {part} cannot need itself")
+        out.append(Need(part, needed))
+    if len(set(entries)) != len(entries):
+        raise ChangeError("needs names a pair of parts twice")
     return tuple(out)
 
 
@@ -320,11 +351,13 @@ _CREDENTIAL_ALLOWANCE = "x" * 1400
 _SEEN_ALLOWANCE = 2000  # bytes for the record's `seen` and a large record number
 
 
-def size_problem(statement_text: str, person: str, copy: str) -> str | None:
+def size_problem(statement_text: str, person: str, copy: str,
+                 action_name: str = "change_of_mind") -> str | None:
     """Plain words if the record that would carry this statement could not be shared (more
-    than one sync line), else None. Used before anyone signs: drafts and previews."""
+    than one sync line), else None. Used before anyone signs: drafts and previews. A person's
+    demo statement is carried by `person_statement` (`demo.size_problem`)."""
     from . import records
-    action = {"action": "change_of_mind", "statement": statement_text,
+    action = {"action": action_name, "statement": statement_text,
               "assertion": dict(_ASSERTION_ALLOWANCE), "credential": _CREDENTIAL_ALLOWANCE}
     size = records.export_size(10 ** 9, copy, person, "2026-11-28T10:00:00Z", action) \
         + _SEEN_ALLOWANCE
@@ -348,13 +381,17 @@ def require_kinds(kinds: Kinds) -> None:
 
 def require_fields(st: Statement, kinds: Kinds) -> None:
     """A statement that carries `product`, `part_notes` or `drop_reasons` is valid only on a
-    copy whose kinds file lists each of them on Version (`docs/kinds.md`); the line is the one
-    `cypher.statements_for_change` gives when it stores one."""
+    copy whose kinds file lists each of them on Version, and one that carries `needs` only on a
+    copy whose kinds allow NEEDS from Choice to Choice (`docs/kinds.md`); the first line is the
+    one `cypher.statements_for_change` gives when it stores one."""
     for name, value in (("product", st.product), ("part_notes", st.part_notes),
                         ("drop_reasons", st.drop_reasons)):
         if value and name not in kinds.fields["Version"]:
             raise ChangeError(f"this copy's kinds have no {name} on a Version, so it "
                               "takes no change that carries one (docs/kinds.md)")
+    if st.needs and ("Choice", "Choice") not in kinds.links.get("NEEDS", frozenset()):
+        raise ChangeError("this copy's kinds allow no NEEDS from Choice to Choice, so it takes "
+                          "no change that carries needs (docs/kinds.md)")
 
 
 @dataclass(frozen=True)
@@ -373,7 +410,7 @@ class ChangeFacts:
 def ids_named(st: Statement) -> list[str]:
     """Every id a statement names, once each."""
     out = [st.version, st.idea, *st.stays, *st.goes, *(a.id for a in st.adds),
-           *(a.parent for a in st.adds)]
+           *(a.parent for a in st.adds), *(p for n in st.needs for p in (n.part, n.needs))]
     if st.replaces:
         out.append(st.replaces)
     return list(dict.fromkeys(out))
@@ -440,3 +477,11 @@ def check_facts(st: Statement, facts: ChangeFacts, copy_name: str) -> None:
         if r.part not in facts.dropped_parts:
             raise ChangeError(f"part {r.part} is not dropped by this change, so it takes no "
                               "reason for dropping")
+    for n in st.needs:
+        for part in (n.part, n.needs):
+            if part in live:
+                continue
+            if kind_of.get(part) != "Choice":
+                raise ChangeError(f"there is no part {part} here, so it cannot be in a need")
+            raise ChangeError(f"part {part} is not in this version (it is dropped, or "
+                              "was never part of it), so it cannot be in a need")

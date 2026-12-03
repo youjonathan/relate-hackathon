@@ -64,10 +64,10 @@ def test_shop_file_loads_as_the_schema_constants():
 def test_team_file_loads():
     team = kinds.load(REAL_TEAM_FILE)
     assert team.name == "team" and team.add_only is True
-    assert len(team.fields) == 9 and len(team.links) == 12
+    assert len(team.fields) == 12 and len(team.links) == 14
     assert team.named_by == {"File": "path", "Person": "name"}
-    assert team.signed_kinds == {"Idea", "Version", "Person"}
-    assert len(team.signed_links) == 6
+    assert team.signed_kinds == {"Idea", "Version", "Person", "Demo", "DemoStep", "Run"}
+    assert len(team.signed_links) == 13
 
 
 def test_schema_lists_no_shop_kind():
@@ -405,7 +405,7 @@ def test_cli_team_copy_end_to_end(tmp_path):
 
     status = cli(home, "status", copy_dir)
     assert status.returncode == 0, status.stderr
-    assert "kinds: team, 9 kinds" in status.stdout and "Choice" in status.stdout
+    assert "kinds: team, 12 kinds" in status.stdout and "Choice" in status.stdout
     may = cli(home, "may", copy_dir, LAPTOP)
     assert may.returncode == 0, may.stderr
     assert "add choices (text, title)" in may.stdout

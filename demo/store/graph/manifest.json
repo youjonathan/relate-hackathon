@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 119,
-  "next_rel_id": 221,
-  "checkpoint_lsn": 95,
-  "commit_ts": 95,
+  "next_node_id": 127,
+  "next_rel_id": 226,
+  "checkpoint_lsn": 98,
+  "commit_ts": 98,
   "node_parts": [
     {
-      "path": "nodes/0-262144-e84f70784379d6c601016af40a76bd35.parquet",
+      "path": "nodes/0-262144-b8f9116d802328025c2bc737e046a222.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 119,
-      "bytes": 6307
+      "rows": 127,
+      "bytes": 6521
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-aa5fa02cc3bffcd2cb9596f765b7f879.parquet",
+      "path": "relationships/0-262144-d34138008efa4514c1fb47466832dff4.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 221,
-      "bytes": 3840
+      "rows": 226,
+      "bytes": 3916
     }
   ],
-  "bytes_per_node": 53.0,
-  "bytes_per_rel": 17.375565610859727,
+  "bytes_per_node": 51.346456692913385,
+  "bytes_per_rel": 17.327433628318584,
   "codec": "parquet",
   "indexes": [
     {
@@ -44,6 +44,16 @@
     {
       "name": "item_id_ClashValue",
       "label": "ClashValue",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Demo",
+      "label": "Demo",
+      "property": "id"
+    },
+    {
+      "name": "item_id_DemoStep",
+      "label": "DemoStep",
       "property": "id"
     },
     {
@@ -84,6 +94,11 @@
     {
       "name": "item_id_Refusal",
       "label": "Refusal",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Run",
+      "label": "Run",
       "property": "id"
     },
     {
@@ -167,6 +182,28 @@
         "relationship": false,
         "labels": [
           "ClashValue"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Demo": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Demo"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_DemoStep": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "DemoStep"
         ],
         "properties": [
           "id"
@@ -261,6 +298,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Run": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Run"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_SaidBack": {
         "kind": "Range",
         "relationship": false,
@@ -322,6 +370,8 @@
       "item_id_Choice": {},
       "item_id_Clash": {},
       "item_id_ClashValue": {},
+      "item_id_Demo": {},
+      "item_id_DemoStep": {},
       "item_id_Field": {},
       "item_id_File": {},
       "item_id_Heard": {},
@@ -330,6 +380,7 @@
       "item_id_Kind": {},
       "item_id_Person": {},
       "item_id_Refusal": {},
+      "item_id_Run": {},
       "item_id_SaidBack": {},
       "item_id_Slip": {},
       "item_id_SlipLine": {},

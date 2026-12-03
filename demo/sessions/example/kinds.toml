@@ -43,9 +43,25 @@ named_by = "name"
 [kinds.Agent]
 fields = ["name", "tool"]
 
+# the team's demo: a short ordered list of steps, signed by a person; a Demo replaces the one before
+# it (the newest is the demo), and `order` holds a JSON list of step ids as text (the format has no
+# list type). `deadline` is a UTC time as text, or empty.
+[kinds.Demo]
+fields = ["at", "deadline", "order"]
+
+# one step of a demo: what a person does, shown against the parts it covers; a step stays across
+# versions of the demo, so a run of it stays with it
+[kinds.DemoStep]
+fields = ["title"]
+
+# a person ran a step and signed "I ran it and it worked"
+[kinds.Run]
+fields = ["at"]
+
 [links]
-OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"]]
-REPLACES  = [["Version", "Version"]]
+OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
+             ["Run", "DemoStep"]]
+REPLACES  = [["Version", "Version"], ["Demo", "Demo"]]
 PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
 DROPS     = [["Version", "Choice"]]
 NEEDS     = [["Choice", "Choice"]]
@@ -54,12 +70,15 @@ TOOK      = [["Agent", "Work"]]
 CHANGED   = [["Work", "File"]]
 HEARD     = [["Agent", "Heard"]]
 SAID      = [["Agent", "SaidBack"]]
-SIGNED_BY = [["Version", "Person"]]
+STEP_OF   = [["DemoStep", "Demo"]]
+SHOWS     = [["DemoStep", "Choice"]]
+SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]
 WORKS_FOR = [["Agent", "Person"]]
 
-# what only a person's signed change of mind may write: no permission slip can grant these
+# what only a person's signed change of mind may write: no permission slip can grant these (the
+# demo's kinds and links are written only by a person's signed demo steps and demo run)
 [signed]
-kinds = ["Idea", "Version", "Person"]
+kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run"]
 links = [
   ["OF", "Version", "Idea"],
   ["REPLACES", "Version", "Version"],
@@ -67,4 +86,11 @@ links = [
   ["PART_OF", "Choice", "Choice"],
   ["DROPS", "Version", "Choice"],
   ["SIGNED_BY", "Version", "Person"],
+  ["OF", "Demo", "Idea"],
+  ["OF", "Run", "DemoStep"],
+  ["REPLACES", "Demo", "Demo"],
+  ["STEP_OF", "DemoStep", "Demo"],
+  ["SHOWS", "DemoStep", "Choice"],
+  ["SIGNED_BY", "Demo", "Person"],
+  ["SIGNED_BY", "Run", "Person"],
 ]

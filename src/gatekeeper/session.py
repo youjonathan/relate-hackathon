@@ -460,6 +460,15 @@ def describe(record) -> str:
             return f'{st.person} signs {st.version}: "{_short(st.sentence, 60)}"'
         except Exception:
             return "a change"
+    if kind == "person_statement":
+        from . import demo
+        try:
+            st = demo.parse_statement(act.get("statement"))
+        except Exception:
+            return "a demo statement"
+        if isinstance(st, demo.DemoRun):
+            return f"{st.person} ran step {st.step}: it worked"
+        return f"{st.person} signs the demo steps ({len(st.steps)} steps)"
     if kind in ("add_item", "add_if_absent"):
         fields = act.get("fields") if isinstance(act.get("fields"), dict) else {}
         name = next((fields[k] for k in ("name", "title", "path") if isinstance(fields.get(k), str)), None)

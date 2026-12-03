@@ -33,7 +33,7 @@ These rules apply on a copy whose kinds file has `add_only = true` (the team's);
 - **Times come from the record.** A field named `at` is set by the gatekeeper to the record's own `at` (the signed time); a request that sets it is invalid, as with `created_by`. Every copy therefore holds the same time for the same item.
 
 ## What only a signed change may write
-The team's file marks `Idea`, `Version` and `Person` as signed kinds and these links as signed pairs: `OF` from Version to Idea, `REPLACES` from Version to Version, `PART_OF` from Choice to Version and from Choice to Choice, `DROPS` from Version to Choice, and `SIGNED_BY` from Version to Person. No slip line may grant adding a signed kind or linking a signed pair: the slip grammar refuses the line, naming it, for a helper's slip and a person's slip alike (`docs/slips.md`), and a request for one is refused with no line to paste. So no ordinary record can write them. `Person` is named by `name`, so a person is added with `add_if_absent`. The shop's file has no `[signed]` table.
+The team's file marks `Idea`, `Version`, `Person`, `Demo`, `DemoStep` and `Run` as signed kinds and these links as signed pairs: `OF` from Version to Idea, `REPLACES` from Version to Version, `PART_OF` from Choice to Version and from Choice to Choice, `DROPS` from Version to Choice, `SIGNED_BY` from Version to Person, and the demo's: `OF` from Demo to Idea and from Run to DemoStep, `REPLACES` from Demo to Demo, `STEP_OF` from DemoStep to Demo, `SHOWS` from DemoStep to Choice, and `SIGNED_BY` from Demo to Person and from Run to Person (written only by a person's signed demo steps or demo run, `docs/demo.md`). `NEEDS` is not signed: a slip may grant it, and a person's signed change may also write it (`docs/changes.md`). No slip line may grant adding a signed kind or linking a signed pair: the slip grammar refuses the line, naming it, for a helper's slip and a person's slip alike (`docs/slips.md`), and a request for one is refused with no line to paste. So no ordinary record can write them. `Person` is named by `name`, so a person is added with `add_if_absent`. The shop's file has no `[signed]` table.
 
 ## How a copy gets its kinds
 A copy checks everything by its own kinds file, not by the repo's.
@@ -65,6 +65,9 @@ A copy checks everything by its own kinds file, not by the repo's.
 | SaidBack | line, at | a helper's own words, one line, on what a version it heard means for its task; written with `say-back` (`docs/hooks.md`), shown to people in the app and never passed to another helper |
 | Person | name | a teammate who can sign; one item per name (`named_by = "name"`) |
 | Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
+| Demo | at, deadline, order | the team's demo for an idea: a person's signed list of steps; a Demo replaces the one before it, and the newest is the demo. `at` is the record's time, `deadline` a UTC time as text or empty, `order` a text holding a JSON list of step ids in the order shown (the format has no list type) |
+| DemoStep | title | one step of a demo: what a person does; it shows parts (`SHOWS`) and stays one item across versions of the demo, so its runs stay with it |
+| Run | at | a person ran a step and signed "I ran it and it worked"; `at` is the record's time |
 
 `part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists each of them on Version; drafting, preview and storing all refuse such a change on a copy without them, with the same line ("this copy's kinds have no product on a Version, so it takes no change that carries one"), before anyone is asked for a passkey. A copy made with the earlier team file (`kinds/team.toml` with the three fields taken off Version) starts, replays and takes every change that carries none of them. A copy needs the team kinds file with the three fields (`kinds/team.toml`, `copy-init --kinds`) to take a change that carries them; editing a copy's `kinds.toml` in place stops it starting.
 
@@ -84,10 +87,22 @@ A copy checks everything by its own kinds file, not by the repo's.
 | CHANGED | Work | File | the work changed the file |
 | HEARD | Agent | Heard | the agent heard a version |
 | SAID | Agent | SaidBack | the helper whose words the line holds |
+| OF | Demo | Idea | the demo is the idea's |
+| OF | Run | DemoStep | the step that was run |
+| REPLACES | Demo | Demo | the new demo replaces an earlier one |
+| STEP_OF | DemoStep | Demo | the step is in the demo's list |
+| SHOWS | DemoStep | Choice | the part the step shows |
 | SIGNED_BY | Version | Person | the person who signed the version |
+| SIGNED_BY | Demo | Person | the person who signed the demo's steps |
+| SIGNED_BY | Run | Person | the person who ran the step |
 | WORKS_FOR | Agent | Person | the person the agent works for |
 
 Work hangs under a part by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
+
+## The demo
+A Demo, its DemoSteps and their Runs are written only by a person's signed `demo steps` and `demo run` (`docs/demo.md`), carried by the record action `person_statement`. A Demo is current when no Demo replaces it; demos fork as versions do, and when several are current the one with the newest `at` is the demo, a tie going to the larger id (`docs/demo.md`, "The current demo of an idea"). The saved example (`demo/sessions/example/kinds.toml`) holds the same kinds file as `kinds/team.toml`, so it is made again with `demo/sessions/make_example.py` whenever the file changes (`docs/example.md`).
+
+**Copies made earlier.** A copy folder holds its own `kinds.toml` and cannot be edited in place (above), so a copy made before the Demo, DemoStep and Run kinds existed has none of them. It refuses both demo statements with one plain line ("this copy's kinds have no Demo, so it cannot take demo steps; make the copy again with the team's current kinds file"), before anyone is asked for a passkey, and refuses a demo record that arrives from another copy on arrival, like any record its kinds do not allow. Such a copy must be made again (`copy-init --kinds kinds/team.toml`) to take them. A change of mind carrying `needs` needs only `NEEDS` from Choice to Choice, which the team's file has always had.
 
 ## A change
 A change adds a new Version. It has a REPLACES link to the version it replaces, a PART_OF link from each part that is kept, and a DROPS link to each part that is dropped. Only a person's signed change writes them (`docs/changes.md`).

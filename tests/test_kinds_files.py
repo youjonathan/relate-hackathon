@@ -101,11 +101,15 @@ TEAM_KINDS = {
     "SaidBack": ["line", "at"],
     "Person": ["name"],
     "Agent": ["name", "tool"],
+    "Demo": ["at", "deadline", "order"],
+    "DemoStep": ["title"],
+    "Run": ["at"],
 }
 
 TEAM_LINKS = {
-    "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version")},
-    "REPLACES": {("Version", "Version")},
+    "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
+           ("Run", "DemoStep")},
+    "REPLACES": {("Version", "Version"), ("Demo", "Demo")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
     "DROPS": {("Version", "Choice")},
     "NEEDS": {("Choice", "Choice")},
@@ -114,7 +118,9 @@ TEAM_LINKS = {
     "CHANGED": {("Work", "File")},
     "HEARD": {("Agent", "Heard")},
     "SAID": {("Agent", "SaidBack")},
-    "SIGNED_BY": {("Version", "Person")},
+    "STEP_OF": {("DemoStep", "Demo")},
+    "SHOWS": {("DemoStep", "Choice")},
+    "SIGNED_BY": {("Version", "Person"), ("Demo", "Person"), ("Run", "Person")},
     "WORKS_FOR": {("Agent", "Person")},
 }
 
@@ -128,14 +134,17 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 9 and len(data["links"]) == 12
+    assert len(data["kinds"]) == 12 and len(data["links"]) == 14
 
 
-TEAM_SIGNED_KINDS = {"Idea", "Version", "Person"}
+TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run"}
 TEAM_SIGNED_LINKS = {
     ("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
     ("PART_OF", "Choice", "Version"), ("PART_OF", "Choice", "Choice"),
     ("DROPS", "Version", "Choice"), ("SIGNED_BY", "Version", "Person"),
+    ("OF", "Demo", "Idea"), ("OF", "Run", "DemoStep"), ("REPLACES", "Demo", "Demo"),
+    ("STEP_OF", "DemoStep", "Demo"), ("SHOWS", "DemoStep", "Choice"),
+    ("SIGNED_BY", "Demo", "Person"), ("SIGNED_BY", "Run", "Person"),
 }
 
 
@@ -164,3 +173,14 @@ def test_signed_names_exist_in_the_file(data):
 
 def test_shop_has_no_signed_table():
     assert "signed" not in load("shop")
+
+
+def test_the_demo_kinds_are_signed_and_needs_is_not():
+    data = load("team")
+    assert {"Demo", "DemoStep", "Run"} <= set(data["signed"]["kinds"])
+    assert ["NEEDS", "Choice", "Choice"] not in [t[:1] + t[1:] for t in data["signed"]["links"]]
+    assert not any(t[0] == "NEEDS" for t in data["signed"]["links"])
+    for name in ("Demo", "DemoStep", "Run"):
+        assert name.lower() + "-" not in schema.SYSTEM_ID_PREFIXES
+        assert name not in schema.SYSTEM_KINDS
+    assert "STEP_OF" not in schema.SYSTEM_LINKS and "SHOWS" not in schema.SYSTEM_LINKS
