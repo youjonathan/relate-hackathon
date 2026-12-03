@@ -18,14 +18,14 @@ The story used throughout is a small team: Maya, Theo and Priya are building Shi
 
 ## What you will see
 
-- `./try` prints who must stop, who is warned, who carries on and who has not heard Maya's signed change, with the path the change travels and the Cypher query behind each answer.
+- `./try` prints who must stop, who is warned, who carries on and who has not heard Maya's signed change, with the path the change travels and the Cypher query behind each answer. It also prints each helper's own line about the change (SAID BACK).
 - `KEEP=1 ./try` leaves the Relate store on disk, so you can open it yourself and ask the same questions with the `relate` program.
-- The app, on a played example, has a screen for the product, each change, the AI helpers, notes, and the graph with a line of light from the change to each helper that has heard it.
+- The app, on a played example, has a screen for the product, each change, the AI helpers, notes, and the graph with a line of light from the change to each helper that has heard it. AI helpers and the page for one change show a helper's own line as `Said back: “…”`. In the example the two lines, from Priya's two Claude Code helpers, are written by the example's script (`demo/sessions/make_example.py`), not by a real helper.
 
 ## For reviewers: two minutes
 
 1. `./setup`, then `./try` (`./try` took 0.72 s on a Mac with the files cached; a reviewer's clean clone measured 2.1 s; [checks/output/try-timing-2026-12-02.txt](checks/output/try-timing-2026-12-02.txt)).
-2. `KEEP=1 ./try`, then the four `relate` queries under "Look at the graph" below: the same answers, from the store.
+2. `KEEP=1 ./try`, then the five `relate` queries under "Look at the graph" below: the same answers, from the store.
 3. `.venv/bin/python -m pytest -m quick` (1004 passed in 87.9 s at commit `f75f53b`, the same code as `ada7392`: [checks/output/quick-2026-12-02.txt](checks/output/quick-2026-12-02.txt); a reviewer's clean clone took 97 s; on the busy Mac up to about 160 s).
 4. Open the app on the played example ([docs/try-more.md](docs/try-more.md)) and look at Product, AI helpers and Graph.
 5. What was not done is in "Not yet" below and in [docs/evidence.md](docs/evidence.md).
@@ -143,7 +143,22 @@ That is one link followed: from Maya's signed version to the parts it drops. (A 
 +-----------------------+------------------------+
 ```
 
-Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-codex1` heard six minutes late. (The store's ids are `agent-priya-claude1`; `./try` prints them as `priya-claude`.) When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
+Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-codex1` heard six minutes late. (The store's ids are `agent-priya-claude1`; `./try` prints them as `priya-claude`.) **What the helpers said back:** a Claude Code helper that has heard a version may record one line in its own words, a `SaidBack` item (`docs/hooks.md`, "Saying it back").
+
+```
+.tools/relate --database "$COPY/graph" --read-only --mode table "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(:Version {id: 'version-maya-2'}) RETURN a.id AS helper, s.at AS said_at, s.line AS line ORDER BY said_at"
+```
+
+```
++-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
+| helper                | said_at                | line                                                                                                                                   |
++-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
+| "agent-priya-claude1" | "2026-11-28T11:02:19Z" | "Drag-to-swap went with Calendar view, so my task is gone; I am stopping and leaving its files as they are."                           |
+| "agent-priya-claude2" | "2026-11-28T11:02:24Z" | "The dashboard stays, but Google sign-in is gone; I am taking the sign-in check out of app.py and listing volunteers by phone number." |
++-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
+```
+
+The two lines are written by the example's script, not by a real helper. When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
 
 ## 1. Relate and connected context
 
@@ -163,7 +178,7 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 - **The sorting:** stop, warned, carry on, not heard, heard late, with the path and query for each (`tests/test_sorting.py`, `tests/test_try.py`).
 - **The gatekeeper:** permission slips, signed records, refusals that become items in the graph, syncing between copies in any order, clashes the owner settles (`tests/test_gatekeeper.py`, `tests/test_sync.py`, `tests/test_clashes.py`).
 - **A signed change:** one exact statement, signed with a passkey and checked on every copy (`tests/test_changes.py`, `tests/test_passkeys.py`, with software passkeys).
-- **Hooks for Claude Code,** a gatekeeper that stays running, and the dark line (one helper made to miss a signed change on purpose): `tests/test_hooks.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds: `checks/output/hooks-real-check-2026-11-28/`.
+- **Hooks for Claude Code,** a gatekeeper that stays running, and the dark line (one helper made to miss a signed change on purpose): `tests/test_hooks.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds: `checks/output/hooks-real-check-2026-11-28/`. Saying it back, checked on 2026-12-03 with 4 real helpers (2 haiku, 2 sonnet): from the hooks' statement alone 0 of 4 recorded a line; with one standing line in the project's `CLAUDE.md`, 4 of 4 did (`tools/hooks-real-check/output/say-back-*.txt`, [docs/evidence.md](docs/evidence.md)).
 - **The app:** Product, a change, AI helpers, New change (with signing), Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
 - **The tests:** quick set: 1004 passed in 87.9 seconds on the Mac at commit `f75f53b`, which holds the same code as `ada7392` (`.venv/bin/python -m pytest -m quick`; [checks/output/quick-2026-12-02.txt](checks/output/quick-2026-12-02.txt)). Whole set on Modal at commit `15fa4d1`: 1536 passed, 227 skipped (they need `node`, which Modal's machines lack; they run on the Mac), 0 failed, 51 test files (`checks/output/full-suite-modal-2026-12-02-201108Z.txt`). An older Modal run, at commit `0706f87`, passed 1302 tests; the suite has grown since. All figures and files: [docs/evidence.md](docs/evidence.md).
 
@@ -183,7 +198,7 @@ The page for one change.
 
 ![AI helpers: each helper, whether it heard, and when](docs/screens/helpers.png)
 
-AI helpers, with theo-codex-1 selected.
+AI helpers, with theo-codex-1 selected: Priya's two Claude Code helpers show their own `Said back` lines (written by the example's script); the helpers with no line show nothing.
 
 ![Graph: the change and a line of light to each helper that has heard](docs/screens/graph.png)
 
