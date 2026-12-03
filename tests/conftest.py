@@ -57,8 +57,8 @@ def unsigned_team_kinds() -> Path:
 # The list is the core safety checks: signatures, permission slips, refusals, replay at start and rebuild,
 # and sync arrival.
 QUICK_MODULES = {
-    "test_actions.py", "test_assistant.py", "test_changes.py", "test_clashes.py", "test_copy.py", "test_cypher.py",
-    "test_gatekeeper.py", "test_keys.py", "test_kinds.py", "test_kinds_files.py", "test_labels.py",
+    "test_actions.py", "test_assistant.py", "test_changes.py", "test_clashes.py", "test_committed_store.py",
+    "test_copy.py", "test_cypher.py", "test_gatekeeper.py", "test_keys.py", "test_kinds.py", "test_kinds_files.py", "test_labels.py",
     "test_name.py", "test_passkeys.py", "test_permissions.py", "test_permissions_fixes.py",
     "test_records.py", "test_refusal_graph.py", "test_schema.py", "test_slips.py", "test_store.py",
     "test_sync.py", "test_team_records.py",

@@ -46,9 +46,9 @@ Dates and runs are from `checks/fresh_clone.sh`, whose output is saved in `check
 
 | Date | Machine | Python | First `./setup` | Second `./setup` | `./try` |
 |---|---|---|---|---|---|
-| 2026-11-28 | macOS arm64 (Apple silicon), `uv` on the path | 3.11.15 (found by `uv`) | 3 s | 4 s, nothing changed | exit 0; output identical to the main checkout's |
-| 2026-11-28 | Linux x86_64: `python:3.12-slim` container (emulated on the Apple silicon Mac), `git`, `curl`, `ca-certificates` added with `apt-get`, no `uv` | 3.12.16 | 62 s | 2 s, nothing changed | exit 0; output identical |
-| 2026-11-28 | Linux arm64: the same image, arm64 | 3.12.16 | 36 s | 0 s, nothing changed | exit 0; output identical |
+| 2026-12-03 (09:40) | macOS arm64 (Apple silicon), `uv` on the path; clone at commit `edfabf0` | 3.13.11 | 3 s | 1 s, nothing changed | exit 0; output identical to the main checkout's |
+| 2026-12-03 (09:40) | Linux x86_64: `python:3.12-slim` container (emulated on the Apple silicon Mac), `git`, `curl`, `ca-certificates` added with `apt-get`, no `uv`; clone at commit `edfabf0` | 3.12.16 | 24 s | 1 s, nothing changed | exit 0; output identical |
+| 2026-12-03 (09:40) | Linux arm64: the same image, arm64; clone at commit `edfabf0` | 3.12.16 | 16 s | 1 s, nothing changed | exit 0; output identical |
 
 Also run by hand on 2026-11-28: a wrong SHA256 in a local copy of the release (stops with one line, no file left in `.tools/`), and `./try` on macOS arm64 under Python 3.12.8 and 3.13.2 (identical output). The test suite (`tests/test_setup_script.py`) repeats the wrong-SHA256 and second-run checks without a network, and checks that a wrong old `.tools/relate` plus a failed or mismatched download leaves no `.tools/relate`.
 

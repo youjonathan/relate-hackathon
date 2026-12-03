@@ -1,5 +1,5 @@
-fresh clone on Darwin arm64, 2026-11-28 14:13
-commit edef629
+fresh clone on Darwin arm64, 2026-12-03 09:40
+commit edfabf0
 --- ./setup
 setup: platform Darwin arm64, relate file relate-darwin-arm64
 setup: making .venv with uv
@@ -11,67 +11,85 @@ setup done in 3 s. Run ./try
 setup: platform Darwin arm64, relate file relate-darwin-arm64
 setup: .venv is already there with the pinned packages; skipped
 setup: .tools/relate is already there and matches SHA256SUMS; skipped
-setup done in 4 s. Run ./try
+setup done in 1 s. Run ./try
+--- python Python 3.13.11
 --- ./try
-Version 2 (the current version of the volunteer shift app), signed by Maya: "by text message; no app for volunteers"
-It drops: calendar view, drag-to-swap, Google sign-in.
+Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
+It drops: Calendar view, Drag-to-swap, Google sign-in.
 
 STOP: 2 of 5 helpers
-  Priya's first Claude Code helper (work: "drag-to-swap"): its work serves "drag-to-swap", dropped by version 2
-    version 2 -DROPS-> choice "calendar view" <-PART_OF- choice "drag-to-swap" <-SERVES- work "drag-to-swap" <-TOOK- Priya's first Claude Code helper
-  Theo's first Codex helper (work: "Google sign-in"): its work serves "Google sign-in", dropped by version 2
-    version 2 -DROPS-> choice "Google sign-in" <-SERVES- work "Google sign-in" <-TOOK- Theo's first Codex helper
-  The query (with $v = 'version-maya-2', $frontier = the choices just found):
+  priya-claude (work: "Drag-to-swap"): its work serves "Drag-to-swap", dropped by version 2
+    version 2 -DROPS-> part "Calendar view" <-PART_OF- part "Drag-to-swap" <-SERVES- work "Drag-to-swap" <-TOOK- priya-claude
+  theo-codex-1 (work: "Google sign-in"): its work serves "Google sign-in", dropped by version 2
+    version 2 -DROPS-> part "Google sign-in" <-SERVES- work "Google sign-in" <-TOOK- theo-codex-1
+  The query (with $v = 'version-maya-2', $frontier = the parts just found):
     MATCH (c:Choice)-[:PART_OF]->(p)
     WHERE p.id IN $frontier AND NOT EXISTS { MATCH (:Version {id: $v})-[:DROPS]->(c) }
     RETURN DISTINCT c.id AS id, c.title AS title, p.id AS parent
     ORDER BY id, parent
-  It asks one link at a time and ran 2 times, each time on the choices just found, until nothing new turned up.
-  The query (with $live = the ids of the live choices):
+  It asks one link at a time and ran 2 times, each time on the parts just found, until nothing new turned up.
+  The query (with $live = the ids of the live parts):
     MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice)
     WHERE NOT c.id IN $live
     RETURN a.id AS agent, w.id AS work, c.id AS choice
     ORDER BY agent, work, choice
 
 WARNING: 2 of 5 helpers
-  Maya's OpenCode helper (work: "reminders"): "reminders" needs "Google sign-in", dropped by version 2
-    version 2 -DROPS-> choice "Google sign-in" <-NEEDS- choice "reminders" <-SERVES- work "reminders" <-TOOK- Maya's OpenCode helper
-  Priya's second Claude Code helper (work: "dashboard"): its work changed app.py, which work for the dropped "drag-to-swap" (dropped by version 2) and "Google sign-in" (dropped by version 2) also changed
-    version 2 -DROPS-> choice "Google sign-in" <-SERVES- work "Google sign-in" -CHANGED-> file app.py <-CHANGED- work "dashboard" <-TOOK- Priya's second Claude Code helper
-  The query (with $live = the ids of the live choices):
+  maya-opencode (work: "Reminders"): "Reminders" needs "Google sign-in", dropped by version 2
+    version 2 -DROPS-> part "Google sign-in" <-NEEDS- part "Reminders" <-SERVES- work "Reminders" <-TOOK- maya-opencode
+  priya-claude-2 (work: "Dashboard"): its work changed app.py, which work for the dropped "Drag-to-swap" (dropped by version 2) and "Google sign-in" (dropped by version 2) also changed
+    version 2 -DROPS-> part "Google sign-in" <-SERVES- work "Google sign-in" -CHANGED-> file app.py <-CHANGED- work "Dashboard" <-TOOK- priya-claude-2
+  The query (with $live = the ids of the live parts):
     MATCH (dw:Work)-[:SERVES]->(dc:Choice)
     WHERE NOT dc.id IN $live
     MATCH (dw)-[:CHANGED]->(f:File)
     RETURN f.id AS file_id, collect(DISTINCT [dc.id, dw.id, dw.title]) AS dropped
     ORDER BY file_id
-  The query (with $live = the ids of the live choices):
+  The query (with $live = the ids of the live parts):
     MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice)
     WHERE lc.id IN $live
     MATCH (w)-[:CHANGED]->(f:File)
     RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.id AS file_id, f.path AS file
     ORDER BY agent, work, file_id
-  The query (with $frontier = the choices just found):
+  The query (with $frontier = the parts just found):
     MATCH (x:Choice)-[:NEEDS]->(y:Choice)
     WHERE y.id IN $frontier
     RETURN DISTINCT x.id AS id, x.title AS title, y.id AS parent
     ORDER BY id, parent
-  It asks one link at a time and ran 2 times, each time on the choices just found, until nothing new turned up.
+  It asks one link at a time and ran 2 times, each time on the parts just found, until nothing new turned up.
 
 CARRY ON: 1 of 5 helpers
-  Theo's second Codex helper (work: "shift matching")
-    version 2 <-PART_OF- choice "shift matching" <-SERVES- work "shift matching" <-TOOK- Theo's second Codex helper
-  The query (with $live = the ids of the live choices):
+  theo-codex-2 (work: "Shift tables")
+    version 2 <-PART_OF- part "Shift tables" <-SERVES- work "Shift tables" <-TOOK- theo-codex-2
+  The query (with $live = the ids of the live parts):
     MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice)
     WHERE c.id IN $live
     RETURN a.id AS agent, w.id AS work, c.id AS choice
     ORDER BY agent, work, choice
 
-NOT HEARD version 2: 1 of 5 helpers
-  Theo's first Codex helper
+NOT HEARD version 2: 0 of 5 helpers
+  nobody
   The query (with $v = 'version-maya-2'):
     MATCH (a:Agent)
     OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v})
     RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at
     ORDER BY agent
 
-5 of 5 helpers with work sorted; 4 of 5 have heard version 2
+HEARD LATE version 2: 1 of 5 helpers
+  theo-codex-1: heard at 11:08:00, 6 min after the change
+  The query (with $v = 'version-maya-2'):
+    MATCH (a:Agent)
+    OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v})
+    RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at
+    ORDER BY agent
+
+SAID BACK version 2: 2 of 5 helpers
+  priya-claude: said at 11:02:19: "Drag-to-swap went with Calendar view, so my task is gone; I am stopping and leaving its files as they are."
+  priya-claude-2: said at 11:02:24: "The dashboard stays, but Google sign-in is gone; I am taking the sign-in check out of app.py and listing volunteers by phone number."
+  The query (with $v = 'version-maya-2'):
+    MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(:Version {id: $v})
+    RETURN a.name AS agent, s.at AS at, s.line AS line
+    ORDER BY at, agent
+
+5 of 5 helpers with work sorted; 5 of 5 have heard version 2
+IDENTICAL
