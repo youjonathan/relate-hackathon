@@ -1,0 +1,568 @@
+"""The Demo screen (docs/demo-check.md, "The Demo screen"), run in node through tests/js/app_harness.cjs with
+stand-in answers in the shape of the app's contract: GET /api/demo gives `{ok, idea, demo, parts, person}`, where
+`demo` is the "state" part of `demostate.demo_and_cut` (steps, deadline, files, cannot_see). The routes themselves
+are tested with the server; here the answers are made up."""
+
+import copy
+import json
+import re
+
+import pytest
+
+from test_pageserver import run_app
+
+SCREEN = "screen-demo.js"
+UNDER = []
+WORKED_NO_PROJECT = "nothing recorded in the graph changed since (this laptop's files were not compared)"
+WORKED_PROJECT = "nothing recorded in the graph changed since, and no recorded file on this laptop is newer than the run"
+LOG = "the change log"
+FILE_TIME = "on this laptop, by the file's modification time"
+CANNOT = ["Edits to recorded files made on other laptops.", "Whether the demo really still works."]
+PARTS = [{"id": "c-cal", "title": "Calendar view"}, {"id": "c-match", "title": "Shift tables"},
+         {"id": "c-auth", "title": "Auth"}, {"id": "c-drag", "title": "Drag-to-swap"}]
+
+
+def part(pid):
+    return next(p for p in PARTS if p["id"] == pid)
+
+
+def step(number, sid, text, state, parts=("c-cal",), run=None, reasons=(), changes=(), worked_means=WORKED_NO_PROJECT, **kw):
+    return dict({"number": number, "id": sid, "text": text, "parts": [part(p) for p in parts], "state": state,
+                 "rank": 0 if state == "broken by a cut" else 1, "reasons": list(reasons), "run": run, "changes": list(changes),
+                 "under": UNDER, "files_missing": [], "worked_means": worked_means}, **kw)
+
+
+RUN1 = {"id": "run-1", "who": "maya", "at": "2026-11-28T11:20:00Z"}
+BROKEN_REASON = {"part": part("c-cal"), "within": part("c-drag"), "needed": None, "via": [], "cut_part": part("c-cal"), "nested": True,
+                 "version": {"id": "version-v2", "signer": "theo", "at": "2026-11-28T11:30:00Z"}, "culprit": part("c-drag")}
+NEEDED_REASON = {"part": part("c-match"), "within": None, "needed": part("c-auth"), "via": [part("c-cal")], "cut_part": part("c-auth"),
+                 "nested": False, "version": {"id": "version-v2", "signer": "theo", "at": "2026-11-28T11:30:00Z"}, "culprit": part("c-auth")}
+STEPS = [
+    step(3, "s3", "Drag a shift to swap it", "broken by a cut", parts=("c-drag",), reasons=[BROKEN_REASON]),
+    step(1, "s1", "Open the calendar", "worked", run=RUN1),
+    step(2, "s2", "See the shift tables", "run it again", parts=("c-match",), run=RUN1, changes=[
+        {"kind": "new work", "source": LOG, "work": "w1", "part": part("c-match"), "who": "agent-priya", "recorded_through": "laptop", "at": "2026-11-28T11:25:00Z"},
+        {"kind": "new file", "source": LOG, "work": "w1", "file_id": "f1", "file": "src/shifts.py", "who": "agent-priya", "recorded_through": "laptop", "at": "2026-11-28T11:26:00Z"},
+        {"kind": "file changed on this laptop", "source": FILE_TIME, "file": "src/match.py", "at": "2026-11-28T11:27:00Z"}]),
+    step(4, "s4", "Open the reports", "never run", parts=("c-auth",)),
+]
+DEADLINE = {"at": "2026-12-05T17:00:00Z", "hours_left": 129.3, "line": "Deadline 2026-12-05T17:00:00Z: 129.3 hours left."}
+
+
+def answer(steps=None, deadline=DEADLINE, compared=False, person="maya", demo=True, parts=None, **kw):
+    steps = copy.deepcopy(STEPS if steps is None else steps)
+    files = {"compared": True, "line": "This laptop's files were compared with the run times, in /work/shop."} if compared else \
+        {"compared": False, "line": "This laptop's files were not compared: no project folder was given."}
+    d = {"idea": "idea-1", "demo": {"id": "demo-1", "at": "2026-11-28T11:10:00Z", "signer": "maya"}, "deadline": deadline,
+         "steps": steps, "files": files, "cannot_see": CANNOT, "queries": [], "reads": 1, "other_sources": [], "project": None}
+    d.update(kw)
+    return {"ok": True, "idea": "idea-1", "demo": d if demo else None, "parts": PARTS if parts is None else parts, "person": person}
+
+
+def spec(ans=None, steps=(), person="maya", **extra):
+    out = {"hash": "#/demo", "person": person, "answers": {"/api/demo": answer() if ans is None else ans}, "steps": list(steps)}
+    out.update(extra)
+    return out
+
+
+def run(ans=None, steps=(), **kw):
+    return run_app(spec(ans, steps, **kw), SCREEN)
+
+
+def text(html):
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip().replace("&#39;", "'").replace("&quot;", '"')
+
+
+def step_rows(html):
+    """Each step's block of HTML, in the order shown."""
+    return re.findall(r'<div class="dm-step" data-step="[^"]*">.*?(?=<div class="dm-step"|<details)', html, re.S)
+
+
+def click(action, **attrs):
+    return {"click": {"attrs": dict({"data-dm": action}, **{"data-" + k: v for k, v in attrs.items()})}}
+
+
+def type_into(field, value):
+    return {"input": {"attrs": {"data-f": field}, "value": value}}
+
+
+# a stand-in for App.signDraft that records its calls (the real one is tested with the frame)
+SIGN_STUB = """
+window.signCalls = [];
+App.signDraft = function (id, shown) {
+  window.signCalls.push([id, shown]);
+  return Promise.resolve(window.signAnswer || { ok: true, outcome: { ok: true } });
+};
+"""
+
+
+@pytest.fixture
+def stub(tmp_path):
+    f = tmp_path / "screen-sign-stub.js"
+    f.write_text(SIGN_STUB, encoding="utf-8")
+    return f
+
+
+def run_signing(spec_, stub):
+    return run_app(spec_, stub, SCREEN)
+
+
+# ---- the frame ----
+
+def test_the_screen_is_the_demo_route_and_lights_the_demo_row():
+    out = run()
+    assert out["hash"] == "#/demo"
+    assert re.findall(r'class="ni act" data-go="(#/\w+)"', out["sb"]) == ["#/demo"]
+    assert text(out["tb"]).startswith("Demo Edit the steps")
+    assert out["fetched"].count("/api/demo") == 1
+    assert "Can we demo right now?" in out["screen"]
+
+
+def test_nothing_is_drawn_before_the_first_answer():
+    out = run_app({"hash": "#/demo", "answers": {}}, SCREEN)
+    assert out["screen"] == "" and "Edit the steps" not in out["tb"]
+
+
+def test_the_idea_is_asked_for_by_its_id_once_it_is_known():
+    ver = {"id": "v1", "sentence": "x", "idea": "Shift Match", "idea_id": "idea-1", "signer": "maya", "at": "2026-11-28T11:00:00Z",
+           "current": True, "replaces": []}
+    out = run_app({"hash": "#/demo", "answers": {"/api/changes": {"changes": [ver]}, "/api/demo?idea=idea-1": answer(),
+                                                  "/api/graph?version=v1": {"version": "v1", "items": [], "links": [], "parts": {}, "paths": []}}}, SCREEN)
+    assert "/api/demo?idea=idea-1" in out["fetched"] and "Open the calendar" in out["screen"]
+
+
+# ---- the states ----
+
+def test_broken_steps_come_first_then_the_rest_in_the_demos_order_with_each_state_in_words():
+    rows = step_rows(run()["screen"])
+    assert [re.search(r'class="dm-n">(\d)<', r).group(1) for r in rows] == ["3", "1", "2", "4"]
+    states = [re.search(r'dm-st">.*?</span>([^<]+)</span>', r).group(1) for r in rows]
+    assert states == ["Broken by a cut", "Worked", "Run it again", "Never run"]
+    # a state is a word and a dot of its own shape, not colour alone
+    assert 'class="dot stop"' in rows[0] and 'class="dot go"' in rows[1]
+    assert 'class="dot hollow attn"' in rows[2] and 'class="dot hollow"' in rows[3]
+
+
+def test_an_answer_not_in_rank_order_is_shown_broken_first_anyway():
+    shuffled = answer(steps=list(reversed(STEPS)))
+    rows = step_rows(run(shuffled)["screen"])
+    assert [re.search(r'class="dm-n">(\d)<', r).group(1) for r in rows] == ["3", "1", "2", "4"]
+
+
+def test_a_broken_step_says_which_part_which_cut_part_who_cut_it_and_when():
+    out = run(steps=[], ans=answer(steps=[STEPS[0]]))
+    row = text(step_rows(out["screen"])[0])
+    assert "Broken by a cut" in row
+    assert ("The step shows “Drag-to-swap”, inside its part “Calendar view”. “Calendar view” was cut, "
+            "and “Drag-to-swap” is nested under it, by Theo at 28 Nov, 11:30 in a signed change.") in row
+    assert "I ran it and it worked" not in row   # a broken step cannot be run
+
+
+def test_a_step_broken_through_a_need_names_the_needed_part_and_the_parts_between():
+    row = text(step_rows(run(answer(steps=[step(1, "s1", "See the tables", "broken by a cut", parts=("c-match",), reasons=[NEEDED_REASON])]))["screen"])[0])
+    assert "The step shows its part “Shift tables”, which needs “Auth” (through “Calendar view”). “Auth” was cut, by Theo at 28 Nov, 11:30" in row
+
+
+def test_a_broken_step_with_no_version_that_cut_it_says_only_what_the_answer_says():
+    reason = dict(NEEDED_REASON, cut_part=None, version=None)
+    row = text(step_rows(run(answer(steps=[step(1, "s1", "x", "broken by a cut", parts=("c-match",), reasons=[reason])]))["screen"])[0])
+    assert "“Auth” is no longer in the product." in row and " by " not in row.split("Auth” is no longer")[1]
+
+
+def test_the_version_that_cut_a_part_links_to_its_page_when_the_page_knows_it():
+    ver = {"id": "version-v2", "sentence": "x", "idea": "Shift Match", "signer": "theo", "at": "2026-11-28T11:30:00Z", "current": True, "replaces": []}
+    out = run_app({"hash": "#/demo", "answers": {"/api/demo": answer(steps=[STEPS[0]]), "/api/changes": {"changes": [ver]}}}, SCREEN)
+    assert 'data-go="#/change/version-v2">v1</span>' in out["screen"]
+
+
+def test_a_never_run_step_says_nobody_signed_it_and_can_be_run():
+    row = step_rows(run()["screen"])[3]
+    assert "Never run" in text(row) and "Nobody has signed that this step ran and worked." in text(row)
+    assert 'data-dm="ran" data-id="s4"' in row
+
+
+def test_a_worked_step_says_who_when_and_what_worked_means_without_a_project_folder():
+    row = text(step_rows(run()["screen"])[1])
+    assert "Signed as worked by Maya at 28 Nov, 11:20." in row
+    assert "Worked means: nothing recorded in the graph changed since (this laptop's files were not compared)." in row
+
+
+def test_a_worked_step_with_a_project_folder_says_that_files_were_compared():
+    ans = answer(steps=[step(1, "s1", "Open the calendar", "worked", run=RUN1, worked_means=WORKED_PROJECT)], compared=True)
+    out = run(ans)
+    assert "no recorded file on this laptop is newer than the run" in text(out["screen"])
+    assert "This laptop's files were compared with the run times, in /work/shop." in text(out["screen"])
+    assert "were not compared" not in text(out["screen"])
+
+
+def test_the_not_compared_line_is_shown_once_when_no_project_folder_was_given():
+    out = run()
+    assert text(out["screen"]).count("This laptop's files were not compared: no project folder was given.") == 1
+
+
+def test_a_run_it_again_step_lists_each_change_with_its_source_said_plainly():
+    row = text(step_rows(run()["screen"])[2])
+    assert "Last signed as worked by Maya at 28 Nov, 11:20. Since then:" in row
+    assert "New work on “Shift tables”, taken by agent-priya at 28 Nov, 11:25. (from the change log)" in row
+    assert "A file touched for the first time, src/shifts.py, in work w1, by agent-priya at 28 Nov, 11:26. (from the change log)" in row
+    assert ("The file src/match.py was changed on this laptop after the run at 28 Nov, 11:27. "
+            "(from this laptop's files, by each file's modification time)") in row
+
+
+def test_the_signed_changes_under_a_step_are_told_with_who_and_which_part():
+    changes = [{"kind": "part dropped", "source": LOG, "version": "version-v2", "who": "theo", "at": "2026-11-28T11:30:00Z",
+                "part": part("c-drag"), "cut_part": part("c-cal"), "nested": True},
+               {"kind": "part added", "source": LOG, "version": "version-v2", "who": "theo", "at": "2026-11-28T11:30:00Z",
+                "part": {"id": "x", "title": "Slot"}, "parent": part("c-cal")},
+               {"kind": "need added", "source": LOG, "version": "version-v2", "who": "theo", "at": "2026-11-28T11:30:00Z",
+                "part": part("c-match"), "needed": part("c-auth")},
+               {"kind": "no record", "source": LOG, "at": "2026-11-28T11:20:00Z",
+                "what": "the run's own record is not in this copy's change log, so what changed since cannot be told"}]
+    row = text(step_rows(run(answer(steps=[step(1, "s1", "x", "run it again", run=RUN1, changes=changes)]))["screen"])[0])
+    assert "Theo dropped “Drag-to-swap” (nested under “Calendar view”, which was dropped) in a signed change at 28 Nov, 11:30." in row
+    assert "Theo added “Slot” under “Calendar view”" in row and "Theo made “Shift tables” need “Auth”" in row
+    assert "so what changed since cannot be told (28 Nov, 11:20)" in row
+
+
+def test_work_with_no_recorded_agent_is_not_given_the_helpers_identity_as_its_agent():
+    item = {"kind": "new work", "source": LOG, "work": "w9", "part": part("c-match"), "who": None, "recorded_through": "laptop-helper", "at": "2026-11-28T11:25:00Z"}
+    row = text(step_rows(run(answer(steps=[step(1, "s1", "x", "run it again", run=RUN1, changes=[item])]))["screen"])[0])
+    assert "taken by no recorded agent (no TOOK link says who took it; it was recorded through this copy’s helper identity laptop-helper)" in row
+
+
+def test_recorded_files_missing_from_the_project_folder_are_named():
+    s = step(1, "s1", "x", "worked", run=RUN1, files_missing=["gone.py"])
+    assert "Recorded files that are not in the project folder: gone.py." in text(run(answer(steps=[s]))["screen"])
+
+
+def test_what_this_cannot_see_is_folded_away_and_lists_the_answers_lines():
+    out = run()
+    m = re.search(r'<details class="dm-see"( open)?><summary data-dm="see-toggle">What this cannot see</summary>(.*?)</details>', out["screen"], re.S)
+    assert m and not m.group(1)   # closed
+    assert [text(x) for x in re.findall(r'<span class="dm-lt">(.*?)</span>', m.group(2))] == CANNOT
+    opened = run(steps=[click("see-toggle")])
+    assert '<details class="dm-see" open>' in opened["screen"]
+
+
+def test_the_summary_counts_the_states_and_claims_nothing_more():
+    assert "Of 4 steps: 1 broken by a cut, 1 to run again, 1 never run, 1 worked." in text(run()["screen"])
+
+
+# ---- the deadline ----
+
+def test_the_deadline_line_set_unset_passed_and_unreadable():
+    assert "129.3 hours left to the demo deadline, 5 Dec, 17:00." in text(run()["screen"])
+    one = dict(DEADLINE, hours_left=1.0)
+    assert "1 hour left to the demo deadline" in text(run(answer(deadline=one))["screen"])
+    unset = {"at": None, "hours_left": None, "line": "No deadline is set for this demo."}
+    assert "No deadline is set for this demo." in text(run(answer(deadline=unset))["screen"])
+    passed = {"at": "2026-11-28T09:00:00Z", "hours_left": -2.5, "line": "x"}
+    assert "The demo deadline passed 2.5 hours ago (28 Nov, 09:00)." in text(run(answer(deadline=passed))["screen"])
+    odd = {"at": "soon", "hours_left": None, "line": "Deadline soon (not a time I can read)."}
+    assert "Deadline soon (not a time I can read)." in text(run(answer(deadline=odd))["screen"])
+
+
+# ---- "I ran it and it worked" ----
+
+def runs_spec(extra=None, draft=None, passkey=None, person="maya", ans=None):
+    answers = {"/api/demo": answer() if ans is None else ans,
+               "/api/demo/runs": draft or {"$status": 201, "$body": {"ok": True, "id": "run-laptop-r9", "statement": '{"copy":"laptop","person":"maya","result":"worked","run":"run-laptop-r9","step":"s4","what":"demo run"}'}}}
+    if passkey is not None:
+        answers["/api/passkey"] = passkey
+    return dict(spec(person=person), answers=dict(answers, **(extra or {})))
+
+
+ADMITTED = {"ok": True, "person": "maya", "state": "admitted", "fingerprint": "AAAA-BBBB", "slip_origin": None}
+
+
+def test_pressing_i_ran_it_makes_the_run_draft_and_shows_the_exact_statement(stub):
+    s = runs_spec(passkey=ADMITTED)
+    s["steps"] = [click("ran", id="s4")]
+    out = run_signing(s, stub)
+    assert [p for p in out["posted"] if p["path"] == "/api/demo/runs"] == [{"path": "/api/demo/runs", "body": '{"step":"s4"}'}]
+    panel = out["screen"]
+    assert "Your passkey will sign exactly this text." in text(panel)
+    assert "Maya says: “Open the reports” was run and it worked." in text(panel)
+    assert text(re.search(r'<div class="dm-code">(.*?)</div>', panel, re.S).group(1)) == s["answers"]["/api/demo/runs"]["$body"]["statement"]
+    assert 'data-dm="run-sign"' in panel and "Sign as Maya" in text(panel)
+
+
+def test_signing_the_run_calls_app_sign_draft_with_the_draft_and_the_shown_statement_then_waits_for_the_next_read(stub):
+    s = runs_spec(passkey=ADMITTED)
+    s["steps"] = [click("ran", id="s4"), click("run-sign"), {"eval": "window.signCalls"}]
+    out = run_signing(s, stub)
+    statement = s["answers"]["/api/demo/runs"]["$body"]["statement"]
+    assert out["values"][-1] == [["run-laptop-r9", statement]]
+    assert "Signed. This step shows Worked after the next read" in text(out["screen"])
+    assert out["fetched"].count("/api/demo") >= 2   # it reads the answer again at once
+
+
+def test_a_signing_that_fails_shows_the_plain_reason_and_keeps_the_statement(stub):
+    s = runs_spec(passkey=ADMITTED)
+    s["steps"] = [{"eval": "window.signAnswer = { ok: false, reason: 'Not signed: the passkey was not used.', passkey: false }"},
+                  click("ran", id="s4"), click("run-sign")]
+    out = run_signing(s, stub)
+    assert "Not signed: the passkey was not used." in text(out["screen"]) and 'data-dm="run-sign"' in out["screen"]
+
+
+def test_a_person_with_no_admitted_passkey_is_sent_to_new_change_with_one_line_and_nothing_is_drafted(stub):
+    for state in ("none", "waiting"):
+        s = runs_spec(passkey={"ok": True, "person": "maya", "state": state, "fingerprint": None, "slip_origin": None})
+        s["steps"] = [click("ran", id="s4")]
+        out = run_signing(s, stub)
+        assert not [p for p in out["posted"] if p["path"] == "/api/demo/runs"]
+        assert "You have no admitted passkey on this page, so nothing can be signed yet. Make one in New change; this step stays as it is." in text(out["screen"])
+        assert 'data-go="#/new">Open New change' in out["screen"]
+    nobody = runs_spec(passkey=ADMITTED, person=None, ans=answer(person=None))
+    nobody["steps"] = [click("ran", id="s4")]
+    gone = run_signing(nobody, stub)
+    assert not [p for p in gone["posted"] if p["path"] == "/api/demo/runs"]
+    assert "No one is set to sign on this laptop" in text(gone["screen"]) and "You have no admitted passkey on this page" in text(gone["screen"])
+
+
+def test_a_challenge_refused_for_the_persons_slip_sends_them_to_new_change_too(stub):
+    s = runs_spec(passkey=ADMITTED)
+    s["steps"] = [{"eval": "window.signAnswer = { ok: false, reason: 'no person slip for maya', passkey: true }"}, click("ran", id="s4"), click("run-sign")]
+    out = run_signing(s, stub)
+    assert "You have no admitted passkey on this page" in text(out["screen"]) and "run-sign" not in out["screen"]
+
+
+def test_a_refused_run_draft_shows_the_servers_reason():
+    s = runs_spec(draft={"$status": 503, "$body": {"ok": False, "reason": "no person is set on this laptop"}}, passkey=ADMITTED)
+    s["steps"] = [click("ran", id="s4")]
+    out = run_app(s, SCREEN)
+    assert "no person is set on this laptop" in text(out["screen"]) and "run-sign" not in out["screen"]
+
+
+def test_a_statement_for_another_step_than_the_one_pressed_cannot_be_signed(stub):
+    other = {"$status": 201, "$body": {"ok": True, "id": "run-laptop-r9", "statement": '{"person":"maya","run":"run-laptop-r9","step":"s1","what":"demo run","result":"worked","copy":"laptop"}'}}
+    s = runs_spec(draft=other, passkey=ADMITTED)
+    s["steps"] = [click("ran", id="s4"), click("run-sign"), {"eval": "window.signCalls"}]
+    out = run_signing(s, stub)
+    assert out["values"][-1] == [] and "the statement is for another step than the one pressed" in text(out["screen"])
+
+
+# ---- untrusted text ----
+
+EVIL = '<img src=x onerror="alert(1)">'
+
+
+def test_text_from_the_graph_and_from_helpers_is_never_markup():
+    bad_part = {"id": "c-evil", "title": EVIL}
+    s = step(1, "s1", EVIL + " step", "run it again", parts=("c-cal",), run=dict(RUN1, who=EVIL), changes=[
+        {"kind": "new work", "source": LOG, "work": EVIL, "part": bad_part, "who": EVIL, "recorded_through": EVIL, "at": "2026-11-28T11:25:00Z"},
+        {"kind": "new file", "source": LOG, "work": EVIL, "file_id": "f", "file": EVIL, "who": EVIL, "recorded_through": "x", "at": "2026-11-28T11:25:00Z"},
+        {"kind": "file changed on this laptop", "source": EVIL, "file": EVIL, "at": "2026-11-28T11:27:00Z"}], files_missing=[EVIL])
+    s["parts"] = [bad_part]
+    broken = step(2, "s2", "b", "broken by a cut", reasons=[dict(BROKEN_REASON, part=bad_part, within=bad_part, culprit=bad_part, cut_part=bad_part,
+                                                               version={"id": EVIL, "signer": EVIL, "at": "2026-11-28T11:30:00Z"})])
+    worked = step(3, "s3", "w", "worked", run=dict(RUN1, who=EVIL), worked_means=EVIL)
+    ans = answer(steps=[s, broken, worked], person=EVIL, cannot_see=[EVIL], files={"compared": False, "line": EVIL})
+    ans["demo"]["demo"]["signer"] = EVIL
+    ans["parts"] = [bad_part]
+    out = run(ans)
+    assert "<img" not in out["screen"] and "&lt;img" in out["screen"]
+    out = run(ans, steps=[click("edit")])   # the editor too: step text, part titles, the select's options
+    assert "<img" not in out["screen"] and "&lt;img" in out["screen"]
+    assert "<img" not in out["sb"] and "<img" not in out["tb"]
+
+
+def test_the_statement_and_the_names_in_a_run_panel_are_text_too(stub):
+    stmt = '{"person":"' + "x<b>y" + '","result":"worked","run":"r","step":"s4","what":"demo run"}'
+    s = runs_spec(draft={"$status": 201, "$body": {"ok": True, "id": "r", "statement": stmt}}, passkey=ADMITTED)
+    s["steps"] = [click("ran", id="s4")]
+    out = run_signing(s, stub)
+    assert "<b>y" not in out["screen"] and "x&lt;b&gt;y" in out["screen"]
+
+
+# ---- the empty state ----
+
+def test_with_no_demo_yet_the_screen_says_what_demo_steps_are_and_offers_to_write_them():
+    out = run(answer(demo=False))
+    t = text(out["screen"])
+    assert "No demo steps yet" in t and "Demo steps are the few things a person does, in order" in t
+    assert 'data-dm="start-write"' in out["screen"] and "Write the demo steps" in t
+    assert "Edit the steps" not in out["tb"] and "Can we demo right now?" not in t
+
+
+def test_writing_the_first_demo_opens_the_editor_with_one_blank_step():
+    out = run(answer(demo=False), steps=[click("start-write")])
+    t = text(out["screen"])
+    assert "Edit the demo steps" in t and out["screen"].count('data-f="text:') == 1
+    assert "New step: it starts as “Never run”." in t
+
+
+# ---- writing the steps ----
+
+def edit_spec(extra_steps=(), ans=None):
+    return spec(ans, steps=[click("edit"), *extra_steps])
+
+
+def keys(html):
+    return re.findall(r'data-f="text:(\d+)"', html)
+
+
+def test_the_editor_opens_with_the_steps_in_the_demos_order_each_unchanged():
+    out = run_app(edit_spec(), SCREEN)
+    t = text(out["screen"])
+    assert out["screen"].count('data-f="text:') == 4
+    assert [re.search(r'>([^<]*)</textarea>', b).group(1) for b in re.findall(r'<textarea.*?</textarea>', out["screen"])] == [
+        "Open the calendar", "See the shift tables", "Drag a shift to swap it", "Open the reports"]
+    assert t.count("Unchanged: this step keeps its runs.") == 4
+    assert "A step you leave as it is keeps its runs. Change its words or its parts and it becomes a new step, which starts as “Never run”." in t
+
+
+def draft_body(out):
+    return json.loads(next(p for p in out["posted"] if p["path"] == "/api/demo/drafts")["body"])
+
+
+DRAFT_ANSWER = {"$status": 201, "$body": {"ok": True, "id": "demo-laptop-d2", "statement": "{}"}}
+
+
+def test_the_editor_keeps_an_unchanged_steps_id_and_gives_a_changed_one_none():
+    ans = spec()
+    ans["answers"]["/api/demo/drafts"] = DRAFT_ANSWER
+    ks = {}
+    out = run_app(dict(ans, steps=[click("edit")]), SCREEN)
+    ks = keys(out["screen"])   # the steps' keys, in the demo's order: 1 2 3 4
+    s = dict(ans, steps=[click("edit"),
+                         type_into("text:" + ks[1], "See the shift tables and the rota"),   # step 2: new words
+                         {"input": {"attrs": {"data-f": "addpart:" + ks[2]}, "value": "c-cal"}},   # step 3: another part
+                         click("ed-review")])
+    out = run_app(s, SCREEN)
+    body = draft_body(out)
+    assert body["steps"] == [
+        {"text": "Open the calendar", "parts": ["c-cal"], "id": "s1"},
+        {"text": "See the shift tables and the rota", "parts": ["c-match"]},
+        {"text": "Drag a shift to swap it", "parts": ["c-drag", "c-cal"]},
+        {"text": "Open the reports", "parts": ["c-auth"], "id": "s4"}]
+    assert body["deadline"] == "2026-12-05T17:00:00Z"   # untouched: sent as it was
+    t = text(out["steps"][2]["screen"])
+    assert "Changed: this becomes a new step and starts as “Never run”." in t and t.count("Unchanged: this step keeps its runs.") == 2
+
+
+def test_a_changed_step_put_back_is_the_same_step_again():
+    s = spec()
+    out = run_app(dict(s, steps=[click("edit")]), SCREEN)
+    k = keys(out["screen"])[0]
+    s["steps"] = [click("edit"), type_into("text:" + k, "Something else"), click("ed-undo", key=k), {"eval": "App.screenDef('demo').payload().steps[0]"}]
+    out = run_app(s, SCREEN)
+    assert out["values"][-1] == {"text": "Open the calendar", "parts": ["c-cal"], "id": "s1"}
+
+
+def test_the_editor_adds_orders_and_removes_steps_and_picks_parts_from_the_answer():
+    s = spec()
+    s["answers"]["/api/demo/drafts"] = DRAFT_ANSWER
+    first = run_app(dict(s, steps=[click("edit")]), SCREEN)
+    ks = keys(first["screen"])
+    s["steps"] = [click("edit"), click("ed-add"), click("ed-rm", key=ks[3]), click("ed-up", key=ks[1]), click("ed-down", key=ks[0]), {"eval": "1"}]
+    out = run_app(s, SCREEN)
+    html = out["screen"]
+    order = [b for b in re.findall(r'<textarea.*?</textarea>', html)]
+    assert len(order) == 4 and re.search(r'>([^<]*)</textarea>', order[0]).group(1) == "See the shift tables"
+    assert re.search(r'>([^<]*)</textarea>', order[2]).group(1) == "Open the calendar"
+    # the new step is blank, so it cannot be reviewed yet; the select offers the parts of the answer not yet chosen
+    options = re.findall(r'<option value="([^"]*)">', html)
+    assert "c-cal" in options and options.count("") == 4
+    s["steps"] += [click("ed-review")]
+    out = run_app(s, SCREEN)
+    assert "Step 4 has no words yet." in text(out["screen"]) and not [p for p in out["posted"] if p["path"] == "/api/demo/drafts"]
+
+
+def test_the_editor_asks_for_words_and_at_least_one_part_before_it_will_review():
+    s = spec(answer(demo=False))
+    s["steps"] = [click("start-write"), click("ed-review")]
+    assert "Step 1 has no words yet." in text(run_app(s, SCREEN)["screen"])
+    k = keys(run_app(dict(s, steps=[click("start-write")]), SCREEN)["screen"])[0]
+    s["steps"] = [click("start-write"), type_into("text:" + k, "Open the app"), click("ed-review")]
+    assert "Step 1 shows no part yet. Pick at least one." in text(run_app(s, SCREEN)["screen"])
+
+
+def test_a_new_demo_is_sent_with_only_new_steps_and_the_deadline_in_utc():
+    s = spec(answer(demo=False))
+    s["answers"]["/api/demo/drafts"] = DRAFT_ANSWER
+    k = keys(run_app(dict(s, steps=[click("start-write")]), SCREEN)["screen"])[0]
+    s["steps"] = [click("start-write"), type_into("text:" + k, "Open the app"), {"input": {"attrs": {"data-f": "addpart:" + k}, "value": "c-cal"}},
+                  {"input": {"attrs": {"data-f": "deadline"}, "value": "2026-12-05T09:30"}}, click("ed-review")]
+    out = run_app(s, SCREEN)   # the harness runs in UTC, so the local time is the UTC time
+    assert draft_body(out) == {"steps": [{"text": "Open the app", "parts": ["c-cal"]}], "deadline": "2026-12-05T09:30:00Z"}
+    s["steps"] = s["steps"][:-1] + [click("ed-deadline-clear"), click("ed-review")]
+    assert draft_body(run_app(s, SCREEN))["deadline"] == ""
+
+
+STATEMENT = json.dumps({"what": "demo steps", "person": "maya", "copy": "laptop", "demo": "demo-laptop-d2", "idea": "idea-1", "replaces": "demo-1",
+                        "deadline": "2026-12-06T10:00:00Z",
+                        "steps": ["s1|c-cal|Open the calendar", "demostep-laptop-n1|c-match,c-auth|Pick a | bar, then go"]},
+                       sort_keys=True, separators=(",", ":"))
+
+
+def review_spec(statement=STATEMENT, sign_answer=None):
+    s = spec()
+    s["answers"]["/api/demo/drafts"] = {"$status": 201, "$body": {"ok": True, "id": "demo-laptop-d2", "statement": statement}}
+    k = keys(run_app(dict(s, steps=[click("edit")]), SCREEN)["screen"])
+    s["steps"] = [click("edit"), click("ed-review")]
+    return s
+
+
+def test_reviewing_shows_the_statement_read_back_and_the_exact_text(stub):
+    out = run_signing(review_spec(), stub)
+    t = text(out["screen"])
+    assert "You are about to sign" in t and "Maya signs these demo steps, in this order:" in t
+    assert "Open the calendar Same step, keeps its runs" in t
+    assert "Pick a | bar, then go New step, starts as Never run" in t and "Shift tables" in t and "Auth" in t   # the words may hold a bar
+    assert "Deadline: 6 Dec, 10:00 (2026-12-06T10:00:00Z)." in t
+    assert text(re.search(r'<div class="dm-code">(.*?)</div>', out["screen"], re.S).group(1)) == STATEMENT
+    assert "Sign as Maya" in t
+
+
+def test_signing_the_steps_calls_app_sign_draft_then_goes_back_to_the_read_view(stub):
+    s = review_spec()
+    s["steps"] += [click("ed-sign"), {"eval": "window.signCalls"}]
+    out = run_signing(s, stub)
+    assert out["values"][-1] == [["demo-laptop-d2", STATEMENT]]
+    assert "Can we demo right now?" in out["screen"] and "Edit the demo steps" not in out["screen"]
+    assert out["fetched"].count("/api/demo") >= 2
+
+
+def test_a_refused_signing_of_the_steps_keeps_the_review_and_says_why(stub):
+    s = review_spec()
+    s["steps"] = s["steps"][:2] + [{"eval": "window.signAnswer = { ok: false, reason: 'the steps name a part that is not live', passkey: false }"}, click("ed-sign")]
+    out = run_signing(s, stub)
+    assert "You are about to sign" in out["screen"] and "the steps name a part that is not live" in text(out["screen"])
+    s["steps"][2] = {"eval": "window.signAnswer = { ok: false, reason: 'no person slip', passkey: true }"}
+    out = run_signing(s, stub)
+    assert "You have no admitted passkey on this page" in text(out["screen"]) and 'data-go="#/new"' in out["screen"]
+
+
+def test_a_statement_this_page_cannot_read_is_shown_but_never_signed(stub):
+    s = review_spec(statement="not json")
+    s["steps"] += [click("ed-sign"), {"eval": "window.signCalls"}]
+    out = run_signing(s, stub)
+    assert "This page could not read the statement, so nothing can be signed." in text(out["screen"])
+    assert out["values"][-1] == [] and text(re.search(r'<div class="dm-code">(.*?)</div>', out["screen"], re.S).group(1)) == "not json"
+
+
+def test_a_refused_steps_draft_shows_the_reason_and_stays_in_the_editor():
+    s = spec()
+    s["answers"]["/api/demo/drafts"] = {"$status": 409, "$body": {"ok": False, "reason": "a step shows a part that is not live"}}
+    s["steps"] = [click("edit"), click("ed-review")]
+    out = run_app(s, SCREEN)
+    assert "a step shows a part that is not live" in text(out["screen"]) and "Edit the demo steps" in text(out["screen"])
+
+
+def test_cancelling_and_going_back_keep_what_was_typed_or_drop_the_edit(stub):
+    s = review_spec()
+    s["steps"] += [click("ed-back")]
+    out = run_signing(s, stub)
+    assert "Edit the demo steps" in text(out["screen"])
+    s["steps"] += [click("ed-cancel")]
+    out = run_signing(s, stub)
+    assert "Can we demo right now?" in out["screen"]
+    esc_out = run_signing(dict(s, steps=[click("edit"), {"keydown": {"key": "Escape"}}]), stub)
+    assert "Can we demo right now?" in esc_out["screen"]
+
+
+def test_leaving_the_screen_stops_the_reads_and_removes_its_listeners():
+    out = run_app(spec(steps=[{"hash": "#/graph"}, {"fire": 3000}]), SCREEN)
+    assert out["fetched"].count("/api/demo") == 1   # the timer set for the next read does nothing once the screen is left
+    assert out["errors"] == []
