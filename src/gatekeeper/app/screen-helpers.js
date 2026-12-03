@@ -38,6 +38,27 @@
     return null;
   }
 
+  // The line the helper wrote for the drawn version, or '' (the page server cleans it; it is still
+  // untrusted text, so it only ever goes into the page through esc).
+  function saidOf(ctx, h) {
+    if (!ctx.ver) return '';
+    var list = h.heard || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].version === ctx.ver.id) {
+        return typeof list[i].said === 'string' ? list[i].said : '';
+      }
+    }
+    return '';
+  }
+  function saidAtOf(ctx, h) {
+    var list = h.heard || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && ctx.ver && list[i].version === ctx.ver.id) return list[i].said_at;
+    }
+    return null;
+  }
+  function saidText(line) { return 'Said back: \u201c' + line + '\u201d'; }
+
   function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
 
   function tasks(h) {
@@ -99,7 +120,15 @@
       '<span class="hp-cut" title="' + esc(tasks(h)) + '">' + esc(tasks(h)) + '</span>' +
       '<span>' + (row ? pillOf(row) : '<span class="t3">—</span>') + '</span>' +
       '<span class="secs hp-cut">' + heardCell + '</span>' +
-      '<span>' + (built ? esc(built) : '<span class="t3">—</span>') + '</span></div>';
+      '<span>' + (built ? esc(built) : '<span class="t3">—</span>') + '</span></div>' + saidRow(ctx, h);
+  }
+
+  // The helper's line under its row: one muted line, cut with an ellipsis by the style; nothing without one.
+  function saidRow(ctx, h) {
+    var line = saidOf(ctx, h);
+    if (!line) return '';
+    return '<div class="hp-said t3 s12" data-go="#/helpers/' + encodeURIComponent(h.id) + '" title="' +
+      esc(saidText(line)) + '">' + esc(saidText(line)) + '</div>';
   }
 
   function filtered(ctx) {
@@ -166,6 +195,11 @@
         (wait ? ' It has not heard.' : '') + '</span></div>';
       if (!wait && row.path && row.path.heard_at) {
         tl += '<div class="tl"><span class="t">' + clockTime(row.path.heard_at) + '</span><span>It heard.</span></div>';
+      }
+      var said = saidOf(ctx, h), saidAt = saidAtOf(ctx, h);
+      if (said) {
+        tl += '<div class="tl"><span class="t">' + (typeof saidAt === 'string' && ms(saidAt) != null ? clockTime(saidAt) : '') +
+          '</span><span class="hp-saidtl">' + esc(saidText(said)) + '</span></div>';
       }
       out += '<div class="hd">Timeline<span class="n"></span></div>' + tl;
     }

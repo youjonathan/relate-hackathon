@@ -9,6 +9,7 @@ read only. Every answer says how much it covers.
 import asyncio
 import json
 import os
+import re
 import shutil
 import threading
 import tomllib
@@ -45,6 +46,10 @@ WORK_TIMES = "MATCH (a:Agent)-[:TOOK]->(w:Work) RETURN a.id AS agent, w.id AS wo
 
 HEARD_TIMES = "MATCH (a:Agent)-[:HEARD]->(h:Heard) RETURN a.id AS agent, h.at AS at ORDER BY agent"
 
+SAID_BACK = (
+    "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) "
+    "RETURN a.id AS agent, v.id AS version, s.line AS line, s.at AS at ORDER BY agent, version, at")
+
 GRAPH_ITEMS = (
     "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
     "RETURN n.id AS id, labels(n) AS labels, properties(n) AS props ORDER BY id")
@@ -55,7 +60,27 @@ GRAPH_LINKS = (
     "RETURN a.id AS from_id, type(r) AS link, b.id AS to_id ORDER BY from_id, link, to_id")
 
 READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
-                "heard_times": HEARD_TIMES, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
+                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
+
+
+SAID_MAX = 200  # characters of a helper's line on the page, the ellipsis included
+# control characters (with \x85), line and paragraph separators, and the bidirectional controls
+_SAID_ODD = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+# what the page never draws: a helper's own words are shown to people only, as items of the copy
+NOT_DRAWN_KINDS = ("SaidBack",)
+NOT_DRAWN_LINKS = ("SAID",)
+
+
+def clean_said(line) -> str | None:
+    """A helper's line as the page shows it: odd characters become spaces, runs of white space
+    collapse, and more than 200 characters are cut to 200 ending in an ellipsis. Anything that
+    is not text, or is empty once cleaned, is None."""
+    if not isinstance(line, str):
+        return None
+    text = " ".join(_SAID_ODD.sub(" ", line).split())
+    if len(text) > SAID_MAX:
+        text = text[:SAID_MAX - 1].rstrip() + "…"
+    return text or None
 
 
 class PageDataError(Exception):
@@ -467,6 +492,9 @@ class PageData:
                 return self._replaced(version_id)
             raise NotFound(f"no change with the id {version_id!r}") from None
         helpers = [self._helper_answer(a) for a in res["agents"]]
+        said = self._said_back()
+        for h in helpers:
+            h["said"], h["said_at"] = said.get((h["id"], version_id), (None, None))
         c = res["coverage"]
         return {
             "found": True, "current": True, "version": res["version"], "fork": res["fork"],
@@ -488,6 +516,19 @@ class PageData:
                 "why": a["why"], "why_text": _why_text(a["why"]), "works": a["works"],
                 "heard": a["heard"], "heard_at": a["heard_at"], "path": a["path"],
                 "path_missing": a["path_missing"]}
+
+    def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None]]:
+        """{(Agent id, Version id): (cleaned line, its time)} for the lines helpers recorded; empty
+        when the copy's kinds have no SaidBack or no SAID link (every copy made before the kind)."""
+        if not all(k in self.kinds.fields for k in NOT_DRAWN_KINDS) or not all(
+                k in self.kinds.links for k in NOT_DRAWN_LINKS):
+            return {}
+        out: dict[tuple[str, str], tuple[str, str | None]] = {}
+        for r in self._rows(SAID_BACK):  # oldest first, so the newest line of a pair wins
+            line = clean_said(r["line"])
+            if line is not None:
+                out[(r["agent"], r["version"])] = (line, r["at"] if isinstance(r["at"], str) else None)
+        return out
 
     # ---- helpers ----
 
@@ -514,13 +555,16 @@ class PageData:
         laptops = self._laptops()
         current = [v["id"] for v in sorting.current_versions(self.conn)]
         heard = {v: {r["agent"]: r for r in sorting.heard(self.conn, v)} for v in current}
+        said = self._said_back()
         out = []
         for a in agents:
             out.append({
                 "id": a["id"], "name": a["name"], "tool": a["tool"], "person": a["person"],
                 "laptop": laptops.get(a["id"]),
                 "works": list(works.get(a["id"], {}).values()),
-                "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None}
+                "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None,
+                           "said": said.get((a["id"], v), (None, None))[0],
+                           "said_at": said.get((a["id"], v), (None, None))[1]}
                           for v in current for h in [heard[v].get(a["id"])]],
                 "last_seen": seen.get(a["id"])})
         counts = ", ".join(
@@ -555,8 +599,8 @@ class PageData:
         return self._read(lambda: self._graph(version_id))
 
     def _graph(self, version_id: str | None) -> dict:
-        kinds = sorted(self.kinds.fields)
-        links = sorted(self.kinds.links)
+        kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS)
+        links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS)
         item_rows = self._rows(GRAPH_ITEMS, {"kinds": kinds})
         link_rows = self._rows(GRAPH_LINKS, {"links": links, "kinds": kinds})
         known = {r["id"] for r in item_rows}
