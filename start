@@ -1,0 +1,11 @@
+#!/bin/sh
+# From a finished ./setup to the kit running for you and your AI helpers. Run it in your project's folder: ~/Projects/relate-hackathon/start
+# (docs/start.md). It does not cd: the folder you stand in is the project.
+self=$0
+while [ -L "$self" ]; do
+    target=$(readlink "$self")
+    case "$target" in /*) self=$target ;; *) self=$(dirname "$self")/$target ;; esac
+done
+REPO=$(cd "$(dirname "$self")" && pwd -P) || exit 1
+[ -x "$REPO/.venv/bin/python" ] || { echo "start stopped: no .venv in $REPO; run ./setup there first." >&2; exit 1; }
+PYTHONPATH="$REPO/src" DO_NOT_TRACK=1 exec "$REPO/.venv/bin/python" -m gatekeeper.start "$@"
