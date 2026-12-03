@@ -1,0 +1,350 @@
+{
+  "format_version": 5,
+  "next_node_id": 119,
+  "next_rel_id": 221,
+  "checkpoint_lsn": 95,
+  "commit_ts": 95,
+  "node_parts": [
+    {
+      "path": "nodes/0-262144-ba2d70487f191a055a0b94761508a242.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 119,
+      "bytes": 6307
+    }
+  ],
+  "rel_parts": [
+    {
+      "path": "relationships/0-262144-1a87586a4a4c40535e771a15d3746ae9.parquet",
+      "id_lo": 0,
+      "id_hi": 262144,
+      "rows": 221,
+      "bytes": 3840
+    }
+  ],
+  "bytes_per_node": 53.0,
+  "bytes_per_rel": 17.375565610859727,
+  "codec": "parquet",
+  "indexes": [
+    {
+      "name": "item_id_Agent",
+      "label": "Agent",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Choice",
+      "label": "Choice",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Clash",
+      "label": "Clash",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ClashValue",
+      "label": "ClashValue",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Field",
+      "label": "Field",
+      "property": "id"
+    },
+    {
+      "name": "item_id_File",
+      "label": "File",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Heard",
+      "label": "Heard",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Helper",
+      "label": "Helper",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Idea",
+      "label": "Idea",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Kind",
+      "label": "Kind",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Person",
+      "label": "Person",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Refusal",
+      "label": "Refusal",
+      "property": "id"
+    },
+    {
+      "name": "item_id_SaidBack",
+      "label": "SaidBack",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Slip",
+      "label": "Slip",
+      "property": "id"
+    },
+    {
+      "name": "item_id_SlipLine",
+      "label": "SlipLine",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Version",
+      "label": "Version",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Work",
+      "label": "Work",
+      "property": "id"
+    }
+  ],
+  "constraints": [],
+  "theater": {
+    "databases": {
+      "neo4j": [
+        25,
+        false
+      ],
+      "system": [
+        25,
+        false
+      ],
+      "system_ontologies": [
+        25,
+        false
+      ]
+    },
+    "index_details": {
+      "item_id_Agent": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Agent"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Choice": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Choice"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Clash": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Clash"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ClashValue": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ClashValue"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Field": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Field"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_File": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "File"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Heard": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Heard"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Helper": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Helper"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Idea": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Idea"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Kind": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Kind"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Person": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Person"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Refusal": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Refusal"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_SaidBack": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "SaidBack"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Slip": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Slip"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_SlipLine": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "SlipLine"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Version": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Version"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Work": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Work"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      }
+    },
+    "index_options": {
+      "item_id_Agent": {},
+      "item_id_Choice": {},
+      "item_id_Clash": {},
+      "item_id_ClashValue": {},
+      "item_id_Field": {},
+      "item_id_File": {},
+      "item_id_Heard": {},
+      "item_id_Helper": {},
+      "item_id_Idea": {},
+      "item_id_Kind": {},
+      "item_id_Person": {},
+      "item_id_Refusal": {},
+      "item_id_SaidBack": {},
+      "item_id_Slip": {},
+      "item_id_SlipLine": {},
+      "item_id_Version": {},
+      "item_id_Work": {}
+    },
+    "graph_types": {},
+    "current_graph_type": {
+      "node_types": [],
+      "edge_types": [],
+      "constraints": [],
+      "drop_constraint_names": []
+    },
+    "derived_constraints": {}
+  },
+  "query_engine": "in-memory",
+  "write_engine": "local"
+}
