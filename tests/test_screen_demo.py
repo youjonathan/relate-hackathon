@@ -277,10 +277,10 @@ def test_the_editor_hides_its_deadline_field_when_the_event_sets_it_and_keeps_it
     ev = dict(DEADLINE, source="event")
     t = open_editor_with(ev)["screen"]
     assert 'id="dm-deadline"' not in t and "ed-deadline-clear" not in t
-    assert "The deadline is the event&#39;s" in t and 'data-go="#/event"' in t
+    assert "The deadline is the event's" in t and 'data-go="#/event"' in t
     for src in ("demo", None):
         t = open_editor_with(dict(DEADLINE, source=src))["screen"]
-        assert 'id="dm-deadline"' in t and "ed-deadline-clear" in t and "the event&#39;s" not in t
+        assert 'id="dm-deadline"' in t and "ed-deadline-clear" in t and "the event's" not in t
 
 
 def test_an_event_deadline_is_sent_as_empty_from_the_editor():

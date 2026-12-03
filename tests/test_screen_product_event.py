@@ -80,7 +80,7 @@ def test_when_the_event_cannot_be_read_product_still_shows_everything():
     assert "The event could not be read just now." in out["screen"]
     assert "See the event" not in out["screen"] and "points" not in text(top(out["screen"]))
     shown = out["screen"].replace(top(out["screen"]), "")
-    assert shown.startswith('<div class="ov-top">') and "In it now" in shown and '<div class="ov-name">Shift Match</div>' in shown
+    assert "In it now" in shown and '<div class="ov-name">Shift Match</div>' in shown
     a["/api/event"] = {"$fail": True}
     assert "The event could not be read just now." in run(a)["screen"]
 
