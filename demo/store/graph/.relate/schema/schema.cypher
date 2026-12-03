@@ -1,0 +1,17 @@
+CREATE RANGE INDEX `item_id_Agent` FOR (n:`Agent`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Choice` FOR (n:`Choice`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Clash` FOR (n:`Clash`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_ClashValue` FOR (n:`ClashValue`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Field` FOR (n:`Field`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_File` FOR (n:`File`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Heard` FOR (n:`Heard`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Helper` FOR (n:`Helper`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Idea` FOR (n:`Idea`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Kind` FOR (n:`Kind`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Person` FOR (n:`Person`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Refusal` FOR (n:`Refusal`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_SaidBack` FOR (n:`SaidBack`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Slip` FOR (n:`Slip`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_SlipLine` FOR (n:`SlipLine`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Version` FOR (n:`Version`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Work` FOR (n:`Work`) ON (n.`id`);

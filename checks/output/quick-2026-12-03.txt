@@ -1,0 +1,45 @@
+commit 17733e8
+command: .venv/bin/python -m pytest -m quick  (Mac, 2026-12-03 09:55)
+============================= test session starts ==============================
+platform darwin -- Python 3.12.8, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/jonathanyou/Projects/relate-hackathon-wt/judge-fixes
+configfile: pyproject.toml
+testpaths: tests
+plugins: anyio-4.16.0
+collected 1860 items / 853 deselected / 1007 selected
+
+tests/test_actions.py .................................................. [  4%]
+.............................................                            [  9%]
+tests/test_assistant.py ................................................ [ 14%]
+........................................................................ [ 21%]
+.........                                                                [ 22%]
+tests/test_changes.py .................................................. [ 27%]
+.........                                                                [ 28%]
+tests/test_clashes.py .................................................. [ 33%]
+.......                                                                  [ 33%]
+tests/test_committed_store.py ..                                         [ 33%]
+tests/test_copy.py ........................                              [ 36%]
+tests/test_cypher.py ................                                    [ 37%]
+tests/test_gatekeeper.py ..........................................      [ 42%]
+tests/test_keys.py ......                                                [ 42%]
+tests/test_kinds.py .................................................... [ 47%]
+                                                                         [ 47%]
+tests/test_kinds_files.py ......................                         [ 50%]
+tests/test_labels.py .............                                       [ 51%]
+tests/test_name.py .                                                     [ 51%]
+tests/test_passkeys.py ................................................. [ 56%]
+                                                                         [ 56%]
+tests/test_permissions.py ........................................       [ 60%]
+tests/test_permissions_fixes.py .....................                    [ 62%]
+tests/test_records.py .................................................. [ 67%]
+.............................................................            [ 73%]
+tests/test_refusal_graph.py .....................                        [ 75%]
+tests/test_schema.py ...........................                         [ 78%]
+tests/test_slips.py .................................................... [ 83%]
+........................................................................ [ 90%]
+......                                                                   [ 91%]
+tests/test_store.py .............................                        [ 93%]
+tests/test_sync.py ...................................                   [ 97%]
+tests/test_team_records.py ..........................                    [100%]
+
+=============== 1007 passed, 853 deselected in 118.07s (0:01:58) ===============

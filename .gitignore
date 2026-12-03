@@ -9,3 +9,8 @@ stores/
 
 demo/slips/*.sig
 scratch/
+
+# the committed store of the played example: its `.relate/` folder is part of it; the writer lock
+# file is made by the gatekeeper's writing run; read-only opens leave none
+!demo/store/graph/.relate/
+demo/store/graph/**/.cypherlite.writer
