@@ -403,7 +403,7 @@ class AlwaysOn:
             return _error('"since" is a change number or nothing')
         from . import hooks  # the one place the answer's shape is made, shared with the hook's old path
 
-        say_back = hooks.may_say_back(self.copy.kinds, self.gk._book.current(self.helper))
+        say_back = hooks.may_say_back(self.gk.copy.kinds, self.gk._book.current(self.helper))
 
         def read(conn, last):
             if since is not None and since == last:

@@ -24,7 +24,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import records as records_mod
+from . import keys, records as records_mod
+from .records import is_upgrade
 from .copy import COPY_NAME, Copy, CopyError, init_copy, install_slip
 from .gatekeeper import ArrivalOutcome, Gatekeeper, GatekeeperError
 from .slips import SlipError
@@ -250,9 +251,11 @@ def _own_records(copy: Copy) -> list[dict]:
     """A copy's own records, read from its change log without opening a gatekeeper."""
     found = []
     try:
-        lines = copy.changes_path.read_bytes().splitlines()
+        lines = copy.changes_path.read_bytes().split(b"\n")   # "\n" only, as every log reader does
     except OSError:
         raise SessionError(f"cannot read {copy.changes_path}") from None
+    if lines and not lines[-1]:
+        lines.pop()   # the log ends with a newline
     for number, line in enumerate(lines, 1):
         try:
             entry = json.loads(line.decode("utf-8"))
@@ -337,7 +340,8 @@ def replay_name(copy: str) -> str:
 
 def _make_copy(session: Session, dest: Path, copy: str) -> Path:
     """A fresh copy folder named `<copy>-replay`: the session's owner key, kinds and slips,
-    no records and no keys."""
+    no records and no keys. A slip that names a kind only a later kinds upgrade adds cannot be
+    installed yet; `play` installs it once the upgrade record has arrived (`_install_late_slips`)."""
     try:
         init_copy(dest, replay_name(copy), session.owner_pub, session.kinds_path)
         fresh = Copy.open(dest)
@@ -346,10 +350,39 @@ def _make_copy(session: Session, dest: Path, copy: str) -> Path:
             sig = path.with_name(path.name + ".sig")
             if not sig.is_file():
                 raise SessionError(f"slip {path.name} has no signature file")
-            install_slip(fresh, path.read_bytes(), sig.read_text(encoding="utf-8"))
+            data, sig_text = path.read_bytes(), sig.read_text(encoding="utf-8")
+            if not keys.verify(fresh.owner_public_key, data, sig_text.strip()):
+                raise SlipError("slip signature does not verify against the owner's key")
+            try:
+                install_slip(fresh, data, sig_text)
+            except SlipError:
+                # signed, but it names a kind or link that only a later kinds upgrade adds:
+                # `play` tries it again after each upgrade, and says if none helps
+                continue
     except (CopyError, SlipError) as e:
         raise SessionError(f"cannot make the fresh copy {copy}: {e}") from None
     return dest
+
+
+def _late_slips(session: Session, dest: Path) -> list[Path]:
+    """The session's slips that the copy at `dest` does not hold yet (made against kinds that a
+    kinds upgrade in the records puts in force)."""
+    return sorted(p for p in session.slips_dir.iterdir()
+                  if p.name.endswith(".toml") and not (dest / "slips" / p.name).exists())
+
+
+def _install_late_slips(late: list[Path], dest: Path, gk) -> None:
+    """After a kinds upgrade arrived: install each late slip that parses against the kinds now in
+    force (the rest stay late) and let the gatekeeper read the slips again."""
+    fresh = Copy.open(dest)
+    for path in list(late):
+        try:
+            install_slip(fresh, path.read_bytes(),
+                         path.with_name(path.name + ".sig").read_text(encoding="utf-8"))
+        except (SlipError, OSError):
+            continue
+        late.remove(path)
+    gk.reload_slips()
 
 
 def _write_marker(root: Path, session: Session, copies: list[str]) -> None:
@@ -469,6 +502,8 @@ def describe(record) -> str:
         if isinstance(st, demo.DemoRun):
             return f"{st.person} ran step {st.step}: it worked"
         return f"{st.person} signs the demo steps ({len(st.steps)} steps)"
+    if kind == "upgrade_kinds":
+        return "the owner puts newer kinds in force"
     if kind in ("add_item", "add_if_absent"):
         fields = act.get("fields") if isinstance(act.get("fields"), dict) else {}
         name = next((fields[k] for k in ("name", "title", "path") if isinstance(fields.get(k), str)), None)
@@ -545,6 +580,7 @@ def play(folder, root, *, copy: str | None = None, pace="instant", out=None,
         gk = Gatekeeper.open(dest)
     except GatekeeperError as e:
         raise SessionError(str(e)) from None
+    late = _late_slips(session, dest)  # slips for kinds a later upgrade record adds
     started, first = clock(), items[0][0] if items else None
     pending: list = []  # (stamp, origin, what, item) for records still waiting, in play order
 
@@ -584,6 +620,8 @@ def play(folder, root, *, copy: str | None = None, pace="instant", out=None,
                     still.append(entry)
                     continue
                 again = again or res.outcome not in ("stopped", "skipped")
+                if late and res.outcome == "received" and is_upgrade(item):
+                    _install_late_slips(late, dest, gk)
                 settle(stamp, origin, what, res, " (after waiting)")
             pending[:] = still
 
@@ -614,8 +652,13 @@ def play(folder, root, *, copy: str | None = None, pace="instant", out=None,
                 continue
             settle(stamp, origin, what, res)
             if res.outcome not in ("stopped", "skipped"):
+                if late and res.outcome == "received" and is_upgrade(item):
+                    _install_late_slips(late, dest, gk)
                 go_round_again()
         go_round_again()
+        if late:
+            raise SessionError("the slip " + ", ".join(p.name for p in late) + " cannot be installed: "
+                               "it names kinds that no kinds upgrade in the saved records puts in force")
         for stamp, origin, what, _ in pending:  # still waiting at the end: a problem
             summary.total += 1
             summary.counts["waiting"] = summary.count("waiting") + 1

@@ -188,6 +188,7 @@ class Store:
     def __init__(self, conn, kinds: Kinds = SHOP):
         self._conn = conn
         self.kinds = kinds
+        self.kinds_history = [kinds.sha256]  # sha256 of every kinds in force on this store, first first
 
     @classmethod
     def open(cls, path: str | os.PathLike, kinds: Kinds = SHOP, *, index: bool = True) -> "Store":
@@ -202,6 +203,14 @@ class Store:
             store._conn.close()
             raise
         return store
+
+    def set_kinds(self, kinds: Kinds) -> None:
+        """From now on this store checks and writes by `kinds`, a newer file that only adds
+        (`kindsupgrade.step` has checked that): the indexes for any new kind are made, and the
+        permission layer is not touched (the caller remakes it, `project_permissions`)."""
+        self.kinds = kinds
+        self.kinds_history.append(kinds.sha256)
+        self.ensure_index()
 
     # ---- the index on item names -------------------------------------------
 
