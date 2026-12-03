@@ -44,6 +44,8 @@ COPY_SUFFIX = "-laptop"
 HELPER_SUFFIX = "-helper"
 PERSON_MAX = COPY_NAME_MAX - len(COPY_SUFFIX)  # so that "<person>-laptop" is a copy name
 PASSPHRASE_TRIES = 3
+HELPER_COMMANDS = ("claude", "codex", "opencode", "cursor-agent", "aider", "gemini")  # what the helper check calls an AI coding helper
+HELPER_COMMAND_SHOWN = 80   # how much of a helper's command the check prints
 ADMISSION_FILE = re.compile(r"\A(?P<name>.+)-(?P<fingerprint>[0-9a-f]{16})\.json\Z")
 
 
@@ -423,6 +425,84 @@ def open_in_browser(url: str) -> None:
                          stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         say(f"Could not run {opener}; open {url} yourself.")
+
+
+# ---- the helper check before a person is admitted --------------------------------------------
+
+STOP_HELPERS_FIRST = (
+    "Before you make your passkey, stop every AI coding helper working in this project. A helper could "
+    "leave a passkey request of its own. This command shows you the fingerprint to compare and admits only "
+    "the passkey you confirm.")
+
+
+def processes_in(folders: list[Path]) -> list[tuple[int, str]] | None:
+    """(process id, command) of every process whose working folder is inside one of `folders`, from
+    `lsof` (no sudo, no package); None when `lsof` is missing or fails. Best effort: it sees only what
+    the person's own account may see."""
+    try:
+        done = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fpcn"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode not in (0, 1) or not done.stdout:
+        return None
+    roots = []
+    for f in folders:
+        with contextlib.suppress(OSError):
+            roots.append(f.resolve())
+    found, pid = [], None
+    for line in done.stdout.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            where = Path(line[1:])
+            if any(where == r or r in where.parents for r in roots):
+                found.append((pid, command_of(pid) or ""))
+    return found
+
+
+def looks_like_helper(command: str) -> bool:
+    """Whether a command line is one of `HELPER_COMMANDS`: the program's name, or the script's name
+    when a runner such as node starts it."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    names = []
+    for w in words[:2]:
+        base = os.path.basename(w)
+        names.append(base.rsplit(".", 1)[0] if base.endswith((".js", ".mjs", ".py")) else base)
+    if words and os.path.basename(words[0]) not in ("node", "bun", "deno", "python", "python3"):
+        names = names[:1]
+    return any(n in HELPER_COMMANDS for n in names)
+
+
+def check_helpers(project: Path, skip: set[int]) -> None:
+    """Say to stop the helpers, then look (best effort) for ones working in this project; any found: ask
+    whether to carry on. It never touches a process. A "no" is a stop with nothing admitted."""
+    say(STOP_HELPERS_FIRST)
+    folders = [project]
+    with contextlib.suppress(OSError):
+        folders += hooks.worktrees(project)
+    seen = processes_in(folders)
+    if seen is None:
+        say("The check for running helpers could not run (lsof did not work here); carrying on. The "
+            "fingerprint comparison still protects the admission.")
+        return
+    mine = {os.getpid(), os.getppid(), *skip}
+    helpers = [(pid, cmd) for pid, cmd in seen if pid not in mine and looks_like_helper(cmd)]
+    if not helpers:
+        say("This check (best effort) found no AI coding helper working in this folder. It cannot see every "
+            "helper: one whose working folder is elsewhere, or one under another name.")
+        return
+    say("These look like AI coding helpers working in this project:")
+    for pid, cmd in helpers:
+        cut = cmd if len(cmd) <= HELPER_COMMAND_SHOWN else cmd[:HELPER_COMMAND_SHOWN - 3] + "..."
+        say(f"  process id {pid}:  {cut}")
+    say("(This command does not stop them; you do.)")
+    need_terminal("answer whether to carry on")
+    if ask("Stop them first. Carry on anyway? (yes/no) ").lower() != "yes":
+        raise StartError("Stopped at your word, before the passkey. Nothing was admitted and nothing else was "
+                         "changed. Stop the helpers and run the same command again to carry on.")
 
 
 # ---- the person's passkey and the two slips ----------------------------------------------------------
@@ -834,6 +914,7 @@ def run(args) -> int:
     helper_slip = book.current(helper)
     jobs: list[tuple[str, bytes]] = []   # (what, slip text) to sign together with one passphrase
     if person_slip is None:
+        check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
         url = f"{origin}/#/new"
         say(f"Next: make your passkey. Open {url} in your browser and choose \"Make a passkey for this laptop\".")
         if args.no_open:

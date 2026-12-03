@@ -458,6 +458,74 @@ def test_no_to_the_fingerprint_admits_nothing(world):
     assert code == 0 and "The page server: stopped" in stopped and "up: not running" in stopped
 
 
+# ---- the helper check before admission -------------------------------------------------------------------------
+
+def fake_helper(world, cwd, name="claude"):
+    """A harmless long `sleep` whose argv[0] is `name` (a symlink to sleep) and whose working folder is `cwd`;
+    the world stops it by its process id."""
+    link = world.base / "bin" / name
+    link.parent.mkdir(exist_ok=True)
+    if not link.exists():
+        link.symlink_to(shutil.which("sleep"))
+    proc = subprocess.Popen([str(link), "300"], cwd=cwd)
+    world.decoys.append(proc)
+    return proc
+
+
+def test_a_helper_working_in_the_project_is_named_and_a_no_admits_nothing(world):
+    world.make_owner_key()
+    helper = fake_helper(world, world.second)   # in the project's other working folder
+    r = world.run()
+    r.expect("Stop them first. Carry on anyway? (yes/no)")
+    assert "stop every AI coding helper" in " ".join(r.seen.split())
+    assert f"process id {helper.pid}:" in r.seen and "claude 300" in r.seen
+    r.send("no")
+    code, out = r.finish()
+    assert code == 1 and "Nothing was admitted" in " ".join(out.split()) and "Waiting for it." not in out
+    assert list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
+    assert helper.poll() is None   # never stopped or touched
+
+
+def test_a_yes_with_a_helper_carries_on_to_the_passkey(world):
+    world.make_owner_key()
+    helper = fake_helper(world, world.project)
+    r = world.run()
+    r.expect("Stop them first. Carry on anyway? (yes/no)")
+    r.send("yes")
+    r.expect("Waiting for it.")
+    world.admit(passkeys.SoftwarePasskey())
+    r.expect("Does the page show the same fingerprint? (yes/no)")
+    r.send("no")
+    r.finish()
+    assert helper.poll() is None
+
+
+def test_with_no_helper_it_says_the_check_cannot_see_every_helper_and_carries_on(world):
+    world.make_owner_key()
+    other = fake_helper(world, world.base)   # a helper whose working folder is outside the project
+    r = world.run()
+    r.expect("Waiting for it.")
+    flat = " ".join(r.seen.split())
+    assert "found no AI coding helper working in this folder" in flat and "cannot see every helper" in flat
+    assert "Carry on anyway" not in flat
+    assert other.poll() is None
+
+
+def test_a_missing_lsof_is_said_and_it_carries_on(tmp_path, monkeypatch, capsys):
+    def no_lsof(*a, **k):
+        raise FileNotFoundError("lsof")
+    monkeypatch.setattr(start.subprocess, "run", no_lsof)
+    start.check_helpers(tmp_path, set())
+    assert "could not run" in " ".join(capsys.readouterr().out.split())
+
+
+def test_what_looks_like_a_helper():
+    for yes in ("/usr/local/bin/claude --resume", "node /opt/x/bin/codex.js exec", "aider --model x", "cursor-agent"):
+        assert start.looks_like_helper(yes), yes
+    for no in ("/bin/zsh -l", "vim claude-notes.txt", "python3 -m gatekeeper.start", "/usr/bin/sleep 300"):
+        assert not start.looks_like_helper(no), no
+
+
 def test_a_wrong_passphrase_signs_nothing_and_the_next_run_carries_on(world):
     world.make_owner_key()
     passkey = passkeys.SoftwarePasskey()
