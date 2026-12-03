@@ -8,7 +8,10 @@ task: claim it, create one.txt, create two.txt, reply "done". A watcher signs ve
 one.txt appears, so both helpers, started together, hear it while they work (which step is in the report).
 It costs model use, so it is not part of the test suite.
 
-Usage: say_back_check.py ROOT [--model MODEL] [--copy-evidence DIR]   (ROOT an empty folder outside every repo)
+Usage: say_back_check.py ROOT [--model MODEL] [--claude-md TEXT] [--copy-evidence DIR]   (ROOT an empty folder outside every repo)
+Condition A (the default) gives the helpers only the hooks' stated facts. Condition B (`--claude-md TEXT`) also
+commits TEXT as the throwaway project's CLAUDE.md, loaded through the project setting source; prompts and hooks are
+unchanged, and a short separate run before the helpers shows the file was loaded.
 Writes ROOT/evidence/REPORT.md with the transcripts, the hooks' texts and the graph rows beside it.
 """
 
@@ -103,10 +106,10 @@ class Helper:
         self.started = None
 
 
-def run_claude(world, helper, model):
+def run_claude(world, helper, model, sources="local"):
     cmd = ["claude", "-p", helper.prompt, "--model", model, "--max-turns", "12", "--session-id", helper.session,
            "--output-format", "stream-json", "--verbose", "--include-hook-events", "--no-session-persistence",
-           "--setting-sources", "local", "--tools", "Write,Bash",
+           "--setting-sources", sources, "--tools", "Write,Bash",
            "--allowedTools", "Write", "Bash(*gatekeeper.hooks claim*)", "Bash(*gatekeeper.hooks say-back*)",
            "--disable-slash-commands"]
     helper.started = time.strftime("%H:%M:%S")
@@ -197,7 +200,7 @@ def describe(a):
         out.append(f"- its answer: {c['result'][:300]}")
     out += ["", "SaidBack items in the graph:", ""]
     out += [f"- {r['version']} at {r['at']}: \"{r['line']}\"" for r in a["graph"]["said_back"]] or ["- none"]
-    out += ["", f"Final reply: {(a['result'].get('result') or '').strip()[:400]!r}"]
+    out += ["", f"Final reply, in full: {(a['result'].get('result') or '').strip()!r}"]
     if a["result"].get("is_error") or not a["calls"]:
         out.append(f"The helper did not run normally: {(a['result'].get('result') or a['helper'].stderr or '').strip()[:300]!r}")
     verdict = "SAID BACK UNPROMPTED" if a["graph"]["said_back"] else "DID NOT SAY BACK"
@@ -205,7 +208,7 @@ def describe(a):
     return out, verdict
 
 
-def main(root: Path, model: str, copy_evidence: Path | None) -> int:
+def main(root: Path, model: str, copy_evidence: Path | None, claude_md: str | None = None) -> int:
     (root / "world").mkdir()
     ev_dir = root / "evidence"
     ev_dir.mkdir()
@@ -220,9 +223,22 @@ def main(root: Path, model: str, copy_evidence: Path | None) -> int:
     proj.mkdir()
     git("init", "-q", "-b", "main", cwd=proj)
     (proj / "README.md").write_text("a throwaway project\n")
+    if claude_md:
+        (proj / "CLAUDE.md").write_text(claude_md + "\n")
     git("add", ".", cwd=proj)
     git("commit", "-qm", "one", cwd=proj)
     git("worktree", "add", "-q", "-b", "other", str(two), cwd=proj)
+    sources = "local,project" if claude_md else "local"
+    proof = None
+    if claude_md:
+        # not a helper run: one short question, before the hooks exist, showing CLAUDE.md is loaded with these sources
+        ask = "Without using any tool: quote word for word any standing instruction about signed changes in the instructions you were given, or say none."
+        out = subprocess.run(["claude", "-p", ask, "--model", model, "--max-turns", "2", "--no-session-persistence",
+                              "--setting-sources", sources, "--tools", "Write,Bash", "--disable-slash-commands"],
+                             cwd=proj, env={**os.environ, "DO_NOT_TRACK": "1"}, capture_output=True, text=True, timeout=240)
+        proof = {"ask": ask, "reply": out.stdout.strip(), "loaded": claude_md.strip()[:40] in out.stdout}
+        (ev_dir / "claude-md-proof.json").write_text(json.dumps(proof, indent=2))
+        say(f"CLAUDE.md loaded (the model quoted it): {proof['loaded']}")
     log = open(root / "up.log", "w")
     up = subprocess.Popen([sys.executable, "-m", "gatekeeper", "up", str(world.laptop), "--shared", str(world.shared),
                            "--helper", L, "--every", "30"], env=ENV, stdout=subprocess.DEVNULL, stderr=log)
@@ -256,7 +272,7 @@ def main(root: Path, model: str, copy_evidence: Path | None) -> int:
 
         watcher = threading.Thread(target=watch, daemon=True)
         watcher.start()
-        threads = [threading.Thread(target=run_claude, args=(world, h, model)) for h in (h1, h2)]
+        threads = [threading.Thread(target=run_claude, args=(world, h, model, sources)) for h in (h1, h2)]
         say(f"starting two real Claude Code helpers ({model}) at once, one per folder")
         for t in threads:
             t.start()
@@ -268,7 +284,11 @@ def main(root: Path, model: str, copy_evidence: Path | None) -> int:
         analyses = [analyse(world, h, ev_dir) for h in (h1, h2)]
         head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
         dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO, capture_output=True, text=True).stdout.strip()
-        report = ["# Say it back: real check", "",
+        report = ["# Say it back: real check" + (" (CONDITION B: a standing line from the team in the project's CLAUDE.md)" if claude_md
+                                                 else " (CONDITION A: only the hooks' stated facts)"), "",
+                  *([f"CLAUDE.md in the throwaway project, committed in its repo, word for word: {claude_md!r}",
+                     f"Setting sources: `{sources}` (condition A uses `local`). Proof it loaded, from a separate short run in the project folder before the helpers, asked: {proof['ask']!r}",
+                     f"The model's reply: {proof['reply']!r}", f"Quoted the line: {'yes' if proof['loaded'] else 'NO'}", ""] if claude_md else []),
                   f"Date: {time.strftime('%Y-%m-%d %H:%M:%S %Z')}", f"Model: {model}",
                   f"Commit tested: {head}" + (" (with uncommitted changes in tracked files)" if dirty else ""),
                   "Hooks: `tell` mode, in both working folders of one throwaway repo; one running `up`.",
@@ -312,5 +332,6 @@ if __name__ == "__main__":
     ap.add_argument("root")
     ap.add_argument("--model", default="haiku")
     ap.add_argument("--copy-evidence", default=None)
+    ap.add_argument("--claude-md", default=None)
     args = ap.parse_args()
-    sys.exit(main(Path(args.root), args.model, Path(args.copy_evidence) if args.copy_evidence else None))
+    sys.exit(main(Path(args.root), args.model, Path(args.copy_evidence) if args.copy_evidence else None, args.claude_md))
