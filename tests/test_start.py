@@ -501,12 +501,21 @@ def first_group(passkey) -> str:
     return passkeys.key_fingerprint(passkey.public_key_spki_der).split()[0]
 
 
-def start_with_two_requests(world, mine, other):
+def page_up_without_a_passkey(world):
+    """A first run that ends because no passkey was made in time (3 seconds here, 20 minutes really):
+    the owner key, the copy and the page server stay in place, as they do for a person who closed the
+    page. The page server keeps running, so requests can be posted to it before the next run looks."""
     world.make_owner_key()
-    r = world.run()
-    r.expect("Waiting for it.")
+    code, out = world.run(extra=["--wait-seconds", "3"]).finish()
+    assert code == 1 and "No passkey arrived" in out, out
+
+
+def start_with_two_requests(world, mine, other):
+    """Both requests are in the folder before `start` looks, so the order is certain."""
+    page_up_without_a_passkey(world)
     world.admit(other)    # a program on the laptop posted its own request first
     world.admit(mine)
+    r = world.run()
     r.expect("Type the first four characters of the fingerprint your page shows:")
     for k in (mine, other):
         assert passkeys.key_fingerprint(k.public_key_spki_der) in r.seen   # every request is listed
@@ -514,16 +523,30 @@ def start_with_two_requests(world, mine, other):
     return r
 
 
-def test_with_two_requests_the_group_the_person_types_admits_only_that_one(world):
+def test_with_two_requests_the_group_the_person_types_admits_only_that_one_after_a_last_yes(world):
     mine, other = two_keys()
     r = start_with_two_requests(world, mine, other)
     r.send(first_group(mine))
+    r.expect("Is that exactly the fingerprint your page shows? (yes/no)")
+    assert r.seen.count(passkeys.key_fingerprint(mine.public_key_spki_der)) >= 2   # the whole one is shown again
+    r.send("yes")
     r.expect("Owner key passphrase")
     r.send(PASSPHRASE)
     code, out = r.finish()
     assert code == 0, out
     slip = copy_mod.load_slipbook(Copy.open(world.copy_dir))[0].current(PERSON)
     assert slip.passkey == passkeys.b64u_encode(mine.public_key_spki_der)   # not the newest, not the first: the one typed
+
+
+def test_with_two_requests_a_no_to_the_last_question_admits_nothing(world):
+    mine, other = two_keys()
+    r = start_with_two_requests(world, mine, other)
+    r.send(first_group(mine))
+    r.expect("(yes/no)")
+    r.send("no")
+    code, out = r.finish()
+    assert code == 1 and "Nothing was admitted" in " ".join(out.split())
+    assert "Owner key passphrase" not in out and list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
 
 
 def test_with_two_requests_a_wrong_group_admits_nothing(world):
@@ -542,11 +565,79 @@ def test_with_two_requests_that_start_alike_the_typed_group_cannot_tell_them_apa
     r.send(first_group(mine))
     code, out = r.finish()
     flat = " ".join(out.split())
-    assert code == 1 and "starts more than one of those fingerprints" in flat and "Nothing was admitted" in flat
+    assert code == 1 and "more than one request for this name starts with" in flat and "Nothing was admitted" in flat
+    assert "another program on this laptop" in flat and "Delete the requests you did not make" in flat
+    assert "make your passkey again" in flat and "run the same command again" in flat
+    for f in (world.copy_dir / "admission").glob(f"{PERSON}-*.json"):
+        assert str(f) in out   # the files are named
     assert "Owner key passphrase" not in out and list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
 
 
-def test_one_request_that_is_not_the_persons_is_caught_because_the_page_shows_another_fingerprint(world):
+def test_a_planted_request_that_starts_like_the_persons_own_is_not_admitted_when_the_own_one_arrives_late(world):
+    """The review's order: a program plants two requests (one starts like the person's key will), the
+    list is shown, only then the person makes the passkey on the page, then the person types the group
+    their page shows. The folder is read again after the typing, so the twin and the person's own both
+    match and nothing is admitted."""
+    mine, twin = two_keys(same_first_group=True)
+    other = passkeys.SoftwarePasskey()
+    page_up_without_a_passkey(world)
+    world.admit(twin)
+    world.admit(other)
+    r = world.run()
+    r.expect("Type the first four characters of the fingerprint your page shows:")
+    assert passkeys.key_fingerprint(mine.public_key_spki_der) not in r.seen   # the person's has not been made yet
+    world.admit(mine)    # now the person makes the passkey; the page shows its fingerprint
+    r.send(first_group(mine))
+    code, out = r.finish()
+    assert code == 1 and "more than one request for this name starts with" in " ".join(out.split())
+    assert "Owner key passphrase" not in out
+    assert list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []   # nothing admitted, the planted key included
+
+
+def test_the_persons_own_request_that_arrives_after_the_list_is_shown_is_still_matched(world):
+    mine, other = two_keys()
+    page_up_without_a_passkey(world)
+    world.admit(other)
+    world.admit(passkeys.SoftwarePasskey())
+    r = world.run()
+    r.expect("Type the first four characters of the fingerprint your page shows:")
+    world.admit(mine)
+    r.send(first_group(mine))
+    r.expect("(yes/no)")
+    r.send("yes")
+    r.expect("Owner key passphrase")
+    r.send(PASSPHRASE)
+    code, out = r.finish()
+    assert code == 0, out
+    slip = copy_mod.load_slipbook(Copy.open(world.copy_dir))[0].current(PERSON)
+    assert slip.passkey == passkeys.b64u_encode(mine.public_key_spki_der)
+
+
+def test_a_request_that_arrived_since_the_first_look_sends_the_one_request_case_to_the_several_requests_path(monkeypatch):
+    mine, other = two_keys()
+    row = lambda k, n: (Path(f"/x/{n}.json"), {}, k.public_key_spki_der)
+    first_look, now = [row(other, "a")], [row(other, "a"), row(mine, "b")]
+    asked = []
+    monkeypatch.setattr(start, "need_terminal", lambda why: None)
+    monkeypatch.setattr(start, "ask", lambda prompt: asked.append(prompt) or first_group(mine))
+    monkeypatch.setattr(start, "confirm_fingerprint", lambda der, question="": True)
+    chosen = start.choose_admission(first_look, lambda: now)
+    assert chosen == now[1] and len(asked) == 1 and "first four characters" in asked[0]
+
+
+def test_a_request_that_arrives_between_the_yes_and_the_end_sends_the_run_to_the_several_requests_path(monkeypatch):
+    mine, other = two_keys()
+    row = lambda k, n: (Path(f"/x/{n}.json"), {}, k.public_key_spki_der)
+    looks = iter([[row(other, "a")], [row(other, "a"), row(mine, "b")], [row(other, "a"), row(mine, "b")]])
+    asked = []
+    monkeypatch.setattr(start, "need_terminal", lambda why: None)
+    monkeypatch.setattr(start, "ask", lambda prompt: asked.append(prompt) or first_group(mine))
+    monkeypatch.setattr(start, "confirm_fingerprint", lambda der, question="": True)
+    chosen = start.choose_admission([row(other, "a")], lambda: next(looks))
+    assert chosen[0] == Path("/x/b.json") and len(asked) == 1
+
+
+def test_a_single_request_the_person_says_is_not_the_pages_admits_nothing(world):
     world.make_owner_key()
     r = world.run()
     r.expect("Waiting for it.")
@@ -555,6 +646,7 @@ def test_one_request_that_is_not_the_persons_is_caught_because_the_page_shows_an
     r.send("no")
     code, out = r.finish()
     assert code == 1 and "Nothing was admitted" in " ".join(out.split())
+    assert list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
 
 
 # ---- the run from other folders, the stop line, ports, the passphrase -----------------------------------------
@@ -596,6 +688,47 @@ def test_a_port_outside_1_to_65535_is_one_plain_line_before_anything_is_made(wor
                                     f"--port={port}", "--no-open"]).finish()
         assert code == 1 and "is not a port number" in out and "Traceback" not in out, out
         assert not world.home.exists() and not world.key.parent.exists()
+
+
+def test_a_wait_that_is_not_a_positive_number_is_one_plain_line_before_anything_is_made(world):
+    for bad in ("nan", "0", "-1", "inf", "-inf"):
+        code, out = world.run(args=["--person", PERSON, "--key", str(world.key), "--home", str(world.home),
+                                    f"--wait-seconds={bad}", "--no-open"]).finish()
+        assert code == 1 and "is not a number of seconds to wait" in out and "Traceback" not in out, out
+        assert not world.home.exists() and not world.key.parent.exists() and world.pids() == {}
+
+
+def test_the_owner_key_gone_but_the_copy_still_there_stops_and_changes_nothing(world):
+    first_run(world, passkeys.SoftwarePasskey())
+    before_home, pids = tree(world.home), world.pids()
+    shutil.rmtree(world.key.parent)
+    code, out = world.run().finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code == 1 and "Traceback" not in out and "Ready" not in out and "Owner key passphrase" not in out, out
+    assert f"there is no owner key at {world.key}" in flat and str(world.copy_dir / "owner.pub") in flat
+    assert "will not make a new key for an existing copy" in flat and "nothing was changed" in flat
+    assert not world.key.parent.exists()   # no new key made
+    assert tree(world.home) == before_home and world.pids() == pids
+
+
+def test_the_closing_words_say_first_version_only_when_none_is_signed():
+    assert "first version" in start.next_step_line(False)
+    assert "first version" not in start.next_step_line(True) and "ready for the next change" in start.next_step_line(True)
+    assert "first version, if none" in start.next_step_line(None)
+
+
+def test_has_version_reads_the_change_log(tmp_path):
+    assert start.has_version(tmp_path) is False   # no log yet
+    log = tmp_path / "changes.jsonl"
+    other = {"kind": "own", "n": 1, "record": {"action": {"action": "add_item"}}}
+    log.write_text(json.dumps(other) + "\n")
+    assert start.has_version(tmp_path) is False
+    version = {"kind": "own", "n": 2, "record": {"action": {"action": "change_of_mind"}}}
+    log.write_text(json.dumps(other) + "\n" + json.dumps(version) + "\n")
+    assert start.has_version(tmp_path) is True
+    refused = {"kind": "refused", "n": 3, "record": {"action": {"action": "change_of_mind"}}}
+    log.write_text(json.dumps(refused) + "\n")
+    assert start.has_version(tmp_path) is False   # a refused one is not a version
 
 
 def test_an_empty_passphrase_at_the_signing_prompt_counts_as_one_wrong_try(world):

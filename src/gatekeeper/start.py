@@ -16,6 +16,7 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shlex
@@ -195,6 +196,13 @@ def check_port(port: int) -> int:
         raise StartError(f"--port {port} is not a port number; give a whole number from 1 to 65535 "
                          "(for example 8770). Nothing was made")
     return port
+
+
+def check_wait_seconds(seconds: float) -> float:
+    if not (isinstance(seconds, (int, float)) and math.isfinite(seconds) and seconds > 0):
+        raise StartError(f"--wait-seconds {seconds} is not a number of seconds to wait; give a number above 0 "
+                         "(for example 1200). Nothing was made")
+    return seconds
 
 
 def first_free_port() -> int:
@@ -488,7 +496,8 @@ def wait_for_admission(copy: Copy, person: str, origin: str, seconds: float) -> 
         raise StartError("Stopped while waiting for the passkey. Nothing was admitted; the next run "
                          "carries on from here.") from None
     if not found:
-        raise StartError(f"No passkey arrived in {int(seconds // 60)} minutes. Nothing was admitted; "
+        waited = f"{int(seconds // 60)} minutes" if seconds >= 120 else f"{seconds:g} seconds"
+        raise StartError(f"No passkey arrived in {waited}. Nothing was admitted; "
                          "run the same command again to carry on from here.")
     good, bad = readable_admissions(copy, person, origin)
     for e in bad:
@@ -498,11 +507,11 @@ def wait_for_admission(copy: Copy, person: str, origin: str, seconds: float) -> 
     return good
 
 
-def confirm_fingerprint(der: bytes) -> bool:
+def confirm_fingerprint(der: bytes, question: str = "Does the page show the same fingerprint? (yes/no) ") -> bool:
     need_terminal("compare the passkey's fingerprint")
     say(f"The passkey that was made has the fingerprint:  {passkeys.key_fingerprint(der)}")
     for _ in range(3):
-        answer = ask("Does the page show the same fingerprint? (yes/no) ").lower()
+        answer = ask(question).lower()
         if answer in ("yes", "y"):
             return True
         if answer in ("no", "n"):
@@ -511,35 +520,62 @@ def confirm_fingerprint(der: bytes) -> bool:
     return False
 
 
-def choose_admission(requests: list[tuple[Path, dict, bytes]]) -> tuple[Path, dict, bytes]:
-    """Which request is the person's. One request: the person compares its fingerprint with the page's
+def fresh_requests(copy: Copy, person: str, origin: str) -> list[tuple[Path, dict, bytes]]:
+    """The folder read again, now: a request that arrived since the last look is in it. A file that
+    cannot be used is left out here (it was said plainly the first time)."""
+    return readable_admissions(copy, person, origin)[0]
+
+
+def not_yours(path: Path) -> StartError:
+    return StartError("Nothing was admitted: you said the page's fingerprint is not the same, so the "
+                      f"passkey request at {path} may not be yours. Delete that file yourself, "
+                      "make the passkey again on the page, and run the same command again.")
+
+
+def choose_admission(requests: list[tuple[Path, dict, bytes]], reload) -> tuple[Path, dict, bytes]:
+    """Which request is the person's. The folder is read again (`reload()`) at each step that
+    decides, because a program on the laptop can post a request at any moment and the person's own
+    may arrive after the first look. One request: the person compares its fingerprint with the page's
     (yes/no). More than one: every fingerprint is listed and the person types the first group of four
-    characters of the one the page shows; only a group that matches exactly one request admits it.
-    The newest is never picked silently."""
-    if len(requests) == 1:
-        path, data, der = requests[0]
-        if confirm_fingerprint(der):
-            return requests[0]
-        raise StartError("Nothing was admitted: you said the page's fingerprint is not the same, so the "
-                         f"passkey request at {path} may not be yours. Delete that file yourself, "
-                         "make the passkey again on the page, and run the same command again.")
+    characters of the one the page shows; the folder is read again, only a group that matches exactly
+    one request in that fresh list goes on, and then that request's whole fingerprint is shown for a
+    last yes/no. The newest is never picked silently."""
+    current = reload() or requests
+    if len(current) == 1:
+        path, _data, der = current[0]
+        if not confirm_fingerprint(der):
+            raise not_yours(path)
+        again = reload()    # one more look: a second request may have come while the person compared
+        if len(again) == 1 and again[0][0] == path:
+            return current[0]
+        if not again:
+            raise StartError(f"the passkey request at {path} is gone; nothing was admitted. "
+                             "Run the same command again")
+        current = again
     need_terminal("choose which passkey is yours")
-    say(f"There are {len(requests)} passkey requests for this name. Their fingerprints:")
-    for path, _data, der in requests:
+    say(f"There are {len(current)} passkey requests for this name. Their fingerprints:")
+    for _path, _data, der in current:
         say(f"  {passkeys.key_fingerprint(der)}")
     say("Only one is yours: the one your page shows as \"Your passkey's fingerprint\". Any other was made by "
         "something else on this laptop.")
     typed = "".join(ask("Type the first four characters of the fingerprint your page shows: ").lower().split())
-    firsts = [passkeys.key_fingerprint(der).split()[0] for _p, _d, der in requests]
-    hits = [r for r, f in zip(requests, firsts) if f == typed]
+    fresh = reload()    # the person's own request may have arrived only now: match against what is there now
+    hits = [r for r in fresh if passkeys.key_fingerprint(r[2]).split()[0] == typed]
     if len(typed) != 4 or not hits:
         raise StartError(f"Nothing was admitted: {typed or 'nothing'!r} is not the first four characters of any "
-                         "of those fingerprints. Check your page, and run the same command again.")
+                         "of the fingerprints in the folder now. Check your page, and run the same command again.")
     if len(hits) > 1:
-        raise StartError(f"Nothing was admitted: {typed!r} starts more than one of those fingerprints, so it "
-                         "cannot tell yours from the other. Delete the requests that are not yours from the "
-                         f"copy's admission folder ({requests[0][0].parent}), make your passkey again on the "
-                         "page if needed, and run the same command again.")
+        files = "\n".join(f"  {r[0]}" for r in hits)
+        raise StartError(
+            f"Nothing was admitted: more than one request for this name starts with {typed!r}. That can mean "
+            "another program on this laptop sent one. The files are:\n"
+            f"{files}\n"
+            "Delete the requests you did not make (they are only requests), make your passkey again on the "
+            "page, and run the same command again.")
+    path, _data, der = hits[0]
+    say("One request starts that way. Check its whole fingerprint against your page's.")
+    if not confirm_fingerprint(der, "Is that exactly the fingerprint your page shows? (yes/no) "):
+        raise not_yours(path)
     return hits[0]
 
 
@@ -596,6 +632,34 @@ def command_line(home: Home, extra: str = "") -> str:
     return " ".join(parts)
 
 
+def has_version(copy_root: Path) -> bool | None:
+    """Whether the copy's change log already holds a signed Version (read only; the same entries
+    the app's list is made from); None when the log cannot be read."""
+    try:
+        raw = (copy_root / "changes.jsonl").read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in raw.split("\n")[:-1]:
+        try:
+            entry = json.loads(line)
+            if entry["kind"] in ("own", "received") and entry["record"]["action"]["action"] == "change_of_mind":
+                return True
+        except (ValueError, KeyError, TypeError):
+            continue
+    return False
+
+
+def next_step_line(has: bool | None) -> str:
+    if has is None:
+        return ("Next, in the app: sign your next change in New change (the idea's first version, if none is "
+                "signed yet). Nothing has been signed for you.")
+    if has:
+        return "The app is ready for the next change: write and sign it in New change. Nothing has been signed for you."
+    return "Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you."
+
+
 def closing_words(home: Home, state: dict, up: int, page: int, rows) -> list[str]:
     copy_root = home.copy
     have = sum(1 for r in rows if r["installed"])
@@ -615,7 +679,7 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows) -> list[str
         f"  Hooks:           {have} of {len(rows)} working folders of {state['project']}, in {state['mode']} mode",
         f"  Logs:            {home.logs}",
         "",
-        "Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you.",
+        next_step_line(has_version(copy_root)),
         "",
         "What a helper does next. Before it works, it takes a task, with this command in its working folder:",
         f"  {claim}",
@@ -680,6 +744,7 @@ def run(args) -> int:
         return stop_everything(home)
     if args.port is not None:
         check_port(args.port)
+    check_wait_seconds(args.wait_seconds)
     key_path = Path(args.key).expanduser().resolve() if args.key else None
     saved = read_json(home.state)
 
@@ -708,6 +773,17 @@ def run(args) -> int:
         raise StartError(f"{home.state} names a different copy; nothing was changed")
 
     # -- every check before anything is made --
+    if (home.copy / "copy.toml").exists() and not key_path.exists():
+        try:
+            made_with = keys.key_id(keys.load_public_key(home.copy / "owner.pub"))
+            made_with = f" (key id {made_with})"
+        except Exception:
+            made_with = ""
+        raise StartError(
+            f"The copy at {home.copy} exists, but there is no owner key at {key_path}. The copy was made with "
+            f"the owner key whose public key file is {home.copy / 'owner.pub'}{made_with}, "
+            "and this command will not make a new key for an existing copy, so nothing was changed. Put that "
+            "key back at the path above (or give --key its path), or start a new copy with a new --home.")
     key_present = check_owner_key(key_path)
     pub_path = key_path.parent / "owner.pub"
     copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
@@ -763,7 +839,7 @@ def run(args) -> int:
             started_page = False
         say("Waiting for it. Press Ctrl-C to stop; the next run carries on from here.")
         requests = wait_for_admission(copy, person, origin, args.wait_seconds)
-        _found, data, _der = choose_admission(requests)
+        _found, data, _der = choose_admission(requests, lambda: fresh_requests(copy, person, origin))
         text = slips.person_slip_text(person, carrier_public_b64(copy, person), copy.name, data["passkey"],
                                       data["credential"], data["origin"], copy.kinds)
         jobs.append((person, text.encode("utf-8")))
