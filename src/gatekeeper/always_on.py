@@ -329,9 +329,9 @@ class AlwaysOn:
                 "person's own passkey.")
         if isinstance(request, dict) and request.get("action") == "person_statement":
             return self.gk.refuse_outside(
-                self.helper, request, "a person's demo statement does not go this way",
-                "A person's signed demo steps or demo run go through the person_statement "
-                "operation, with the person's own passkey.")
+                self.helper, request, "a person's statement does not go this way",
+                "A person's signed demo steps, demo run, event or answers list go through "
+                "the person_statement operation, with the person's own passkey.")
         return self.gk.submit(self.helper, request)
 
     def _op_ping(self, request) -> dict:

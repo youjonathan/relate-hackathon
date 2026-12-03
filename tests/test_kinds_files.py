@@ -104,6 +104,11 @@ TEAM_KINDS = {
     "Demo": ["at", "deadline", "order"],
     "DemoStep": ["title"],
     "Run": ["at"],
+    "Event": ["at", "name", "deadline", "deadline_words", "sources", "line_order", "item_order"],
+    "ScoringLine": ["name", "points", "words", "source"],
+    "RequiredItem": ["words", "source"],
+    "Answers": ["at"],
+    "Mark": ["at"],
 }
 
 TEAM_LINKS = {
@@ -122,6 +127,14 @@ TEAM_LINKS = {
     "SHOWS": {("DemoStep", "Choice")},
     "SIGNED_BY": {("Version", "Person"), ("Demo", "Person"), ("Run", "Person")},
     "WORKS_FOR": {("Agent", "Person")},
+    "SUPERSEDES": {("Event", "Event"), ("Answers", "Answers")},
+    "RECORDED_BY": {("Event", "Person"), ("Answers", "Person")},
+    "LISTED_IN": {("ScoringLine", "Event"), ("RequiredItem", "Event")},
+    "ANSWERS_IDEA": {("Answers", "Idea")},
+    "ANSWERS_EVENT": {("Answers", "Event")},
+    "MARK_IN": {("Mark", "Answers")},
+    "MARK_THING": {("Mark", "Choice"), ("Mark", "DemoStep")},
+    "MARK_TARGET": {("Mark", "ScoringLine"), ("Mark", "RequiredItem")},
 }
 
 
@@ -134,10 +147,11 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 12 and len(data["links"]) == 14
+    assert len(data["kinds"]) == 17 and len(data["links"]) == 22
 
 
-TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run"}
+TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
+                     "RequiredItem", "Answers", "Mark"}
 TEAM_SIGNED_LINKS = {
     ("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
     ("PART_OF", "Choice", "Version"), ("PART_OF", "Choice", "Choice"),
@@ -145,6 +159,13 @@ TEAM_SIGNED_LINKS = {
     ("OF", "Demo", "Idea"), ("OF", "Run", "DemoStep"), ("REPLACES", "Demo", "Demo"),
     ("STEP_OF", "DemoStep", "Demo"), ("SHOWS", "DemoStep", "Choice"),
     ("SIGNED_BY", "Demo", "Person"), ("SIGNED_BY", "Run", "Person"),
+    ("SUPERSEDES", "Event", "Event"), ("SUPERSEDES", "Answers", "Answers"),
+    ("RECORDED_BY", "Event", "Person"), ("RECORDED_BY", "Answers", "Person"),
+    ("LISTED_IN", "ScoringLine", "Event"), ("LISTED_IN", "RequiredItem", "Event"),
+    ("ANSWERS_IDEA", "Answers", "Idea"), ("ANSWERS_EVENT", "Answers", "Event"),
+    ("MARK_IN", "Mark", "Answers"), ("MARK_THING", "Mark", "Choice"),
+    ("MARK_THING", "Mark", "DemoStep"), ("MARK_TARGET", "Mark", "ScoringLine"),
+    ("MARK_TARGET", "Mark", "RequiredItem"),
 }
 
 

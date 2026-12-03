@@ -270,7 +270,8 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
     return ledger
 
 
-# the record actions a person signs with a passkey: a change of mind and a demo statement
+# the record actions a person signs with a passkey: a change of mind and a person statement
+# (demo steps, a demo run, an event or an answers list)
 PERSON_ACTIONS = ("change_of_mind", "person_statement")
 
 
@@ -698,8 +699,7 @@ class Gatekeeper:
         demo.check_facts(st, self._store.demo_facts(st), self.copy.name)
         if (big := demo.size_problem(statement_text, st.person, self.copy.name)) is not None:
             raise demo.DemoError(big)
-        return {"what": demo.WHAT_RUN if isinstance(st, demo.DemoRun) else demo.WHAT_STEPS,
-                "item": st.item_id}
+        return {"what": demo.what_of(st), "item": st.item_id}
 
     def preview_change(self, statement_text: str) -> dict:
         """What a statement would do, without making it: `sorting.what_if` for the statement's
@@ -1122,9 +1122,14 @@ class Gatekeeper:
         for both, so they get the same checks in the same order. Step is `slip` (the person's
         slip does not back it) or `invalid`. (The demo-only tampered gatekeeper overrides this
         for local writes.)"""
-        noun = "demo step or run" if isinstance(action, actions.PersonStatement) else "change"
+        noun, with_article = "change", "a change"
+        if isinstance(action, actions.PersonStatement):
+            if isinstance(st, (demo.DemoSteps, demo.DemoRun)):
+                noun, with_article = "demo step or run", "a demo step or run"
+            else:
+                noun, with_article = "event or answers", "an event or answers list"
         if slip is None or not slip.is_person:
-            return ("slip", f"a helper cannot sign a {noun}",
+            return ("slip", f"a helper cannot sign {with_article}",
                     f"{helper} is not a person: its slip holds no passkey, so nothing it signs "
                     f"can be a person's {noun}.")
         if st.person != helper:
