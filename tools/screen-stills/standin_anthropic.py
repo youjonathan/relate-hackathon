@@ -7,6 +7,7 @@ everything else stays, and two new parts are added. It reads the product state o
 part ids it answers with are the ones the page server sent. No model is called and no network is used.
 """
 import json
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -40,6 +41,24 @@ def suggestion(state):
                            "quote": "By their phone number."}]}
 
 
+def event_suggestion(pasted):
+    lines = [l.strip() for l in pasted.splitlines()]
+    scoring = []
+    for l in lines:
+        m = re.match(r"(.+?) \((\d+) points?\):", l)
+        if m:
+            scoring.append({"sentence": l, "name": m.group(1), "points": m.group(2)})
+    items = []
+    if "A complete submission includes:" in lines:
+        for l in lines[lines.index("A complete submission includes:") + 1:]:
+            if l.startswith("If your project uses") or not l:
+                break
+            items.append({"words": l})
+    deadline = next(iter(re.findall(r"[A-Z][a-z]{2} \d{1,2}, \d{4} @ \d{1,2}:\d{2}[ap]m [A-Z]{3}", pasted)), "")
+    name = "Relate by Neo4j Hackathon" if "Relate by Neo4j Hackathon" in pasted else ""
+    return {"name": name, "deadline_words": deadline, "scoring": scoring, "items": items}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -47,9 +66,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         text = body["messages"][0]["content"]
-        state = json.loads(text.split("The product now:\n", 1)[1].split("\n\nWhat the team said", 1)[0])
+        if "scoring" in body["output_config"]["format"]["schema"]["properties"]:
+            pasted = text.split("<pasted>\n", 1)[1].rsplit("\n</pasted>", 1)[0]
+            answer = event_suggestion(pasted)
+        else:
+            state = json.loads(text.split("The product now:\n", 1)[1].split("\n\nWhat the team said", 1)[0])
+            answer = suggestion(state)
         raw = json.dumps({"id": "msg_standin", "type": "message", "role": "assistant", "stop_reason": "end_turn",
-                          "content": [{"type": "text", "text": json.dumps(suggestion(state))}]}).encode()
+                          "content": [{"type": "text", "text": json.dumps(answer)}]}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
