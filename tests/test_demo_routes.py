@@ -266,11 +266,19 @@ def test_the_preview_says_nothing_of_a_demo_when_there_is_none_and_which_steps_a
     assert breaks["break"][0]["reasons"]
     # nothing was saved by asking
     assert set(app.states().values()) == {"never run"}
-    # a change that adds a need on a part that is dropped breaks the step that shows the other part
-    v3, _ = app.draft(replaces=v1, sentence="Drop sign-in", reason="r", goes=[parts[1]],
-                      needs=[[parts[0], parts[1]]])
+    # once a signed change makes the calendar need sign-in, dropping sign-in breaks the calendar step too
+    needs, _ = app.draft(replaces=v1, sentence="The calendar needs sign-in", reason="r", needs=[[parts[0], parts[1]]])
+    app.signed(needs)
+    wait_for(lambda: needs in app.change_ids(), "the change with the need")
+    v3, _ = app.draft(replaces=needs, sentence="Drop sign-in", reason="r", goes=[parts[1]])
     status, preview = app.page.post(f"/api/drafts/{v3}/preview")
     assert status == 200 and [b["id"] for b in preview["breaks"]["break"]] == [s1], preview["breaks"]
+    through = preview["breaks"]["break"][0]["reasons"][0]
+    assert parts[1] in json.dumps(through)
+    # and a draft that drops nothing a step uses leaves both steps alone
+    v4, _ = app.draft(replaces=needs, sentence="Add texts", reason="r", add=["Texts"])
+    status, preview = app.page.post(f"/api/drafts/{v4}/preview")
+    assert status == 200 and preview["breaks"] == {"break": [], "run_again": [], "already_broken": []}
 
 
 # ---- --project --------------------------------------------------------------------------------
