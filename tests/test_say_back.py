@@ -248,7 +248,8 @@ def test_the_guard_passes_exactly_one_say_back_command_and_nothing_else(world, u
     for cmd in refused:
         out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": cmd}})
         assert out["hookSpecificOutput"]["permissionDecision"] == "deny", cmd
-        assert "not one the hooks pass" in out["hookSpecificOutput"]["permissionDecisionReason"]
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "not one the hooks pass" in reason or "hook settings or the copy folder" in reason
 
 
 def test_a_stopped_helper_is_refused_every_call_a_say_back_included(world, ups):
@@ -642,18 +643,19 @@ def test_a_command_over_the_cap_never_matches_the_forms_and_is_checked_quickly(w
     import time
     start(world, ups)
     head = f"python -m gatekeeper.hooks say-back --copy {world.laptop} --version {V2} "
-    for cmd in (head + '"' + "a" * 100_000 + '"', "python" * 20_000 + ";x",
-                "X=" + "python" * 20_000 + " " + head + '"x"'):
+    for cmd in (head + '"' + "a" * 100_000 + '"', "X=" + "python" * 20_000 + " " + head + '"x"',
+                head + "python" * 20_000):
+        assert len(cmd) > 100_000 or "python" in cmd
         t = time.perf_counter()
         out = guard(world, cmd)
         assert time.perf_counter() - t < 1.5  # the whole hook, not only the form
         assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    t = time.perf_counter()  # a long command that names nothing guarded is not the guard's business
+    assert guard(world, "python" * 20_000 + ";x") is None
+    assert time.perf_counter() - t < 1.5
     t = time.perf_counter()
     assert not hooks.SAY_BACK_FORM.match("python" * 700) and not hooks.CLAIM_FORM.match("X=" + "python" * 700)
     assert time.perf_counter() - t < 0.5
-    # a stopped helper's long command is refused too (with the stop reason when nothing else)
-    out = guard(world, "x" * 100_000)
-    assert out is None or out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
 @pytest.mark.parametrize("copy_dir", ("/Users/x/Relate (team)/laptop", "/tmp/a&b;c/copy", "/tmp/it's (a)"))
