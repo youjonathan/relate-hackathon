@@ -686,8 +686,18 @@ def test_after_the_page_makes_its_key_it_shows_the_fingerprint_it_worked_out_fro
     spec = made_waiting(waiting(MADE_FP), steps=[click("pk-make"), {"tick": True}])
     s = run(spec, tmp_path)["screen"]
     assert f'<div class="nw-fp">{MADE_FP}</div>' in s and "Waiting to be admitted." in s and "Another request" not in s
-    start, team = s.index("If you started the kit with the start command"), s.index("On a team, the owner admits you with these three commands.")
+    start, team = s.index("If you started the kit with the start command"), s.index("On a team, the owner admits you with three commands.")
     assert "asks you to compare it with the one above" in s and start < team and 'data-nw="pk-make"' not in s
+    # the fingerprint and "compare it with your terminal" come before everything else the panel says
+    assert s.index("nw-fp") < start < s.index("Changes on this laptop are signed with your passkey")
+    assert s.index("Your passkey’s fingerprint") < s.index("Changes on this laptop are signed with your passkey")
+    # the team sentence is one line, folded: a closed disclosure the person opens
+    assert '<details class="nw-team"><summary data-nw="team-toggle">On a team, the owner admits you with three commands.</summary>' in s
+    assert "<details class=\"nw-team\" open>" not in s
+    s = run({**spec, "steps": [*spec["steps"], click("team-toggle")]}, tmp_path)["screen"]
+    assert '<details class="nw-team" open>' in s and '<div class="nw-code">cmd-one</div>' in s
+    s = run({**spec, "steps": [*spec["steps"], click("team-toggle"), click("team-toggle")]}, tmp_path)["screen"]
+    assert '<details class="nw-team">' in s
 
 
 def test_a_newer_request_after_the_page_made_its_key_does_not_replace_the_pages_fingerprint_and_is_called_out(tmp_path):
@@ -771,7 +781,9 @@ def test_making_a_passkey_from_step_one_posts_the_same_admission_and_then_waits_
                                          "origin": "http://localhost:8770"}]
     s = out["screen"]
     assert f'<div class="nw-fp">{MADE_FP}</div>' in s and "Waiting to be admitted." in s and 'data-nw="pk-make"' not in s
-    team = s.index("On a team, the owner admits you with these three commands.")
+    assert '<details class="nw-team"><summary' in s   # folded away (closed) until the person opens it
+    s = run({**spec, "steps": [click("pk-make"), click("team-toggle")]}, tmp_path)["screen"]
+    team = s.index("On a team, the owner admits you with three commands.")
     assert all(s.index(f'<div class="nw-code">{c}</div>') > team for c in commands)
     assert paths(out) == ["/api/admission"]   # the page signs and installs nothing
     # an admission refusal shows in the panel and the panel stays

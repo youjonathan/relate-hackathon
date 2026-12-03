@@ -567,7 +567,8 @@
       return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and sign it.</span></div>' : '';
     }
     var p = S.pk || {}, h = '<div class="box nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
-    h += '<div class="t2">Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
+    var intro = '<div class="t2">Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
+    if (!(a.state === 'waiting' && p.mine && p.mine.fingerprint)) h += intro;   // with a fingerprint to show, that comes first
     if (a.state === 'waiting') {
       var mine = p.mine ? p.mine.fingerprint : '', who = esc(U.personName(ctx.person));
       if (mine) {
@@ -580,10 +581,11 @@
             'Do not answer yes to it on the terminal; if the terminal lists more than one request, type the first four characters of the fingerprint above.</div>';
         }
         h += '<div class="s12 t2">If you started the kit with the start command, your terminal shows the fingerprint of the request it finds and asks you to compare it with the one above. If it lists more than one request, it asks for the first four characters of the one above.</div>';
-        h += '<div class="s12 t2">On a team, the owner admits you with these three commands.</div>';
+        h += intro;
         if (p.result && p.result.owner_commands) {
+          h += '<details class="nw-team"' + (S.teamOpen ? ' open' : '') + '><summary data-nw="team-toggle">On a team, the owner admits you with three commands.</summary>';
           p.result.owner_commands.forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div>';
+          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div></details>';
         }
       } else {
         h += '<div class="note nw-warn">This page cannot show which key is yours: it did not make one in this visit (for example, it was reloaded), and a fingerprint from the server could belong to anyone’s request. Make a passkey again here, and compare the fingerprint this page then shows.</div>';
@@ -769,6 +771,7 @@
     else if (a === 'discard') discard();
     else if (a === 'back') back();
     else if (a === 'sign') sign();
+    else if (a === 'team-toggle') { S.teamOpen = !S.teamOpen; render(); }
     else if (a === 'pk-open') { S.pk = S.pk && S.pk.open ? null : { open: true, working: false, result: null, error: null }; render(); }
     else if (a === 'pk-make') { S.pk = S.pk || { open: false, working: false, result: null, error: null }; makePasskey(); }
   }
