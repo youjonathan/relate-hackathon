@@ -6,7 +6,7 @@ It is for a hackathon team of three or four people who each run their own AI cod
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper (defined just below), is the only thing that writes to it.
 
-**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked separately ([evidence](docs/evidence.md)). And the app's page loads its typeface from Google Fonts over the network.
+**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked for hearing a change, and four for saying it back ([evidence](docs/evidence.md)). And the app's page loads its typeface from Google Fonts over the network.
 
 ## Words used here
 
@@ -18,16 +18,16 @@ This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the em
 
 ## What only this project does
 
-The example is a small team: Maya signs a change of mind, and `./try` reports what it means for each of five AI helpers.
+In the example (the team is in "Use case"), Maya signs a change of mind, and `./try` reports what it means for each of five AI helpers.
 
 1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: a helper that heard 30 seconds or more after the signing. In the example `theo-codex-1` heard six minutes late; the other four heard seven seconds after ([docs/example.md](docs/example.md)).
 2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example all five pieces were written before Maya signed, so all five read "built before the change"; the other two labels are checked in `tests/test_labels.py`.
-3. **Each helper's own reading of the change.** A Claude Code helper that has heard a version records one line saying what it means for its task, and the app shows it as `Said back` ([docs/hooks.md](docs/hooks.md), "Saying it back"). In the saved example the two lines are written by the example's script (`demo/sessions/make_example.py`), not by a real helper. In the real run, real helpers wrote a line only when the project's `CLAUDE.md` asked for it: 0 of 4 without, 4 of 4 with (files under `tools/hooks-real-check/output/`).
+3. **Each helper's own reading of the change.** A Claude Code helper that has heard a version can record one line saying what it means for its task, and the app shows it as `Said back` ([docs/hooks.md](docs/hooks.md), "Saying it back"). The example's lines are written by its script (`demo/sessions/make_example.py`); in the real check, real helpers wrote one only when the project's `CLAUDE.md` asked (0 of 4 without, 4 of 4 with), files under `tools/hooks-real-check/output/`.
 4. **A line of light that stays dark.** In the Graph a line of light runs from the change to each helper that has heard it. One helper can be made to miss a change on purpose: its line stays dark while it is down and lights when it comes back and hears ([docs/darkline.md](docs/darkline.md)).
 
 ## Use case
 
-The story used throughout is a small team: Maya, Theo and Priya are building Shift Match, which a food bank uses to fill its volunteer shifts. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
+The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The story used throughout is a small team: Maya, Theo and Priya are building Shift Match, which a food bank uses to fill its volunteer shifts. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
 
 The relationships that carry the answer: a signed version drops parts; a part sits under or needs another part; a helper's work serves a part; a helper took that work; and a helper heard the version (or has not).
 
@@ -98,7 +98,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.session play demo/s
 PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/maya" --person maya
 ```
 
-`ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. No real call to the model has been made yet; the pictures below marked "stand-in" come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
+`ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. No real call to the model has been made yet; the pictures marked "stand-in" in [docs/screens/README.md](docs/screens/README.md) come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
 
 ### Use it on your own project
 
@@ -141,7 +141,7 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 
 ![Graph: the change and a line of light to each helper that has heard](docs/screens/graph.png)
 
-These are the app's own screens on the saved example, 48 seconds after Maya signed, with `theo-codex-1` not yet heard. All eight, with how each was made and the time-zone note: [docs/screens/README.md](docs/screens/README.md).
+These are the app's own screens on the saved example, 48 seconds after Maya signed, with `theo-codex-1` not yet heard. All eight, including the two marked "stand-in", with how each was made and the time-zone note: [docs/screens/README.md](docs/screens/README.md).
 
 ### Not yet
 
@@ -162,7 +162,7 @@ On a hackathon team some people write code and some do not, and each person's AI
 ## 4. Documentation and reproducibility
 
 - **Install and run:** "Setup and run" above; every platform and what was not tried: [docs/install.md](docs/install.md). A fresh clone was checked at commit `edfabf0` on macOS arm64 and in Linux containers (amd64 and arm64), `./try` identical to the main checkout's (`checks/fresh_clone.sh`, `checks/output/fresh-clone-mac.txt`, `checks/output/fresh-clone-linux.txt`).
-- **Tests:** quick set `.venv/bin/python -m pytest -m quick` (1007 tests, 118.07 seconds at commit `17733e8`, [checks/output/quick-2026-12-03.txt](checks/output/quick-2026-12-03.txt)); every test `.venv/bin/python -m pytest`, or on Modal `modal run checks/modal_tests.py` (118 seconds at commit `e94b852`, [checks/output/full-suite-modal-2026-12-03-171632Z.txt](checks/output/full-suite-modal-2026-12-03-171632Z.txt)).
+- **Tests:** quick set `.venv/bin/python -m pytest -m quick` (1007 tests, 118.07 seconds at commit `17733e8`, [checks/output/quick-2026-12-03.txt](checks/output/quick-2026-12-03.txt)); every test `.venv/bin/python -m pytest`, or on Modal `modal run checks/modal_tests.py` (1612 passed, 245 skipped (they need `node`; they run on the Mac), 0 failed, 118 seconds at commit `e94b852`, [checks/output/full-suite-modal-2026-12-03-171632Z.txt](checks/output/full-suite-modal-2026-12-03-171632Z.txt)).
 - **Every claim and its evidence:** [docs/evidence.md](docs/evidence.md). Limits: [docs/limits.md](docs/limits.md).
 - **One document for each part:** [gatekeeper](docs/gatekeeper.md), [slips](docs/slips.md), [permissions](docs/permissions.md), [sync](docs/sync.md), [refusals](docs/refusals.md), [clashes](docs/clashes.md), [changes](docs/changes.md), [passkeys](docs/passkeys.md), [hooks](docs/hooks.md), [always on](docs/always-on.md), [labels](docs/labels.md), [dark line](docs/darkline.md), [replay](docs/replay.md), [app screens](docs/app-screens.md), [the Graph's drawing](docs/bloom.md), [app writes](docs/app-writes.md).
 - **Outside tools:** Relate (the graph database, run on each laptop), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (switched off: not deployed and not used by the app). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).

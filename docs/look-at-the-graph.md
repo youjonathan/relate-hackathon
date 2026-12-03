@@ -1,6 +1,6 @@
 # Look at the graph
 
-The README's "Where the data lives" runs the first query below on the committed store `demo/store/graph`. This page has all five, on that store or on a copy of your own. Run `./setup` first.
+The README's "Where the data lives" runs the first query below on the committed store `demo/store/graph`. This page has all five, on that store or on a copy of your own. Run `./setup` first. On the committed store, set `COPY=demo/store` (as `checks/output/look-at-the-graph-store-2026-12-03.txt` did), so the commands written for `"$COPY/graph"` run there.
 
 `./try` keeps nothing, so keep a copy and open its Relate store with the `relate` program that `./setup` put in `.tools/`.
 
