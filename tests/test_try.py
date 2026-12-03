@@ -65,8 +65,10 @@ def test_try_prints_the_demo_section_after_the_others():
     assert "broken: 'Reminders' needs 'Google sign-in': 'Google sign-in' was cut by maya at 2026-11-28T11:02:00Z" in demo
     assert "last run: maya at 11:22:30, and nothing recorded in the graph changed since" in demo
     assert "last run: maya at 11:24:10" in demo
-    assert "changed since the run: file filters.py touched for the first time by work-priya-dashboardfilters" in demo
-    assert "changed since the run: new work work-priya-dashboardfilters for 'Dashboard'" in demo
+    assert "changed since the run: file filters.py touched for the first time by 'Dashboard filters' (priya-claude-2)" in demo
+    assert "changed since the run: new work 'Dashboard filters' for 'Dashboard', taken by priya-claude-2" in demo
+    assert "work-priya" not in demo and "agent-priya" not in demo
+    assert "choice-maya-dashboard" not in demo
     assert "1 broken by a cut, 1 run it again, 1 never run, 1 worked (of 4 steps" in demo
     assert "MATCH (s:DemoStep)-[:STEP_OF]->(:Demo {id: $d})" in demo and "MATCH (r:Run)-[:OF]->(s:DemoStep)" in demo
     assert "$d = the demo's id" in demo and "graph reads in all" in demo

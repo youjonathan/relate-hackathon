@@ -90,13 +90,14 @@
   }
 
   function changeLine(c) {
-    var by = c.who ? 'by ' + esc(c.who) : 'by no recorded agent (no TOOK link says who took it; it was recorded through this copy’s helper identity ' +
+    var NOT_READ = '(name not read yet)';   // a name neither the graph nor the change log had: never the id
+    var by = c.who ? 'by ' + esc(c.agent_name || NOT_READ) : 'by no recorded agent (no TOOK link says who took it; it was recorded through this copy’s helper identity ' +
       esc(c.recorded_through || '?') + ')';
     var at = c.at ? ' at ' + esc(when(c.at)) : '';
     var who = esc(personName(c.who) || 'someone');
     switch (c.kind) {
-      case 'new work': return 'New work on ' + quoted(c.part) + ', taken ' + by + at + '.';
-      case 'new file': return 'A file touched for the first time, ' + esc(c.file || c.file_id || '') + ', in work ' + esc(c.work || '') + ', ' + by + at + '.';
+      case 'new work': return 'New work ' + quoted({ title: c.work_title || NOT_READ }) + ' on ' + quoted(c.part) + ', taken ' + by + at + '.';
+      case 'new file': return 'A file touched for the first time, ' + esc(c.file || NOT_READ) + ', in work ' + quoted({ title: c.work_title || NOT_READ }) + ', ' + by + at + '.';
       case 'part dropped': return who + ' dropped ' + quoted(c.part) + (c.nested && c.cut_part ? ' (nested under ' + quoted(c.cut_part) + ', which was dropped)' : '') +
         ' in ' + versionLink(c.version) + at + '.';
       case 'part added': return who + ' added ' + quoted(c.part) + (c.parent ? ' under ' + quoted(c.parent) : '') + ' in ' + versionLink(c.version) + at + '.';

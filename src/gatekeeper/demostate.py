@@ -8,6 +8,7 @@ does; the change log is read from the copy's `changes.jsonl` (`labels.read_log`)
 times are read only when a project folder is given. Every answer is a plain dict.
 """
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -72,6 +73,13 @@ PART_TITLES = "MATCH (c:Choice) WHERE c.id IN $ids RETURN c.id AS id, c.title AS
 
 FILE_PATHS = "MATCH (f:File) WHERE f.id IN $ids RETURN f.id AS id, f.path AS path"
 
+WORK_TITLES = "MATCH (w:Work) WHERE w.id IN $ids RETURN w.id AS id, w.title AS title"
+
+AGENT_NAMES = "MATCH (a:Agent) WHERE a.id IN $ids RETURN a.id AS id, a.name AS name"
+
+# said where a name is in neither the graph read nor the change log (never a bare id as if it were a name)
+NOT_READ = "(name not read yet)"
+
 # the sorting's LIVE_STEP with the choices a draft would drop left out as well
 LIVE_STEP_CUT = (
     "MATCH (c:Choice)-[:PART_OF]->(p) WHERE p.id IN $frontier "
@@ -86,6 +94,7 @@ READ_QUERIES = {
     "demo_facts": DEMO_FACTS, "demo_steps": DEMO_STEPS, "runs": RUNS, "live_step": sorting.LIVE_STEP,
     "live_step_cut": LIVE_STEP_CUT, "nested_step": NESTED_STEP, "needs_out": NEEDS_OUT,
     "up_step": UP_STEP, "dropped_by": DROPPED_BY, "part_titles": PART_TITLES, "file_paths": FILE_PATHS,
+    "work_titles": WORK_TITLES, "agent_names": AGENT_NAMES,
 }
 _NAMES = {text: name for name, text in READ_QUERIES.items()}
 
@@ -449,12 +458,15 @@ class _Log:
         self.changed: list[tuple[str, str, dict]] = []  # (work, file, record)
         self.took: dict[str, tuple[tuple, str]] = {}  # work -> (record order, agent) of the first TOOK
         self.versions: list[tuple[dict, changes.Statement]] = []
+        self.names: dict[str, str] = {}  # item id -> its name as the record that added it carries it
         for e in entries:
             if e["kind"] not in labels._TAKEN:
                 continue
             rec = e["record"]
             act = rec["action"]
             match act.get("action"):
+                case "add_item" | "add_if_absent":
+                    self._name(act)
                 case "add_link":
                     link, a, b = act["link"], act["from_id"], act["to_id"]
                     if link == "SERVES":
@@ -477,9 +489,36 @@ class _Log:
                     if isinstance(st, demo.DemoRun):
                         self.runs.setdefault(st.run, rec)
 
+    def _name(self, act: dict) -> None:
+        """A Work's title, an Agent's name or a File's path, from the record that added the item. A
+        file made with `add_if_absent` has no id in the record: its id is the lowercase kind and the
+        first 16 hex characters of the sha256 of its path (`actions.named_item_id`)."""
+        field = {"Work": "title", "Agent": "name", "File": "path"}.get(act.get("kind"))
+        value = (act.get("fields") or {}).get(field) if field else None
+        if not isinstance(value, str) or not value:
+            return
+        item = act.get("item_id")
+        if not item and act["kind"] == "File":
+            item = "file-" + hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+        if item:
+            self.names.setdefault(item, value)
+
     def agent_of(self, work: str) -> str | None:
         """The agent recorded as taking the work, or None: no TOOK link says who took it."""
         return self.took[work][1] if work in self.took else None
+
+
+def _name_all(graph: _Graph, log: _Log, query: str, ids, key: str) -> dict[str, str | None]:
+    """{id: name}: the name the graph read gives, else the one the change log's own record of the
+    item carries (the graph read can be a moment behind the log), else None. One graph read for
+    all the ids given, none when there are none."""
+    ids = sorted({i for i in ids if i})
+    out: dict[str, str | None] = {}
+    if ids:
+        for r in graph.reader(query, {"ids": ids}):
+            if r.get(key):
+                out[r["id"]] = r[key]
+    return {i: out.get(i) or log.names.get(i) for i in ids}
 
 
 def _changes_since(graph: _Graph, log: _Log, run_rec: dict, under: set[str], titles) -> tuple[list[dict], set[str]]:
@@ -500,6 +539,12 @@ def _changes_since(graph: _Graph, log: _Log, run_rec: dict, under: set[str], tit
         if w in works and not saw(run_rec, rec):
             items.append({"kind": "new file", "source": LOG_SOURCE, "work": w, "file_id": f,
                           "who": log.agent_of(w), "recorded_through": rec["helper"], "at": rec["at"]})
+    wanted = [i for i in items if i["kind"] in ("new work", "new file")]
+    titles_of = _name_all(graph, log, WORK_TITLES, (i["work"] for i in wanted), "title")
+    agents_of = _name_all(graph, log, AGENT_NAMES, (i["who"] for i in wanted), "name")
+    for i in wanted:   # a name neither the graph nor the log has is None, never the id
+        i["work_title"] = titles_of.get(i["work"])
+        i["agent_name"] = agents_of.get(i["who"]) if i["who"] else None
     for rec, st in log.versions:
         if saw(run_rec, rec):
             continue
@@ -603,12 +648,11 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
                     flagged = {i["file_id"] for i in items if i["kind"] == "new file"}
                     times, answer["files_missing"] = _file_times(graph, log, works, flagged, run["at"], project)
                     items = sorted(items + times, key=lambda i: (i["at"], i["kind"]))
-                paths = {r["id"]: r["path"] for r in reader(FILE_PATHS, {"ids": sorted(
-                    {i["file_id"] for i in items if i["kind"] == "new file"})})} if any(
-                        i["kind"] == "new file" for i in items) else {}
+                paths = _name_all(graph, log, FILE_PATHS, (i["file_id"] for i in items if i["kind"] == "new file"),
+                                  "path")
                 for i in items:
                     if i["kind"] == "new file":
-                        i["file"] = paths.get(i["file_id"], i["file_id"])
+                        i["file"] = paths.get(i["file_id"])
             answer["changes"] = items
             answer["state"] = RUN_AGAIN if items else WORKED
         answer["rank"] = 0 if answer["state"] == BROKEN else 1

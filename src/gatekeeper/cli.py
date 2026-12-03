@@ -687,26 +687,29 @@ def _when(at) -> str:
 
 
 def _taken_by(c: dict, short: bool = False) -> str:
-    """Who took the work, as the log records it; the helper identity a record was written through
-    is not an agent and is said as that."""
+    """Who took the work, by the agent's name, as the log records it; the helper identity a record
+    was written through is not an agent and is said as that."""
+    from .demostate import NOT_READ
     if c["who"]:
-        return c["who"] if short else f"taken by {c['who']}"
+        name = c.get("agent_name") or NOT_READ
+        return name if short else f"taken by {name}"
     return (f"no agent recorded as taking it, record written through {c['recorded_through']}, this copy's "
             "helper identity")
 
 
 def _change_line(c: dict) -> str:
+    from .demostate import NOT_READ
     kind = c["kind"]
     if kind == "new work":
-        what = (f"new work {c['work']} for {c['part']['title']!r} ({c['part']['id']}), "
+        what = (f"new work {(c.get('work_title') or NOT_READ)!r} for {c['part']['title']!r}, "
                 + _taken_by(c))
     elif kind == "new file":
-        what = f"file {c['file']} touched for the first time by {c['work']} ({_taken_by(c, short=True)})"
+        what = (f"file {c.get('file') or NOT_READ} touched for the first time by "
+                f"{(c.get('work_title') or NOT_READ)!r} ({_taken_by(c, short=True)})")
     elif kind == "part dropped":
         under = (f", because it was nested under {c['cut_part']['title']!r}, which the version drops"
                  if c["nested"] else "")
-        what = (f"{c['who']} signed {c['version']}, which drops {c['part']['title']!r} "
-                f"({c['part']['id']}){under}")
+        what = f"{c['who']} signed {c['version']}, which drops {c['part']['title']!r}{under}"
     elif kind == "part added":
         what = (f"{c['who']} signed {c['version']}, which adds {c['part']['title']!r} under "
                 f"{c['parent']['title']!r}")

@@ -41,8 +41,8 @@ STEPS = [
     step(3, "s3", "Drag a shift to swap it", "broken by a cut", parts=("c-drag",), reasons=[BROKEN_REASON]),
     step(1, "s1", "Open the calendar", "worked", run=RUN1),
     step(2, "s2", "See the shift tables", "run it again", parts=("c-match",), run=RUN1, changes=[
-        {"kind": "new work", "source": LOG, "work": "w1", "part": part("c-match"), "who": "agent-priya", "recorded_through": "laptop", "at": "2026-11-28T11:25:00Z"},
-        {"kind": "new file", "source": LOG, "work": "w1", "file_id": "f1", "file": "src/shifts.py", "who": "agent-priya", "recorded_through": "laptop", "at": "2026-11-28T11:26:00Z"},
+        {"kind": "new work", "source": LOG, "work": "w1", "work_title": "Shift tables API", "part": part("c-match"), "who": "agent-priya", "agent_name": "priya-claude", "recorded_through": "laptop", "at": "2026-11-28T11:25:00Z"},
+        {"kind": "new file", "source": LOG, "work": "w1", "work_title": "Shift tables API", "file_id": "f1", "file": "src/shifts.py", "who": "agent-priya", "agent_name": "priya-claude", "recorded_through": "laptop", "at": "2026-11-28T11:26:00Z"},
         {"kind": "file changed on this laptop", "source": FILE_TIME, "file": "src/match.py", "at": "2026-11-28T11:27:00Z"}]),
     step(4, "s4", "Open the reports", "never run", parts=("c-auth",)),
 ]
@@ -203,8 +203,8 @@ def test_the_not_compared_line_is_shown_once_when_no_project_folder_was_given():
 def test_a_run_it_again_step_lists_each_change_with_its_source_said_plainly():
     row = text(step_rows(run()["screen"])[2])
     assert "Last signed as worked by Maya at 28 Nov, 11:20. Since then:" in row
-    assert "New work on “Shift tables”, taken by agent-priya at 28 Nov, 11:25. (from the change log)" in row
-    assert "A file touched for the first time, src/shifts.py, in work w1, by agent-priya at 28 Nov, 11:26. (from the change log)" in row
+    assert "New work “Shift tables API” on “Shift tables”, taken by priya-claude at 28 Nov, 11:25. (from the change log)" in row
+    assert "A file touched for the first time, src/shifts.py, in work “Shift tables API”, by priya-claude at 28 Nov, 11:26. (from the change log)" in row
     assert ("The file src/match.py was changed on this laptop after the run at 28 Nov, 11:27. "
             "(from this laptop's files, by each file's modification time)") in row
 
@@ -227,6 +227,7 @@ def test_the_signed_changes_under_a_step_are_told_with_who_and_which_part():
 def test_work_with_no_recorded_agent_is_not_given_the_helpers_identity_as_its_agent():
     item = {"kind": "new work", "source": LOG, "work": "w9", "part": part("c-match"), "who": None, "recorded_through": "laptop-helper", "at": "2026-11-28T11:25:00Z"}
     row = text(step_rows(run(answer(steps=[step(1, "s1", "x", "run it again", run=RUN1, changes=[item])]))["screen"])[0])
+    assert "w9" not in row and "(name not read yet)" in row   # no title was read: said so, not the id
     assert "taken by no recorded agent (no TOOK link says who took it; it was recorded through this copy’s helper identity laptop-helper)" in row
 
 
@@ -362,8 +363,8 @@ EVIL = '<img src=x onerror="alert(1)">'
 def test_text_from_the_graph_and_from_helpers_is_never_markup():
     bad_part = {"id": "c-evil", "title": EVIL}
     s = step(1, "s1", EVIL + " step", "run it again", parts=("c-cal",), run=dict(RUN1, who=EVIL), changes=[
-        {"kind": "new work", "source": LOG, "work": EVIL, "part": bad_part, "who": EVIL, "recorded_through": EVIL, "at": "2026-11-28T11:25:00Z"},
-        {"kind": "new file", "source": LOG, "work": EVIL, "file_id": "f", "file": EVIL, "who": EVIL, "recorded_through": "x", "at": "2026-11-28T11:25:00Z"},
+        {"kind": "new work", "source": LOG, "work": EVIL, "work_title": EVIL, "part": bad_part, "who": EVIL, "agent_name": EVIL, "recorded_through": EVIL, "at": "2026-11-28T11:25:00Z"},
+        {"kind": "new file", "source": LOG, "work": EVIL, "work_title": EVIL, "file_id": "f", "file": EVIL, "who": EVIL, "agent_name": EVIL, "recorded_through": "x", "at": "2026-11-28T11:25:00Z"},
         {"kind": "file changed on this laptop", "source": EVIL, "file": EVIL, "at": "2026-11-28T11:27:00Z"}], files_missing=[EVIL])
     s["parts"] = [bad_part]
     broken = step(2, "s2", "b", "broken by a cut", reasons=[dict(BROKEN_REASON, part=bad_part, within=bad_part, culprit=bad_part, cut_part=bad_part,
