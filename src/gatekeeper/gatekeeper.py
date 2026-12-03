@@ -1122,12 +1122,14 @@ class Gatekeeper:
         for both, so they get the same checks in the same order. Step is `slip` (the person's
         slip does not back it) or `invalid`. (The demo-only tampered gatekeeper overrides this
         for local writes.)"""
-        noun = "change"
+        noun, with_article = "change", "a change"
         if isinstance(action, actions.PersonStatement):
-            noun = "demo step or run" if isinstance(st, (demo.DemoSteps, demo.DemoRun)) \
-                else "event or answers list"
+            if isinstance(st, (demo.DemoSteps, demo.DemoRun)):
+                noun, with_article = "demo step or run", "a demo step or run"
+            else:
+                noun, with_article = "event or answers", "an event or answers list"
         if slip is None or not slip.is_person:
-            return ("slip", f"a helper cannot sign a {noun}",
+            return ("slip", f"a helper cannot sign {with_article}",
                     f"{helper} is not a person: its slip holds no passkey, so nothing it signs "
                     f"can be a person's {noun}.")
         if st.person != helper:

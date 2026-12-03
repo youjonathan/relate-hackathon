@@ -33,8 +33,8 @@ MAX_MARKS = 100
 ADDRESS_MAX = 500
 DEADLINE_WORDS_MAX = 200
 
-NEEDED_KINDS = ("Idea", "Choice", "Person", "Demo", "DemoStep", "Event", "ScoringLine",
-                "RequiredItem", "Answers", "Mark")
+NEEDED_KINDS = ("Event", "ScoringLine", "RequiredItem", "Answers", "Mark", "Idea", "Choice",
+                "Person", "Demo", "DemoStep")
 NEEDED_LINKS = (
     ("SUPERSEDES", "Event", "Event"), ("SUPERSEDES", "Answers", "Answers"),
     ("RECORDED_BY", "Event", "Person"), ("RECORDED_BY", "Answers", "Person"),
@@ -195,23 +195,23 @@ def build_event(person: str, copy: str, event: str, name: str, sources, lines, i
     each in the order shown (not sorted). Raises `DemoError` if the arguments are not a
     well-formed statement."""
     try:
-        return _built(EventStatement(
+        st = EventStatement(
             person, copy, event, replaces, name, deadline, deadline_words,
-            tuple(SourceEntry(*(str(x) if not isinstance(x, str) else x for x in s))
-                  for s in sources),
-            tuple(LineEntry(*l) for l in lines), tuple(ItemEntry(*i) for i in items)))
+            tuple(SourceEntry(*s) for s in sources), tuple(LineEntry(*l) for l in lines),
+            tuple(ItemEntry(*i) for i in items))
     except TypeError:
         raise DemoError("a source, line or item has the wrong number of parts") from None
+    return _built(st)
 
 
 def build_answers(person: str, copy: str, answers: str, idea: str, event: str, marks,
                   replaces: str = "") -> str:
     """The canonical text of an answers list. `marks` is a list of `(thing id, target id)`."""
     try:
-        return _built(AnswersStatement(person, copy, answers, idea, event, replaces,
-                                       tuple((t, g) for t, g in marks)))
+        pairs = tuple((t, g) for t, g in marks)
     except (TypeError, ValueError):
         raise DemoError("a mark is a pair of ids") from None
+    return _built(AnswersStatement(person, copy, answers, idea, event, replaces, pairs))
 
 
 def _oneline(value, what: str, limit: int = MAX_TEXT, blank_ok: bool = False) -> str:
