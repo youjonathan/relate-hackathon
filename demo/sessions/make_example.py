@@ -30,7 +30,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import changes, gatekeeper as gk_module, keys, passkeys, session, slips, team_example as ex
+from gatekeeper import actions, changes, hooks, gatekeeper as gk_module, keys, passkeys, session, slips, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -50,6 +50,7 @@ HELPER_ALLOW = [
     "add Work (title)", "add File (path)", "add Heard (at)", "add Agent (name, tool)",
     "link Work SERVES Choice", "link Work CHANGED File", "link Heard OF Version",
     "link Agent HEARD Heard", "link Agent TOOK Work", "link Choice NEEDS Choice",
+    "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
 ]
 IDEA_TITLE = ex.IDEA_TITLE
 V1_SENTENCE = "Volunteers pick food-bank shifts on a calendar, in an app."  # the design's words
@@ -88,6 +89,17 @@ V2_DROP_REASONS = [
      "The calendar goes too"),
     ("drag-to-swap", "Dropped with Calendar view.", ""),
     ("google-sign-in", "Volunteers are known by their phone number now.", "we don't need Google sign-in at all"),
+]
+# What the two Claude Code helpers on Priya's laptop say back about version 2, each in its own
+# words (at most 200 characters, one line): (agent, time on the script's clock, the line).
+# The lines are written here, for the example; no real helper wrote them. The Codex and OpenCode
+# helpers say nothing: the say-back command is for Claude Code helpers only.
+SAID_BACK = [
+    ("priya-claude-1", "11:02:19",
+     "Drag-to-swap went with Calendar view, so my task is gone; I am stopping and leaving its files as they are."),
+    ("priya-claude-2", "11:02:24",
+     "The dashboard stays, but Google sign-in is gone; I am taking the sign-in check out of app.py "
+     "and listing volunteers by phone number."),
 ]
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
@@ -267,6 +279,14 @@ def build(work: Path, target: Path) -> Path:
                                             "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v2"})
                         s.do(copy, {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})
                         s.do(copy, {"action": "add_link", "link": "HEARD", "from_id": ids[aid], "to_id": heard})
+            # 11:02:19 and 11:02:24 the two Claude Code helpers on Priya's laptop each say back, in their
+            # own words, what version 2 means for their task (item id as `say-back` makes it)
+            for aid, hms, line in SAID_BACK:
+                s.at(hms)
+                said = actions.id_prefix("SaidBack", "priya") + hooks.sha16(ids[aid], v2)
+                s.do("priya", {"action": "add_item", "kind": "SaidBack", "item_id": said, "fields": {"line": line}})
+                s.do("priya", {"action": "add_link", "link": "SAID", "from_id": ids[aid], "to_id": said})
+                s.do("priya", {"action": "add_link", "link": "OF", "from_id": said, "to_id": v2})
             s.swap()
             # 11:08:00 Theo's first helper comes back and hears version 2, six minutes after it was
             # signed; it does no work in between (the time is made for the example)

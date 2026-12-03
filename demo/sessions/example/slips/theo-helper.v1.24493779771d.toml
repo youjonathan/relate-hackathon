@@ -13,4 +13,7 @@ allow = [
   "link Agent HEARD Heard",
   "link Agent TOOK Work",
   "link Choice NEEDS Choice",
+  "add SaidBack (line, at)",
+  "link Agent SAID SaidBack",
+  "link SaidBack OF Version",
 ]

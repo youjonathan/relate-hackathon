@@ -30,6 +30,10 @@ named_by = "path"
 [kinds.Heard]
 fields = ["at"]
 
+# a helper's own words on what a heard version means for its task; shown to people only
+[kinds.SaidBack]
+fields = ["line", "at"]
+
 # a teammate who can sign
 [kinds.Person]
 fields = ["name"]
@@ -40,7 +44,7 @@ named_by = "name"
 fields = ["name", "tool"]
 
 [links]
-OF        = [["Version", "Idea"], ["Heard", "Version"]]
+OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"]]
 REPLACES  = [["Version", "Version"]]
 PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
 DROPS     = [["Version", "Choice"]]
@@ -49,6 +53,7 @@ SERVES    = [["Work", "Choice"]]
 TOOK      = [["Agent", "Work"]]
 CHANGED   = [["Work", "File"]]
 HEARD     = [["Agent", "Heard"]]
+SAID      = [["Agent", "SaidBack"]]
 SIGNED_BY = [["Version", "Person"]]
 WORKS_FOR = [["Agent", "Person"]]
 
