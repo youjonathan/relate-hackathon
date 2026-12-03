@@ -237,7 +237,7 @@ def test_play_keeps_to_its_pace_on_a_fake_clock(tmp_path):
     first = t("11:00:00")
     for at, stamp in stamps:
         assert at == pytest.approx(pace.wall(first, t(stamp)), abs=1e-6)
-    assert now[0] == pytest.approx(33.5)  # 90/20 + 10 + 380/20 = 4.5 + 10 + 19 (the last record is at 11:08:00)
+    assert now[0] == pytest.approx(87.5)  # 90/20 + 10 + 1460/20 = 4.5 + 10 + 73 (the last record is at 11:26:00)
 
 
 @pytest.mark.realtime  # measures the real clock: run with `pytest -m realtime`
