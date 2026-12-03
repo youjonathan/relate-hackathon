@@ -180,7 +180,7 @@ def test_the_suggest_button_is_there_only_when_the_server_says_a_key_is_set():
 
 
 def test_suggest_posts_the_page_fills_the_rows_and_names_what_was_left_out():
-    sug = {"ok": True, "id": "suggestion-1", "source": "a", "sha256": "0" * 64, "name": "Relate Hackathon",
+    sug = {"ok": True, "id": "suggestion-1", "source": "a", "sha256": "0" * 64, "name": "Rules",
            "deadline": {"words": "Dec 11, 2026 @ 6:00pm PST", "utc": "2026-12-12T02:00:00Z"},
            "lines": [{"name": "Usefulness", "points": "20", "words": "Usefulness (20 points): How useful it is."}],
            "items": [{"words": "A short video."}],
@@ -197,7 +197,7 @@ def test_suggest_posts_the_page_fills_the_rows_and_names_what_was_left_out():
     p = json.loads(json.dumps(run(answer(event_=None), [click("start-edit"), type_into("paste:a", RULES),
                                                          click("suggest", key="a"), payload()], key=True,
                                   extra={"/api/event/suggest": sug})["steps"][-1]["value"]))
-    assert p["name"] == "Relate Hackathon" and p["deadline"] == "2026-12-12T02:00:00Z"
+    assert p["name"] == "Rules" and p["deadline"] == "2026-12-12T02:00:00Z"
     assert p["lines"] == [{"source": "a", "name": "Usefulness", "points": "20", "words": "Usefulness (20 points): How useful it is."}]
     assert p["items"] == [{"source": "a", "words": "A short video."}]
 
