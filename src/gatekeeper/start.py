@@ -738,11 +738,11 @@ def run(args) -> int:
         make_copy(home, copy_name, pub_path)
     copy = Copy.open(home.copy)
     make_graph_once(copy)
+    origin = f"http://localhost:{port}"
+    person_slip = person_slip_of(copy, person, origin)   # before anything starts or is saved: one for another address stops here
     if saved != state:
         write_json(home.state, state)
-    origin = f"http://localhost:{port}"
 
-    person_slip = person_slip_of(copy, person, origin)   # before anything starts: one for another address stops here
     started_page = False
     if page_running is None:
         page_running = start_page_server(home, port, person)

@@ -1,0 +1,60 @@
+=== first run: start --person maya --key /private/tmp/start-check-fxz0qsx5/owner/owner.key --home /private/tmp/start-check-fxz0qsx5/kit --no-open ===
+No owner key at /private/tmp/start-check-fxz0qsx5/owner/owner.key yet. It will be made now, protected by a passphrase you type twice.
+Nothing shows as you type. You will be asked for it again each time something new must be signed.
+New passphrase for the owner key: 
+Same passphrase again: 
+Made the owner key at /private/tmp/start-check-fxz0qsx5/owner/owner.key (key id 0cb971513e599c82).
+Made the copy maya-laptop at /private/tmp/start-check-fxz0qsx5/kit/copy with the team's kinds.
+Started the page server at http://localhost:8770/ (process id 37509).
+Next: make your passkey. Open http://localhost:8770/#/new in your browser and choose "Make a passkey for this laptop".
+(--no-open: nothing was opened for you.)
+Waiting for it. Press Ctrl-C to stop; the next run carries on from here.
+The passkey that was made has the fingerprint:  334b 68f2 9249 bac9
+Does the page show the same fingerprint? (yes/no) yes
+Owner key passphrase (signs this laptop's slips): 
+Signed and installed the slip for maya.
+Signed and installed the slip for maya-laptop-helper.
+Started up for maya-laptop-helper (process id 37577).
+Installed the hooks in 2 working folder(s).
+
+Ready. The kit is running for maya on this laptop.
+
+  The app:         http://localhost:8770/   (the New change screen: http://localhost:8770/#/new)
+  up (gatekeeper): running, process id 37577
+  Page server:     running, process id 37509
+  The copy folder: /private/tmp/start-check-fxz0qsx5/kit/copy
+  Hooks:           2 of 2 working folders of /private/tmp/start-check-fxz0qsx5/project, in tell mode
+  Logs:            /private/tmp/start-check-fxz0qsx5/kit/logs
+
+Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you.
+
+What a helper does next. Before it works, it takes a task, with this command in its working folder:
+  PYTHONPATH=/Users/jonathanyou/Projects/relate-hackathon-wt/start-e2e/src /Users/jonathanyou/Projects/relate-hackathon/.venv/bin/python -m gatekeeper.hooks claim --copy /private/tmp/start-check-fxz0qsx5/kit/copy --choice PART_ID "task title"
+A helper's work is recorded only after it has taken a task this way.
+
+To stop everything this started: /Users/jonathanyou/Projects/relate-hackathon-wt/start-e2e/start --home /private/tmp/start-check-fxz0qsx5/kit --stop
+After a restart of this laptop, run the same command again, from /private/tmp/start-check-fxz0qsx5/project: /Users/jonathanyou/Projects/relate-hackathon-wt/start-e2e/start --home /private/tmp/start-check-fxz0qsx5/kit
+
+=== second run: start --person maya --key /private/tmp/start-check-fxz0qsx5/owner/owner.key --home /private/tmp/start-check-fxz0qsx5/kit --no-open ===
+
+Ready. The kit is running for maya on this laptop.
+
+  The app:         http://localhost:8770/   (the New change screen: http://localhost:8770/#/new)
+  up (gatekeeper): running, process id 37577
+  Page server:     running, process id 37509
+  The copy folder: /private/tmp/start-check-fxz0qsx5/kit/copy
+  Hooks:           2 of 2 working folders of /private/tmp/start-check-fxz0qsx5/project, in tell mode
+  Logs:            /private/tmp/start-check-fxz0qsx5/kit/logs
+
+Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you.
+
+What a helper does next. Before it works, it takes a task, with this command in its working folder:
+  PYTHONPATH=/Users/jonathanyou/Projects/relate-hackathon-wt/start-e2e/src /Users/jonathanyou/Projects/relate-hackathon/.venv/bin/python -m gatekeeper.hooks claim --copy /private/tmp/start-check-fxz0qsx5/kit/copy --choice PART_ID "task title"
+A helper's work is recorded only after it has taken a task this way.
+
+To stop everything this started: /Users/jonathanyou/Projects/relate-hackathon-wt/start-e2e/start --home /private/tmp/start-check-fxz0qsx5/kit --stop
+After a restart of this laptop, run the same command again, from /private/tmp/start-check-fxz0qsx5/project: /Users/jonathanyou/Projects/relate-hackathon-wt/start-e2e/start --home /private/tmp/start-check-fxz0qsx5/kit
+
+=== stop: start --home /private/tmp/start-check-fxz0qsx5/kit --stop ===
+The page server: stopped (process id 37509).
+up: stopped (process id 37577).

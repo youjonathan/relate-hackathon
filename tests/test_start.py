@@ -140,13 +140,22 @@ class World:
         self.runs = []
         self.decoys = []
 
+    def use_default_home(self):
+        """No --home on any run: the home is the one the command works out from the project's folder."""
+        digest = hashlib.sha256(str(self.project).encode()).hexdigest()[:8]
+        self.home = self.fake_home / ".local" / "share" / "relate-hackathon" / f"project-{digest}"
+        self.copy_dir = self.home / "copy"
+        self.default_home = True
+
+    default_home = False
+
     @property
     def args(self):
-        return ["--person", PERSON, "--key", str(self.key), "--home", str(self.home), "--port", str(self.port),
-                "--no-open"]
+        home = [] if self.default_home else ["--home", str(self.home)]
+        return ["--person", PERSON, "--key", str(self.key), *home, "--port", str(self.port), "--no-open"]
 
-    def run(self, extra=(), args=None):
-        r = Run((args if args is not None else self.args) + list(extra), self.project, self.fake_home)
+    def run(self, extra=(), args=None, cwd=None):
+        r = Run((args if args is not None else self.args) + list(extra), cwd or self.project, self.fake_home)
         self.runs.append(r)
         return r
 
@@ -471,3 +480,249 @@ def test_a_wrong_passphrase_signs_nothing_and_the_next_run_carries_on(world):
     code, out2 = r2.finish()
     assert code == 0, out2
     assert set(world.pids()) == {"page", "up"}
+
+
+# ---- the fingerprint comparison with more than one request ------------------------------------------------------
+
+def two_keys(same_first_group=False):
+    """Two software passkeys; with `same_first_group` two whose fingerprints start alike (found by trying)."""
+    if not same_first_group:
+        return passkeys.SoftwarePasskey(), passkeys.SoftwarePasskey()
+    seen = {}
+    while True:
+        k = passkeys.SoftwarePasskey()
+        first = passkeys.key_fingerprint(k.public_key_spki_der).split()[0]
+        if first in seen:
+            return seen[first], k
+        seen[first] = k
+
+
+def first_group(passkey) -> str:
+    return passkeys.key_fingerprint(passkey.public_key_spki_der).split()[0]
+
+
+def start_with_two_requests(world, mine, other):
+    world.make_owner_key()
+    r = world.run()
+    r.expect("Waiting for it.")
+    world.admit(other)    # a program on the laptop posted its own request first
+    world.admit(mine)
+    r.expect("Type the first four characters of the fingerprint your page shows:")
+    for k in (mine, other):
+        assert passkeys.key_fingerprint(k.public_key_spki_der) in r.seen   # every request is listed
+    assert "(yes/no)" not in r.seen
+    return r
+
+
+def test_with_two_requests_the_group_the_person_types_admits_only_that_one(world):
+    mine, other = two_keys()
+    r = start_with_two_requests(world, mine, other)
+    r.send(first_group(mine))
+    r.expect("Owner key passphrase")
+    r.send(PASSPHRASE)
+    code, out = r.finish()
+    assert code == 0, out
+    slip = copy_mod.load_slipbook(Copy.open(world.copy_dir))[0].current(PERSON)
+    assert slip.passkey == passkeys.b64u_encode(mine.public_key_spki_der)   # not the newest, not the first: the one typed
+
+
+def test_with_two_requests_a_wrong_group_admits_nothing(world):
+    mine, other = two_keys()
+    r = start_with_two_requests(world, mine, other)
+    r.send("zzzz" if first_group(mine) != "zzzz" else "yyyy")
+    code, out = r.finish()
+    flat = " ".join(out.split())
+    assert code == 1 and "Nothing was admitted" in flat and "is not the first four characters of any" in flat
+    assert "Owner key passphrase" not in out and list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
+
+
+def test_with_two_requests_that_start_alike_the_typed_group_cannot_tell_them_apart_and_admits_nothing(world):
+    mine, other = two_keys(same_first_group=True)
+    r = start_with_two_requests(world, mine, other)
+    r.send(first_group(mine))
+    code, out = r.finish()
+    flat = " ".join(out.split())
+    assert code == 1 and "starts more than one of those fingerprints" in flat and "Nothing was admitted" in flat
+    assert "Owner key passphrase" not in out and list(Copy.open(world.copy_dir).slips_dir.iterdir()) == []
+
+
+def test_one_request_that_is_not_the_persons_is_caught_because_the_page_shows_another_fingerprint(world):
+    world.make_owner_key()
+    r = world.run()
+    r.expect("Waiting for it.")
+    world.admit(passkeys.SoftwarePasskey())   # the only request is not the key the person's page made
+    r.expect("(yes/no)")
+    r.send("no")
+    code, out = r.finish()
+    assert code == 1 and "Nothing was admitted" in " ".join(out.split())
+
+
+# ---- the run from other folders, the stop line, ports, the passphrase -----------------------------------------
+
+def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit_and_changes_nothing(world):
+    world.use_default_home()
+    out = first_run(world, passkeys.SoftwarePasskey())
+    sub = world.project / "sub"
+    sub.mkdir()
+    watched = [world.home / "start.json", world.home / "pageserver.json", world.project / SETTINGS, world.second / SETTINGS]
+    before, before_tree, pids = {str(p): p.read_bytes() for p in watched}, tree(world.fake_home), world.pids()
+    for folder in (sub, world.second):
+        code, again = world.run(cwd=folder).finish(timeout=90)
+        assert code == 0, again
+        assert "Started" not in again and "passphrase" not in again.lower() and closing(again) == closing(out)
+    assert {str(p): p.read_bytes() for p in watched} == before and world.pids() == pids
+    assert tree(world.fake_home) == before_tree   # no second home, no second kit
+    assert not (sub / ".claude").exists()
+    assert len(list((world.fake_home / ".local" / "share" / "relate-hackathon").iterdir())) == 1
+    # the stop line and the restart line, pasted into a terminal in another folder, work
+    words = closing(out)
+    stop_line = next(l for l in words.splitlines() if l.startswith("To stop everything")).split("): ", 1)[1]
+    assert f"--home {world.home}" in stop_line
+    restart = next(l for l in words.splitlines() if l.startswith("After a restart")).split("): ", 1)[1]
+    assert f"cd {world.project} && " in restart and f"--home {world.home}" in restart
+    elsewhere = Path(tempfile.mkdtemp(prefix="elsewhere-", dir="/tmp"))
+    try:
+        done = subprocess.run(stop_line, shell=True, cwd=elsewhere, env={**ENV, "HOME": str(world.fake_home)},
+                              capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "The page server: stopped" in done.stdout and "up: stopped" in done.stdout
+    finally:
+        shutil.rmtree(elsewhere, ignore_errors=True)
+
+
+def test_a_port_outside_1_to_65535_is_one_plain_line_before_anything_is_made(world):
+    for port in ("70000", "-5", "0"):
+        code, out = world.run(args=["--person", PERSON, "--key", str(world.key), "--home", str(world.home),
+                                    f"--port={port}", "--no-open"]).finish()
+        assert code == 1 and "is not a port number" in out and "Traceback" not in out, out
+        assert not world.home.exists() and not world.key.parent.exists()
+
+
+def test_an_empty_passphrase_at_the_signing_prompt_counts_as_one_wrong_try(world):
+    world.make_owner_key()
+    r = world.run()
+    r.expect("Waiting for it.")
+    world.admit(passkeys.SoftwarePasskey())
+    r.expect("(yes/no)")
+    r.send("yes")
+    r.expect("Owner key passphrase")
+    r.send("")
+    r.expect("counts as one wrong try")
+    r.expect("Owner key passphrase")
+    r.send(PASSPHRASE)
+    code, out = r.finish()
+    assert code == 0 and "cannot read the owner key" not in out, out
+
+
+def test_a_person_slip_for_another_page_address_is_not_ready_and_nothing_is_saved(world):
+    passkey = passkeys.SoftwarePasskey()
+    first_run(world, passkey)
+    saved = (world.home / "start.json").read_bytes()
+    (world.home / "start.json").unlink()
+    pids = world.pids()
+    other_port = free_port()
+    code, out = world.run(args=["--person", PERSON, "--key", str(world.key), "--home", str(world.home),
+                                "--port", str(other_port), "--no-open"]).finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code == 1 and "Ready" not in out and f"is for http://localhost:{world.port}" in flat
+    assert f"this page is at http://localhost:{other_port}" in flat and f"--port {world.port}" in flat
+    assert not (world.home / "start.json").exists() and world.pids() == pids
+    (world.home / "start.json").write_bytes(saved)
+
+
+# ---- the page server started and then interrupted ---------------------------------------------------------------
+
+def test_an_interrupt_while_the_page_server_starts_stops_it_and_its_process_id_was_kept_at_once(tmp_path, monkeypatch):
+    home = start.Home(tmp_path / "kit")
+    home.root.mkdir()
+    home.logs.mkdir()
+    seen = {}
+
+    def fake_spawn(argv, log_path, cwd):
+        return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+
+    def interrupted(check, seconds, step=0.2):
+        seen["file"] = json.loads(home.page.read_text())   # kept before the wait began
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(start, "spawn", fake_spawn)
+    monkeypatch.setattr(start, "wait_until", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        start.start_page_server(home, 8799, PERSON)
+    pid = seen["file"]["pid"]
+    try:
+        assert seen["file"]["up"] is True and seen["file"]["port"] == 8799
+        assert start.pid_gone(pid)   # stopped, not left running
+        assert json.loads(home.page.read_text())["up"] is False
+    finally:
+        if not start.pid_gone(pid):
+            os.kill(pid, signal.SIGKILL)
+
+
+# ---- plain lines instead of tracebacks ---------------------------------------------------------------------------
+
+ORIGIN = "http://localhost:8770"
+
+
+def request_file(folder, passkey, name=PERSON, **over):
+    body = {"passkey": passkeys.b64u_encode(passkey.public_key_spki_der),
+            "credential": passkeys.b64u_encode(passkey.credential_id), "origin": ORIGIN, **over}
+    folder.mkdir(exist_ok=True)
+    path = folder / f"{name}-{passkeys.key_fingerprint(passkey.public_key_spki_der).replace(' ', '')}.json"
+    path.write_text(json.dumps(body))
+    return path
+
+
+def a_copy(tmp_path):
+    private, public = keys.generate_keypair()
+    keys.save_public_key(public, tmp_path / "owner.pub")
+    copy_mod.init_copy(tmp_path / "copy", "maya-laptop", tmp_path / "owner.pub", unsigned_team_kinds())
+    return Copy.open(tmp_path / "copy")
+
+
+def test_a_hand_made_request_with_bad_credential_characters_is_a_plain_line_naming_the_file(tmp_path):
+    copy = a_copy(tmp_path)
+    bad = request_file(copy.root / "admission", passkeys.SoftwarePasskey(), credential="not base64 !!")
+    with pytest.raises(start.StartError) as e:
+        start.read_admission(bad, ORIGIN)
+    assert str(bad) in str(e.value) and "may delete that file" in str(e.value) and "nothing was admitted" in str(e.value)
+
+
+def test_an_invalid_newer_request_is_named_and_the_good_one_still_comes_back(tmp_path, capsys):
+    copy = a_copy(tmp_path)
+    good = request_file(copy.root / "admission", passkeys.SoftwarePasskey())
+    time.sleep(0.05)
+    bad = request_file(copy.root / "admission", passkeys.SoftwarePasskey(), origin="http://localhost:1")
+    found = start.wait_for_admission(copy, PERSON, ORIGIN, 5)
+    assert [f[0] for f in found] == [good]
+    said = capsys.readouterr().out
+    assert str(bad) in said and "may delete that file" in said
+    good.unlink()
+    with pytest.raises(start.StartError) as e:   # only the invalid one is left
+        start.wait_for_admission(copy, PERSON, ORIGIN, 5)
+    assert str(bad) in str(e.value) and "may delete that file" in str(e.value)
+
+
+def test_an_unreadable_helper_key_in_the_copy_is_a_plain_line(tmp_path):
+    copy = a_copy(tmp_path)
+    (copy.keys_dir / f"{PERSON}.key").write_text("this is not a key")
+    with pytest.raises(start.StartError) as e:
+        start.carrier_public_b64(copy, PERSON)
+    assert "not a readable private key" in str(e.value) and "nothing was signed or changed" in str(e.value)
+
+
+def test_a_process_that_ends_between_the_check_and_the_stop_is_a_stop_not_a_traceback(tmp_path, monkeypatch, capsys):
+    home = start.Home(tmp_path / "kit")
+    home.root.mkdir()
+    start.write_json(home.page, {"up": True, "pid": 2 ** 22 + 12345, "port": 1, "copy": str(home.copy)})
+    real_kill = os.kill
+    monkeypatch.setattr(start, "page_pid", lambda h: 2 ** 22 + 12345)
+
+    def kill(pid, sig):
+        if sig == 15:
+            raise ProcessLookupError
+        return real_kill(pid, sig)
+
+    monkeypatch.setattr(os, "kill", kill)
+    assert start.stop_everything(home) == 0
+    assert "The page server: stopped" in capsys.readouterr().out
