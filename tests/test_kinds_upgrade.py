@@ -1,0 +1,582 @@
+"""A kinds upgrade (docs/kinds.md, "Taking a newer kinds file"): a copy made with older kinds takes a
+newer file that only adds, by an owner-signed record in its change log that every other copy
+re-checks. The passkeys are software passkeys (`passkeys.SoftwarePasskey`): they show the checks work,
+not that a real passkey protects anyone."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import cli, keys, kinds as kinds_mod, kindsupgrade, passkeys, permissions, session, slips, start
+from gatekeeper.changes import build_statement
+from gatekeeper.copy import Copy, CopyError, init_copy, install_slip, store_helper_key
+from gatekeeper.gatekeeper import Gatekeeper
+from gatekeeper.records import parse_record
+from gatekeeper.store import same_snapshot
+from gatekeeper.sync import export_records, pull
+from test_changes import HELPER_ALLOW, ORIGIN, b64
+from test_three_copies import COPIES, HELPER, IDEA, PERSON, V1, V2, Trio
+
+REPO = Path(__file__).resolve().parent.parent
+TEAM_FILE = REPO / "kinds" / "team.toml"
+OLD_COMMIT = "b7cd6ca"  # the code before kinds upgrades existed
+
+
+# ---- the kinds files used here -----------------------------------------------------------------
+
+def newer_text(signed: bool = False) -> str:
+    """kinds/team.toml plus one test-only kind (Remark) and link (ABOUT), and Remark on OF."""
+    text = TEAM_FILE.read_text()
+    text = text.replace("\n[links]\n", '\n[kinds.Remark]\nfields = ["text"]\n\n[links]\nABOUT     = [["Remark", "Idea"]]\n', 1)
+    text = text.replace('OF        = [["Version", "Idea"],', 'OF        = [["Remark", "Version"], ["Version", "Idea"],', 1)
+    if signed:
+        text = text.replace('kinds = ["Idea",', 'kinds = ["Remark", "Idea",', 1)
+        text = text.replace('links = [\n', 'links = [\n  ["ABOUT", "Remark", "Idea"],\n', 1)
+    kinds_mod.loads(text.encode())  # a file the loader accepts
+    return text
+
+
+def toml(name="demo", add_only=True, kinds=None, links=None, signed_kinds=("A",),
+         signed_links=(("L", "A", "B"),)) -> bytes:
+    kinds = kinds if kinds is not None else {"A": (["x", "y"], None), "B": (["n"], "n")}
+    links = links if links is not None else {"L": [["A", "B"]], "M": [["A", "A"]]}
+    out = [f'name = "{name}"', f"add_only = {str(add_only).lower()}"]
+    for kind, (fields, named_by) in kinds.items():
+        out += [f"[kinds.{kind}]", "fields = " + json.dumps(fields)]
+        if named_by:
+            out.append(f'named_by = "{named_by}"')
+    out.append("[links]")
+    out += [f"{link} = {json.dumps(pairs)}" for link, pairs in links.items()]
+    out += ["[signed]", "kinds = " + json.dumps(list(signed_kinds)),
+            "links = " + json.dumps([list(t) for t in signed_links])]
+    return "\n".join(out).encode()
+
+
+BASE = kinds_mod.loads(toml())
+
+
+def problems_of(**changes) -> list[str]:
+    return kindsupgrade.problems(BASE, kinds_mod.loads(toml(**changes)))
+
+
+# ---- the rule: only adds ------------------------------------------------------------------------
+
+def test_a_file_that_only_adds_is_taken_and_described():
+    new = kinds_mod.loads(toml(
+        kinds={"A": (["x", "y"], None), "B": (["n"], "n"), "C": (["t", "u"], None)},
+        links={"L": [["A", "B"], ["B", "A"]], "M": [["A", "A"]], "N": [["C", "A"]]},
+        signed_kinds=("A", "C"), signed_links=(("L", "A", "B"), ("N", "C", "A"))))
+    assert kindsupgrade.problems(BASE, new) == []
+    lines = kindsupgrade.additions(BASE, new)
+    assert "new kind C: fields t, u" in lines
+    assert "new link N: C to A" in lines and "link L also joins B to A" in lines
+    assert any("C" in l and "signed" in l for l in lines)
+
+
+@pytest.mark.parametrize("changes, words", [
+    (dict(kinds={"A": (["x", "y"], None)}, links={"M": [["A", "A"]]}, signed_links=()), "kind B is removed or renamed"),
+    (dict(kinds={"A": (["x", "y"], None), "B2": (["n"], "n")},
+          links={"L": [["A", "B2"]], "M": [["A", "A"]]}, signed_links=()), "kind B is removed or renamed"),
+    (dict(links={"L": [["A", "B"]], "M2": [["A", "A"]]}), "link M is removed or renamed"),
+    (dict(links={"L": [["A", "B"]], "M": []}), "the pair A to A is taken from link M"),
+    (dict(kinds={"A": (["x", "y", "z"], None), "B": (["n"], "n")}), "field z is added to the existing kind A"),
+    (dict(kinds={"A": (["x"], None), "B": (["n"], "n")}), "field y is taken from the kind A"),
+    (dict(kinds={"A": (["x", "y"], None), "B": (["n"], None)}), "named_by of B changes"),
+    (dict(name="other"), "the file's name changes"),
+    (dict(add_only=False), "add_only changes"),
+    (dict(signed_kinds=()), "kind A is taken out of [signed]"),
+    (dict(signed_links=()), "L from A to B is taken out of [signed]"),
+    (dict(signed_kinds=("A", "B")), "the existing kind B is newly put in [signed]"),
+    (dict(signed_links=(("L", "A", "B"), ("M", "A", "A"))), "M from A to A is newly put in [signed]"),
+])
+def test_each_change_that_does_more_than_add_is_refused_and_named(changes, words):
+    found = problems_of(**changes)
+    assert any(words in p for p in found), found
+
+
+# ---- a trio of copies on the team's kinds -------------------------------------------------------
+
+@pytest.fixture
+def trio(tmp_path):
+    t = Trio(tmp_path)
+    t.newer = tmp_path / "newer.toml"
+    t.newer.write_text(newer_text())
+    try:
+        yield t
+    finally:
+        t.close()
+
+
+def upgrade(trio, copy="laptop", text=None, key=None):
+    data = (text if text is not None else newer_text()).encode()
+    return trio.gk[copy].upgrade_kinds(data, key if key is not None else trio.owner)
+
+
+def v2_slip(name, copy, public, extra=("add Remark (text)", "link Remark OF Version")) -> bytes:
+    lines = "".join(f'  "{a}",\n' for a in [*HELPER_ALLOW, *extra])
+    return (f'helper = "{name}"\nversion = 2\nkey = "{b64(public)}"\ncopy = "{copy}"\n'
+            f"allow = [\n{lines}]\n").encode()
+
+
+def install_v2(trio, copies=COPIES):
+    """Each helper's version 2 slip, which allows Remark: only possible once the kinds are in force."""
+    for target in copies:
+        for c in COPIES:
+            data = v2_slip(HELPER[c], c, trio.helper_key[c][1])
+            install_slip(Copy.open(trio.dirs[target]), data, keys.sign(trio.owner, data))
+        trio.gk[target].reload_slips()
+
+
+def remark(trio, copy, n="r1", text="hello"):
+    return trio.gk[copy].submit(HELPER[copy], {
+        "action": "add_item", "kind": "Remark", "item_id": f"remark-{copy}-{n}", "fields": {"text": text}})
+
+
+def sign_version(trio, copy, version, replaces, adds=()):
+    trio.change(copy, build_statement(
+        PERSON[copy], copy, version, IDEA, f"sentence of {version}", "a reason", replaces, [], [], adds,
+        "Shift Match" if not replaces else None))
+
+
+def test_the_upgrade_is_an_owner_signed_record_and_the_kinds_are_in_force(trio):
+    before = Copy.open(trio.dirs["laptop"])
+    assert "Remark" not in before.kinds.fields and before.upgrades == 0
+    out = upgrade(trio)
+    assert out.outcome == "accepted" and out.seq == 1 and "new kind Remark" in out.reason
+    record = trio.gk["laptop"].own_records()[0]
+    assert record["helper"] == "owner" and record["action"]["action"] == "upgrade_kinds"
+    assert record["action"]["from_sha256"] == before.kinds.sha256
+    after = Copy.open(trio.dirs["laptop"])
+    assert "Remark" in after.kinds.fields and after.upgrades == 1
+    assert after.born.sha256 == before.kinds.sha256  # kinds.toml and copy.toml stay as made
+    assert (trio.dirs["laptop"] / "copy.toml").read_text().count(before.kinds.sha256) == 1
+    install_v2(trio, ["laptop"])
+    assert remark(trio, "laptop").outcome == "accepted"
+    # again, and a file that does more than add, are plain refusals; nothing is logged
+    assert upgrade(trio).headline == "already in force"
+    bigger = newer_text().replace('fields = ["title", "text"]\n\n# one version', 'fields = ["title", "text", "more"]\n\n# one version', 1)
+    out = upgrade(trio, text=bigger)
+    assert out.outcome == "invalid" and "field more is added to the existing kind Idea" in out.reason
+    assert len(trio.gk["laptop"].own_records()) == 2
+
+
+def test_the_owner_key_is_required(trio):
+    other_owner, _ = keys.generate_keypair()
+    for key in (trio.helper_key["laptop"][0], trio.carrier["laptop"][0], other_owner):
+        out = upgrade(trio, key=key)
+        assert out.outcome == "refused" and out.headline == "not the owner's key"
+    assert trio.gk["laptop"].own_records() == []
+    assert "Remark" not in Copy.open(trio.dirs["laptop"]).kinds.fields
+
+
+def test_no_request_or_slip_can_reach_it(trio):
+    request = {"action": "upgrade_kinds", "kinds_text": newer_text(), "kinds_sha256": "0" * 64,
+               "from_sha256": "0" * 64}
+    out = trio.gk["laptop"].submit("laptop-helper", request)
+    assert out.outcome == "invalid"
+    assert trio.gk["laptop"].submit("owner", request).outcome == "invalid"
+    assert trio.gk["laptop"].own_records() == []
+    with pytest.raises(slips.SlipError):
+        slips.parse_grant("upgrade_kinds")
+
+
+def arrive(trio, receiver, origin="laptop"):
+    export_records(trio.gk[origin], trio.shared)
+    return trio.pull(receiver, [origin])
+
+
+def test_the_upgrade_arrives_on_a_second_copy_and_is_re_checked(trio):
+    upgrade(trio)
+    told = arrive(trio, "cloud")
+    assert [t.outcome for t in told] == ["received"]
+    kinds = Copy.open(trio.dirs["cloud"]).kinds
+    assert "Remark" in kinds.fields and ("Remark", "Idea") in kinds.links["ABOUT"]
+    assert trio.gk["cloud"].copy.kinds.sha256 == trio.gk["laptop"].copy.kinds.sha256  # running copy too
+    # the same upgrade again is already handled
+    assert [t.outcome for t in trio.pull("cloud", ["laptop"])] == ["skipped"]
+
+
+def test_a_hand_edited_upgrade_is_stopped_on_arrival(trio):
+    upgrade(trio)
+    export_records(trio.gk["laptop"], trio.shared)
+    line = json.loads((trio.shared / "laptop.jsonl").read_text().splitlines()[0])
+    tampered = json.loads(json.dumps(line))
+    tampered["action"]["kinds_text"] += "\n# edited\n"          # text changed, sha256 not
+    forged = json.loads(json.dumps(line))
+    extra = newer_text() + "\n[kinds.Sneaky]\nfields = [\"z\"]\n"
+    forged["action"] = kindsupgrade.make_action(extra, forged["action"]["from_sha256"])  # signature not redone
+    for bad in (tampered, forged):
+        (trio.shared / "laptop.jsonl").write_text(json.dumps(bad) + "\n")
+        told = trio.pull("cloud", ["laptop"])
+        assert [t.outcome for t in told] == ["stopped"]
+    assert "Remark" not in Copy.open(trio.dirs["cloud"]).kinds.fields
+
+
+def test_a_record_signed_by_a_helper_as_owner_is_not_a_record(trio):
+    upgrade(trio)
+    record = trio.gk["laptop"].own_records()[0]
+    for helper in ("laptop-helper",):
+        with pytest.raises(Exception):
+            parse_record({**record, "helper": helper})
+
+
+def test_a_copy_with_other_born_kinds_refuses_it_with_a_plain_reason(trio, tmp_path):
+    root = init_copy(tmp_path / "shopcopy", "shopcopy", tmp_path / "owner.pub")  # the shop's kinds
+    gk = Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05)
+    try:
+        upgrade(trio)
+        export_records(trio.gk["laptop"], trio.shared)
+        told = pull(gk, trio.shared)
+        assert [t.outcome for t in told] == ["refused"]
+        assert "other kinds" in told[0].reason
+        assert "Remark" not in Copy.open(root).kinds.fields
+    finally:
+        gk.close()
+
+
+def ahead_copy(trio, tmp_path):
+    """A copy born with the newer kinds; its helper `ahead-helper` may add a Remark."""
+    newer = tmp_path / "newer.toml"
+    root = init_copy(tmp_path / "ahead", "ahead", tmp_path / "owner.pub", newer)
+    key = keys.generate_keypair()
+    copy = Copy.open(root)
+    data = v2_slip("ahead-helper", "ahead", key[1], extra=("add Remark (text)",)).replace(b"version = 2", b"version = 1")
+    install_slip(copy, data, keys.sign(trio.owner, data))
+    store_helper_key(copy, "ahead-helper", key[0])
+    v1 = v2_slip("ahead-helper", "ahead", key[1], extra=()).replace(b"version = 2", b"version = 1")
+    return root, key, v1
+
+
+def test_a_record_that_uses_new_kinds_with_no_upgrade_behind_it_is_refused_and_stays_refused(trio, tmp_path):
+    root, key, v1 = ahead_copy(trio, tmp_path)
+    for c in COPIES:  # the others know the helper by a slip that names only old kinds
+        install_slip(Copy.open(trio.dirs[c]), v1, keys.sign(trio.owner, v1))
+        trio.gk[c].reload_slips()
+    ahead = Gatekeeper.open(root, lock_attempts=2, lock_wait=0.05)
+    try:
+        out = ahead.submit("ahead-helper", {"action": "add_item", "kind": "Remark",
+                                            "item_id": "remark-ahead-a1", "fields": {"text": "x"}})
+        assert out.outcome == "accepted", out
+        export_records(ahead, trio.shared)
+    finally:
+        ahead.close()
+    told = trio.pull("laptop", ["ahead"])
+    assert [t.outcome for t in told] == ["refused"]  # as today: no upgrade covers it
+    upgrade(trio)
+    trio.gk["laptop"].close()
+    trio.gk["laptop"] = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=2, lock_wait=0.05)  # replay
+    assert "remark-ahead-a1" not in json.dumps(trio.gk["laptop"].snapshot())
+    trio.gk["laptop"].close()
+    Gatekeeper.rebuild(trio.dirs["laptop"])
+    trio.gk["laptop"] = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=2, lock_wait=0.05)
+    snap = json.dumps(trio.gk["laptop"].snapshot())
+    assert "remark-ahead-a1" not in snap and "Refusal" in snap  # the refusal replays as it was
+
+
+def test_the_waiting_rule_holds_a_third_copys_record_until_the_upgrade_has_arrived(trio):
+    upgrade(trio)                                # laptop: record 1
+    export_records(trio.gk["laptop"], trio.shared)
+    assert [t.outcome for t in trio.pull("cloud", ["laptop"])] == ["received"]
+    install_v2(trio, ["cloud"])
+    assert remark(trio, "cloud").outcome == "accepted"   # the cloud's record names laptop 1 in its seen
+    cloud_record = trio.gk["cloud"].own_records()[0]
+    assert cloud_record["seen"] == {"laptop": 1}
+    export_records(trio.gk["cloud"], trio.shared)
+    # the phone reads the cloud's file first, before the laptop's upgrade
+    told = trio.pull("phone", ["cloud"])
+    assert [t.outcome for t in told] == ["waiting"] and told[0].waiting_for == (("laptop", 1),)
+    assert "Remark" not in Copy.open(trio.dirs["phone"]).kinds.fields
+    # the laptop's file arrives; then the slip that allows Remark; then the waiting record is taken
+    assert [t.outcome for t in trio.pull("phone", ["laptop"])] == ["received"]
+    install_v2(trio, ["phone"])
+    assert [t.outcome for t in trio.pull("phone", ["cloud"])] == ["received"]
+    assert "remark-cloud-r1" in json.dumps(trio.gk["phone"].snapshot())
+    # one pull of both files in any order reaches the same end
+    t2 = trio.pull("laptop", ["cloud"])
+    assert [t.outcome for t in t2] == ["received"]
+
+
+def test_the_upgrading_copys_own_later_records_follow_it_in_its_own_order(trio):
+    upgrade(trio)
+    install_v2(trio, ["laptop"])
+    assert remark(trio, "laptop").outcome == "accepted"
+    export_records(trio.gk["laptop"], trio.shared)
+    told = trio.pull("cloud", ["laptop"])
+    assert [t.outcome for t in told] == ["received", "refused"]   # the upgrade; then the Remark: no slip yet
+    assert "Remark" in Copy.open(trio.dirs["cloud"]).kinds.fields
+
+
+def test_replay_and_rebuild_across_the_upgrade_give_the_same_graph_and_slips_and_the_passkey_keep_working(trio):
+    sign_version(trio, "laptop", V1, "", [("choice-laptop-a", V1, "Part A")])
+    trio.item("laptop", "Work", "work-laptop-w1", title="before")
+    slip_files_before = sorted(p.name for p in (trio.dirs["laptop"] / "slips").iterdir())
+    may_before = {h: trio.gk["laptop"]._call(lambda h=h: permissions.read_what_may_change(
+        trio.gk["laptop"]._store.connection, h)) for h in (HELPER["laptop"], PERSON["laptop"])}
+    upgrade(trio)
+    may_after = {h: trio.gk["laptop"]._call(lambda h=h: permissions.read_what_may_change(
+        trio.gk["laptop"]._store.connection, h)) for h in (HELPER["laptop"], PERSON["laptop"])}
+    assert may_after == may_before                      # what existing slips grant is unchanged
+    install_v2(trio, ["laptop"])
+    assert remark(trio, "laptop").outcome == "accepted"
+    # the same software passkey signs again after the upgrade: no new admission, no new slip for it
+    sign_version(trio, "laptop", "version-laptop-v2", V1, [("choice-laptop-b", "version-laptop-v2", "Part B")])
+    trio.item("laptop", "Work", "work-laptop-w2", title="after")
+    assert sorted(p.name for p in (trio.dirs["laptop"] / "slips").iterdir() if PERSON["laptop"] in p.name) == \
+        [n for n in slip_files_before if PERSON["laptop"] in n]
+    live = trio.gk["laptop"].snapshot()
+    trio.gk["laptop"].close()
+    trio.gk["laptop"] = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=2, lock_wait=0.05)   # start replays the log
+    assert same_snapshot(trio.gk["laptop"].snapshot(), live)
+    trio.gk["laptop"].close()
+    Gatekeeper.rebuild(trio.dirs["laptop"])
+    trio.gk["laptop"] = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=2, lock_wait=0.05)
+    assert same_snapshot(trio.gk["laptop"].snapshot(), live)
+    # a second copy that takes everything in log order holds the same graph (`compare`)
+    export_records(trio.gk["laptop"], trio.shared)
+    for _ in range(2):
+        trio.pull("cloud", ["laptop"])
+        install_v2(trio, ["cloud"])
+    trio.pull("cloud", ["laptop"])
+    assert same_snapshot(trio.gk["cloud"].snapshot(), trio.gk["laptop"].snapshot())
+    for c in ("laptop", "cloud"):
+        trio.gk[c].close()
+    assert cli.main(["compare", str(trio.dirs["laptop"]), str(trio.dirs["cloud"])]) == 0
+
+
+def test_no_slip_line_can_grant_anything_in_signed_new_entries_included(trio, tmp_path):
+    text = newer_text(signed=True)
+    assert upgrade(trio, text=text).outcome == "accepted"
+    force = Copy.open(trio.dirs["laptop"]).kinds
+    assert "Remark" in force.signed_kinds and ("ABOUT", "Remark", "Idea") in force.signed_links
+    for line in ("add Remark (text)", "link Remark ABOUT Idea"):
+        with pytest.raises(slips.SlipError, match="signed"):
+            slips.parse_grant(line, force)
+    data = v2_slip("laptop-helper", "laptop", trio.helper_key["laptop"][1])
+    with pytest.raises(slips.SlipError):
+        install_slip(Copy.open(trio.dirs["laptop"]), data, keys.sign(trio.owner, data))
+
+
+def test_status_names_the_kinds_in_force_and_how_many_upgrades(trio, capsys):
+    upgrade(trio)
+    trio.gk["laptop"].close()
+    assert cli.main(["status", str(trio.dirs["laptop"])]) == 0
+    out = capsys.readouterr().out
+    assert "Remark" in out and "kinds upgrades in force: 1" in out
+    assert cli.main(["status", str(trio.dirs["cloud"])]) == 0
+    assert "kinds upgrades in force: 0" in capsys.readouterr().out
+
+
+def test_the_command_prints_what_it_adds_and_needs_the_copy_to_itself(trio, capsys, tmp_path):
+    key = tmp_path / "owner.key"
+    keys.save_private_key(trio.owner, key, None)
+    # while a gatekeeper holds the copy: one plain line
+    with pytest.raises(cli.CliError, match="in use"):
+        cli.cmd_kinds_upgrade(type("A", (), {"dir": str(trio.dirs["laptop"]), "kinds": str(trio.newer),
+                                             "key": str(key)})())
+    trio.gk["laptop"].close()
+    assert cli.main(["kinds-upgrade", str(trio.dirs["laptop"]), "--kinds", str(trio.newer), "--key", str(key)]) == 0
+    out = capsys.readouterr().out
+    assert "new kind Remark: fields text" in out and "new link ABOUT: Remark to Idea" in out
+    assert "upgraded: record 1" in out
+    # a file that does more than add is refused with the reason, before any key is read
+    bigger = tmp_path / "bigger.toml"
+    bigger.write_text(newer_text().replace("[kinds.Remark]", "[kinds.Remark2]").replace('"Remark"', '"Remark2"') .replace(
+        'fields = ["title", "text"]\n\n# one version', 'fields = ["title", "text", "more"]\n\n# one version', 1))
+    assert cli.main(["kinds-upgrade", str(trio.dirs["laptop"]), "--kinds", str(bigger), "--key", str(key)]) == 1
+
+
+# ---- a saved session across an upgrade -----------------------------------------------------------
+
+def test_a_saved_session_with_an_upgrade_plays_back_into_the_same_graph(trio, tmp_path):
+    sign_version(trio, "laptop", V1, "", [("choice-laptop-a", V1, "Part A")])
+    upgrade(trio)
+    install_v2(trio, ["laptop"])
+    assert remark(trio, "laptop").outcome == "accepted"
+    trio.item("laptop", "Work", "work-laptop-w2", title="after")
+    export_records(trio.gk["laptop"], trio.shared)
+    expected = trio.gk["laptop"].snapshot()
+    for c in COPIES:
+        trio.gk[c].close()
+    folder = tmp_path / "saved"
+    session.save([trio.dirs["laptop"]], to=folder, name="across")
+    summary = session.play(folder, tmp_path / "play", copy="laptop")
+    assert summary.ok, summary.lines()
+    played = Copy.open(summary.path)
+    assert "Remark" in played.kinds.fields and played.upgrades == 1
+    gk = Gatekeeper.open(summary.path, lock_attempts=2, lock_wait=0.05)
+    try:
+        # the played copy holds the same items; its own permission layer differs only by its name
+        mine = {(i["id"]) for i in gk.snapshot()["items"] if i["id"] and i["id"].startswith(("work-", "remark-", "choice-"))}
+        theirs = {(i["id"]) for i in expected["items"] if i["id"] and i["id"].startswith(("work-", "remark-", "choice-"))}
+        assert mine == theirs and "remark-laptop-r1" in mine
+    finally:
+        gk.close()
+
+
+# ---- start's offer -------------------------------------------------------------------------------
+
+def old_kinds_copy(tmp_path):
+    """A copy made with `unsigned_team_kinds`-style older team kinds: team.toml without Remark is
+    already what a copy has; the 'newer repo file' is the newer text."""
+    owner, pub = keys.generate_keypair()
+    key = tmp_path / "keys" / "owner.key"
+    key.parent.mkdir()
+    keys.save_private_key(owner, key, "pw")
+    keys.save_public_key(pub, key.parent / "owner.pub")
+    home = start.Home(tmp_path / "kit")
+    home.root.mkdir()
+    init_copy(home.copy, "maya-laptop", key.parent / "owner.pub", TEAM_FILE)
+    newer = tmp_path / "team-newer.toml"
+    newer.write_text(newer_text())
+    return home, key, newer
+
+
+def test_start_offers_the_upgrade_says_what_it_adds_and_yes_upgrades(tmp_path, monkeypatch, capsys):
+    home, key, newer = old_kinds_copy(tmp_path)
+    monkeypatch.setattr(start, "TEAM_KINDS", newer)
+    upgrade_plan = start.pending_upgrade(home)
+    assert upgrade_plan is not None and start.check_copy(home, "maya-laptop", None) is True
+    asked = []
+    monkeypatch.setattr(start, "need_terminal", lambda why: None)
+    monkeypatch.setattr(start, "ask", lambda prompt: asked.append(prompt) or "yes")
+    monkeypatch.setattr(start, "_ask_passphrase", lambda prompt: asked.append(prompt) or "pw")
+    start.offer_upgrade(home, key, upgrade_plan)
+    said = capsys.readouterr().out
+    assert "new kind Remark: fields text" in said and "new link ABOUT: Remark to Idea" in said
+    assert asked[0].startswith("Put these kinds in force") and "Owner key passphrase" in asked[1]
+    assert "Remark" in Copy.open(home.copy).kinds.fields
+    assert start.pending_upgrade(home) is None            # nothing more to offer
+
+
+@pytest.mark.parametrize("answer", ["no", "", "yes please", "maybe"])
+def test_start_only_a_typed_yes_or_y_goes_on(tmp_path, monkeypatch, answer):
+    home, key, newer = old_kinds_copy(tmp_path)
+    monkeypatch.setattr(start, "TEAM_KINDS", newer)
+    plan = start.pending_upgrade(home)
+    monkeypatch.setattr(start, "need_terminal", lambda why: None)
+    monkeypatch.setattr(start, "ask", lambda prompt: answer)
+    monkeypatch.setattr(start, "_ask_passphrase", lambda prompt: pytest.fail("no passphrase after a no"))
+    before = (home.copy / "changes.jsonl").read_bytes()
+    with pytest.raises(start.StartError, match="nothing was changed"):
+        start.offer_upgrade(home, key, plan)
+    assert (home.copy / "changes.jsonl").read_bytes() == before
+    assert "Remark" not in Copy.open(home.copy).kinds.fields
+
+
+def test_start_refuses_a_file_that_does_more_than_add_with_the_reason(tmp_path, monkeypatch):
+    home, key, newer = old_kinds_copy(tmp_path)
+    newer.write_text(newer_text().replace('fields = ["title", "text"]\n\n# one version',
+                                          'fields = ["title", "text", "more"]\n\n# one version', 1))
+    monkeypatch.setattr(start, "TEAM_KINDS", newer)
+    with pytest.raises(start.StartError) as e:
+        start.check_copy(home, "maya-laptop", None)
+    flat = " ".join(str(e.value).split())
+    assert "older kinds file" in flat and "field more is added to the existing kind Idea" in flat
+    assert "Nothing was changed" in flat and "new --home" in flat
+
+
+def test_a_copy_that_already_has_the_repos_kinds_in_force_is_not_offered_anything(tmp_path, monkeypatch):
+    home, key, newer = old_kinds_copy(tmp_path)
+    monkeypatch.setattr(start, "TEAM_KINDS", newer)
+    gk = Gatekeeper.open(home.copy, lock_attempts=2, lock_wait=0.05)
+    owner = keys.load_private_key(key, "pw")
+    assert gk.upgrade_kinds(newer.read_bytes(), owner).outcome == "accepted"
+    gk.close()
+    assert start.pending_upgrade(home) is None and start.check_copy(home, "maya-laptop", None) is True
+
+
+# ---- a copy made before this feature existed -----------------------------------------------------
+
+OLD_SCRIPT = '''
+import json, sys
+from pathlib import Path
+from cryptography.hazmat.primitives import serialization
+from gatekeeper import copy as copy_mod, keys, passkeys, slips, start
+from gatekeeper.changes import build_statement
+from gatekeeper.gatekeeper import Gatekeeper
+
+args = json.loads(sys.argv[1])
+home = start.Home(Path(args["home"]))
+owner = keys.load_private_key(Path(args["key"]), None)
+home.root.mkdir(parents=True, exist_ok=True)
+start.make_copy(home, "maya-laptop", Path(args["pub"]))           # start's own copy-making path
+copy = copy_mod.Copy.open(home.copy)
+carrier_private, carrier_public = keys.generate_keypair()
+pk = passkeys.SoftwarePasskey()
+text = slips.person_slip_text("maya", keys.public_key_b64(carrier_public), copy.name,
+        passkeys.b64u_encode(pk.public_key_spki_der), passkeys.b64u_encode(pk.credential_id),
+        args["origin"], copy.kinds).encode()
+copy_mod.install_slip(copy, text, keys.sign(owner, text))
+copy_mod.store_helper_key(copy, "maya", carrier_private)
+with Gatekeeper.open(home.copy) as gk:
+    st = build_statement("maya", copy.name, "version-maya-laptop-v1", "idea-maya-laptop-i1", "first", "why", "", (), (),
+                         [("choice-maya-laptop-a", "version-maya-laptop-v1", "Part A")], "Shift Match")
+    out = gk.submit_change("maya", st, pk.assertion(st.encode(), args["origin"]), passkeys.b64u_encode(pk.credential_id))
+    assert out.outcome == "accepted", out
+pem = pk._private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                               serialization.NoEncryption()).decode()
+print(json.dumps({"pem": pem, "credential": passkeys.b64u_encode(pk.credential_id), "counter": pk.counter}))
+'''
+
+
+def have_old_commit() -> bool:
+    return subprocess.run(["git", "cat-file", "-e", f"{OLD_COMMIT}^{{commit}}"], cwd=REPO,
+                          capture_output=True).returncode == 0
+
+
+@pytest.mark.skipif(not have_old_commit(), reason=f"the old commit {OLD_COMMIT} is not in this checkout")
+def test_a_copy_made_by_the_code_before_this_feature_takes_a_newer_kinds_file_and_keeps_signing(tmp_path):
+    old = tmp_path / "old-code"
+    old.mkdir()
+    archive = subprocess.run(["git", "archive", OLD_COMMIT, "src", "kinds"], cwd=REPO, capture_output=True, check=True)
+    subprocess.run(["tar", "-x", "-C", str(old)], input=archive.stdout, check=True)
+    assert not (old / "src" / "gatekeeper" / "kindsupgrade.py").exists()   # the old code has no such feature
+    owner, pub = keys.generate_keypair()
+    key = tmp_path / "keys" / "owner.key"
+    key.parent.mkdir()
+    keys.save_private_key(owner, key, None)
+    keys.save_public_key(pub, key.parent / "owner.pub")
+    home = tmp_path / "kit"
+    script = tmp_path / "make_old_copy.py"
+    script.write_text(OLD_SCRIPT)
+    arg = json.dumps({"home": str(home), "key": str(key), "pub": str(key.parent / "owner.pub"), "origin": ORIGIN})
+    run = subprocess.run([sys.executable, str(script), arg], cwd=old, capture_output=True, text=True,
+                         env={**os.environ, "PYTHONPATH": str(old / "src"), "DO_NOT_TRACK": "1"})
+    assert run.returncode == 0, run.stderr
+    saved = json.loads(run.stdout.strip().splitlines()[-1])
+    copy_dir = home / "copy"
+    assert (copy_dir / "changes.jsonl").read_text().count("\n") == 1
+    # the new code, plain: the old copy starts and reads
+    assert Copy.open(copy_dir).upgrades == 0
+    with Gatekeeper.open(copy_dir) as gk:
+        assert gk.info()["own_records"] == 1
+    # the newer kinds file: the team's plus one test-only kind and link
+    newer = tmp_path / "newer.toml"
+    newer.write_text(newer_text())
+    assert cli.main(["kinds-upgrade", str(copy_dir), "--kinds", str(newer), "--key", str(key)]) == 0
+    force = Copy.open(copy_dir)
+    assert "Remark" in force.kinds.fields and force.upgrades == 1
+    # it starts, reads, and the same person signs again with the same passkey: no new admission
+    pk = passkeys.SoftwarePasskey.__new__(passkeys.SoftwarePasskey)
+    from cryptography.hazmat.primitives import serialization
+    pk._private = serialization.load_pem_private_key(saved["pem"].encode(), None)
+    pk.credential_id = passkeys.b64u_decode(saved["credential"], "credential")
+    pk.counter = saved["counter"]
+    slips_before = sorted(p.name for p in (copy_dir / "slips").iterdir())
+    with Gatekeeper.open(copy_dir) as gk:
+        before = gk.snapshot()
+        st = build_statement("maya", "maya-laptop", "version-maya-laptop-v2", "idea-maya-laptop-i1", "second", "why",
+                             "version-maya-laptop-v1", ["choice-maya-laptop-a"], [], [], None)
+        out = gk.submit_change("maya", st, pk.assertion(st.encode(), ORIGIN), passkeys.b64u_encode(pk.credential_id))
+        assert out.outcome == "accepted", out
+        assert any(i["id"] == "choice-maya-laptop-a" for i in gk.snapshot()["items"])
+    assert sorted(p.name for p in (copy_dir / "slips").iterdir()) == slips_before
+    Gatekeeper.rebuild(copy_dir)
+    with Gatekeeper.open(copy_dir) as gk:
+        assert gk.info()["own_records"] == 3 and len(gk.snapshot()["items"]) > len(before["items"])
