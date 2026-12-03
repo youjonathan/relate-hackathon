@@ -255,8 +255,11 @@ def main():
             check(above, "the passkey panel is first on New change, above the form")
             page.click('[data-nw="pk-make"]')
             page.wait_for_selector(".nw-fp")
-            page_fp = page.inner_text(".nw-fp").strip()
+            page_fp = page.inner_text(".nw-fp").strip()   # worked out in the browser from the key it just made
             check(len(page_fp) >= 8, "the page shows a fingerprint: %s" % page_fp)
+            page.wait_for_selector("text=Waiting to be admitted.")
+            check("cannot show which key is yours" not in page.inner_text(".nw-pk1") and "Another request" not in page.inner_text(".nw-pk1"),
+                  "the page labels its own key's fingerprint as the person's and sees no other request")
             page.screenshot(path=str(out / "start-passkey.png"))
             r.expect("Does the page show the same fingerprint? (yes/no)")
             shown = re.search(r"has the fingerprint:\s+(.+)", r.seen)
@@ -315,9 +318,10 @@ def main():
               "the slips, start.json and both settings.local.json files are byte for byte the same")
 
         # ---- 6. start --stop, as the closing words say ----
-        line = next(l for l in first_words.splitlines() if l.startswith("To stop everything this started:"))
-        stop_argv = shlex.split(line.split(":", 1)[1])
-        check(Path(stop_argv[0]) == START and stop_argv[-1] == "--stop", "the closing words give the stop command: %s" % line.split(":", 1)[1].strip())
+        line = next(l for l in first_words.splitlines() if l.startswith("To stop everything this started"))
+        stop_argv = shlex.split(line.split("): ", 1)[1])
+        check("--home" in stop_argv, "the stop line names the home, so it works from any folder")
+        check(Path(stop_argv[0]) == START and stop_argv[-1] == "--stop", "the closing words give the stop command: %s" % line.split("): ", 1)[1].strip())
         decoy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
         started.append(("decoy", decoy))
         r3 = Run(stop_argv[1:], project, fake_home)
