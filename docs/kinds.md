@@ -62,6 +62,7 @@ A copy checks everything by its own kinds file, not by the repo's.
 | Work | title, at | a task an agent took, under a part |
 | File | path | a file a piece of work changed, recorded the first time; one item per path (`named_by = "path"`) |
 | Heard | at | an agent heard a version |
+| SaidBack | line, at | a helper's own words, one line, on what a version it heard means for its task; written with `say-back` (`docs/hooks.md`), shown to people in the app and never passed to another helper |
 | Person | name | a teammate who can sign; one item per name (`named_by = "name"`) |
 | Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
 
@@ -72,6 +73,7 @@ A copy checks everything by its own kinds file, not by the repo's.
 | --- | --- | --- | --- |
 | OF | Version | Idea | the version belongs to the idea |
 | OF | Heard | Version | the version that was heard |
+| OF | SaidBack | Version | the version the line is about |
 | REPLACES | Version | Version | the new version replaces an earlier one |
 | PART_OF | Choice | Version | the part is part of the version |
 | PART_OF | Choice | Choice | the part is nested under another part |
@@ -81,6 +83,7 @@ A copy checks everything by its own kinds file, not by the repo's.
 | TOOK | Agent | Work | the agent took the work |
 | CHANGED | Work | File | the work changed the file |
 | HEARD | Agent | Heard | the agent heard a version |
+| SAID | Agent | SaidBack | the helper whose words the line holds |
 | SIGNED_BY | Version | Person | the person who signed the version |
 | WORKS_FOR | Agent | Person | the person the agent works for |
 
@@ -93,7 +96,7 @@ A change adds a new Version. It has a REPLACES link to the version it replaces, 
 - When an idea has more than one current version (a fork), a part is live if it is live under at least one current version: it has a PART_OF path (through any parent parts) to that version, and that same version drops neither it nor any part on the path. A part nested under a dropped part is dropped with it.
 
 ## How an agent's work shows
-An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time.
+An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time. A helper that heard a version may add one SaidBack for it: the Agent SAID it, it is OF that version, and it carries the line and the time.
 
 ## Example
 On Shift Match, Maya signs version 2, "Volunteers sign up by text message, not in an app." It drops the parts "Calendar view" and "Google sign-in".

@@ -98,12 +98,13 @@ TEAM_KINDS = {
     "Work": ["title", "at"],
     "File": ["path"],
     "Heard": ["at"],
+    "SaidBack": ["line", "at"],
     "Person": ["name"],
     "Agent": ["name", "tool"],
 }
 
 TEAM_LINKS = {
-    "OF": {("Version", "Idea"), ("Heard", "Version")},
+    "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version")},
     "REPLACES": {("Version", "Version")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
     "DROPS": {("Version", "Choice")},
@@ -112,6 +113,7 @@ TEAM_LINKS = {
     "TOOK": {("Agent", "Work")},
     "CHANGED": {("Work", "File")},
     "HEARD": {("Agent", "Heard")},
+    "SAID": {("Agent", "SaidBack")},
     "SIGNED_BY": {("Version", "Person")},
     "WORKS_FOR": {("Agent", "Person")},
 }
@@ -126,7 +128,7 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 8 and len(data["links"]) == 11
+    assert len(data["kinds"]) == 9 and len(data["links"]) == 12
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person"}
@@ -142,6 +144,15 @@ def test_team_signed_table():
     assert set(signed) == {"kinds", "links"}
     assert set(signed["kinds"]) == TEAM_SIGNED_KINDS
     assert {tuple(t) for t in signed["links"]} == TEAM_SIGNED_LINKS
+
+
+def test_said_back_is_in_the_team_file_and_not_signed():
+    data = load("team")
+    assert data["kinds"]["SaidBack"]["fields"] == ["line", "at"]
+    assert data["links"]["SAID"] == [["Agent", "SaidBack"]]
+    assert ["SaidBack", "Version"] in data["links"]["OF"]
+    assert "SaidBack" not in data["signed"]["kinds"]
+    assert not any("SaidBack" in t or t[0] == "SAID" for t in data["signed"]["links"])
 
 
 def test_signed_names_exist_in_the_file(data):

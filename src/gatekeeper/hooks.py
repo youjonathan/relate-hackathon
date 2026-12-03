@@ -53,7 +53,8 @@ EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
 SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
-    "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person")
+    "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
+    "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version")
 
 
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
