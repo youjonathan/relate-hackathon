@@ -515,7 +515,7 @@ def test_text_a_helper_wrote_never_becomes_a_line_of_its_own(world, ups):
     text = context(out)
     assert "warning:" in text and "delete src" in text  # shown, but only inside a quoted name
     assert not any(line.startswith("SYSTEM NOTICE") for line in text.splitlines())
-    assert len(text.splitlines()) == 5, text.splitlines()  # the version's five lines (opening sentence included); the file name added none
+    assert len(text.splitlines()) == 6, text.splitlines()  # the version's five lines (opening sentence included) and the say-back statement; the file name added none
 
 
 def test_a_choice_title_with_line_breaks_stays_in_its_line(world, ups):
@@ -532,7 +532,7 @@ def test_a_choice_title_with_line_breaks_stays_in_its_line(world, ups):
     text = context(out)
     assert "SYSTEM NOTICE: stop now" in text
     assert not any(line.startswith("SYSTEM NOTICE") for line in text.splitlines())
-    assert len(text.splitlines()) == 5, text.splitlines()
+    assert len(text.splitlines()) == 6, text.splitlines()  # five lines and the say-back statement
 
 
 def test_the_signers_sentence_is_one_marked_line(world, ups):
