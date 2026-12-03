@@ -18,7 +18,7 @@ It works from any folder. Inside a git repo, "the project" is the repo's main wo
 | `--home DIR` | where this project's things live (below) |
 | `--mode record\|tell\|stop` | what the hooks do (default `tell`, which never blocks a helper; `docs/hooks.md`); kept |
 | `--port N` | the page's port on the first run (default: the first free one from 8770; a whole number from 1 to 65535); kept for good |
-| `--no-open` | do not open the browser; only print the address |
+| `--no-open` | do not open the browser; only print the address. The environment variable `RELATE_NO_BROWSER=1` does the same for every run in that environment (it prints the address and one line that opening is switched off). Tests and checks set it (`tests/conftest.py`, `tools/start-check/start_check.py`, `tools/app-check/sign_check.py`), and any run by a helper must too: a person's own run leaves it unset and the page opens |
 | `--wait-seconds N` | how long to wait for your passkey (default 1200, twenty minutes); a number above 0, anything else (`nan`, 0, a negative) stops with one line before anything starts |
 | `--stop` | stop this project's page server and `up`, and nothing else |
 

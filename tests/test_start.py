@@ -45,8 +45,8 @@ def free_port() -> int:
 class Run:
     """One `start` run under a pseudo-terminal; what the person would see and type."""
 
-    def __init__(self, argv, cwd, home_dir):
-        env = {**ENV, "HOME": str(home_dir)}
+    def __init__(self, argv, cwd, home_dir, env_extra=None):
+        env = {**ENV, "HOME": str(home_dir), **(env_extra or {})}
         self.pid, self.fd = pty.fork()
         if self.pid == 0:  # the child: the real script, as a person types it
             try:
@@ -154,8 +154,8 @@ class World:
         home = [] if self.default_home else ["--home", str(self.home)]
         return ["--person", PERSON, "--key", str(self.key), *home, "--port", str(self.port), "--no-open"]
 
-    def run(self, extra=(), args=None, cwd=None):
-        r = Run((args if args is not None else self.args) + list(extra), cwd or self.project, self.fake_home)
+    def run(self, extra=(), args=None, cwd=None, env_extra=None):
+        r = Run((args if args is not None else self.args) + list(extra), cwd or self.project, self.fake_home, env_extra)
         self.runs.append(r)
         return r
 
@@ -417,7 +417,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     blocker.bind(("127.0.0.1", port))
     blocker.listen()
     try:
-        code, refused = world.run(args=["--home", str(world.home), "--key", str(world.key)]).finish(timeout=60)
+        code, refused = world.run(args=["--home", str(world.home), "--key", str(world.key), "--no-open"]).finish(timeout=60)
         flat = " ".join(refused.split())
         assert code == 1 and f"Port {port} is taken by something else" in flat and "nothing was changed" in flat
         assert world.pids() == {}
@@ -425,7 +425,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
         blocker.close()
 
     # -- after a restart of the laptop (nothing running): up and the page server start again, nothing is asked --
-    code, restarted = world.run(args=["--home", str(world.home)]).finish(timeout=180)
+    code, restarted = world.run(args=["--home", str(world.home), "--no-open"]).finish(timeout=180)
     assert code == 0, restarted
     assert "passphrase" not in restarted.lower() and "Started the page server" in restarted and "Started up" in restarted
     new = world.pids()
@@ -682,6 +682,39 @@ def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit
         assert "The page server: stopped" in done.stdout and "up: stopped" in done.stdout
     finally:
         shutil.rmtree(elsewhere, ignore_errors=True)
+
+
+def test_the_browser_is_never_opened_in_tests_even_without_no_open(world, tmp_path):
+    """The real `start` without --no-open, with fake `open` and `xdg-open` first on PATH: the switch
+    (set for every test in conftest.py) means neither is run, and the address is printed instead."""
+    assert os.environ.get("RELATE_NO_BROWSER") == "1"
+    fakes, marker = tmp_path / "fakes", tmp_path / "opened.txt"
+    fakes.mkdir()
+    for name in ("open", "xdg-open"):
+        (fakes / name).write_text(f'#!/bin/sh\necho "$0 $@" >> "{marker}"\n')
+        (fakes / name).chmod(0o755)
+    world.make_owner_key()
+    args = [a for a in world.args if a != "--no-open"]
+    assert "--no-open" not in args
+    r = world.run(args=args, extra=["--wait-seconds", "3"], env_extra={"PATH": f"{fakes}:{ENV['PATH']}"})
+    code, out = r.finish()
+    time.sleep(1)   # a spawned opener would have written its marker by now
+    assert not marker.exists(), marker.read_text()
+    assert f"http://localhost:{world.port}/#/new" in out and "Opening the browser is switched off" in out, out
+
+
+def test_open_in_browser_with_the_switch_set_never_calls_subprocess(monkeypatch, capsys):
+    def boom(*a, **k):
+        raise AssertionError("a program was started")
+
+    monkeypatch.setenv("RELATE_NO_BROWSER", "1")
+    monkeypatch.setattr(start.subprocess, "Popen", boom)
+    monkeypatch.setattr(start.subprocess, "run", boom)
+    start.open_in_browser("http://localhost:1/#/new")
+    assert "http://localhost:1/#/new" in capsys.readouterr().out
+    monkeypatch.delenv("RELATE_NO_BROWSER")
+    with pytest.raises(AssertionError):   # without the switch (a person's own run) the opener is run
+        start.open_in_browser("http://localhost:1/#/new")
 
 
 def test_a_port_outside_1_to_65535_is_one_plain_line_before_anything_is_made(world):

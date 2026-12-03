@@ -414,6 +414,9 @@ def start_up(home: Home, copy: Copy, helper: str) -> int:
 
 
 def open_in_browser(url: str) -> None:
+    if os.environ.get("RELATE_NO_BROWSER") == "1":   # tests and checks set this: never a browser on the laptop
+        say(f"Opening the browser is switched off (RELATE_NO_BROWSER=1); open {url} yourself.")
+        return
     opener = "open" if sys.platform == "darwin" else "xdg-open"
     try:
         subprocess.Popen([opener, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
