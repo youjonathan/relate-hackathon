@@ -299,3 +299,19 @@ def test_the_event_section_of_the_contract_and_its_relay_copy():
     assert (ROOT / "relay" / "src" / "contract.json").read_bytes() == \
         (ROOT / "src" / "gatekeeper" / "assistant_contract.json").read_bytes()
     assert "claude-opus" not in json.dumps(ev)  # the model stays named once, at the top of the contract
+
+
+def test_begin_saves_a_writing_record_and_counts_it_until_finish_ends(stand, tmp_path):
+    stand.hold.clear()
+    rec = assistant.begin_event(tmp_path, "  " + RULES + "\n", person="maya")
+    assert rec["status"] == "writing" and rec["kind"] == "event" and assistant.event_running(rec["id"])
+    assert stand.seen == []   # begin asks no one
+    assert [json.loads(f.read_text())["status"] for f in saved(tmp_path)] == ["writing"]
+    done = []
+    t = threading.Thread(target=lambda: done.append(assistant.finish_event(tmp_path, rec)))
+    t.start()
+    assert assistant.event_running(rec["id"])
+    stand.hold.set()
+    t.join(10)
+    assert done[0]["status"] == "ready" and not assistant.event_running(rec["id"])
+    assert [json.loads(f.read_text())["status"] for f in saved(tmp_path)] == ["ready"]

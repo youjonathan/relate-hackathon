@@ -120,7 +120,7 @@ def test_a_good_event_from_the_saved_page_is_saved_signed_and_shown(app):
     answer = wait_for(lambda: app.event()["event"] and app.event(), "the event on GET /api/event")
     ev = answer["event"]
     assert ev["id"] == draft["id"] and ev["name"] == "Relate by Neo4j Hackathon" and ev["signed_by"] == MAYA
-    assert ev["sources"] == [{"key": "a", "address": ADDRESS, "read": "2026-11-27", "sha256": sha}]
+    assert ev["sources"] == [{"key": "a", "address": ADDRESS, "read": "2026-11-27", "sha256": sha, "saved": True}]
     assert [(l["name"], l["points"]) for l in answer["lines"]] == [
         (s["name"], int(s["points"])) for s in GOOD["scoring"]]
     assert [i["words"] for i in answer["items"]] == [i["words"] for i in GOOD["items"]]
@@ -392,7 +392,8 @@ def test_marks_that_do_not_fit_are_refused_with_plain_reasons(app):
     assert post({"marks": [[parts[0]]]})[0] == 400
     assert post({"marks": "x"})[0] == 400
     assert post({})[0] == 400
-    assert post({"marks": [], "idea": "x"})[0] == 400
+    assert post({"marks": [], "idea": "x"})[0] == 404     # an idea that is not here
+    assert post({"marks": [], "colour": "x"})[0] == 400
     assert not list((app.world.laptop / "drafts").glob("answers-*"))
 
 

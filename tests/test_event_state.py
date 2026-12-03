@@ -14,7 +14,7 @@ import pytest
 
 from gatekeeper import cli, demostate, eventstate, sorting
 from test_always_on import wait_for, ups  # noqa: F401  (ups is a fixture)
-from test_app_writes import App, Page, free_port  # noqa: F401
+from test_app_writes import App, Page, ROOT, free_port  # noqa: F401
 from test_changes import L, MAYA, World  # noqa: F401
 from test_demo_state import (AUTH, CAL, DEMO2, DRAG, IDEA, MATCHING, REPORTS, RUN_AT, S1, S2, S3, S4,  # noqa: F401
                              SIGNIN, SLOT, STEPS, V1, WIDGET, clock, run_text, scene, steps_text, take,
@@ -420,7 +420,7 @@ def test_the_played_example_says_its_pages_are_not_saved_on_this_laptop(tmp_path
     root = tmp_path / "root"
     play(ROOT / "demo" / "sessions" / "example", root, out=lambda line: None)
     with PageData(root / "maya") as data:
-        sources = data.event("idea-maya-1" if False else None)["event"]["sources"]
+        sources = data.event()["event"]["sources"]
     assert sources and all(s["saved"] is False for s in sources)
     assert not (root / "maya" / "sources").exists()
     # the same copy with a page saved under its hash says so for that source only
