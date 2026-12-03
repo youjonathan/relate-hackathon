@@ -43,6 +43,7 @@ SESSION_ENV = "RELATE_HOOKS_SESSION"
 NAME_MAX = 40  # a choice, file or task name shown to a helper is cut here
 SENTENCE_MAX = 1500  # a signed sentence longer than this is cut, and says so
 LIVE_SHOWN = 12
+SAID_MAX = 200  # the most characters in a helper's own line about a change
 CONTEXT_MAX = 9000  # the most characters one hook adds to a helper's context
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # the events this program is installed for; PreToolUse only in stop mode
@@ -103,6 +104,18 @@ def heard_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
     return f"{actions.id_prefix('Heard', copy_name)}{sha16(agent_id, version_id)}"
 
 
+def said_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
+    """One line per helper per version: the id is worked out from both."""
+    return f"{actions.id_prefix('SaidBack', copy_name)}{sha16(agent_id, version_id)}"
+
+
+def said_line(text) -> str:
+    """A helper's line on one line: control characters and line breaks (also \\x85 and the Unicode
+    line and paragraph separators) become spaces, runs of white space collapse, the ends are cut."""
+    text = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", str(text or ""))
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _kinds(copy_dir):
     from .kinds import load
     return load(Path(copy_dir) / "kinds.toml")
@@ -128,6 +141,12 @@ def claim_command(copy_dir) -> str:
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} claim "
             f"--copy {shlex.quote(str(copy_dir))} --choice PART_ID \"task title\"")
+
+
+def say_back_command(copy_dir, version_id: str = "VERSION_ID") -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} say-back "
+            f"--copy {shlex.quote(str(copy_dir))} --version {shlex.quote(version_id)} \"one line\"")
 
 
 # ---- the state each session keeps in its working folder -------------------------------------
@@ -405,13 +424,16 @@ def sentence_text(sentence) -> str:
     return text
 
 
-def version_facts(entry: dict, agent_name: str) -> str:
+def version_facts(entry: dict, agent_name: str, copy_dir=None) -> str:
     signer = person_name(entry["signer"])
     lines = [opening_text(entry),
              f"A change is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
              f"Signed sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
              dropped_text(entry),
              f"For this helper ({plain(agent_name, 60)}): {meaning(entry)}"]
+    if copy_dir is not None:  # a fact about the command that records the helper's own reading
+        lines.append("This helper's own reading of this change, one line in its own words for the people "
+                     f"on the team, is recorded by running: {say_back_command(copy_dir, str(entry['id']))}")
     return "\n".join(lines)
 
 
@@ -559,7 +581,7 @@ class Run:
         used = len(parts[0]) if parts else 0
         told = []
         for e in entries:
-            facts = version_facts(e, self.agent_name)
+            facts = version_facts(e, self.agent_name, self.copy)
             if used + len(facts) + 2 > CONTEXT_MAX and (told or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
@@ -642,7 +664,7 @@ def guard_reason(run: Run) -> str | None:
                 return why
     elif tool == "Bash":
         cmd = str(tin.get("command") or "")
-        if CLAIM_FORM.match(cmd):
+        if CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd):
             return None
         names = (str(run.copy), copy_real, "settings.local.json", ".claude/settings", "relate-hooks",
                  f"-m {MODULE} install", f"-m {MODULE} uninstall", "disableAllHooks")
@@ -653,6 +675,9 @@ def guard_reason(run: Run) -> str | None:
 
 # one claim command and nothing else on the line
 CLAIM_FORM = re.compile(r"\A\s*(?:[A-Za-z_]+=\S+\s+)*\S*python\S*\s+-m\s+gatekeeper\.hooks\s+claim\s+[^;&|`$<>()\n\\]*\Z")
+
+# one say-back command and nothing else on the line
+SAY_BACK_FORM = re.compile(CLAIM_FORM.pattern.replace("claim", "say-back"))
 
 
 def handle(run: Run) -> dict | None:
@@ -711,21 +736,28 @@ def run_hook(copy_dir, mode: str, person: str, stdin_text: str) -> dict | None:
 
 # ---- taking a task -------------------------------------------------------------------------
 
-def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = None) -> list[str]:
-    """Add a Work that SERVES `choice` and that this session's Agent TOOK. Returns the plain
-    lines to print; raises HooksError when it could not."""
-    title = title.strip()
-    if not title or len(title) > 200:
-        raise HooksError("the task title is empty or longer than 200 characters")
+def find_session(folder, session: str | None, what: str) -> tuple[Path, str]:
+    """The working folder and the session a command records under: `--session`, else the variable
+    the session-start hook sets, else the newest session in the working folder."""
     base = Path(folder).resolve() if folder else find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     if base is None:
-        raise HooksError("no session has started in this working folder yet, so there is no helper to record the task under")
+        raise HooksError(f"no session has started in this working folder yet, so there is no helper to record {what} under")
     session = session or os.environ.get(SESSION_ENV)
     if not session:
         newest = newest_session(base)
         if newest is None:
             raise HooksError("no session has started in this working folder yet")
         session = json.loads(newest.read_text(encoding="utf-8")).get("session_id")
+    return base, session
+
+
+def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = None) -> list[str]:
+    """Add a Work that SERVES `choice` and that this session's Agent TOOK. Returns the plain
+    lines to print; raises HooksError when it could not."""
+    title = title.strip()
+    if not title or len(title) > 200:
+        raise HooksError("the task title is empty or longer than 200 characters")
+    base, session = find_session(folder, session, "the task")
     copy = Path(copy_dir)
     name = client.copy_name(copy)
     if name is None:
@@ -768,6 +800,74 @@ def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = 
         st.data["work"] = {"id": work_id, "title": plain(title, 200), "choice": choice}
         st.agent("main").pop("view", None)
     return lines
+
+
+# ---- saying it back ------------------------------------------------------------------------
+
+def read_heard(copy_dir, agent_id: str, version_id: str, hid: str) -> bool:
+    """Whether the Agent has heard the version, through Relate's read-only server."""
+    from . import sorting
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        return bool(sorting.run(conn, HEARD_QUERY, {"a": agent_id, "h": hid, "v": version_id}))
+    finally:
+        conn.close()
+
+
+# the one question both paths ask: a Heard item the Agent HEARD that is OF the version
+HEARD_QUERY = ("MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard {id: $h})-[:OF]->(v:Version {id: $v}) "
+               "RETURN h.id AS id")
+
+
+def say_back(copy_dir, version: str, line: str, folder=None, session: str | None = None) -> list[str]:
+    """Record this session's Agent's own line about a version it has heard: a SaidBack item, the
+    SAID link from the Agent and the OF link to the version. Returns the plain lines to print;
+    raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down."""
+    text = said_line(line)
+    if not text:
+        raise HooksError("the line is empty, so no line was recorded")
+    if len(text) > SAID_MAX:
+        raise HooksError(f"the line is {len(text)} characters, longer than the {SAID_MAX} allowed, so no line was recorded")
+    base, session = find_session(folder, session, "the line")
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    agent = agent_item_id(name, session)
+    hid, sid = heard_item_id(name, agent, version), said_item_id(name, agent, version)
+    gate = Gate(copy)
+    down = "The gatekeeper is not running, so the line was not recorded."
+    try:
+        answer = gate.call({"op": "heard", "agent": agent, "version": version})
+        if gate.down:
+            raise HooksError(down)
+        if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+            restart_note()
+            heard = read_heard(copy, agent, version, hid)
+        elif answer is None or not answer.get("ok"):
+            raise HooksError(f"the gatekeeper could not look for what this helper heard: {(answer or {}).get('error')}")
+        else:
+            heard = bool(answer.get("heard"))
+        if not heard:
+            raise HooksError(f"This helper has not heard {version}, so no line was recorded for it.")
+        steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
+                                      "fields": {"line": text}}, note=False),
+                 lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
+                 lambda: gate.submit({"action": "add_link", "link": "OF", "from_id": sid, "to_id": version}, note=False))
+        for n, step in enumerate(steps):
+            outcome = step()
+            if outcome is None:
+                raise HooksError(down if n == 0 else
+                                 "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted")
+            if outcome.get("outcome") != "accepted":
+                if n == 0 and "taken" in str(outcome.get("reason")):
+                    raise HooksError(f"A line for {version} is already recorded for this helper; it stays as it was.")
+                raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+    except Abandon:
+        raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
+                         "recorded, and nothing was noted. Check again before asking twice") from None
+    return [f'Recorded for {version}: "{text}" (3 of 3 steps accepted)']
 
 
 # ---- the hook entries in each working folder's settings file -------------------------------
@@ -950,6 +1050,12 @@ def main(argv=None) -> int:
     c.add_argument("--session")
     c.add_argument("--folder")
     c.add_argument("title")
+    sb = sub.add_parser("say-back", help="record this helper's own line about a version it has heard")
+    sb.add_argument("--copy", required=True)
+    sb.add_argument("--version", required=True)
+    sb.add_argument("--session")
+    sb.add_argument("--folder")
+    sb.add_argument("line")
     i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
     i.add_argument("folder")
     i.add_argument("--copy", required=True)
@@ -972,6 +1078,10 @@ def main(argv=None) -> int:
         if args.cmd == "claim":
             for line in claim(args.copy, args.choice, args.title, args.folder, args.session):
                 print(line)
+            return 0
+        if args.cmd == "say-back":
+            for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session):
+                print(out_line)
             return 0
         folders = worktrees(args.folder)
         if args.cmd == "install":
