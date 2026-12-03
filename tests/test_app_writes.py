@@ -37,12 +37,14 @@ def free_port() -> int:
 class Page:
     """One page server subprocess, stopped by its process id."""
 
-    def __init__(self, copy, port, person=MAYA):
+    def __init__(self, copy, port, person=MAYA, project=None):
         self.copy, self.port = Path(copy), port
         self.origin = f"http://localhost:{port}"
         args = [sys.executable, "-u", "-m", "gatekeeper.pageserver", str(copy), "--port", str(port)]
         if person:
             args += ["--person", person]
+        if project:
+            args += ["--project", str(project)]
         self.proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      text=True, env=ENV, cwd=ROOT)
         self.pid = self.proc.pid

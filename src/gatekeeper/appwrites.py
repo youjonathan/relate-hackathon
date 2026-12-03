@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import actions, assistant, changes, client, passkeys, slips
+from . import actions, assistant, changes, client, demo, demostate, passkeys, slips, sorting
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
 from .pagedata import PageData, PageDataError
@@ -27,7 +27,9 @@ from .schema import ITEM_ID
 from .store import Store
 
 FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add", "add_under",
-          "product", "part_notes", "drop_reasons"}
+          "product", "part_notes", "drop_reasons", "needs"}
+DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
+DEMO_STEP_FIELDS = {"id", "text", "parts"}
 PREVIEW_WAIT = 20.0
 SIGN_WAIT = 60.0
 SUGGESTION_ID = re.compile(r"suggestion-\d{14}-[0-9a-f]{8}")
@@ -55,6 +57,21 @@ class Draft:
                 "idea": st.idea}
 
 
+@dataclass(frozen=True)
+class DemoDraft:
+    """A saved, unsigned demo statement: demo steps (`demo-...`) or a run (`run-...`)."""
+    id: str
+    text: str
+    statement: demo.Statement
+
+
+class _PlainRow(dict):
+    """A row that reads as a dict (`row["id"]`) and, as the sorting's reads want, has `data()`."""
+
+    def data(self) -> dict:
+        return self
+
+
 class _Plain:
     """The read-only connection with rows as plain dicts, so `Store`'s read questions run on it
     (`Store` only reads here; it is never opened)."""
@@ -63,7 +80,7 @@ class _Plain:
         self._conn = conn
 
     def execute(self, statement, params=None):
-        rows = [r.data() for r in self._conn.execute(statement, params or {}).fetchall()]
+        rows = [_PlainRow(r.data()) for r in self._conn.execute(statement, params or {}).fetchall()]
 
         class Cursor:
             def fetchall(self_):
@@ -93,10 +110,12 @@ def _text(body: dict, name: str, default: str | None = None) -> str:
 
 
 class AppWrites:
-    def __init__(self, copy_dir, person: str | None, data: PageData, origin: str):
+    def __init__(self, copy_dir, person: str | None, data: PageData, origin: str,
+                 project: str | os.PathLike | None = None):
         self.root = Path(copy_dir)
         self.person = person
         self.data = data
+        self.project = Path(project) if project is not None else None  # for file times (demostate)
         self.origin = origin  # the page's own origin, such as http://localhost:8770
         self._copy: Copy | None = None
         self._writing: set[str] = set()  # suggestion ids whose call is running in this process
@@ -132,9 +151,9 @@ class AppWrites:
             raise WriteError(504, f"the gatekeeper gave no answer ({e}); it may have applied "
                                   "the request, so look at the changes before trying again") from None
 
-    def _draft_path(self, draft_id: str) -> Path:
+    def _draft_path(self, draft_id: str, prefixes=("version-",)) -> Path:
         if not isinstance(draft_id, str) or not ITEM_ID.fullmatch(draft_id) \
-                or not draft_id.startswith("version-"):
+                or not draft_id.startswith(prefixes):
             raise WriteError(404, "there is no such draft")
         return self.root / "drafts" / f"{draft_id}.json"
 
@@ -158,11 +177,34 @@ class AppWrites:
             raise WriteError(422, "the draft file's name is not its version id")
         return draft
 
+    def _demo_draft(self, draft_id: str) -> DemoDraft:
+        path = self._draft_path(draft_id, ("demo-", "run-"))
+        if not path.is_file():
+            raise WriteError(404, "there is no such draft")
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+            text = body["statement"]
+            if set(body) != {"statement"}:
+                raise ValueError
+            st = demo.parse_statement(text)
+        except (OSError, ValueError, KeyError, TypeError, changes.ChangeError):
+            raise WriteError(422, "the draft file cannot be read as a demo statement") from None
+        if st.item_id != draft_id:
+            raise WriteError(422, "the draft file's name is not its demo or run id")
+        return DemoDraft(draft_id, text, st)
+
+    def _signable(self, draft_id: str) -> Draft | DemoDraft:
+        """A change draft or a demo draft, whichever the id names."""
+        if isinstance(draft_id, str) and draft_id.startswith(("demo-", "run-")):
+            return self._demo_draft(draft_id)
+        return self._draft(draft_id)
+
     # ---- drafts --------------------------------------------------------------------------
 
     def list_drafts(self) -> tuple[int, dict]:
         folder = self.root / "drafts"
-        files = sorted(folder.glob("*.json")) if folder.is_dir() else []
+        files = sorted(p for p in folder.glob("*.json")
+                       if not p.name.startswith(("demo-", "run-"))) if folder.is_dir() else []
         out = []
         for path in files:
             try:
@@ -212,6 +254,8 @@ class AppWrites:
                              "[part id or title, text] pairs")
         drop_reasons = _tuples(body.get("drop_reasons", []), "drop_reasons", 2, 3,
                                "[part id or title, reason] or [part id or title, reason, words]")
+        needs = _tuples(body.get("needs", []), "needs", 2, 2,
+                        "[part id or title, part id or title it needs] pairs")
         if replaces and idea_title:
             raise WriteError(400, "an idea's first version replaces nothing: give idea_title "
                                   "or replaces, not both")
@@ -245,11 +289,13 @@ class AppWrites:
                          for parent, t in add_under]
                 note_ids = changes.name_parts([n[0] for n in part_notes], adds)
                 drop_ids = changes.name_parts([d[0] for d in drop_reasons], adds)
+                need_ids = changes.name_parts([p for n in needs for p in n], adds)
                 text = changes.build_statement(
                     person, name, version, the_idea, sentence, reason, replaces, stays, goes,
                     adds, idea_title or None, product,
                     [(i, n[1]) for i, n in zip(note_ids, part_notes)],
-                    [(i, d[1], d[2] if len(d) == 3 else "") for i, d in zip(drop_ids, drop_reasons)])
+                    [(i, d[1], d[2] if len(d) == 3 else "") for i, d in zip(drop_ids, drop_reasons)],
+                    list(zip(need_ids[0::2], need_ids[1::2])))
                 st = changes.parse_statement(text)
                 changes.require_fields(st, self.copy.kinds)
                 changes.check_facts(st, store.change_facts(st), name)
@@ -278,17 +324,42 @@ class AppWrites:
     # ---- preview, confirm, sign ----------------------------------------------------------
 
     def preview(self, draft_id: str) -> tuple[int, dict]:
+        if isinstance(draft_id, str) and draft_id.startswith(("demo-", "run-")):
+            self._demo_draft(draft_id)
+            raise WriteError(422, "a demo draft has no preview; it is checked when the passkey "
+                                  "is asked for")
         draft = self._draft(draft_id)
         answer = self._call({"op": "preview", "statement": draft.text}, PREVIEW_WAIT)
         if not answer.get("ok"):
             raise WriteError(422, str(answer.get("error", "the gatekeeper refused the preview")))
         return 200, {"ok": True, "id": draft.id, "preview": answer["preview"],
-                     "note": "nothing was saved"}
+                     "breaks": self._breaks(draft.statement), "note": "nothing was saved"}
 
-    def _slip(self, draft: Draft) -> slips.Slip:
+    def _breaks(self, st: changes.Statement) -> dict | None:
+        """What the draft's cut would do to the idea's current demo (`demostate.cut_breaks`):
+        `{"break", "run_again", "already_broken"}`, or None when the idea has no Demo (or the cut
+        cannot be read against it, which `breaks_note` of the answer would say)."""
+        def ask():
+            reader = demostate.Reader(self.data.conn)
+            if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": st.idea})) is None:
+                return None
+            cut = demostate.cut_breaks(reader, st.idea, cut=list(st.goes),
+                                       adds=[a.id for a in st.adds],
+                                       needs=[(n.part, n.needs) for n in st.needs])
+            return {"break": cut["breaks"], "run_again": cut["run_again"],
+                    "already_broken": cut["already_broken"]}
+        try:
+            return self.data._read(ask)
+        except demostate.DemoStateError:
+            return None
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+
+    def _slip(self, draft: Draft | DemoDraft) -> slips.Slip:
         person = self._need_person()
-        if draft.statement.person != person:
-            raise WriteError(409, f"this draft names {draft.statement.person}, not {person}, "
+        named = draft.statement.person
+        if named != person:
+            raise WriteError(409, f"this draft names {named}, not {person}, "
                                   "who is the person signing on this laptop")
         book, _ = load_slipbook(self.copy)
         slip = book.current(person)
@@ -297,8 +368,17 @@ class AppWrites:
                                   "this copy yet, so nothing can be signed")
         return slip
 
+    def _check_demo(self, draft: DemoDraft) -> None:
+        """Ask `up` whether a demo statement still fits, before any passkey is asked for."""
+        answer = self._call({"op": "check_statement", "statement": draft.text}, PREVIEW_WAIT)
+        if not answer.get("ok"):
+            raise WriteError(409, str(answer.get("error", "the gatekeeper refused the statement")))
+
     def challenge(self, draft_id: str) -> tuple[int, dict]:
-        draft = self._draft(draft_id)
+        draft = self._signable(draft_id)
+        if isinstance(draft, DemoDraft):
+            self._need_person()
+            self._check_demo(draft)
         slip = self._slip(draft)
         if slip.origin != self.origin:
             raise WriteError(409, f"the passkey in {slip.helper}'s slip is for {slip.origin}, "
@@ -312,7 +392,7 @@ class AppWrites:
                              "passkey's challenge"}
 
     def sign(self, draft_id: str, body: dict) -> tuple[int, dict]:
-        draft = self._draft(draft_id)
+        draft = self._signable(draft_id)
         slip = self._slip(draft)
         statement, assertion = body.get("statement"), body.get("assertion")
         if not isinstance(statement, str):
@@ -322,7 +402,8 @@ class AppWrites:
         if statement.encode("utf-8", "surrogatepass") != draft.text.encode("utf-8"):
             raise WriteError(409, "the text is not the saved draft, byte for byte; nothing was "
                                   "signed. Ask for the draft again.")
-        answer = self._call({"op": "change", "person": self.person, "statement": draft.text,
+        op = "person_statement" if isinstance(draft, DemoDraft) else "change"
+        answer = self._call({"op": op, "person": self.person, "statement": draft.text,
                              "assertion": assertion, "credential": slip.credential}, SIGN_WAIT)
         if not answer.get("ok"):
             raise WriteError(422, str(answer.get("error", "the gatekeeper refused the change")))
@@ -332,6 +413,134 @@ class AppWrites:
         return 409, {"ok": False, "outcome": out.get("outcome"), "headline": out.get("headline"),
                      "reason": out.get("reason"),
                      "note": "nothing was signed or changed"}
+
+    # ---- the demo (docs/demo-check.md, docs/demo.md) -------------------------------------
+
+    def _idea_of(self, reader, idea) -> str | None:
+        """The idea a demo request is about: the one asked for (404 if it is not here), else the
+        copy's only idea; None for a copy with no idea yet; 422 when there are several."""
+        ideas = [r["id"] for r in reader(demostate.IDEAS)]
+        if idea is not None:
+            if idea not in ideas:
+                raise WriteError(404, f"there is no idea {idea} in this copy")
+            return idea
+        if len(ideas) > 1:
+            raise WriteError(422, "this copy has more than one idea (" + ", ".join(ideas)
+                                  + "): give idea=ID")
+        return ideas[0] if ideas else None
+
+    def demo(self, idea: str | None = None) -> tuple[int, dict]:
+        """`GET /api/demo`: the current demo's state (`demostate.demo_and_cut`, one call), the
+        parts live under the idea's current versions and the configured person."""
+        def ask():
+            reader = demostate.Reader(self.data.conn)
+            the_idea = self._idea_of(reader, idea)
+            if the_idea is None:
+                return {"ok": True, "idea": None, "demo": None, "parts": [], "person": self.person}
+            versions = [r["id"] for r in reader(demostate.IDEA_VERSIONS, {"i": the_idea})]
+            parts = {}
+            for v in versions:
+                parts.update({c: f["title"] for c, f in sorting.live_under(reader, v)[0].items()})
+            out = {"ok": True, "idea": the_idea, "demo": None,
+                   "parts": [{"id": c, "title": t} for c, t in sorted(parts.items())],
+                   "person": self.person}
+            if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": the_idea})) is not None:
+                out["demo"] = demostate.demo_and_cut(
+                    reader, self.root / "changes.jsonl", the_idea, project=self.project)["state"]
+            return out
+        try:
+            return 200, self.data._read(ask)
+        except demostate.DemoStateError as e:
+            raise WriteError(422, str(e)) from None
+        except (OSError, ValueError) as e:
+            raise WriteError(503, f"the change log cannot be read: {e}") from None
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+
+    def _save_demo_draft(self, text: str, item_id: str) -> None:
+        folder = self.root / "drafts"
+        folder.mkdir(exist_ok=True)
+        try:
+            with open(folder / f"{item_id}.json", "x", encoding="utf-8") as f:
+                f.write(json.dumps({"statement": text}, indent=2) + "\n")
+        except FileExistsError:
+            raise WriteError(409, "that draft already exists; try again") from None
+        except OSError:
+            raise WriteError(500, "the draft could not be written to the drafts folder") from None
+
+    def _demo_text(self, build) -> tuple[str, str]:
+        """Build a demo statement (`build(store, reader, name)` returns its text), check it as the
+        copy's graph would, and return `(item id, text)`. Plain 422 for anything that does not fit."""
+        name = self.copy.name
+
+        def ask():
+            store = Store(_Plain(self.data.conn), self.copy.kinds)
+            text = build(store, demostate.Reader(self.data.conn), name)
+            st = demo.parse_statement(text)
+            demo.require_kinds(self.copy.kinds, st)
+            demo.check_facts(st, store.demo_facts(st), name)
+            if (big := demo.size_problem(text, st.person, name)) is not None:
+                raise demo.DemoError(big)
+            return st.item_id, text
+        try:
+            return self.data._read(ask)
+        except changes.ChangeError as e:  # a DemoError is one
+            raise WriteError(422, str(e)) from None
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+
+    def make_demo_draft(self, body: dict) -> tuple[int, dict]:
+        person = self._need_person()
+        unknown = sorted(set(body) - DEMO_DRAFT_FIELDS)
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are "
+                                  + ", ".join(sorted(DEMO_DRAFT_FIELDS)))
+        deadline = _text(body, "deadline", "")
+        idea = body.get("idea")
+        if idea is not None and not isinstance(idea, str):
+            raise WriteError(400, "idea must be text")
+        raw = body.get("steps")
+        if not isinstance(raw, list) or not raw or not all(isinstance(e, dict) for e in raw):
+            raise WriteError(400, "steps must be a list of steps, each {id (optional), text, parts}")
+        steps = []
+        for e in raw:
+            extra = sorted(set(e) - DEMO_STEP_FIELDS)
+            if extra:
+                raise WriteError(400, f"unknown field {extra[0]!r} in a step; the fields are "
+                                      "id, text, parts")
+            step_id = e.get("id")
+            if step_id is not None and not isinstance(step_id, str):
+                raise WriteError(400, "a step's id must be text")
+            steps.append((step_id, _text(e, "text"), _strings(e.get("parts"), "a step's parts")))
+
+        def build(store, reader, name):
+            the_idea = self._idea_of(reader, idea)
+            if the_idea is None:
+                raise demo.DemoError("this copy has no idea yet, so there is nothing to demo")
+            replaces = demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": the_idea})) or ""
+            listed = [(sid or actions.new_item_id("DemoStep", name), parts, text)
+                      for sid, text, parts in steps]
+            return demo.build_steps(person, name, actions.new_item_id("Demo", name), the_idea,
+                                    listed, replaces, deadline)
+        item_id, text = self._demo_text(build)
+        self._save_demo_draft(text, item_id)
+        return 201, {"ok": True, "id": item_id, "statement": text,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
+
+    def make_demo_run(self, body: dict) -> tuple[int, dict]:
+        person = self._need_person()
+        if set(body) != {"step"} or not isinstance(body["step"], str):
+            raise WriteError(400, "give exactly step (the id of the demo step that was run), as text")
+        step = body["step"]
+
+        def build(store, reader, name):
+            return demo.build_run(person, name, actions.new_item_id("Run", name), step)
+        item_id, text = self._demo_text(build)
+        self._save_demo_draft(text, item_id)
+        return 201, {"ok": True, "id": item_id, "statement": text,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
 
     # ---- admitting a teammate's passkey --------------------------------------------------
 

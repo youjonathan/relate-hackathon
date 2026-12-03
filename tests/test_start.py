@@ -1156,6 +1156,32 @@ def test_an_interrupt_while_the_page_server_starts_stops_it_and_its_process_id_w
             os.kill(pid, signal.SIGKILL)
 
 
+def test_the_page_server_is_started_with_the_projects_folder_for_the_demo_check(tmp_path, monkeypatch):
+    home = start.Home(tmp_path / "kit")
+    home.root.mkdir()
+    home.logs.mkdir()
+    seen = {}
+
+    def fake_spawn(argv, log_path, cwd):
+        seen["argv"] = argv
+        return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True)
+
+    def interrupted(check, seconds, step=0.2):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(start, "spawn", fake_spawn)
+    monkeypatch.setattr(start, "wait_until", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        start.start_page_server(home, 8799, PERSON, tmp_path / "project")
+    pid = json.loads(home.page.read_text())["pid"]
+    try:
+        assert seen["argv"][-4:] == ["--person", PERSON, "--project", str(tmp_path / "project")]
+        assert "gatekeeper.pageserver" in seen["argv"]
+    finally:
+        if not start.pid_gone(pid):
+            os.kill(pid, signal.SIGKILL)
+
+
 # ---- plain lines instead of tracebacks ---------------------------------------------------------------------------
 
 ORIGIN = "http://localhost:8770"
