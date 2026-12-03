@@ -381,6 +381,39 @@ class AppWrites:
                              "carrier key, signs the slip and installs it at the command line, "
                              "after comparing the fingerprint with the one the page shows."}
 
+    def passkey_state(self) -> tuple[int, dict]:
+        """Where the configured person's passkey stands: files only, nothing written. `none`: no
+        request and no usable slip; `waiting`: a request for this page's origin is in admission/ but
+        no installed slip carries that key; `admitted`: the person's current owner-signed slip has
+        a passkey for this page's origin. A slip for another origin is named in `slip_origin` and
+        never counts as admitted."""
+        person = self._need_person()
+        out = {"ok": True, "person": person, "state": "none", "fingerprint": None, "slip_origin": None}
+        try:
+            slip = load_slipbook(self.copy)[0].current(person)
+        except WriteError:
+            slip = None  # not a full copy: reading the request folder still works
+        if slip is not None and slip.is_person:
+            if slip.origin == self.origin:
+                out.update(state="admitted", fingerprint=slip.passkey_fingerprint)
+                return 200, out
+            out["slip_origin"] = slip.origin
+        found = []  # (modified time, fingerprint) of each request of this person for this page
+        for path in (self.root / "admission").glob("*.json"):
+            if not re.fullmatch(re.escape(person) + r"-[0-9a-f]{16}\.json", path.name):
+                continue
+            try:
+                lines = json.loads(path.read_text(encoding="utf-8"))
+                _, _, origin, fingerprint = slips._parse_passkey_lines(
+                    {n: lines[n] for n in ("passkey", "credential", "origin")})
+                if origin == self.origin:
+                    found.append((path.stat().st_mtime, fingerprint))
+            except (OSError, ValueError, KeyError, TypeError, slips.SlipError):
+                continue
+        if found:
+            out.update(state="waiting", fingerprint=max(found)[1])
+        return 200, out
+
     # ---- the Notes assistant's suggestions (docs/app-writes.md, assistant.py) ------------------
     # Files only under suggestions/, written whole and moved into place; nothing goes to `up`,
     # nothing is written to graph/ or drafts/, and no key is ever in a file.

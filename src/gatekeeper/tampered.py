@@ -1,9 +1,9 @@
 """DEMO ONLY: a gatekeeper that skips the slip check for local writes.
 
 This exists for one scene of the demo video: a helper breaks its own gatekeeper, so the
-copy accepts and signs a change its slip does not allow, and a second copy refuses the
-record on arrival and shows the rule. It still validates, applies and signs with the
-helper's key; only the slip check is gone.
+copy accepts and signs a change (or a demo statement) its slip does not allow, and a second
+copy refuses the record on arrival and shows the rule. It still validates, applies and signs
+with the helper's key; only the slip check is gone.
 
 Never use it for real work. Nothing in the normal code paths imports this module.
 """

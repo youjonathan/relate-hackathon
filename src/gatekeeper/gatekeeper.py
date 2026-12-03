@@ -242,7 +242,7 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
     entry), or the replay stops. An own record's `seen` must be what the copy had read at that
     point. Slips are NOT re-checked here: each entry was checked when it arrived, and the
     signatures are checked separately. The one exception is a change of mind: its passkey
-    signature is checked again against the passkey, credential and origin of any slip this copy holds for the person (`_replay_change`).
+    signature is checked again against the passkey, credential and origin of any slip this copy holds for the person (`_replay_change`); the same goes for a demo statement (demo steps or a demo run).
     Returns the ledger the log leads to."""
     ledger = Ledger()
     positions: dict[str, int] = {}
