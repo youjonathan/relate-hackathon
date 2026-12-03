@@ -388,7 +388,9 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     code, again = r.finish(timeout=90)   # a prompt would hang here: nobody types
     assert code == 0, again
     assert "passphrase" not in again.lower() and "Started" not in again and "Signed" not in again
-    assert closing(again) == words
+    assert "write and sign the idea's first version" in words   # nothing signed yet at the first run
+    assert "first version" not in closing(again) and "ready for the next change" in closing(again)
+    assert closing(again).replace(start.next_step_line(True), start.next_step_line(False)) == words
     assert world.pids() == pids
     assert {str(p): p.read_bytes() for p in watched} == before_files
     assert tree(world.copy_dir / "slips") == before_slips and tree(copy.keys_dir) == before_keys
