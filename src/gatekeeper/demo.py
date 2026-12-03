@@ -300,12 +300,24 @@ class DemoFacts:
     kind_of: Mapping[str, str | None]  # every id the statement names -> its kind, None if free
     # a statement of steps only
     replaced_idea: str | None = None  # the Idea the replaced Demo is OF
-    replaced_by: bool = False  # some Demo REPLACES the replaced Demo
-    idea_demos: int = 0  # how many Demos are OF the idea
-    live_parts: frozenset[str] = frozenset()  # the Choices live under a current version of the idea
+    # the Choices live under some Version of the idea, current or not (a version never changes
+    # after it arrives, so this only grows: arrival order cannot change the answer)
+    live_parts: frozenset[str] = frozenset()
     steps: Mapping[str, StepFact] | None = None  # each existing DemoStep named
-    # a run only
-    step_current: bool = False  # the step is STEP_OF a Demo that no Demo replaces
+
+
+def current_demo(conn, idea: str) -> str | None:
+    """The id of the idea's current Demo, or None when it has none: the Demo that no Demo
+    replaces. Demos can fork (two copies each replaced the same Demo while apart), so when
+    several are left the one with the newest `at` wins, ties broken by the larger id. Every copy
+    holding the same records picks the same one (`docs/demo.md`). `conn` is a Relate connection."""
+    rows = conn.execute(
+        "MATCH (d:Demo)-[:OF]->(:Idea {id: $i}) "
+        "WHERE NOT EXISTS { MATCH (:Demo)-[:REPLACES]->(d) } RETURN d.id AS id, d.at AS at",
+        {"i": idea}).fetchall()
+    if not rows:
+        return None
+    return max(rows, key=lambda r: (r["at"] or "", r["id"]))["id"]
 
 
 def ids_named(st: Statement) -> list[str]:
@@ -329,9 +341,6 @@ def check_facts(st: Statement, facts: DemoFacts, copy_name: str) -> None:
             raise DemoError(f"id {st.run} is already taken")
         if kind_of.get(st.step) != "DemoStep":
             raise DemoError(f"there is no demo step {st.step} here")
-        if not facts.step_current:
-            raise DemoError(f"step {st.step} is not in the current demo, so a run of it is "
-                            "not taken")
         return
     _new_id("Demo", st.demo, copy_name, "the new demo's id")
     if kind_of.get(st.demo) is not None:
@@ -343,11 +352,6 @@ def check_facts(st: Statement, facts: DemoFacts, copy_name: str) -> None:
             raise DemoError(f"there is no demo {st.replaces} here to replace")
         if facts.replaced_idea != st.idea:
             raise DemoError(f"demo {st.replaces} is not a demo of idea {st.idea}")
-        if facts.replaced_by:
-            raise DemoError(f"demo {st.replaces} is already replaced by another demo; a new "
-                            "one replaces the newest")
-    elif facts.idea_demos:
-        raise DemoError(f"idea {st.idea} already has a demo, so a new one must replace one")
     existing = facts.steps or {}
     for e in st.steps:
         kind = kind_of.get(e.id)
@@ -357,7 +361,7 @@ def check_facts(st: Statement, facts: DemoFacts, copy_name: str) -> None:
                 if kind_of.get(part) != "Choice":
                     raise DemoError(f"there is no part {part} here for step {e.id} to show")
                 if part not in facts.live_parts:
-                    raise DemoError(f"part {part} is not live under a current version of idea "
+                    raise DemoError(f"part {part} is not live under any version of idea "
                                     f"{st.idea}, so new step {e.id} cannot show it")
         elif kind == "DemoStep":
             known = existing.get(e.id)

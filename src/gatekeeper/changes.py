@@ -405,8 +405,6 @@ class ChangeFacts:
     # only worked out when the statement has part notes or drop reasons
     kept_parts: frozenset[str] = frozenset()  # live under the new version, from the replaced one
     dropped_parts: frozenset[str] = frozenset()  # dropped by the new version, nested ones too
-    # only worked out when the statement has needs: the pairs among them that are NEEDS links already
-    existing_needs: frozenset[tuple[str, str]] = frozenset()
 
 
 def ids_named(st: Statement) -> list[str]:
@@ -487,5 +485,3 @@ def check_facts(st: Statement, facts: ChangeFacts, copy_name: str) -> None:
                 raise ChangeError(f"there is no part {part} here, so it cannot be in a need")
             raise ChangeError(f"part {part} is not in this version (it is dropped, or "
                               "was never part of it), so it cannot be in a need")
-        if (n.part, n.needs) in facts.existing_needs:
-            raise ChangeError(f"part {n.part} already needs {n.needs}")

@@ -334,13 +334,7 @@ class Store:
         if st.replaces and (st.part_notes or st.drop_reasons or st.needs):
             kept = frozenset(self._nested(st.stays)) - set(st.goes)
             dropped = frozenset(self._nested(st.goes)) - kept
-        existing: frozenset[tuple[str, str]] = frozenset()
-        if st.needs:
-            named = sorted({p for n in st.needs for p in (n.part, n.needs)})
-            existing = frozenset((r["a"], r["b"]) for r in self._conn.execute(
-                "MATCH (a:Choice)-[:NEEDS]->(b:Choice) WHERE a.id IN $ids AND b.id IN $ids "
-                "RETURN a.id AS a, b.id AS b", {"ids": named}).fetchall())
-        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped, existing)
+        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped)
 
     def demo_facts(self, st: demo.Statement) -> DemoFacts:
         """What the graph says about the items a demo statement names, for `demo.check_facts`."""
@@ -352,27 +346,16 @@ class Store:
                               {"ids": ids}).fetchall():
             kind_of[r["id"]] = r["labels"][0]
         if isinstance(st, DemoRun):
-            current = conn.execute(
-                "MATCH (:DemoStep {id: $s})-[:STEP_OF]->(d:Demo) "
-                "WHERE NOT EXISTS { MATCH (:Demo)-[:REPLACES]->(d) } RETURN count(d) AS c",
-                {"s": st.step}).fetchall()[0]["c"]
-            return DemoFacts(kind_of, step_current=current > 0)
+            return DemoFacts(kind_of)
         idea = None
-        replaced_by = False
         if st.replaces:
             rows = conn.execute("MATCH (:Demo {id: $d})-[:OF]->(i:Idea) RETURN i.id AS id",
                                 {"d": st.replaces}).fetchall()
             idea = rows[0]["id"] if len(rows) == 1 else None
-            replaced_by = conn.execute(
-                "MATCH (:Demo)-[:REPLACES]->(:Demo {id: $d}) RETURN count(*) AS c",
-                {"d": st.replaces}).fetchall()[0]["c"] > 0
-        demos = conn.execute("MATCH (d:Demo)-[:OF]->(:Idea {id: $i}) RETURN count(d) AS c",
-                             {"i": st.idea}).fetchall()[0]["c"]
         live: set[str] = set()
         if any(kind_of[e.id] is None for e in st.steps):
             for r in conn.execute(
-                    "MATCH (v:Version)-[:OF]->(:Idea {id: $i}) "
-                    "WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) } RETURN v.id AS id",
+                    "MATCH (v:Version)-[:OF]->(:Idea {id: $i}) RETURN v.id AS id",
                     {"i": st.idea}).fetchall():
                 live |= set(sorting.live_under(conn, r["id"])[0])
         steps: dict[str, StepFact] = {}
@@ -388,7 +371,7 @@ class Store:
                 "MATCH (:DemoStep {id: $s})-[:STEP_OF]->(:Demo)-[:OF]->(i:Idea) RETURN i.id AS id",
                 {"s": e.id}).fetchall())
             steps[e.id] = StepFact(title, parts, ideas)
-        return DemoFacts(kind_of, idea, replaced_by, demos, frozenset(live), steps)
+        return DemoFacts(kind_of, idea, frozenset(live), steps)
 
     def _nested(self, roots) -> list[str]:
         """The choices given and every choice nested under one of them (PART_OF a choice), one

@@ -141,7 +141,11 @@ def statements_for_change(st: Statement, person: str, person_id: str, at: str,
         item("Choice", a.id, {"title": a.title})
         link("PART_OF", "Choice", a.id, kinds_of[a.parent], a.parent)
     for n in sorted(st.needs, key=lambda n: (n.part, n.needs)):
-        link("NEEDS", "Choice", n.part, "Choice", n.needs)
+        # MERGE, not CREATE: a pair that is a NEEDS link already is accepted and adds nothing, so
+        # the order two copies' records arrive in cannot change their graphs
+        out.append((f"MATCH (a:{kind['Choice']} {{id: $from_id}}), (b:{kind['Choice']} {{id: $to_id}}) "
+                    f"MERGE (a)-[r:{_link('NEEDS', kinds)}]->(b)",
+                    {"from_id": n.part, "to_id": n.needs}, 0))
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": person}, 0))
     link("SIGNED_BY", "Version", st.version, "Person", person_id)

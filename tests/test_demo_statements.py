@@ -332,17 +332,21 @@ def test_a_reused_step_may_show_a_part_that_is_no_longer_live(world):
         (S3, [TEXTS], "Check the texts")])
     out = sign(world, laptop, text)
     assert out.outcome == "accepted", out
-    # a new step cannot show it
-    bad = steps_text(DEMO3, replaces=DEMO2, steps=[(S4, [CAL], "x")])
-    out = sign(world, laptop, bad)
-    assert out.outcome == "invalid" and "not live" in out.reason, out
+    # a new step may still show it: it is live under an earlier version of the idea, and whether a
+    # version is current depends on what has arrived (an order-independent rule)
+    again = steps_text(DEMO3, replaces=DEMO2, steps=[(S4, [CAL], "x")])
+    assert sign(world, laptop, again).outcome == "accepted"
 
 
-def test_a_demo_replaced_more_than_once_or_by_a_wrong_idea_is_refused(world):
+def test_a_demo_may_be_replaced_more_than_once_and_an_idea_may_start_again(world):
     laptop = with_demo(world)
     assert sign(world, laptop, steps_text(DEMO2, replaces=DEMO1)).outcome == "accepted"
-    again = sign(world, laptop, steps_text(DEMO3, replaces=DEMO1))
-    assert again.outcome == "invalid" and "already replaced" in again.reason
+    # a second demo replacing the same one is a fork, and a first list ("") on an idea that
+    # already has demos is accepted too: neither depends on what has arrived
+    assert sign(world, laptop, steps_text(DEMO3, replaces=DEMO1)).outcome == "accepted"
+    assert sign(world, laptop, steps_text("demo-laptop-d4")).outcome == "accepted"
+    assert sorted(links_in(laptop, "REPLACES")) == [(DEMO2, DEMO1), (DEMO3, DEMO1)]
+    assert kinds_in(laptop, "Demo") == [DEMO1, DEMO2, DEMO3, "demo-laptop-d4"]
 
 
 def other_idea(world, laptop):
@@ -356,7 +360,6 @@ def test_the_statement_must_fit_the_graph(world):
     other_idea(world, laptop)
     ok = [(S3, [MATCHING], "fine")]
     cases = {
-        "an idea's second demo that replaces nothing": steps_text(DEMO2, ok),
         "a replaced demo that is not there": steps_text(DEMO2, ok, replaces="demo-laptop-nope"),
         "a replaced item that is not a demo": steps_text(DEMO2, ok, replaces=S1),
         "a demo of another idea": steps_text(DEMO2, ok, replaces=DEMO1, idea="idea-laptop-i2"),
@@ -429,17 +432,18 @@ def test_a_run_is_accepted_and_written(world):
     assert kinds_in(laptop, "Run") == [RUN1, RUN2]
 
 
-def test_a_run_of_a_step_not_in_the_current_demo_is_refused(world):
+def test_a_run_may_name_any_demo_step_that_exists_and_nothing_else(world):
     laptop = with_demo(world)
     new = steps_text(DEMO2, replaces=DEMO1, steps=[(S3, [MATCHING], "only this one")])
-    assert sign(world, laptop, new).outcome == "accepted"  # S1 and S2 leave the demo
+    assert sign(world, laptop, new).outcome == "accepted"  # S1 and S2 leave the current list
     before = snap(laptop)
-    for step in (S1, S2, "demostep-laptop-none", DEMO1, CAL):
+    for step in ("demostep-laptop-none", DEMO1, CAL):
         out = sign(world, laptop, run_text(RUN1, step))
-        assert out.outcome == "invalid", (step, out)
-    assert "not in the current demo" in sign(world, laptop, run_text(RUN1, S1)).reason
+        assert out.outcome == "invalid" and "no demo step" in out.reason, (step, out)
     assert same_snapshot(snap(laptop), before)
-    assert sign(world, laptop, run_text(RUN1, S3)).outcome == "accepted"
+    # whether a run counts for the current list is a read, not a check
+    assert sign(world, laptop, run_text(RUN1, S1)).outcome == "accepted"
+    assert sign(world, laptop, run_text(RUN2, S3)).outcome == "accepted"
 
 
 def test_a_run_id_that_is_taken_or_not_this_copys_is_refused(world):
@@ -591,8 +595,8 @@ def test_check_person_statement_says_whether_a_draft_fits_and_saves_nothing(worl
     assert (world.laptop / "refusals.jsonl").read_text() == ""
     assert sign(world, laptop, steps_text()).outcome == "accepted"
     assert laptop.check_person_statement(run_text()) == {"what": "demo run", "item": RUN1}
-    with pytest.raises(DemoError, match="already has a demo"):
-        laptop.check_person_statement(steps_text(DEMO2))
+    assert laptop.check_person_statement(steps_text(DEMO2)) == {"what": "demo steps",
+                                                                "item": DEMO2}
 
 
 def test_a_statement_too_big_to_sync_is_refused_before_it_is_signed_or_logged(world, monkeypatch):
@@ -907,13 +911,18 @@ def test_every_check_on_needs(world):
     assert out.outcome == "invalid" and "not in this version" in out.reason, out
 
 
-def test_a_pair_that_is_already_a_needs_link_is_refused(world):
+def test_a_pair_that_is_already_a_needs_link_is_accepted_and_adds_nothing(world):
     laptop = with_idea(world)
     assert laptop.submit(L, {"action": "add_link", "link": "NEEDS", "from_id": MATCHING,
                              "to_id": "choice-laptop-calendar"}).outcome == "accepted"
-    out = world.submit(laptop, v2([(MATCHING, "choice-laptop-calendar")]))
-    assert out.outcome == "invalid" and "already needs" in out.reason, out
-    assert world.submit(laptop, v2([("choice-laptop-calendar", MATCHING)])).outcome == "accepted"
+    out = world.submit(laptop, v2([(MATCHING, "choice-laptop-calendar"),
+                                   ("choice-laptop-calendar", MATCHING)]))
+    assert out.outcome == "accepted", out
+    assert sorted(links_in(laptop, "NEEDS")) == [("choice-laptop-calendar", MATCHING),
+                                                 (MATCHING, "choice-laptop-calendar")]
+    # a pair listed twice in one statement is still no statement
+    with pytest.raises(ChangeError, match="twice"):
+        v2([(MATCHING, "choice-laptop-calendar"), (MATCHING, "choice-laptop-calendar")])
 
 
 def test_needs_on_the_other_copy_and_after_replay_and_rebuild(world):
@@ -942,6 +951,150 @@ def test_a_copy_whose_kinds_allow_no_needs_refuses_a_change_that_carries_one(tmp
     with pytest.raises(ChangeError, match="no NEEDS from Choice to Choice"):
         changes.require_fields(st, bare)
     changes.require_fields(parse_statement(first()), bare)  # one with no needs is fine
+
+
+# ---- two copies that each sign while apart end with the same graph ---------------------------
+
+NOOR = "noor"
+
+
+class Noor:
+    """A second person, on the cloud copy, with her own software passkey and carrier key; her slip
+    is installed on both copies. Make one before any gatekeeper is opened."""
+
+    def __init__(self, world):
+        self.passkey = passkeys.SoftwarePasskey()
+        carrier, pub = keys.generate_keypair()
+        data = (f'helper = "{NOOR}"\nversion = 1\nkey = "{b64(pub)}"\ncopy = "cloud"\n'
+                f'passkey = "{passkeys.b64u_encode(self.passkey.public_key_spki_der)}"\n'
+                f'credential = "{passkeys.b64u_encode(self.passkey.credential_id)}"\n'
+                f'origin = "{ORIGIN}"\nallow = ["add Choice (text, title)"]\n').encode()
+        for root in (world.laptop, world.cloud):
+            install_slip(Copy.open(root), data, keys.sign(world.owner, data))
+        store_helper_key(Copy.open(world.cloud), NOOR, carrier)
+
+    def sign(self, world, gk, text):
+        return gk.submit_person_statement(NOOR, text, world.sign(text, self.passkey),
+                                          world.credential(self.passkey))
+
+    def change(self, world, gk, text):
+        return world.submit(gk, text, person=NOOR, assertion=world.sign(text, self.passkey),
+                            credential=world.credential(self.passkey))
+
+
+def apart(world, setup):
+    """Laptop (Maya) and cloud (Noor) share the idea, and `setup(laptop, cloud, noor)` adds
+    whatever else both hold; returns the two open gatekeepers and Noor."""
+    noor = Noor(world)
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    assert world.submit(laptop, first()).outcome == "accepted"
+    setup(laptop, cloud, noor)
+    sync_both(world, laptop, cloud)
+    return laptop, cloud, noor
+
+
+def sync_both(world, laptop, cloud):
+    for _ in range(2):
+        for gk in (laptop, cloud):
+            sync(gk, world.shared)
+
+
+def assert_one_graph(laptop, cloud):
+    assert same_snapshot(snap(laptop), snap(cloud))
+    for gk in (laptop, cloud):
+        assert kinds_in(gk, "Refusal") == []
+
+
+def current(gk, idea=IDEA):
+    """`demo.current_demo` for the idea, run on the gatekeeper's writer thread."""
+    return gk._call(lambda: demo.current_demo(gk._store._conn, idea))
+
+
+def nsteps(demo_id, step_id, replaces="", copy="cloud"):
+    return steps_text(demo_id, [(step_id, [MATCHING], "Check the shift tables")],
+                      replaces=replaces, person=NOOR, copy=copy)
+
+
+def test_two_copies_that_each_sign_a_new_step_list_while_apart_keep_one_graph(world):
+    def setup(laptop, cloud, noor):
+        assert sign(world, laptop, steps_text()).outcome == "accepted"
+        sync_both(world, laptop, cloud)
+        # while apart: both replace the same demo
+        assert sign(world, laptop, steps_text(DEMO2, replaces=DEMO1)).outcome == "accepted"
+        assert noor.sign(world, cloud, nsteps("demo-cloud-d2", "demostep-cloud-s2", DEMO1)
+                         ).outcome == "accepted"
+    laptop, cloud, _ = apart(world, setup)
+    assert_one_graph(laptop, cloud)
+    assert sorted(links_in(cloud, "REPLACES")) == [("demo-cloud-d2", DEMO1), (DEMO2, DEMO1)]
+    assert current(cloud) == current(laptop)
+
+
+def test_two_copies_that_each_sign_an_ideas_first_list_while_apart_keep_one_graph(world):
+    def setup(laptop, cloud, noor):
+        sync_both(world, laptop, cloud)
+        assert sign(world, laptop, steps_text()).outcome == "accepted"
+        assert noor.sign(world, cloud, nsteps("demo-cloud-d1", "demostep-cloud-s1")
+                         ).outcome == "accepted"
+    laptop, cloud, _ = apart(world, setup)
+    assert_one_graph(laptop, cloud)
+    assert kinds_in(cloud, "Demo") == ["demo-cloud-d1", DEMO1]
+
+
+def test_a_run_signed_against_a_list_another_copy_replaced_keeps_one_graph(world):
+    def setup(laptop, cloud, noor):
+        assert sign(world, laptop, steps_text()).outcome == "accepted"
+        sync_both(world, laptop, cloud)
+        # while apart: Noor replaces the list without S1, and Maya runs S1
+        assert noor.sign(world, cloud, nsteps("demo-cloud-d2", "demostep-cloud-s2", DEMO1)
+                         ).outcome == "accepted"
+        assert sign(world, laptop, run_text()).outcome == "accepted"
+    laptop, cloud, _ = apart(world, setup)
+    assert_one_graph(laptop, cloud)
+    assert kinds_in(cloud, "Run") == [RUN1]
+
+
+def test_two_copies_that_each_state_the_same_need_while_apart_keep_one_graph(world):
+    pair = [(MATCHING, "choice-laptop-calendar")]
+
+    def setup(laptop, cloud, noor):
+        sync_both(world, laptop, cloud)
+        assert world.submit(laptop, v2(pair)).outcome == "accepted"
+        text = build_statement(NOOR, "cloud", "version-cloud-v2", IDEA, "s", "r",
+                               "version-laptop-v1", ("choice-laptop-calendar", MATCHING),
+                               ("choice-laptop-signin",), [], needs=pair)
+        assert noor.change(world, cloud, text).outcome == "accepted"
+    laptop, cloud, _ = apart(world, setup)
+    assert_one_graph(laptop, cloud)
+    assert links_in(cloud, "NEEDS") == [(MATCHING, "choice-laptop-calendar")]
+
+
+# ---- the current demo of an idea -----------------------------------------------------------------
+
+def test_current_demo_is_the_one_no_demo_replaces_and_a_fork_goes_to_the_newest(world):
+    laptop, cloud = world.open(world.laptop), world.open(world.cloud)
+    arrive_idea(world, laptop, cloud)
+    assert current(cloud) is None
+    assert sign(world, laptop, steps_text()).outcome == "accepted"
+    assert cloud.receive(laptop.own_records()[1]).outcome == "received"
+    assert current(cloud) == DEMO1
+    # a chain: the one at its end is current
+    chain = forge(world, 3, steps_text(DEMO2, replaces=DEMO1), at="2026-11-28T10:00:00Z")
+    assert cloud.receive(chain).outcome == "received"
+    assert current(cloud) == DEMO2
+    # a fork of DEMO1: two demos nothing replaces; the newest `at` wins
+    older = forge(world, 4, steps_text("demo-laptop-d5", replaces=DEMO1),
+                  at="2026-11-28T09:00:00Z")
+    assert cloud.receive(older).outcome == "received"
+    assert current(cloud) == DEMO2  # at 10:00 beats 09:00
+    newer = forge(world, 5, steps_text("demo-laptop-d6", replaces=DEMO1),
+                  at="2026-11-28T11:00:00Z")
+    assert cloud.receive(newer).outcome == "received"
+    assert current(cloud) == "demo-laptop-d6"
+    # a tie in `at` goes to the larger id
+    tie = forge(world, 6, steps_text("demo-laptop-d7", replaces=DEMO1), at="2026-11-28T11:00:00Z")
+    assert cloud.receive(tie).outcome == "received"
+    assert current(cloud) == "demo-laptop-d7"
+    assert current(cloud, "idea-laptop-none") is None
 
 
 # ---- up -------------------------------------------------------------------------------------
@@ -1019,14 +1172,14 @@ def test_a_refusal_of_a_demo_statement_points_at_the_item_it_meant(world):
     assert sign(world, laptop, new).outcome == "accepted"
     for rec in laptop.own_records()[1:]:
         assert cloud.receive(rec).outcome == "received"
-    # a run of a step that left the demo: refused, and the refusal touches that step
-    run = cloud.receive(forge(world, 4, run_text(RUN1, S1)))
+    # a run whose id is taken: refused, and the refusal touches the step it named
+    run = cloud.receive(forge(world, 4, run_text("demo-laptop-d1", S1)))
     assert run.outcome == "refused"
     refusal = run.refusal_id
     assert items(cloud, refusal)["fields"]["target_id"] == S1
     assert (refusal, "TOUCHED", S1) in [tuple(x[:3]) for x in snap(cloud)["links"]]
-    # steps that replace a demo already replaced: the refusal touches the demo it meant to replace
-    again = cloud.receive(forge(world, 5, steps_text("demo-laptop-d9", [(S3, [MATCHING], "w")],
-                                                      replaces=DEMO1)))
+    # steps that do not fit: the refusal touches the demo it meant to replace
+    again = cloud.receive(forge(world, 5, steps_text("demo-laptop-d9", [(S3, ["choice-laptop-none"],
+                                                                          "w")], replaces=DEMO1)))
     assert again.outcome == "refused"
     assert items(cloud, again.refusal_id)["fields"]["target_id"] == DEMO1
