@@ -7,7 +7,10 @@ It plays demo/sessions/example into a new folder under $TMPDIR, serves the playe
 page server (--person maya) and takes 1440 x 900 pictures in headless Chromium (time zone UTC) of
 Product, Product with a part pressed, a change's page, AI helpers, Graph and Notes, 48 seconds after
 Maya signed version 2 (theo-codex-1 not yet heard). A second play that holds only version 1 gives
-Product before the change. It writes stills.log beside the pictures. Everything it starts is stopped
+Product before the change. A third play holds every record (the demo story, 11:20 to 11:26) and gives
+the Demo screen (demo.png) and New change's review of a drafted cut that breaks a demo step
+(newchange-breaks.png); its page server reads the demo against the example's clock, 11:30:00, so
+the deadline line is the same on every run. It writes stills.log beside the pictures. Everything it starts is stopped
 by process id, also on Ctrl-C (tools/screen-stills/README.md).
 """
 import argparse
@@ -31,6 +34,8 @@ import urllib.request
 # arrives while the pictures are taken. The second play stops at 11:01:30 in the same way.
 PACE_AFTER = "instant until 11:01:30, 1x until 11:02:48, 0.0001x"
 PACE_BEFORE = "instant until 11:01:30, 0.0001x"
+PACE_ALL = "instant"
+DEMO_CLOCK = "datetime(2026, 11, 28, 11, 30, tzinfo=timezone.utc)"   # the example's clock for the Demo screen (as ./try reads it)
 SESSION = "demo/sessions/example"
 MOMENT = datetime.timedelta(hours=11, minutes=2, seconds=48)   # session time of the pictures, UTC
 LIMIT = 90         # seconds any single wait may take
@@ -171,7 +176,7 @@ def stop_children():
     return gone
 
 
-def play_and_serve(label, pace, port, extra_env=None):
+def play_and_serve(label, pace, port, extra_env=None, clock=None):
     """Plays the example at `pace` into a new folder and serves the played copy; returns (play, page server, folder)."""
     folder = tempfile.mkdtemp(prefix="screen-stills-", dir=os.environ.get("TMPDIR") or "/tmp")
     folders.append(folder)
@@ -180,10 +185,14 @@ def play_and_serve(label, pace, port, extra_env=None):
     PlayLog(play)
     wait_until(lambda: os.path.isdir(os.path.join(folder, "maya", "graph")) or play.poll() is not None,
                "the played copy's graph folder", 40)
-    if play.poll() is not None:
+    if play.poll() not in (None, 0):   # an instant play ends by itself, cleanly, once every record is in
         raise Failure("The %s play stopped early." % label)
+    serve = ["-m", "gatekeeper.pageserver"]
+    if clock:   # the same page server, with the demo read against the example's clock instead of the real one
+        serve = ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
+                       "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % clock]
     server = start("%s page server on port %d" % (label, port),
-                   ["-m", "gatekeeper.pageserver", os.path.join(folder, "maya"), "--port", str(port), "--person", "maya"],
+                   serve + [os.path.join(folder, "maya"), "--port", str(port), "--person", "maya"],
                    log_path=os.path.join(folder, "pageserver.log"), extra_env=extra_env)
 
     def answers():
@@ -243,7 +252,7 @@ def run(args):
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
-    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before"]
+    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "newchange-breaks"]
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         exe, why = pick_browser(pw, args.browser)
@@ -306,6 +315,33 @@ def run(args):
             wait_until(lambda: len(get_json(port2, "/api/changes")["changes"]) == 1, "version 1 alone in /api/changes", 60, 0.3)
             context, page = new_page(port2)
             take(page, out, "product-before", "#/product", {"sel": [".pr-lists"]}, port2, errors)
+            context.close()
+            stop_children_of(server2, "second page server")
+            stop_children_of(play2, "second play")
+
+            # ---- every record: the demo story ----
+            port3 = free_port()
+            play3, server3, folder3 = play_and_serve("third", PACE_ALL, port3, clock=DEMO_CLOCK)
+
+            def story_in():
+                steps = (get_json(port3, "/api/demo").get("demo") or {}).get("state", {}).get("steps") or []
+                return any(s["state"] == "run it again" for s in steps)
+            wait_until(story_in, "the demo story (step 2 'run it again') in /api/demo", 60, 0.3)
+            context, page = new_page(port3)
+            take(page, out, "demo", "#/demo", {"sel": [".dm-step"]}, port3, errors)
+            # a cut drafted, never signed: Dashboard dropped, the review step open (nothing is sent but the draft)
+            page.evaluate("(h) => { location.hash = h; }", "#/new")
+            settled(page, {"sel": ['[data-nw="drop"]']}, "new (for the cut)")
+            page.click('[data-nw="drop"][data-id="choice-maya-dashboard"]')
+            page.fill('[data-f="sentence"]', "Volunteers sign up by text message; the coordinator gets a weekly email instead of a dashboard.")
+            page.fill('[data-f="reason"]', "The food bank only reads email on Mondays.")
+            page.click('[data-nw="review"]')
+            wait_until(lambda: page.query_selector(".nw-loud") is not None, "the review step's 'This cut breaks'", 40, 0.2)
+            page.evaluate("() => document.querySelector('.nw-loud').scrollIntoView({block: 'center'})")
+            settled(page, {"sel": [".nw-loud"]}, "New change review")
+            path = os.path.join(out, "newchange-breaks.png")
+            page.screenshot(path=path)
+            say("Took %s (#/new, step 2 with a drafted cut of Dashboard; not signed)." % path)
             context.close()
         finally:
             browser.close()

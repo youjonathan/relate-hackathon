@@ -49,8 +49,47 @@ def test_try_prints_the_example_sorting():
     assert not any(n in text["SAID BACK"] for n in ("theo-", "maya-opencode"))
     assert "(a:Agent)-[:SAID]->(s:SaidBack)" in text["SAID BACK"]
     assert out.index("HEARD LATE") < out.index("SAID BACK") < out.index("5 of 5 helpers with work sorted")
-    assert out.rstrip().endswith("5 of 5 helpers with work sorted; 5 of 5 have heard version 2")
+    assert "5 of 5 helpers with work sorted; 5 of 5 have heard version 2\n\nDEMO (Shift Match)" in out
     assert "freed" not in out
+
+
+def test_try_prints_the_demo_section_after_the_others():
+    out = try_cmd().stdout
+    head, _, demo = out.partition("\nDEMO (Shift Match)")
+    assert head.rstrip().endswith("5 of 5 helpers with work sorted; 5 of 5 have heard version 2")
+    assert "Deadline 2026-11-28T17:00:00Z: 5.5 hours left." in demo
+    lines = demo.splitlines()
+    steps = [l for l in lines if l.startswith("  ") and l[2:3].isdigit() and "  [" in l]
+    assert [s.split("  [")[1] for s in steps] == ["broken by a cut]", "worked]", "run it again]", "never run]"]
+    assert [s[2] for s in steps] == ["3", "1", "2", "4"]  # broken first, then the demo's order
+    assert "broken: 'Reminders' needs 'Google sign-in': 'Google sign-in' was cut by maya at 2026-11-28T11:02:00Z" in demo
+    assert "last run: maya at 11:22:30, and nothing recorded in the graph changed since" in demo
+    assert "last run: maya at 11:24:10" in demo
+    assert "changed since the run: file filters.py touched for the first time by work-priya-dashboardfilters" in demo
+    assert "changed since the run: new work work-priya-dashboardfilters for 'Dashboard'" in demo
+    assert "1 broken by a cut, 1 run it again, 1 never run, 1 worked (of 4 steps" in demo
+    assert "MATCH (s:DemoStep)-[:STEP_OF]->(:Demo {id: $d})" in demo and "MATCH (r:Run)-[:OF]->(s:DemoStep)" in demo
+    assert "$d = the demo's id" in demo and "graph reads in all" in demo
+
+
+def test_try_whatif_has_no_demo_section():
+    assert "DEMO" not in try_cmd("whatif", "--drop", "dashboard", "--sentence", "x").stdout
+
+
+def test_the_demo_story_is_in_the_saved_example_and_signed_by_maya():
+    import json
+    records = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/maya.jsonl").read_text().splitlines()]
+    people = [r for r in records if r["action"]["action"] == "person_statement"]
+    assert [r["at"] for r in people] == ["2026-11-28T11:20:00Z", "2026-11-28T11:22:30Z", "2026-11-28T11:24:10Z"]
+    steps = json.loads(people[0]["action"]["statement"])
+    assert steps["what"] == "demo steps" and steps["deadline"] == "2026-11-28T17:00:00Z" and len(steps["steps"]) == 4
+    assert [json.loads(r["action"]["statement"])["step"] for r in people[1:]] == [
+        "demostep-maya-s1", "demostep-maya-s2"]
+    assert all(r["helper"] == "maya" for r in people)  # a person's own carrier key, never a helper's
+    priya = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/priya.jsonl").read_text().splitlines()]
+    new = [r for r in priya if r["at"] >= "2026-11-28T11:26:00Z"]
+    assert len(new) == 5 and {r["helper"] for r in new} == {"priya-helper"}  # the helper's records go through its slip
+    assert new[0]["action"]["item_id"] == "work-priya-dashboardfilters"
 
 
 def test_whatif_with_flags_says_nothing_was_saved():
@@ -101,18 +140,19 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 79 of 79 saved records")
-    assert head.count("\n") == 79 and "accepted" in head
-    assert "79 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 87 of 87 saved records")
+    assert head.count("\n") == 87 and "accepted" in head
+    assert "87 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
 
 
-def test_try_with_a_stretch_pace_ends_on_the_late_hearing():
+def test_try_with_a_stretch_pace_ends_on_the_demo_story():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 79 of 79")[0].splitlines()
-    assert records[-1].startswith("11:08:00  theo") and "accepted" in records[-1]
+    records = paced.stdout.partition("Played 87 of 87")[0].splitlines()
+    assert [r for r in records if r.startswith("11:08:00  theo")] and records[-1].startswith("11:26:00  priya")
+    assert all("accepted" in r for r in records)
 
 
 def test_try_refuses_a_bad_pace_in_one_line():

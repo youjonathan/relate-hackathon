@@ -63,9 +63,9 @@ On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md
 
 ## What you will see
 
-- `./try` prints who must stop, who is warned, who carries on and who has not heard Maya's signed change, with the path the change travels and the Cypher query behind each answer. It also prints each helper's own line about the change (SAID BACK).
+- `./try` prints who must stop, who is warned, who carries on and who has not heard Maya's signed change, with the path the change travels and the Cypher query behind each answer. It also prints each helper's own line about the change (SAID BACK), then the demo check (DEMO): for the example's four demo steps, which work, which need running again and which a cut broke.
 - `KEEP=1 ./try` leaves the Relate store on disk, so you can open it yourself and ask the same questions with the `relate` program.
-- The app, on a played example, has a screen for the product, each change, the AI helpers, notes, and the graph with a line of light from the change to each helper that has heard it. AI helpers and the page for one change show a helper's own line as `Said back: “…”`. In the example the two lines, from Priya's two Claude Code helpers, are written by the example's script (`demo/sessions/make_example.py`), not by a real helper.
+- The app, on a played example, has a screen for the product, each change, the AI helpers, notes, the demo check ("Can we demo right now?": each demo step as worked, run it again, never run or broken by a cut) and the graph with a line of light from the change to each helper that has heard it. AI helpers and the page for one change show a helper's own line as `Said back: “…”`. In the example the two lines, from Priya's two Claude Code helpers, are written by the example's script (`demo/sessions/make_example.py`), not by a real helper.
 
 ## For reviewers: two minutes
 

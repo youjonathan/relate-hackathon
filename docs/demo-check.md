@@ -1,5 +1,7 @@
 # Can we demo right now?
 
+The saved example holds a demo story (`docs/example.md`, "The demo check in the example"); `./try` prints it as its DEMO section.
+
 For an idea's current demo (`docs/demo.md`) the reads say, step by step, whether the step works, needs running again or is broken by a cut, what changed under it since it was last run and where that was learned, and what a draft cut would break. The code is `src/gatekeeper/demostate.py`; the command is `python -m gatekeeper demo`. Everything here is read-only. The answers are plain dicts, so the command and the app's page use the same functions: `demostate.demo_state(conn, changes_path, idea=None, now=None, project=None)` and `demostate.cut_breaks(conn, idea=None, cut=(), adds=(), needs=())`, over any Relate connection (an embedded read-only one, or the page server's read-only server) and the copy's `changes.jsonl`.
 
 ## The steps now
