@@ -134,10 +134,13 @@
         openHtml(h, rec);
     }
     var k = KIND_OF[h.answer], heardAt = ms(h.heard_at);
+    // the helper's own line for this version, an untrusted text: only through esc
+    var said = typeof h.said === 'string' && h.said ? 'Said back: \u201c' + h.said + '\u201d' : '';
     var after = heardAt != null && at != null ? U.dur(Math.max(0, (heardAt - at) / 1000)) : '';
     return '<div class="tr g5" data-go="#/helpers/' + encodeURIComponent(h.id) + '">' + name + taskCell + '<span>' +
       (k ? U.pill(k[0], k[1]) : '') + '</span><span class="secs">' + esc(after) + '</span><span class="t3">' +
-      U.ico(CHEVRON_RIGHT) + '</span></div>';
+      U.ico(CHEVRON_RIGHT) + '</span></div>' +
+      (said ? '<div class="ch-sayline" title="' + esc(said) + '">' + esc(said) + '</div>' : '');
   }
 
   function tableHtml(ctx, helpers, at, f) {

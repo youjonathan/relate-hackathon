@@ -97,9 +97,9 @@ def play_lines(folder, root, **kw):
 
 def test_play_takes_every_saved_record(tmp_path):
     summary, lines = play_lines(EXAMPLE, tmp_path / "root")
-    assert summary.total == len(lines) == 73 and summary.ok
-    assert summary.count("received") == 73
-    assert summary.lines()[0].startswith("Played 73 of 73 saved records into maya-replay: 73 accepted, 0 refused, 0 stopped")
+    assert summary.total == len(lines) == 79 and summary.ok
+    assert summary.count("received") == 79
+    assert summary.lines()[0].startswith("Played 79 of 79 saved records into maya-replay: 79 accepted, 0 refused, 0 stopped")
     assert lines[0].startswith("11:00:00  maya") and "signs version-maya-1" in lines[0]
     assert [l[:8] for l in lines] == sorted(l[:8] for l in lines)
 
@@ -140,14 +140,14 @@ def test_two_plays_agree_step_for_step(tmp_path):
     def logged(path):
         return [(e["kind"], e["record"]["copy"], e["record"]["seq"]) for e in
                 (json.loads(l) for l in (path / "changes.jsonl").read_text().splitlines())]
-    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 73
+    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 79
 
 
 def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"maya": 15, "priya": 32, "theo": 26}
+        assert gk.positions() == {"maya": 15, "priya": 38, "theo": 26}
     finally:
         gk.close()
 
@@ -173,11 +173,11 @@ def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
     assert "bad signature" in first and " theo " in first
     text = "\n".join(summary.lines())
     assert "stopped" in text and "was not taken" in text and "Not every record was taken" in text
-    assert summary.count("received") < 73
+    assert summary.count("received") < 79
     # nothing of the changed line reached the graph; the other copies' records still arrived
     # (a record whose writer had read the changed one waits for it: it is not refused)
     assert (summary.count("received") + summary.count("stopped") + summary.count("refused")
-            + summary.count("waiting")) == 73
+            + summary.count("waiting")) == 79
 
 
 def test_the_command_exits_1_when_a_record_is_not_taken(tmp_path, capsys):
@@ -302,7 +302,7 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
 def test_save_command(made, tmp_path, capsys):
     live = [str(made[0] / "live" / c) for c in ("maya", "theo", "priya")]
     assert session.main(["save", *live, "--to", str(tmp_path / "s"), "--name", "n"]) == 0
-    assert "73 records from 3 of 3 copies" in capsys.readouterr().out
+    assert "79 records from 3 of 3 copies" in capsys.readouterr().out
     assert session.main(["save", *live, "--to", str(tmp_path / "s")]) == 1
 
 
@@ -438,7 +438,7 @@ def test_reset_then_play_repeats_through_the_commands(tmp_path, capsys):
         assert session.main(["play", str(EXAMPLE), "--into", root]) == 0
         assert json.loads((Path(root) / session.MARKER).read_text())["copies"] == ["maya"]
     assert session.main(["play", str(EXAMPLE), "--into", root]) == 1  # already played: reset first
-    assert "Played 73 of 73" in capsys.readouterr().out
+    assert "Played 79 of 79" in capsys.readouterr().out
 
 
 def test_an_until_outside_the_session_is_refused_in_utc(tmp_path):
@@ -552,3 +552,34 @@ def test_a_paced_play_shows_the_late_hearing_last_and_accepted(tmp_path):
     assert summary.ok
     assert lines[-1].startswith("11:08:00  theo") and "accepted" in lines[-1]
     assert sum(1 for l in lines if l.startswith("11:08:00")) == 3
+
+
+def said_back(graph):
+    import relate
+    conn = relate.connect(str(graph), read_only=True)
+    try:
+        return [r.data() for r in conn.execute(
+            "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) "
+            "RETURN a.id AS agent, a.name AS name, a.tool AS tool, v.id AS version, s.id AS id, s.line AS line, "
+            "s.at AS at ORDER BY agent").fetchall()]
+    finally:
+        conn.close()
+
+
+def test_the_saved_example_holds_exactly_two_said_back_lines_for_version_2(tmp_path):
+    from gatekeeper import actions, hooks
+    summary = play(EXAMPLE, tmp_path / "root")
+    assert summary.ok
+    rows = said_back(summary.path / "graph")
+    assert [r["name"] for r in rows] == ["priya-claude", "priya-claude-2"]
+    assert {r["tool"] for r in rows} == {"claude-code"} and {r["version"] for r in rows} == {"version-maya-2"}
+    assert [r["at"] for r in rows] == ["2026-11-28T11:02:19Z", "2026-11-28T11:02:24Z"]
+    for r in rows:
+        assert r["id"] == actions.id_prefix("SaidBack", "priya") + hooks.sha16(r["agent"], "version-maya-2")
+        assert 0 < len(r["line"]) <= 200 and r["line"] == " ".join(r["line"].split()) and r["line"].isprintable()
+    import relate
+    conn = relate.connect(str(summary.path / "graph"), read_only=True)
+    try:
+        assert conn.execute("MATCH (s:SaidBack) RETURN count(s) AS n").fetchall()[0]["n"] == 2
+    finally:
+        conn.close()

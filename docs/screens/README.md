@@ -1,12 +1,12 @@
 # Screenshots
 
-Pictures of the app's screens, 1440 x 900, time zone UTC, taken on 2026-12-02 from commit ada7392 (the stills tool is unchanged since). They show the saved example (`demo/sessions/example/`) 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: they are the app's own screens served by the page server.
+Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `change.png` were retaken on 2026-12-03 at commit 2939cdf (plus the stills tool's `--helper` option) to show the helpers' `Said back` lines. The others were taken on 2026-12-02 from commit ada7392: a run at 2939cdf gives the same `product.png`, `graph.png` and `new-change.png` pixel for pixel, and a `notes.png` that differs only in a strip 9 pixels wide at the right edge; the two `*-standin.png` were not retaken. They show the saved example (`demo/sessions/example/`) 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: they are the app's own screens served by the page server.
 
 | File | Screen | Command |
 | --- | --- | --- |
 | `product.png` | Product | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR` |
-| `change.png` | the change (version 2) | same run |
-| `helpers.png` | AI helpers, theo-codex-1 selected | same run |
+| `change.png` | the change (version 2); in its AI helpers list, under priya-claude and priya-claude-2, each helper's `Said back` line | same run |
+| `helpers.png` | AI helpers, theo-codex-1 selected: `Said back` lines under priya-claude and priya-claude-2 (the second is cut with "…" at the table's edge), nothing under the other three helpers; the side panel is open on the right with its close X | same run (`--helper NAME` selects another helper) |
 | `graph.png` | Graph | same run |
 | `notes.png` | Notes (the assistant is not connected) | same run |
 | `new-change.png` | New change, step 1 (`new.png` in the tool's output) | same run |
@@ -15,4 +15,4 @@ Pictures of the app's screens, 1440 x 900, time zone UTC, taken on 2026-12-02 fr
 
 Both runs ended with "Page console errors: none." (`tools/screen-stills/README.md`).
 
-The two `*-standin.png` pictures come from a stand-in for Anthropic (a small local server that returns one fixed suggestion), not from a real model call. The suggestion's words are the stand-in's, not a model's.
+The two `Said back` lines in `helpers.png` and `change.png` are written by `demo/sessions/make_example.py`, not by a real helper. The two `*-standin.png` pictures come from a stand-in for Anthropic (a small local server that returns one fixed suggestion), not from a real model call. The suggestion's words are the stand-in's, not a model's.

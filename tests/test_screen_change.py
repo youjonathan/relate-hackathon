@@ -488,3 +488,61 @@ def test_a_stale_answer_for_the_old_id_is_not_drawn():
     after_stale, after_new = out["steps"][-2]["screen"], out["steps"][-1]["screen"]
     assert after_stale == "" and "d-title" not in after_stale
     assert "Volunteers pick food-bank shifts on a calendar" in after_new and "not heard" not in after_new
+
+
+# ---- say it back: the helper's own line under its row in the Heard group ----
+
+import html as htmllib
+
+LINE = "Reminders go out by text only; I am taking the calendar link out of the reminder."
+HOSTILE = [
+    "<img src=x onerror=alert(1)>",
+    "</span><script>alert(1)</script>",
+    '"><b onmouseover=alert(2)>x</b> & \'q\'',
+    "x" * 200,
+    "line one line two ‮ reversed ⁦ isolated",
+]
+
+
+def with_said(lines):
+    helpers = copy.deepcopy(HELPERS2)
+    for h in helpers:
+        h["said"] = lines.get(h["id"])
+        h["said_at"] = "2026-11-28T11:03:10Z" if lines.get(h["id"]) else None
+    return change2(helpers)
+
+
+def saylines(html):
+    return re.findall(r'<div class="ch-sayline" title="([^"]*)">([^<]*)</div>', html)
+
+
+def test_a_line_sits_under_its_helpers_row_in_the_heard_group():
+    out = run_screen(spec(answer=with_said({"agent-maya-opencode": LINE})))
+    html = out["screen"]
+    want = "Said back: “" + LINE + "”"
+    assert saylines(html) == [(want, want)]
+    assert html.index("maya-opencode") < html.index("ch-sayline") < html.index("priya-claude-2")
+    # it belongs to the Heard group: after the Heard heading, never in Has not heard
+    assert html.index("ch-sayline") > html.index('<div class="thd">Heard')
+
+
+def test_no_line_means_nothing_under_the_row():
+    for answer in (with_said({}), change2()):   # no line, and an answer with no `said` field at all
+        out = run_screen(spec(answer=answer))
+        assert "ch-sayline" not in out["screen"] and "Said back" not in out["screen"]
+
+
+def test_a_helper_that_has_not_heard_shows_no_line_even_with_one():
+    out = run_screen(spec(answer=with_said({"agent-theo-codex1": LINE})))
+    assert "Said back" not in out["screen"]
+
+
+@pytest.mark.parametrize("hostile", HOSTILE)
+def test_a_hostile_line_is_only_ever_text(hostile):
+    out = run_screen(spec(answer=with_said({"agent-maya-opencode": hostile})))
+    html = out["screen"]
+    assert "<script" not in html and "<img" not in html and "<b onmouseover" not in html
+    assert not re.search(r"<(?!/?(?:div|span|aside|section|h1|svg|path|rect|circle|g|kbd|b)\b)", html)
+    got = saylines(html)
+    assert len(got) == 1
+    assert htmllib.unescape(got[0][0]) == htmllib.unescape(got[0][1]) == "Said back: “" + hostile + "”"

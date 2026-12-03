@@ -272,9 +272,9 @@ def run(args):
             if not part:
                 raise Failure("Calendar view is not among the version's parts in /api/graph.")
             part_id = part[0]
-            hl = [h for h in get_json(port, "/api/helpers")["helpers"] if h["name"] == LATE_HELPER]
+            hl = [h for h in get_json(port, "/api/helpers")["helpers"] if h["name"] == args.helper]
             if not hl:
-                raise Failure("%s is not among /api/helpers." % LATE_HELPER)
+                raise Failure("%s is not among /api/helpers." % args.helper)
             helper_id = hl[0]["id"]
             say("Version 2 is %s; Calendar view is %s; the helper is %s." % (v2["id"], part_id, helper_id))
             context, page = new_page(port)
@@ -399,6 +399,8 @@ def main():
     ap = argparse.ArgumentParser(description="Take a still picture of each app screen on the saved example.")
     ap.add_argument("out_dir")
     ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--helper", default=LATE_HELPER,
+                    help="the helper selected on the AI helpers picture (default %s)" % LATE_HELPER)
     ap.add_argument("--assistant", action="store_true",
                     help="take only the two Notes assistant pictures, against a stand-in for Anthropic")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")

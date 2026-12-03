@@ -154,10 +154,11 @@ def test_helpers(data):
     assert (h["name"], h["tool"], h["person"]) == ("priya-claude", "claude-code", "Priya")
     assert h["works"][0]["id"] == "work-drag-to-swap"
     assert h["works"][0]["choices"] == [{"id": "drag-to-swap", "title": "Drag-to-swap"}]
-    assert h["heard"] == [{"version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z"}]
+    assert h["heard"] == [{"version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z",
+                           "said": None, "said_at": None}]
     assert h["last_seen"] == "2026-11-28T11:02:07Z"
     late = by["theo-codex-1"]
-    assert late["heard"] == [{"version": "version-2", "heard": False, "at": None}]
+    assert late["heard"] == [{"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None}]
     assert late["last_seen"] is None
 
 
@@ -410,7 +411,8 @@ def test_helpers_tolerates_items_that_appear_between_queries(data):
     data._rows = racing
     got = data.helpers()
     by = {h["id"]: h for h in got["helpers"]}
-    assert "new-agent" in by and by["new-agent"]["heard"] == [{"version": "version-2", "heard": False, "at": None}]
+    assert "new-agent" in by and by["new-agent"]["heard"] == [
+        {"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None}]
     assert by["priya-claude-1"]["last_seen"] == "2026-11-28T12:00:00Z"
     assert len(by["priya-claude-1"]["works"]) == 1  # the unknown work shows on the next read
 
@@ -493,7 +495,7 @@ def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
         assert l["signed_here"] is False and l["has_it_at"] == first["at"]
     times = [l["has_it_at"] for l in got["laptops"][1:]]
     assert times == sorted(times)
-    assert "3 laptops found in 73 log records read" in got["coverage"]
+    assert "3 laptops found in 79 log records read" in got["coverage"]
 
 
 def data_changes(d):
@@ -631,3 +633,108 @@ def test_a_work_taken_after_the_change_and_before_the_agent_heard_it_is_built_be
     assert codex2["built_before_heard"] == 1
     assert all(h["built_before_heard"] == 0 for k, h in by.items() if k != "agent-theo-codex2")
     assert "all 6 pieces of work labelled" in got["coverage"]
+
+
+# ---- "say it back": a helper's own line beside its heard ----
+
+def add_said(d: Path, agent: str, version: str, line, at="2026-11-28T11:03:00Z"):
+    """A SaidBack item, the Agent's SAID link to it and its OF link to the version, as the command writes them."""
+    c = relate.connect(str(d / "graph"))
+    try:
+        sid = f"said-{agent}-{version}"
+        c.execute("CREATE (:SaidBack {id: $id, line: $line, at: $at})", {"id": sid, "line": line, "at": at})
+        c.execute("MATCH (a:Agent {id: $a}), (s:SaidBack {id: $s}) CREATE (a)-[:SAID]->(s)", {"a": agent, "s": sid})
+        c.execute("MATCH (s:SaidBack {id: $s}), (v:Version {id: $v}) CREATE (s)-[:OF]->(v)", {"s": sid, "v": version})
+    finally:
+        c.close()
+
+
+def test_a_line_shows_on_helpers_and_on_the_change(tmp_path):
+    d = make_copy(tmp_path / "copy")
+    add_said(d, "priya-claude-1", "version-2", "Reminders go out by text only.")
+    with PageData(d) as pd:
+        by = {h["id"]: h for h in pd.helpers()["helpers"]}
+        assert by["priya-claude-1"]["heard"] == [{
+            "version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z",
+            "said": "Reminders go out by text only.", "said_at": "2026-11-28T11:03:00Z"}]
+        for other in ("priya-claude-2", "theo-codex-1", "maya-opencode"):
+            assert by[other]["heard"][0]["said"] is None and by[other]["heard"][0]["said_at"] is None
+        hs = {h["id"]: h for h in pd.change("version-2")["helpers"]}
+        assert (hs["priya-claude-1"]["said"], hs["priya-claude-1"]["said_at"]) == (
+            "Reminders go out by text only.", "2026-11-28T11:03:00Z")
+        assert all(h["said"] is None and h["said_at"] is None for k, h in hs.items() if k != "priya-claude-1")
+
+
+def test_a_line_is_for_its_own_version_only(tmp_path):
+    d = make_copy(tmp_path / "copy")
+    add_said(d, "priya-claude-1", "version-1", "About the old one.")
+    with PageData(d) as pd:
+        assert all(h["heard"][0]["said"] is None for h in pd.helpers()["helpers"])
+        assert all(h["said"] is None for h in pd.change("version-2")["helpers"])
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("plain words", "plain words"),
+    ("one\nline\r\nbreak\tand\x00ctl\x85x y z", "one line break and ctl x y z"),
+    ("a‪b‫c‬d‭e‮f⁦g⁧h⁨i⁩j", "a b c d e f g h i j"),
+    ("  many    spaces \n\n here  ", "many spaces here"),
+    ("a\u200eb\u200fc\u061cd", "a b c d"),
+    ("\u200e\u061c", None),
+    ("\n‮ \x00", None),
+    ("", None),
+    ("<img src=x onerror=alert(1)>", "<img src=x onerror=alert(1)>"),
+    ("x" * 200, "x" * 200),
+    ("x" * 201, "x" * 199 + "…"),
+    ("x" * 5000, "x" * 199 + "…"),
+    (None, None), (7, None),
+])
+def test_clean_said(raw, want):
+    assert pagedata_queries.clean_said(raw) == want
+
+
+def test_a_long_or_hostile_line_is_cleaned_on_both_endpoints(tmp_path):
+    d = make_copy(tmp_path / "copy")
+    add_said(d, "priya-claude-1", "version-2", "x" * 5000)
+    add_said(d, "maya-opencode", "version-2", "a\nb‮c  d")
+    add_said(d, "theo-codex-2", "version-2", "\n‮")
+    with PageData(d) as pd:
+        by = {h["id"]: h["heard"][0] for h in pd.helpers()["helpers"]}
+        assert by["priya-claude-1"]["said"] == "x" * 199 + "…" and len(by["priya-claude-1"]["said"]) == 200
+        assert by["maya-opencode"]["said"] == "a b c d"
+        assert by["theo-codex-2"]["said"] is None
+        hs = {h["id"]: h for h in pd.change("version-2")["helpers"]}
+        assert hs["priya-claude-1"]["said"] == by["priya-claude-1"]["said"]
+        assert hs["maya-opencode"]["said"] == "a b c d" and hs["theo-codex-2"]["said"] is None
+
+
+def test_a_copy_whose_kinds_have_no_said_back_gives_null_everywhere(tmp_path):
+    d = make_copy(tmp_path / "copy")
+    add_said(d, "priya-claude-1", "version-2", "never read")
+    old = (ROOT / "kinds" / "team.toml").read_text(encoding="utf-8")
+    # a kinds file from before the kind: no SaidBack kind, no SAID link, no OF pair for it
+    text = old.replace('[kinds.SaidBack]\nfields = ["line", "at"]\n', "")
+    text = text.replace(', ["SaidBack", "Version"]', "").replace('SAID      = [["Agent", "SaidBack"]]\n', "")
+    assert "SaidBack" not in text.split("[signed]")[0]
+    (d / "kinds.toml").write_text(text, encoding="utf-8")
+    with PageData(d) as pd:
+        assert "SaidBack" not in pd.kinds.fields
+        assert all(h["heard"][0]["said"] is None and h["heard"][0]["said_at"] is None for h in pd.helpers()["helpers"])
+        assert all(h["said"] is None and h["said_at"] is None for h in pd.change("version-2")["helpers"])
+
+
+def test_a_copy_with_no_lines_at_all_gives_null(data):
+    assert all(h["heard"][0]["said"] is None for h in data.helpers()["helpers"])
+    assert all(h["said"] is None for h in data.change("version-2")["helpers"])
+
+
+def test_said_back_items_and_links_are_not_drawn_on_the_graph(tmp_path):
+    plain = make_copy(tmp_path / "plain")
+    said = make_copy(tmp_path / "said")
+    add_said(said, "priya-claude-1", "version-2", "Reminders go out by text only.")
+    add_said(said, "maya-opencode", "version-2", "Mine too.")
+    with PageData(plain) as a, PageData(said) as b:
+        assert b.graph() == a.graph()
+        assert b.graph("version-2") == a.graph("version-2")
+        got = b.graph()
+        assert not [i for i in got["items"] if i["kind"] == "SaidBack"]
+        assert not [l for l in got["links"] if l["link"] == "SAID" or l["from"].startswith("said-")]

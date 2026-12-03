@@ -1,7 +1,11 @@
 """The AI helpers screen (docs/app-screens.md), run in node through tests/js/app_harness.cjs with the saved
 example's own helpers: the table by laptop, the three chips, the selection and the side panel."""
 
+import copy
+import html as htmllib
 import re
+
+import pytest
 
 from test_pageserver import run_app
 
@@ -378,3 +382,101 @@ def test_leaving_the_screen_and_coming_back_starts_fresh(tmp_path):
 def test_the_x_when_the_panel_was_opened_by_a_row_still_closes_it():
     out = go(dict(spec(), steps=[{"click": "#/helpers/agent-priya-claude1"}, {"click": "#/helpers"}]))
     assert 'class="hpanel"' in out["steps"][0]["screen"] and 'class="hpanel"' not in out["steps"][1]["screen"]
+
+
+# ---- say it back: the helper's own line beside its heard ----
+
+LINE = "Reminders go out by text only; I am taking the calendar link out of the reminder."
+HOSTILE = [
+    "<img src=x onerror=alert(1)>",
+    "</span><script>alert(1)</script>",
+    '"><b onmouseover=alert(2)>x</b> & \'q\'',
+    "x" * 200,
+    "line one line two ‮ reversed ⁦ isolated",   # as the server hands it on: breaks and controls already spaces
+]
+
+
+def with_lines(lines, **kw):
+    """The spec with each helper id's line (for the drawn version) written into the helpers answer."""
+    s = spec(**kw)
+    helpers = copy.deepcopy(s["answers"]["/api/helpers"]["helpers"])
+    for h in helpers:
+        h["heard"][0]["said"] = lines.get(h["id"])
+        h["heard"][0]["said_at"] = "2026-11-28T11:03:10Z" if lines.get(h["id"]) else None
+    s["answers"]["/api/helpers"]["helpers"] = helpers
+    return s
+
+
+def said_rows(html):
+    return re.findall(r'<div class="hp-said t3 s12" data-go="([^"]*)" title="([^"]*)">([^<]*)</div>', html)
+
+
+def test_a_line_sits_under_its_helpers_row_as_one_muted_line_and_the_rows_stay_rows():
+    out = go(with_lines({"agent-maya-opencode": LINE}))
+    html = out["screen"]
+    got = said_rows(html)
+    want = "Said back: “" + LINE + "”"
+    assert got == [("#/helpers/agent-maya-opencode", want, want)]
+    # right after maya-opencode's row, before the next group
+    assert re.search(r'maya-opencode.*?</div><div class="hp-said', html, re.S)
+    assert len(rows(html)) == 5 and "hp-said" not in re.sub(r'<div class="hp-said.*?</div>', "", html)
+
+
+def test_a_helper_with_no_line_shows_heard_only_no_box_and_no_words():
+    out = go(with_lines({}))
+    assert "hp-said" not in out["screen"] and "Said back" not in out["screen"]
+    s = with_lines({"agent-maya-opencode": None, "agent-priya-claude1": ""})
+    out = go(s)
+    assert "hp-said" not in out["screen"] and "Said back" not in out["screen"]
+    s["hash"] = "#/helpers/agent-maya-opencode"
+    assert "Said back" not in panel(go(s))
+
+
+def test_the_old_helpers_answer_with_no_said_field_shows_nothing():
+    out = go(spec())   # heard entries carry no `said` at all
+    assert "hp-said" not in out["screen"] and "Said back" not in out["screen"]
+    s = spec(); s["hash"] = "#/helpers/agent-maya-opencode"
+    assert "Said back" not in panel(go(s))
+
+
+def test_the_panel_timeline_has_the_line_after_it_heard():
+    s = with_lines({"agent-priya-claude1": LINE}); s["hash"] = "#/helpers/agent-priya-claude1"
+    out = go(s)
+    t = text(panel(out))
+    assert t.endswith("Timeline 11:02 The change was signed. 11:02 It heard. 11:03 Said back: “" + LINE + "”")
+
+
+def test_a_line_for_another_version_is_not_shown():
+    s = with_lines({"agent-maya-opencode": LINE})
+    for h in s["answers"]["/api/helpers"]["helpers"]:
+        h["heard"][0]["version"] = "version-other"
+    out = go(s)
+    assert "Said back" not in out["screen"]
+
+
+@pytest.mark.parametrize("hostile", HOSTILE)
+def test_a_hostile_line_is_only_ever_text(hostile):
+    s = with_lines({"agent-maya-opencode": hostile}); s["hash"] = "#/helpers/agent-maya-opencode"
+    out = go(s)
+    html = out["screen"]
+    assert "<script" not in html and "<img" not in html and "<b onmouseover" not in html
+    # no tag the line made: every `<` in the page opens a tag of the screen itself
+    assert not re.search(r"<(?!/?(?:div|span|aside|svg|path|rect|circle|g|kbd|b)\b)", html)
+    shown = "Said back: \u201c" + hostile + "\u201d"
+    # every place the line appears (the row, its title, the panel) holds it as escaped text
+    row = said_rows(html)
+    assert len(row) == 1
+    assert htmllib.unescape(row[0][1]) == htmllib.unescape(row[0][2]) == shown
+    pn = panel(out)
+    assert "<script" not in pn and "<img" not in pn
+    assert htmllib.unescape(re.search(r'<span class="hp-saidtl">(.*?)</span>', pn, re.S).group(1)) == shown
+
+
+def test_a_long_line_cannot_widen_the_table():
+    # The node harness draws no layout, so this reads the style. Measured in a page at 1440 x 900 (a 200-character
+    # line included): without contain:inline-size the no-wrap line widens the table and pushes the panel's right
+    # edge from 1431 to 1483 (and past 2000 for 200 characters); with it the edge stays at 1431.
+    css = open("src/gatekeeper/app/screen-helpers.css", encoding="utf-8").read()
+    rule = re.search(r"\.hp-said\{([^}]*)\}", css).group(1)
+    assert "contain:inline-size" in rule
+    assert "white-space:nowrap" in rule and "text-overflow:ellipsis" in rule and "overflow:hidden" in rule
