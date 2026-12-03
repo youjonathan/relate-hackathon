@@ -566,6 +566,10 @@ class Gatekeeper:
         # the log is read after any other gatekeeper has finished writing to it.
         c = self.copy
         self._copy_lock_fd = _take_copy_lock(c, attempts, wait)
+        try:  # the kinds in force come from the log, so they are worked out with the lock held
+            c = self.copy = Copy.open(c.root)
+        except CopyError as e:
+            raise GatekeeperError(str(e)) from None
         # The marker is written once a start succeeds and removed on a clean close, so finding
         # it now means the last run was killed: the log is the truth and the graph is rebuilt
         # from it if they differ. Without it, a difference still stops the start.
@@ -1432,10 +1436,11 @@ class Gatekeeper:
                     clash_id=act["clash_id"])
 
     def _arrive_upgrade(self, record: dict, at: str, done) -> ArrivalOutcome:
-        """A kinds upgrade whose owner signature has been checked: it must upgrade from exactly
-        the kinds in force here and only add to them (`kindsupgrade.step`). One already in force
-        is logged and changes nothing. Records that use the new kinds come after it in its
-        writer's own order, or name it in their signed `seen` and wait for it (`_waiting`)."""
+        """A kinds upgrade whose owner signature has been checked: it is taken when the file only
+        adds to the kinds in force here, whatever it upgrades from; one the kinds in force already
+        hold is logged and changes nothing; one that each side lacks something of is refused
+        (`kindsupgrade.step`). Records that use the new kinds come after it in its writer's own
+        order, or name it in their signed `seen` and wait for it (`_waiting`)."""
         try:
             new = kindsupgrade.step(self.copy.kinds_history, self.copy.kinds, record["action"])
         except kindsupgrade.UpgradeError as e:
@@ -1452,18 +1457,19 @@ class Gatekeeper:
             return self._stopped(record, "gatekeeper stopped", self._failed)
         if new is None:
             return done("received", f"{OWNER}: kinds upgrade already in force",
-                        "This copy has these kinds already; nothing changed.")
+                        "The kinds in force here hold everything in this file already; nothing changed.")
         return done("received", f"{OWNER}: kinds upgrade taken",
                     "The newer kinds are in force here from this record on.")
 
     def _take_kinds(self, new) -> None:
         """Put newer kinds in force on this running gatekeeper: the store, the copy, the slip
-        book and the permission layer (the slips are the same; their layer gets the new kinds'
-        Kind and Field items)."""
+        book and the permission layer. The slips are the ones already read (slips are read at
+        start and by `reload_slips`, never by an upgrade); their layer gets the new kinds' Kind
+        and Field items."""
         self._store.set_kinds(new)
         self.copy = dataclasses.replace(self.copy, kinds=new,
                                         kinds_history=(*self.copy.kinds_history, new.sha256))
-        self._book, self.slip_errors = load_slipbook(self.copy)
+        self._book = self._book.with_kinds(new)  # the slips this run holds, not the folder again
         self._store.project_permissions(slip_views(self._book))
 
     def _refuse(self, record: dict, at: str, verdict: dict) -> ArrivalOutcome:
@@ -1533,6 +1539,10 @@ class Gatekeeper:
             raise GatekeeperError(str(e)) from None
         fd = _take_copy_lock(copy, lock_attempts, lock_wait)
         try:
+            try:  # the kinds in force come from the log: worked out again with the lock held
+                copy = Copy.open(copy_dir)
+            except CopyError as e:
+                raise GatekeeperError(str(e)) from None
             return Gatekeeper._rebuild_locked(copy)
         finally:
             _drop_copy_lock(fd)

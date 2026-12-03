@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import records as records_mod
+from . import keys, records as records_mod
 from .records import is_upgrade
 from .copy import COPY_NAME, Copy, CopyError, init_copy, install_slip
 from .gatekeeper import ArrivalOutcome, Gatekeeper, GatekeeperError
@@ -348,11 +348,16 @@ def _make_copy(session: Session, dest: Path, copy: str) -> Path:
             sig = path.with_name(path.name + ".sig")
             if not sig.is_file():
                 raise SessionError(f"slip {path.name} has no signature file")
+            data, sig_text = path.read_bytes(), sig.read_text(encoding="utf-8")
+            if not keys.verify(fresh.owner_public_key, data, sig_text.strip()):
+                raise SlipError("slip signature does not verify against the owner's key")
             try:
-                install_slip(fresh, path.read_bytes(), sig.read_text(encoding="utf-8"))
+                install_slip(fresh, data, sig_text)
             except SlipError:
-                continue  # `play` tries it again after each kinds upgrade, and says if none helps
-    except CopyError as e:
+                # signed, but it names a kind or link that only a later kinds upgrade adds:
+                # `play` tries it again after each upgrade, and says if none helps
+                continue
+    except (CopyError, SlipError) as e:
         raise SessionError(f"cannot make the fresh copy {copy}: {e}") from None
     return dest
 

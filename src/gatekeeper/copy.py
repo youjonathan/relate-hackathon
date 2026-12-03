@@ -157,7 +157,9 @@ def kinds_in_force(root: Path, owner, born: Kinds) -> tuple[Kinds, tuple[str, ..
     history = [born.sha256]
     kinds = born
     try:
-        lines = (root / "changes.jsonl").read_text(encoding="utf-8").splitlines()
+        # split on "\n" only, as every log reader does: str.splitlines would also split on U+2028,
+        # U+2029 and U+0085, which the log writes raw
+        lines = (root / "changes.jsonl").read_bytes().decode("utf-8").split("\n")
     except (OSError, UnicodeDecodeError):
         return kinds, tuple(history)
     for number, line in enumerate(lines, 1):

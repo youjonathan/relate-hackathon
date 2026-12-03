@@ -332,7 +332,24 @@ class SlipBook:
 
     def add_bytes(self, toml_bytes: bytes, signature_b64: str) -> bool:
         """True if the slip was stored; False if ignored (older or identical)."""
-        slip = _load_bytes(toml_bytes, signature_b64, self._owner, self._kinds)
+        return self._store(_load_bytes(toml_bytes, signature_b64, self._owner, self._kinds))
+
+    def with_kinds(self, kinds: Kinds) -> "SlipBook":
+        """A book of the very slips this one holds (their signatures were checked when they were
+        added; no folder is read), read against `kinds`, a newer file that only adds. A slip that
+        clashed stays clashed."""
+        book = SlipBook(self._owner, kinds)
+        for helper in sorted(self._seen):
+            for version in sorted(self._seen[helper]):
+                for source in sorted(self._seen[helper][version]):
+                    old = self._seen[helper][version][source]
+                    try:
+                        book._store(parse_slip(source, old.signer_key_id, kinds))
+                    except SlipError:
+                        pass  # the same clash this book reported when it was loaded
+        return book
+
+    def _store(self, slip: Slip) -> bool:
         h = slip.helper
         self._seen.setdefault(h, {}).setdefault(slip.version, {})[slip.source] = slip
         if h in self._broken:

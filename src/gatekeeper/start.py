@@ -808,9 +808,9 @@ def carrier_public_b64(copy: Copy, name: str) -> str:
                          "step. Put the key file back from a backup, or start a new copy with a new --home") from None
 
 
-def helper_slip_text(name: str, key_b64: str, copy_name: str, lines) -> bytes:
+def helper_slip_text(name: str, key_b64: str, copy_name: str, lines, version: int = 1) -> bytes:
     allow = "".join(f'  "{line}",\n' for line in lines)
-    return (f'helper = "{name}"\nversion = 1\nkey = "{key_b64}"\ncopy = "{copy_name}"\n'
+    return (f'helper = "{name}"\nversion = {version}\nkey = "{key_b64}"\ncopy = "{copy_name}"\n'
             f"allow = [\n{allow}]\n").encode("utf-8")
 
 
@@ -1125,8 +1125,14 @@ def run(args) -> int:
         slips.parse_slip(text, kinds=copy.kinds)   # an unusable slip is found before the passphrase is asked
         jobs.append((helper, text))
     elif {g.line() for g in helper_slip.grants} != wanted:
-        say(f"Note: the helper's slip in this copy is older than this code's list of lines, so some of what "
-            f"the hooks record may be refused. Start a new copy with a new --home to get the new list.")
+        # the installed slip lists other lines than this code's (the kinds in force may now allow more):
+        # the next version of the same slip, signed with the other jobs by the one passphrase
+        text = helper_slip_text(helper, carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES,
+                                helper_slip.version + 1)
+        slips.parse_slip(text, kinds=copy.kinds)
+        say(f"The helper's slip in this copy (version {helper_slip.version}) lists other lines than this "
+            f"code's list; version {helper_slip.version + 1} will be signed.")
+        jobs.append((helper, text))
     if jobs:
         sigs = sign_with_owner_key(key_path, [data for _name, data in jobs])
         for (name, data), sig in zip(jobs, sigs):

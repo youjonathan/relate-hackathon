@@ -59,6 +59,10 @@ def _list(items) -> str:
     return ", ".join(items)
 
 
+def _few(items: list[str], most: int = 2) -> str:
+    return "; ".join(items[:most]) + (f"; and {len(items) - most} more" if len(items) > most else "")
+
+
 def problems(old: Kinds, new: Kinds) -> list[str]:
     """Every way `new` does more than add to `old`, each as one plain sentence naming the kind,
     link or field; empty when the file only adds. Only adding means: new kinds (with any fields),
@@ -142,20 +146,24 @@ def read(kinds_bytes: bytes, filename: str = "the newer kinds file") -> Kinds:
 def step(history: list[str] | tuple[str, ...], current: Kinds, act: dict) -> Kinds | None:
     """The kinds in force after the upgrade `act` (an `upgrade_kinds` action that passed
     `shape_problem`), given the sha256 of every kinds in force so far (`history`, born first) and
-    the ones in force now. None when the upgrade is already in force or was once (its target's
-    sha256 is in `history`): nothing changes. An `UpgradeError` (a plain reason) when it upgrades
-    from other kinds than these, is not a readable kinds file, or does more than add."""
+    the ones in force now. The rule, whatever the action's "from" hash:
+      - the newer file only adds to the kinds in force here: those kinds are returned;
+      - the kinds in force already hold everything the file has (or it is one already in force or
+        once in force, its sha256 in `history`): None, nothing changes;
+      - each has something the other lacks: an `UpgradeError` with the plain reason.
+    An `UpgradeError` too when the text is not a readable kinds file or does not match its sha256."""
     if act["kinds_sha256"] in history:
         return None
-    if act["from_sha256"] != current.sha256:
-        raise UpgradeError(
-            "this upgrade is from other kinds than this copy has: it upgrades the kinds with "
-            f"sha256 {act['from_sha256'][:12]}, and this copy's kinds are "
-            f"{current.sha256[:12]}")
     new = read(act["kinds_text"].encode("utf-8"), "the upgrade's kinds file")
     if new.sha256 != act["kinds_sha256"]:
         raise UpgradeError("the upgrade's kinds text does not match its sha256")
     wrong = problems(current, new)
-    if wrong:
-        raise UpgradeError("the newer kinds do more than add: " + "; ".join(wrong))
-    return new
+    if not wrong:
+        return new
+    if not problems(new, current):
+        return None  # the kinds in force here already hold everything in this file
+    raise UpgradeError(
+        "this upgrade is from other kinds than this copy has, and each side has something the "
+        "other lacks, so it is not taken: the newer file does more than add to the kinds in force "
+        f"here ({_few(wrong)}), and the kinds in force here hold more than it does "
+        f"({_few(problems(new, current))})")
