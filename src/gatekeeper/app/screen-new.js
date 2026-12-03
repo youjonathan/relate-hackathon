@@ -19,6 +19,8 @@
       draft: null,         // { id, statement } as the server returned it
       preview: null,       // the preview's answer (null for an idea's first version)
       pk: null,            // the passkey panel: { open, working, result, error }
+      pass: null,          // what GET /api/passkey last said: { person, state, fingerprint, slip_origin }
+      admittedNow: false,  // the state turned to admitted while this screen was open
       ctx: null, changes: null,
       key: null,           // the route's own parameters, so a new suggestion starts the screen afresh
       sg: null             // suggested mode: { id, data, status, acc, sugOf, filled, again }
@@ -187,6 +189,7 @@
     if (!m.ready) return '<div class="nw-wrap"></div>';
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
+    h += passkeyFirst(ctx);
     if (m.first) {
       h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
@@ -354,7 +357,7 @@
         (idea ? ' of ' + idea : '') + '. A newer one has been signed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
     }
     var X = numbering(m, lines), t = sgTotals(m);
-    var h = sgHead() + fieldBlocks(m, m.ver.idea);
+    var h = sgHead() + passkeyFirst(ctx) + fieldBlocks(m, m.ver.idea);
     h += '<div class="hd" style="height:28px">What should change<span class="n">' + t.rows + '</span><span class="grow"></span>' +
       '<span class="btn sm" data-nw="sg-all">' + CHECK + 'Accept all</span></div>';
     m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
@@ -404,7 +407,7 @@
     var params = ctx.params || [], key = params.join('/');
     if (S.key === key) return;
     var first = S.key === null;
-    if (!first) { var kept = S.changes; S = fresh(); S.changes = kept; }
+    if (!first) { var kept = S.changes, pass = S.pass; S = fresh(); S.changes = kept; S.pass = pass; }
     S.key = key; S.ctx = ctx;
     if (params[0] === 'suggested' && params[1]) {
       S.sg = { id: params[1], data: null, acc: {}, sugOf: {}, filled: false, missing: false, again: null };
@@ -555,6 +558,41 @@
     return h;
   }
 
+  // Step 1, before anything else, while the person has no admitted passkey (GET /api/passkey, polled while the screen is open).
+  // The page only shows the state: the owner (or the start command) makes and installs the slip.
+  function passkeyFirst(ctx) {
+    var a = S.pass;
+    if (!ctx.person || !a) return '';
+    if (a.state === 'admitted') {
+      return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and sign it.</span></div>' : '';
+    }
+    var p = S.pk || {}, h = '<div class="box nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
+    h += '<div class="t2">Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
+    if (a.state === 'waiting') {
+      var fp = a.fingerprint || (p.result && p.result.fingerprint) || '';
+      h += '<div class="s12 t3">Your passkey’s fingerprint, ' + esc(U.personName(ctx.person)) + '</div><div class="nw-fp">' + esc(fp) + '</div>';
+      h += '<div class="acts"><span class="dot attn"></span><span class="t2">Waiting to be admitted. This page checks again every couple of seconds.</span></div>';
+      h += '<div class="s12 t2">If you started the kit with the start command, your terminal shows the same fingerprint and asks you to compare it with this one.</div>';
+      h += '<div class="s12 t2">On a team, the owner admits you with these three commands.</div>';
+      if (p.result && p.result.owner_commands) {
+        p.result.owner_commands.forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
+        h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div>';
+      } else {
+        h += '<div class="s12 t3">They are person-slip, slip-sign and slip-install. They are shown here when the passkey is made on this page.</div>';
+      }
+    } else {
+      if (a.slip_origin) h += '<div class="s12 t2">Your admitted passkey is for ' + esc(a.slip_origin) + ', not this page, so it cannot sign here. Make one on this page.</div>';
+      h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
+    }
+    if (p.error) h += '<div class="note nw-warn">' + esc(p.error) + '</div>';
+    return h + '</div></div><div class="gapv"></div>';
+  }
+  function onPasskey(j) {
+    if (!S || !j || typeof j.state !== 'string') return;
+    if (S.pass && S.pass.state !== 'admitted' && j.state === 'admitted') S.admittedNow = true;
+    S.pass = j;
+  }
+
   function passkeyPanel() {
     var p = S.pk, h = '<div class="gapv"></div><div class="box nw-pk"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
     if (p.result) {
@@ -622,7 +660,7 @@
       if (!S) return null;
       if (r.status !== 200 || !r.body || !r.body.challenge) {
         refuse(r);
-        if (/person slip/i.test(String(r.body && r.body.reason))) S.pk = S.pk || { open: true, working: false, result: null, error: null };
+        if (/person slip/i.test(String(r.body && r.body.reason))) { S.pk = S.pk || { open: true, working: false, result: null, error: null }; S.pk.open = true; }
         return null;
       }
       got = r.body;
@@ -677,6 +715,7 @@
         .then(function (r) {
           if (r.status !== 200 || !r.body || !r.body.ok) { fail(why(r).text); return null; }
           pk.result = r.body;
+          if (S && S.pass && S.pass.state === 'none') S.pass = Object.assign({}, S.pass, { state: 'waiting', fingerprint: r.body.fingerprint });
         });
     }, function (e) { fail('No passkey was made: ' + (e && e.message ? e.message : 'it was not used.')); })
       .then(done, function () { fail('The server could not be reached.'); done(); });
@@ -710,7 +749,7 @@
     else if (a === 'back') back();
     else if (a === 'sign') sign();
     else if (a === 'pk-open') { S.pk = S.pk && S.pk.open ? null : { open: true, working: false, result: null, error: null }; render(); }
-    else if (a === 'pk-make') makePasskey();
+    else if (a === 'pk-make') { S.pk = S.pk || { open: false, working: false, result: null, error: null }; makePasskey(); }
   }
   function onInput(e) {
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
@@ -755,6 +794,8 @@
       S.ctx = ctx;
       var w = App.watch('/api/changes', 2000, function (j) { S.changes = j; });
       S.changes = w.last();
+      var pw = App.watch('/api/passkey', 2000, onPasskey);
+      S.pass = pw.last();
       if (!el._nw) {   // the container outlives the screen: listen once, the handlers check the state
         el._nw = true;
         el.addEventListener('click', onClick);
