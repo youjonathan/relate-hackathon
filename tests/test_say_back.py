@@ -248,7 +248,8 @@ def test_the_guard_passes_exactly_one_say_back_command_and_nothing_else(world, u
     for cmd in refused:
         out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": cmd}})
         assert out["hookSpecificOutput"]["permissionDecision"] == "deny", cmd
-        assert "hook settings or the copy folder" in out["hookSpecificOutput"]["permissionDecisionReason"]
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "not one the hooks pass" in reason or "hook settings or the copy folder" in reason
 
 
 def test_a_stopped_helper_is_refused_every_call_a_say_back_included(world, ups):
@@ -360,7 +361,7 @@ def test_punctuation_inside_a_quoted_line_passes_the_guard_and_outside_it_does_n
                 head + "(Google)", head + "a;b", head + '"ok" > f', head + "'a' | cat", head + '"ok"\nrm x'):
         out = guard(world, bad)
         assert out and out["hookSpecificOutput"]["permissionDecision"] == "deny", bad
-        assert "hook settings or the copy folder" in out["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "not one the hooks pass" in out["hookSpecificOutput"]["permissionDecisionReason"]
 
 
 CHAINED = ("PYTHONPATH=x;echo${IFS}{}>.claude/settings.local.json; /x/python -m gatekeeper.hooks %s --copy C --version v \"x\"",
@@ -578,3 +579,91 @@ def test_the_command_cleans_the_direction_marks_and_still_refuses_over_the_limit
     assert done.returncode == 0, done.stderr
     assert [r["line"] for r in said(world)] == ["a b c d"]
     assert hooks.SAID_MAX == 200
+
+
+# ---- the second review's findings -------------------------------------------------------------
+
+def test_in_stop_mode_no_statement_while_any_version_stops_this_helper(tmp_path):
+    """Version A stops the helper, version B does not: B's facts carry no statement, since the
+    helper is refused every call and could not run it."""
+    run = hooks.Run(tmp_path / "copy", "stop", "maya", {"session_id": "s1", "hook_event_name": "UserPromptSubmit",
+                                                       "cwd": str(tmp_path)})
+
+    class St:
+        data: dict = {}
+
+        def agent(self, key):
+            return self.data.setdefault("agents", {}).setdefault(key, {})
+
+    run.st = St()
+    run.st.agent("main")["works_for"] = True
+
+    def entry(vid, answer, heard):
+        return {"id": vid, "signer": "Maya", "at": "2026-12-03T11:00:00Z", "sentence": "s " + vid, "heard": heard,
+                "answer": answer, "why": [], "dropped": []}
+
+    def view(a_answer):
+        return {"agent_exists": True, "person": True, "say_back": True,
+                "versions": {"version-a": entry("version-a", a_answer, True),
+                             "version-b": entry("version-b", "carry_on", False)}}
+
+    run.record_heard = lambda entries: None
+    run.link_person = lambda v: None
+    run.view = lambda: view("stop")
+    assert run.stopped()["id"] == "version-a"
+    text = run.hear()
+    assert "version-b" in text and "say-back" not in text
+    run.mode = "tell"  # nothing refuses a call in tell mode: the statement stays
+    run.st.agent(run.key)["told"] = []
+    assert "--version version-b" in run.hear()
+    run.mode = "stop"
+    run.st.agent(run.key)["told"] = []
+    run.view = lambda: view("carry_on")  # nothing stops it: told as before
+    assert "--version version-b" in run.hear()
+
+
+NEAR_MISSES = ('"The \\"Google sign-in\\" part is dropped, so I stop."', '"it costs $5"', "'it'\\''s dropped'")
+
+
+@pytest.mark.parametrize("sub", ("say-back", "claim"))
+def test_a_near_miss_is_refused_with_a_reason_that_says_how_a_line_is_passed(world, ups, sub):
+    start(world, ups)
+    head = f"python -m gatekeeper.hooks {sub} --copy {world.laptop} --version {V2} "
+    for line in NEAR_MISSES:
+        out = guard(world, head + line)
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny", line
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "double-quoted string" in reason and "single-quoted string" in reason, line
+        assert "hook settings or the copy folder" not in reason, line
+    # the strict form is as strict as before: the same words one step from valid still do not pass
+    assert not hooks.SAY_BACK_FORM.match(head + NEAR_MISSES[0])
+
+
+def test_a_command_over_the_cap_never_matches_the_forms_and_is_checked_quickly(world, ups):
+    import time
+    start(world, ups)
+    head = f"python -m gatekeeper.hooks say-back --copy {world.laptop} --version {V2} "
+    for cmd in (head + '"' + "a" * 100_000 + '"', "X=" + "python" * 20_000 + " " + head + '"x"',
+                head + "python" * 20_000):
+        assert len(cmd) > 100_000 or "python" in cmd
+        t = time.perf_counter()
+        out = guard(world, cmd)
+        assert time.perf_counter() - t < 1.5  # the whole hook, not only the form
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    t = time.perf_counter()  # a long command that names nothing guarded is not the guard's business
+    assert guard(world, "python" * 20_000 + ";x") is None
+    assert time.perf_counter() - t < 1.5
+    t = time.perf_counter()
+    assert not hooks.SAY_BACK_FORM.match("python" * 700) and not hooks.CLAIM_FORM.match("X=" + "python" * 700)
+    assert time.perf_counter() - t < 0.5
+
+
+@pytest.mark.parametrize("copy_dir", ("/Users/x/Relate (team)/laptop", "/tmp/a&b;c/copy", "/tmp/it's (a)"))
+def test_claim_and_say_back_pass_the_guard_for_a_copy_path_with_punctuation(copy_dir):
+    import shlex
+    claim_cmd = hooks.claim_command(copy_dir).replace("task title", "Build the (login) page; now")
+    say_cmd = hooks.say_back_command(copy_dir, "version-x").replace("one line", "a; (b)")
+    for cmd in (claim_cmd, say_cmd):
+        assert len(cmd) < hooks.FORM_MAX
+    assert hooks.CLAIM_FORM.match(claim_cmd) and hooks.SAY_BACK_FORM.match(say_cmd)
+    assert shlex.split(claim_cmd)[-1] == "Build the (login) page; now"

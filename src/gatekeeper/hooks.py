@@ -615,9 +615,11 @@ class Run:
         parts = [intro_text(self.copy, view["live"], self.st.data.get("work"))] if intro else []
         used = len(parts[0]) if parts else 0
         told = []
+        # a helper that any current version stops is refused every call in stop mode, so it cannot
+        # run a command and is told none, whichever version the facts are about
+        stop_mode_stopped = self.mode == "stop" and self.stopped() is not None
         for e in entries:
-            # a stopped helper in stop mode cannot run any command, so it is not told one
-            tell_command = self.says_back(view) and not (self.mode == "stop" and e["answer"] == "stop")
+            tell_command = self.says_back(view) and not stop_mode_stopped
             facts = version_facts(e, self.agent_name, self.copy if tell_command else None)
             if used + len(facts) + 2 > CONTEXT_MAX and (told or parts):
                 break  # the rest follow at the next step
@@ -701,8 +703,10 @@ def guard_reason(run: Run) -> str | None:
                 return why
     elif tool == "Bash":
         cmd = str(tin.get("command") or "")
-        if CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd):
+        if len(cmd) <= FORM_MAX and (CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd)):
             return None
+        if NEAR_MISS.match(cmd):
+            return NEAR_MISS_WHY
         names = (str(run.copy), copy_real, "settings.local.json", ".claude/settings", "relate-hooks",
                  f"-m {MODULE} install", f"-m {MODULE} uninstall", "disableAllHooks")
         if any(n in cmd for n in names):
@@ -721,14 +725,28 @@ _PROGRAM = rf"(?:{_WORD}*python{_WORD}*|{_WORD}*{_PYTHON_IN_QUOTES}{_WORD}*)"
 _START = (rf"\A[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*={_WORD}*[ \t]+)*{_PROGRAM}[ \t]+"
           r"-m[ \t]+gatekeeper\.hooks[ \t]+")
 
-# one claim command and nothing else on the line
-CLAIM_FORM = re.compile(_START + r"claim[ \t]+[^;&|`$<>()\n\\]*\Z")
-
-# one say-back command and nothing else on the line: after `say-back`, words of path-safe characters
-# and quoted strings, so the line may be one single-quoted string (anything but `'`) or one
+# after `claim` or `say-back`: words of path-safe characters and quoted strings, so an argument (a
+# copy path, a task title, the line) may be one single-quoted string (anything but `'`) or one
 # double-quoted string (anything but `"`, `$`, backtick and backslash) with any punctuation inside
 _LINE_WORD = rf"""(?:{_SAFE}|'[^']*'|"[^"$`\\]*")"""
+
+# one claim command and nothing else on the line
+CLAIM_FORM = re.compile(_START + rf"claim(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+# one say-back command and nothing else on the line
 SAY_BACK_FORM = re.compile(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+# a longer command never matches the forms: the check stays quick at any length, and a hook that
+# runs out of time lets the call through
+FORM_MAX = 4000
+
+# a command that starts like a claim or say-back but is not the strict form: its own refusal reason
+NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back)\b")
+NEAR_MISS_WHY = ("this looks like a claim or say-back command but is not one the hooks pass: it must be "
+                 "that one command alone, shorter than 4000 characters, with each argument a plain word, "
+                 "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
+                 "string with no ' inside, and nothing after it; say the line again in such a string "
+                 "(leave out quotes, $ and backslashes)")
 
 
 def handle(run: Run) -> dict | None:

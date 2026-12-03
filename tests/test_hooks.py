@@ -344,7 +344,8 @@ def test_stop_mode_guards_the_settings_and_the_copy(world, ups):
     for extra in refused:
         out, code, _ = hook(world, "PreToolUse", "stop", extra=extra)
         assert code == 0 and out["hookSpecificOutput"]["permissionDecision"] == "deny", extra
-        assert "hook settings or the copy folder" in out["hookSpecificOutput"]["permissionDecisionReason"]
+        reason = out["hookSpecificOutput"]["permissionDecisionReason"]  # a chained claim has its own reason
+        assert "hook settings or the copy folder" in reason or "not one the hooks pass" in reason
     allowed = [
         write_tool(work_dir / "src" / "app.py"),
         {"tool_name": "Bash", "tool_input": {"command": "pytest -q"}},
