@@ -456,15 +456,18 @@ class AppWrites:
         def ask():
             reader = demostate.Reader(self.data.conn)
             the_idea = self._idea_of(reader, idea)
+            # the deadline line is always here, with or without a demo: the event's when one is signed
+            clock = demostate.deadline_line(None, None, demostate.event_deadline(reader))
             if the_idea is None:
-                return {"ok": True, "idea": None, "demo": None, "parts": [], "person": self.person}
+                return {"ok": True, "idea": None, "demo": None, "parts": [], "person": self.person,
+                        "deadline": clock}
             versions = [r["id"] for r in reader(demostate.IDEA_VERSIONS, {"i": the_idea})]
             parts = {}
             for v in versions:
                 parts.update({c: f["title"] for c, f in sorting.live_under(reader, v)[0].items()})
             out = {"ok": True, "idea": the_idea, "demo": None,
                    "parts": [{"id": c, "title": t} for c, t in sorted(parts.items())],
-                   "person": self.person}
+                   "person": self.person, "deadline": clock}
             if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": the_idea})) is not None:
                 out["demo"] = demostate.demo_and_cut(
                     reader, self.root / "changes.jsonl", the_idea, project=self.project)["state"]
@@ -630,7 +633,7 @@ class AppWrites:
         if assistant._key() == "":
             raise WriteError(503, assistant.NEEDS_KEY)
         try:
-            rec = assistant.suggest_event(self.root, paste, person)
+            rec = assistant.begin_event(self.root, paste, person)
         except assistant.EventBusy as e:
             raise WriteError(429, str(e)) from None
         except assistant.SuggestionError as e:
@@ -638,10 +641,31 @@ class AppWrites:
             if "ANTHROPIC_API_KEY" in why:
                 raise WriteError(503, why) from None
             raise WriteError(413 if "longer than" in why else 422, why) from None
+        threading.Thread(target=self._finish_event_suggestion, args=(rec,), daemon=True).start()
+        return 202, {"ok": True, "id": rec["id"], "source": key, "status": "writing"}
+
+    def _finish_event_suggestion(self, rec: dict) -> None:
+        """The background call of an event suggestion; `assistant.finish_event` saves the end state."""
+        try:
+            assistant.finish_event(self.root, rec)
+        except Exception as e:  # the record stays "writing" on disk and is read as failed (STOPPED)
+            print(f"event suggestion {rec['id']} could not be saved: {type(e).__name__}", flush=True)
+
+    def get_event_suggestion(self, suggestion_id: str) -> tuple[int, dict]:
+        """`GET /api/event/suggest/<id>`: 200 `{"ok", "id", "status": "writing"}` while the call runs; 200 with
+        the suggestion (as the screen fills rows from it) when ready; 502 with the plain reason when it failed."""
+        path = self._suggestion_path(suggestion_id)
+        if not path.is_file():
+            raise WriteError(404, "there is no such suggestion")
+        rec = self._read_suggestion(path)
+        if rec.get("kind") != "event":
+            raise WriteError(404, "there is no such suggestion")
+        if rec.get("status") == "writing":
+            return 200, {"ok": True, "id": rec["id"], "status": "writing"}
         if rec.get("status") != "ready":
             raise WriteError(502, str(rec.get("reason", "the suggestion could not be written")))
         s = rec["suggestion"]
-        return 200, {"ok": True, "id": rec["id"], "source": key, "sha256": rec["pasted_sha256"],
+        return 200, {"ok": True, "id": rec["id"], "status": "ready", "sha256": rec["pasted_sha256"],
                      "name": s["name"], "deadline": s["deadline"],
                      "lines": [{"name": x["name"], "points": x["points"], "words": x["sentence"]}
                                for x in s["scoring"]],
@@ -699,8 +723,12 @@ class AppWrites:
         if words:
             if not any(eventtext.found(p, words) for p in pastes.values()):
                 raise WriteError(422, f"the deadline's words: not in the page: {self._shown(words)}")
+            read = eventtext.deadline_utc(words)
+            if deadline and read and deadline != read:
+                raise WriteError(422, f"the deadline's UTC time ({deadline}) is not the time its words give "
+                                      f"({read}): clear the UTC time and the page will read the words")
             if not deadline:
-                deadline = eventtext.deadline_utc(words) or ""
+                deadline = read or ""
                 if not deadline:
                     raise WriteError(422, "type the deadline as a UTC time: this page could not read "
                                           f"{self._shown(words)} with certainty")
@@ -787,14 +815,17 @@ class AppWrites:
 
     def make_answers_draft(self, body: dict) -> tuple[int, dict]:
         person = self._need_person()
-        if set(body) != {"marks"}:
-            raise WriteError(400, "give exactly marks, a list of [thing id, target id] pairs")
+        if "marks" not in body or set(body) - {"marks", "idea"}:
+            raise WriteError(400, "give marks, a list of [thing id, target id] pairs, and optionally idea")
         marks = _tuples(body["marks"], "marks", 2, 2, "[thing id, target id] pairs")
+        asked = body.get("idea")
+        if asked is not None and not isinstance(asked, str):
+            raise WriteError(400, "idea must be an idea's id as text")
         copy_name = self.copy.name
 
         def build(reader):
             try:
-                idea = eventstate.resolve_idea(reader, None)
+                idea = eventstate.resolve_idea(reader, asked)
             except eventstate.EventStateError as e:
                 raise WriteError(e.status, str(e)) from None
             if idea is None:
@@ -927,6 +958,7 @@ class AppWrites:
         # saved its end state, so a file read after the answer is never older than the answer.
         with self._lock:
             was_running = path.stem in self._writing
+        was_running = was_running or assistant.event_running(path.stem)
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(record, dict) or record.get("id") != path.stem:

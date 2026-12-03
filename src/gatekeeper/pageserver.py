@@ -27,7 +27,8 @@ from .pagedata import NotFound, PageData, PageDataError
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
-             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event"]
+             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
+             "/api/event/suggest/<id>"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
@@ -228,6 +229,8 @@ class Handler(BaseHTTPRequestHandler):
                 ideas = parse_qs(url.query).get("idea")
                 self._json(200, data.event(ideas[0] if ideas else None, self.server.person,
                                            self.server.writes.project))
+            elif path.startswith("/api/event/suggest/"):
+                self._answer(lambda: self.server.writes.get_event_suggestion(path[len("/api/event/suggest/"):]))
             elif path == "/api/passkey":
                 self._answer(self.server.writes.passkey_state)
             elif path == "/api/assistant":
