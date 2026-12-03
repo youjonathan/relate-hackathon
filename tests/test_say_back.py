@@ -340,3 +340,238 @@ def test_a_said_line_is_synced_to_the_other_copy_and_replayed_there(world, ups):
     assert "SaidBack" in item["labels"] and item["fields"]["line"] == "Reminders by text only."
     links = {(a, t, b) for a, t, b, *_ in snap["links"]}
     assert (agent_id(world), "SAID", sid) in links and (sid, "OF", V2) in links
+
+
+# ---- the guard forms (findings 1 and 2) -------------------------------------------------------
+
+def guard(world, cmd, mode="stop"):
+    out, _, _ = hook(world, "PreToolUse", mode, extra={"tool_name": "Bash", "tool_input": {"command": cmd}})
+    return out
+
+
+def test_punctuation_inside_a_quoted_line_passes_the_guard_and_outside_it_does_not(world, ups):
+    start(world, ups)
+    head = f"python -m gatekeeper.hooks say-back --copy {world.laptop} --version {V2} "
+    for line in ('"Google sign-in is gone; I am taking the (Google) button out & it is $5"'.replace("$5", "5"),
+                 '"(Google)"', "'a; b | c $x `y` (z) > w \\ q'", '"two\nlines"'):
+        assert guard(world, head + line) is None, line
+        assert hooks.SAY_BACK_FORM.match(head + line), line
+    for bad in (head + '"ok" ; rm x', head + '"a $(id)"', head + '"a `id`"', head + '"a \\" b"',
+                head + "(Google)", head + "a;b", head + '"ok" > f', head + "'a' | cat", head + '"ok"\nrm x'):
+        out = guard(world, bad)
+        assert out and out["hookSpecificOutput"]["permissionDecision"] == "deny", bad
+        assert "hook settings or the copy folder" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+CHAINED = ("PYTHONPATH=x;echo${IFS}{}>.claude/settings.local.json; /x/python -m gatekeeper.hooks %s --copy C --version v \"x\"",
+           'X=$(echo hi) python -m gatekeeper.hooks %s --copy C --version v "x"',
+           'true;echo hi;python -m gatekeeper.hooks %s --copy C --version v "x"',
+           "X=`id` python -m gatekeeper.hooks %s --copy C --version v \"x\"",
+           'X="a;$(id)" python -m gatekeeper.hooks %s --copy C --version v "x"',
+           "/x/python;id -m gatekeeper.hooks %s --copy C --version v \"x\"",
+           'X=1 /x/py$(id)thon -m gatekeeper.hooks %s --copy C --version v "x"',
+           'X=1\nid\npython -m gatekeeper.hooks %s --copy C --version v "x"')
+
+
+@pytest.mark.parametrize("sub", ("claim", "say-back"))
+def test_a_second_command_never_rides_in_the_prefix(sub):
+    form = hooks.CLAIM_FORM if sub == "claim" else hooks.SAY_BACK_FORM
+    assert form.match('X="a;b" python -m gatekeeper.hooks %s --copy C --version v "x"' % sub)  # quoted: one value
+    for case in CHAINED:
+        assert not form.match(case % sub), case % sub
+
+
+@pytest.mark.parametrize("copy_dir", ("/tmp/copy", "/a b/copy", "/it's/a copy"))
+def test_the_commands_the_hooks_state_pass_their_own_guard(copy_dir):
+    assert hooks.CLAIM_FORM.match(hooks.claim_command(copy_dir).replace("PART_ID", "choice-x"))
+    assert hooks.SAY_BACK_FORM.match(hooks.say_back_command(copy_dir, "version-laptop-v2").replace("one line", "a; (b)"))
+    assert hooks.SAY_BACK_FORM.match(f"PYTHONPATH='/a b/src' DO_NOT_TRACK=1 '/a b/venv/bin/python' -m gatekeeper.hooks "
+                                     f"say-back --copy '/a b/c' --version v 'x; y'")
+    assert hooks.CLAIM_FORM.match("PYTHONPATH='/a b/src' '/a b/venv/bin/python3.12' -m gatekeeper.hooks claim "
+                                  "--copy '/a b/c' --choice p \"title\"")
+
+
+# ---- a line half recorded can be finished (finding 3) -----------------------------------------
+
+def test_a_half_recorded_line_is_finished_by_running_the_command_again(world, ups, monkeypatch):
+    heard_v2(world, ups)
+    real = hooks.client.call
+    submits = []
+
+    def stops_after_the_item(copy_dir, request, timeout=2.0):
+        if request.get("op") == "submit":
+            submits.append(request)
+            if len(submits) == 2:
+                raise hooks.GatekeeperDown("gone")
+        return real(copy_dir, request, timeout=timeout)
+    monkeypatch.setattr(hooks.client, "call", stops_after_the_item)
+    with pytest.raises(hooks.HooksError, match="only partly recorded"):
+        hooks.say_back(world.laptop, V2, "the half line", folder_of(world), SESSION)
+    monkeypatch.setattr(hooks.client, "call", real)
+    assert len(every_saidback(world)) == 1 and said(world) == []  # an item no link reaches
+    done = say(world, V2, "the half line")
+    assert done.returncode == 0, done.stderr
+    assert "already recorded" not in done.stderr and "SAID and OF" in done.stdout
+    [row] = said(world)
+    assert row["line"] == "the half line" and row["version"] == V2
+    again = say(world, V2, "the half line")  # now the item and both links were there
+    assert again.returncode == 1 and "already recorded for this helper" in again.stderr
+    assert len(every_saidback(world)) == 1 and len(said(world)) == 1
+
+
+def test_a_line_missing_only_its_of_link_is_finished_too(world, ups, monkeypatch):
+    heard_v2(world, ups)
+    real = hooks.client.call
+    submits = []
+
+    def stops_after_the_said_link(copy_dir, request, timeout=2.0):
+        if request.get("op") == "submit":
+            submits.append(request)
+            if len(submits) == 3:
+                raise hooks.GatekeeperDown("gone")
+        return real(copy_dir, request, timeout=timeout)
+    monkeypatch.setattr(hooks.client, "call", stops_after_the_said_link)
+    with pytest.raises(hooks.HooksError):
+        hooks.say_back(world.laptop, V2, "nearly there", folder_of(world), SESSION)
+    monkeypatch.setattr(hooks.client, "call", real)
+    assert said(world) == []  # the app finds a line by its OF link
+    done = say(world, V2, "nearly there")
+    assert done.returncode == 0 and "OF link" in done.stdout, done.stderr
+    assert [r["line"] for r in said(world)] == ["nearly there"]
+
+
+# ---- the statement only where the command can work (findings 4, 5 and 6) ----------------------
+
+def in_process(world, monkeypatch, event="UserPromptSubmit", mode="tell", session=SESSION, extra=None, strip_flag=False,
+               old_reads=False):
+    """One hook run in this process, so the answers of `up` can be changed on the way."""
+    real = hooks.client.call
+
+    def call(copy_dir, request, timeout=2.0):
+        if old_reads and request.get("op") in ("unheard", "start"):
+            return {"ok": False, "error": f"unknown op {request['op']!r}"}
+        answer = real(copy_dir, request, timeout=timeout)
+        if strip_flag and isinstance(answer, dict):
+            answer.pop("say_back", None)
+        return answer
+    monkeypatch.setattr(hooks.client, "call", call)
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    data = {"session_id": session, "cwd": str(folder_of(world)), "hook_event_name": event, "prompt": "x", **(extra or {})}
+    out = hooks.run_hook(world.laptop, mode, MAYA, json.dumps(data))
+    return context(out) if out else ""
+
+
+def test_the_answers_of_up_say_whether_the_helper_may_record_a_line(world, ups):
+    up = start(world, ups)
+    sign(world, up, first())
+    for op in ("start", "unheard"):
+        answer = up.call({"op": op, "agent": agent_id(world), "person": None, "all": False})
+        assert answer["ok"] and answer["say_back"] is True
+    unchanged = up.call({"op": "unheard", "agent": agent_id(world), "person": None, "all": False,
+                         "since": answer["last_change"]})
+    assert unchanged["unchanged"] and unchanged["say_back"] is True
+
+
+def test_a_helper_slip_without_the_say_back_lines_gets_no_statement(world, ups):
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES if "SaidBack" not in a)
+    data = (f'helper = "{L}"\nversion = 3\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
+            f"allow = [\n{lines}]\n").encode()
+    install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
+    up = start(world, ups)
+    sign(world, up, first())
+    answer = up.call({"op": "start", "agent": agent_id(world), "person": None, "all": False})
+    assert answer["say_back"] is False
+    out, _, _ = hook(world, "SessionStart", "tell", extra={"source": "startup"})
+    text = context(out)
+    assert "A change is current: version" in text and "hooks say-back" not in text and statements(text) == []
+
+
+@pytest.mark.parametrize("missing", ("add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version"))
+def test_each_of_the_three_slip_lines_is_needed(world, ups, missing):
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES if a != missing)
+    data = (f'helper = "{L}"\nversion = 3\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
+            f"allow = [\n{lines}]\n").encode()
+    install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
+    up = start(world, ups)
+    assert up.call({"op": "start", "agent": agent_id(world), "person": None, "all": False})["say_back"] is False
+
+
+def test_an_older_up_or_the_read_only_fallback_decides_from_the_kinds_and_is_silent_when_unsure(world, ups, monkeypatch):
+    from gatekeeper import kinds as kinds_mod
+    up = start(world, ups)
+    sign(world, up, first())
+    # no flag in the answer: the copy's kinds file (it has SaidBack) says yes
+    assert statements(in_process(world, monkeypatch, strip_flag=True, session="old-a"))
+    # the read operations unknown to `up`: read through the read-only server, again by the kinds
+    assert statements(in_process(world, monkeypatch, old_reads=True, session="old-b"))
+    # kinds without SaidBack: no statement, though the facts are told
+    monkeypatch.setattr(hooks, "_kinds", lambda copy_dir: kinds_mod.shop())
+    for session, kw in (("old-c", {"strip_flag": True}), ("old-d", {"old_reads": True})):
+        text = in_process(world, monkeypatch, session=session, **kw)
+        assert "A change is current: version" in text and statements(text) == [] and "hooks say-back" not in text
+    # a kinds file that cannot be read: unsure, so nothing
+    def broken(copy_dir):
+        raise OSError("unreadable")
+    monkeypatch.setattr(hooks, "_kinds", broken)
+    text = in_process(world, monkeypatch, session="old-e", strip_flag=True)
+    assert "A change is current: version" in text and statements(text) == []
+
+
+def test_in_stop_mode_a_stopped_helper_is_not_told_a_command_it_cannot_run(world, ups):
+    stopped_helper(world, ups, "stop")
+    out, _, _ = hook(world, "UserPromptSubmit", "stop", extra={"prompt": "x"})
+    text = context(out)
+    assert V2 in text and "A change is current: version" in text  # its facts are told as before
+    assert statements(text) == [] and "hooks say-back" not in text
+
+
+def test_in_tell_mode_a_stopped_helper_keeps_the_statement(world, ups):
+    stopped_helper(world, ups, "tell")
+    out, _, _ = hook(world, "UserPromptSubmit", "tell", extra={"prompt": "x"})
+    text = context(out)
+    assert V2 in text and len(statements(text)) == 1 and f"--version {V2} " in statements(text)[0]
+
+
+def test_an_inner_helper_is_told_the_facts_but_not_the_statement(world, ups):
+    up, _ = started(world, ups)
+    assert claim(world, CHOICE_MATCH, "matching").returncode == 0
+    sign(world, up, second())
+    out, _, _ = hook(world, "UserPromptSubmit", "tell", extra={"prompt": "x", "agent_id": "inner-1", "agent_type": "reviewer"})
+    text = context(out)
+    assert V2 in text and "A change is current: version" in text
+    assert statements(text) == [] and "hooks say-back" not in text
+    # the session's main Agent is still told it, and can still record its own line
+    out, _, _ = hook(world, "UserPromptSubmit", "tell", extra={"prompt": "x"})
+    assert len(statements(context(out))) == 1
+    assert say(world, V2, "my own reading").returncode == 0
+    assert [r["line"] for r in said(world)] == ["my own reading"]
+
+
+# ---- one cleaner (finding 7) ------------------------------------------------------------------
+
+def test_one_cleaner_serves_the_command_the_page_and_try():
+    import ast
+    import inspect
+    from gatekeeper import pagedata, saidback, trycmd
+    odd = "a\x00b\x1fc\x7fd\x80e\x9ff g h‪i‮j⁦k⁩l‎m‏n؜o"
+    assert saidback.clean(odd) == "a b c d e f g h i j k l m n o"
+    assert saidback.clean("  x \n\t y  ") == "x y" and saidback.clean(None) == "" and saidback.clean(" ‎ ") == ""
+    assert saidback.SAID_MAX == 200 == hooks.SAID_MAX
+    assert hooks.said_line(odd) == pagedata.clean_said(odd) == saidback.shown(odd) == saidback.clean(odd)
+    assert saidback.shown("") is None and saidback.shown("‮\n") is None
+    assert saidback.shown("x" * 200) == "x" * 200
+    assert saidback.shown("x" * 201) == "x" * 199 + "…" and len(saidback.shown("x" * 5000)) == 200
+    assert pagedata.clean_said("x" * 300) == saidback.shown("x" * 300) and pagedata.clean_said(7) is None
+    # the cleaner imports nothing of the three, and none of them keeps a cleaner of its own
+    imports = [n for n in ast.walk(ast.parse(inspect.getsource(saidback))) if isinstance(n, (ast.Import, ast.ImportFrom))]
+    names = {a.name for n in imports for a in n.names} | {n.module for n in imports if isinstance(n, ast.ImportFrom)}
+    assert not names & {"hooks", "pagedata", "trycmd", "gatekeeper.hooks"}
+    assert not hasattr(trycmd, "_line") and not hasattr(pagedata, "_SAID_ODD")
+
+
+def test_the_command_cleans_the_direction_marks_and_still_refuses_over_the_limit(world, ups):
+    heard_v2(world, ups)
+    done = say(world, V2, "a‎b‮c؜d")
+    assert done.returncode == 0, done.stderr
+    assert [r["line"] for r in said(world)] == ["a b c d"]
+    assert hooks.SAID_MAX == 200

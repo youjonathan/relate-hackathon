@@ -716,7 +716,9 @@ def guard_reason(run: Run) -> str | None:
 _SAFE = r"[A-Za-z0-9_./:=+\-@,~]"
 _QUOTED = r"""(?:'[^'$`\\\n]*'|"[^"$`\\\n]*")"""
 _WORD = rf"(?:{_SAFE}|{_QUOTED})"
-_START = (rf"\A[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*={_WORD}*[ \t]+)*{_WORD}*python{_WORD}*[ \t]+"
+_PYTHON_IN_QUOTES = r"""(?:'[^'$`\\\n]*python[^'$`\\\n]*'|"[^"$`\\\n]*python[^"$`\\\n]*")"""
+_PROGRAM = rf"(?:{_WORD}*python{_WORD}*|{_WORD}*{_PYTHON_IN_QUOTES}{_WORD}*)"
+_START = (rf"\A[ \t]*(?:[A-Za-z_][A-Za-z0-9_]*={_WORD}*[ \t]+)*{_PROGRAM}[ \t]+"
           r"-m[ \t]+gatekeeper\.hooks[ \t]+")
 
 # one claim command and nothing else on the line
