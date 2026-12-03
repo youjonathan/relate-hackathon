@@ -177,7 +177,7 @@ def test_an_unexpected_error_is_a_json_500_and_the_server_goes_on(tmp_path, caps
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}

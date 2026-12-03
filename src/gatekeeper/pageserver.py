@@ -31,7 +31,7 @@ WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview"
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs"]
 APP_DIR = Path(__file__).resolve().parent / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript",
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
