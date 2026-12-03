@@ -627,6 +627,8 @@ class AppWrites:
             raise WriteError(400, "give exactly source (the page's key) and paste, each as text")
         if not SOURCE_KEY.fullmatch(key):
             raise WriteError(422, "a source key is 1 to 20 lowercase letters or digits")
+        if assistant._key() == "":
+            raise WriteError(503, assistant.NEEDS_KEY)
         try:
             rec = assistant.suggest_event(self.root, paste, person)
         except assistant.EventBusy as e:
