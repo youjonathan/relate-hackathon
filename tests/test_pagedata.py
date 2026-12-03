@@ -678,6 +678,8 @@ def test_a_line_is_for_its_own_version_only(tmp_path):
     ("one\nline\r\nbreak\tand\x00ctl\x85x y z", "one line break and ctl x y z"),
     ("a‪b‫c‬d‭e‮f⁦g⁧h⁨i⁩j", "a b c d e f g h i j"),
     ("  many    spaces \n\n here  ", "many spaces here"),
+    ("a\u200eb\u200fc\u061cd", "a b c d"),
+    ("\u200e\u061c", None),
     ("\n‮ \x00", None),
     ("", None),
     ("<img src=x onerror=alert(1)>", "<img src=x onerror=alert(1)>"),
