@@ -21,12 +21,13 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import slips
 from .appwrites import AppWrites, WriteError
+from .eventstate import EventStateError
 from .pagedata import NotFound, PageData, PageDataError
 
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
-             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo"]
+             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs"]
@@ -214,6 +215,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/demo":
                 ideas = parse_qs(url.query).get("idea")
                 self._answer(lambda: self.server.writes.demo(ideas[0] if ideas else None))
+            elif path == "/api/event":
+                ideas = parse_qs(url.query).get("idea")
+                self._json(200, data.event(ideas[0] if ideas else None, self.server.person,
+                                           self.server.writes.project))
             elif path == "/api/passkey":
                 self._answer(self.server.writes.passkey_state)
             elif path == "/api/assistant":
@@ -229,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"ok": False, "reason": "not found"})
         except NotFound as e:
             self._json(404, {"ok": False, "reason": str(e)})
+        except EventStateError as e:
+            self._json(e.status, {"ok": False, "reason": str(e)})
         except PageDataError as e:
             log(f"{self.command} {self.path} could not be answered: {e}")
             self._json(503, {"ok": False, "reason": f"the read-only server could not answer: {e}"})

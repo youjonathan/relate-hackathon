@@ -171,12 +171,13 @@ def test_the_deadline_and_the_hours_left_from_the_clock_given(world, clock):
     a = read(laptop, now="2026-12-05T05:00:00Z")
     assert a["deadline"] == {"at": "2026-12-05T17:00:00Z", "hours_left": 12.0, "minutes_left": 720,
                              "seconds_left": 43200, "passed": False, "span": "12 hours",
-                             "line": "Deadline 2026-12-05T17:00:00Z: 12 hours left."}
+                             "line": "Deadline 2026-12-05T17:00:00Z: 12 hours left.",
+                             "source": "demo", "words": None}
     late = read(laptop, now=datetime(2026, 12, 5, 19, 30, tzinfo=timezone.utc))["deadline"]
     assert late["hours_left"] == -2.5 and "passed 2.5 hours ago" in late["line"]
     assert demostate.deadline_line("", "2026-12-05T05:00:00Z") == {
         "at": None, "hours_left": None, "minutes_left": None, "seconds_left": None, "passed": None,
-        "span": None, "line": "No deadline is set for this demo."}
+        "span": None, "line": "No deadline is set.", "source": None, "words": None}
 
 
 @pytest.mark.parametrize("now, passed, seconds, span", [
@@ -803,7 +804,7 @@ def test_the_command_reports_a_file_time_when_a_project_folder_is_given(world, c
 def test_the_command_says_no_deadline_when_the_demo_has_none(world, clock, today, capsys):
     scene(world, clock, deadline="")
     world.close_all()
-    assert run_cli(capsys, world.laptop)[1].splitlines()[1] == "No deadline is set for this demo."
+    assert run_cli(capsys, world.laptop)[1].splitlines()[1] == "No deadline is set."
 
 
 def test_the_command_refuses_in_one_plain_line(world, clock, today, capsys):

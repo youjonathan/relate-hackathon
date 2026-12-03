@@ -883,6 +883,62 @@ def cmd_demo(args) -> int:
     return 0
 
 
+def cmd_event(args) -> int:
+    """Read-only, as `demo` is: an embedded read-only connection and the copy's change log; takes no
+    lock, so it works while `up` runs. Prints what `GET /api/event` answers, with `--show-query` the
+    Cypher of each read."""
+    from . import eventstate, demostate
+    copy = Copy.open(args.dir)
+    if "Event" not in copy.kinds.fields:
+        print(f"No event is signed: {copy.name}'s kinds have no Event, so it cannot hold one.")
+        return 0
+    import relate
+    conn = _open_read_only(copy)
+    try:
+        try:
+            state = eventstate.event_state(demostate.Reader(conn), copy.changes_path, idea=args.idea,
+                                           now=demostate.utcnow())
+        except demostate.DemoStateError as e:
+            raise CliError(str(e)) from None
+        except (RecordError, OSError, UnicodeError) as e:
+            raise CliError(f"cannot read the change log of {copy.name}: "
+                           f"{e.strerror or e if isinstance(e, OSError) else e}") from None
+        except relate.Error as e:
+            raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                           "is something else using it?") from None
+        except Exception as e:  # a bug in the read, not something the user can fix: show it as one
+            raise CliError(f"the event read failed on a bug, not on the copy ({type(e).__name__}: {e})") from None
+    finally:
+        conn.close()
+    ev = state["event"]
+    if ev is None:
+        print("No event is signed.")
+    else:
+        print(f"{ev['name']} ({ev['id']}, signed by {ev['signed_by']} at {_when(ev['at'])})")
+        print(state["clock"]["line"])
+        print(f"Scoring lines ({len(state['lines'])}):")
+        for ln in state["lines"]:
+            by = ", ".join(f"{p['title']} ({p['id']})" for p in ln["answered_by"])
+            print(f"  {ln['points']} points, {ln['name']}: " + (by if by else eventstate.NOTHING_ANSWERS))
+            for n in ln["not_counting"]:
+                print(f"    does not count: {n['title']} ({n['id']}): {n['why']}")
+        print(f"Required items ({len(state['items'])}):")
+        for it in state["items"]:
+            by = ", ".join(f"step {s['title']!r} ({s['id']}) [{s['state'] or 'no demo state'}]"
+                           for s in it["shown_by"])
+            print(f"  {it['words']}: " + (by if by else eventstate.NOTHING_SHOWS))
+            for n in it["not_counting"]:
+                print(f"    does not count: step {n['title']!r} ({n['id']}): {n['why']}")
+    if args.show_query:
+        print("Cypher of each graph read (a read with the same parameters runs once):")
+        for q in state["queries"]:
+            print(f"-- {q['what']} (ran {q['times']} {'time' if q['times'] == 1 else 'times'})")
+            print(q["cypher"])
+        print(f"Graph reads run in all: {state['reads']}.")
+        print("Other sources, not read from the graph: " + "; ".join(state["other_sources"]) + ".")
+    return 0
+
+
 # ---- demo-setup -----------------------------------------------------------------------
 
 def _slip_text_with_key(src: Path, helper_pub: Path, copy_name: str) -> str:
@@ -1275,6 +1331,13 @@ def build_parser() -> argparse.ArgumentParser:
                     help="part ids or titles a draft would drop: which steps that would break")
     sp.add_argument("--project", metavar="FOLDER",
                     help="the repo's main working folder: also compare recorded files' modification times")
+    sp.add_argument("--show-query", action="store_true",
+                    help="also print the Cypher of each graph read and name the other sources")
+
+    sp = add("event", cmd_event,
+             "the event's deadline, which scoring lines something answers and which required items a step shows")
+    sp.add_argument("dir")
+    sp.add_argument("--idea", metavar="ID", help="the idea (not needed when the copy has only one)")
     sp.add_argument("--show-query", action="store_true",
                     help="also print the Cypher of each graph read and name the other sources")
 

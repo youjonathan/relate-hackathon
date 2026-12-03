@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import saidback
+from . import demostate, eventstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -323,6 +323,26 @@ class PageData:
                 raise
             self._restart()
             return ask()
+
+    def event(self, idea: str | None = None, person: str | None = None, project=None) -> dict:
+        """`GET /api/event`: the home screen's questions (`eventstate.event_state`, one call): how many
+        hours are left, which scoring lines something answers and which required items a demo step
+        shows, with the Cypher read. The idea is picked as `GET /api/demo` picks it. Raises
+        `eventstate.EventStateError` (with its page code) for an idea that is not here or several
+        ideas and none asked for, and `PageDataError` when the change log cannot be read."""
+        def ask():
+            try:
+                state = eventstate.event_state(demostate.Reader(self.conn), self.root / "changes.jsonl",
+                                               idea, project=project)
+            except eventstate.EventStateError:
+                raise
+            except demostate.DemoStateError as e:
+                raise eventstate.EventStateError(str(e)) from None
+            except (OSError, ValueError) as e:
+                raise PageDataError(f"the change log cannot be read: {e}") from None
+            return {"ok": True, "idea": state["idea"], "person": person, **{
+                k: v for k, v in state.items() if k != "idea"}}
+        return self._read(ask)
 
     def close(self) -> None:
         self._closed = True
