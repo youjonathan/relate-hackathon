@@ -197,7 +197,9 @@ def main():
                 page.fill('[data-f="at:%d"]' % i, n)
             page.click('[data-nw="need-open"][data-id="n:3"]')
             page.click('[data-nw="need"][data-id="n:3"][data-to="n:2"]')
-            check("Reminders needs Google sign-in" in page.inner_text(".nw-need"), "the needs control says Reminders needs Google sign-in")
+            check(page.locator('[data-nw="need"][data-id="n:3"][data-to="n:2"].on').count() == 1, "the needs control: Reminders is set to need Google sign-in")
+            page.click('[data-nw="need-open"][data-id="n:3"]')   # closed, the part's row says what it needs
+            check("Needs Google sign-in" in page.inner_text(".nw-need"), "the closed row says: Needs Google sign-in")
             page.click('[data-nw="review"]')
             page.wait_for_selector('[data-nw="sign"]')
             check("Reminders needs Google sign-in" in page.inner_text(".nw-notes"), "the review step shows the need: Reminders needs Google sign-in")
@@ -225,12 +227,7 @@ def main():
             check(first["signer"] == "maya", "the first version is signed by maya in the app")
             graph = until(lambda: call(port, "GET", "/api/graph?version=" + first["id"])[1].get("parts") and call(port, "GET", "/api/graph?version=" + first["id"])[1],
                           "the graph of the first version")
-            titles = {}
-            for it in graph["items"]:
-                if it.get("kind") == "Choice":
-                    titles[it.get("title") or it.get("name")] = it["id"]
-            if not titles:
-                titles = {it.get("title"): it["id"] for it in graph["items"] if it.get("title")}
+            titles = {it["name"]: it["id"] for it in graph["items"] if it["kind"] == "Choice"}
             check({"Calendar view", "Google sign-in", "Reminders"} <= set(titles), "the first version holds its three parts: %s" % sorted(titles))
             calendar_id, google_id = titles["Calendar view"], titles["Google sign-in"]
 
@@ -245,8 +242,8 @@ def main():
             check(res.get("ok") is True, "the second version signed through the page's own signing: %s" % json.dumps(res)[:150])
             changes = until(lambda: (lambda c: c if len(c) == 2 else None)(call(port, "GET", "/api/changes")[1]["changes"]), "the second change")
             g2 = call(port, "GET", "/api/graph?version=" + changes[0]["id"])[1]
-            month = [it for it in g2["items"] if it.get("title") == "Month grid"]
-            check(len(month) == 1 and any(l.get("link") == "PART_OF" and l.get("from") == month[0]["id"] and l.get("to") == calendar_id for l in g2["links"]),
+            month = [it for it in g2["items"] if it["kind"] == "Choice" and it["name"] == "Month grid"]
+            check(len(month) == 1 and any(l["link"] == "PART_OF" and l["from"] == month[0]["id"] and l["to"] == calendar_id for l in g2["links"]),
                   "four parts live, Month grid nested under Calendar view (PART_OF)")
 
             # ---- 3. the Demo screen ----
