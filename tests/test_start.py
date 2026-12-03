@@ -365,7 +365,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
         "statement": shown["statement"],
         "assertion": passkey.assertion(shown["statement"].encode("utf-8"), origin)})
     assert status == 200 and signed["outcome"] == "accepted", signed
-    changes = world.get("/api/changes")[1]["changes"]
+    changes = start.wait_until(lambda: world.get("/api/changes")[1]["changes"], 60)
     assert [c["signer"] for c in changes] == [PERSON] and changes[0]["id"] == draft["id"]
 
     # -- a second run asks nothing and changes nothing --
