@@ -22,6 +22,20 @@ For each answer the report prints the path the change travels, from the version 
 
 The example's records are saved and scripted: they are real signed records played through the real gatekeeper, but the helpers are not live AI sessions, and Maya's passkey is a software key made for the example. The times in it are scripted.
 
+## The demo check in the example
+
+After version 2 the example goes on, and every earlier record stays as it was. All times are UTC.
+
+- **11:20:00** Maya signs four demo steps for Shift Match, with the deadline 2026-11-28T17:00:00Z, using her software passkey (the same way she signs a version): 1. "A volunteer replies YES to a text and gets the shift." (Texts, Shift tables); 2. "The coordinator opens the dashboard and sees the filled shifts." (Dashboard); 3. "A volunteer gets a reminder the day before their shift." (Reminders); 4. "Start the app on a fresh laptop with the setup steps." (Groundwork).
+- **11:22:30** and **11:24:10** she runs steps 1 and 2 and signs "it worked" for each.
+- **11:26:00** priya-claude-2 takes a new task, "Dashboard filters", under Dashboard and touches `filters.py` for the first time, through Priya's helper slip (no new kind of record, so no slip line was added).
+
+`./try` reads the demo at the example's own clock, 11:30:00 (so the deadline line, "5.5 hours left", is the same on every run), and prints it after SAID BACK and the coverage line, as the DEMO section. The four steps come out in the four states: step 3 is **broken by a cut** (Reminders needs Google sign-in, which Maya's version 2 cut at 11:02:00); step 1 **worked** (nothing under it changed since the run); step 2 **run it again** (new work and a file touched for the first time since its run); step 4 **never run**. The section also prints the queries that read the steps and the runs, and says how many other graph reads were made. `./try whatif` has no DEMO section.
+
+The steps, the runs and the new task are written by the example's script (`demo/sessions/make_example.py`), not by a person or by a hook; Maya's passkey is a software key made for the example, so nobody really ran a step. One consequence for the sections above: priya-claude-2 now has two pieces of work, so its WARNING line reads `(work: "Dashboard", "Dashboard filters")`.
+
+`tools/screen-stills/stills.py` takes two more stills from a play of every record: `demo.png` (the Demo screen at the end of the example) and `newchange-breaks.png` (New change's review of a drafted cut of Dashboard, showing "This cut breaks"; nothing is signed).
+
 ## The start and end of `./try`'s output
 
 The full report also lists the queries for warnings, carry on, not heard, heard late and said back.
@@ -40,7 +54,7 @@ STOP: 2 of 5 helpers
     ...
 ```
 
-and its last lines (the SAID BACK section sits between HEARD LATE and the coverage line):
+and its lines from HEARD LATE to the coverage line (the SAID BACK section sits between them; the DEMO section follows the coverage line):
 
 ```
 HEARD LATE version 2: 1 of 5 helpers

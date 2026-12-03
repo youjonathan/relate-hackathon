@@ -13,6 +13,8 @@ Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `cha
 | `notes-assistant-standin.png` | Notes with the team's chat in the paste box, before Send | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR --assistant` |
 | `new-suggested-standin.png` | New change from a suggestion, one row accepted | same `--assistant` run |
 
+The Demo screen (`#/demo`, "Can we demo right now?") and New change's "This cut breaks" review are taken by the same tool (`demo.png`, `newchange-breaks.png`, `tools/screen-stills/README.md`); no picture of them is committed here yet.
+
 Both runs ended with "Page console errors: none." (`tools/screen-stills/README.md`).
 
 The two `Said back` lines in `helpers.png` and `change.png` are written by `demo/sessions/make_example.py`, not by a real helper. The two `*-standin.png` pictures come from a stand-in for Anthropic (a small local server that returns one fixed suggestion), not from a real model call. The suggestion's words are the stand-in's, not a model's.

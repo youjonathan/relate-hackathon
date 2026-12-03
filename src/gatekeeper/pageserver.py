@@ -1,7 +1,7 @@
 """A small local server that hands out the page's data as JSON (docs/page-data.md).
 
 Run from the repo root:
-    PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--port N]
+    PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--port N] [--project FOLDER]
 
 Also serves the app's page (GET / and the files under /app/, docs/app-screens.md).
 Listens on 127.0.0.1 only. It refuses a request whose Host or Origin is not this server's own
@@ -26,12 +26,12 @@ from .pagedata import NotFound, PageData, PageDataError
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
-             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey"]
+             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
-                   "/api/suggestions"]
+                   "/api/suggestions", "/api/demo/drafts", "/api/demo/runs"]
 APP_DIR = Path(__file__).resolve().parent / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript",
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
@@ -121,6 +121,10 @@ class Handler(BaseHTTPRequestHandler):
             return ("admission", None)
         if path == "/api/suggestions":
             return ("suggest", None)
+        if path == "/api/demo/drafts":
+            return ("demo_draft", None)
+        if path == "/api/demo/runs":
+            return ("demo_run", None)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
@@ -179,6 +183,7 @@ class Handler(BaseHTTPRequestHandler):
         w: AppWrites = self.server.writes
         calls = {"make": lambda: w.make_draft(body), "admission": lambda: w.admission(body),
                  "suggest": lambda: w.make_suggestion(body),
+                 "demo_draft": lambda: w.make_demo_draft(body), "demo_run": lambda: w.make_demo_run(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])
@@ -206,6 +211,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.list_drafts)
             elif path.startswith("/api/drafts/"):
                 self._answer(lambda: self.server.writes.get_draft(path[len("/api/drafts/"):]))
+            elif path == "/api/demo":
+                ideas = parse_qs(url.query).get("idea")
+                self._answer(lambda: self.server.writes.demo(ideas[0] if ideas else None))
             elif path == "/api/passkey":
                 self._answer(self.server.writes.passkey_state)
             elif path == "/api/assistant":
@@ -235,13 +243,16 @@ class Handler(BaseHTTPRequestHandler):
         raise AttributeError(name)
 
 
-def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None) -> HTTPServer:
+def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
+                project: str | None = None) -> HTTPServer:
     if person is not None and not slips.HELPER_NAME.fullmatch(person):
         raise PageDataError(f"{person!r} is not a person's name (a lowercase name like \"maya\")")
+    if project is not None and not Path(project).is_dir():
+        raise PageDataError(f"the project folder {project} is not a folder")
     data = PageData(copy_dir)
     try:
         server = HTTPServer(("127.0.0.1", port), Handler)
-        server.writes = AppWrites(copy_dir, person, data, f"http://localhost:{server.server_address[1]}")
+        server.writes = AppWrites(copy_dir, person, data, f"http://localhost:{server.server_address[1]}", project)
     except BaseException:
         data.close()
         raise
@@ -256,9 +267,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--person", metavar="NAME",
                         help="the one person who signs on this laptop; without it drafting and signing are refused")
+    parser.add_argument("--project", metavar="FOLDER",
+                        help="the project's main working folder; with it \"Can we demo right now?\" also "
+                             "compares recorded files' modification times with the run times")
     args = parser.parse_args(argv)
     try:
-        server = make_server(args.dir, args.port, args.person)
+        server = make_server(args.dir, args.port, args.person, args.project)
     except (PageDataError, OSError) as e:
         print(f"cannot start: {e}", file=sys.stderr)
         return 1

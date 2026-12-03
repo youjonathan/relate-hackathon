@@ -24,6 +24,8 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `notes.png` | `#/notes` |
 | `new.png` | `#/new`, step 1 ("Review the change"), once its Keep/Drop list is drawn; nothing is typed or sent |
 | `product-before.png` | `#/product` with only version 1 |
+| `demo.png` | `#/demo`, the Demo screen at the end of the example (every record played; the page server reads the demo against the example's clock, 11:30:00 UTC, so the deadline line is the same on every run) |
+| `newchange-breaks.png` | `#/new`, step 2 ("Review and sign" pressed, never signed) with a drafted cut of Dashboard, showing "This cut breaks"; the same play as `demo.png` |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.
 
@@ -32,12 +34,13 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 2. serves the played copy with the page server (`--person maya`) and opens headless Chromium;
 3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
-5. prints the page's console errors, stops everything it started and removes its temporary folders.
+5. stops that page server and play, plays every record at once (`instant`), serves it with the demo read against 11:30:00 on the example's clock (a one-line stand-in for `demostate.utcnow` in the tool's own command, not in the repo), and takes `demo.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
+6. prints the page's console errors, stops everything it started and removes its temporary folders.
 
-The exit code is 0 only when all eight pictures were taken and the page console had no error.
+The exit code is 0 only when all ten pictures were taken and the page console had no error.
 
 ## What it starts and stops
-Two plays and two page servers, one pair after the other: the first page server and the first play are stopped, each by its printed process id, before the second pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
+Three plays and three page servers, one pair after the other: each page server and play is stopped, by its printed process id, before the next pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
 
 ## What it does not prove
 - The pictures are of the saved example, not of a real session.
@@ -55,3 +58,5 @@ Two plays and two page servers, one pair after the other: the first page server 
 `standin_anthropic.py` is a small server on 127.0.0.1 that answers `POST /v1/messages` in the Messages API shape with one fixed suggestion built from that chat (the text replaces the app; reminders go out by text; the new parts "Text replies" and "Phone number identity"). It reads the product's parts from the request, so the part ids are the ones the page server sent. Drops follow the chat's words (Calendar view, Google sign-in); the played example's version 2 has already dropped them, so none of its rows is a drop. The page server runs with `RELATE_ANTHROPIC_URL` pointing at the stand-in and a made-up `ANTHROPIC_API_KEY` (`sk-ant-stand-in-not-a-real-key`; never a real key), plus `--person maya`. Nothing is signed: the copy cannot sign and Review and sign is not pressed.
 
 It starts the stand-in, one play and one page server (each stopped by its printed process id) and one headless browser. The suggestion's words are the stand-in's, not a model's: the pictures show how the screens look, not how a real model answers.
+
+For `newchange-breaks.png` the tool also starts `up` (a gatekeeper that stays running) on the third copy, with an empty temporary shared folder and the helper name `maya-helper`, because the review of a draft is asked of a running gatekeeper; nothing is signed, and `up` is stopped by its process id with the rest.

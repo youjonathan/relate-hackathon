@@ -21,9 +21,10 @@ This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the em
 In the example (the team is in "Use case"), Maya signs a change of mind, and `./try` reports what it means for each of five AI helpers.
 
 1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: a helper that heard 30 seconds or more after the signing. In the example `theo-codex-1` heard six minutes late; the other four heard seven seconds after ([docs/example.md](docs/example.md)).
-2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example all five pieces were written before Maya signed, so all five read "built before the change"; the other two labels are checked in `tests/test_labels.py`.
+2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example five of the six pieces were written before Maya signed, so they read "built before the change"; the sixth, "Dashboard filters" (taken by priya-claude-2 at 11:26, after it heard), reads "built after it heard". "Built before it heard" is checked in `tests/test_labels.py`.
 3. **Each helper's own reading of the change.** A Claude Code helper that has heard a version can record one line saying what it means for its task, and the app shows it as `Said back` ([docs/hooks.md](docs/hooks.md), "Saying it back"). The example's lines are written by its script (`demo/sessions/make_example.py`); in the real check, real helpers wrote one only when the project's `CLAUDE.md` asked (0 of 4 without, 4 of 4 with), files under `tools/hooks-real-check/output/`.
 4. **A line of light that stays dark.** In the Graph a line of light runs from the change to each helper that has heard it. One helper can be made to miss a change on purpose: its line stays dark while it is down and lights when it comes back and hears ([docs/darkline.md](docs/darkline.md)).
+5. **Can we demo right now?** `./try` also prints a DEMO section: each of the example's demo steps as worked, which to run again, and each step as broken by a cut, run it again, never run or worked, with the reason and the queries ([docs/demo-check.md](docs/demo-check.md)). The app has a Demo screen ("Can we demo right now?", `#/demo`) where a person signs "I ran it and it worked" with their passkey; in the example the demo steps and their runs are written by the example's script (`demo/sessions/make_example.py`), not by a person.
 
 ## Use case
 
@@ -48,7 +49,7 @@ Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
 ./try
 ```
 
-`./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [docs/install.md](docs/install.md). `./try` prints the report of what Maya's signed change means for each helper: its first section is `STOP: 2 of 5 helpers`, and it ends `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. More under "Try it".
+`./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [docs/install.md](docs/install.md). `./try` prints the report of what Maya's signed change means for each helper: its first section is `STOP: 2 of 5 helpers`, and its coverage line reads `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`, after which the DEMO section (see "Can we demo right now?") follows. More under "Try it".
 
 ## Where the data lives
 
@@ -85,7 +86,7 @@ STOP: 2 of 5 helpers
     version 2 -DROPS-> part "Google sign-in" <-SERVES- work "Google sign-in" <-TOOK- theo-codex-1
 ```
 
-The whole example, with the warned, carry-on, not-heard, heard-late and said-back answers: [docs/example.md](docs/example.md). `KEEP=1 ./try` leaves the Relate store on disk to query yourself. Other ways to run it (`./try whatif`, `./try --pace 20`, and the app, with a screen for the product, each change, the AI helpers, notes and the graph): [docs/try-more.md](docs/try-more.md).
+The whole example, with the warned, carry-on, not-heard, heard-late and said-back answers: [docs/example.md](docs/example.md). `KEEP=1 ./try` leaves the Relate store on disk to query yourself. Other ways to run it (`./try whatif`, `./try --pace 20`, and the app, with a screen for the product, each change, the AI helpers, notes, the demo check and the graph): [docs/try-more.md](docs/try-more.md).
 
 ### The Notes assistant needs your own Anthropic key
 
@@ -109,7 +110,7 @@ After `./setup`, stand in your project's folder (the one your AI helpers work in
 - admits that passkey only after you confirm its fingerprint with `yes` (with several requests for your name, after you also type the first four characters of the one your page shows), starts the page server and the always-on gatekeeper, and puts the hooks in every working folder of your project.
 - offers, once, to add one sentence to your project's `CLAUDE.md`, because a helper records its own reading of a signed change (`say-back`) only when the project's instructions ask: 0 of 4 real helpers did without it, 4 of 4 with it (`docs/evidence.md`, "Real helpers and saying it back", commit `7aead88`). It adds it only on `yes` or `y`; to add it by hand, paste this as its own paragraph and commit it: "When the hooks tell you about a signed change, record in one line, with the say-back command they name, what the change means for your task."
 
-It signs nothing for you: the first version of your idea is yours to write and sign in the app, with your fingerprint. Running it again is safe: it asks nothing and changes nothing that is already in place. To stop everything it started, run it again with `--stop`. All of it: [docs/start.md](docs/start.md). It was run end to end on a MacBook (Apple M5, macOS 26.6.2) on 2026-12-03, at commit `336724a`, with `tools/start-check/start_check.py` (every check passed), which uses Chromium's virtual authenticator, not a real fingerprint reader; what was not tested is in [docs/install.md](docs/install.md).
+It signs nothing for you: the first version of your idea is yours to write and sign in the app, with your fingerprint. Running it again is safe: it asks nothing and changes nothing that is already in place. To stop everything it started, run it again with `--stop`. All of it: [docs/start.md](docs/start.md). It was run end to end on a MacBook (Apple M5, macOS 26.6.2) on 2026-12-03, at commit `6835e69`, with `tools/start-check/start_check.py` (every check passed: 27 lines of `ok:`, exit 0; output in `checks/output/start-check-2026-12-03.txt`), which uses Chromium's virtual authenticator, not a real fingerprint reader; what was not tested is in [docs/install.md](docs/install.md).
 
 ## 1. Relate and connected context
 
@@ -130,7 +131,7 @@ What works, each with its evidence in [docs/evidence.md](docs/evidence.md):
 - **The gatekeeper:** permission slips, signed records, refusals that become items in the graph, syncing between copies in any order, clashes the owner settles (`tests/test_gatekeeper.py`, `tests/test_sync.py`, `tests/test_clashes.py`).
 - **A signed change:** one exact statement, signed with a passkey and checked on every copy (`tests/test_changes.py`, `tests/test_passkeys.py`, with software passkeys).
 - **Hooks for Claude Code,** a gatekeeper that stays running, and the dark line: `tests/test_hooks.py`, `tests/test_always_on.py`, `tests/test_darkline.py`. One real Claude Code helper heard a signed change in about 5 seconds (signed at 22:18:27 UTC, `Heard` record at 22:18:32 UTC; `checks/output/hooks-real-check-2026-11-28/`, saved at commit `9f96a83`). Saying it back was checked on 2026-12-03 with 4 real helpers (2 haiku, 2 sonnet), saved at commit `691cf6f` ([docs/evidence.md](docs/evidence.md)).
-- **The app:** Product, a change, AI helpers, New change (with signing), Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
+- **The app:** Product, a change, AI helpers, New change (with signing), Demo, Notes and the Graph, checked in `node` and in headless Chromium (`tools/app-check/`, `tools/screen-stills/`).
 - **The tests:** under section 4.
 
 ### Pictures of the app

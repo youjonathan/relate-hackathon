@@ -19,7 +19,7 @@ from pathlib import Path
 
 import relate
 
-from . import saidback, session, sorting
+from . import demostate, saidback, session, sorting
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -128,7 +128,7 @@ def _heard(a: dict, label: str) -> str:
     return f"heard {label} at {a['heard_at']}" if a["heard"] else f"has not heard {label}"
 
 
-_PARAMS = {"$live": "the ids of the live parts", "$frontier": "the parts just found",
+_PARAMS = {"$d": "the demo's id", "$steps": "the ids of the demo's steps", "$live": "the ids of the live parts", "$frontier": "the parts just found",
            "$ids": "the parts asked about", "$versions": "the versions back from the current ones"}
 
 
@@ -217,6 +217,46 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     return out
 
 
+# The clock the demo is read against: the example's own scripted time, a little after its last record,
+# so the hours left to the deadline are the same on every run.
+DEMO_NOW = "2026-11-28T11:30:00Z"
+
+
+def demo_section(conn, changes_path) -> list[str]:
+    """DEMO: "can we demo right now?" for the saved example's demo (docs/demo-check.md): the deadline,
+    each step with its state and why, and the queries that read the steps and their runs. A copy
+    with no demo (an older saved session) prints one line saying so."""
+    from .cli import _change_line, _reason_line
+    try:
+        state = demostate.demo_state(conn, changes_path, now=DEMO_NOW)
+    except demostate.DemoStateError as e:
+        return ["", f"DEMO: none ({e})"]
+    d = state["demo"]
+    steps = state["steps"]
+    out = ["", f"DEMO ({state['idea']['title']}): can we demo right now? Read at {DEMO_NOW[11:19]}, "
+               f"the example's clock; the demo was signed by {d['signer']} at {d['at'][11:19]}.",
+           f"  {state['deadline']['line']}"]
+    for s in steps:
+        out.append(f"  {s['number']}. {s['text']}  [{s['state']}]")
+        out.append("     parts: " + ", ".join(p["title"] for p in s["parts"]))
+        if s["state"] == demostate.BROKEN:
+            out += [f"     broken: {_reason_line(r)}" for r in s["reasons"]]
+        elif s["run"]:
+            out.append(f"     last run: {s['run']['who']} at {s['run']['at'][11:19]}"
+                       + (f", and {s['worked_means']}" if s["state"] == demostate.WORKED else ""))
+        out += [f"     changed since the run: {_change_line(c)}" for c in s["changes"]]
+    counts = {name: sum(1 for s in steps if s["state"] == name) for name in demostate.STATES}
+    out.append("  " + ", ".join(f"{n} {name}" for name, n in counts.items() if n)
+               + f" (of {len(steps)} steps; broken ones come first)")
+    asked = {q["name"]: q for q in state["queries"]}
+    for name, after in (("demo_steps", ""), ("runs", "What changed under a step since its run is read from the "
+                       "change log, not the graph.")):
+        out += _query(asked[name]["cypher"], "", after)
+    out.append(f"  The other graph reads (the parts live now, and what is nested under or needed by each step's "
+               f"parts) ask one link at a time like the sorting does; {state['reads']} graph reads in all.")
+    return out
+
+
 def _parse(argv: list[str]) -> tuple[bool, list[str], str | None, str]:
     """(whatif, drops, sentence, pace); raises BadArgument."""
     pace = "instant"
@@ -280,7 +320,8 @@ def _resolve(names: list[str], choices: list[dict]) -> list[str]:
 
 
 def _play_example(root: Path, pace: str) -> Path:
-    """Play the saved example into a fresh copy under `root`; its graph folder."""
+    """Play the saved example into a fresh copy under `root`; its graph folder (the copy's change log
+    is beside it)."""
     live = pace != "instant"
     summary = session.play(EXAMPLE, root, pace=pace, out=(lambda line: print(line, flush=True)) if live else None)
     if not summary.ok:
@@ -297,7 +338,7 @@ def run(argv: list[str], ask=input) -> list[str]:
         graph = _play_example(root, pace)
         conn = relate.connect(str(graph), read_only=True)
         try:
-            return _answer(conn, whatif, drops, sentence, ask)
+            return _answer(conn, whatif, drops, sentence, ask, graph.parent / "changes.jsonl")
         finally:
             conn.close()
     except session.SessionError as e:
@@ -309,13 +350,14 @@ def run(argv: list[str], ask=input) -> list[str]:
             shutil.rmtree(root, ignore_errors=True)
 
 
-def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask) -> list[str]:
+def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, changes_path=None) -> list[str]:
     current = sorting.current_versions(conn)
     if len(current) != 1:
         raise BadArgument("the example has no single current version")
     vid = current[0]["id"]
     if not whatif:
-        return report(sorting.sort_version(conn, vid), _said_back(conn, vid))
+        lines = report(sorting.sort_version(conn, vid), _said_back(conn, vid))
+        return lines + demo_section(conn, changes_path) if changes_path else lines
     choices = sorting.live_choices(conn)
     if sentence is None:
         lines = [f"Parts of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]

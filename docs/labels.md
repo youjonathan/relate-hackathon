@@ -18,7 +18,7 @@ The records in the copy's change log that were applied, its own and the received
 
 ## Asking
 - `Gatekeeper.label(work_id, version_id)`: the label (text, one of the three above). Raises `labels.LabelError` if the version is not signed by a change in the log or the work is not a Work in it.
-- `Gatekeeper.labels(version_id)`: a `labels.Labelled`: `labels` (a `WorkLabel` of work, agent and label for each piece of work, sorted by work id), `total` (how many pieces of work sit under the idea) and `coverage()` (`all 5 pieces of work`, or `3 of 5 pieces of work`).
+- `Gatekeeper.labels(version_id)`: a `labels.Labelled`: `labels` (a `WorkLabel` of work, agent and label for each piece of work, sorted by work id), `total` (how many pieces of work sit under the idea) and `coverage()` (`all 6 pieces of work`, or `3 of 6 pieces of work`).
 - `python -m gatekeeper labels DIR VERSION`: read-only; reads the copy's change log (no graph, no lock, so it works while `up` runs), prints one line per piece of work with its agent and label, then a coverage line. Exit 1 with one plain line if the version is not signed there.
 
 ## Example
@@ -27,12 +27,13 @@ The saved example (`demo/sessions/example/`) played into a fresh copy, labelled 
 ```
 work-maya-reminders (agent-maya-opencode): built before the change
 work-priya-dashboard (agent-priya-claude2): built before the change
+work-priya-dashboardfilters (agent-priya-claude2): built after it heard
 work-priya-dragtoswap (agent-priya-claude1): built before the change
 work-theo-googlesignin (agent-theo-codex1): built before the change
 work-theo-shiftmatching (agent-theo-codex2): built before the change
-labels for version-maya-2 from maya-replay's change log: all 5 pieces of work
+labels for version-maya-2 from maya-replay's change log: all 6 pieces of work
 ```
 
-All five were recorded before Maya signed version 2, and her copy had read each work record, so every one is "built before the change", including Theo's work for Google sign-in, which version 2 drops.
+Five were recorded before Maya signed version 2, and her copy had read each work record, so each is "built before the change", including Theo's work for Google sign-in, which version 2 drops. The sixth, "Dashboard filters", was taken by priya-claude-2 at 11:26, after that helper heard version 2 (11:02:07), so it is "built after it heard". It is the demo story's last step (`docs/demo-check.md`).
 
 The other two labels need work written after the signing. If Priya's phone had read version 2 and then her helper took a new piece of work, it would be "built before it heard" (the phone had no Heard record for her helper and version 2 yet). Once her helper's Heard item, its `OF` link to version 2 and its `HEARD` link are in the phone's records, work written after them is "built after it heard". Work written before them stays "built before it heard", and so does work written after a Heard record the phone had read only in part (the item and its `OF` link, but not the `HEARD` link). `tests/test_labels.py` has each case.

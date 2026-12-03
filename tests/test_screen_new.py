@@ -102,7 +102,7 @@ const snap = () => ({ hash, tb: els.tb ? els.tb.innerHTML : '', screen: els.scr 
   await wait(30);
   const steps = [];
   for (const s of spec.steps || []) {
-    if (s.nw) fire('click', { target: node(Object.assign({ 'data-nw': s.nw }, s.id ? { 'data-id': s.id } : {}, s.key ? { 'data-key': String(s.key) } : {})) });
+    if (s.nw) fire('click', { target: node(Object.assign({ 'data-nw': s.nw }, s.id ? { 'data-id': s.id } : {}, s.key ? { 'data-key': String(s.key) } : {}, s.to ? { 'data-to': s.to } : {})) });
     if (s.f) fire('input', { target: node({ 'data-f': s.f }, { value: s.value }) });
     if (s.key_) fire('keydown', { key: s.key_, metaKey: !!s.meta, shiftKey: !!s.shift, target: {}, preventDefault() {} });
     if (s.hash) location.hash = s.hash;
@@ -801,3 +801,262 @@ def test_a_refused_first_sign_still_opens_step_twos_own_panel_after_a_passkey_wa
     spec["steps"] = [click("pk-make")] + FILL + [click("review"), click("sign")]
     s = run(spec, tmp_path)["screen"]
     assert 'class="box nw-pk"' in s and "no owner-signed person slip" in s
+
+
+# ---- the needs control (step 1) and the cut's breaks (step 2) ----
+
+def sent(out):
+    return drafts_posts(out)[0]["body"]
+
+
+def refused():
+    return {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}
+
+
+def test_a_need_between_kept_parts_is_sent_by_part_ids(tmp_path):
+    steps = FILL + [click("need-open", id="p:choice-rem"), click("need", id="p:choice-rem", to="p:choice-goog"),
+                    click("need", id="p:choice-rem", to="p:choice-dash"), click("review")]
+    out = run({"steps": steps, "posts": refused()}, tmp_path)
+    assert sent(out)["needs"] == [["choice-rem", "choice-goog"], ["choice-rem", "choice-dash"]]
+
+
+def test_a_need_that_involves_a_new_part_is_sent_by_the_new_parts_title_at_either_end(tmp_path):
+    steps = FILL + [click("add"), type_("at:1", "Texts"), click("add"), type_("at:2", "Phone numbers"),
+                    click("need", id="n:1", to="p:choice-rem"), click("need", id="p:choice-dash", to="n:1"),
+                    click("need", id="n:1", to="n:2"), click("review")]
+    out = run({"steps": steps, "posts": refused()}, tmp_path)
+    assert sent(out)["needs"] == [["Texts", "choice-rem"], ["choice-dash", "Texts"], ["Texts", "Phone numbers"]]
+
+
+def test_no_needs_key_when_none_is_chosen_and_choosing_twice_takes_it_back(tmp_path):
+    steps = FILL + [click("need", id="p:choice-rem", to="p:choice-goog"), click("need", id="p:choice-rem", to="p:choice-goog"), click("review")]
+    out = run({"steps": steps, "posts": refused()}, tmp_path)
+    assert "needs" not in sent(out)
+
+
+def test_a_need_on_a_part_that_is_then_dropped_or_removed_is_not_sent(tmp_path):
+    steps = FILL + [click("add"), type_("at:1", "Texts"),
+                    click("need", id="p:choice-rem", to="p:choice-goog"), click("need", id="p:choice-dash", to="n:1"),
+                    click("need", id="n:1", to="p:choice-rem"),
+                    click("drop", id="choice-goog"), click("rm", key=1), click("review")]
+    out = run({"steps": steps, "posts": refused()}, tmp_path)
+    assert "needs" not in sent(out)
+    # and it comes back, as chosen, when the part is kept again
+    out = run({"steps": FILL + [click("need", id="p:choice-rem", to="p:choice-goog"), click("drop", id="choice-goog"),
+                                 click("keep", id="choice-goog"), click("review")], "posts": refused()}, tmp_path)
+    assert sent(out)["needs"] == [["choice-rem", "choice-goog"]]
+
+
+def test_a_need_that_names_a_part_by_its_title_follows_the_title_as_it_is_typed(tmp_path):
+    steps = FILL + [click("add"), type_("at:1", "Tex"), click("need", id="n:1", to="p:choice-rem"), type_("at:1", "Texts"), click("review")]
+    out = run({"steps": steps, "posts": refused()}, tmp_path)
+    assert sent(out)["needs"] == [["Texts", "choice-rem"]]
+
+
+def test_the_picker_never_offers_a_dropped_part_a_part_nested_under_one_or_the_part_itself(tmp_path):
+    steps = FILL + [click("drop", id="choice-cal"), click("need-open", id="p:choice-rem"), {"nw": "none", "snap": True}]
+    out = run({"steps": steps}, tmp_path)
+    s = out["steps"][-1]["screen"]
+    picker = s.split('data-nw="need" data-id="p:choice-rem"')
+    offered = [c.split('data-to="')[1].split('"')[0] for c in picker[1:]]
+    assert offered == ["p:choice-dash", "p:choice-goog"]   # the parts list's order
+    assert "p:choice-cal" not in s.split("nw-need")[1] and "p:choice-drag" not in s.split("nw-need")[1]
+    # a dropped part and what is nested under it carry no control of their own
+    assert 'data-nw="need-open" data-id="p:choice-cal"' not in s and 'data-nw="need-open" data-id="p:choice-drag"' not in s
+    assert 'data-nw="need-open" data-id="p:choice-rem"' in s
+
+
+def test_a_new_part_is_offered_once_it_has_a_title_and_can_be_picked(tmp_path):
+    steps = FILL + [click("add"), click("need-open", id="p:choice-rem"), {"nw": "none", "snap": True},
+                    type_("at:1", "Texts"), {"nw": "none", "snap": True}]
+    out = run({"steps": steps}, tmp_path)
+    assert 'data-to="n:1"' not in out["steps"][0]["screen"] and 'data-nw="need-open" data-id="n:1"' not in out["steps"][0]["screen"]
+    after = out["steps"][1]["screen"]
+    assert 'data-to="n:1"' in after and 'data-nw="need-open" data-id="n:1"' in after
+    # a new part is not offered to itself
+    out = run({"steps": [click("add"), type_("at:1", "Texts"), click("need-open", id="n:1"), {"nw": "none", "snap": True}]}, tmp_path)
+    assert 'data-to="n:1"' not in out["steps"][-1]["screen"]
+
+
+def test_a_need_the_graph_already_holds_is_not_offered_again(tmp_path):
+    a = answers()
+    a["/api/graph?version=" + VER]["links"].append({"from": "choice-rem", "to": "choice-goog", "link": "NEEDS"})
+    out = run({"answers": a, "steps": [click("need-open", id="p:choice-rem"), {"nw": "none", "snap": True}]}, tmp_path)
+    s = out["steps"][-1]["screen"]
+    assert 'data-id="p:choice-rem" data-to="p:choice-goog"' not in s and 'data-id="p:choice-rem" data-to="p:choice-dash"' in s
+    # the other way round is a different need
+    out = run({"answers": a, "steps": [click("need-open", id="p:choice-goog"), {"nw": "none", "snap": True}]}, tmp_path)
+    assert 'data-id="p:choice-goog" data-to="p:choice-rem"' in out["steps"][-1]["screen"]
+
+
+def test_the_needs_button_shows_how_many_and_the_chosen_names_stay_in_a_line_when_the_picker_is_closed(tmp_path):
+    steps = FILL + [click("need", id="p:choice-rem", to="p:choice-goog"), click("need", id="p:choice-rem", to="p:choice-dash"), {"nw": "none", "snap": True}]
+    s = run({"steps": steps}, tmp_path)["steps"][-1]["screen"]
+    assert 'data-nw="need-open" data-id="p:choice-rem" title="Say which other part this one needs">Needs <span class="t3">2</span>' in s
+    assert "Needs Google sign-in, Dashboard</span>" in s and 'data-nw="need"' not in s
+
+
+def test_a_first_version_can_say_one_new_part_needs_another(tmp_path):
+    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason="", part_notes=[], drop_reasons=[],
+                   adds=["choice-maya-c1|version-maya-bbbb2222|Calendar", "choice-maya-c2|version-maya-bbbb2222|Texts"])
+    text, posts = drafted(st, first=True)
+    steps = [type_("name", "Shift Match"), type_("sentence", "x"), click("add"), type_("at:1", "Calendar"), click("add"), type_("at:2", "Texts"),
+             click("need", id="n:1", to="n:2"), click("review")]
+    out = run({"answers": answers(first=True), "steps": steps, "posts": posts}, tmp_path)
+    assert sent(out)["needs"] == [["Calendar", "Texts"]]
+
+
+def test_the_suggested_form_has_the_control_too_and_sends_needs(tmp_path):
+    out = run({"hash": "#/new", "steps": FILL + [click("need", id="p:choice-rem", to="p:choice-dash"), click("review")], "posts": refused()}, tmp_path)
+    assert sent(out)["needs"] == [["choice-rem", "choice-dash"]]
+
+
+def test_a_need_is_a_row_on_step_two_read_from_the_statement(tmp_path):
+    st = statement(needs=["choice-maya-t1|choice-rem", "choice-dash|choice-goog"])
+    text, posts = drafted(st)
+    out = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)
+    s = out["screen"]
+    assert '<span class="tag">Needs</span><span class="s12 t2">Texts needs Reminders</span>' in s
+    assert "Dashboard needs Google sign-in" in s
+
+
+def reason(part, within=None, needed=None, via=(), cut=None, nested=False):
+    def p(i):
+        return {"id": i, "title": i.upper() if not i.startswith("T:") else i[2:]}
+    return {"part": p(part), "within": p(within) if within else None, "needed": p(needed) if needed else None,
+            "via": [p(v) for v in via], "culprit": p(needed or within or part),
+            "cut_part": p(cut) if cut else None, "nested": nested, "version": None}
+
+
+def step(n, text, **over):
+    return {"number": n, "id": "step-%d" % n, "text": text, "parts": [], **over}
+
+
+BREAKS = {
+    "break": [
+        step(1, "Sign up for a shift", reasons=[reason("cal", cut="cal")]),
+        step(2, "Swap a shift by dragging", reasons=[reason("drag", cut="cal", nested=True)]),
+        step(3, "See the roster", reasons=[reason("dash", within="tile", cut="cal", nested=True)]),
+        step(4, "Get a reminder", reasons=[reason("rem", needed="goog", cut="goog")]),
+        step(5, "Get a text", reasons=[reason("rem", needed="cal", via=("mid", "far"), cut="cal"),
+                                       reason("rem", within="inner", needed="goog", cut="cal", nested=True)])],
+    "run_again": [step(6, "Pick a day", dropped=[{"part": {"id": "x", "title": "Day picker"}, "how": "nested under a part",
+                                                     "cut_part": {"id": "cal", "title": "CAL"}, "nested": True, "version": None}]),
+                  step(7, "Pay", dropped=[{"part": {"id": "y", "title": "Card"}, "how": "needed",
+                                           "cut_part": {"id": "y", "title": "Card"}, "nested": False, "version": None}])],
+    "already_broken": [step(8, "Export the roster")],
+    "unaffected": 2, "cut": [], "queries": [], "reads": 5}
+
+
+def with_breaks(breaks, inside=False):
+    st = statement()
+    text, posts = drafted(st)
+    pv = "/api/drafts/" + st["version"] + "/preview"
+    if inside:
+        posts[pv]["body"]["preview"] = dict(PREVIEW, breaks=breaks)
+    else:
+        posts[pv]["body"]["breaks"] = breaks
+    return posts
+
+
+def screen2(breaks, tmp_path, inside=False):
+    return run({"steps": FILL + [click("review")], "posts": with_breaks(breaks, inside)}, tmp_path)["screen"]
+
+
+def test_the_review_lists_each_step_the_cut_breaks_with_why(tmp_path):
+    s = screen2(BREAKS, tmp_path)
+    assert 'This cut breaks<span class="n">5</span>' in s
+    for n, text in [(1, "Sign up for a shift"), (2, "Swap a shift by dragging"), (3, "See the roster"), (4, "Get a reminder"), (5, "Get a text")]:
+        assert '<span class="tag">%d</span><span class="nw-bt">%s</span>' % (n, text) in s
+    why = lambda t: '<div class="nw-bw">' + t + '</div>'
+    assert why("\u201cCAL\u201d is dropped.") in s                                                           # the part itself
+    assert why("\u201cDRAG\u201d is dropped with \u201cCAL\u201d.") in s                                       # nested under a dropped part
+    assert why("\u201cTILE\u201d (nested under the step\u2019s part \u201cDASH\u201d) is dropped with \u201cCAL\u201d.") in s
+    assert why("\u201cREM\u201d needs \u201cGOOG\u201d, which is dropped.") in s                              # needs a dropped part
+    assert why("\u201cREM\u201d needs \u201cCAL\u201d, through \u201cMID\u201d, \u201cFAR\u201d, which is dropped.") in s
+    assert "\u201cINNER\u201d (nested under the step\u2019s part \u201cREM\u201d) needs \u201cGOOG\u201d, which is dropped" in s
+    # the steps come after the preview groups
+    assert s.index("On signing") < s.index("This cut breaks")
+
+
+def test_steps_sent_back_to_run_again_are_separate_and_quieter(tmp_path):
+    s = screen2(BREAKS, tmp_path)
+    assert 'nw-quiet">It sends back to run it again<span class="n">2</span>' in s
+    assert s.index("This cut breaks") < s.index("It sends back to run it again")
+    again = s.split("It sends back to run it again")[1]
+    assert '<span class="tag">6</span><span class="nw-bt">Pick a day</span>' in again
+    assert "\u201cDay picker\u201d (nested under the step\u2019s part) is dropped with \u201cCAL\u201d." in again
+    assert "\u201cCard\u201d (a part the step needs) is dropped." in again
+    assert "Pick a day" not in s.split("It sends back to run it again")[0]
+
+
+def test_already_broken_steps_are_listed_apart_without_a_reason(tmp_path):
+    s = screen2(BREAKS, tmp_path)
+    tail = s.split('nw-quiet">Already broken<span class="n">1</span>')[1]
+    assert '<span class="tag">8</span><span class="nw-bt">Export the roster</span>' in tail
+    assert "Export the roster" not in s.split("Already broken")[0]
+    s = screen2({"break": [], "run_again": [], "already_broken": []}, tmp_path)
+    assert "No demo step is broken by this change." in s and "run it again" not in s and "Already broken" not in s
+
+
+def test_with_no_demo_steps_nothing_about_steps_shows(tmp_path):
+    for none in (None,):
+        s = screen2(none, tmp_path)
+        assert "This cut breaks" not in s and "run it again" not in s and "Already broken" not in s and "No demo step" not in s
+        assert "On signing" in s
+    # an answer with no `breaks` at all (a server that does not send it) is the same
+    st = statement()
+    text, posts = drafted(st)
+    s = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)["screen"]
+    assert "This cut breaks" not in s
+
+
+def test_a_note_beside_the_cut_is_one_quiet_line_with_or_without_the_breaks(tmp_path):
+    for note, breaks in (("This cut could not be read against the demo steps: x.", None),
+                         ("This cut was read against all 2 current versions of the idea.",
+                          {"break": [], "run_again": [], "already_broken": []})):
+        st = statement()
+        text, posts = drafted(st)
+        pv = posts["/api/drafts/" + st["version"] + "/preview"]["body"]
+        pv["breaks"], pv["breaks_note"] = breaks, note
+        s = run({"steps": FILL + [click("review")], "posts": posts}, tmp_path)["screen"]
+        assert s.count(note) == 1 and 'class="note nw-bn nw-quiet"' in s
+        assert ("This cut breaks" in s) == (breaks is not None)
+
+
+def test_breaks_inside_the_preview_are_read_too(tmp_path):
+    s = screen2(BREAKS, tmp_path, inside=True)
+    assert 'This cut breaks<span class="n">5</span>' in s
+
+
+def test_graph_text_in_the_breaks_is_set_as_text_never_markup(tmp_path):
+    evil = '<img src=x onerror=alert(1)>'
+    b = {"break": [step(1, evil, reasons=[{**reason("a", cut="a"), "part": {"id": "a", "title": evil}}])],
+         "run_again": [step(2, evil, dropped=[{"part": {"id": "b", "title": evil}, "how": evil, "cut_part": {"id": "c", "title": evil},
+                                               "nested": True, "version": None}])],
+         "already_broken": [step(3, evil)]}
+    s = screen2(b, tmp_path)
+    assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 6
+
+
+def test_the_breaks_never_block_signing(tmp_path):
+    st = statement()
+    text, posts = drafted(st)
+    posts["/api/drafts/" + st["version"] + "/preview"]["body"]["breaks"] = BREAKS
+    posts["/api/drafts/" + st["version"] + "/challenge"] = {"status": 200, "body": {"ok": True, "statement": text, "challenge": challenge_of(text), "credential": b64u(b"cred")}}
+    posts["/api/drafts/" + st["version"] + "/sign"] = {"status": 200, "body": {"ok": True}}
+    out = run({"steps": FILL + [click("review"), click("sign")], "posts": posts}, tmp_path)
+    assert paths(out)[-2:] == ["/api/drafts/" + st["version"] + "/challenge", "/api/drafts/" + st["version"] + "/sign"]
+    assert out["hash"] == "#/graph"
+    s = run({"steps": FILL + [click("review", snap=True)], "posts": posts}, tmp_path)["steps"][-1]["screen"]
+    assert 'data-nw="sign"' in s and 'btn pri off' not in s and "Sign as Maya" in s
+
+
+def test_going_back_and_reviewing_again_reads_the_new_breaks(tmp_path):
+    st = statement()
+    text, posts = drafted(st)
+    pv = "/api/drafts/" + st["version"] + "/preview"
+    posts[pv] = [{"status": 200, "body": {"ok": True, "preview": PREVIEW, "breaks": BREAKS}},
+                 {"status": 200, "body": {"ok": True, "preview": PREVIEW, "breaks": None}}]
+    out = run({"steps": FILL + [click("review", snap=True), click("back"), click("review", snap=True)], "posts": posts}, tmp_path)
+    assert "This cut breaks" in out["steps"][0]["screen"] and "This cut breaks" not in out["steps"][1]["screen"]

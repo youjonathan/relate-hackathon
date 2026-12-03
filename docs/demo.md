@@ -2,7 +2,7 @@
 
 A team's demo is a short ordered list of steps. A person signs the list with their passkey (`demo steps`), and later signs "I ran this step and it worked" for one step (`demo run`). Both work like a signed change of mind (`docs/changes.md`, `docs/passkeys.md`): one exact text, a passkey's signature over it, and every copy re-checks both when the record arrives. The code is in `src/gatekeeper/demo.py` (the statements and their checks), `actions.py` (`PersonStatement`), `store.py` (`demo_facts`, `apply_person_statement`), `cypher.py` and `gatekeeper.py`.
 
-This page covers the record-keeping only. Reading it back (which step needs running again, which a cut breaks), the command and the app screen come later and are in their own pages: **reads come later**.
+This page covers the record-keeping only. Reading it back (which step needs running again, which a cut breaks) and the command are in `docs/demo-check.md`; the app's Demo screen (`#/demo`) and the end-to-end check that drives it are in `docs/demo-check.md`.
 
 It works only on a copy whose kinds file has the demo's kinds and links and lists them as signed (`docs/kinds.md`): `Demo` (`at`, `deadline`, `order`), `DemoStep` (`title`) and `Run` (`at`), and the links `OF` (Demo to Idea, Run to DemoStep), `REPLACES` (Demo to Demo), `STEP_OF` (DemoStep to Demo), `SHOWS` (DemoStep to Choice) and `SIGNED_BY` (Demo to Person, Run to Person). No slip line grants any of them. A copy made before these kinds existed refuses both statements with one plain line, before anyone is asked for a passkey, and must be made again to take them.
 

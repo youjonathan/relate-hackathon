@@ -682,6 +682,152 @@ def cmd_who_may(args) -> int:
     return 0
 
 
+def _when(at) -> str:
+    return at or "an unknown time"
+
+
+def _taken_by(c: dict, short: bool = False) -> str:
+    """Who took the work, by the agent's name, as the log records it; the helper identity a record
+    was written through is not an agent and is said as that."""
+    from .demostate import NOT_READ
+    if c["who"]:
+        name = c.get("agent_name") or NOT_READ
+        return name if short else f"taken by {name}"
+    return (f"no agent recorded as taking it, record written through {c['recorded_through']}, this copy's "
+            "helper identity")
+
+
+def _change_line(c: dict) -> str:
+    from .demostate import NOT_READ
+    kind = c["kind"]
+    if kind == "new work":
+        what = (f"new work {(c.get('work_title') or NOT_READ)!r} for {c['part']['title']!r}, "
+                + _taken_by(c))
+    elif kind == "new file":
+        what = (f"file {c.get('file') or NOT_READ} touched for the first time by "
+                f"{(c.get('work_title') or NOT_READ)!r} ({_taken_by(c, short=True)})")
+    elif kind == "part dropped":
+        under = (f", because it was nested under {c['cut_part']['title']!r}, which the version drops"
+                 if c["nested"] else "")
+        what = f"{c['who']} signed {c['version']}, which drops {c['part']['title']!r}{under}"
+    elif kind == "part added":
+        what = (f"{c['who']} signed {c['version']}, which adds {c['part']['title']!r} under "
+                f"{c['parent']['title']!r}")
+    elif kind == "need added":
+        what = (f"{c['who']} signed {c['version']}, which makes {c['part']['title']!r} need "
+                f"{c['needed']['title']!r}")
+    elif kind == "file changed on this laptop":
+        return (f"file {c['file']} was changed in {c['folder']} at {_when(c['at'])}, after the run at "
+                f"{_when(c['run_at'])} [{c['source']}]")
+    else:
+        what = c["what"]
+    return f"{what}, at {_when(c['at'])} [{c['source']}]"
+
+
+def _reason_line(r: dict) -> str:
+    cut = r["cut_part"]
+    v = r["version"]
+    by = f" by {v['signer']} at {_when(v['at'])} (version {v['id']})" if v else ""
+    if cut is None:
+        gone = f"{r['culprit']['title']!r} is no longer in the current version"
+    elif r["nested"]:
+        gone = (f"{r['culprit']['title']!r} was nested under {cut['title']!r}, which was cut{by}"
+                if v else f"{r['culprit']['title']!r} is nested under {cut['title']!r}, which the cut drops")
+    else:
+        gone = f"{cut['title']!r} was cut{by}" if v else f"{cut['title']!r} is dropped by the cut"
+    inside = r.get("within")
+    holder = (f"{inside['title']!r}, nested under the step's part {r['part']['title']!r}," if inside
+              else f"{r['part']['title']!r}")
+    if r["needed"] is None:
+        return (f"a part nested under the step's part {r['part']['title']!r}, {inside['title']!r}: {gone}" if inside
+                else f"a part of the step, {r['part']['title']!r}: {gone}")
+    via = "".join(f" (through {v['title']!r})" for v in r["via"])
+    return f"{holder} needs {r['needed']['title']!r}{via}: {gone}"
+
+
+def _dropped_line(d: dict) -> str:
+    part, cut = d["part"]["title"], d["cut_part"]["title"] if d["cut_part"] else "?"
+    if d["nested"]:
+        return f"{part!r} is nested under {cut!r}, which the cut drops ({d['how']})"
+    return f"{part!r} is dropped by the cut ({d['how']})"
+
+
+def cmd_demo(args) -> int:
+    """Read-only: reads the graph through an embedded read-only connection (a frozen view as of the
+    moment it opens, which Relate allows while `up` holds the store) and the change log from the
+    copy folder; takes no lock."""
+    from . import demostate
+    copy = Copy.open(args.dir)
+    if not all(k in copy.kinds.fields for k in ("Demo", "DemoStep", "Run")):
+        raise CliError(f"{copy.name} is not a team copy: its kinds have no Demo, so it has no demo to "
+                       "check (make the copy again with kinds/team.toml)")
+    if args.project is not None and not Path(args.project).is_dir():
+        raise CliError(f"the project folder {args.project} is not a folder")
+    import relate
+    conn = _open_read_only(copy)
+    try:
+        try:
+            both = demostate.demo_and_cut(demostate.Reader(conn), copy.changes_path, idea=args.idea,
+                                          now=demostate.utcnow(), project=args.project, cut=args.cut or ())
+        except demostate.DemoStateError as e:
+            raise CliError(str(e)) from None
+        except (RecordError, OSError, UnicodeError) as e:
+            raise CliError(f"cannot read the change log of {copy.name}: "
+                           f"{e.strerror or e if isinstance(e, OSError) else e}") from None
+        except relate.Error as e:
+            raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                           "is something else using it?") from None
+        except Exception as e:  # a bug in the read, not something the user can fix: show it as one
+            raise CliError(f"the demo read failed on a bug, not on the copy ({type(e).__name__}: {e})") from None
+    finally:
+        conn.close()
+    state, cut = both["state"], both["cut"]
+    d = state["demo"]
+    print(f"Demo for {state['idea']['title']!r} ({d['id']}, signed by {d['signer']} at {_when(d['at'])})")
+    print(state["deadline"]["line"])
+    broken = sum(1 for s in state["steps"] if s["state"] == demostate.BROKEN)
+    print(f"{len(state['steps'])} steps" + (f", {broken} broken by a cut, shown first" if broken else "") + ":")
+    for s in state["steps"]:
+        print(f"{s['number']}. {s['text']}  [{s['state']}]")
+        print("   parts: " + (", ".join(f"{p['title']} ({p['id']})" for p in s["parts"]) or "none"))
+        if s["state"] == demostate.BROKEN:
+            for r in s["reasons"]:
+                print(f"   broken: {_reason_line(r)}")
+        elif s["run"]:
+            print(f"   last run: {s['run']['who']} at {_when(s['run']['at'])}"
+                  + (f", and {s['worked_means']}" if s["state"] == demostate.WORKED else ""))
+        for c in s["changes"]:
+            print(f"   changed since the run: {_change_line(c)}")
+        for path in s["files_missing"]:
+            print(f"   not on this laptop (not checked): {path}")
+    print(state["files"]["line"])
+    print("What this cannot see:")
+    for line in state["cannot_see"]:
+        print(f"  {line}")
+    if cut is not None:
+        print("A draft that cuts " + ", ".join(repr(p["title"]) for p in cut["cut"]) + ":")
+        for b in cut["breaks"]:
+            print(f"  would break step {b['number']}, {b['text']}")
+            for r in b["reasons"]:
+                print(f"    {_reason_line(r)}")
+        for b in cut["run_again"]:
+            print(f"  would send step {b['number']}, {b['text']}, to run it again, without breaking it")
+            for d in b["dropped"]:
+                print(f"    {_dropped_line(d)}")
+        for b in cut["already_broken"]:
+            print(f"  step {b['number']}, {b['text']}: already broken, not by this cut")
+        if not cut["breaks"]:
+            print("  it would break no step that works now")
+    if args.show_query:
+        print("Cypher of each graph read (a read with the same parameters runs once; the one-link reads run again on what they just found):")
+        for q in (cut or state)["queries"]:
+            print(f"-- {q['name']} (ran {q['times']} {'time' if q['times'] == 1 else 'times'})")
+            print(q["cypher"])
+        print(f"Graph reads run in all: {state['reads']}.")
+        print("Other sources, not read from the graph: " + "; ".join(state["other_sources"]) + ".")
+    return 0
+
+
 # ---- demo-setup -----------------------------------------------------------------------
 
 def _slip_text_with_key(src: Path, helper_pub: Path, copy_name: str) -> str:
@@ -1059,6 +1205,17 @@ def build_parser() -> argparse.ArgumentParser:
                          "follow it with --words to give the team's words it came from")
     sp.add_argument("--words", metavar="TEXT", action=_Words, dest="drop_reason",
                     help="the team's words behind the --drop-reason just before it")
+
+    sp = add("demo", cmd_demo,
+             "can we demo right now? each step's state, what changed since its run, what a cut breaks")
+    sp.add_argument("dir")
+    sp.add_argument("--idea", metavar="ID", help="the idea (not needed when the copy has only one)")
+    sp.add_argument("--cut", action="extend", nargs="+", metavar="PART",
+                    help="part ids or titles a draft would drop: which steps that would break")
+    sp.add_argument("--project", metavar="FOLDER",
+                    help="the repo's main working folder: also compare recorded files' modification times")
+    sp.add_argument("--show-query", action="store_true",
+                    help="also print the Cypher of each graph read and name the other sources")
 
     sp = add("demo-setup", cmd_demo_setup,
              "make the two-copy demo (laptop, cloud, shared); makes an owner key if there is none")
