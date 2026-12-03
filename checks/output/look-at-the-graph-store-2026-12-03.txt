@@ -1,0 +1,60 @@
+Look at the graph, on the committed store: the six relate commands of the README (the first query of "Where the data lives" and the five of "Look at the graph"), run on demo/store/graph, 2026-12-03 17:55 UTC
+commit c737674
+The five commands are as the README writes them, with COPY=demo/store so that "$COPY/graph" is demo/store/graph; export DO_NOT_TRACK=1
+
+$ .tools/relate --database demo/store/graph --read-only --mode table "MATCH (v:Version {id: 'version-maya-2'})-[:DROPS]->(d:Choice) RETURN v.sentence AS sentence, d.title AS dropped ORDER BY dropped"
++------------------------------------------------------+------------------+
+| sentence                                             | dropped          |
++------------------------------------------------------+------------------+
+| "Volunteers sign up by text message, not in an app." | "Calendar view"  |
+| "Volunteers sign up by text message, not in an app." | "Google sign-in" |
++------------------------------------------------------+------------------+
+exit 0
+
+$ .tools/relate --database "$COPY/graph" --read-only --mode table "MATCH (v:Version {id: 'version-maya-2'})-[:DROPS]->(d:Choice) RETURN v.sentence AS sentence, d.title AS dropped ORDER BY dropped"
++------------------------------------------------------+------------------+
+| sentence                                             | dropped          |
++------------------------------------------------------+------------------+
+| "Volunteers sign up by text message, not in an app." | "Calendar view"  |
+| "Volunteers sign up by text message, not in an app." | "Google sign-in" |
++------------------------------------------------------+------------------+
+exit 0
+
+$ .tools/relate --database "$COPY/graph" --read-only --mode table "MATCH (:Version {id: 'version-maya-2'})-[:DROPS]->(:Choice)<-[:PART_OF*0..]-(c:Choice)<-[:SERVES]-(w:Work)<-[:TOOK]-(a:Agent) RETURN a.id AS helper, w.title AS work ORDER BY helper"
++-----------------------+------------------+
+| helper                | work             |
++-----------------------+------------------+
+| "agent-priya-claude1" | "Drag-to-swap"   |
+| "agent-theo-codex1"   | "Google sign-in" |
++-----------------------+------------------+
+exit 0
+
+$ .tools/relate --database "$COPY/graph" --read-only --mode table "MATCH (:Version {id: 'version-maya-2'})-[:DROPS]->(d:Choice)<-[:NEEDS]-(c:Choice)<-[:SERVES]-(w:Work)<-[:TOOK]-(a:Agent) RETURN a.id AS helper, c.title AS needs, d.title AS dropped ORDER BY helper"
++-----------------------+-------------+------------------+
+| helper                | needs       | dropped          |
++-----------------------+-------------+------------------+
+| "agent-maya-opencode" | "Reminders" | "Google sign-in" |
++-----------------------+-------------+------------------+
+exit 0
+
+$ .tools/relate --database "$COPY/graph" --read-only --mode table "MATCH (a:Agent)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: 'version-maya-2'}) RETURN a.id AS helper, h.at AS heard_at ORDER BY heard_at, helper"
++-----------------------+------------------------+
+| helper                | heard_at               |
++-----------------------+------------------------+
+| "agent-maya-opencode" | "2026-11-28T11:02:07Z" |
+| "agent-priya-claude1" | "2026-11-28T11:02:07Z" |
+| "agent-priya-claude2" | "2026-11-28T11:02:07Z" |
+| "agent-theo-codex2"   | "2026-11-28T11:02:07Z" |
+| "agent-theo-codex1"   | "2026-11-28T11:08:00Z" |
++-----------------------+------------------------+
+exit 0
+
+$ .tools/relate --database "$COPY/graph" --read-only --mode table "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(:Version {id: 'version-maya-2'}) RETURN a.id AS helper, s.at AS said_at, s.line AS line ORDER BY said_at"
++-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
+| helper                | said_at                | line                                                                                                                                   |
++-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
+| "agent-priya-claude1" | "2026-11-28T11:02:19Z" | "Drag-to-swap went with Calendar view, so my task is gone; I am stopping and leaving its files as they are."                           |
+| "agent-priya-claude2" | "2026-11-28T11:02:24Z" | "The dashboard stays, but Google sign-in is gone; I am taking the sign-in check out of app.py and listing volunteers by phone number." |
++-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
+exit 0
+

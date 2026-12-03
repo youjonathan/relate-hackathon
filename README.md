@@ -205,7 +205,7 @@ Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-co
 
 The two lines are written by the example's script, not by a real helper. When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
 
-The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The commands as written above, and the first query of "Where the data lives", run on `demo/store/graph` at commit `COMMIT`, with their output: [checks/output/look-at-the-graph-store-2026-12-03.txt](checks/output/look-at-the-graph-store-2026-12-03.txt). The five commands run on a `KEEP=1` copy, as run at commit `da05e1a`: [checks/output/look-at-the-graph-2026-12-03.txt](checks/output/look-at-the-graph-2026-12-03.txt).
+The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The commands as written above, and the first query of "Where the data lives", run on `demo/store/graph` at commit `c737674`, with their output: [checks/output/look-at-the-graph-store-2026-12-03.txt](checks/output/look-at-the-graph-store-2026-12-03.txt). The five commands run on a `KEEP=1` copy, as run at commit `da05e1a`: [checks/output/look-at-the-graph-2026-12-03.txt](checks/output/look-at-the-graph-2026-12-03.txt).
 
 ## 1. Relate and connected context
 
