@@ -314,7 +314,11 @@ def main():
         transcript.append("=== second run: start " + " ".join(argv) + " ===\n" + again)
         check(code == 0, "the second run ended with exit 0 and asked nothing (got %s)" % code)
         check("passphrase" not in again.lower() and "Started" not in again and "Signed" not in again, "the second run asked and started nothing")
-        check(closing(again) == first_words, "the second run printed the same closing words")
+        first_line = "Next, in the app: write and sign the idea's first version in New change."
+        next_line = "The app is ready for the next change: write and sign it in New change."
+        check(first_line in first_words and next_line in again and first_line not in again
+              and closing(again).replace(next_line, first_line) == first_words,
+              "the second run printed the same closing words, but says the app is ready for the next change now that a version is signed")
         check(recorded_pids(home) == pids, "the second run kept the same process ids: %s" % pids)
         check({str(p): p.read_bytes() for p in watched} == before and tree(home / "copy" / "slips") == before_slips,
               "the slips, start.json and both settings.local.json files are byte for byte the same")
