@@ -162,10 +162,11 @@ def claim_command(copy_dir) -> str:
             f"--copy {shlex.quote(str(copy_dir))} --choice PART_ID \"task title\"")
 
 
-def say_back_command(copy_dir, version_id: str = "VERSION_ID") -> str:
+def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "SESSION_ID") -> str:
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} say-back "
-            f"--copy {shlex.quote(str(copy_dir))} --version {shlex.quote(version_id)} \"one line\"")
+            f"--copy {shlex.quote(str(copy_dir))} --version {shlex.quote(version_id)} "
+            f"--session {shlex.quote(session)} \"one line\"")
 
 
 # ---- the state each session keeps in its working folder -------------------------------------
@@ -443,7 +444,7 @@ def sentence_text(sentence) -> str:
     return text
 
 
-def version_facts(entry: dict, agent_name: str, copy_dir=None) -> str:
+def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID") -> str:
     signer = person_name(entry["signer"])
     lines = [opening_text(entry),
              f"A change is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
@@ -452,7 +453,7 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None) -> str:
              f"For this helper ({plain(agent_name, 60)}): {meaning(entry)}"]
     if copy_dir is not None:  # a fact about the command that records the helper's own reading
         lines.append("This helper's own reading of this change, one line in its own words for the people "
-                     f"on the team, is recorded by running: {say_back_command(copy_dir, str(entry['id']))}")
+                     f"on the team, is recorded by running: {say_back_command(copy_dir, str(entry['id']), session)}")
     return "\n".join(lines)
 
 
@@ -620,7 +621,7 @@ class Run:
         stop_mode_stopped = self.mode == "stop" and self.stopped() is not None
         for e in entries:
             tell_command = self.says_back(view) and not stop_mode_stopped
-            facts = version_facts(e, self.agent_name, self.copy if tell_command else None)
+            facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session)
             if used + len(facts) + 2 > CONTEXT_MAX and (told or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
@@ -805,14 +806,20 @@ def run_hook(copy_dir, mode: str, person: str, stdin_text: str) -> dict | None:
 
 # ---- taking a task -------------------------------------------------------------------------
 
-def find_session(folder, session: str | None, what: str) -> tuple[Path, str]:
+def find_session(folder, session: str | None, what: str, strict: bool = False) -> tuple[Path, str]:
     """The working folder and the session a command records under: `--session`, else the variable
-    the session-start hook sets, else the newest session in the working folder."""
+    the session-start hook sets, else the newest session in the working folder. With `strict` (the
+    say-back command) the last step needs the folder to hold exactly one session."""
     base = Path(folder).resolve() if folder else find_folder(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
     if base is None:
         raise HooksError(f"no session has started in this working folder yet, so there is no helper to record {what} under")
     session = session or os.environ.get(SESSION_ENV)
     if not session:
+        if strict:
+            count = len(list((base / STATE_DIR).glob("*.json")))
+            if count > 1:
+                raise HooksError(f"this working folder has {count} sessions and the command was not told which one is "
+                                 f"speaking (no --session and no {SESSION_ENV}), so no line was recorded.")
         newest = newest_session(base)
         if newest is None:
             raise HooksError("no session has started in this working folder yet")
@@ -898,7 +905,7 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
         raise HooksError("the line is empty, so no line was recorded")
     if len(text) > SAID_MAX:
         raise HooksError(f"the line is {len(text)} characters, longer than the {SAID_MAX} allowed, so no line was recorded")
-    base, session = find_session(folder, session, "the line")
+    base, session = find_session(folder, session, "the line", strict=True)
     copy = Path(copy_dir)
     name = client.copy_name(copy)
     if name is None:
