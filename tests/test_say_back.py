@@ -1,0 +1,342 @@
+"""Say it back (docs/hooks.md, "Saying it back"): a helper that has heard a version records one
+line of its own about it. Against a real running `up`, with the fixtures of `test_hooks.py`.
+
+A helper's line goes to people only: no hook ever passes it to another helper."""
+
+import json
+import re
+import subprocess
+import sys
+
+import pytest
+
+from gatekeeper import hooks, keys
+from gatekeeper.copy import Copy, install_slip
+from gatekeeper.gatekeeper import Gatekeeper  # noqa: F401
+from gatekeeper.store import same_snapshot  # noqa: F401
+from gatekeeper.sync import sync
+from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
+from test_changes import World, first, second, b64, L, C, MAYA
+from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, context, folder_of, hook,  # noqa: F401
+                        heard_versions, rows, sign, start, started, stopped_helper, world, write_tool)
+
+V2 = "version-laptop-v2"
+SESSION_B = "33333333-aaaa-bbbb-cccc-444444444444"
+SESSION_C = "55555555-aaaa-bbbb-cccc-666666666666"
+
+
+def say(world, version, line, session=SESSION, folder=None, env=None, args=None):
+    folder = folder or folder_of(world)
+    return subprocess.run(
+        [sys.executable, "-m", "gatekeeper.hooks", "say-back", "--copy", str(world.laptop), "--version", version,
+         "--session", session, *(args or []), line], capture_output=True, text=True, cwd=folder,
+        env={**ENV, **(env or {})}, timeout=120)
+
+
+def said(world, session=SESSION):
+    return rows(world, "MATCH (a:Agent {id: $a})-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) "
+                       "RETURN s.id AS id, s.line AS line, s.at AS at, v.id AS version", a=agent_id(world, session))
+
+
+def every_saidback(world):
+    return rows(world, "MATCH (s:SaidBack) RETURN s.id AS id, s.line AS line")
+
+
+def heard_v2(world, ups, mode="tell"):
+    """A helper that took a task, with version 2 signed and heard at its next step."""
+    up = stopped_helper(world, ups, mode)
+    out, _, _ = hook(world, "PostToolUse", mode, extra=write_tool(folder_of(world) / "more.py"))
+    assert V2 in context(out)
+    assert V2 in heard_versions(world)
+    return up
+
+
+# ---- the command -----------------------------------------------------------------------------
+
+def test_a_helper_that_heard_a_version_records_its_line(world, ups):
+    heard_v2(world, ups)
+    done = say(world, V2, "Reminders go out by text only; I am taking the calendar link out.")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == ('Recorded for version-laptop-v2: "Reminders go out by text only; I am taking '
+                                   'the calendar link out." (3 of 3 steps accepted)')
+    [row] = said(world)
+    assert row["line"] == "Reminders go out by text only; I am taking the calendar link out."
+    assert row["version"] == V2 and row["at"].endswith("Z")  # the gatekeeper sets the time
+    assert row["id"] == hooks.said_item_id("laptop", agent_id(world), V2)
+
+
+def test_the_command_finds_its_session_from_the_environment_and_from_the_newest_in_the_folder(world, ups):
+    heard_v2(world, ups)
+    done = subprocess.run(
+        [sys.executable, "-m", "gatekeeper.hooks", "say-back", "--copy", str(world.laptop), "--version", V2, "by newest"],
+        capture_output=True, text=True, cwd=folder_of(world), env=ENV, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert [r["line"] for r in said(world)] == ["by newest"]
+
+
+def test_a_version_not_heard_gets_no_line(world, ups):
+    up, _ = started(world, ups)
+    assert claim(world, CHOICE_DRAG, "drag").returncode == 0
+    sign(world, up, second())  # signed, but this helper has not had a step since
+    done = say(world, V2, "I think this changes little.")
+    assert done.returncode == 1
+    assert "This helper has not heard version-laptop-v2, so no line was recorded for it." in done.stderr
+    assert every_saidback(world) == []
+
+
+def test_a_down_gatekeeper_records_nothing_and_notes_nothing(world, ups):
+    up = heard_v2(world, ups)
+    assert up.stop() == 0
+    done = say(world, V2, "A line while the gatekeeper is away.")
+    assert done.returncode == 1
+    assert "The gatekeeper is not running, so the line was not recorded." in done.stderr
+    assert not (world.laptop / "pending.jsonl").exists()
+
+
+def test_an_empty_line_and_a_line_over_the_limit_are_refused(world, ups):
+    heard_v2(world, ups)
+    for bad, word in (("", "empty"), (" \n\t\x01 \u2028 ", "empty"), ("x" * (hooks.SAID_MAX + 1), "longer than")):
+        done = say(world, V2, bad)
+        assert done.returncode == 1 and word in done.stderr, (bad, done.stderr)
+        assert len(done.stderr.strip().splitlines()) == 1
+    assert every_saidback(world) == []
+    ok = say(world, V2, "y" * hooks.SAID_MAX)  # exactly the limit is fine
+    assert ok.returncode == 0, ok.stderr
+
+
+def test_line_breaks_and_control_characters_are_folded_into_one_line(world, ups):
+    heard_v2(world, ups)
+    done = say(world, V2, "one\ntwo\r\n\x01three\x85four\u2028five\u2029  six\t\tseven ")
+    assert done.returncode == 0, done.stderr
+    assert [r["line"] for r in said(world)] == ["one two three four five six seven"]
+    assert hooks.said_line("a\x85b\u2028c\u2029d\x07e\n\n f ") == "a b c d e f"
+    assert hooks.said_line(None) == ""
+
+
+def test_a_second_line_for_the_same_version_is_refused_and_the_first_stays(world, ups):
+    heard_v2(world, ups)
+    assert say(world, V2, "my first reading").returncode == 0
+    done = say(world, V2, "my second reading")
+    assert done.returncode == 1
+    assert "A line for version-laptop-v2 is already recorded for this helper; it stays as it was." in done.stderr
+    assert [r["line"] for r in said(world)] == ["my first reading"]
+    assert len(every_saidback(world)) == 1
+
+
+def test_a_helper_slip_without_the_say_back_lines_is_refused_with_a_plain_reason(world, ups):
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES if "SaidBack" not in a)
+    data = (f'helper = "{L}"\nversion = 3\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
+            f"allow = [\n{lines}]\n").encode()
+    install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
+    heard_v2(world, ups)
+    done = say(world, V2, "A line the slip does not allow.")
+    assert done.returncode == 1
+    err = done.stderr.strip()
+    assert err.startswith("error: the gatekeeper did not take the line") and "SaidBack" in err, err
+    assert "Traceback" not in err and every_saidback(world) == []
+
+
+def test_an_older_running_gatekeeper_is_read_through_the_read_only_server(world, ups, monkeypatch):
+    """A running `up` that answers "unknown op" for `heard`: one plain line asks for a restart and
+    the line is still recorded after reading the graph another way."""
+    heard_v2(world, ups)
+    real = hooks.client.call
+
+    def old_up(copy_dir, request, timeout=2.0):
+        if request.get("op") == "heard":
+            return {"ok": False, "error": "unknown op 'heard'"}
+        return real(copy_dir, request, timeout=timeout)
+    monkeypatch.setattr(hooks.client, "call", old_up)
+    lines = hooks.say_back(world.laptop, V2, "through the old gatekeeper", folder_of(world), SESSION)
+    assert lines[0].endswith("(3 of 3 steps accepted)")
+    assert [r["line"] for r in said(world)] == ["through the old gatekeeper"]
+
+
+# ---- the hooks say the command exists, as a fact ----------------------------------------------
+
+STATEMENT = "This helper's own reading of this change, one line in its own words for the people on the team, is recorded by running: "
+
+
+def statements(text):
+    return [l for l in text.splitlines() if l.startswith(STATEMENT)]
+
+
+def test_the_statement_follows_each_unheard_version_once_and_is_a_fact(world, ups):
+    up, _ = started(world, ups)
+    assert claim(world, CHOICE_MATCH, "matching").returncode == 0
+    for n in range(3):
+        sign(world, up, first(version=f"version-laptop-w{n}", idea=f"idea-laptop-j{n}", sentence=f"plan {n}",
+                              adds=[(f"choice-laptop-c{n}", f"version-laptop-w{n}", f"c{n}")]))
+    texts = []
+    for event in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
+        # a fresh session each time, so each one hears all of them
+        session = f"{event[:3].lower()}-{SESSION}"
+        out, _, _ = hook(world, event, "tell", session=session, extra={"source": "startup", "prompt": "x"})
+        texts.append(context(out))
+    for text in texts:
+        found = statements(text)
+        assert len(found) == text.count("-m gatekeeper.hooks say-back") == 4, text
+        for v in ("v1", "w0", "w1", "w2"):
+            assert sum(f"--version version-laptop-{v} " in l for l in found) == 1
+        for line in found:
+            assert "--copy" in line and str(world.laptop) in line and line.endswith('"one line"')
+            sentence = line[: line.index("running:")]
+            assert not re.search(r"\b(please|must|should|you|your|shall)\b", sentence, re.I)
+            assert sentence.startswith("This helper's")
+        # each statement is the last line of its version's block
+        for block in text.split("\n\n"):
+            if "A change is current: version" in block:
+                assert block.splitlines()[-1].startswith(STATEMENT)
+    print(statements(texts[0])[0])
+
+
+def test_the_statement_command_runs_as_written(world, ups):
+    heard_v2_session = stopped_helper(world, ups)
+    # a second session of the same folder hears version 2 and reads the command from its context
+    out, _, _ = hook(world, "SessionStart", "tell", session=SESSION_B, extra={"source": "startup"})
+    line = statements(context(out))[0]
+    command = line.split("running: ", 1)[1].replace('"one line"', '"read from the context"')
+    done = subprocess.run(command, shell=True, capture_output=True, text=True, cwd=folder_of(world),
+                          env={**ENV, hooks.SESSION_ENV: SESSION_B}, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert [r["line"] for r in said(world, SESSION_B)] == ["read from the context"]
+    assert heard_v2_session is not None
+
+
+def test_record_mode_says_nothing_and_a_stopped_helpers_refusal_has_no_statement(world, ups):
+    stopped_helper(world, ups, "stop")
+    out, _, _ = hook(world, "PreToolUse", "stop", extra=write_tool(folder_of(world) / "y.py"))
+    reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "say-back" not in reason and "recorded by running" not in reason
+    out, _, _ = hook(world, "SessionStart", "record", session=SESSION_B, extra={"source": "startup"})
+    assert out is None or "say-back" not in json.dumps(out)
+
+
+def test_stop_mode_gives_the_statement_to_a_helper_that_carries_on(world, ups):
+    up, _ = started(world, ups, "stop")
+    assert claim(world, CHOICE_MATCH, "matching").returncode == 0
+    sign(world, up, second())
+    out, _, _ = hook(world, "PostToolUse", "stop", extra=write_tool(folder_of(world) / "ok.py"))
+    assert len(statements(context(out))) == 1
+
+
+def test_many_unheard_versions_with_the_statement_stay_under_the_limit(world, ups):
+    up, _ = started(world, ups)
+    assert claim(world, CHOICE_MATCH, "m").returncode == 0
+    for n in range(7):
+        sign(world, up, first(version=f"version-laptop-w{n}", idea=f"idea-laptop-j{n}", sentence=f"{n} " + "long words " * 130,
+                              adds=[(f"choice-laptop-c{n}", f"version-laptop-w{n}", f"c{n}")]))
+    seen = 0
+    for _ in range(9):
+        out, _, _ = hook(world, "UserPromptSubmit", extra={"prompt": "x"})
+        if out is None:
+            break
+        text = context(out)
+        assert len(text) < 9000, len(text)
+        assert len(statements(text)) == text.count("A change is current: version")
+        seen += len(statements(text))
+    assert seen == 7
+
+
+# ---- the stop-mode guard ----------------------------------------------------------------------
+
+def test_the_guard_passes_exactly_one_say_back_command_and_nothing_else(world, ups):
+    start(world, ups)
+    one = f'python -m gatekeeper.hooks say-back --copy {world.laptop} --version {V2} "a line"'
+    assert hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": one}})[0] is None
+    refused = [one + "; rm x", f"rm x && {one}", one + " | cat", f"{one} `id`", one + "\nrm x", one + " > f"]
+    for cmd in refused:
+        out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": cmd}})
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny", cmd
+        assert "hook settings or the copy folder" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_a_stopped_helper_is_refused_every_call_a_say_back_included(world, ups):
+    stopped_helper(world, ups, "stop")
+    one = f'python -m gatekeeper.hooks say-back --copy {world.laptop} --version {V2} "a line"'
+    out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": one}})
+    reason = out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny" and "stops this helper" in reason
+    assert "say-back" not in reason
+
+
+# ---- nothing waits, and a line never reaches another helper -----------------------------------
+
+def test_a_helper_that_never_writes_a_line_is_told_and_stopped_as_before(world, ups):
+    stopped_helper(world, ups, "stop")
+    out, _, _ = hook(world, "PreToolUse", "stop", extra=write_tool(folder_of(world) / "y.py"))
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert heard_versions(world)[-1] == V2 and every_saidback(world) == []
+
+
+def test_a_helpers_line_never_reaches_another_helper(world, ups):
+    marker = "zq7-marker-5d1e"
+    up, _ = started(world, ups)  # helper A (SESSION), version 1 signed
+    assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
+    for session, mode, choice in ((SESSION_B, "tell", CHOICE_MATCH), (SESSION_C, "stop", CHOICE_DRAG)):
+        out, code, err = hook(world, "SessionStart", mode, session=session, extra={"source": "startup"})
+        assert code == 0, err
+        assert claim(world, choice, "other", session=session).returncode == 0
+    sign(world, up, second())
+    out, _, _ = hook(world, "PostToolUse", "tell", extra=write_tool(folder_of(world) / "a.py"))
+    assert V2 in context(out)
+    done = say(world, V2, f"My reading {marker}: calendar goes.")
+    assert done.returncode == 0, done.stderr
+    assert [r["line"] for r in said(world)] == [f"My reading {marker}: calendar goes."]
+
+    outputs = []
+
+    def run(event, mode, session, extra=None):
+        out, code, err = hook(world, event, mode, session=session, extra=extra)
+        assert code == 0 and marker not in err
+        outputs.append(json.dumps(out))
+        return out
+    hear = run("PostToolUse", "tell", SESSION_B, write_tool(folder_of(world) / "b.py"))
+    assert V2 in context(hear)  # B hears the signed change itself
+    run("UserPromptSubmit", "tell", SESSION_B, {"prompt": "x"})
+    run("SessionStart", "tell", SESSION_B, {"source": "resume"})
+    denied = run("PreToolUse", "stop", SESSION_C, write_tool(folder_of(world) / "c.py"))
+    assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
+    run("PostToolUse", "stop", SESSION_C, write_tool(folder_of(world) / "c.py"))
+    run("UserPromptSubmit", "stop", SESSION_C, {"prompt": "x"})
+    for n in range(2):  # brand-new sessions: the start reads the whole graph
+        for mode in ("tell", "stop"):
+            run("SessionStart", mode, f"new{n}-{mode}-{SESSION}", {"source": "startup"})
+            run("PostToolUse", mode, f"new{n}-{mode}-{SESSION}", write_tool(folder_of(world) / "n.py"))
+    assert any(V2 in o for o in outputs)
+    assert not any(marker in o for o in outputs)
+    # A's own later steps do not carry it either
+    out = run("PostToolUse", "tell", SESSION, write_tool(folder_of(world) / "a2.py"))
+    assert out is None or marker not in json.dumps(out)
+
+
+def test_the_read_operations_and_the_read_only_server_never_read_a_said_line(world, ups):
+    up = heard_v2(world, ups)
+    assert say(world, V2, "a private reading").returncode == 0
+    agent = agent_id(world, SESSION_B)
+    for op in ("unheard", "start"):
+        answer = up.call({"op": op, "agent": agent, "person": None, "all": True})
+        assert "private reading" not in json.dumps(answer)
+    assert "private reading" not in json.dumps(hooks.read_view(world.laptop, agent, None, True))
+
+
+# ---- sync ------------------------------------------------------------------------------------
+
+def test_a_said_line_is_synced_to_the_other_copy_and_replayed_there(world, ups):
+    # the cloud copy re-checks every helper record by slip and signature, so it holds the same slip
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES)
+    data = (f'helper = "{L}"\nversion = 2\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
+            f"allow = [\n{lines}]\n").encode()
+    install_slip(Copy.open(world.cloud), data, keys.sign(world.owner, data))
+    up = heard_v2(world, ups)
+    assert say(world, V2, "Reminders by text only.").returncode == 0
+    assert up.call({"op": "sync"}, timeout=120)["ok"]
+    cloud = world.open(world.cloud)
+    outcomes = sync(cloud, world.shared)
+    assert not [o for o in outcomes if o.outcome not in ("received",)], outcomes
+    snap = cloud.snapshot()
+    sid = hooks.said_item_id("laptop", agent_id(world), V2)
+    [item] = [i for i in snap["items"] if i["id"] == sid]
+    assert "SaidBack" in item["labels"] and item["fields"]["line"] == "Reminders by text only."
+    links = {(a, t, b) for a, t, b, *_ in snap["links"]}
+    assert (agent_id(world), "SAID", sid) in links and (sid, "OF", V2) in links
