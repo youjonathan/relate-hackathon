@@ -1,0 +1,12 @@
+commit 318e520
+command: git clone, ./setup, then time ./try in the clone; then time ./try in this checkout (Mac, 2026-12-03 09:41)
+--- ./try in a fresh clone
+
+real	0m2.399s
+user	0m0.409s
+sys	0m0.102s
+--- ./try in this checkout (files cached)
+
+real	0m0.662s
+user	0m0.401s
+sys	0m0.081s
