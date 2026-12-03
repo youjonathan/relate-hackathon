@@ -13,6 +13,46 @@ Pictures of the app's screens, 1440 x 900, time zone UTC. `helpers.png` and `cha
 | `notes-assistant-standin.png` | Notes with the team's chat in the paste box, before Send | `/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR --assistant` |
 | `new-suggested-standin.png` | New change from a suggestion, one row accepted | same `--assistant` run |
 
+The Demo screen (`#/demo`, "Can we demo right now?") and New change's "This cut breaks" review are taken by the same tool (`demo.png`, `newchange-breaks.png`, `tools/screen-stills/README.md`); no picture of them is committed here yet.
+
 Both runs ended with "Page console errors: none." (`tools/screen-stills/README.md`).
 
 The two `Said back` lines in `helpers.png` and `change.png` are written by `demo/sessions/make_example.py`, not by a real helper. The two `*-standin.png` pictures come from a stand-in for Anthropic (a small local server that returns one fixed suggestion), not from a real model call. The suggestion's words are the stand-in's, not a model's.
+
+## The pictures
+
+The example's times are recorded in UTC (Maya signs at 11:02 UTC). The app shows each time in the browser's own time zone, so a judge in California sees 03:02, not 11:02; the pictures were taken with the time zone set to UTC.
+
+Taken by `tools/screen-stills/stills.py` on the saved example, 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard (how each was made: the table above). The first six are made with no model; the last two come from a stand-in for Anthropic, and no real model call has been made yet.
+
+![Product: what the team is building, as signed](product.png)
+
+Product.
+
+![The page for one change](change.png)
+
+The page for one change; under priya-claude and priya-claude-2 in its AI helpers list, each helper's `Said back` line.
+
+![AI helpers: each helper, whether it heard, and when](helpers.png)
+
+AI helpers, with theo-codex-1 selected: Priya's two Claude Code helpers show their own `Said back` lines (written by the example's script); the helpers with no line show nothing.
+
+![Graph: the change and a line of light to each helper that has heard](graph.png)
+
+The Graph.
+
+![Notes](notes.png)
+
+Notes.
+
+![New change](new-change.png)
+
+New change.
+
+![Notes with a suggestion coming back](notes-assistant-standin.png)
+
+Notes with the team's chat in the paste box, before Send. From a stand-in for Anthropic; no real model call has been made yet.
+
+![New change filled in from a suggestion](new-suggested-standin.png)
+
+New change filled from a suggestion, one row accepted. From a stand-in for Anthropic; no real model call has been made yet.
