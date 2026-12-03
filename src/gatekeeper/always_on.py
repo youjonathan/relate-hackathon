@@ -84,6 +84,8 @@ class AlwaysOn:
         self._info = {"last_change": 0, "own_records": 0, "positions": {}}
         self._ops = {"status": self._op_status, "submit": self._op_submit,
                      "change": self._op_change, "preview": self._op_preview,
+                     "person_statement": self._op_person_statement,
+                     "check_statement": self._op_check_statement,
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
                      "heard": self._op_heard}
@@ -325,6 +327,11 @@ class AlwaysOn:
                 self.helper, request, "a person's change does not go this way",
                 "A person's signed change goes through the change operation, with the "
                 "person's own passkey.")
+        if isinstance(request, dict) and request.get("action") == "person_statement":
+            return self.gk.refuse_outside(
+                self.helper, request, "a person's demo statement does not go this way",
+                "A person's signed demo steps or demo run go through the person_statement "
+                "operation, with the person's own passkey.")
         return self.gk.submit(self.helper, request)
 
     def _op_ping(self, request) -> dict:
@@ -352,6 +359,25 @@ class AlwaysOn:
             self.sync_now.set()  # share it straight away
         self._write_state_quietly()
         return {"ok": True, "outcome": out.to_dict()}
+
+    def _op_person_statement(self, request) -> dict:
+        person, statement = request.get("person"), request.get("statement")
+        assertion, credential = request.get("assertion"), request.get("credential")
+        if not (isinstance(person, str) and isinstance(statement, str)
+                and isinstance(assertion, dict) and isinstance(credential, str)):
+            return _error("a person_statement needs a person, a statement and a credential "
+                          "(text) and an assertion (an object)")
+        out = self.gk.submit_person_statement(person, statement, assertion, credential)
+        if out.outcome == "accepted":
+            self.sync_now.set()  # share it straight away
+        self._write_state_quietly()
+        return {"ok": True, "outcome": out.to_dict()}
+
+    def _op_check_statement(self, request) -> dict:
+        statement = request.get("statement")
+        if not isinstance(statement, str):
+            return _error("a check_statement needs a statement (text)")
+        return {"ok": True, "checked": self.gk.check_person_statement(statement)}
 
     def _op_preview(self, request) -> dict:
         statement = request.get("statement")

@@ -26,7 +26,7 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, changes, keys, labels as labels_mod, passkeys
+from . import actions, changes, demo, keys, labels as labels_mod, passkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
@@ -202,6 +202,11 @@ def _target_id(action_dict: dict, kinds) -> str | None:
             t = changes.parse_statement(action_dict.get("statement")).replaces or None
         except Exception:
             t = None
+    if t is None and action_dict.get("action") == "person_statement":
+        try:  # a refused demo statement touches the demo it meant to replace, or the step run
+            t = demo.parse_statement(action_dict.get("statement")).touches
+        except Exception:
+            t = None
     if t is None and action_dict.get("action") == "add_if_absent":
         try:  # the id the named field gives, the same on every copy
             t = actions.named_item_id(action_dict.get("kind"), action_dict.get("fields"), kinds)
@@ -262,14 +267,33 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
     return ledger
 
 
+# the record actions a person signs with a passkey: a change of mind and a demo statement
+PERSON_ACTIONS = ("change_of_mind", "person_statement")
+
+
+def _parse_person_statement(action):
+    """The parsed statement a person's signed action carries (a change of mind or a demo
+    statement)."""
+    if isinstance(action, actions.PersonStatement):
+        return demo.parse_statement(action.statement)
+    return changes.parse_statement(action.statement)
+
+
+def _apply_person_statement(store: Store, st, at: str, origin: str):
+    """Check a parsed person's statement against the graph and write all of it in one batch."""
+    if isinstance(st, changes.Statement):
+        return store.apply_change(st, at, origin)
+    return store.apply_person_statement(st, at, origin)
+
+
 def _replay_change(rec: dict, store: Store, book) -> None:
-    """Replay one change of mind: its passkey signature must verify against the passkey,
-    credential and origin of some owner-signed person slip this copy holds for the signer (a
-    newer slip that changes them does not stop earlier changes replaying), then the whole
-    change is applied in one batch."""
+    """Replay one person's signed record (a change of mind or a demo statement): its passkey
+    signature must verify against the passkey, credential and origin of some owner-signed person
+    slip this copy holds for the signer (a newer slip that changes them does not stop earlier
+    records replaying), then the whole statement is applied in one batch."""
     action = actions.from_dict(rec["action"], store.kinds)
     actions.validate(action, store.kinds, rec["copy"])
-    st = changes.parse_statement(action.statement)
+    st = _parse_person_statement(action)
     if st.person != rec["helper"]:
         raise GatekeeperError(f"the statement names {st.person}, not {rec['helper']}")
     for slip in book.history(rec["helper"]):
@@ -279,9 +303,14 @@ def _replay_change(rec: dict, store: Store, book) -> None:
     else:
         raise ChangeReplayError("the passkey signature does not match the passkey, credential "
                                 f"and origin of any slip this copy holds for {rec['helper']}")
-    result = store.apply_change(st, rec["at"], rec["copy"])
+    result = _apply_person_statement(store, st, rec["at"], rec["copy"])
     if result.outcome != "applied":
         raise GatekeeperError(f"{result.outcome}: {result.detail}")
+
+
+def _item_of(st) -> str:
+    """The id a person's statement adds (the version, the demo or the run), for an outcome."""
+    return st.version if isinstance(st, changes.Statement) else st.item_id
 
 
 def _assertion_problem(action, slip) -> str | None:
@@ -296,7 +325,7 @@ def _assertion_problem(action, slip) -> str | None:
 
 def _replay_applied(e: dict, store: Store, ledger: Ledger, owner_key_id: str, book) -> None:
     rec = e["record"]
-    if rec["action"].get("action") == "change_of_mind":
+    if rec["action"].get("action") in PERSON_ACTIONS:
         _replay_change(rec, store, book)
         return
     if is_settlement(rec):
@@ -632,6 +661,31 @@ class Gatekeeper:
         return self.submit(person, {"action": "change_of_mind", "statement": statement_text,
                                     "assertion": assertion, "credential": credential})
 
+    def submit_person_statement(self, person: str, statement_text: str, assertion: dict,
+                                credential: str) -> Outcome:
+        """Check and, if allowed, apply a person's signed demo statement, demo steps or a demo run
+        (`docs/demo.md`), with every check a change of mind gets. The channel names the person,
+        never the request; the record is signed with that person's carrier key, as for
+        `submit_change`. Blocks until done; never raises because of what the arguments contain."""
+        return self.submit(person, {"action": "person_statement", "statement": statement_text,
+                                    "assertion": assertion, "credential": credential})
+
+    def check_person_statement(self, statement_text: str) -> dict:
+        """Whether a draft demo statement fits this copy's graph, saving nothing and checking no
+        signature: `{"what", "item"}` if it fits, else `DemoError` with the reason (as
+        `preview_change` refuses a change that does not fit). Meant for the app to call before it
+        asks for a passkey; the statement is checked again when it is signed."""
+        return self._call(lambda: self._check_person_statement(statement_text))
+
+    def _check_person_statement(self, statement_text) -> dict:
+        st = demo.parse_statement(statement_text)
+        demo.require_kinds(self.copy.kinds, st)
+        demo.check_facts(st, self._store.demo_facts(st), self.copy.name)
+        if (big := demo.size_problem(statement_text, st.person, self.copy.name)) is not None:
+            raise demo.DemoError(big)
+        return {"what": demo.WHAT_RUN if isinstance(st, demo.DemoRun) else demo.WHAT_STEPS,
+                "item": st.item_id}
+
     def preview_change(self, statement_text: str) -> dict:
         """What a statement would do, without making it: `sorting.what_if` for the statement's
         stays and goes on this copy's graph, which saves nothing. Raises `ChangeError` if the
@@ -875,8 +929,8 @@ class Gatekeeper:
             slip = self._book.current(helper)
             return out("refused", helper, f"{helper} cannot sign on this copy", why_not,
                        slip_version=slip.version if slip else None)
-        if request.get("action") == "change_of_mind":
-            return self._decide_change(helper, request, private)
+        if request.get("action") in PERSON_ACTIONS:
+            return self._decide_person_record(helper, request, private)
         try:
             action = actions.from_dict(request, self.copy.kinds)
             actions.validate(action, self.copy.kinds, self.copy.name)
@@ -944,43 +998,48 @@ class Gatekeeper:
         return out("accepted", helper, f"{helper}: {detail}", f"{detail}.", seq=seq,
                    item_id=item, slip_version=slip_version), record
 
-    def _decide_change(self, helper, request, private) -> Outcome:
-        """A person's signed change of mind: checked like an arriving one (`_change_problem`),
-        then applied in one batch, signed with the person's carrier key and logged."""
+    def _decide_person_record(self, helper, request, private) -> Outcome:
+        """A person's signed change of mind or demo statement: checked like an arriving one
+        (`_change_problem`), then applied in one batch, signed with the person's carrier key and
+        logged."""
         out = self._outcome
         slip = self._book.current(helper)
         version = slip.version if slip else None
         try:
             action = actions.from_dict(request, self.copy.kinds)
             actions.validate(action, self.copy.kinds, self.copy.name)
-            st = changes.parse_statement(action.statement)
+            st = _parse_person_statement(action)
         except Exception as e:
             return out("invalid", helper, "request is not valid", f"{e}.", slip_version=version)
+        item = _item_of(st)
         problem = self._change_problem(helper, self.copy.name, action, st, slip)
         if problem is not None:
             step, headline, reason = problem
             return out("refused" if step == "slip" else "invalid", helper, headline, reason,
-                       item_id=st.version, slip_version=version)
+                       item_id=item, slip_version=version)
         if (big := self._size_problem(helper, actions.to_dict(action))) is not None:
             return out("invalid", helper, "the record is too big to share", big,
-                       item_id=st.version, slip_version=version)
+                       item_id=item, slip_version=version)
         at = _now()
-        result = self._store.apply_change(st, at, self.copy.name)
+        result = _apply_person_statement(self._store, st, at, self.copy.name)
         if result.outcome != "applied":
             return out("invalid", helper, "request is not valid", f"{result.detail}.",
-                       item_id=st.version, slip_version=version)
+                       item_id=item, slip_version=version)
         outcome, _ = self._record_own(helper, private, actions.to_dict(action), at,
-                                      result.detail, st.version, version)
+                                      result.detail, item, version)
         return outcome
 
     def _change_problem(self, helper, copy_name, action, st, slip) -> tuple[str, str, str] | None:
-        """`(step, headline, reason)` for what is wrong with a change of mind's signer or
-        passkey signature, or None. Step is `slip` (the person's slip does not back it) or
-        `invalid`. (The demo-only tampered gatekeeper overrides this for local writes.)"""
+        """`(step, headline, reason)` for what is wrong with a person's signed record (a change of
+        mind or a demo statement): its signer and its passkey signature, or None. One function
+        for both, so they get the same checks in the same order. Step is `slip` (the person's
+        slip does not back it) or `invalid`. (The demo-only tampered gatekeeper overrides this
+        for local writes.)"""
+        noun = "demo step or run" if isinstance(action, actions.PersonStatement) else "change"
         if slip is None or not slip.is_person:
-            return ("slip", "a helper cannot sign a change",
+            return ("slip", f"a helper cannot sign a {noun}",
                     f"{helper} is not a person: its slip holds no passkey, so nothing it signs "
-                    "can be a person's change.")
+                    f"can be a person's {noun}.")
         if st.person != helper:
             return ("invalid", "the statement names another person",
                     f"The statement is for {st.person}, but {helper} signed the record.")
@@ -993,7 +1052,7 @@ class Gatekeeper:
                     f"(version {slip.version}).")
         why = _assertion_problem(action, slip)
         if why is not None:
-            return ("slip", "the passkey signature does not match this change",
+            return ("slip", f"the passkey signature does not match this {noun}",
                     f"{why[:1].upper()}{why[1:]}; {helper}'s passkey did not sign exactly this "
                     "statement.")
         return None
@@ -1111,8 +1170,8 @@ class Gatekeeper:
         waiting = self._waiting(record)
         if waiting is not None:
             return waiting
-        if record["action"].get("action") == "change_of_mind":
-            return self._arrive_change(record, slip, at, done)
+        if record["action"].get("action") in PERSON_ACTIONS:
+            return self._arrive_person_record(record, slip, at, done)
         # step 4 and 5: shape and facts, from THIS copy's store
         try:
             action = actions.from_dict(record["action"], self.copy.kinds)
@@ -1175,15 +1234,15 @@ class Gatekeeper:
                    f"after it from {origin} wait behind it.", REASON_MAX),
             waiting_for=need)
 
-    def _arrive_change(self, record: dict, slip, at: str, done) -> ArrivalOutcome:
-        """A change of mind whose carrier signature has been checked: it must be a person's
-        (a slip with a passkey), the passkey must have signed exactly its statement, and the
-        statement must fit this copy's graph; then all of it is applied in one batch."""
+    def _arrive_person_record(self, record: dict, slip, at: str, done) -> ArrivalOutcome:
+        """A change of mind or demo statement whose carrier signature has been checked: it must
+        be a person's (a slip with a passkey), the passkey must have signed exactly its statement,
+        and the statement must fit this copy's graph; then all of it is applied in one batch."""
         origin, helper, version = record["copy"], record["helper"], slip.version
         try:
             action = actions.from_dict(record["action"], self.copy.kinds)
             actions.validate(action, self.copy.kinds, origin)
-            st = changes.parse_statement(action.statement)
+            st = _parse_person_statement(action)
         except InvalidAction as e:
             return self._refuse(record, at, _verdict(
                 "invalid", "the change is not valid here", f"{e}.", slip_version=version))
@@ -1192,7 +1251,7 @@ class Gatekeeper:
             step, headline, reason = problem
             return self._refuse(record, at, _verdict(step, headline, reason,
                                                      slip_version=version))
-        result = self._store.apply_change(st, record["at"], origin)
+        result = _apply_person_statement(self._store, st, record["at"], origin)
         if result.outcome != "applied":
             return self._refuse(record, at, _verdict(
                 "invalid", "the change is not valid here", f"{result.detail}.",

@@ -9,6 +9,7 @@ from . import actions
 from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField, Facts,
                        InvalidAction, RemoveItem, RemoveLink)
 from .changes import Statement, stored_drop_reasons, stored_part_notes
+from .demo import DemoRun, DemoSteps, order_text
 from .kinds import Kinds
 from .schema import IDENTIFIER, SHOP
 
@@ -139,7 +140,60 @@ def statements_for_change(st: Statement, person: str, person_id: str, at: str,
     for a in st.adds:
         item("Choice", a.id, {"title": a.title})
         link("PART_OF", "Choice", a.id, kinds_of[a.parent], a.parent)
+    for n in sorted(st.needs, key=lambda n: (n.part, n.needs)):
+        link("NEEDS", "Choice", n.part, "Choice", n.needs)
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": person}, 0))
     link("SIGNED_BY", "Version", st.version, "Person", person_id)
     return out
+
+
+def statements_for_demo_steps(st: DemoSteps, new_steps: set[str], person_id: str, at: str,
+                              kinds: Kinds) -> list[tuple[str, dict, int]]:
+    """The statements that write one demo's steps, as `statements_for_change` gives them: the
+    Demo, its links, each new DemoStep with a SHOWS link to each part it shows, a STEP_OF link from
+    every listed step (new and reused) to the Demo, the Person and SIGNED_BY. `new_steps` are the
+    listed steps that do not exist yet; a reused one is only linked."""
+    kind = {k: _kind(k, kinds) for k in ("Idea", "Demo", "DemoStep", "Choice", "Person")}
+    out: list[tuple[str, dict, int]] = []
+
+    def item(k: str, item_id: str, fields: dict) -> None:
+        out.append((f"CREATE (n:{kind[k]} {{id: $id, created_by: $by}}) SET n += $fields",
+                    {"id": item_id, "by": st.person, "fields": fields}, 1))
+
+    def link(name: str, a: str, a_id: str, b: str, b_id: str) -> None:
+        out.append((f"MATCH (a:{kind[a]} {{id: $from_id}}), (b:{kind[b]} {{id: $to_id}}) "
+                    f"CREATE (a)-[r:{_link(name, kinds)}]->(b)",
+                    {"from_id": a_id, "to_id": b_id}, 1))
+
+    item("Demo", st.demo, {"at": at, "deadline": st.deadline, "order": order_text(st)})
+    link("OF", "Demo", st.demo, "Idea", st.idea)
+    if st.replaces:
+        link("REPLACES", "Demo", st.demo, "Demo", st.replaces)
+    for e in st.steps:
+        if e.id in new_steps:
+            item("DemoStep", e.id, {"title": e.text})
+            for part in e.parts:
+                link("SHOWS", "DemoStep", e.id, "Choice", part)
+        link("STEP_OF", "DemoStep", e.id, "Demo", st.demo)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": st.person}, 0))
+    link("SIGNED_BY", "Demo", st.demo, "Person", person_id)
+    return out
+
+
+def statements_for_demo_run(st: DemoRun, person_id: str, at: str,
+                            kinds: Kinds) -> list[tuple[str, dict, int]]:
+    """The statements that write one run: the Run, `OF` the step, the Person and SIGNED_BY."""
+    kind = {k: _kind(k, kinds) for k in ("DemoStep", "Run", "Person")}
+    return [
+        (f"CREATE (n:{kind['Run']} {{id: $id, created_by: $by}}) SET n += $fields",
+         {"id": st.run, "by": st.person, "fields": {"at": at}}, 1),
+        (f"MATCH (a:{kind['Run']} {{id: $from_id}}), (b:{kind['DemoStep']} {{id: $to_id}}) "
+         f"CREATE (a)-[r:{_link('OF', kinds)}]->(b)", {"from_id": st.run, "to_id": st.step}, 1),
+        (f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+         {"id": person_id, "name": st.person}, 0),
+        (f"MATCH (a:{kind['Run']} {{id: $from_id}}), (b:{kind['Person']} {{id: $to_id}}) "
+         f"CREATE (a)-[r:{_link('SIGNED_BY', kinds)}]->(b)",
+         {"from_id": st.run, "to_id": person_id}, 1),
+    ]
