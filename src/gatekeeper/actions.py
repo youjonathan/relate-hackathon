@@ -79,7 +79,19 @@ class ChangeOfMind:
     credential: str
 
 
-Action = AddItem | AddIfAbsent | EditField | AddLink | RemoveLink | RemoveItem | ChangeOfMind
+@dataclass(frozen=True)
+class PersonStatement:
+    """A person's signed demo statement (demo steps or a demo run): the exact statement text, the
+    passkey's assertion over it and the passkey's credential id. It is granted by no slip line
+    (`docs/demo.md`). Its person checks are a change of mind's."""
+
+    statement: str
+    assertion: dict
+    credential: str
+
+
+Action = (AddItem | AddIfAbsent | EditField | AddLink | RemoveLink | RemoveItem | ChangeOfMind
+          | PersonStatement)
 
 ASSERTION_KEYS = ("authenticator_data", "client_data_json", "signature")
 
@@ -142,6 +154,7 @@ _KEYS = {
     "remove_link": ("link", "from_id", "to_id"),
     "remove_item": ("item_id",),
     "change_of_mind": ("statement", "assertion", "credential"),
+    "person_statement": ("statement", "assertion", "credential"),
 }
 
 
@@ -167,6 +180,9 @@ def to_dict(action: Action) -> dict:
             return {"action": "remove_item", "item_id": action.item_id}
         case ChangeOfMind():
             return {"action": "change_of_mind", "statement": action.statement,
+                    "assertion": dict(action.assertion), "credential": action.credential}
+        case PersonStatement():
+            return {"action": "person_statement", "statement": action.statement,
                     "assertion": dict(action.assertion), "credential": action.credential}
     raise InvalidAction(f"not an action: {action!r}")
 
@@ -223,13 +239,14 @@ def from_dict(d: object, kinds: Kinds | None = None) -> Action:
         return AddLink(need_str("link"), need_str("from_id"), need_str("to_id"))
     if name == "remove_link":
         return RemoveLink(need_str("link"), need_str("from_id"), need_str("to_id"))
-    if name == "change_of_mind":
+    if name in ("change_of_mind", "person_statement"):
         assertion = d["assertion"]
         if (not isinstance(assertion, dict) or set(assertion) != set(ASSERTION_KEYS)
                 or not all(isinstance(v, str) for v in assertion.values())):
-            raise InvalidAction("change_of_mind: assertion must hold exactly "
+            raise InvalidAction(f"{name}: assertion must hold exactly "
                                 f"{', '.join(ASSERTION_KEYS)}, each as text")
-        return ChangeOfMind(need_str("statement"), dict(assertion), need_str("credential"))
+        cls = ChangeOfMind if name == "change_of_mind" else PersonStatement
+        return cls(need_str("statement"), dict(assertion), need_str("credential"))
     return RemoveItem(need_str("item_id"))
 
 
@@ -317,6 +334,13 @@ def validate(action: Action, kinds: Kinds = SHOP, origin: str | None = None) -> 
             if origin is not None and st.copy != origin:
                 raise InvalidAction(f"the statement is for copy {st.copy}, but the record "
                                     f"is from {origin}")
+        case PersonStatement():
+            from . import demo  # demo reads changes, which reads this module, so import late
+            st = demo.parse_statement(action.statement)
+            demo.require_kinds(kinds, st)
+            if origin is not None and st.copy != origin:
+                raise InvalidAction(f"the statement is for copy {st.copy}, but the record "
+                                    f"is from {origin}")
         case _:
             raise InvalidAction(f"not an action: {action!r}")
 
@@ -330,6 +354,8 @@ def validate_with_facts(action: Action, facts: Facts, kinds: Kinds = SHOP) -> No
     match action:
         case ChangeOfMind():
             pass  # checked against the graph by `changes.check_facts`
+        case PersonStatement():
+            pass  # checked against the graph by `demo.check_facts`
         case AddItem():
             if facts.target_kind is not None:
                 raise InvalidAction(f"id {action.item_id} is already taken")

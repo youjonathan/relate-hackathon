@@ -10,10 +10,13 @@ from typing import Literal
 import relate
 
 from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, ChangeOfMind,
-                      EditField, Facts, InvalidAction, RemoveItem, RemoveLink, named_item_id,
-                      validate, validate_with_facts)
+                      EditField, Facts, InvalidAction, PersonStatement, RemoveItem, RemoveLink,
+                      named_item_id, validate, validate_with_facts)
 from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named
-from .cypher import statement_for, statements_for_change
+from .cypher import (statement_for, statements_for_change, statements_for_demo_run,
+                     statements_for_demo_steps)
+from . import demo
+from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
 from .kinds import Kinds
 from . import clashes, permissions, records
 from .schema import (IDENTIFIER, INT_MAX, INT_MIN, ITEM_ID, SHOP, SYSTEM_KINDS, SYSTEM_LINKS,
@@ -295,6 +298,8 @@ class Store:
                              to_kind=self._kind(action.to_id))
             case ChangeOfMind():
                 return Facts()  # a change reads the graph through `change_facts`
+            case PersonStatement():
+                return Facts()  # a demo statement reads it through `demo_facts`
         raise InvalidAction(f"not an action: {action!r}")
 
     def top_choices(self, version_id: str) -> list[str]:
@@ -326,10 +331,47 @@ class Store:
             {"i": st.idea}).fetchall()[0]["c"]
         kept: frozenset[str] = frozenset()
         dropped: frozenset[str] = frozenset()
-        if st.replaces and (st.part_notes or st.drop_reasons):
+        if st.replaces and (st.part_notes or st.drop_reasons or st.needs):
             kept = frozenset(self._nested(st.stays)) - set(st.goes)
             dropped = frozenset(self._nested(st.goes)) - kept
         return ChangeFacts(kind_of, choices, idea, versions, kept, dropped)
+
+    def demo_facts(self, st: demo.Statement) -> DemoFacts:
+        """What the graph says about the items a demo statement names, for `demo.check_facts`."""
+        from . import sorting  # the live parts are the sorting's own question
+        conn = self._conn
+        ids = demo.ids_named(st)
+        kind_of: dict[str, str | None] = {i: None for i in ids}
+        for r in conn.execute("MATCH (n) WHERE n.id IN $ids RETURN n.id AS id, labels(n) AS labels",
+                              {"ids": ids}).fetchall():
+            kind_of[r["id"]] = r["labels"][0]
+        if isinstance(st, DemoRun):
+            return DemoFacts(kind_of)
+        idea = None
+        if st.replaces:
+            rows = conn.execute("MATCH (:Demo {id: $d})-[:OF]->(i:Idea) RETURN i.id AS id",
+                                {"d": st.replaces}).fetchall()
+            idea = rows[0]["id"] if len(rows) == 1 else None
+        live: set[str] = set()
+        if any(kind_of[e.id] is None for e in st.steps):
+            for r in conn.execute(
+                    "MATCH (v:Version)-[:OF]->(:Idea {id: $i}) RETURN v.id AS id",
+                    {"i": st.idea}).fetchall():
+                live |= set(sorting.live_under(conn, r["id"])[0])
+        steps: dict[str, StepFact] = {}
+        for e in st.steps:
+            if kind_of[e.id] != "DemoStep":
+                continue
+            title = conn.execute("MATCH (s:DemoStep {id: $s}) RETURN s.title AS t",
+                                 {"s": e.id}).fetchall()[0]["t"]
+            parts = frozenset(r["id"] for r in conn.execute(
+                "MATCH (:DemoStep {id: $s})-[:SHOWS]->(c:Choice) RETURN c.id AS id",
+                {"s": e.id}).fetchall())
+            ideas = frozenset(r["id"] for r in conn.execute(
+                "MATCH (:DemoStep {id: $s})-[:STEP_OF]->(:Demo)-[:OF]->(i:Idea) RETURN i.id AS id",
+                {"s": e.id}).fetchall())
+            steps[e.id] = StepFact(title, parts, ideas)
+        return DemoFacts(kind_of, idea, frozenset(live), steps)
 
     def _nested(self, roots) -> list[str]:
         """The choices given and every choice nested under one of them (PART_OF a choice), one
@@ -432,6 +474,38 @@ class Store:
             steps = statements_for_change(st, st.person, person_id, at, self.kinds)
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
+        if (failed := self._write_batch(steps, "the change")) is not None:
+            return failed
+        what = f"signed version {st.version}" + (f" of idea {st.idea}" if st.idea_title else "")
+        return ApplyResult("applied", f"{st.person} {what}")
+
+    def apply_person_statement(self, st: demo.Statement, at: str, origin: str) -> ApplyResult:
+        """Check a person's demo statement (steps or a run) against the graph, then write all of
+        it in one transaction, as `apply_change` does for a change. The statement's signature is
+        checked by the caller, never here."""
+        try:
+            facts = self.demo_facts(st)
+            demo.check_facts(st, facts, origin)
+            person_id = named_item_id("Person", {"name": st.person}, self.kinds)
+            if self._kind(person_id) not in (None, "Person"):
+                raise ChangeError(f"id {person_id} is already taken by something else")
+            if isinstance(st, DemoRun):
+                steps = statements_for_demo_run(st, person_id, at, self.kinds)
+            else:
+                new = {e.id for e in st.steps if facts.kind_of[e.id] is None}
+                steps = statements_for_demo_steps(st, new, person_id, at, self.kinds)
+        except InvalidAction as e:
+            return ApplyResult("invalid", str(e))
+        if (failed := self._write_batch(steps, "the statement")) is not None:
+            return failed
+        if isinstance(st, DemoRun):
+            return ApplyResult("applied", f"{st.person} ran step {st.step}: it worked")
+        return ApplyResult("applied", f"{st.person} signed the demo steps {st.demo} of idea "
+                                      f"{st.idea}")
+
+    def _write_batch(self, steps, what: str) -> ApplyResult | None:
+        """Run a statement's writes in one transaction, all or nothing; an `invalid` result if
+        one could not be written, else None."""
         conn = self._conn
         conn.autocommit = False
         try:
@@ -440,7 +514,7 @@ class Store:
                 cur.fetchall()
                 stats = cur.stats
                 if made and stats["nodes_created"] + stats["relationships_created"] != made:
-                    raise InvalidAction("a link or item of the change could not be written")
+                    raise InvalidAction(f"a link or item of {what} could not be written")
             conn.commit()
         except InvalidAction as e:
             conn.rollback()
@@ -450,8 +524,7 @@ class Store:
             raise
         finally:
             conn.autocommit = True
-        what = f"signed version {st.version}" + (f" of idea {st.idea}" if st.idea_title else "")
-        return ApplyResult("applied", f"{st.person} {what}")
+        return None
 
     def apply_refusal(self, item: RefusalItem) -> None:
         """Write one refusal and what it points at, in one transaction; raise on any error.
