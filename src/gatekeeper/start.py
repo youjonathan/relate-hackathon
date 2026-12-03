@@ -814,6 +814,19 @@ def helper_slip_text(name: str, key_b64: str, copy_name: str, lines, version: in
             f"allow = [\n{allow}]\n").encode("utf-8")
 
 
+def helper_slip_job(copy: Copy, helper: str, current) -> bytes | None:
+    """The helper slip to sign now, or None when the installed one already lists this code's lines:
+    version 1 when the copy has none, else the next version of the same slip (same helper, key and
+    copy; `hooks.SLIP_LINES` read against the kinds in force). An unusable slip is found here, before
+    the passphrase is asked."""
+    if current is not None and {g.line() for g in current.grants} == canonical_lines(hooks.SLIP_LINES, copy.kinds):
+        return None
+    text = helper_slip_text(helper, carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES,
+                            1 if current is None else current.version + 1)
+    slips.parse_slip(text, kinds=copy.kinds)
+    return text
+
+
 def canonical_lines(lines, kinds) -> set[str]:
     return {slips.parse_grant(line, kinds).line() for line in lines}
 
@@ -1119,19 +1132,10 @@ def run(args) -> int:
         jobs.append((person, text.encode("utf-8")))
     elif started_page and not args.no_open:
         open_in_browser(f"{origin}/#/new")
-    wanted = canonical_lines(hooks.SLIP_LINES, copy.kinds)
-    if helper_slip is None:
-        text = helper_slip_text(helper, carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES)
-        slips.parse_slip(text, kinds=copy.kinds)   # an unusable slip is found before the passphrase is asked
-        jobs.append((helper, text))
-    elif {g.line() for g in helper_slip.grants} != wanted:
-        # the installed slip lists other lines than this code's (the kinds in force may now allow more):
-        # the next version of the same slip, signed with the other jobs by the one passphrase
-        text = helper_slip_text(helper, carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES,
-                                helper_slip.version + 1)
-        slips.parse_slip(text, kinds=copy.kinds)
-        say(f"The helper's slip in this copy (version {helper_slip.version}) lists other lines than this "
-            f"code's list; version {helper_slip.version + 1} will be signed.")
+    if (text := helper_slip_job(copy, helper, helper_slip)) is not None:
+        if helper_slip is not None:
+            say(f"The helper's slip in this copy (version {helper_slip.version}) lists other lines than this "
+                f"code's list; version {helper_slip.version + 1} will be signed.")
         jobs.append((helper, text))
     if jobs:
         sigs = sign_with_owner_key(key_path, [data for _name, data in jobs])
