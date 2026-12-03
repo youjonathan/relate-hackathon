@@ -306,18 +306,27 @@ class DemoFacts:
     steps: Mapping[str, StepFact] | None = None  # each existing DemoStep named
 
 
+CURRENT_DEMOS = (
+    "MATCH (d:Demo)-[:OF]->(:Idea {id: $i}) "
+    "WHERE NOT EXISTS { MATCH (:Demo)-[:REPLACES]->(d) } RETURN d.id AS id, d.at AS at")
+
+
+def pick_current(rows) -> str | None:
+    """The id among the rows (each with `id` and `at`, the answer of `CURRENT_DEMOS`) that is the
+    idea's current demo: the newest `at`, a tie going to the larger id (compared as text); None
+    when there are no rows. The one rule `current_demo` and the reads share."""
+    rows = list(rows)
+    if not rows:
+        return None
+    return max(rows, key=lambda r: (r["at"] or "", r["id"]))["id"]
+
+
 def current_demo(conn, idea: str) -> str | None:
     """The id of the idea's current Demo, or None when it has none: the Demo that no Demo
     replaces. Demos can fork (two copies each replaced the same Demo while apart), so when
     several are left the one with the newest `at` wins, ties broken by the larger id. Every copy
     holding the same records picks the same one (`docs/demo.md`). `conn` is a Relate connection."""
-    rows = conn.execute(
-        "MATCH (d:Demo)-[:OF]->(:Idea {id: $i}) "
-        "WHERE NOT EXISTS { MATCH (:Demo)-[:REPLACES]->(d) } RETURN d.id AS id, d.at AS at",
-        {"i": idea}).fetchall()
-    if not rows:
-        return None
-    return max(rows, key=lambda r: (r["at"] or "", r["id"]))["id"]
+    return pick_current(conn.execute(CURRENT_DEMOS, {"i": idea}).fetchall())
 
 
 def ids_named(st: Statement) -> list[str]:
