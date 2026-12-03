@@ -9,6 +9,7 @@ import base64
 import getpass
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
@@ -39,11 +40,32 @@ def default_key_path() -> Path:
 
 # ---- owner keys -----------------------------------------------------------------------
 
+def new_key_example(key_path: Path, name: str | None = None) -> str:
+    """A `--key` value that works for a second owner key: a folder of its own beside `key_path`,
+    named for the person (`new` when none is known), so its public key is not the old `owner.pub`.
+    The path is printed ready to paste (`~` for the home folder); nothing is made."""
+    folder = Path(os.path.abspath(key_path)).parent
+    base = name or "new"
+    candidate, n = base, 1
+    while True:
+        target = folder / candidate
+        if not (target / "owner.key").exists() and not (target / "owner.pub").exists() and not target.is_file():
+            break
+        n += 1
+        candidate = f"{base}-{n}"
+    example = target / "owner.key"
+    try:
+        return "~/" + shlex.quote(example.relative_to(Path.home()).as_posix())
+    except ValueError:
+        return shlex.quote(str(example))
+
+
 def _check_owner_key_free(key_path: Path) -> Path:
     pub_path = key_path.parent / "owner.pub"
     if key_path.exists() or pub_path.exists():
-        raise CliError(f"{key_path if key_path.exists() else pub_path} already exists; "
-                       "not overwriting")
+        raise CliError(f"{key_path if key_path.exists() else pub_path} already exists; not overwriting. "
+                       "A new owner key needs a folder of its own, because its public key is always saved as "
+                       f"owner.pub beside it. For example: --key {new_key_example(key_path)}. Nothing was made or changed.")
     return pub_path
 
 

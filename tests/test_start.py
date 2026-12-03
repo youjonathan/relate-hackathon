@@ -13,7 +13,9 @@ import http.client
 import json
 import os
 import pty
+import re
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -26,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from conftest import unsigned_team_kinds
-from gatekeeper import client, copy as copy_mod, hooks, keys, passkeys, slips, start
+from gatekeeper import cli, client, copy as copy_mod, hooks, keys, passkeys, slips, start
 from gatekeeper.copy import Copy
 
 REPO = Path(__file__).resolve().parent.parent
@@ -490,9 +492,93 @@ def test_a_key_with_no_passphrase_is_refused_and_nothing_is_made(world):
     code, out = world.run().finish()
     assert code == 1
     assert "has no passphrase" in out and "never uses a key like that" in out
-    assert "--key a new path" in out.replace("give --key", "--key a").replace("\n", " ") or "give --key a new path" in out.replace("\n", " ")
+    assert "a folder of its own" in out and "For example: --key" in out
     assert tree(world.key.parent) == before   # the old key is not moved, rewritten or deleted
     assert not world.home.exists()
+
+
+def make_plain_owner_key(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    private, public = keys.generate_keypair()
+    keys.save_private_key(private, folder / "owner.key")  # no passphrase
+    keys.save_public_key(public, folder / "owner.pub")
+
+
+def example_in(message: str) -> str:
+    """The path after `--key` in a refusal's example, with `~` expanded."""
+    found = re.search(r"--key (\S+/owner\.key)", message)
+    assert found, message
+    return os.path.expanduser(found.group(1))
+
+
+def test_an_old_unencrypted_owner_key_is_refused_with_a_folder_of_its_own_and_an_example(tmp_path):
+    folder = tmp_path / "relate-hackathon"
+    make_plain_owner_key(folder)
+    before = tree(folder)
+    with pytest.raises(start.StartError) as e:
+        start.check_owner_key(folder / "owner.key", PERSON)
+    text = str(e.value)
+    assert "has no passphrase" in text and "a folder of its own" in text and "owner.pub beside it" in text
+    assert f"--key {shlex.quote(str(folder / PERSON / 'owner.key'))}" in text
+    assert tree(folder) == before and not (folder / PERSON).exists()
+
+
+def test_a_new_key_name_in_a_folder_with_an_owner_pub_is_refused_with_the_same_example(tmp_path):
+    folder = tmp_path / "relate-hackathon"
+    make_plain_owner_key(folder)
+    (folder / "owner.key").rename(folder / "old-owner.key")   # the old key is not the one asked for
+    before = tree(folder)
+    with pytest.raises(start.StartError) as e:
+        start.check_owner_key(folder / "owner-jonathan.key", PERSON)
+    text = str(e.value)
+    assert "is there but the key is not; not overwriting" in text and "a folder of its own" in text
+    assert f"--key {shlex.quote(str(folder / PERSON / 'owner.key'))}" in text
+    assert tree(folder) == before
+
+
+def test_the_example_path_is_accepted_and_a_key_is_made_there_and_nothing_else_changes(tmp_path):
+    folder = tmp_path / "relate-hackathon"
+    make_plain_owner_key(folder)
+    before = tree(folder)
+    with pytest.raises(start.StartError) as e:
+        start.check_owner_key(folder / "owner.key", PERSON)
+    example = Path(example_in(str(e.value)))
+    assert example.parent.parent == folder
+    assert start.check_owner_key(example, PERSON) is False   # no key there yet: one will be made
+    assert not example.exists() and not example.parent.exists()
+    assert tree(folder) == before
+
+
+def test_the_example_skips_a_folder_that_already_holds_a_key(tmp_path):
+    folder = tmp_path / "relate-hackathon"
+    make_plain_owner_key(folder)
+    make_plain_owner_key(folder / PERSON)
+    with pytest.raises(start.StartError) as e:
+        start.check_owner_key(folder / "owner.key", PERSON)
+    assert example_in(str(e.value)) == str(folder / f"{PERSON}-2" / "owner.key")
+    assert start.check_owner_key(Path(example_in(str(e.value))), PERSON) is False
+
+
+def test_the_example_is_written_from_the_home_folder_when_the_key_is_under_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    folder = tmp_path / "relate-hackathon"
+    make_plain_owner_key(folder)
+    with pytest.raises(start.StartError) as e:
+        start.check_owner_key(folder / "owner.key")
+    assert "--key ~/relate-hackathon/new/owner.key" in str(e.value)   # no person known: `new`
+
+
+def test_the_cli_refusal_for_an_owner_key_names_a_folder_of_its_own(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    folder = tmp_path / ".config" / "relate-hackathon"
+    make_plain_owner_key(folder)
+    before = tree(folder)
+    with pytest.raises(cli.CliError) as e:
+        cli._check_owner_key_free(folder / "owner.key")
+    text = str(e.value)
+    assert "already exists; not overwriting" in text and "a folder of its own" in text
+    assert "For example: --key ~/.config/relate-hackathon/new/owner.key. Nothing was made or changed." in text
+    assert tree(folder) == before
 
 
 def test_a_copy_made_with_other_kinds_is_refused_and_nothing_is_changed(world):

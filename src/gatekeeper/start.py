@@ -28,7 +28,7 @@ import tomllib
 from pathlib import Path
 
 from . import copy as copy_mod, hooks, keys, kindsupgrade, passkeys, slips
-from .cli import CliError, _ask_passphrase, _make_owner_key, _new_passphrase, default_key_path
+from .cli import CliError, _ask_passphrase, _make_owner_key, _new_passphrase, default_key_path, new_key_example
 from .copy import Copy, CopyError
 from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
@@ -244,10 +244,13 @@ def check_person(name: str) -> str:
     return name
 
 
-def check_owner_key(key_path: Path) -> bool:
+def check_owner_key(key_path: Path, person: str | None = None) -> bool:
     """True when the key is there and encrypted (to use); False when there is none (to make).
-    An existing key is never changed: one with no passphrase is refused."""
+    An existing key is never changed: one with no passphrase is refused. `person` (when known)
+    names the folder in the example path the refusals give for a new key."""
     pub_path = key_path.parent / "owner.pub"
+    own_folder = ("A new owner key needs a folder of its own, because its public key is always saved as "
+                  f"owner.pub beside it. For example: --key {new_key_example(key_path, person)}.")
     if key_path.exists():
         try:
             encrypted = keys.is_encrypted(key_path)
@@ -256,14 +259,15 @@ def check_owner_key(key_path: Path) -> bool:
         if not encrypted:
             raise StartError(
                 f"The owner key at {key_path} has no passphrase, and this command never uses a key like that. "
-                "Either give --key a new path (a key with a passphrase is made there), or move the old key "
-                "aside yourself and run again. Nothing was made or changed.")
+                "Either give --key a path in a new folder (a key with a passphrase is made there), or move the "
+                f"old key aside yourself and run again. {own_folder} Nothing was made or changed.")
         if not pub_path.exists():
             raise StartError(f"{pub_path} is missing next to the owner key; nothing was changed. "
-                             "Put the public key back, or give --key a new path")
+                             f"Put the public key back, or give --key a path in a new folder. {own_folder}")
         return True
     if pub_path.exists():
-        raise StartError(f"{pub_path} is there but the key is not; not overwriting. Give --key a new path")
+        raise StartError(f"{pub_path} is there but the key is not; not overwriting. {own_folder} "
+                         "Nothing was made or changed.")
     return False
 
 
@@ -1111,7 +1115,7 @@ def run(args) -> int:
             f"the owner key whose public key file is {home.copy / 'owner.pub'}{made_with}, "
             "and this command will not make a new key for an existing copy, so nothing was changed. Put the key file "
             "back at the saved path above, or start a new copy with a new --home.")
-    key_present = check_owner_key(key_path)
+    key_present = check_owner_key(key_path, person)
     pub_path = key_path.parent / "owner.pub"
     copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
     upgrade = pending_upgrade(home) if copy_exists else None
