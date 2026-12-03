@@ -215,7 +215,7 @@ def main():
                 argv[0] = PY
                 if argv[3] == "slip-sign":
                     argv += ["--key", str(key)]
-                subprocess.run(argv, env=ENV, cwd=str(REPO), check=True)
+                subprocess.run(argv, env=ENV, cwd=str(REPO), check=True, capture_output=True)
             up.terminate()   # `up` reads slips when it starts: stopped by its process id, started again
             up.wait(timeout=60)
             up = start(up_args, stdout=subprocess.DEVNULL, stderr=open(tmp / "up2.log", "w"))
@@ -299,7 +299,7 @@ def main():
                   "the exact statement is shown: Maya says step 1 was run and it worked")
             page.click('[data-dm="run-sign"]')
             until(lambda: step(1)["state"] == "worked", "step 1 to read worked")
-            until(lambda: "Worked" in page.inner_text('.dm-step[data-step="%s"]' % s1["id"]), "the page to show step 1 as Worked")
+            until(lambda: page.inner_text('.dm-step[data-step="%s"] .dm-st' % s1["id"]).strip() == "Worked", "the page to show step 1's pill as Worked")
             det = page.inner_text('.dm-step[data-step="%s"] .dm-det' % s1["id"])
             check(re.search(r"Signed as worked by Maya at \d+ \w+, \d\d:\d\d", det) is not None, "step 1 reads Worked, signed by Maya with a time: %s" % det)
             check(step(1)["run"]["who"] == "maya", "/api/demo names maya on step 1's run")
@@ -314,7 +314,7 @@ def main():
             check({"new work", "new file"} <= set(kinds), "step 1's changes name new work and a new file: %s" % sorted(kinds))
             check(kinds["new file"]["file"] == "src/calendar.py" and kinds["new work"]["source"] == "the change log" and kinds["new file"]["source"] == "the change log",
                   "new file src/calendar.py and the new work each carry their source: the change log")
-            until(lambda: "Run it again" in page.inner_text('.dm-step[data-step="%s"]' % s1["id"]) and "calendar.py" in page.inner_text('.dm-step[data-step="%s"]' % s1["id"]), "the page to show step 1 as Run it again")
+            until(lambda: page.inner_text('.dm-step[data-step="%s"] .dm-st' % s1["id"]).strip() == "Run it again" and "calendar.py" in page.inner_text('.dm-step[data-step="%s"]' % s1["id"]), "the page to show step 1 as Run it again")
             t1 = page.inner_text('.dm-step[data-step="%s"]' % s1["id"])
             check("New work on" in t1 and "build the calendar" not in t1 and "src/calendar.py" in t1 and t1.count("from the change log") >= 2,
                   "the page lists the new work and src/calendar.py, each marked from the change log")
