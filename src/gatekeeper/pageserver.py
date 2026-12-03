@@ -26,7 +26,7 @@ from .pagedata import NotFound, PageData, PageDataError
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
-             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>"]
+             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions"]
@@ -206,6 +206,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.list_drafts)
             elif path.startswith("/api/drafts/"):
                 self._answer(lambda: self.server.writes.get_draft(path[len("/api/drafts/"):]))
+            elif path == "/api/passkey":
+                self._answer(self.server.writes.passkey_state)
             elif path == "/api/assistant":
                 self._answer(self.server.writes.assistant)
             elif path == "/api/suggestions":

@@ -15,7 +15,7 @@ from pathlib import Path
 
 REPO = Path(os.getcwd())
 PY = str(REPO / ".venv" / "bin" / "python")
-ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1")
+ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1")
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 children = []

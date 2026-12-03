@@ -1,4 +1,5 @@
 import atexit
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -6,6 +7,9 @@ from pathlib import Path
 import pytest
 
 from gatekeeper.store import Store
+
+# No test, and no process a test starts, may open a browser on the machine (start.open_in_browser).
+os.environ["RELATE_NO_BROWSER"] = "1"
 
 
 @pytest.fixture
