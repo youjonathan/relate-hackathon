@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import (actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
+from . import (kindsupgrade, actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
                passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
@@ -382,6 +382,9 @@ def cmd_status(args) -> int:
     print(f"kinds: {copy.kinds.name}, {len(copy.kinds.fields)} kinds "
           f"({', '.join(sorted(copy.kinds.fields))}), {len(copy.kinds.links)} links"
           + ("; records only added" if copy.kinds.add_only else ""))
+    print(f"kinds upgrades in force: {copy.upgrades}"
+          + (f" (made with kinds {copy.born.sha256[:12]}, in force {copy.kinds.sha256[:12]})"
+             if copy.upgrades else ""))
     try:
         kinds, links, layer_items, layer_links = _graph_counts(copy.graph_dir)
     except Exception as e:
@@ -577,6 +580,51 @@ def cmd_settle(args) -> int:
     print(json.dumps(out.to_dict()), flush=True)
     if out.outcome != "accepted":
         raise CliError(f"not settled: {out.headline}: {out.reason}")
+    return 0
+
+
+def read_newer_kinds(copy: Copy, path) -> tuple[bytes, "kinds_mod.Kinds"]:
+    """The newer kinds file at `path` and its kinds, checked to only add to the copy's kinds in
+    force; a CliError with the plain reason (which kind, link or field) if it cannot be taken."""
+    p = Path(path)
+    try:
+        data = p.read_bytes()
+    except OSError as e:
+        raise CliError(f"{p}: cannot read the kinds file ({e.strerror})") from None
+    try:
+        new = kindsupgrade.read(data, str(p))
+    except kindsupgrade.UpgradeError as e:
+        raise CliError(str(e)) from None
+    if new.sha256 in copy.kinds_history:
+        raise CliError(f"the kinds of {copy.name} already are, or once were, {p.name}'s; "
+                       "nothing to upgrade")
+    if wrong := kindsupgrade.problems(copy.kinds, new):
+        raise CliError(f"{p.name} cannot be taken as an upgrade of {copy.name}'s kinds, since it "
+                       "does more than add: " + "; ".join(wrong))
+    return data, new
+
+
+def cmd_kinds_upgrade(args) -> int:
+    copy = Copy.open(args.dir)
+    data, new = read_newer_kinds(copy, args.kinds)
+    print(f"{Path(args.kinds).name} only adds to the kinds of {copy.name}:")
+    for line in kindsupgrade.additions(copy.kinds, new):
+        print(f"  {line}")
+    try:
+        gk = _open_gatekeeper(args.dir, lock_attempts=4)
+    except GatekeeperError as e:
+        if "another gatekeeper" in str(e):
+            raise CliError(f"{args.dir} is in use by a running up, serve or another gatekeeper; "
+                           "stop it, then upgrade again") from None
+        raise
+    with gk:
+        private = _load_owner_key(Path(args.key) if args.key else default_key_path())
+        out = gk.upgrade_kinds(data, private)
+    print(json.dumps(out.to_dict()), flush=True)
+    if out.outcome != "accepted":
+        raise CliError(f"kinds not upgraded: {out.headline}: {out.reason}")
+    print(f"upgraded: record {out.seq} signed with the owner key; run sync so the other "
+          "copies take it")
     return 0
 
 
@@ -1161,6 +1209,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("clash_id", metavar="CLASH_ID")
     sp.add_argument("--pick", required=True, metavar="COPY",
                     help="the copy whose value wins")
+    sp.add_argument("--key", help="the owner's private key (default as owner-init)")
+
+    sp = add("kinds-upgrade", cmd_kinds_upgrade,
+             "the owner puts a newer kinds file in force, if it only adds to the kinds in force")
+    sp.add_argument("dir")
+    sp.add_argument("--kinds", required=True, metavar="PATH", help="the newer kinds file")
     sp.add_argument("--key", help="the owner's private key (default as owner-init)")
 
     sp = add("compare", cmd_compare,

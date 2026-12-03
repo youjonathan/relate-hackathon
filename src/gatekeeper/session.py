@@ -469,6 +469,8 @@ def describe(record) -> str:
         if isinstance(st, demo.DemoRun):
             return f"{st.person} ran step {st.step}: it worked"
         return f"{st.person} signs the demo steps ({len(st.steps)} steps)"
+    if kind == "upgrade_kinds":
+        return "the owner puts newer kinds in force"
     if kind in ("add_item", "add_if_absent"):
         fields = act.get("fields") if isinstance(act.get("fields"), dict) else {}
         name = next((fields[k] for k in ("name", "title", "path") if isinstance(fields.get(k), str)), None)

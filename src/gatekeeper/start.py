@@ -27,7 +27,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from . import copy as copy_mod, hooks, keys, passkeys, slips
+from . import copy as copy_mod, hooks, keys, kindsupgrade, passkeys, slips
 from .cli import CliError, _ask_passphrase, _make_owner_key, _new_passphrase, default_key_path
 from .copy import Copy, CopyError
 from .name import PRODUCT_NAME
@@ -269,20 +269,17 @@ def check_owner_key(key_path: Path) -> bool:
 
 def check_copy(home: Home, copy_name: str, pub_path: Path | None) -> bool:
     """True when the copy is already made and fits; False when it still has to be made.
-    A copy made with another kinds file, another name or another owner is never touched."""
+    A copy made with another kinds file, another name or another owner is never touched. A copy
+    whose kinds in force are not the repo's `kinds/team.toml` fits when the repo's file only adds
+    to them (`pending_upgrade` says so); a file that does more than add stops the run, with why."""
     toml_path = home.copy / "copy.toml"
     if not toml_path.exists():
         return False
     try:
-        wanted = hashlib.sha256(TEAM_KINDS.read_bytes()).hexdigest()
         data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise StartError(f"{toml_path} cannot be read; nothing was changed") from None
-    if data.get("kinds_sha256") != wanted:
-        raise StartError(
-            f"The copy at {home.copy} was made with an older kinds file than this repo's kinds/team.toml, "
-            "so the newer pieces would not work in it. Nothing was changed. To start a new copy, stop this "
-            f"one ({shlex.quote(str(START_SCRIPT))} --stop), then run again with a new --home.")
+    pending_upgrade(home)
     if data.get("name") != copy_name:
         raise StartError(f"the copy at {home.copy} is named {data.get('name')!r}, not {copy_name!r}; "
                          "nothing was changed")
@@ -300,13 +297,13 @@ def check_copy(home: Home, copy_name: str, pub_path: Path | None) -> bool:
 
 # ---- the owner key: loaded only to sign, dropped straight after ----------------------------
 
-def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
-    """Ask the passphrase on the terminal, sign each text, and let the key go. The passphrase and
-    the loaded key live only inside this function."""
+def with_owner_key(key_path: Path, prompt: str, use):
+    """Ask the passphrase on the terminal, call `use(private key)` and let the key go; the result
+    of `use` is returned. The passphrase and the loaded key live only inside this function."""
     need_terminal("ask the owner key's passphrase")
     for attempt in range(PASSPHRASE_TRIES):
         try:
-            passphrase = _ask_passphrase("Owner key passphrase (signs this laptop's slips): ")
+            passphrase = _ask_passphrase(prompt)
         except CliError as e:
             raise StartError(str(e)) from None
         if not passphrase:
@@ -322,10 +319,70 @@ def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
         finally:
             passphrase = None
         try:
-            return [keys.sign(private, data) for data in jobs]
+            return use(private)
         finally:
             private = None
     raise StartError("the passphrase was wrong three times; nothing was signed. Run the same command again")
+
+
+def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
+    """Sign each text with the owner key, asking its passphrase once."""
+    return with_owner_key(key_path, "Owner key passphrase (signs this laptop's slips): ",
+                          lambda private: [keys.sign(private, data) for data in jobs])
+
+
+def pending_upgrade(home: Home):
+    """None when the copy in the home already has the repo's `kinds/team.toml` in force (or once did);
+    otherwise `(copy, newer kinds, the file's bytes)` when that file only adds to the copy's kinds in
+    force. A StartError, with the reason (which kind, link or field), when it does more than add."""
+    try:
+        data = TEAM_KINDS.read_bytes()
+        copy = Copy.open(home.copy)
+        new = kindsupgrade.read(data, str(TEAM_KINDS))
+    except (OSError, CopyError, kindsupgrade.UpgradeError) as e:
+        raise StartError(f"{e}; nothing was changed") from None
+    if new.sha256 == copy.kinds.sha256 or new.sha256 in copy.kinds_history:
+        return None
+    if wrong := kindsupgrade.problems(copy.kinds, new):
+        raise StartError(
+            f"The copy at {home.copy} was made with an older kinds file than this repo's kinds/team.toml, "
+            "so the newer pieces would not work in it, and the newer file cannot be taken as an upgrade "
+            f"because it does more than add: {'; '.join(wrong)}. Nothing was changed. To start a new copy, "
+            f"stop this one ({shlex.quote(str(START_SCRIPT))} --stop), then run again with a new --home.")
+    return copy, new, data
+
+
+def offer_upgrade(home: Home, key_path: Path, upgrade) -> None:
+    """Say what the newer kinds file adds, ask once (only a typed yes or y goes on), stop this
+    project's page server and `up` (the copy lock is theirs), ask the owner key's passphrase and put
+    the newer kinds in force with a signed record in the change log. The run then starts both again."""
+    from .gatekeeper import Gatekeeper, GatekeeperError
+    copy, new, data = upgrade
+    need_terminal("ask whether to upgrade the copy's kinds")
+    say(f"The copy at {home.copy} has older kinds than this repo's kinds/team.toml. The newer file only adds:")
+    for line in kindsupgrade.additions(copy.kinds, new):
+        say(f"  {line}")
+    say("Nothing is removed or changed in what you already have; your signed changes and slips stay valid and "
+        "no new passkey is needed. The owner signs the upgrade into the change log.")
+    if ask("Put these kinds in force in this copy? (yes/no) ").lower() not in ("yes", "y"):
+        raise StartError("the kinds were not upgraded; nothing was changed. Run again and answer yes to upgrade, "
+                         "or start a new copy with a new --home")
+    if stop_everything(home) != 0:
+        raise StartError("the page server or `up` could not be stopped, so the copy's kinds were not upgraded; "
+                         "nothing was changed by the upgrade")
+
+    def put_in_force(private) -> object:
+        try:
+            gk = Gatekeeper.open(home.copy, lock_attempts=8, lock_wait=0.25)
+        except GatekeeperError as e:
+            raise StartError(f"the copy could not be opened to upgrade it: {e}") from None
+        with gk:
+            return gk.upgrade_kinds(data, private)
+
+    out = with_owner_key(key_path, "Owner key passphrase (puts the newer kinds in force): ", put_in_force)
+    if out.outcome != "accepted":
+        raise StartError(f"the kinds were not upgraded: {out.headline}: {out.reason}")
+    say(f"Upgraded the copy's kinds: signed with the owner key as record {out.seq} in the change log.")
 
 
 def make_owner_key(key_path: Path) -> None:
@@ -997,6 +1054,7 @@ def run(args) -> int:
     key_present = check_owner_key(key_path)
     pub_path = key_path.parent / "owner.pub"
     copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
+    upgrade = pending_upgrade(home) if copy_exists else None
     page_running = page_pid(home)
     if saved:
         port = saved["port"]
@@ -1024,6 +1082,9 @@ def run(args) -> int:
         state["say_back_sentence"] = saved["say_back_sentence"]
     if not copy_exists:
         make_copy(home, copy_name, pub_path)
+    elif upgrade is not None:
+        offer_upgrade(home, key_path, upgrade)
+        page_running = page_pid(home)   # stopped for the upgrade: started again below
     copy = Copy.open(home.copy)
     make_graph_once(copy)
     origin = f"http://localhost:{port}"
