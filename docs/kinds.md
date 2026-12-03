@@ -33,7 +33,7 @@ These rules apply on a copy whose kinds file has `add_only = true` (the team's);
 - **Times come from the record.** A field named `at` is set by the gatekeeper to the record's own `at` (the signed time); a request that sets it is invalid, as with `created_by`. Every copy therefore holds the same time for the same item.
 
 ## What only a signed change may write
-The team's file marks `Idea`, `Version`, `Person`, `Demo`, `DemoStep` and `Run` as signed kinds and these links as signed pairs: `OF` from Version to Idea, `REPLACES` from Version to Version, `PART_OF` from Choice to Version and from Choice to Choice, `DROPS` from Version to Choice, `SIGNED_BY` from Version to Person, and the demo's: `OF` from Demo to Idea and from Run to DemoStep, `REPLACES` from Demo to Demo, `STEP_OF` from DemoStep to Demo, `SHOWS` from DemoStep to Choice, and `SIGNED_BY` from Demo to Person and from Run to Person (written only by a person's signed demo steps or demo run, `docs/demo.md`). `NEEDS` is not signed: a slip may grant it, and a person's signed change may also write it (`docs/changes.md`). No slip line may grant adding a signed kind or linking a signed pair: the slip grammar refuses the line, naming it, for a helper's slip and a person's slip alike (`docs/slips.md`), and a request for one is refused with no line to paste. So no ordinary record can write them. `Person` is named by `name`, so a person is added with `add_if_absent`. The shop's file has no `[signed]` table.
+The team's file marks `Idea`, `Version`, `Person`, `Demo`, `DemoStep`, `Run`, `Event`, `ScoringLine`, `RequiredItem`, `Answers` and `Mark` as signed kinds and these links as signed pairs: `OF` from Version to Idea, `REPLACES` from Version to Version, `PART_OF` from Choice to Version and from Choice to Choice, `DROPS` from Version to Choice, `SIGNED_BY` from Version to Person, and the demo's: `OF` from Demo to Idea and from Run to DemoStep, `REPLACES` from Demo to Demo, `STEP_OF` from DemoStep to Demo, `SHOWS` from DemoStep to Choice, and `SIGNED_BY` from Demo to Person and from Run to Person (written only by a person's signed demo steps or demo run, `docs/demo.md`), and the event's: `SUPERSEDES` from Event to Event and from Answers to Answers, `RECORDED_BY` from Event and from Answers to Person, `LISTED_IN` from ScoringLine and from RequiredItem to Event, `ANSWERS_IDEA` from Answers to Idea, `ANSWERS_EVENT` from Answers to Event, `MARK_IN` from Mark to Answers, `MARK_THING` from Mark to Choice and to DemoStep, and `MARK_TARGET` from Mark to ScoringLine and to RequiredItem (written only by a person's signed event or answers list, `docs/event.md`). `NEEDS` is not signed: a slip may grant it, and a person's signed change may also write it (`docs/changes.md`). No slip line may grant adding a signed kind or linking a signed pair: the slip grammar refuses the line, naming it, for a helper's slip and a person's slip alike (`docs/slips.md`), and a request for one is refused with no line to paste. So no ordinary record can write them. `Person` is named by `name`, so a person is added with `add_if_absent`. The shop's file has no `[signed]` table.
 
 ## How a copy gets its kinds
 A copy checks everything by its own kinds file, not by the repo's.
@@ -85,6 +85,11 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
 | Demo | at, deadline, order | the team's demo for an idea: a person's signed list of steps; a Demo replaces the one before it, and the newest is the demo. `at` is the record's time, `deadline` a UTC time as text or empty, `order` a text holding a JSON list of step ids in the order shown (the format has no list type) |
 | DemoStep | title | one step of a demo: what a person does; it shows parts (`SHOWS`) and stays one item across versions of the demo, so its runs stay with it |
+| Event | at, name, deadline, deadline_words, sources, line_order, item_order | the team's hackathon event as its page words it: a person's signed record; an Event replaces the one before it, and the newest is the event. `at` is the record's time, `deadline` a UTC time as text or empty, `deadline_words` the page's own words for it; `sources`, `line_order` and `item_order` are texts holding JSON lists (the pages read, and the ids of the scoring lines and required items in the order shown) |
+| ScoringLine | name, points, words, source | one scoring line of an event: its name, its points as text, the whole sentence as on the page and the key of the source it was read from; it stays one item across versions of the event |
+| RequiredItem | words, source | one thing the event requires in a submission, in the page's words; it stays one item across versions of the event |
+| Answers | at | a person's list of marks for one idea against one event; an Answers list replaces the one before it |
+| Mark | at | one mark of an Answers list: a part or demo step and the scoring line or required item it is for; its id is made from the list, the thing and the target, so every copy derives the same one |
 | Run | at | a person ran a step and signed "I ran it and it worked"; `at` is the record's time |
 
 `part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists each of them on Version; drafting, preview and storing all refuse such a change on a copy without them, with the same line ("this copy's kinds have no product on a Version, so it takes no change that carries one"), before anyone is asked for a passkey. A copy made with the earlier team file (`kinds/team.toml` with the three fields taken off Version) starts, replays and takes every change that carries none of them. A copy needs the team kinds file with the three fields (`kinds/team.toml`, `copy-init --kinds`) to take a change that carries them; editing a copy's `kinds.toml` in place stops it starting.
@@ -113,12 +118,27 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | SIGNED_BY | Version | Person | the person who signed the version |
 | SIGNED_BY | Demo | Person | the person who signed the demo's steps |
 | SIGNED_BY | Run | Person | the person who ran the step |
+| SUPERSEDES | Event | Event | the new event replaces an earlier one |
+| SUPERSEDES | Answers | Answers | the new list replaces an earlier one of the same idea |
+| RECORDED_BY | Event | Person | the person who signed the event |
+| RECORDED_BY | Answers | Person | the person who signed the list |
+| LISTED_IN | ScoringLine | Event | the line is in the event's list (new and reused lines alike) |
+| LISTED_IN | RequiredItem | Event | the item is in the event's list |
+| ANSWERS_IDEA | Answers | Idea | the idea the list is for |
+| ANSWERS_EVENT | Answers | Event | the event the list is for |
+| MARK_IN | Mark | Answers | the list the mark is in |
+| MARK_THING | Mark | Choice | the part the mark is about (live under some version of the idea) |
+| MARK_THING | Mark | DemoStep | the demo step the mark is about (a step of a demo of the idea) |
+| MARK_TARGET | Mark | ScoringLine | the scoring line a part answers |
+| MARK_TARGET | Mark | RequiredItem | the required item a demo step shows |
 | WORKS_FOR | Agent | Person | the person the agent works for |
 
 Work hangs under a part by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
 
 ## The demo
 A Demo, its DemoSteps and their Runs are written only by a person's signed `demo steps` and `demo run` (`docs/demo.md`), carried by the record action `person_statement`. A Demo is current when no Demo replaces it; demos fork as versions do, and when several are current the one with the newest `at` is the demo, a tie going to the larger id (`docs/demo.md`, "The current demo of an idea"). The saved example (`demo/sessions/example/kinds.toml`) holds the same kinds file as `kinds/team.toml`, so it is made again with `demo/sessions/make_example.py` whenever the file changes (`docs/example.md`).
+
+An Event, its ScoringLines and RequiredItems, an Answers list and its Marks are written only by a person's signed `event` and `answers` (`docs/event.md`), on the same `person_statement` action. The event's kinds and links only add to the team's file before them, so a copy made with that file takes the newer one as an upgrade (above) and then signs both.
 
 **Copies made earlier.** A copy folder holds its own `kinds.toml` and cannot be edited in place (above), so a copy made before the Demo, DemoStep and Run kinds existed has none of them. It refuses both demo statements with one plain line ("this copy's kinds have no Demo, so it cannot take demo steps; make the copy again with the team's current kinds file"), before anyone is asked for a passkey, and refuses a demo record that arrives from another copy on arrival, like any record its kinds do not allow. Such a copy takes the newer team file as an upgrade when it only adds (above); `start` offers it. A change of mind carrying `needs` needs only `NEEDS` from Choice to Choice, which the team's file has always had.
 

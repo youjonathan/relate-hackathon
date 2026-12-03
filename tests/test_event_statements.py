@@ -732,8 +732,7 @@ def test_a_statement_too_big_to_sync_is_refused_before_it_is_signed_or_logged(wo
     laptop = world.open(world.laptop)
     from gatekeeper import records
     text = event_text()
-    assert event.size_problem(text, MAYA, "laptop") is None if hasattr(event, "size_problem") \
-        else demo.size_problem(text, MAYA, "laptop") is None
+    assert demo.size_problem(text, MAYA, "laptop") is None
     monkeypatch.setattr(records, "MAX_RECORD_LINE", 400)
     with pytest.raises(DemoError, match="bytes"):
         laptop.check_person_statement(event_text())
