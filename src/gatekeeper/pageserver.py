@@ -30,9 +30,10 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
-                   "/api/suggestions", "/api/demo/drafts", "/api/demo/runs"]
+                   "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
+                   "/api/event/drafts", "/api/answers/drafts"]
 APP_DIR = Path(__file__).resolve().parent / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript",
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
@@ -126,6 +127,12 @@ class Handler(BaseHTTPRequestHandler):
             return ("demo_draft", None)
         if path == "/api/demo/runs":
             return ("demo_run", None)
+        if path == "/api/event/suggest":
+            return ("event_suggest", None)
+        if path == "/api/event/drafts":
+            return ("event_draft", None)
+        if path == "/api/answers/drafts":
+            return ("answers_draft", None)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
@@ -185,6 +192,8 @@ class Handler(BaseHTTPRequestHandler):
         calls = {"make": lambda: w.make_draft(body), "admission": lambda: w.admission(body),
                  "suggest": lambda: w.make_suggestion(body),
                  "demo_draft": lambda: w.make_demo_draft(body), "demo_run": lambda: w.make_demo_run(body),
+                 "event_suggest": lambda: w.make_event_suggestion(body),
+                 "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])
