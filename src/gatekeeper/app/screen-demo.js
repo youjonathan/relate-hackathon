@@ -41,6 +41,7 @@
     return 'The server answered ' + (r ? r.status : 'nothing') + '.';
   }
   function demo() { return S && S.ans && S.ans.demo ? S.ans.demo : null; }
+  function deadline() { return S && S.ans && S.ans.deadline ? S.ans.deadline : null; }   // GET /api/demo's own, in every state
   function signer() { return (S && S.ans && S.ans.person) || (S && S.ctx && S.ctx.person) || null; }
   function liveParts() { return (S && S.ans && S.ans.parts) || []; }
   function titleOf(id) {
@@ -62,7 +63,7 @@
     if (!dl) return '';
     return esc(dl.line || 'No deadline is set.');
   }
-  function eventDeadline() { var d = demo(); return !!(d && d.deadline && d.deadline.source === 'event'); }
+  function eventDeadline() { var dl = deadline(); return !!(dl && dl.source === 'event'); }
 
   var SOURCE = { 'the change log': 'from the change log',
     "on this laptop, by the file's modification time": "from this laptop's files, by each file's modification time" };
@@ -199,7 +200,7 @@
     var d = demo(), a = S.ans;
     var steps = d.steps.slice().sort(function (x, y) { return (x.rank - y.rank) || (x.number - y.number); });
     var h = '<div class="dm-wrap"><div class="dm-col" id="dm-col"><div class="dm-name">Can we demo right now?</div>';
-    h += '<div class="dm-dl">' + deadlineLine(d.deadline) + '</div>';
+    h += '<div class="dm-dl">' + deadlineLine(deadline()) + '</div>';
     h += '<div class="s12 t2 dm-sum">' + esc(summary(steps)) + '</div>';
     if (d.files && d.files.line) h += '<div class="s12 t3 dm-files">' + esc(d.files.line) + '</div>';
     if (d.demo && d.demo.signer) {
@@ -214,7 +215,7 @@
   }
 
   function emptyHtml() {
-    return '<div class="dm-wrap"><div class="dm-col"><div class="dm-empty"><div class="emptyst"><span class="ic">' + ico(ICON.demo) + '</span>' +
+    return '<div class="dm-wrap"><div class="dm-col">' + (deadline() ? '<div class="dm-dl">' + deadlineLine(deadline()) + '</div>' : '') + '<div class="dm-empty"><div class="emptyst"><span class="ic">' + ico(ICON.demo) + '</span>' +
       '<b style="color:var(--text)">No demo steps yet</b>' +
       '<span class="s12">Demo steps are the few things a person does, in order, to show the product, each tied to the parts it shows. ' +
       'Once they are signed, this page says for each step whether it worked, needs running again or is broken by a cut.</span>' +
@@ -292,8 +293,8 @@
       var ids = (st.parts || []).map(function (p) { return p.id; });
       return { key: S.nextKey++, id: st.id, text: st.text, parts: ids.slice(), origText: st.text, origParts: ids.slice() };
     }) : [blankStep()];
-    var at = d && d.deadline && d.deadline.at ? d.deadline.at : '';
-    S.ed = { steps: steps, deadline: localOf(at), deadlineText: at, fromEvent: !!(d && d.deadline && d.deadline.source === 'event'), deadlineEdited: false, draft: null, busy: false, foot: null, mode: 'edit' };
+    var dl = deadline(), at = dl && dl.at ? dl.at : '';
+    S.ed = { steps: steps, deadline: localOf(at), deadlineText: at, fromEvent: eventDeadline(), deadlineEdited: false, draft: null, busy: false, foot: null, mode: 'edit' };
     S.run = null;
     S.mode = 'edit';
     render();
