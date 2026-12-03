@@ -1,0 +1,30 @@
+ok: the project is a git repo with one commit and a second working folder
+ok: the terminal gave the app's address: http://localhost:8770/#/new
+ok: the passkey panel is first on New change, above the form
+ok: the page shows a fingerprint: ed2a d556 c8a4 d8f1
+ok: the page labels its own key's fingerprint as the person's and sees no other request
+ok: the team's three commands are folded away (a closed disclosure)
+ok: the terminal shows the same fingerprint as the page: ed2a d556 c8a4 d8f1
+ok: the command ended with exit 0 after its closing words (got 0)
+ok: yes created the project's CLAUDE.md with just the standing say-back sentence
+ok: start.json remembers the answer
+ok: page server and up are running: {'page': 87971, 'up': 88058}
+ok: the page turned to the admitted line by itself, with no reload
+ok: the passkey panel is gone
+ok: /api/changes shows the first version signed by maya
+ok: the page console has no errors
+ok: the second run ended with exit 0 and asked nothing (got 0)
+ok: the second run asked and started nothing
+ok: the second run printed the same closing words, but says the app is ready for the next change now that a version is signed
+ok: the second run kept the same process ids: {'page': 87971, 'up': 88058}
+ok: the slips, CLAUDE.md, start.json, pageserver.json, copy.toml and both settings.local.json files are byte for byte the same
+ok: the stop line names the home, so it works from any folder
+ok: the closing words give the stop command: /Users/jonathanyou/Projects/relate-hackathon-wt/demo-fixdocs/start --home /private/tmp/start-check-6qnhj4bi/kit --stop
+ok: start --stop ended with exit 0 (got 0)
+ok: both processes stopped (page 87971, up 88058)
+ok: only them: an unrelated process is still running
+ok: the passphrase is not in the transcript
+ok: the passphrase is not in any file the command wrote
+start_check: every check passed; pictures start-passkey.png, start-ready.png and start-signed.png and start-transcript.txt in /Users/jonathanyou/Projects/relate-hackathon-wt/demo-fixdocs/scratch/start-check
+stopped by the check itself, by process id: 88147; temporary folder removed
+exit 0

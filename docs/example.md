@@ -54,7 +54,7 @@ STOP: 2 of 5 helpers
     ...
 ```
 
-and its last lines (the SAID BACK section sits between HEARD LATE and the coverage line):
+and its lines from HEARD LATE to the coverage line (the SAID BACK section sits between them; the DEMO section follows the coverage line):
 
 ```
 HEARD LATE version 2: 1 of 5 helpers

@@ -6,7 +6,7 @@ The app is one page, served by the page server (`docs/page-data.md`). `src/gatek
 - `look.css` holds every colour and the typeface: the design's whole style block plus a few lines for a live page. Screens do not edit it.
 - `app.js` is the frame (the side bar, the top bar, the routes, the polling) and `window.App`; a classic script, no outside library.
 - `bloom.js` is the graph's drawing inside the drawing area.
-- `screen-graph.js` is the Graph screen (it has no `.css`). `screen-product.js`, `screen-change.js`, `screen-helpers.js`, `screen-new.js` and `screen-notes.js` are the other five screens, each with a `.css` beside it (a screen's own lines, only class names that start with its prefix: `pr-`, `ch-`, `hp-`, `nw-`, `nt-`, or the design's own classes).
+- `screen-graph.js` is the Graph screen (it has no `.css`). `screen-product.js`, `screen-change.js`, `screen-helpers.js`, `screen-new.js`, `screen-notes.js` and `screen-demo.js` are the other six screens, each with a `.css` beside it (a screen's own lines, only class names that start with its prefix: `pr-`, `ch-`, `hp-`, `nw-`, `nt-`, `dm-`, or the design's own classes).
 - Demo (`#/demo`): the demo steps in order with their state, the hours left, and signing a run or the steps; `docs/demo-check.md`.
 
 The page is drawn at 1440 by 900. All six screens are built: each registers with `built: true`.
