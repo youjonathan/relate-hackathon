@@ -2,11 +2,57 @@
 
 When a person signs a change, every AI helper on every laptop hears at its next step what it means for its own task, and the graph shows who has heard, who has not, and which work was built before each helper heard, even after a crash.
 
+It is for a team of 3-4 people who each have their own AI agents, or one person with many, where working that way is not optimized for prototyping and iterating quickly while still building efficiently.
+
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper, is the only thing that writes to it.
+
+**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked separately ([evidence](docs/evidence.md)). And the app's page loads its typeface from Google Fonts over the network.
+
+## Use case
 
 The story used throughout is a small team: Maya, Theo and Priya are building Shift Match, which a food bank uses to fill its volunteer shifts. Their AI helpers (Claude Code, Codex, OpenCode) each work on one task. Maya changes her mind, and the question is who needs to know, and what it means for each of them.
 
-**Two things to know first.** In the saved example the helpers are scripted records played through the real gatekeeper, not live AI sessions; one real Claude Code helper was checked separately ([evidence](docs/evidence.md)). And the app's page loads its typeface from Google Fonts over the network.
+The problem: when someone changes their mind, a helper keeps building the old thing, and nobody can see who has heard. The relationships that carry the answer: a signed version drops parts; a part sits under or needs another part; a helper's work serves a part; a helper took that work; and a helper heard the version (or has not).
+
+## How it uses Relate
+
+- Mode: directory
+- Why this mode:
+  - One program, the gatekeeper, is the only thing that writes the store (`src/gatekeeper/store.py`); everything else only reads it.
+  - A reader can open a directory store while its writer holds it, and a single-file `.rl` store refuses a reader while a writer holds it: [docs/relate-notes.md](docs/relate-notes.md), "Opening a directory store" (checked in [checks/output/a_writer_and_readers.txt](checks/output/a_writer_and_readers.txt)), and Relate's page [choose a store layout](https://relatedb.ai/docs/guides/storage/choose-a-store-layout), which says "a `--read-only` open of a directory works beside its writer, and a `.rl` file refuses it". Following a store live (`--read-only=live`) is the command-line program's option; the app's page uses it ([docs/relate-notes.md](docs/relate-notes.md), [checks/output/c_mcp_follows_writer.txt](checks/output/c_mcp_follows_writer.txt)).
+  - A directory store can be committed to the repo for a judge to open: `demo/store/graph`.
+- What the graph models: the team's ideas and each signed version of one (who signed it and what it replaces); the parts (`Choice`) a version is made of, which part sits under or needs which, and which parts a version drops; the work a helper (`Agent`) took, which part it serves and which files it changed; and each helper's `Heard` record and `SaidBack` line for a version. The links are `OF`, `REPLACES`, `SIGNED_BY`, `PART_OF`, `DROPS`, `NEEDS`, `SERVES`, `TOOK`, `CHANGED`, `HEARD`, `SAID` and `WORKS_FOR` (`kinds/team.toml`). The gatekeeper adds its own items for permissions, refusals and clashes (`src/gatekeeper/schema.py`).
+
+## Setup and run
+
+Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
+
+```
+./setup
+./try
+```
+
+The first result is the report of what Maya's signed change means for each helper: it starts `STOP: 2 of 5 helpers` and ends `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. More under "Try it" below.
+
+## Where the data lives
+
+`demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, the first query of "Look at the graph" runs on it:
+
+```
+export DO_NOT_TRACK=1
+.tools/relate --database demo/store/graph --read-only --mode table "MATCH (v:Version {id: 'version-maya-2'})-[:DROPS]->(d:Choice) RETURN v.sentence AS sentence, d.title AS dropped ORDER BY dropped"
+```
+
+```
++------------------------------------------------------+------------------+
+| sentence                                             | dropped          |
++------------------------------------------------------+------------------+
+| "Volunteers sign up by text message, not in an app." | "Calendar view"  |
+| "Volunteers sign up by text message, not in an app." | "Google sign-in" |
++------------------------------------------------------+------------------+
+```
+
+On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
 
 ## Words used here
 
@@ -158,13 +204,15 @@ Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-co
 +-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
 ```
 
+The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The five commands and their output, as run at commit `{C}`: [checks/output/look-at-the-graph-2026-12-03.txt](checks/output/look-at-the-graph-2026-12-03.txt).
+
 The two lines are written by the example's script, not by a real helper. When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
 
 ## 1. Relate and connected context
 
 The graph is the product, not a store beside it. What a signed change means for a helper is a path through links (`DROPS`, `PART_OF`, `NEEDS`, `SERVES`, `TOOK`, `CHANGED`, `HEARD`), found by read-only Cypher queries that `./try` prints beside each answer.
 
-- **An embedded store on each laptop,** opened with `relate.connect` by the gatekeeper only (`src/gatekeeper/store.py`).
+- **An embedded store on each laptop,** written only by the gatekeeper, which opens it with `relate.connect` (`src/gatekeeper/store.py`); other commands open it read-only (`src/gatekeeper/cli.py`, `src/gatekeeper/trycmd.py`).
 - **Cypher for the answers:** the sorting is a set of read-only queries in `src/gatekeeper/sorting.py` ([docs/sorting.md](docs/sorting.md)).
 - **Relate's live read-only server** (`relate serve --mcp stdio --read-only=live`) feeds the app's page, so the page never opens the store for writing (`src/gatekeeper/pagedata.py`, [docs/page-data.md](docs/page-data.md)). Checked: [checks/output/f_readonly_server_writes-mac.txt](checks/output/f_readonly_server_writes-mac.txt).
 - **Kinds read from a file:** the graph's item and link kinds come from a TOML file ([docs/kinds.md](docs/kinds.md)).
@@ -231,7 +279,6 @@ The full table, with where each item is stated: [docs/evidence.md](docs/evidence
 - Codex's and OpenCode's hooks: there are none; hooks cover Claude Code only.
 - A real Claude Code helper in the `stop` setting.
 - Many things the app draws do nothing yet when pressed (search, filter chips, "Show me around" and others): listed in [docs/app-screens.md](docs/app-screens.md), "Drawn but does nothing yet".
-- No licence has been chosen yet.
 
 ## 3. Usefulness
 
@@ -246,6 +293,7 @@ It leans toward the people who do not write code: what the team is building is s
 - **Every claim and its evidence:** [docs/evidence.md](docs/evidence.md). Limits: [docs/limits.md](docs/limits.md).
 - **One document for each part:** [gatekeeper](docs/gatekeeper.md), [slips](docs/slips.md), [permissions](docs/permissions.md), [sync](docs/sync.md), [refusals](docs/refusals.md), [clashes](docs/clashes.md), [changes](docs/changes.md), [passkeys](docs/passkeys.md), [hooks](docs/hooks.md), [always on](docs/always-on.md), [labels](docs/labels.md), [dark line](docs/darkline.md), [replay](docs/replay.md), [app screens](docs/app-screens.md), [the Graph's drawing](docs/bloom.md), [app writes](docs/app-writes.md).
 - **Outside tools:** Relate (the graph database, run on each laptop), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (switched off: not deployed and not used by the app). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).
+- **Licence:** MIT ([LICENSE](LICENSE)).
 - **AI use and reused code:** Claude Code (Anthropic) was used to plan, build and review this project; the app also calls Anthropic's Claude at run time, only for the Notes assistant's suggestions. Details, and what was and was not reused: [DISCLOSURES.md](DISCLOSURES.md).
 
 ## 5. Creativity
