@@ -19,6 +19,7 @@ from . import changes as changes_mod
 from . import labels as labels_mod
 from . import saidback
 from . import sorting
+from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
 from .kinds import loads as load_kinds
 from .kinds import shop as shop_kinds
@@ -288,8 +289,8 @@ class PageData:
         if not isinstance(self.name, str):
             raise PageDataError(f"{self.root}/copy.toml has no name")
         try:
-            self.kinds = load_kinds_file(self.root / "kinds.toml")
-        except (OSError, ValueError) as e:
+            self.kinds, _ = kinds_in_force(self.root, None, load_kinds_file(self.root / "kinds.toml"))
+        except (OSError, ValueError, CopyError) as e:
             raise PageDataError(f"{self.root}/kinds.toml cannot be read: {e}") from None
         self.conn = ReadOnlyConnection(self.root / "graph")
         self._graph_id = self._graph_identity()

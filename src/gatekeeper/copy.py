@@ -2,8 +2,9 @@
 
 Layout of a copy folder:
   copy.toml        name = "<copy name>" and kinds_sha256 = "<sha256 of kinds.toml>"
-  kinds.toml       the kinds file this copy checks everything by (docs/kinds.md); a copy
-                   folder made before kinds files has none and uses the shop's kinds
+  kinds.toml       the kinds file this copy was made with (docs/kinds.md), never edited; a copy
+                   folder made before kinds files has none and uses the shop's kinds. The kinds
+                   in force are these plus each owner-signed upgrade_kinds record in the change log
   owner.pub        the owner's public key (keys.save_public_key format)
   graph/           the Relate directory store (only the gatekeeper opens it)
   keys/            (mode 0700) private keys of the helpers this copy signs for,
@@ -22,6 +23,7 @@ Layout of a copy folder:
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -29,7 +31,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import keys, kinds as kinds_mod, slips
+from . import keys, kinds as kinds_mod, kindsupgrade, records as records_mod, slips
 from .kinds import Kinds, KindsError
 from .schema import COPY_NAME_MAX, SHOP
 from .slips import SlipBook, SlipError
@@ -46,7 +48,9 @@ class Copy:
     root: Path
     name: str
     owner_public_key: object
-    kinds: Kinds = SHOP
+    kinds: Kinds = SHOP  # the kinds in force: the born kinds plus every upgrade in the log
+    born_kinds: Kinds | None = None  # the kinds file the copy was made with (None: `kinds`)
+    kinds_history: tuple[str, ...] = ()  # sha256 of each kinds in force so far, born first
 
     @property
     def kinds_path(self) -> Path:
@@ -109,7 +113,19 @@ class Copy:
             owner = keys.load_public_key(root / "owner.pub")
         except Exception:
             raise CopyError(f"{root} has no readable owner.pub") from None
-        return cls(root, name, owner, _open_kinds(root, recorded))
+        born = _open_kinds(root, recorded)
+        force, history = kinds_in_force(root, owner, born)
+        return cls(root, name, owner, force, born, history)
+
+    @property
+    def born(self) -> Kinds:
+        """The kinds the copy was made with; a replay starts from these."""
+        return self.born_kinds if self.born_kinds is not None else self.kinds
+
+    @property
+    def upgrades(self) -> int:
+        """How many kinds upgrades are in force."""
+        return max(0, len(self.kinds_history) - 1)
 
 
 def _open_kinds(root: Path, recorded: str | None) -> Kinds:
@@ -130,6 +146,46 @@ def _open_kinds(root: Path, recorded: str | None) -> Kinds:
         return kinds_mod.loads(source, str(path))
     except KindsError as e:
         raise CopyError(str(e)) from None
+
+
+def kinds_in_force(root: Path, owner, born: Kinds) -> tuple[Kinds, tuple[str, ...]]:
+    """The born kinds with each owner-signed upgrade_kinds record of the change log applied in log
+    order (an `own` or `received` entry; a refused one never counts); with the sha256 of each kinds
+    in force. An upgrade that does not verify with the owner's key or does not fit is a CopyError:
+    the gatekeeper never accepted it, so the log was changed. With `owner` None the signature is not
+    checked (a read-only look, such as the page data, which needs no owner key)."""
+    history = [born.sha256]
+    kinds = born
+    try:
+        lines = (root / "changes.jsonl").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return kinds, tuple(history)
+    for number, line in enumerate(lines, 1):
+        if kindsupgrade.ACTION not in line:
+            continue
+        try:
+            entry = json.loads(line)
+            record = entry["record"]
+            wanted = (entry["kind"] in ("own", "received")
+                      and record["action"]["action"] == kindsupgrade.ACTION)
+        except (ValueError, KeyError, TypeError):
+            continue
+        if not wanted:
+            continue
+        where = f"{root / 'changes.jsonl'} line {number}"
+        if owner is not None and not records_mod.verify_record(record, owner):
+            raise CopyError(f"{where}: the kinds upgrade's signature does not verify with the "
+                            "owner's key; not starting")
+        if (why := kindsupgrade.shape_problem(record["action"])) is not None:
+            raise CopyError(f"{where}: {why}; not starting")
+        try:
+            new = kindsupgrade.step(history, kinds, record["action"])
+        except kindsupgrade.UpgradeError as e:
+            raise CopyError(f"{where}: {e}; not starting") from None
+        if new is not None:
+            kinds = new
+            history.append(new.sha256)
+    return kinds, tuple(history)
 
 
 def init_copy(copy_dir: str | os.PathLike, name: str,
