@@ -194,7 +194,7 @@ Product.
 
 ![The page for one change](docs/screens/change.png)
 
-The page for one change.
+The page for one change; under priya-claude and priya-claude-2 in its AI helpers list, each helper's `Said back` line.
 
 ![AI helpers: each helper, whether it heard, and when](docs/screens/helpers.png)
 

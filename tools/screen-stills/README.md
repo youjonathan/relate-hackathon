@@ -6,10 +6,10 @@ One still picture of each of the app's screens on the saved example (`demo/sessi
 From the repo root:
 
 ```
-/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--assistant]
+/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant]
 ```
 
-`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache.
+`OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `theo-codex-1`; `priya-claude-2` shows its `Said back` line in the side panel).
 
 It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` and `src/`.
 
@@ -19,7 +19,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `product.png` | `#/product` |
 | `product-part.png` | `#/product/<Calendar view's id>` |
 | `change.png` | `#/change/<version 2's id>` |
-| `helpers.png` | `#/helpers/<theo-codex-1's id>` (theo-codex-1 selected) |
+| `helpers.png` | `#/helpers/<the --helper helper's id>` (theo-codex-1 selected by default) |
 | `graph.png` | `#/graph` |
 | `notes.png` | `#/notes` |
 | `new.png` | `#/new`, step 1 ("Review the change"), once its Keep/Drop list is drawn; nothing is typed or sent |
