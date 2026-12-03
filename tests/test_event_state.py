@@ -14,7 +14,7 @@ import pytest
 
 from gatekeeper import cli, demostate, eventstate, sorting
 from test_always_on import wait_for, ups  # noqa: F401  (ups is a fixture)
-from test_app_writes import App, Page, free_port  # noqa: F401
+from test_app_writes import App, Page, ROOT, free_port  # noqa: F401
 from test_changes import L, MAYA, World  # noqa: F401
 from test_demo_state import (AUTH, CAL, DEMO2, DRAG, IDEA, MATCHING, REPORTS, RUN_AT, S1, S2, S3, S4,  # noqa: F401
                              SIGNIN, SLOT, STEPS, V1, WIDGET, clock, run_text, scene, steps_text, take,
@@ -389,7 +389,8 @@ def test_get_api_event_answers_through_the_real_page_server(page_world, ups):
         assert set(a["event"]) == {"id", "name", "deadline", "deadline_words", "at", "signed_by", "sources"}
         assert a["event"]["id"] == "event-laptop-d1" and a["event"]["signed_by"] == MAYA
         assert a["event"]["sources"] == [{"key": "devpost", "address": "https://example.org/rules",
-                                          "read": "2026-12-03", "sha256": a["event"]["sources"][0]["sha256"]}]
+                                          "read": "2026-12-03", "sha256": a["event"]["sources"][0]["sha256"],
+                                          "saved": False}]   # put_draft saves no page in sources/
         assert a["clock"]["source"] == "event" and a["clock"]["words"] == "Dec 11, 2026 @ 6:00pm PST"
         first, second = a["lines"]
         assert first["answered_by"] == [{"id": calendar, "title": "Calendar view"}] and first["points"] == 25
@@ -410,3 +411,21 @@ def test_get_api_event_answers_through_the_real_page_server(page_world, ups):
     finally:
         page.stop()
     assert up.stop() == 0
+
+
+def test_the_played_example_says_its_pages_are_not_saved_on_this_laptop(tmp_path):
+    """`sources/` is never synced: a copy made by playing the saved example holds none of the example's pages."""
+    from gatekeeper.pagedata import PageData
+    from gatekeeper.session import play
+    root = tmp_path / "root"
+    play(ROOT / "demo" / "sessions" / "example", root, out=lambda line: None)
+    with PageData(root / "maya") as data:
+        sources = data.event()["event"]["sources"]
+    assert sources and all(s["saved"] is False for s in sources)
+    assert not (root / "maya" / "sources").exists()
+    # the same copy with a page saved under its hash says so for that source only
+    sha = sources[0]["sha256"]
+    (root / "maya" / "sources").mkdir()
+    (root / "maya" / "sources" / f"{sha}.txt").write_text("not the page", encoding="utf-8")
+    with PageData(root / "maya") as data:
+        assert [s["saved"] for s in data.event()["event"]["sources"]] == [False] * len(sources)

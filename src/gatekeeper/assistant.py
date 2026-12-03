@@ -554,13 +554,17 @@ def _save_event(folder: Path, record: dict) -> None:
         raise
 
 
-def suggest_event(copy_dir, pasted: str, person: str = "") -> dict:
-    """Read ONE pasted page and save what it says, in `copy_dir/suggestions/`; returns the saved record.
+def event_running(sid: str) -> bool:
+    """True while an event suggestion's call is running in this process."""
+    with _event_lock:
+        return sid in _event_writing
 
-    Needs no idea, version or part. Runs on the person's own key only. Refused before anything is saved
-    (SuggestionError, one plain line): no own key, a paste that is empty, broken or over 60,000 characters,
-    or three already being written (EventBusy). Otherwise the record's `status` is `ready` (`suggestion`
-    holds what validate_event kept) or `failed` (`reason`)."""
+
+def begin_event(copy_dir, pasted: str, person: str = "") -> dict:
+    """The checks and the first save of an event suggestion: returns the record, `status` "writing", and
+    counts it among those being written until `finish_event` ends. Raises SuggestionError (one plain line)
+    for no own key, a paste that is empty, broken or over 60,000 characters, or EventBusy when three are
+    already being written. Nothing is asked of the model here."""
     if _key() == "":
         raise SuggestionError(NEEDS_KEY if source() == "relay" else "No assistant is connected: this "
                               "page server has no ANTHROPIC_API_KEY.")
@@ -585,6 +589,14 @@ def suggest_event(copy_dir, pasted: str, person: str = "") -> dict:
         except OSError:
             raise SuggestionError("The suggestion could not be written to the suggestions folder.") from None
         _event_writing.add(sid)
+    return record
+
+
+def finish_event(copy_dir, record: dict) -> dict:
+    """The model's call for a record `begin_event` made: asks, validates, saves the end state (`ready` with
+    `suggestion`, or `failed` with `reason`) and returns it. Always ends the record's "being written"."""
+    folder = Path(copy_dir) / "suggestions"
+    sid, pasted = record["id"], record["pasted"]
     try:
         try:
             raw = _anthropic_answer(event_body(pasted))
@@ -610,3 +622,13 @@ def suggest_event(copy_dir, pasted: str, person: str = "") -> dict:
     finally:
         with _event_lock:
             _event_writing.discard(sid)
+
+
+def suggest_event(copy_dir, pasted: str, person: str = "") -> dict:
+    """Read ONE pasted page and save what it says, in `copy_dir/suggestions/`; returns the saved record.
+
+    Needs no idea, version or part. Runs on the person's own key only, on the caller's thread (the page
+    server uses `begin_event` and `finish_event` instead, the second on a thread of its own). Refused
+    before anything is saved as `begin_event` says. Otherwise the record's `status` is `ready`
+    (`suggestion` holds what validate_event kept) or `failed` (`reason`)."""
+    return finish_event(copy_dir, begin_event(copy_dir, pasted, person))

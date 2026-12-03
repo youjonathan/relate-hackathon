@@ -7,6 +7,7 @@ thing folded: a run of it, a no-break space included, counts as one space.
 
 import hashlib
 import re
+import unicodedata
 from datetime import datetime, timedelta
 
 PASTE_MAX = 60000    # characters in a pasted page
@@ -81,7 +82,10 @@ def sha256_text(paste: str) -> str:
 
 
 def name_ok(name) -> bool:
-    """A name: text, not empty, at most NAME_MAX characters, one line, no `|`."""
+    """A name: text, not empty, at most NAME_MAX characters, one line, no `|`, and no control or format
+    character (Unicode categories Cc and Cf: a tab, a zero-width space, a bidi mark)."""
     if not isinstance(name, str) or not name.strip() or len(name) > NAME_MAX or "|" in name:
         return False
-    return len(name.splitlines()) == 1 and not any(c in name for c in "\n\r\x0b\x0c\x85  ")
+    if any(unicodedata.category(c) in ("Cc", "Cf") or c in "\u2028\u2029" for c in name):
+        return False
+    return len(name.splitlines()) == 1

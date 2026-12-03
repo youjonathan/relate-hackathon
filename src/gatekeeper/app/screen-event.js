@@ -2,8 +2,9 @@
 // each scoring line with its points and what answers it, and each required submission item with the demo steps
 // that show it, all in the page's own words; lets a person paste the page, check the lines against it and sign the
 // event with their passkey; and mark which part answers which scoring line and which demo step shows which item.
-// It reads GET /api/event and GET /api/assistant and writes through POST /api/event/suggest, /api/event/drafts and
-// /api/answers/drafts, then App.signDraft. Text from the graph or the page is set as text, never as markup.
+// It reads GET /api/event and GET /api/assistant and writes through POST /api/event/suggest (answered at once; the
+// screen asks GET /api/event/suggest/<id> until the suggestion is ready), /api/event/drafts and /api/answers/drafts,
+// then App.signDraft. Text from the graph or the page is set as text, never as markup.
 // A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -11,6 +12,7 @@
   var U = App.util;
   var esc = U.esc, ico = U.ico, ICON = U.ICON, plural = U.plural, personName = U.personName;
 
+  var SUGGEST_EVERY_MS = 1500;      // a suggestion being written is asked about this often
   var EVERY_MS = 3000;              // the event answer is read again this often while the screen is shown
   var MAX_SOURCES = 5, MAX_LINES = 30, MAX_ITEMS = 30, MAX_MARKS = 100;   // the limits docs/event.md gives
   var PASTE_MAX = 60000, WORDS_MAX = 2000, NAME_MAX = 200;                // and docs/assistant.md
@@ -42,12 +44,20 @@
     return 'UTC' + (off < 0 ? '-' : '+') + h + (m ? ':' + pad(m) : '');
   }
   function mine(iso) { return when(iso) + ' (' + zone() + ')'; }
+  // The white space eventtext.normal folds: Python's str.split() set (not JavaScript's \s, which has U+FEFF and
+  // lacks U+001C to U+001F and U+0085).
+  var WS = '\\t\\n\\v\\f\\r\\u001c-\\u001f \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000';
+  var WS_RUN = new RegExp('[' + WS + ']+'), WS_LEAD = new RegExp('^[' + WS + ']+'), WS_TRAIL = new RegExp('[' + WS + ']+$');
+  var INVISIBLE = /[\p{Cc}\p{Cf}]/u;   // a name may hold none (eventtext.name_ok)
+  function localTimes(t) {   // a UTC time inside a server line is shown as the person's own time
+    return String(t == null ? '' : t).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, function (m) { return when(m) ? mine(m) : m; });
+  }
   function oneLine(t) { return String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' '); }
-  function normal(t) { return String(t == null ? '' : t).split(/\s+/).filter(Boolean).join(' '); }
+  function normal(t) { return String(t == null ? '' : t).split(WS_RUN).filter(Boolean).join(' '); }
   function cleanItem(t) {   // a leading checklist box and the white space after it are dropped
-    t = String(t == null ? '' : t).replace(/^\s+/, '');
+    t = String(t == null ? '' : t).replace(WS_LEAD, '');
     if (t.charAt(0) === BOX) t = t.slice(1);
-    return t.trim();
+    return t.replace(WS_LEAD, '').replace(WS_TRAIL, '');
   }
   function found(paste, words) {   // the words, once normal, are not empty and occur in the normal paste
     var w = normal(words);
@@ -100,7 +110,7 @@
         h += '<div class="ev-det ev-none">Nothing answers it.</div>';
       }
       (l.not_counting || []).forEach(function (n) {
-        h += '<div class="ev-det t3">A mark on \u201c' + esc(n.title) + '\u201d does not count: ' + esc(n.why) + '.</div>';
+        h += '<div class="ev-det t3">A mark on \u201c' + esc(n.title) + '\u201d does not count: ' + esc(localTimes(n.why)) + '.</div>';
       });
       h += '</div></div>';
     });
@@ -116,7 +126,7 @@
         h += '<div class="ev-det ev-none">Nothing in the record shows it yet.</div>';
       }
       (it.not_counting || []).forEach(function (n) {
-        h += '<div class="ev-det t3">A mark on \u201c' + esc(n.title) + '\u201d does not count: ' + esc(n.why) + '.</div>';
+        h += '<div class="ev-det t3">A mark on \u201c' + esc(n.title) + '\u201d does not count: ' + esc(localTimes(n.why)) + '.</div>';
       });
       h += '</div></div>';
     });
@@ -150,7 +160,8 @@
     if (e) {
       ed.name = e.name; ed.words = e.deadline_words || ''; ed.utc = e.deadline || '';
       (e.sources || []).forEach(function (s) {
-        ed.sources.push({ key: s.key, address: s.address || '', read: s.read, paste: null, sha256: s.sha256, busy: false });
+        var kept = s.saved !== false;   // an answer that says nothing about it is read as saved
+        ed.sources.push({ key: s.key, address: s.address || '', read: s.read, paste: kept ? null : '', sha256: kept ? s.sha256 : null, busy: false, unsaved: !kept });
       });
       (S.ans.lines || []).forEach(function (l) {
         ed.lines.push({ key: S.nextKey++, id: l.id, source: l.source, name: l.name, points: String(l.points), words: l.words,
@@ -199,6 +210,7 @@
     var ed = S.ed;
     if (ed.name.trim() === '') return 'The event has no name yet. Copy it from the page.';
     if (ed.name.length > NAME_MAX) return 'The name is longer than ' + NAME_MAX + ' characters.';
+    if (INVISIBLE.test(ed.name)) return 'The name has a character that cannot be seen. Copy it from the page again.';
     var i;
     for (i = 0; i < ed.sources.length; i++) {
       var s = ed.sources[i];
@@ -212,6 +224,7 @@
       var l = ed.lines[i];
       if (l.words.trim() === '' || l.name.trim() === '' || l.points.trim() === '') return 'Scoring line ' + (i + 1) + ' needs its words, its name and its points.';
       if (l.words.length > WORDS_MAX) return 'Scoring line ' + (i + 1) + ' is longer than ' + WORDS_MAX + ' characters.';
+      if (INVISIBLE.test(l.name)) return 'Scoring line ' + (i + 1) + ': the name has a character that cannot be seen. Copy it from the page again.';
       var p = lineProblem(ed, l);
       if (p) return 'Scoring line ' + (i + 1) + ': ' + p;
     }
@@ -264,30 +277,45 @@
       .then(function () { ed.busy = false; if (S && S.ed === ed) render(); });
   }
 
+  function fillFrom(ed, key, b) {   // the suggestion's rows join the editor's; a row already there is skipped
+    ed.lines = ed.lines.filter(function (l) { return l.words.trim() !== '' || l.name.trim() !== '' || l.points.trim() !== ''; });
+    ed.items = ed.items.filter(function (i) { return i.words.trim() !== ''; });
+    if (ed.name.trim() === '' && b.name) ed.name = b.name;
+    if (ed.words.trim() === '' && b.deadline) { ed.words = b.deadline.words; ed.utc = b.deadline.utc || ''; }
+    (b.lines || []).forEach(function (l) {
+      if (ed.lines.some(function (x) { return x.source === key && normal(x.words) === normal(l.words); })) return;
+      if (ed.lines.length < MAX_LINES) ed.lines.push({ key: S.nextKey++, id: null, source: key, name: l.name, points: String(l.points), words: l.words, orig: null });
+    });
+    (b.items || []).forEach(function (i) {
+      if (ed.items.some(function (x) { return x.source === key && cleanItem(x.words) === i.words; })) return;
+      if (ed.items.length < MAX_ITEMS) ed.items.push({ key: S.nextKey++, id: null, source: key, words: i.words, orig: null });
+    });
+    ed.left = b.left_out || [];
+    ed.foot = 'The assistant\u2019s lines are filled in below. Check each one against the page before you sign.';
+  }
+
   function suggest(key) {
     var ed = S && S.ed, s = ed && srcByKey(key);
     if (!s || s.busy || s.paste === null || s.paste.trim() === '') return;
     s.busy = true; ed.foot = null;
     render();
+    function done() { s.busy = false; if (S && S.ed === ed) render(); }
+    // the server answers at once with an id, then the suggestion is asked for until it is written
+    function ask(id) {
+      if (!S || S.ed !== ed) { s.busy = false; return; }
+      App.get('/api/event/suggest/' + encodeURIComponent(id)).then(function (b) {
+        if (!S || S.ed !== ed) { s.busy = false; return; }
+        if (b && b.status === 'writing') { setTimeout(function () { ask(id); }, SUGGEST_EVERY_MS); return; }
+        if (b && b.ok && b.status === 'ready') fillFrom(ed, key, b);
+        else ed.foot = b && b.status === 'failed' && b.reason ? String(b.reason) : 'The suggestion could not be read.';
+        done();
+      }, function (e) { ed.foot = String(e && e.message || '') || 'The server could not be reached.'; done(); });
+    }
     App.post('/api/event/suggest', { source: key, paste: s.paste }).then(function (r) {
       var b = r.body;
-      if (r.status !== 200 || !b || !b.ok) { ed.foot = refusal(r); return; }
-      ed.lines = ed.lines.filter(function (l) { return l.words.trim() !== '' || l.name.trim() !== '' || l.points.trim() !== ''; });
-      ed.items = ed.items.filter(function (i) { return i.words.trim() !== ''; });
-      if (ed.name.trim() === '' && b.name) ed.name = b.name;
-      if (ed.words.trim() === '' && b.deadline) { ed.words = b.deadline.words; ed.utc = b.deadline.utc || ''; }
-      (b.lines || []).forEach(function (l) {
-        if (ed.lines.some(function (x) { return x.source === key && normal(x.words) === normal(l.words); })) return;
-        if (ed.lines.length < MAX_LINES) ed.lines.push({ key: S.nextKey++, id: null, source: key, name: l.name, points: String(l.points), words: l.words, orig: null });
-      });
-      (b.items || []).forEach(function (i) {
-        if (ed.items.some(function (x) { return x.source === key && cleanItem(x.words) === i.words; })) return;
-        if (ed.items.length < MAX_ITEMS) ed.items.push({ key: S.nextKey++, id: null, source: key, words: i.words, orig: null });
-      });
-      ed.left = b.left_out || [];
-      ed.foot = 'The assistant\u2019s lines are filled in below. Check each one against the page before you sign.';
-    }, function () { ed.foot = 'The server could not be reached.'; })
-      .then(function () { s.busy = false; if (S && S.ed === ed) render(); });
+      if (r.status !== 202 || !b || !b.ok || !b.id) { ed.foot = refusal(r); done(); return; }
+      ask(b.id);
+    }, function () { ed.foot = 'The server could not be reached.'; done(); });
   }
 
   function parseEvent(text) {   // the statement read back, or null
@@ -329,6 +357,7 @@
       h += '<div class="s12 t2 ev-note">This page is saved on this laptop (read ' + esc(s.read) + '). Lines from it are checked by the server when you press Review and sign.</div>' +
         '<div class="acts">' + btn('Paste this page again', 'src-repaste', ' data-key="' + esc(s.key) + '"', 'sm') + '</div>';
     } else {
+      if (s.unsaved && s.paste.trim() === '') h += '<div class="s12 t2 ev-note">This page is not saved on this laptop; paste it again to check new lines.</div>';
       h += '<textarea class="ev-in ev-paste" rows="4" data-f="paste:' + esc(s.key) + '" placeholder="Paste the hackathon\u2019s page here" maxlength="' + PASTE_MAX + '">' + esc(s.paste) + '</textarea>';
     }
     h += '<div class="ev-two"><label class="s12 t2">Address<input class="ev-in" type="text" data-f="address:' + esc(s.key) + '" value="' + esc(s.address) +
@@ -499,6 +528,12 @@
     return { person: o.person, replaces: o.replaces, marks: o.marks.map(function (m) { var at = String(m).indexOf('|'); return [String(m).slice(0, at), String(m).slice(at + 1)]; }) };
   }
 
+  function markBody(list) {   // the idea the screen shows goes with the marks (a copy with two ideas needs it)
+    var idea = (S.ans && S.ans.idea) || S.idea, o = { marks: list };
+    if (idea) o.idea = idea;
+    return o;
+  }
+
   function reviewMarks() {
     var mk = S && S.mk;
     if (!mk || mk.busy) return;
@@ -506,7 +541,7 @@
     if (list.length > MAX_MARKS) return;
     mk.busy = true; mk.foot = null;
     render();
-    App.post('/api/answers/drafts', { marks: list }).then(function (r) {
+    App.post('/api/answers/drafts', markBody(list)).then(function (r) {
       if (r.status === 201 && r.body && r.body.id && typeof r.body.statement === 'string') {
         mk.draft = { id: r.body.id, statement: r.body.statement }; S.mode = 'marks-review';
       } else mk.foot = refusal(r);
@@ -634,7 +669,7 @@
     var ed = S.ed, i = f.indexOf(':'), name = i < 0 ? f : f.slice(0, i), key = i < 0 ? null : f.slice(i + 1);
     var v = t.value == null ? '' : String(t.value), l = key != null ? lineByKey(key) : null, it = key != null ? itemByKey(key) : null, s = key != null ? srcByKey(key) : null;
     if (name === 'name') ed.name = oneLine(v);
-    else if (name === 'words') ed.words = oneLine(v);
+    else if (name === 'words') { var w = oneLine(v); if (normal(w) !== normal(ed.words)) ed.utc = ''; ed.words = w; }   // the old UTC time is not the new words'
     else if (name === 'utc') ed.utc = oneLine(v);
     else if (name === 'paste' && s) s.paste = v;
     else if (name === 'address' && s) s.address = oneLine(v);

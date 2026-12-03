@@ -9,6 +9,7 @@ read only. Every answer says how much it covers.
 import asyncio
 import json
 import os
+import re
 import shutil
 import threading
 import tomllib
@@ -17,7 +18,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import demostate, eventstate, saidback
+from . import demostate, eventstate, eventtext, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -340,9 +341,22 @@ class PageData:
                 raise eventstate.EventStateError(str(e)) from None
             except (OSError, ValueError) as e:
                 raise PageDataError(f"the change log cannot be read: {e}") from None
+            if state["event"]:  # `saved`: this laptop holds the page (`sources/` is never synced)
+                for src in state["event"]["sources"]:
+                    src["saved"] = self._source_saved(src["sha256"])
             return {"ok": True, "idea": state["idea"], "person": person, **{
                 k: v for k, v in state.items() if k != "idea"}}
         return self._read(ask)
+
+    def _source_saved(self, sha: str) -> bool:
+        """True when `sources/<sha>.txt` is in this copy folder and is the page that hash names."""
+        if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
+            return False
+        try:
+            text = (self.root / "sources" / f"{sha}.txt").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return False
+        return eventtext.sha256_text(text) == sha
 
     def close(self) -> None:
         self._closed = True

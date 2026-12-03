@@ -142,3 +142,13 @@ def test_name_ok():
     assert ok("Relate and connected context") and ok("x" * 200)
     assert not ok("x" * 201) and not ok("a|b") and not ok("a\nb") and not ok("a b")
     assert not ok("") and not ok("  ") and not ok(None) and not ok(5)
+
+
+def test_name_ok_refuses_every_control_and_format_character():
+    ok = eventtext.name_ok
+    for c in ["\t", "\x00", "\x1b", "\x7f", "\x85", "\x1c", "\u200b", "\u200d", "\ufeff", "\u202e", "\u2060", "\u00ad",
+              "\u2028", "\u2029"]:
+        assert not ok("Relate" + c), repr(c)
+        assert not ok(c + "Relate"), repr(c)
+        assert not ok("Rel" + c + "ate"), repr(c)
+    assert ok("Relate by Neo4j: \u00e9t\u00e9 \u2014 24\u00a0hours") and ok("\u4e2d\u6587\u540d")
