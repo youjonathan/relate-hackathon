@@ -13,7 +13,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import changes, demo, labels, sorting
+from . import changes, demo, event, labels, sorting
 from .records import saw
 
 BROKEN = "broken by a cut"
@@ -72,6 +72,12 @@ DROPPED_BY = (
     "MATCH (v:Version)-[:DROPS]->(d:Choice) WHERE d.id IN $ids OPTIONAL MATCH (v)-[:SIGNED_BY]->(p:Person) "
     "RETURN d.id AS part, v.id AS version, v.at AS at, p.name AS signer ORDER BY part, at, version")
 
+# the current event's deadline (docs/event-check.md): the Event no Event replaces (`event.CURRENT_EVENTS`,
+# newest `at` on a fork), then its deadline and the page's own words for it
+EVENT_DEADLINE = (
+    "MATCH (e:Event {id: $e}) RETURN e.id AS id, e.name AS name, e.deadline AS deadline, "
+    "e.deadline_words AS words")
+
 PART_TITLES = "MATCH (c:Choice) WHERE c.id IN $ids RETURN c.id AS id, c.title AS title"
 
 FILE_PATHS = "MATCH (f:File) WHERE f.id IN $ids RETURN f.id AS id, f.path AS path"
@@ -93,6 +99,7 @@ LIVE_STEP_CUT = (
 ONE_LINK = (NESTED_STEP, NEEDS_OUT, UP_STEP)
 
 READ_QUERIES = {
+    "current_events": event.CURRENT_EVENTS, "event_deadline": EVENT_DEADLINE,
     "ideas": IDEAS, "idea_versions": IDEA_VERSIONS, "current_demos": demo.CURRENT_DEMOS,
     "demo_facts": DEMO_FACTS, "demo_steps": DEMO_STEPS, "runs": RUNS, "live_step": sorting.LIVE_STEP,
     "live_step_cut": LIVE_STEP_CUT, "nested_step": NESTED_STEP, "needs_out": NEEDS_OUT,
@@ -191,30 +198,54 @@ def _span(minutes: float) -> str:
     return f"{h:g} " + ("hour" if h == 1 else "hours")
 
 
-def deadline_line(deadline: str | None, now) -> dict:
-    """`{"at", "hours_left", "minutes_left", "seconds_left", "passed", "span", "line"}`: the demo's
-    deadline and the time left to it from `now`. `seconds_left` is exact and negative once the
+def deadline_line(deadline: str | None, now, event: dict | None = None) -> dict:
+    """`{"at", "hours_left", "minutes_left", "seconds_left", "passed", "span", "line", "source",
+    "words"}`: the deadline and the time left to it from `now`. The deadline is the current event's
+    when the copy has one (`event` is `{"deadline", "words"}` from `event_deadline`; `source` is
+    "event" and `words` the page's own words, and the line says them: "Deadline Dec 11, 2026 @
+    6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left."); only when no event is signed is it the
+    demo's own `deadline` (`source` "demo"); with neither the line is "No deadline is set." and
+    `source` and `words` are None. `seconds_left` is exact and negative once the
     deadline has passed; `passed` says whether it has (`seconds_left < 0`, so at the very second it
     is not yet passed); `span` is the length of time in words ("less than a minute", "5 minutes",
     "2.5 hours"), the same words whether it is left or ago, and `line` is the sentence made from them.
     The screen says `span` and `passed` as they are, so the command and the screen never differ.
     `hours_left` and `minutes_left` are rounded (to a tenth of an hour, to a minute), so they are 0
     for a while on either side of the deadline: use `passed` and `seconds_left` for which side it is
-    on. All but `line` are None when there is no deadline or it cannot be read."""
+    on. All but `line`, `source` and `words` are None when there is no deadline or it cannot be read."""
     none = {"at": None, "hours_left": None, "minutes_left": None, "seconds_left": None, "passed": None,
-            "span": None}
+            "span": None, "source": None, "words": None}
+    source, words = None, None
+    if event is not None:
+        deadline, words, source = event.get("deadline"), event.get("words") or None, "event"
+    elif deadline:
+        source = "demo"
     if not deadline:
-        return {**none, "line": "No deadline is set for this demo."}
+        return {**none, "line": "No deadline is set."}
+    name = f"{words} ({deadline})" if words else deadline
     due = _epoch(deadline)
     if due is None:
-        return {**none, "at": deadline, "line": f"Deadline {deadline} (not a time I can read)."}
+        return {**none, "at": deadline, "source": source, "words": words,
+                "line": f"Deadline {name} (not a time I can read)."}
     seconds = due - _as_datetime(now).timestamp()
     minutes = seconds / 60
     passed = seconds < 0
     span = _span(abs(minutes))
-    line = f"Deadline {deadline}: passed {span} ago." if passed else f"Deadline {deadline}: {span} left."
+    line = f"Deadline {name}: passed {span} ago." if passed else f"Deadline {name}: {span} left."
     return {"at": deadline, "hours_left": round(minutes / 60, 1) or 0.0, "minutes_left": round(minutes),
-            "seconds_left": round(seconds), "passed": passed, "span": span, "line": line}
+            "seconds_left": round(seconds), "passed": passed, "span": span, "line": line,
+            "source": source, "words": words}
+
+
+def event_deadline(reader) -> dict | None:
+    """The current event's `{"id", "name", "deadline", "words"}` (the deadline text is "" when the
+    event has none), or None when the copy has no event. A copy whose graph has no Event gives None."""
+    current = demo.pick_current(reader(event.CURRENT_EVENTS))
+    if current is None:
+        return None
+    [row] = reader(EVENT_DEADLINE, {"e": current})
+    return {"id": row["id"], "name": row["name"], "deadline": row["deadline"] or "",
+            "words": row["words"] or ""}
 
 
 # ---- the graph -----------------------------------------------------------------------------
@@ -788,7 +819,7 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
     else:
         files = {"compared": False, "folders": [], "line": "This laptop's files were not compared: no project folder was given."}
     return {"idea": graph.idea, "demo": {"id": graph.demo["id"], "at": graph.demo["at"], "signer": graph.demo["signer"]},
-            "deadline": deadline_line(graph.demo["deadline"], now), "steps": out, "files": files,
+            "deadline": deadline_line(graph.demo["deadline"], now, event_deadline(reader)), "steps": out, "files": files,
             "cannot_see": list(CANNOT_SEE), "queries": reader.queries(), "reads": reader.reads,
             "other_sources": other, "project": str(project) if project is not None else None}
 
