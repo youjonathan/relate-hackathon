@@ -260,6 +260,8 @@ def main():
             page.wait_for_selector("text=Waiting to be admitted.")
             check("cannot show which key is yours" not in page.inner_text(".nw-pk1") and "Another request" not in page.inner_text(".nw-pk1"),
                   "the page labels its own key's fingerprint as the person's and sees no other request")
+            team = page.evaluate("() => { const d = document.querySelector('.nw-team'); return d ? d.open : null }")
+            check(team is False, "the team's three commands are folded away (a closed disclosure)")
             page.screenshot(path=str(out / "start-passkey.png"))
             r.expect("Does the page show the same fingerprint? (yes/no)")
             shown = re.search(r"has the fingerprint:\s+(.+)", r.seen)
