@@ -57,13 +57,12 @@
   }
 
   // ---- the answer, in words ----
+  // The one deadline line, in the server's own words, so this screen and Product say the same thing.
   function deadlineLine(dl) {
     if (!dl) return '';
-    if (!dl.at) return 'No deadline is set for this demo.';
-    if (dl.span == null || dl.passed == null) return esc(dl.line || '');   // the server's own words, as they are
-    if (!dl.passed) return '<b>' + esc(dl.span) + ' left</b> to the demo deadline, ' + esc(when(dl.at)) + '.';
-    return 'The demo deadline passed <b>' + esc(dl.span) + ' ago</b> (' + esc(when(dl.at)) + ').';
+    return esc(dl.line || 'No deadline is set.');
   }
+  function eventDeadline() { var d = demo(); return !!(d && d.deadline && d.deadline.source === 'event'); }
 
   var SOURCE = { 'the change log': 'from the change log',
     "on this laptop, by the file's modification time": "from this laptop's files, by each file's modification time" };
@@ -294,7 +293,7 @@
       return { key: S.nextKey++, id: st.id, text: st.text, parts: ids.slice(), origText: st.text, origParts: ids.slice() };
     }) : [blankStep()];
     var at = d && d.deadline && d.deadline.at ? d.deadline.at : '';
-    S.ed = { steps: steps, deadline: localOf(at), deadlineText: at, deadlineEdited: false, draft: null, busy: false, foot: null, mode: 'edit' };
+    S.ed = { steps: steps, deadline: localOf(at), deadlineText: at, fromEvent: !!(d && d.deadline && d.deadline.source === 'event'), deadlineEdited: false, draft: null, busy: false, foot: null, mode: 'edit' };
     S.run = null;
     S.mode = 'edit';
     render();
@@ -313,6 +312,7 @@
       if (st.id && !changedStep(st)) o.id = st.id;
       return o;
     });
+    if (S.ed.fromEvent) return { steps: steps, deadline: '' };   // the event's deadline is the deadline
     return { steps: steps, deadline: S.ed.deadlineEdited ? utcOf(S.ed.deadline) : S.ed.deadlineText };
   }
 
@@ -327,7 +327,7 @@
       if (!st.parts.length) return 'Step ' + n + ' shows no part yet. Pick at least one.';
       if (st.parts.length > MAX_PARTS) return 'Step ' + n + ' shows more than ' + MAX_PARTS + ' parts.';
     }
-    if (S.ed.deadlineEdited && utcOf(S.ed.deadline) === null) return 'The deadline is not a time this page can read.';
+    if (!S.ed.fromEvent && S.ed.deadlineEdited && utcOf(S.ed.deadline) === null) return 'The deadline is not a time this page can read.';
     return null;
   }
 
@@ -409,9 +409,14 @@
       h += '</div></div>';
     });
     h += '</div><div class="acts dm-acts"><span class="btn' + (ed.steps.length >= MAX_STEPS ? ' off' : '') + '" data-dm="ed-add">' + ico(ICON.plus) + 'Add a step</span></div>';
-    h += '<div class="dm-dlrow"><label class="s12 t2" for="dm-deadline">Deadline (your time)</label>' +
-      '<input class="dm-in dm-date" id="dm-deadline" type="datetime-local" data-f="deadline" value="' + esc(ed.deadline) + '">' +
-      '<span class="btn sm ghost' + (ed.deadline === '' ? ' off' : '') + '" data-dm="ed-deadline-clear">No deadline</span></div>';
+    if (ed.fromEvent) {
+      h += '<div class="dm-dlrow"><span class="s12 t2 dm-evdl">The deadline is the event\'s, so it is not asked here. ' +
+        '<span class="lk dm-link" data-go="#/event">See the event</span></span></div>';
+    } else {
+      h += '<div class="dm-dlrow"><label class="s12 t2" for="dm-deadline">Deadline (your time)</label>' +
+        '<input class="dm-in dm-date" id="dm-deadline" type="datetime-local" data-f="deadline" value="' + esc(ed.deadline) + '">' +
+        '<span class="btn sm ghost' + (ed.deadline === '' ? ' off' : '') + '" data-dm="ed-deadline-clear">No deadline</span></div>';
+    }
     if (ed.foot) h += '<div class="note dm-warn dm-foot">' + esc(ed.foot) + '</div>';
     h += '<div class="acts dm-bar"><span class="btn pri' + (ed.busy ? ' off' : '') + '" data-dm="ed-review">' + (ed.busy ? SPIN : '') + 'Review and sign</span>' +
       '<span class="btn ghost" data-dm="ed-cancel">Cancel<kbd>Esc</kbd></span></div>';
@@ -430,7 +435,7 @@
           (known[s.id] ? '<span class="tag">Same step, keeps its runs</span>' : '<span class="tag">New step, starts as Never run</span>') + '</div>' +
           partsHtml(s.parts.map(function (id) { return { id: id, title: titleOf(id) }; })) + '</div></div>';
       });
-      h += '</div><div class="dm-dl">' + (p.deadline === '' ? 'No deadline is set.' : 'Deadline: ' + esc(when(p.deadline)) + ' (' + esc(p.deadline) + ').') + '</div>';
+      h += '</div><div class="dm-dl">' + (p.deadline === '' ? (eventDeadline() ? 'The deadline is the event\'s.' : 'No deadline is set.') : 'Deadline: ' + esc(when(p.deadline)) + ' (' + esc(p.deadline) + ').') + '</div>';
     } else {
       h += '<div class="note dm-warn">This page could not read the statement, so nothing can be signed. The exact text is below.</div>';
     }

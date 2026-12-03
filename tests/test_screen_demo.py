@@ -257,24 +257,37 @@ def dl(span, passed, seconds, **kw):
                  "passed": passed, "span": span, "line": "x"}, **kw)
 
 
-def test_the_deadline_line_set_unset_passed_and_unreadable():
-    assert "129.3 hours left to the demo deadline, 5 Dec, 17:00." in text(run()["screen"])
-    unset = {"at": None, "hours_left": None, "line": "No deadline is set for this demo."}
-    assert "No deadline is set for this demo." in text(run(answer(deadline=unset))["screen"])
-    passed = dl("2.5 hours", True, -9000, at="2026-11-28T09:00:00Z")
-    assert "The demo deadline passed 2.5 hours ago (28 Nov, 09:00)." in text(run(answer(deadline=passed))["screen"])
-    assert "The demo deadline passed 2 minutes ago (5 Dec, 17:00)." in text(run(answer(deadline=dl("2 minutes", True, -120)))["screen"])
-    assert "17 minutes left to the demo deadline" in text(run(answer(deadline=dl("17 minutes", False, 1020)))["screen"])
-    odd = {"at": "soon", "hours_left": None, "line": "Deadline soon (not a time I can read)."}
-    assert "Deadline soon (not a time I can read)." in text(run(answer(deadline=odd))["screen"])
+def test_the_deadline_line_is_the_servers_line_in_all_three_sources():
+    ev = dict(DEADLINE, source="event", line="Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left.")
+    assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in text(run(answer(deadline=ev))["screen"])
+    own = dict(DEADLINE, source="demo")
+    assert DEADLINE["line"] in text(run(answer(deadline=own))["screen"])
+    none = {"at": None, "hours_left": None, "source": None, "line": "No deadline is set."}
+    t = text(run(answer(deadline=none))["screen"])
+    assert "No deadline is set." in t and "for this demo" not in t
+    passed = dl("2.5 hours", True, -9000, source="event", line="The deadline passed 2.5 hours ago.")
+    assert "The deadline passed 2.5 hours ago." in text(run(answer(deadline=passed))["screen"])
 
 
-def test_the_deadline_screen_says_the_servers_words_near_the_moment():
-    # 20 seconds after: passed; 40 seconds before: less than a minute (never "1 minute"); rounded fields do not decide
-    after = text(run(answer(deadline=dl("less than a minute", True, -20)))["screen"])
-    assert "passed less than a minute ago" in after and "left to the demo deadline" not in after
-    before = text(run(answer(deadline=dl("less than a minute", False, 40, minutes_left=1)))["screen"])
-    assert "less than a minute left to the demo deadline" in before and "1 minute" not in before
+def open_editor_with(deadline):
+    return run_app(spec(answer(deadline=deadline), [click("edit")]), SCREEN)
+
+
+def test_the_editor_hides_its_deadline_field_when_the_event_sets_it_and_keeps_it_otherwise():
+    ev = dict(DEADLINE, source="event")
+    t = open_editor_with(ev)["screen"]
+    assert 'id="dm-deadline"' not in t and "ed-deadline-clear" not in t
+    assert "The deadline is the event&#39;s" in t and 'data-go="#/event"' in t
+    for src in ("demo", None):
+        t = open_editor_with(dict(DEADLINE, source=src))["screen"]
+        assert 'id="dm-deadline"' in t and "ed-deadline-clear" in t and "the event&#39;s" not in t
+
+
+def test_an_event_deadline_is_sent_as_empty_from_the_editor():
+    s = spec(answer(deadline=dict(DEADLINE, source="event")))
+    s["answers"]["/api/demo/drafts"] = DRAFT_ANSWER
+    s["steps"] = [click("edit"), click("ed-review")]
+    assert draft_body(run_app(s, SCREEN))["deadline"] == ""
 
 
 # ---- "I ran it and it worked" ----
