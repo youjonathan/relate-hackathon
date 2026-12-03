@@ -85,7 +85,8 @@ class AlwaysOn:
         self._ops = {"status": self._op_status, "submit": self._op_submit,
                      "change": self._op_change, "preview": self._op_preview,
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
-                     "start": self._op_start, "choice": self._op_choice}
+                     "start": self._op_start, "choice": self._op_choice,
+                     "heard": self._op_heard}
 
     # -- state file --
 
@@ -376,11 +377,13 @@ class AlwaysOn:
             return _error('"since" is a change number or nothing')
         from . import hooks  # the one place the answer's shape is made, shared with the hook's old path
 
+        say_back = hooks.may_say_back(self.copy.kinds, self.gk._book.current(self.helper))
+
         def read(conn, last):
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view}
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:
@@ -399,6 +402,17 @@ class AlwaysOn:
         from . import sorting
         return self._read(lambda conn, last: {"ok": True, "found": bool(sorting.run(
             conn, "MATCH (c:Choice {id: $id}) RETURN c.id AS id", {"id": choice}))})
+
+    def _op_heard(self, request) -> dict:
+        """Whether an Agent has heard a version: a Heard item it HEARD that is OF the version. The
+        say-back command asks before it records a line. Never writes."""
+        agent, version = request.get("agent"), request.get("version")
+        if not isinstance(agent, str) or not agent or not isinstance(version, str) or not version:
+            return _error('this needs an "agent" and a "version" (text)')
+        from . import hooks, sorting
+        hid = hooks.heard_item_id(self.copy.name, agent, version)
+        return self._read(lambda conn, last: {"ok": True, "heard": bool(sorting.run(
+            conn, hooks.HEARD_QUERY, {"a": agent, "h": hid, "v": version}))})
 
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}

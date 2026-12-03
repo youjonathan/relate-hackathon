@@ -14,13 +14,17 @@ Maya first signed "Volunteers pick food-bank shifts on a calendar, in an app." T
 - **Has not heard (0 of 5):** all five have heard version 2 by the end of the example.
 - **Heard late (1 of 5):** theo-codex-1 heard version 2 at 11:08:00, six minutes after Maya signed it at 11:02:00; the other four heard seven seconds after. A hearing 30 seconds or more after the signing counts as late. The example ends with that one helper hearing six minutes late.
 
-For each answer the report prints the path the change travels, from the version to the helper, and the Cypher query that found it. Stop, warned, carry on, not heard and heard late overlap (one helper can be in two of them), so the counts add to more than 5; each count is "of 5 helpers".
+- **Said back (2 of 5):** two of the helpers that heard version 2 each record one line in their own words saying what it means for their task. priya-claude (11:02:19): "Drag-to-swap went with Calendar view, so my task is gone; I am stopping and leaving its files as they are." priya-claude-2 (11:02:24): "The dashboard stays, but Google sign-in is gone; I am taking the sign-in check out of app.py and listing volunteers by phone number." The two Claude Code helpers on Priya's laptop say back; the Codex and OpenCode helpers say nothing, as the say-back command exists for Claude Code helpers only. A helper that heard and said nothing is not listed.
+
+The two lines are written by the example's script (`demo/sessions/make_example.py`), not by a real helper. They are recorded through Priya's gatekeeper like every other record in the example.
+
+For each answer the report prints the path the change travels, from the version to the helper, and the Cypher query that found it. Stop, warned, carry on, not heard, heard late and said back overlap (one helper can be in two of them), so the counts add to more than 5; each count is "of 5 helpers".
 
 The example's records are saved and scripted: they are real signed records played through the real gatekeeper, but the helpers are not live AI sessions, and Maya's passkey is a software key made for the example. The times in it are scripted.
 
 ## The start and end of `./try`'s output
 
-The full report also lists the queries for warnings, carry on, not heard and heard late.
+The full report also lists the queries for warnings, carry on, not heard, heard late and said back.
 
 ```
 Version 2 (the current version of Shift Match), signed by Maya: "Volunteers sign up by text message, not in an app."
@@ -36,11 +40,17 @@ STOP: 2 of 5 helpers
     ...
 ```
 
-and its last lines:
+and its last lines (the SAID BACK section sits between HEARD LATE and the coverage line):
 
 ```
 HEARD LATE version 2: 1 of 5 helpers
   theo-codex-1: heard at 11:08:00, 6 min after the change
+  The query (with $v = 'version-maya-2'):
+    ...
+
+SAID BACK version 2: 2 of 5 helpers
+  priya-claude: said at 11:02:19: "Drag-to-swap went with Calendar view, so my task is gone; I am stopping and leaving its files as they are."
+  priya-claude-2: said at 11:02:24: "The dashboard stays, but Google sign-in is gone; I am taking the sign-in check out of app.py and listing volunteers by phone number."
   The query (with $v = 'version-maya-2'):
     ...
 

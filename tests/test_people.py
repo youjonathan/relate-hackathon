@@ -337,6 +337,14 @@ def test_the_same_lines_after_the_signed_change_are_fine_for_unsigned_pairs():
         parse_grant(line, TEAM)
 
 
+def test_a_helper_slip_takes_the_say_back_lines():
+    lines = ("add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version")
+    from gatekeeper import hooks
+    assert set(lines) <= set(hooks.SLIP_LINES)
+    text = 'helper = "h"\nversion = 1\nallow = [' + ", ".join(f'"{x}"' for x in lines) + "]\n"
+    assert [g.verb for g in parse_slip(text.encode(), kinds=TEAM).grants] == ["add", "link", "link"]
+
+
 def test_the_shop_has_no_signed_lines():
     assert parse_grant("add Task (title)").verb == "add"
 

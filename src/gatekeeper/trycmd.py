@@ -19,7 +19,7 @@ from pathlib import Path
 
 import relate
 
-from . import session, sorting
+from . import saidback, session, sorting
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -113,6 +113,17 @@ def _late_lines(a: dict, gap: float) -> str:
     return f"  {a['name']}: heard at {a['heard_at'][11:19]}, {span} after the change"
 
 
+SAID_BACK = (
+    "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(:Version {id: $v}) "
+    "RETURN a.name AS agent, s.at AS at, s.line AS line ORDER BY at, agent")
+
+
+def _said_back(conn, version_id: str) -> list[dict]:
+    """The lines helpers said back about a version; none for a copy whose kinds have no SaidBack
+    (the query finds nothing). Any other error is the caller's."""
+    return sorting.run(conn, SAID_BACK, {"v": version_id})
+
+
 def _heard(a: dict, label: str) -> str:
     return f"heard {label} at {a['heard_at']}" if a["heard"] else f"has not heard {label}"
 
@@ -142,7 +153,7 @@ def _clauses(text: str) -> list[str]:
     return lines
 
 
-def report(res: dict) -> list[str]:
+def report(res: dict, said: list[dict] | None = None) -> list[str]:
     v = res["version"]
     label = "the draft" if res.get("draft") else _label(v["id"])
     out = []
@@ -196,6 +207,10 @@ def report(res: dict) -> list[str]:
     out += ["", f"HEARD LATE {label}: {len(slow)} of {len(agents)} helpers"]
     out += [_late_lines(a, g) for a, g in slow] or ["  nobody"]
     out += _query(sorting.HEARD, v["id"])
+    if said is not None:
+        out += ["", f"SAID BACK {label}: {len(said)} of {len(agents)} helpers"]
+        out += [f'  {r["agent"]}: said at {str(r["at"])[11:19]}: "{saidback.shown(r["line"]) or ""}"' for r in said] or ["  nobody"]
+        out += _query(SAID_BACK, v["id"])
     c = res["coverage"]
     out += ["", f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
                 f"{c['heard']} of {c['with_work']} have heard {label}"]
@@ -300,7 +315,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask) -> 
         raise BadArgument("the example has no single current version")
     vid = current[0]["id"]
     if not whatif:
-        return report(sorting.sort_version(conn, vid))
+        return report(sorting.sort_version(conn, vid), _said_back(conn, vid))
     choices = sorting.live_choices(conn)
     if sentence is None:
         lines = [f"Parts of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]

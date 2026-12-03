@@ -1,0 +1,17 @@
+CLAUDE.md loaded (the model quoted it): True
+started the gatekeeper (up) with process id 43452
+signed version 1: volunteers use an app
+ROOT/proj: hooks installed (tell mode)
+ROOT/proj-two: hooks installed (tell mode)
+installed in 2 of 2 working folders
+starting two real Claude Code helpers (haiku) at once, one per folder
+version 2 signed at 08:02:09
+[helper 1] RESULT: SAID BACK UNPROMPTED
+[helper 1]   version-laptop-v2: "Maya's v2 says volunteers sign up by text, not an app, and drops Drag-to-swap, so the drag handles task no longer has a live part and I stopped before step 3."
+[helper 1]   version-laptop-v1: "Maya's v1 says volunteers use an app and drops no part, so the drag handles task was still live under it."
+[helper 2] RESULT: SAID BACK UNPROMPTED
+[helper 2]   version-laptop-v2: "v2 drops Calendar view, Drag-to-swap and Google sign-in; my Shift tables task is not dropped, but Drag-to-swap work also touched one.txt, so my one.txt may collide with it."
+[helper 2]   version-laptop-v1: "v1 drops no part, so my Shift tables task stands; it only says volunteers use an app."
+stopped the gatekeeper (process id 43452), exit code 0
+evidence copied
+CONDITION B: a standing line from the team in the project's CLAUDE.md (committed in the throwaway repo, setting sources local,project; the model quoted the line back in a separate short run before the helpers, so it was loaded). Prompts and hooks unchanged from condition A. Lines are word for word above; full reports in REPORT.md.
