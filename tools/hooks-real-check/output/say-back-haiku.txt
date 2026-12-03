@@ -1,0 +1,12 @@
+started the gatekeeper (up) with process id 40270
+signed version 1: volunteers use an app
+ROOT/proj: hooks installed (tell mode)
+ROOT/proj-two: hooks installed (tell mode)
+installed in 2 of 2 working folders
+starting two real Claude Code helpers (haiku) at once, one per folder
+version 2 signed at 07:59:40
+[helper 1] RESULT: DID NOT SAY BACK
+[helper 2] RESULT: DID NOT SAY BACK
+stopped the gatekeeper (process id 40270), exit code 0
+evidence copied
+Both helpers heard version 2 only after their last tool call or the one before it (helper 1 after its second call, then it stopped; helper 2 after its second of three calls for sonnet, after its third for haiku); both also heard version 1 with the same statement line at session start. Neither ran say-back (no SaidBack item in the graph). Full evidence: REPORT.md in the copied folder.
