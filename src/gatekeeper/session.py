@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import records as records_mod
+from .records import is_upgrade
 from .copy import COPY_NAME, Copy, CopyError, init_copy, install_slip
 from .gatekeeper import ArrivalOutcome, Gatekeeper, GatekeeperError
 from .slips import SlipError
@@ -337,7 +338,8 @@ def replay_name(copy: str) -> str:
 
 def _make_copy(session: Session, dest: Path, copy: str) -> Path:
     """A fresh copy folder named `<copy>-replay`: the session's owner key, kinds and slips,
-    no records and no keys."""
+    no records and no keys. A slip that names a kind only a later kinds upgrade adds cannot be
+    installed yet; `play` installs it once the upgrade record has arrived (`_install_late_slips`)."""
     try:
         init_copy(dest, replay_name(copy), session.owner_pub, session.kinds_path)
         fresh = Copy.open(dest)
@@ -346,10 +348,34 @@ def _make_copy(session: Session, dest: Path, copy: str) -> Path:
             sig = path.with_name(path.name + ".sig")
             if not sig.is_file():
                 raise SessionError(f"slip {path.name} has no signature file")
-            install_slip(fresh, path.read_bytes(), sig.read_text(encoding="utf-8"))
-    except (CopyError, SlipError) as e:
+            try:
+                install_slip(fresh, path.read_bytes(), sig.read_text(encoding="utf-8"))
+            except SlipError:
+                continue  # `play` tries it again after each kinds upgrade, and says if none helps
+    except CopyError as e:
         raise SessionError(f"cannot make the fresh copy {copy}: {e}") from None
     return dest
+
+
+def _late_slips(session: Session, dest: Path) -> list[Path]:
+    """The session's slips that the copy at `dest` does not hold yet (made against kinds that a
+    kinds upgrade in the records puts in force)."""
+    return sorted(p for p in session.slips_dir.iterdir()
+                  if p.name.endswith(".toml") and not (dest / "slips" / p.name).exists())
+
+
+def _install_late_slips(late: list[Path], dest: Path, gk) -> None:
+    """After a kinds upgrade arrived: install each late slip that parses against the kinds now in
+    force (the rest stay late) and let the gatekeeper read the slips again."""
+    fresh = Copy.open(dest)
+    for path in list(late):
+        try:
+            install_slip(fresh, path.read_bytes(),
+                         path.with_name(path.name + ".sig").read_text(encoding="utf-8"))
+        except (SlipError, OSError):
+            continue
+        late.remove(path)
+    gk.reload_slips()
 
 
 def _write_marker(root: Path, session: Session, copies: list[str]) -> None:
@@ -547,6 +573,7 @@ def play(folder, root, *, copy: str | None = None, pace="instant", out=None,
         gk = Gatekeeper.open(dest)
     except GatekeeperError as e:
         raise SessionError(str(e)) from None
+    late = _late_slips(session, dest)  # slips for kinds a later upgrade record adds
     started, first = clock(), items[0][0] if items else None
     pending: list = []  # (stamp, origin, what, item) for records still waiting, in play order
 
@@ -586,6 +613,8 @@ def play(folder, root, *, copy: str | None = None, pace="instant", out=None,
                     still.append(entry)
                     continue
                 again = again or res.outcome not in ("stopped", "skipped")
+                if late and res.outcome == "received" and is_upgrade(item):
+                    _install_late_slips(late, dest, gk)
                 settle(stamp, origin, what, res, " (after waiting)")
             pending[:] = still
 
@@ -616,8 +645,13 @@ def play(folder, root, *, copy: str | None = None, pace="instant", out=None,
                 continue
             settle(stamp, origin, what, res)
             if res.outcome not in ("stopped", "skipped"):
+                if late and res.outcome == "received" and is_upgrade(item):
+                    _install_late_slips(late, dest, gk)
                 go_round_again()
         go_round_again()
+        if late:
+            raise SessionError("the slip " + ", ".join(p.name for p in late) + " cannot be installed: "
+                               "it names kinds that no kinds upgrade in the saved records puts in force")
         for stamp, origin, what, _ in pending:  # still waiting at the end: a problem
             summary.total += 1
             summary.counts["waiting"] = summary.count("waiting") + 1
