@@ -639,9 +639,9 @@ def test_a_gatekeeper_waiting_for_the_copy_lock_starts_with_the_kinds_in_force_a
 
 
 def test_rebuild_waiting_for_the_copy_lock_replays_by_the_kinds_in_force_after_it(trio):
-    """The record after the upgrade uses Remark, which only the kinds in force after the upgrade (and
-    the version 2 slip read against them) can replay: a rebuild that worked out the kinds before it
-    held the lock leaves that item out of the new graph."""
+    """The rebuilt graph's permission layer (Kind and Field items, the version 2 slip) comes from the
+    slips read against the kinds in force after the upgrade: a rebuild that worked the kinds out
+    before it held the lock leaves Remark out of the layer."""
     import threading, time
     done = {}
 
@@ -662,9 +662,13 @@ def test_rebuild_waiting_for_the_copy_lock_replays_by_the_kinds_in_force_after_i
     trio.gk["laptop"].close()
     th.join(120)
     assert "err" not in done, done
-    gk = reopen(trio, "laptop")
-    assert "Remark" in gk.copy.kinds.fields
-    assert "remark-laptop-r1" in {i["id"] for i in gk.snapshot()["items"]}
+    from gatekeeper.store import Store
+    with Store.open(trio.dirs["laptop"] / "graph", Copy.open(trio.dirs["laptop"]).kinds) as store:   # as rebuilt: a start would remake the layer
+        layer = lambda q: store._conn.execute(q).fetchall()[0]["c"]
+        assert layer("MATCH (n:Kind {name: 'Remark'}) RETURN count(n) AS c") == 1     # the permission layer
+        assert layer("MATCH (n:Slip) WHERE n.version = 2 RETURN count(n) AS c") >= 1  # holds the version 2 slip
+        assert layer("MATCH (n {id: 'remark-laptop-r1'}) RETURN count(n) AS c") == 1  # and the item replayed
+    trio.gk["laptop"] = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=2, lock_wait=0.05)
 
 
 def memo_text() -> str:
