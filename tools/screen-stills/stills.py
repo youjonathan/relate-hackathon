@@ -324,7 +324,7 @@ def run(args):
             play3, server3, folder3 = play_and_serve("third", PACE_ALL, port3, clock=DEMO_CLOCK)
 
             def story_in():
-                steps = (get_json(port3, "/api/demo").get("demo") or {}).get("state", {}).get("steps") or []
+                steps = (get_json(port3, "/api/demo").get("demo") or {}).get("steps") or []
                 return any(s["state"] == "run it again" for s in steps)
             wait_until(story_in, "the demo story (step 2 'run it again') in /api/demo", 60, 0.3)
             context, page = new_page(port3)
