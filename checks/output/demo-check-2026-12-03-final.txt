@@ -1,0 +1,43 @@
+started process 9577: -m gatekeeper up
+started process 9578: -u -m gatekeeper.pageserver
+ok: the needs control: Reminders is set to need Google sign-in
+ok: the closed row says: Needs Google sign-in
+ok: the review step shows the need: Reminders needs Google sign-in
+ok: the passkey panel shows the owner's three commands
+ok: command person-slip is a gatekeeper command
+ok: command slip-sign is a gatekeeper command
+ok: command slip-install is a gatekeeper command
+started process 9611: -m gatekeeper up
+ok: the first version is signed by maya in the app
+ok: the first version holds its three parts: ['Calendar view', 'Google sign-in', 'Reminders']
+ok: the second version drafted with Month grid nested under Calendar view: 201
+ok: the second version signed through the page's own signing: {"ok": true, "outcome": {"ok": true, "outcome": "accepted", "id": "version-laptop-3aa6c524", "seq": 2}}
+ok: four parts live, Month grid nested under Calendar view (PART_OF)
+ok: the Demo screen's empty state says No demo steps yet
+ok: GET /api/demo has no steps yet
+ok: the editor holds three steps with their parts picked
+ok: the review shows the exact statement: three new steps and the deadline
+ok: the exact text to sign is the demo steps statement
+ok: GET /api/demo shows the three steps in order
+ok: all three steps read never run
+ok: the deadline line: Deadline 2026-12-05T11:43:00Z: 40 hours left. (hours left 40.0)
+ok: the page says the hours left: 40 hours left to the demo deadline, 5 Dec, 11:43.
+ok: claim 'make the sign-in work': Recorded the task "make the sign-in work" under choice-laptop-2d01a62b (3 of 3 steps accepted).
+ok: the exact statement is shown: Maya says step 1 was run and it worked
+ok: step 1 reads Worked, signed by Maya with a time: Signed as worked by Maya at 3 Dec, 19:43.
+ok: /api/demo names maya on step 1's run
+ok: claim 'build the calendar': Recorded the task "build the calendar" under choice-laptop-761be103 (3 of 3 steps accepted).
+ok: step 1's changes name new work and a new file: ['new file', 'new work']
+ok: new file src/calendar.py and the new work each carry their source: the change log (got {"new file": {"kind": "new file", "source": "the change log", "work": "work-laptop-977021c1", "file_id": "file-d6
+ok: the page lists the new work and src/calendar.py, each marked from the change log
+ok: step 2 reads worked after its run (auth.py is older than the run)
+ok: step 2 reads run it again from src/auth.py's modification time only: [{"kind": "file changed on this laptop", "source": "on this laptop, by the file's modification time", "file": "src/auth.
+ok: the page says where the file was changed, at what time, and the run's own time
+ok: This cut breaks names step 3: Turn on a reminder for the shift
+ok: and says why: Reminders needs Google sign-in, which is dropped (3 Turn on a reminder for the shift “Reminders” needs “Google sign-in”, which is dropped.)
+ok: it also names step 2, whose own part is dropped
+ok: the cut was not signed: still two versions
+ok: the page console has no errors
+demo_check: every check passed (37 ok); pictures in /Users/jonathanyou/Projects/relate-hackathon-wt/demo-fix2/scratch/demo-check
+stopped every process it started (9577, 9578, 9611); temporary folder removed
+exit 0

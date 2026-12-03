@@ -169,12 +169,25 @@ def test_the_newest_run_of_a_step_counts(world, clock):
 def test_the_deadline_and_the_hours_left_from_the_clock_given(world, clock):
     laptop = scene(world, clock)
     a = read(laptop, now="2026-12-05T05:00:00Z")
-    assert a["deadline"] == {"at": "2026-12-05T17:00:00Z", "hours_left": 12.0,
-                             "minutes_left": 720, "line": "Deadline 2026-12-05T17:00:00Z: 12 hours left."}
+    assert a["deadline"] == {"at": "2026-12-05T17:00:00Z", "hours_left": 12.0, "minutes_left": 720,
+                             "seconds_left": 43200, "passed": False, "span": "12 hours",
+                             "line": "Deadline 2026-12-05T17:00:00Z: 12 hours left."}
     late = read(laptop, now=datetime(2026, 12, 5, 19, 30, tzinfo=timezone.utc))["deadline"]
     assert late["hours_left"] == -2.5 and "passed 2.5 hours ago" in late["line"]
     assert demostate.deadline_line("", "2026-12-05T05:00:00Z") == {
-        "at": None, "hours_left": None, "minutes_left": None, "line": "No deadline is set for this demo."}
+        "at": None, "hours_left": None, "minutes_left": None, "seconds_left": None, "passed": None,
+        "span": None, "line": "No deadline is set for this demo."}
+
+
+@pytest.mark.parametrize("now, passed, seconds, span", [
+    ("2026-12-05T17:00:20Z", True, -20, "less than a minute"), ("2026-12-05T16:59:20Z", False, 40, "less than a minute"),
+    ("2026-12-05T17:00:00Z", False, 0, "less than a minute"), ("2026-12-05T17:02:00Z", True, -120, "2 minutes"),
+    ("2026-12-05T16:58:00Z", False, 120, "2 minutes"), ("2026-12-05T17:02:59Z", True, -179, "3 minutes")])
+def test_the_deadline_says_whether_it_has_passed_and_the_words_the_screen_uses(now, passed, seconds, span):
+    d = demostate.deadline_line("2026-12-05T17:00:00Z", now)
+    assert (d["passed"], d["seconds_left"], d["span"]) == (passed, seconds, span)
+    assert d["line"] == (f"Deadline 2026-12-05T17:00:00Z: passed {span} ago." if passed
+                         else f"Deadline 2026-12-05T17:00:00Z: {span} left.")
 
 
 @pytest.mark.parametrize("now, line", [
@@ -203,6 +216,63 @@ def test_a_recorded_file_edited_again_in_a_worktree_after_the_run_is_run_it_agai
     (wt / "calendar.py").unlink()
     assert states(read(laptop, project=main))[S1] == demostate.WORKED
     assert step(read(laptop, project=main), S1)["files_missing"] == []
+
+
+def real_worktree(tmp_path):
+    """A real temporary repo with calendar.py, and a real `git worktree add` of it: the repo's file is
+    made older than the run, the worktree's file carries the time git made it (now, after the run)."""
+    import subprocess
+    main = tmp_path / "repo"
+    main.mkdir()
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(main)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    (main / "calendar.py").write_text("x")
+    subprocess.run([*git, "add", "calendar.py"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "one"], check=True)
+    os.utime(main / "calendar.py", (RUN_EPOCH - 600, RUN_EPOCH - 600))
+    wt = tmp_path / "linked"
+    subprocess.run([*git, "worktree", "add", "-q", str(wt), "-b", "side"], check=True)
+    return main, wt
+
+
+def test_a_new_real_worktree_made_after_the_run_does_not_flip_the_steps_but_a_later_edit_in_it_does(
+        world, clock, tmp_path):
+    import time
+    laptop = scene(world, clock)
+    main, wt = real_worktree(tmp_path)
+    assert (wt / "calendar.py").stat().st_mtime > RUN_EPOCH   # git wrote it after the run, with no edit
+    born = demostate._worktree_born(wt.resolve())
+    assert born is not None and born >= (wt / "calendar.py").stat().st_mtime - 60
+    assert demostate._worktree_born(main.resolve()) is None
+    a = read(laptop, project=main)
+    assert a["files"]["folders"] == [str(main.resolve()), str(wt.resolve())]
+    assert states(a)[S1] == demostate.WORKED and step(a, S1)["changes"] == []
+    later = time.time() + 120   # a later edit in the worktree still counts
+    os.utime(wt / "calendar.py", (later, later))
+    a = read(laptop, project=main)
+    assert states(a)[S1] == demostate.RUN_AGAIN
+    [c] = step(a, S1)["changes"]
+    assert (c["file"], c["folder"]) == ("calendar.py", str(wt.resolve()))
+
+
+def test_each_file_is_looked_up_once_per_folder_for_the_whole_answer(world, clock, tmp_path, monkeypatch):
+    laptop = scene(world, clock, runs=())
+    main = project(tmp_path, name="main", **{"calendar.py": RUN_EPOCH - 600})
+    wt = project(tmp_path, name="wt", **{"calendar.py": RUN_EPOCH - 600})
+    monkeypatch.setattr("gatekeeper.hooks.worktrees", lambda folder: [Path(folder).resolve(), wt.resolve()])
+    clock.t = "2026-11-28T11:15:00Z"
+    touch(laptop, take(laptop, 2, SLOT), "calendar.py")   # the calendar step and the drag step both have it under them
+    clock.t = RUN_AT
+    for n, st in enumerate((S1, S4), 1):
+        assert sign(world, laptop, run_text(f"run-laptop-r{n}", st)).outcome == "accepted"
+    clock.t = "2026-11-28T11:40:00Z"
+    made = []
+    real = demostate._FileTimes
+    monkeypatch.setattr(demostate, "_FileTimes", lambda *a, **kw: made.append(real(*a, **kw)) or made[-1])
+    a = read(laptop, project=main)
+    assert states(a)[S1] == states(a)[S4] == demostate.WORKED
+    [files] = made
+    assert files.lookups == 2   # calendar.py in each of the two folders, not once per step
 
 
 # ---- what changed since the run, by source ----------------------------------------------------
@@ -400,11 +470,12 @@ def test_a_change_signed_before_the_run_does_not_mark_the_step(world, clock):
 
 # ---- this laptop's files ------------------------------------------------------------------------
 
-WORKED_NO_PROJECT = ("no new work, no file touched for the first time and no signed change in the change log "
-                     "since the run (this laptop's files were not compared)")
-WORKED_PROJECT = ("no new work, no file touched for the first time and no signed change in the change log "
-                  "since the run, and no recorded file in the project's working folders on this laptop newer "
-                  "than the run")
+WORKED_NO_PROJECT = (
+    "no new work and no file touched for the first time under this step, and, in the change log since the run, no signed change that drops a part under it, adds a part under its parts or adds a need from a part under it"
+    " (this laptop's files were not compared)")
+WORKED_PROJECT = (
+    "no new work and no file touched for the first time under this step, and, in the change log since the run, no signed change that drops a part under it, adds a part under its parts or adds a need from a part under it"
+    "; and no recorded file under it newer than the run in the project's working folders on this laptop (in a linked working folder, newer than that folder's own creation too)")
 
 
 def project(tmp_path, name="project", **files):

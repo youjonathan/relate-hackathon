@@ -60,14 +60,9 @@
   function deadlineLine(dl) {
     if (!dl) return '';
     if (!dl.at) return 'No deadline is set for this demo.';
-    if (dl.hours_left == null) return esc(dl.line || '');
-    var m = Math.abs(dl.minutes_left != null ? dl.minutes_left : Math.round(dl.hours_left * 60)), span;
-    if (m < 1) span = 'less than a minute';
-    else if (m < 60) span = m + (m === 1 ? ' minute' : ' minutes');
-    else { var h = Math.round(m / 6) / 10; span = h + (h === 1 ? ' hour' : ' hours'); }
-    var past = dl.minutes_left != null ? dl.minutes_left < 0 : dl.hours_left < 0;
-    if (!past) return '<b>' + span + ' left</b> to the demo deadline, ' + esc(when(dl.at)) + '.';
-    return 'The demo deadline passed <b>' + span + ' ago</b> (' + esc(when(dl.at)) + ').';
+    if (dl.span == null || dl.passed == null) return esc(dl.line || '');   // the server's own words, as they are
+    if (!dl.passed) return '<b>' + esc(dl.span) + ' left</b> to the demo deadline, ' + esc(when(dl.at)) + '.';
+    return 'The demo deadline passed <b>' + esc(dl.span) + ' ago</b> (' + esc(when(dl.at)) + ').';
   }
 
   var SOURCE = { 'the change log': 'from the change log',
@@ -148,7 +143,7 @@
       h += '</div>';
     }
     if (st.files_missing && st.files_missing.length) {
-      h += '<div class="dm-det t3">Recorded files that are not in the project folder: ' + st.files_missing.map(esc).join(', ') + '.</div>';
+      h += '<div class="dm-det t3">Recorded files that are in none of the project\'s working folders: ' + st.files_missing.map(esc).join(', ') + '.</div>';
     }
     return h;
   }

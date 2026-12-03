@@ -301,7 +301,7 @@ def test_a_cut_that_cannot_be_read_says_why_in_a_note_and_not_as_no_demo(monkeyp
     monkeypatch.setattr(demostate, "cut_breaks", lambda *a, **kw: done)
     assert appwrites.AppWrites._breaks(page, st) == (
         {"break": [], "run_again": [], "already_broken": []},
-        "This cut was read against both current versions of the idea.")
+        "This cut was read against all 2 current versions of the idea.")
     done["versions"] = ["v1"]
     assert appwrites.AppWrites._breaks(page, st)[1] is None
 
