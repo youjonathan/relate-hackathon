@@ -215,3 +215,23 @@ def test_the_said_back_section_cleans_a_line_and_prints_nobody_only_for_a_copy_w
             raise RuntimeError("the read failed")
     with pytest.raises(RuntimeError, match="the read failed"):
         trycmd._said_back(Broken(), "version-maya-2")
+
+
+def test_try_with_an_event_and_no_answers_list_says_nothing_answers_each_line(tmp_path, monkeypatch, capsys):
+    """A small copy of the saved example without its last record (maya's answers list): `./try` must not crash."""
+    import shutil
+    from gatekeeper import trycmd
+    small = tmp_path / "example"
+    shutil.copytree(ROOT / "demo" / "sessions" / "example", small)
+    maya = small / "records" / "maya.jsonl"
+    lines = maya.read_text().splitlines()
+    assert '"person_statement"' in lines[-1]
+    maya.write_text("\n".join(lines[:-1]) + "\n")
+    monkeypatch.setattr(trycmd, "EXAMPLE", small)
+    out = "\n".join(trycmd.run([]))
+    event = out.partition("\nEVENT (Relate by Neo4j Hackathon)")[2]
+    assert event.count("nothing answers it") == 5 and "Scoring lines (5):" in event
+    assert event.count("nothing in the record shows it yet") == 11 and "Required items (11):" in event
+    assert "does not count" not in event and "step '" not in event
+    assert "MATCH (a:Answers" not in event   # the two walks never ran, so no query is printed for them
+    assert event.rstrip().endswith("nothing here judges whether it does.")

@@ -339,8 +339,10 @@ def main():
             time.sleep(2.5)
             ptext = page.inner_text(".main")
             say("note: Product with an event and no version shows: %s" % norm(ptext)[:300])
-            check(page.locator(".pr-ev").count() == 0 and "No changes yet" in ptext,
-                  "Product with an event and no version shows only its 'No changes yet' empty state, no event lines (docs/app-screens.md leaves the event out until a version exists; the planner expected the lines to show: reported)")
+            ev_line0 = event_now()["clock"]["line"]
+            check(page.locator(".pr-ev").count() == 1 and "No changes yet" in ptext and ptext.index(ev_line0) < ptext.index("No changes yet")
+                  and "hours left" in ptext and page.locator(".pr-evl").count() == 2 and page.locator('.pr-ev [data-go="#/event"]').count() == 1,
+                  "Product with an event and no version shows the event's hours-left line, its two scoring lines and the link to the Event screen above 'No changes yet'")
             page.screenshot(path=str(out / "product-event-noversion.png"))
 
             # ---- 3. the first version, its parts, and three demo steps ----
@@ -352,6 +354,7 @@ def main():
             check(first["signer"] == "maya", "the first version is signed by maya in the app")
             go("#/demo")
             page.wait_for_selector('[data-dm="start-write"]')
+            check(event_now()["clock"]["line"] in page.inner_text(".dm-dl"), "the empty Demo screen shows the event's deadline line")
             page.click('[data-dm="start-write"]')
             page.wait_for_selector('[data-f="text:1"]')
             words = ["Open the calendar and pick a shift", "Sign in with Google", "Turn on a reminder for the shift"]
@@ -366,7 +369,7 @@ def main():
             if page.locator(".dm-evdl").count() == 1:
                 check(True, "the first step editor does not ask for a deadline: %s" % norm(page.inner_text(".dm-evdl"))[:80])
             else:
-                check(False, "APP BUG: with an event signed and no demo yet, the first step editor still asks for a deadline (#dm-deadline shown: %d; no 'The deadline is the event's' line): the screen reads the event's deadline only from an existing demo, and /api/demo has none yet" % page.locator("#dm-deadline").count())
+                check(False, "with an event signed and no demo yet, the first step editor must not ask for a deadline (#dm-deadline shown: %d; no 'The deadline is the event's' line)" % page.locator("#dm-deadline").count())
                 page.fill("#dm-deadline", "2026-12-10T10:00")
             page.click('[data-dm="ed-review"]')
             page.wait_for_selector('[data-dm="ed-sign"]')
@@ -448,7 +451,7 @@ def main():
             page.fill('[data-f="paste:a"]', rules)
             check(page.locator('[data-ev="suggest"][data-key="a"]').count() == 1, "the Suggest from this page button shows with the made-up key")
             before = (page.locator('[data-f^="lwords:"]').count(), page.locator('[data-f^="iwords:"]').count())
-            page.click('[data-ev="suggest"][data-key="a"]')
+            page.click('[data-ev="suggest"][data-key="a"]')   # the server answers at once or with 202 and the screen polls; either ends in the filled rows
             until(lambda: "filled in" in (page.inner_text(".ev-foot") if page.locator(".ev-foot").count() else ""), "the suggestion's fill")
             after = (page.locator('[data-f^="lwords:"]').count(), page.locator('[data-f^="iwords:"]').count())
             lw = [page.locator('[data-f^="lwords:"]').nth(i).input_value() for i in range(after[0])]

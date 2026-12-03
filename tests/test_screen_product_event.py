@@ -6,6 +6,7 @@ import re
 
 from test_screen_product import answers_after, run, text
 
+EVENT_PATH = "/api/event?idea=idea-maya-shiftapp"   # Product asks for the idea of the version it shows
 LINE = "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left."
 EVENT = {"id": "event-1", "name": "Relate hackathon", "deadline": "2026-12-12T02:00:00Z", "deadline_words": "Dec 11", "at": "2026-12-01T10:00:00Z",
          "signed_by": "maya", "sources": []}
@@ -29,7 +30,7 @@ def event_answer(event=EVENT, lines=LINES, clock=None):
 
 def product(event_ans):
     a = answers_after()
-    a["/api/event"] = event_ans
+    a[EVENT_PATH] = event_ans
     return run(a)
 
 
@@ -75,15 +76,65 @@ def test_with_no_event_one_line_and_a_link_to_set_it():
 
 def test_when_the_event_cannot_be_read_product_still_shows_everything():
     a = answers_after()
-    a["/api/event"] = {"$status": 500, "$body": {"ok": False}}
+    a[EVENT_PATH] = {"$status": 500, "$body": {"ok": False}}
     out = run(a)
     assert "The event could not be read just now." in out["screen"]
     assert "See the event" not in out["screen"] and "points" not in text(top(out["screen"]))
     shown = out["screen"].replace(top(out["screen"]), "")
     assert "In it now" in shown and '<div class="ov-name">Shift Match</div>' in shown
-    a["/api/event"] = {"$fail": True}
+    a[EVENT_PATH] = {"$fail": True}
     assert "The event could not be read just now." in run(a)["screen"]
 
 
 def test_an_unanswered_event_path_counts_as_a_failed_read():
     assert "The event could not be read just now." in run(answers_after())["screen"]
+
+
+# ---- no version yet: the event is still drawn, above "No changes yet" ----
+def no_version(event_ans):
+    return run({"/api/changes": {"changes": []}, "/api/event": event_ans, "/api/copies": answers_after()["/api/copies"]})
+
+
+def test_with_an_event_and_no_version_the_event_shows_above_no_changes_yet():
+    out = no_version(event_answer())
+    html = out["screen"]
+    t = text(html)
+    assert t.startswith(LINE)
+    assert "Functionality and completeness 25 points Texts, Reminders" in t and "Creativity 10 points nothing answers it" in t
+    assert '<span class="lk" data-go="#/event">See the event</span>' in html
+    assert t.index("See the event") < t.index("No changes yet") and "New change" in t
+    assert out["errors"] == []
+
+
+def test_with_no_event_and_no_version_it_says_so_above_no_changes_yet():
+    out = no_version(event_answer(event=None, clock={"line": "No deadline is set.", "source": None}))
+    t = text(out["screen"])
+    assert t.startswith("No deadline is set.") and "No event is signed yet." in t and t.index("No event is signed yet.") < t.index("No changes yet")
+
+
+def test_nothing_is_drawn_before_the_first_answer_with_no_version():
+    out = run({"/api/changes": {"$fail": True}})
+    assert "No changes yet" not in out["screen"] and "pr-ev" not in out["screen"]
+
+
+# ---- the idea is named, so a copy with two ideas answers ----
+def test_the_event_is_asked_for_the_idea_of_the_version_shown():
+    a = answers_after()
+    a["/api/event"] = {"$status": 422, "$body": {"ok": False, "reason": "name the idea"}}      # asked with no idea: refused
+    a[EVENT_PATH] = event_answer()
+    out = run(a)
+    assert EVENT_PATH in out["fetched"] and "/api/event" not in out["fetched"]
+    assert text(top(out["screen"])).startswith(LINE) and "The event could not be read just now." not in out["screen"]
+
+
+def test_with_no_version_the_event_is_asked_with_no_idea():
+    a = {"/api/changes": {"changes": []}, "/api/event": event_answer(), "/api/copies": answers_after()["/api/copies"]}
+    assert "/api/event" in run(a)["fetched"]
+
+
+# ---- a cut's time is shown as the page shows times ----
+def test_a_cuts_time_is_local_not_raw_utc():
+    cut = line("l3", "Documentation", 20, cut=[("c3", "Calendar view", "it was cut by maya at 2026-11-28T11:02:00Z (version version-maya-2 drops it)")])
+    t = text(top(product(event_answer(lines=[cut]))["screen"]))
+    assert "Calendar view does not count: it was cut by maya at 11:02 (version version-maya-2 drops it)" in t
+    assert "2026-11-28T11:02:00Z" not in t

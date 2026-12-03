@@ -57,7 +57,8 @@ def answer(steps=None, deadline=DEADLINE, compared=False, person="maya", demo=Tr
     d = {"idea": "idea-1", "demo": {"id": "demo-1", "at": "2026-11-28T11:10:00Z", "signer": "maya"}, "deadline": deadline,
          "steps": steps, "files": files, "cannot_see": CANNOT, "queries": [], "reads": 1, "other_sources": [], "project": None}
     d.update(kw)
-    return {"ok": True, "idea": "idea-1", "demo": d if demo else None, "parts": PARTS if parts is None else parts, "person": person}
+    return {"ok": True, "idea": "idea-1", "demo": d if demo else None, "deadline": deadline,   # GET /api/demo's own deadline, in every state
+            "parts": PARTS if parts is None else parts, "person": person}
 
 
 def spec(ans=None, steps=(), person="maya", **extra):
@@ -281,6 +282,32 @@ def test_the_editor_hides_its_deadline_field_when_the_event_sets_it_and_keeps_it
     for src in ("demo", None):
         t = open_editor_with(dict(DEADLINE, source=src))["screen"]
         assert 'id="dm-deadline"' in t and "ed-deadline-clear" in t and "the event's" not in t
+
+
+EVENT_LINE = "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left."
+
+
+def test_an_event_and_no_demo_still_shows_the_deadline_line_and_asks_no_deadline():
+    ev = dict(DEADLINE, source="event", line=EVENT_LINE)
+    out = run(answer(demo=False, deadline=ev))
+    assert EVENT_LINE in text(out["screen"]) and "No demo steps yet" in text(out["screen"])
+    first = run(answer(demo=False, deadline=ev), steps=[click("start-write")])["screen"]
+    assert 'id="dm-deadline"' not in first and "ed-deadline-clear" not in first
+    assert "The deadline is the event's, so it is not asked here." in text(first) and 'data-go="#/event"' in first
+    s = spec(answer(demo=False, deadline=ev))
+    s["answers"]["/api/demo/drafts"] = DRAFT_ANSWER
+    k = keys(run_app(dict(s, steps=[click("start-write")]), SCREEN)["screen"])[0]
+    s["steps"] = [click("start-write"), type_into("text:" + k, "Open it"),
+                  {"input": {"attrs": {"data-f": "addpart:" + k}, "value": "c-cal"}}, click("ed-review")]
+    assert draft_body(run_app(s, SCREEN))["deadline"] == ""
+
+
+def test_with_no_event_and_no_demo_the_first_editor_keeps_its_deadline_field():
+    none = {"at": None, "hours_left": None, "source": None, "line": "No deadline is set."}
+    out = run(answer(demo=False, deadline=none))
+    assert "No deadline is set." in text(out["screen"])
+    first = run(answer(demo=False, deadline=none), steps=[click("start-write")])["screen"]
+    assert 'id="dm-deadline"' in first and "the event's" not in first
 
 
 def test_an_event_deadline_is_sent_as_empty_from_the_editor():
