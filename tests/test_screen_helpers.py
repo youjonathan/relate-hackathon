@@ -470,3 +470,13 @@ def test_a_hostile_line_is_only_ever_text(hostile):
     pn = panel(out)
     assert "<script" not in pn and "<img" not in pn
     assert htmllib.unescape(re.search(r'<span class="hp-saidtl">(.*?)</span>', pn, re.S).group(1)) == shown
+
+
+def test_a_long_line_cannot_widen_the_table():
+    # The node harness draws no layout, so this reads the style. Measured in a page at 1440 x 900 (a 200-character
+    # line included): without contain:inline-size the no-wrap line widens the table and pushes the panel's right
+    # edge from 1431 to 1483 (and past 2000 for 200 characters); with it the edge stays at 1431.
+    css = open("src/gatekeeper/app/screen-helpers.css", encoding="utf-8").read()
+    rule = re.search(r"\.hp-said\{([^}]*)\}", css).group(1)
+    assert "contain:inline-size" in rule
+    assert "white-space:nowrap" in rule and "text-overflow:ellipsis" in rule and "overflow:hidden" in rule
