@@ -332,26 +332,34 @@ class AppWrites:
         answer = self._call({"op": "preview", "statement": draft.text}, PREVIEW_WAIT)
         if not answer.get("ok"):
             raise WriteError(422, str(answer.get("error", "the gatekeeper refused the preview")))
-        return 200, {"ok": True, "id": draft.id, "preview": answer["preview"],
-                     "breaks": self._breaks(draft.statement), "note": "nothing was saved"}
+        breaks, breaks_note = self._breaks(draft.statement)
+        out = {"ok": True, "id": draft.id, "preview": answer["preview"], "breaks": breaks,
+               "note": "nothing was saved"}
+        if breaks_note:
+            out["breaks_note"] = breaks_note
+        return 200, out
 
-    def _breaks(self, st: changes.Statement) -> dict | None:
+    def _breaks(self, st: changes.Statement) -> tuple[dict | None, str | None]:
         """What the draft's cut would do to the idea's current demo (`demostate.cut_breaks`):
-        `{"break", "run_again", "already_broken"}`, or None when the idea has no Demo (or the cut
-        cannot be read against it, which `breaks_note` of the answer would say)."""
+        `({"break", "run_again", "already_broken"}, note)`. The first is None only when the idea has
+        no Demo. `note` is one plain line or None: why the cut could not be read against the demo, or
+        that it was read against both of the idea's current versions."""
         def ask():
             reader = demostate.Reader(self.data.conn)
             if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": st.idea})) is None:
-                return None
-            cut = demostate.cut_breaks(reader, st.idea, cut=list(st.goes),
-                                       adds=[a.id for a in st.adds],
-                                       needs=[(n.part, n.needs) for n in st.needs])
+                return None, None
+            try:
+                cut = demostate.cut_breaks(reader, st.idea, cut=list(st.goes),
+                                           adds=[a.id for a in st.adds],
+                                           needs=[(n.part, n.needs) for n in st.needs])
+            except demostate.DemoStateError as e:
+                return None, f"This cut could not be read against the demo steps: {e}."
+            note = ("This cut was read against both current versions of the idea."
+                    if len(cut["versions"]) > 1 else None)
             return {"break": cut["breaks"], "run_again": cut["run_again"],
-                    "already_broken": cut["already_broken"]}
+                    "already_broken": cut["already_broken"]}, note
         try:
             return self.data._read(ask)
-        except demostate.DemoStateError:
-            return None
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
 

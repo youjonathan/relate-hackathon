@@ -717,7 +717,8 @@ def _change_line(c: dict) -> str:
         what = (f"{c['who']} signed {c['version']}, which makes {c['part']['title']!r} need "
                 f"{c['needed']['title']!r}")
     elif kind == "file changed on this laptop":
-        what = f"file {c['file']} was changed"
+        return (f"file {c['file']} was changed in {c['folder']} at {_when(c['at'])}, after the run at "
+                f"{_when(c['run_at'])} [{c['source']}]")
     else:
         what = c["what"]
     return f"{what}, at {_when(c['at'])} [{c['source']}]"

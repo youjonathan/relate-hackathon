@@ -18,7 +18,8 @@
       working: false,      // step 2: signing
       draft: null,         // { id, statement } as the server returned it
       preview: null,       // the preview's answer (null for an idea's first version)
-      breaks: null,        // the preview's read of the demo steps a cut breaks (null: no demo steps yet)
+      breaks: null,        // the preview's read of the demo steps a cut breaks (null: no demo steps yet, or see breaksNote)
+      breaksNote: '',      // one plain line beside it: why the cut could not be read, or that both current versions were read
       needs: [], needOpen: {},   // step 1: [{ from, to }] (refs 'p:<part id>' | 'n:<added part's key>'), and the open pickers
       pk: null,            // the passkey panel: { open, working, result, error }
       pass: null,          // what GET /api/passkey last said: { person, state, fingerprint, slip_origin }
@@ -563,7 +564,8 @@
     return origin + ' is ' + dropState(r) + '.';
   }
   var HOW = { 'part': 'the step\u2019s part', 'nested under a part': 'nested under the step\u2019s part',
-    'needed': 'a part the step needs', 'nested under a needed part': 'nested under a part the step needs' };
+    'needed': 'a part the step needs', 'nested under a needed part': 'nested under a part the step needs',
+    'needed by a part nested under a needed part': 'needed by a part nested under a part the step needs' };
   function againText(d) {
     return q(d.part) + ' (' + (HOW[d.how] || esc(d.how)) + ') is ' + dropState(d) + '.';
   }
@@ -573,8 +575,9 @@
         why(st).map(function (t) { return '<div class="nw-bw">' + t + '</div>'; }).join('') + '</div>';
     }).join('');
   }
-  function breaksHtml(b) {
-    if (!b) return '';
+  function noteHtml(note) { return note ? '<div class="note nw-bn nw-quiet">' + esc(note) + '</div>' : ''; }
+  function breaksHtml(b, note) {
+    if (!b) return noteHtml(note);
     var br = b['break'] || [], again = b.run_again || [], already = b.already_broken || [];
     var h = '<div class="gapv"></div><div class="hd nw-loud"><span class="dot stop"></span>This cut breaks<span class="n">' + br.length + '</span></div>';
     h += br.length ? stepRows(br, function (st) { return (st.reasons || []).map(reasonText); })
@@ -587,7 +590,7 @@
       h += '<div class="gapv"></div><div class="hd nw-quiet">Already broken<span class="n">' + already.length + '</span></div>' +
         stepRows(already, function () { return []; });
     }
-    return h;
+    return h + noteHtml(note);
   }
 
   function step2(ctx) {
@@ -640,7 +643,7 @@
       h += '<div class="s12 t2" style="margin-top:10px">' + esc(idea) + ' becomes: <span style="color:var(--text)">' + esc(st.product) + '</span></div>';
     }
     if (S.preview) h += previewGroups(ctx);
-    h += breaksHtml(S.breaks);
+    h += breaksHtml(S.breaks, S.breaksNote);
     var rows = '';
     inListOrder((st.part_notes || []).map(function (n) { return split(n, 2); }), function (p) { return p[0]; }).forEach(function (p) {
       if (oldNote[p[0]] !== p[1]) rows += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(nameOf(p[0]) + ': ' + p[1]) + '</span></div>';
@@ -770,7 +773,7 @@
         return p;
       });
     }).then(function (p) {
-      if (p && S) { S.draft = made; S.preview = p.body.preview; S.breaks = breaksOf(p.body); S.step = 2; S.foot = null; if (S.sg) sgAll(ctx); }
+      if (p && S) { S.draft = made; S.preview = p.body.preview; S.breaks = breaksOf(p.body); S.breaksNote = noteOf(p.body); S.step = 2; S.foot = null; if (S.sg) sgAll(ctx); }
     }, function () {
       if (S) S.foot = { text: 'The server could not be reached.' };
     }).then(function () { if (S) { S.busy = false; render(); } });
@@ -779,6 +782,10 @@
   function breaksOf(body) {   // the cut's read of the demo steps: next to the preview in the answer, or inside it; null with no demo steps
     var b = body && body.breaks !== undefined ? body.breaks : body && body.preview ? body.preview.breaks : null;
     return b && typeof b === 'object' ? b : null;
+  }
+
+  function noteOf(body) {   // the one plain line the answer gives beside the cut's read, or ''
+    return body && typeof body.breaks_note === 'string' ? body.breaks_note : '';
   }
 
   function back() { S.step = 1; S.foot = null; render(); }

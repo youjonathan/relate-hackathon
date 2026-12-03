@@ -281,6 +281,31 @@ def test_the_preview_says_nothing_of_a_demo_when_there_is_none_and_which_steps_a
     assert status == 200 and preview["breaks"] == {"break": [], "run_again": [], "already_broken": []}
 
 
+def test_a_cut_that_cannot_be_read_says_why_in_a_note_and_not_as_no_demo(monkeypatch):
+    from types import SimpleNamespace
+    from gatekeeper import appwrites, demo, demostate
+    page = SimpleNamespace(data=SimpleNamespace(conn=None, _read=lambda ask: ask()))
+    st = SimpleNamespace(idea="idea-x", goes=(), adds=(), needs=())
+    monkeypatch.setattr(demostate, "Reader", lambda conn: lambda *a, **k: [])
+    monkeypatch.setattr(demo, "pick_current", lambda rows: {"id": "demo-1"})
+
+    def cannot(*a, **kw):
+        raise demostate.DemoStateError("'Tables' is nested under 'Reports'")
+    monkeypatch.setattr(demostate, "cut_breaks", cannot)
+    assert appwrites.AppWrites._breaks(page, st) == (
+        None, "This cut could not be read against the demo steps: 'Tables' is nested under 'Reports'.")
+    monkeypatch.setattr(demo, "pick_current", lambda rows: None)
+    assert appwrites.AppWrites._breaks(page, st) == (None, None)   # no demo: no note
+    monkeypatch.setattr(demo, "pick_current", lambda rows: {"id": "demo-1"})
+    done = {"breaks": [], "run_again": [], "already_broken": [], "versions": ["v2a", "v2b"]}
+    monkeypatch.setattr(demostate, "cut_breaks", lambda *a, **kw: done)
+    assert appwrites.AppWrites._breaks(page, st) == (
+        {"break": [], "run_again": [], "already_broken": []},
+        "This cut was read against both current versions of the idea.")
+    done["versions"] = ["v1"]
+    assert appwrites.AppWrites._breaks(page, st)[1] is None
+
+
 # ---- --project --------------------------------------------------------------------------------
 
 def test_project_reaches_the_file_time_source(world, ups, tmp_path):  # noqa: F811
