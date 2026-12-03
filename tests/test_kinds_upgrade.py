@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import cli, keys, kinds as kinds_mod, kindsupgrade, passkeys, permissions, session, slips, start
+from gatekeeper import cli, hooks, keys, kinds as kinds_mod, kindsupgrade, passkeys, permissions, session, slips, start
 from gatekeeper.changes import build_statement
 from gatekeeper.copy import Copy, CopyError, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
@@ -588,3 +588,189 @@ def test_a_copy_made_by_the_code_before_this_feature_takes_a_newer_kinds_file_an
     Gatekeeper.rebuild(copy_dir)
     with Gatekeeper.open(copy_dir) as gk:
         assert gk.info()["own_records"] == 3 and len(gk.snapshot()["items"]) > len(before["items"])
+
+
+# ---- review fixes ---------------------------------------------------------------------------------
+
+def reopen(trio, copy):
+    trio.gk[copy].close()
+    trio.gk[copy] = Gatekeeper.open(trio.dirs[copy], lock_attempts=2, lock_wait=0.05)
+    return trio.gk[copy]
+
+
+def test_a_unicode_line_separator_in_the_kinds_comment_does_not_stop_a_copy_for_good(trio):
+    """U+2028, U+2029 and U+0085 are written raw in the log; the log is split on "\\n" only."""
+    text = newer_text().replace("# a teammate who can sign", "# pasted from the\u0085wiki: a teammate who can sign", 1)
+    assert " " in text and " " in text
+    kinds_mod.loads(text.encode())                       # the kinds loader takes it
+    assert upgrade(trio, text=text).outcome == "accepted"
+    export_records(trio.gk["laptop"], trio.shared)
+    assert [t.outcome for t in trio.pull("cloud", ["laptop"])] == ["received"]   # a copy that synced it
+    for c in ("laptop", "cloud"):
+        assert "Remark" in Copy.open(trio.dirs[c]).kinds.fields
+        assert "Remark" in reopen(trio, c).copy.kinds.fields          # restarts
+    trio.gk["laptop"].close()
+    Gatekeeper.rebuild(trio.dirs["laptop"])                            # and rebuilds
+    assert "Remark" in reopen(trio, "laptop").copy.kinds.fields
+
+
+def test_a_gatekeeper_waiting_for_the_copy_lock_starts_with_the_kinds_in_force_after_it(trio):
+    import threading, time
+    from gatekeeper.gatekeeper import GatekeeperError
+    result = {}
+
+    def second():
+        try:
+            gk2 = Gatekeeper.open(trio.dirs["laptop"], lock_attempts=200, lock_wait=0.05)
+            result["fields"] = set(gk2.copy.kinds.fields)
+            result["store"] = set(gk2._store.kinds.fields)
+            gk2.close()
+        except GatekeeperError as e:
+            result["err"] = str(e)
+
+    th = threading.Thread(target=second)
+    th.start()
+    time.sleep(0.5)                        # it has opened the copy and waits for the lock
+    assert upgrade(trio).outcome == "accepted"
+    trio.gk["laptop"].close()
+    th.join(60)
+    assert "err" not in result, result
+    assert "Remark" in result["fields"] and "Remark" in result["store"]
+
+
+def test_rebuild_waiting_for_the_copy_lock_replays_by_the_kinds_in_force_after_it(trio):
+    import threading, time
+    done = {}
+
+    def rebuilding():
+        try:
+            done["aside"] = Gatekeeper.rebuild(trio.dirs["laptop"], lock_attempts=200, lock_wait=0.05)
+        except Exception as e:
+            done["err"] = str(e)
+
+    th = threading.Thread(target=rebuilding)
+    th.start()
+    time.sleep(0.5)
+    assert upgrade(trio).outcome == "accepted"
+    trio.gk["laptop"].close()
+    th.join(120)
+    assert "err" not in done, done
+    assert "Remark" in reopen(trio, "laptop").copy.kinds.fields
+
+
+def memo_text() -> str:
+    return newer_text().replace("\n[links]\n", '\n[kinds.Memo]\nfields = ["text"]\n\n[links]\n', 1)
+
+
+def memo_add(trio, copy="cloud"):
+    return trio.gk[copy].submit(HELPER[copy], {"action": "add_item", "kind": "Memo",
+                                               "item_id": f"memo-{copy}-m1", "fields": {"text": "x"}})
+
+
+def install_memo_slip(trio, copy):
+    data = v2_slip(HELPER["cloud"], "cloud", trio.helper_key["cloud"][1], extra=("add Memo (text)",))
+    install_slip(Copy.open(trio.dirs[copy]), data, keys.sign(trio.owner, data))
+    trio.gk[copy].reload_slips()
+
+
+def test_two_copies_that_took_different_upgrades_agree_once_each_has_the_other(trio):
+    new1, new2 = newer_text(), memo_text()              # new2 is new1 plus a Memo kind
+    assert upgrade(trio, "laptop", new1).outcome == "accepted"
+    assert upgrade(trio, "cloud", new2).outcome == "accepted"
+    install_memo_slip(trio, "cloud")
+    assert memo_add(trio).outcome == "accepted"
+    assert upgrade(trio, "laptop", new2).outcome == "accepted"      # new1 to new2 only adds
+    install_memo_slip(trio, "laptop")
+    export_records(trio.gk["laptop"], trio.shared)
+    export_records(trio.gk["cloud"], trio.shared)
+    # the cloud holds new2: the laptop's new1 is in it, logged as received, nothing changes
+    told = trio.pull("cloud", ["laptop"])
+    assert [t.outcome for t in told] == ["received", "received"]
+    assert "already in force" in told[0].headline
+    told = trio.pull("laptop", ["cloud"])
+    assert [t.outcome for t in told] == ["received", "received"]
+    for c in ("laptop", "cloud"):
+        assert "Memo" in trio.gk[c].copy.kinds.fields
+        assert any(i["id"] == "memo-cloud-m1" for i in trio.gk[c].snapshot()["items"])
+    assert same_snapshot(trio.gk["laptop"].snapshot(), trio.gk["cloud"].snapshot())
+    for c in ("laptop", "cloud"):   # and each restarts, by replaying that log
+        reopen(trio, c)
+        trio.gk[c].close()
+    assert cli.main(["compare", str(trio.dirs["laptop"]), str(trio.dirs["cloud"])]) == 0
+
+
+def test_an_upgrade_that_adds_to_the_kinds_here_is_taken_whatever_it_upgrades_from(trio):
+    assert upgrade(trio, "laptop", newer_text()).outcome == "accepted"
+    assert upgrade(trio, "cloud", memo_text()).outcome == "accepted"   # from the born kinds, not new1
+    export_records(trio.gk["cloud"], trio.shared)
+    told = trio.pull("laptop", ["cloud"])
+    assert [t.outcome for t in told] == ["received"] and "taken" in told[0].headline
+    assert "Memo" in Copy.open(trio.dirs["laptop"]).kinds.fields
+    assert reopen(trio, "laptop").copy.upgrades == 2          # replay follows the same rule in log order
+
+
+def test_an_upgrade_each_side_lacks_something_of_is_refused_with_the_plain_reason(trio):
+    other = TEAM_FILE.read_text().replace("\n[links]\n", '\n[kinds.Quux]\nfields = ["text"]\n\n[links]\n', 1)
+    assert upgrade(trio, "laptop", newer_text()).outcome == "accepted"     # adds Remark
+    assert upgrade(trio, "cloud", other).outcome == "accepted"             # adds Quux
+    export_records(trio.gk["cloud"], trio.shared)
+    told = trio.pull("laptop", ["cloud"])
+    assert [t.outcome for t in told] == ["refused"]
+    assert "each side has something the other lacks" in told[0].reason
+    assert "Quux" not in Copy.open(trio.dirs["laptop"]).kinds.fields
+
+
+def test_the_step_rule(trio):
+    base = kinds_mod.loads(TEAM_FILE.read_bytes())
+    new1 = kinds_mod.loads(newer_text().encode())
+    new2 = kinds_mod.loads(memo_text().encode())
+    act = lambda k, text: kindsupgrade.make_action(text, "0" * 64)       # a wrong "from" hash
+    assert kindsupgrade.step([base.sha256], base, act(new1, newer_text())).sha256 == new1.sha256
+    assert kindsupgrade.step([base.sha256, new2.sha256], new2, act(new1, newer_text())) is None
+    with pytest.raises(kindsupgrade.UpgradeError):
+        kindsupgrade.step([new1.sha256], new1,
+                          act(None, TEAM_FILE.read_text().replace("\n[links]\n", '\n[kinds.Quux]\nfields = ["text"]\n\n[links]\n', 1)))
+
+
+def test_a_saved_session_with_a_damaged_slip_signature_fails_at_once_with_that_reason(tmp_path):
+    folder = tmp_path / "saved"
+    shutil.copytree(REPO / "demo" / "sessions" / "example", folder)
+    sig = next(folder.glob("slips/theo-helper.*.toml.sig"))
+    sig.write_text("AAAA" + sig.read_text()[4:])
+    with pytest.raises(session.SessionError, match="slip signature does not verify against the owner's key"):
+        session.play(folder, tmp_path / "play", copy="maya")
+
+
+def test_start_signs_the_next_helper_slip_version_when_the_installed_one_lists_other_lines(trio):
+    copy = Copy.open(trio.dirs["laptop"])
+    book, _ = copy_mod_load(copy)
+    current = book.current(HELPER["laptop"])
+    assert start.helper_slip_job(copy, HELPER["laptop"], None).startswith(b'helper = "laptop-helper"\nversion = 1\n')
+    text = start.helper_slip_job(copy, HELPER["laptop"], current)       # the test slip is not hooks.SLIP_LINES
+    assert text is not None and f"version = {current.version + 1}\n".encode() in text
+    assert f'copy = "{copy.name}"'.encode() in text and f'key = "{b64(trio.helper_key["laptop"][1])}"'.encode() in text
+    sig = keys.sign(trio.owner, text)
+    install_slip(copy, text, sig)
+    book, _ = copy_mod_load(Copy.open(trio.dirs["laptop"]))
+    newest = book.current(HELPER["laptop"])
+    assert newest.version == current.version + 1
+    assert {g.line() for g in newest.grants} == start.canonical_lines(hooks.SLIP_LINES, copy.kinds)
+    assert start.helper_slip_job(Copy.open(trio.dirs["laptop"]), HELPER["laptop"], newest) is None   # nothing more to sign
+
+
+def copy_mod_load(copy):
+    from gatekeeper.copy import load_slipbook
+    return load_slipbook(copy)
+
+
+def test_an_upgrade_reaching_a_running_gatekeeper_does_not_read_the_slips_folder_again(trio):
+    data = v2_slip(HELPER["laptop"], "laptop", trio.helper_key["laptop"][1], extra=())   # copied in after start
+    install_slip(Copy.open(trio.dirs["laptop"]), data, keys.sign(trio.owner, data))
+    assert trio.gk["laptop"]._book.current(HELPER["laptop"]).version == 1
+    assert upgrade(trio).outcome == "accepted"
+    assert trio.gk["laptop"]._book.current(HELPER["laptop"]).version == 1        # still the slips read at start
+    export_records(trio.gk["laptop"], trio.shared)
+    assert [t.outcome for t in trio.pull("cloud", ["laptop"])] == ["received"]
+    assert trio.gk["cloud"]._book.current(HELPER["cloud"]).version == 1
+    trio.gk["laptop"].reload_slips()
+    assert trio.gk["laptop"]._book.current(HELPER["laptop"]).version == 2        # a reload still does
