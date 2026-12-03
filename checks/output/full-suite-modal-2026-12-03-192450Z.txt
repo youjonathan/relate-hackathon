@@ -1,0 +1,86 @@
+Full test suite on Modal, 2026-12-03 19:24:50 UTC
+Commit tested: ab14d3cf0aa0753c4662c0885e8aea6e0ca5b4b1 (tracked files clean)
+Machine per group: 2 CPUs, 2048 MB, Linux 4.19.0-gvisor x86_64; groups: 6
+Totals: 1890 passed, 332 skipped, 1 deselected across all 59 test files
+Whole run: 190 s wall clock
+CPU-seconds: 1580 reserved (container seconds x 2 CPUs), 653 used by setup and pytest
+Per group:
+  group 1: 1 files, setup 2 s, tests 186 s, container 188 s, CPU used 115 s: 53 passed in 184.48s (0:03:04)
+  group 2: 7 files, setup 2 s, tests 121 s, container 123 s, CPU used 110 s: 257 passed in 119.25s (0:01:59)
+  group 3: 12 files, setup 2 s, tests 134 s, container 137 s, CPU used 120 s: 398 passed, 88 skipped in 132.79s (0:02:12)
+  group 4: 15 files, setup 2 s, tests 110 s, container 113 s, CPU used 102 s: 284 passed, 126 skipped, 1 deselected in 109.11s (0:01:49)
+  group 5: 12 files, setup 4 s, tests 121 s, container 125 s, CPU used 112 s: 277 passed, 55 skipped in 119.58s (0:01:59)
+  group 6: 12 files, setup 3 s, tests 102 s, container 105 s, CPU used 95 s: 621 passed, 63 skipped in 100.94s (0:01:40)
+
+===== group 1 files: tests/test_start.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+.....................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    [100%]
+53 passed in 184.48s (0:03:04)
+
+===== group 2 files: tests/test_clash_convergence.py tests/test_fast_hooks.py tests/test_product_fields.py tests/test_permissions_fixes.py tests/test_team_records.py tests/test_permissions.py tests/test_store.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+.................................................................................................................................................................................................................................................................                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        [100%]
+257 passed in 119.25s (0:01:59)
+
+===== group 3 files: tests/test_app_writes.py tests/test_demo_routes.py tests/test_assistant.py tests/test_try.py tests/test_pagedata.py tests/test_pageserver.py tests/test_refusal_graph.py tests/test_setup_script.py tests/test_records.py tests/test_team_example.py tests/test_screen_notes.py tests/test_screen_helpers.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+.........................................................................................................................................................................................................................................................ssssssssssssssssssssssssss.sssssss..................................................................................................................................................sssssssssssssss.ssssssssssssssssssssssssssssssssssssssss.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   [100%]
+398 passed, 88 skipped in 132.79s (0:02:12)
+
+===== group 4 files: tests/test_say_back.py tests/test_hooks.py tests/test_session.py tests/test_gatekeeper.py tests/test_passkey_state.py tests/test_sorting.py tests/test_committed_store.py tests/test_screen_new.py tests/test_screen_demo.py tests/test_labels.py tests/test_cypher.py tests/test_bloom_js.py tests/test_name.py tests/test_schema.py tests/test_screen_graph_links.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 2 s. Run ./try
+--- pytest output
+..................................................................................................................................................................................................................................sssssssssssssssssssssssssssssssssssssss.ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss.............................s............................ssssss                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               [100%]
+284 passed, 126 skipped, 1 deselected in 109.11s (0:01:49)
+
+===== group 5 files: tests/test_darkline.py tests/test_three_copies.py tests/test_always_on.py tests/test_sync.py tests/test_kinds.py tests/test_people.py tests/test_passkey_check_server.py tests/test_passkeys.py tests/test_demo_seed.py tests/test_kinds_files.py tests/test_screen_change.py tests/test_keys.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 4 s. Run ./try
+--- pytest output
+...............................................................................................................................................................................................................................................................................sssssssssssssssssssssssssssssssssssssssssssssssssssssss......                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             [100%]
+277 passed, 55 skipped in 119.58s (0:01:59)
+
+===== group 6 files: tests/test_cli.py tests/test_clash_wiring.py tests/test_demo_statements.py tests/test_demo_state.py tests/test_changes.py tests/test_person_words.py tests/test_clashes.py tests/test_slips.py tests/test_copy.py tests/test_actions.py tests/test_screen_product.py tests/test_screen_suggested.py
+--- ./setup output
+setup: platform Linux x86_64, relate file relate-linux-amd64
+setup: making .venv with uv
+setup: installed requirements.txt into .venv
+setup: downloading relate-linux-amd64
+setup: checked the SHA256 and saved .tools/relate
+setup done in 3 s. Run ./try
+--- pytest output
+............................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................sssssssssssssssssssss.ssssssssssssssssssssssssssssssssssssssssss                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             [100%]
+621 passed, 63 skipped in 100.94s (0:01:40)
+
