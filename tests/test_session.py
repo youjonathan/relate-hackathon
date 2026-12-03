@@ -302,7 +302,7 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
 def test_save_command(made, tmp_path, capsys):
     live = [str(made[0] / "live" / c) for c in ("maya", "theo", "priya")]
     assert session.main(["save", *live, "--to", str(tmp_path / "s"), "--name", "n"]) == 0
-    assert "87 records from 3 of 3 copies" in capsys.readouterr().out
+    assert "89 records from 3 of 3 copies" in capsys.readouterr().out
     assert session.main(["save", *live, "--to", str(tmp_path / "s")]) == 1
 
 
@@ -438,13 +438,13 @@ def test_reset_then_play_repeats_through_the_commands(tmp_path, capsys):
         assert session.main(["play", str(EXAMPLE), "--into", root]) == 0
         assert json.loads((Path(root) / session.MARKER).read_text())["copies"] == ["maya"]
     assert session.main(["play", str(EXAMPLE), "--into", root]) == 1  # already played: reset first
-    assert "Played 87 of 87" in capsys.readouterr().out
+    assert "Played 89 of 89" in capsys.readouterr().out
 
 
 def test_an_until_outside_the_session_is_refused_in_utc(tmp_path):
-    for spec in ("20x until 19:01:30, 1x", "20x until 10:59:00, 1x", "20x until 11:27:00, 1x",
+    for spec in ("20x until 19:01:30, 1x", "20x until 10:59:00, 1x", "20x until 11:29:00, 1x",
                  "20x until 2026-11-29T11:01:00Z, 1x"):
-        with pytest.raises(SessionError, match=r"2026-11-28 11:00:00Z to 2026-11-28 11:26:00Z.*UTC"):
+        with pytest.raises(SessionError, match=r"2026-11-28 11:00:00Z to 2026-11-28 11:28:00Z.*UTC"):
             play(EXAMPLE, tmp_path / "root", pace=spec)
     assert not (tmp_path / "root").exists()
     assert session.main(["play", str(EXAMPLE), "--into", str(tmp_path / "r2"), "--pace", "20x until 19:01:30, 1x"]) == 1
@@ -552,8 +552,8 @@ def test_a_paced_play_shows_the_late_hearing_then_the_demo_story_all_accepted(tm
     assert summary.ok
     late = [l for l in lines if l.startswith("11:08:00")]
     assert len(late) == 3 and all(l.startswith("11:08:00  theo") and "accepted" in l for l in late)
-    story = lines[lines.index(late[-1]) + 1:]  # the demo story follows: Maya's steps and two runs, then 5 task records
-    assert len(story) == 8 and story[0].startswith("11:20:00  maya") and story[-1].startswith("11:26:00  priya")
+    story = lines[lines.index(late[-1]) + 1:]  # the demo story follows: Maya's steps and two runs, 5 task records, then the event and the marks
+    assert len(story) == 10 and story[0].startswith("11:20:00  maya") and story[-1].startswith("11:28:00  maya")
     assert all("accepted" in l for l in story)
 
 
