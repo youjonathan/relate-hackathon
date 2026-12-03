@@ -78,6 +78,9 @@ LIVE_STEP_CUT = (
     "AND NOT EXISTS { MATCH (:Version {id: $v})-[:DROPS]->(c) } AND NOT c.id IN $cut "
     "RETURN DISTINCT c.id AS id, c.title AS title, p.id AS parent ORDER BY id, parent")
 
+# the one-link reads that carry a `parent` column: a Reader asks each part once
+ONE_LINK = (NESTED_STEP, NEEDS_OUT, UP_STEP)
+
 READ_QUERIES = {
     "ideas": IDEAS, "idea_versions": IDEA_VERSIONS, "current_demos": demo.CURRENT_DEMOS,
     "demo_facts": DEMO_FACTS, "demo_steps": DEMO_STEPS, "runs": RUNS, "live_step": sorting.LIVE_STEP,
@@ -98,15 +101,44 @@ def utcnow() -> datetime:
 class Reader:
     """Runs statements on a connection and keeps each distinct one, with how often it ran, so a
     command can show the Cypher of every graph read it made. Callable, so the sorting's functions
-    take it as their connection."""
+    take it as their connection. One Reader is for one answer: a statement asked again with the same
+    parameters is answered from what it read the first time, so a read runs once (the page server
+    pays a round trip for each) and the state and a cut read from the same view of the graph."""
 
     def __init__(self, conn):
         self.conn = conn
         self.ran: dict[str, int] = {}
+        self.reads = 0
+        self._seen: dict[tuple, list[dict]] = {}
+        self._nodes: dict[str, dict[str, list[dict]]] = {}
 
     def __call__(self, statement: str, params: dict | None = None) -> list[dict]:
+        if statement in ONE_LINK and set(params or {}) == {"frontier"}:
+            return self._links(statement, params["frontier"])
+        key = (statement, json.dumps(params or {}, sort_keys=True, default=str))
+        if key not in self._seen:
+            self._run(statement, params)
+            self._seen[key] = self._last
+        return [dict(r) for r in self._seen[key]]
+
+    def _run(self, statement: str, params: dict | None) -> None:
         self.ran[statement] = self.ran.get(statement, 0) + 1
-        return sorting.run(self.conn, statement, params)
+        self.reads += 1
+        self._last = sorting.run(self.conn, statement, params)
+
+    def _links(self, statement: str, frontier: list[str]) -> list[dict]:
+        """A one-link read on a frontier asks only about the parts it has not asked about yet; each
+        part's links are read once, whichever step or spread asks."""
+        known = self._nodes.setdefault(statement, {})
+        missing = [f for f in frontier if f not in known]
+        if missing:
+            self._run(statement, {"frontier": missing})
+            for f in missing:
+                known[f] = []
+            for r in self._last:
+                known[r["parent"]].append(r)
+        rows = {(r["id"], r["parent"]): r for f in frontier for r in known[f]}
+        return [dict(rows[k]) for k in sorted(rows)]
 
     def queries(self) -> list[dict]:
         """`[{"name", "cypher", "times"}]` in the order each first ran."""
@@ -192,6 +224,11 @@ class _Graph:
             raise DemoStateError(f"idea {self.idea['id']} has no demo: no demo steps have been signed for it")
         self.demo = self.reader(DEMO_FACTS, {"d": demo_id})[0]
         self.steps = self._steps(demo_id)
+        self._under: dict[str, list[dict]] = {}
+        self._prefetched = False
+        self._dropped: dict[tuple, dict] = {}
+        self.top: set[str] = set()
+        self.parent: dict[str, str] = {}
         self.live = self._live()
 
     def _idea(self, idea):
@@ -224,16 +261,23 @@ class _Graph:
 
     def _live(self, cut=(), adds=()) -> dict[str, str]:
         """{part id: title} of every part live under a current version of the idea (as the sorting
-        finds them), less what `cut` would drop, plus parts `adds` would make."""
+        finds them), less what `cut` would drop, plus parts `adds` would make. Without a cut it also
+        notes which parts are parts of a version itself (`self.top`) and each part's parent."""
         live: dict[str, str] = {}
+        top: set[str] = set()
+        parent: dict[str, str] = {}
         for v in self.versions:
             if cut:
                 found, _ = sorting._spread(self.reader, LIVE_STEP_CUT, {"v": v, "cut": sorted(cut)}, [v])
             else:
                 found, _ = sorting.live_under(self.reader, v)
             live.update({c: f["title"] for c, f in found.items()})
+            top.update(c for c, f in found.items() if f["parent"] == v)
+            parent.update({c: f["parent"] for c, f in found.items()})
         live.update({a: a for a in adds})
         self.titles.update({c: t for c, t in live.items() if t})
+        if not cut:
+            self.top, self.parent = top, parent
         return live
 
     def title(self, part: str) -> str:
@@ -246,33 +290,76 @@ class _Graph:
         return {"id": part, "title": self.title(part)}
 
     def under(self, step: dict) -> list[dict]:
-        """Everything under a step, exactly: its parts; the parts nested under them (PART_OF
-        pointing in, any depth); the parts they need (NEEDS outward, any depth); and the parts
-        nested under those. Never up to a version. Each is {"id", "title", "how"}."""
+        """Everything under a step, exactly: its parts, and every part reached from them by a link
+        in, from a part to the parts nested under it (PART_OF pointing in, any depth), or out, from
+        a part to the parts it needs (NEEDS, any depth), in any order and one link at a time. Never
+        up to a version. Each is {"id", "title", "how"}: `part`, `nested under a part`, `needed`, or
+        `nested under a needed part` (a part reached through any need that is then nested or needed)."""
+        if step["id"] not in self._under:
+            if not self._prefetched:  # one spread from every step's parts: each part's links are read once
+                self._prefetched = True
+                every = {p["id"]: p for st in self.steps for p in st["parts"]}
+                self._reach_under({"id": None, "parts": list(every.values())})
+            self._under[step["id"]] = self._reach_under(step)
+        return [{k: r[k] for k in ("id", "title", "how")} for r in self._under[step["id"]]]
+
+    def _reach_under(self, step: dict) -> list[dict]:
         parts = [p["id"] for p in step["parts"]]
-        nested, _ = sorting._spread(self.reader, NESTED_STEP, {}, parts)
-        base = set(parts) | set(nested)
-        needed = {c: f for c, f in _reach(self.reader, NEEDS_OUT, sorted(base)).items() if c not in base}
-        below, _ = sorting._spread(self.reader, NESTED_STEP, {}, sorted(needed))
-        rows = [(p, "part", self.title(p)) for p in parts]
-        for how, found in (("nested under a part", nested), ("needed", needed),
-                           ("nested under a needed part", below)):
-            for c, f in sorted(found.items()):
-                if c in {r[0] for r in rows}:
-                    continue
+        rows = [{"id": p, "title": self.title(p), "how": "part", "parent": None} for p in parts]
+        seen = set(parts)
+        frontier = sorted(seen)
+        how = {p: "part" for p in parts}
+        while frontier:
+            new: dict[str, dict] = {}
+            for r in self.reader(NESTED_STEP, {"frontier": frontier}):
+                if r["id"] not in seen and r["id"] not in new:
+                    h = "nested under a part" if how[r["parent"]] in ("part", "nested under a part") \
+                        else "nested under a needed part"
+                    new[r["id"]] = {"id": r["id"], "title": r["title"], "how": h, "parent": r["parent"]}
+            for r in self.reader(NEEDS_OUT, {"frontier": frontier}):
+                if r["id"] not in seen and r["id"] not in new:
+                    new[r["id"]] = {"id": r["id"], "title": r["title"], "how": "needed", "parent": r["parent"]}
+            for c, f in new.items():
+                how[c] = f["how"]
                 if f["title"]:
                     self.titles[c] = f["title"]
-                rows.append((c, how, self.title(c)))
-        return [{"id": i, "title": t, "how": h} for i, h, t in rows]
+                f["title"] = self.title(c)
+            seen.update(new)
+            rows += [new[c] for c in sorted(new)]
+            frontier = sorted(new)
+        return rows
 
     def breaks(self, step: dict, live: dict[str, str], extra_needs=()) -> list[dict]:
-        """Why the step is broken against this set of live parts, or []: one of its parts is not
-        live, or one of its parts needs (any depth) a part that is not live. Each reason is
-        `{"part", "needed", "via"}` (ids; `needed` None when the part itself is not live; `via`
-        the parts between)."""
+        """Why the step is broken against this set of live parts, or []: one of its parts, or a part
+        nested under one at any depth, is not live, or one of those parts needs (any depth) a part
+        that is not live. A part nested under a needed part is never a reason. Each reason is
+        `{"part", "within", "needed", "via"}` (ids): `part` the step's own part, `within` the part
+        nested under it that the reason is about (None when it is the step's own part), `needed` the
+        part that is not live through a need (None when `part` or `within` itself is not live), `via`
+        the parts between. A part is named once: not for what hangs under a part that is not live."""
+        self.under(step)
         parts = [p["id"] for p in step["parts"]]
-        reasons = [{"part": p, "needed": None, "via": []} for p in parts if p not in live]
-        found = _reach(self.reader, NEEDS_OUT, parts, extra_needs)
+        nested_parent = {u["id"]: u["parent"] for u in self._under[step["id"]]
+                         if u["how"] == "nested under a part"}
+
+        def top_of(c):
+            while c not in parts:
+                c = nested_parent[c]
+            return c
+
+        def ancestors_live(c):
+            while c in nested_parent:
+                c = nested_parent[c]
+                if c not in live:
+                    return False
+            return True
+
+        reasons = [{"part": p, "within": None, "needed": None, "via": []} for p in parts if p not in live]
+        for c in sorted(nested_parent):
+            if c not in live and ancestors_live(c):
+                reasons.append({"part": top_of(c), "within": c, "needed": None, "via": []})
+        roots = parts + sorted(nested_parent)
+        found = _reach(self.reader, NEEDS_OUT, roots, extra_needs)
         for y in sorted(found):
             if y in live:
                 continue
@@ -280,12 +367,37 @@ class _Graph:
             while cur in found:
                 chain.append(cur)
                 cur = found[cur]["parent"]
-            if any(c not in live for c in chain):
+            if any(c not in live for c in chain) or cur not in live or not ancestors_live(cur):
                 continue  # an earlier part on the way is already the first one not live
-            reasons.append({"part": cur, "needed": y, "via": chain[::-1]})
+            reasons.append({"part": top_of(cur), "within": cur if cur != top_of(cur) else None,
+                            "needed": y, "via": chain[::-1]})
             if found[y]["title"]:
                 self.titles[y] = found[y]["title"]
-        return sorted(reasons, key=lambda r: (r["part"], r["needed"] or ""))
+        return sorted(reasons, key=lambda r: (r["part"], r["within"] or "", r["needed"] or ""))
+
+    def dropped_with(self, goes) -> dict[str, dict]:
+        """The parts a version's `goes` takes out of the idea and where each stops being live:
+        {part id: {"cut_part": id, "nested": bool}} for each part dropped and every part nested
+        under one, at any depth (the sorting's dropped-under spread)."""
+        key = tuple(sorted(goes))
+        if key not in self._dropped:
+            found, _ = sorting._spread(self.reader, NESTED_STEP, {}, list(key))
+            out = {g: {"cut_part": g, "nested": False} for g in key}
+            for c in sorted(found, key=lambda c: (self._depth(found, c), c)):
+                if c not in out:
+                    top = found[c]["parent"]
+                    out[c] = {"cut_part": out[top]["cut_part"], "nested": True}
+                if found[c]["title"]:
+                    self.titles[c] = found[c]["title"]
+            self._dropped[key] = out
+        return self._dropped[key]
+
+    @staticmethod
+    def _depth(found: dict, c: str) -> int:
+        n = 0
+        while c in found:
+            c, n = found[c]["parent"], n + 1
+        return n
 
     def cut_of(self, part: str, cut=None) -> dict:
         """Which part was cut to take `part` out, and by which signed version: the part itself or
@@ -314,8 +426,9 @@ class _Graph:
         return [part] + sorted(up, key=lambda c: (depth(c), c))
 
     def reason_text(self, r: dict, cut_info: dict) -> dict:
-        culprit = r["needed"] or r["part"]
-        out = {"part": self.part(r["part"]), "needed": self.part(r["needed"]) if r["needed"] else None,
+        culprit = r["needed"] or r["within"] or r["part"]
+        out = {"part": self.part(r["part"]), "within": self.part(r["within"]) if r["within"] else None,
+               "needed": self.part(r["needed"]) if r["needed"] else None,
                "via": [self.part(v) for v in r["via"]], **cut_info}
         out["culprit"] = self.part(culprit)
         return out
@@ -364,8 +477,9 @@ class _Log:
                     if isinstance(st, demo.DemoRun):
                         self.runs.setdefault(st.run, rec)
 
-    def agent_of(self, work: str, rec: dict) -> str:
-        return self.took[work][1] if work in self.took else rec["helper"]
+    def agent_of(self, work: str) -> str | None:
+        """The agent recorded as taking the work, or None: no TOOK link says who took it."""
+        return self.took[work][1] if work in self.took else None
 
 
 def _changes_since(graph: _Graph, log: _Log, run_rec: dict, under: set[str], titles) -> tuple[list[dict], set[str]]:
@@ -381,18 +495,20 @@ def _changes_since(graph: _Graph, log: _Log, run_rec: dict, under: set[str], tit
                 first_new[w] = (p, rec)
     for w, (p, rec) in sorted(first_new.items()):
         items.append({"kind": "new work", "source": LOG_SOURCE, "work": w, "part": graph.part(p),
-                      "who": log.agent_of(w, rec), "at": rec["at"]})
+                      "who": log.agent_of(w), "recorded_through": rec["helper"], "at": rec["at"]})
     for w, f, rec in log.changed:
         if w in works and not saw(run_rec, rec):
             items.append({"kind": "new file", "source": LOG_SOURCE, "work": w, "file_id": f,
-                          "who": log.agent_of(w, rec), "at": rec["at"]})
+                          "who": log.agent_of(w), "recorded_through": rec["helper"], "at": rec["at"]})
     for rec, st in log.versions:
         if saw(run_rec, rec):
             continue
         base = {"source": LOG_SOURCE, "version": st.version, "who": st.person, "at": rec["at"]}
-        for g in sorted(st.goes):
+        dropped = graph.dropped_with(st.goes) if st.goes else {}
+        for g in sorted(dropped):
             if g in under:
-                items.append({"kind": "part dropped", **base, "part": graph.part(g)})
+                items.append({"kind": "part dropped", **base, "part": graph.part(g),
+                              "cut_part": graph.part(dropped[g]["cut_part"]), "nested": dropped[g]["nested"]})
         for a in st.adds:
             if a.parent in under:
                 items.append({"kind": "part added", **base, "part": {"id": a.id, "title": a.title},
@@ -439,11 +555,15 @@ def demo_state(conn, changes_path, idea: str | None = None, now=None, project=No
     `conn` is a Relate connection (or a `Reader`), `changes_path` the copy's `changes.jsonl` (read
     after the graph, without opening the copy), `now` the clock (a datetime or a UTC time as text;
     the real time when None), `project` the repo's main working folder, or None to leave the file
-    times out. Returns `{"idea", "demo", "deadline", "steps", "cannot_see", "queries",
-    "other_sources", "project"}`; each step is `{"number", "id", "text", "parts", "state", "rank",
-    "reasons", "run", "changes", "under", "files_missing"}` and the steps come broken ones first,
-    then the rest in the demo's order."""
-    graph = _Graph(conn, idea)
+    times out (and the answer says this laptop's files were not compared). Returns `{"idea", "demo",
+    "deadline", "steps", "files", "cannot_see", "queries", "reads", "other_sources", "project"}`; each
+    step is `{"number", "id", "text", "parts", "state", "rank", "reasons", "run", "changes", "under",
+    "files_missing", "worked_means"}` and the steps come broken ones first, then the rest in the
+    demo's order."""
+    return _state(_Graph(conn, idea), changes_path, now, project)
+
+
+def _state(graph: _Graph, changes_path, now, project) -> dict:
     reader = graph.reader
     step_ids = [s["id"] for s in graph.steps]
     newest: dict[str, dict] = {}
@@ -451,19 +571,24 @@ def demo_state(conn, changes_path, idea: str | None = None, now=None, project=No
         if r["step"] not in newest or (r["at"] or "", r["id"]) > (newest[r["step"]]["at"] or "", newest[r["step"]]["id"]):
             newest[r["step"]] = r
     log = _Log(labels.read_log(changes_path))
+    worked_means = ("nothing recorded in the graph changed since, and no recorded file on this laptop is "
+                    "newer than the run" if project is not None else
+                    "nothing recorded in the graph changed since (this laptop's files were not compared)")
     out = []
     for step in graph.steps:
         under = graph.under(step)
         ids = {u["id"] for u in under}
         answer = {"number": step["number"], "id": step["id"], "text": step["text"], "parts": step["parts"],
-                  "reasons": [], "run": None, "changes": [], "under": under, "files_missing": []}
+                  "reasons": [], "run": None, "changes": [], "under": under, "files_missing": [],
+                  "worked_means": worked_means}
         broken = graph.breaks(step, graph.live)
         run = newest.get(step["id"])
         if run:
             answer["run"] = {"id": run["id"], "who": run["signer"], "at": run["at"]}
         if broken:
             answer["state"] = BROKEN
-            answer["reasons"] = [graph.reason_text(r, graph.cut_of(r["needed"] or r["part"])) for r in broken]
+            answer["reasons"] = [graph.reason_text(r, graph.cut_of(r["needed"] or r["within"] or r["part"]))
+                                 for r in broken]
         elif run is None:
             answer["state"] = NEVER_RUN
         else:
@@ -493,42 +618,55 @@ def demo_state(conn, changes_path, idea: str | None = None, now=None, project=No
              "run's own record had not seen it"]
     if project is not None:
         other.append(f"file modification times in {project} ({FILE_TIME_SOURCE})")
+        files = {"compared": True, "line": f"This laptop's files were compared with the run times, in {project}."}
+    else:
+        files = {"compared": False, "line": "This laptop's files were not compared: no project folder was given."}
     return {"idea": graph.idea, "demo": {"id": graph.demo["id"], "at": graph.demo["at"], "signer": graph.demo["signer"]},
-            "deadline": deadline_line(graph.demo["deadline"], now), "steps": out,
-            "cannot_see": list(CANNOT_SEE), "queries": reader.queries(), "other_sources": other,
-            "project": str(project) if project is not None else None}
+            "deadline": deadline_line(graph.demo["deadline"], now), "steps": out, "files": files,
+            "cannot_see": list(CANNOT_SEE), "queries": reader.queries(), "reads": reader.reads,
+            "other_sources": other, "project": str(project) if project is not None else None}
 
 
 # ---- what a cut would break ----------------------------------------------------------------
 
 def resolve_parts(graph: _Graph, wanted: list[str]) -> list[str]:
-    """Part ids for ids or titles given: an id of a part live now, else the one live part with that
-    title. `DemoStateError` for a name that is no live part, or a title that fits several."""
+    """Part ids for ids or titles given: an id of a part of a current version, else the one live
+    part with that title. `DemoStateError` for a name that is no live part, a title that fits
+    several, or a part nested under another (a signed change drops a part of a version, so a cut
+    names one too, as `sorting.what_if` does)."""
     out = []
     for w in wanted:
         if w in graph.live:
-            out.append(w)
-            continue
-        hits = sorted(c for c, t in graph.live.items() if (t or "").casefold() == w.casefold())
-        if not hits:
-            raise DemoStateError(f"not a part of the current version: {w}")
-        if len(hits) > 1:
-            raise DemoStateError(f"{w!r} is the title of more than one part ({', '.join(hits)}): give the id")
-        out.append(hits[0])
+            hit = w
+        else:
+            hits = sorted(c for c, t in graph.live.items() if (t or "").casefold() == w.casefold())
+            if not hits:
+                raise DemoStateError(f"not a part of the current version: {w}")
+            if len(hits) > 1:
+                raise DemoStateError(f"{w!r} is the title of more than one part ({', '.join(hits)}): give the id")
+            hit = hits[0]
+        if hit not in graph.top:
+            raise DemoStateError(f"{graph.title(hit)!r} is nested under {graph.title(graph.parent[hit])!r}: "
+                                 f"cut {graph.title(graph.parent[hit])!r}, the part a signed change can drop")
+        out.append(hit)
     return list(dict.fromkeys(out))
 
 
 def cut_breaks(conn, idea: str | None = None, cut=(), adds=(), needs=()) -> dict:
-    """Which current steps a draft that drops the parts `cut` (ids or titles) would break, and why.
-    `adds` are ids of parts the draft adds (live), `needs` (part, needed part) pairs it adds. The
-    draft is worked out from reads alone: the parts live after it are found with the sorting's live
-    spread less the cut. A step already broken is `already_broken`, never broken by this cut.
-    Returns `{"cut", "breaks", "already_broken", "unaffected", "queries"}`."""
-    graph = _Graph(conn, idea)
+    """Which current steps a draft that drops the parts `cut` (ids or titles of parts of a current
+    version) would break, and which it would only send to "run it again", and why. `adds` are ids of
+    parts the draft adds (live), `needs` (part, needed part) pairs it adds. The draft is worked out
+    from reads alone: the parts live after it are found with the sorting's live spread less the cut.
+    A step already broken is `already_broken`, never broken by this cut. Returns `{"cut", "breaks",
+    "run_again", "already_broken", "unaffected", "queries", "reads"}`."""
+    return _cut(_Graph(conn, idea), cut, adds, needs)
+
+
+def _cut(graph: _Graph, cut, adds, needs) -> dict:
     ids = resolve_parts(graph, list(cut))
     after = graph._live(cut=ids, adds=list(adds))
     extra = [tuple(n) for n in needs]
-    breaks, already = [], []
+    breaks, again, already = [], [], []
     for step in graph.steps:
         brief = {"number": step["number"], "id": step["id"], "text": step["text"], "parts": step["parts"]}
         if graph.breaks(step, graph.live):
@@ -537,6 +675,30 @@ def cut_breaks(conn, idea: str | None = None, cut=(), adds=(), needs=()) -> dict
         reasons = graph.breaks(step, after, extra)
         if reasons:
             breaks.append({**brief, "reasons": [
-                graph.reason_text(r, graph.cut_of(r["needed"] or r["part"], cut=set(ids))) for r in reasons]})
-    return {"cut": [graph.part(c) for c in ids], "breaks": breaks, "already_broken": already,
-            "unaffected": len(graph.steps) - len(breaks) - len(already), "queries": graph.reader.queries()}
+                graph.reason_text(r, graph.cut_of(r["needed"] or r["within"] or r["part"], cut=set(ids)))
+                for r in reasons]})
+            continue
+        lost = [u for u in graph.under(step) if u["id"] in graph.live and u["id"] not in after]
+        if lost:
+            again.append({**brief, "dropped": [
+                {"part": graph.part(u["id"]), "how": u["how"], **graph.cut_of(u["id"], cut=set(ids))}
+                for u in lost]})
+    return {"cut": [graph.part(c) for c in ids], "breaks": breaks, "run_again": again,
+            "already_broken": already,
+            "unaffected": len(graph.steps) - len(breaks) - len(again) - len(already),
+            "queries": graph.reader.queries(), "reads": graph.reader.reads}
+
+
+def demo_and_cut(conn, changes_path, idea: str | None = None, now=None, project=None, cut=(), adds=(),
+                 needs=()) -> dict:
+    """`demo_state` and, when `cut` names parts, `cut_breaks`, in one call: the setup reads (the
+    idea, its versions, its demo, its steps, the live parts) run once for both. Returns
+    `{"state", "cut"}` (`cut` is None without a cut); both carry the same `queries` and `reads`,
+    those of the whole call."""
+    graph = _Graph(conn, idea)
+    state = _state(graph, changes_path, now, project)
+    result = _cut(graph, cut, adds, needs) if cut else None
+    for answer in (state, result):
+        if answer is not None:
+            answer["queries"], answer["reads"] = graph.reader.queries(), graph.reader.reads
+    return {"state": state, "cut": result}

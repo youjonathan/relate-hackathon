@@ -686,14 +686,27 @@ def _when(at) -> str:
     return at or "an unknown time"
 
 
+def _taken_by(c: dict, short: bool = False) -> str:
+    """Who took the work, as the log records it; the helper identity a record was written through
+    is not an agent and is said as that."""
+    if c["who"]:
+        return c["who"] if short else f"taken by {c['who']}"
+    return (f"no agent recorded as taking it, record written through {c['recorded_through']}, this copy's "
+            "helper identity")
+
+
 def _change_line(c: dict) -> str:
     kind = c["kind"]
     if kind == "new work":
-        what = f"new work {c['work']} for {c['part']['title']!r} ({c['part']['id']}), taken by {c['who']}"
+        what = (f"new work {c['work']} for {c['part']['title']!r} ({c['part']['id']}), "
+                + _taken_by(c))
     elif kind == "new file":
-        what = f"file {c['file']} touched for the first time by {c['work']} ({c['who']})"
+        what = f"file {c['file']} touched for the first time by {c['work']} ({_taken_by(c, short=True)})"
     elif kind == "part dropped":
-        what = f"{c['who']} signed {c['version']}, which drops {c['part']['title']!r} ({c['part']['id']})"
+        under = (f", because it was nested under {c['cut_part']['title']!r}, which the version drops"
+                 if c["nested"] else "")
+        what = (f"{c['who']} signed {c['version']}, which drops {c['part']['title']!r} "
+                f"({c['part']['id']}){under}")
     elif kind == "part added":
         what = (f"{c['who']} signed {c['version']}, which adds {c['part']['title']!r} under "
                 f"{c['parent']['title']!r}")
@@ -718,10 +731,21 @@ def _reason_line(r: dict) -> str:
                 if v else f"{r['culprit']['title']!r} is nested under {cut['title']!r}, which the cut drops")
     else:
         gone = f"{cut['title']!r} was cut{by}" if v else f"{cut['title']!r} is dropped by the cut"
+    inside = r.get("within")
+    holder = (f"{inside['title']!r}, nested under the step's part {r['part']['title']!r}," if inside
+              else f"{r['part']['title']!r}")
     if r["needed"] is None:
-        return f"a part of the step, {r['part']['title']!r}: {gone}"
+        return (f"a part nested under the step's part {r['part']['title']!r}, {inside['title']!r}: {gone}" if inside
+                else f"a part of the step, {r['part']['title']!r}: {gone}")
     via = "".join(f" (through {v['title']!r})" for v in r["via"])
-    return f"{r['part']['title']!r} needs {r['needed']['title']!r}{via}: {gone}"
+    return f"{holder} needs {r['needed']['title']!r}{via}: {gone}"
+
+
+def _dropped_line(d: dict) -> str:
+    part, cut = d["part"]["title"], d["cut_part"]["title"] if d["cut_part"] else "?"
+    if d["nested"]:
+        return f"{part!r} is nested under {cut!r}, which the cut drops ({d['how']})"
+    return f"{part!r} is dropped by the cut ({d['how']})"
 
 
 def cmd_demo(args) -> int:
@@ -735,22 +759,25 @@ def cmd_demo(args) -> int:
                        "check (make the copy again with kinds/team.toml)")
     if args.project is not None and not Path(args.project).is_dir():
         raise CliError(f"the project folder {args.project} is not a folder")
+    import relate
     conn = _open_read_only(copy)
     try:
-        reader = demostate.Reader(conn)
         try:
-            state = demostate.demo_state(reader, copy.changes_path, idea=args.idea, now=demostate.utcnow(),
-                                         project=args.project)
-            cut = (demostate.cut_breaks(reader, idea=args.idea, cut=args.cut) if args.cut else None)
+            both = demostate.demo_and_cut(demostate.Reader(conn), copy.changes_path, idea=args.idea,
+                                          now=demostate.utcnow(), project=args.project, cut=args.cut or ())
         except demostate.DemoStateError as e:
             raise CliError(str(e)) from None
-        except RecordError as e:
-            raise CliError(f"cannot read the change log of {copy.name}: {e}") from None
-        except Exception as e:
+        except (RecordError, OSError, UnicodeError) as e:
+            raise CliError(f"cannot read the change log of {copy.name}: "
+                           f"{e.strerror or e if isinstance(e, OSError) else e}") from None
+        except relate.Error as e:
             raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
                            "is something else using it?") from None
+        except Exception as e:  # a bug in the read, not something the user can fix: show it as one
+            raise CliError(f"the demo read failed on a bug, not on the copy ({type(e).__name__}: {e})") from None
     finally:
         conn.close()
+    state, cut = both["state"], both["cut"]
     d = state["demo"]
     print(f"Demo for {state['idea']['title']!r} ({d['id']}, signed by {d['signer']} at {_when(d['at'])})")
     print(state["deadline"]["line"])
@@ -764,11 +791,12 @@ def cmd_demo(args) -> int:
                 print(f"   broken: {_reason_line(r)}")
         elif s["run"]:
             print(f"   last run: {s['run']['who']} at {_when(s['run']['at'])}"
-                  + (", nothing under the step has changed since" if s["state"] == demostate.WORKED else ""))
+                  + (f", and {s['worked_means']}" if s["state"] == demostate.WORKED else ""))
         for c in s["changes"]:
             print(f"   changed since the run: {_change_line(c)}")
         for path in s["files_missing"]:
             print(f"   not on this laptop (not checked): {path}")
+    print(state["files"]["line"])
     print("What this cannot see:")
     for line in state["cannot_see"]:
         print(f"  {line}")
@@ -778,15 +806,20 @@ def cmd_demo(args) -> int:
             print(f"  would break step {b['number']}, {b['text']}")
             for r in b["reasons"]:
                 print(f"    {_reason_line(r)}")
+        for b in cut["run_again"]:
+            print(f"  would send step {b['number']}, {b['text']}, to run it again, without breaking it")
+            for d in b["dropped"]:
+                print(f"    {_dropped_line(d)}")
         for b in cut["already_broken"]:
             print(f"  step {b['number']}, {b['text']}: already broken, not by this cut")
         if not cut["breaks"]:
             print("  it would break no step that works now")
     if args.show_query:
-        print("Cypher of each graph read (the sorting's one-link reads run again on what they just found):")
+        print("Cypher of each graph read (a read with the same parameters runs once; the one-link reads run again on what they just found):")
         for q in (cut or state)["queries"]:
             print(f"-- {q['name']} (ran {q['times']} {'time' if q['times'] == 1 else 'times'})")
             print(q["cypher"])
+        print(f"Graph reads run in all: {state['reads']}.")
         print("Other sources, not read from the graph: " + "; ".join(state["other_sources"]) + ".")
     return 0
 
