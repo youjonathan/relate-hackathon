@@ -15,12 +15,13 @@
   var DESC_LIMIT = 46;        // a part's description is cut at this many characters, at a word
   var OLDER_EVERY_MS = 10000; // an older version's graph is read once; this is the slow rate it is asked again
   var SORT_EVERY_MS = 2000;   // the current version's sorting
+  var EVENT_EVERY_MS = 5000;  // the event's hours left and scoring lines (GET /api/event)
 
   var PILL_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
   var KIND_OF_ANSWER = { 'stop': 'stop', 'warning': 'warned', 'carry on': 'go' };
 
   var SCROLLERS = ['.pr-ov', '.pr-side'];
-  var watched = null;   // { loaded, sortId, sort, older: {id: watch} } of the shown screen
+  var watched = null;   // { loaded, sortId, sort, older: {id: watch}, event: {json, failed} } of the shown screen
 
   function enc(id) { return encodeURIComponent(id); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -323,6 +324,40 @@
     return h;
   }
 
+  // ---- the event at the top: the hours left, each scoring line with what answers it ----
+  function eventHtml() {
+    var st = watched && watched.event;
+    if (!st || (!st.json && !st.failed)) return '';
+    if (st.failed) return '<div class="pr-ev"><div class="s12 t3 pr-evq">The event could not be read just now.</div></div>';
+    var j = st.json, h = '<div class="pr-ev">';
+    h += '<div class="pr-evdl">' + esc((j.clock && j.clock.line) || 'No deadline is set.') + '</div>';
+    if (!j.event) {
+      return h + '<div class="s12 t2">No event is signed yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
+    }
+    h += '<div class="o1h pr-evh"><span class="c1">' + esc(j.event.name || 'The event') + '</span></div>';
+    (j.lines || []).forEach(function (l) {
+      var by = (l.answered_by || []).map(function (p) { return esc(p.title || p.id); });
+      var gone = (l.not_counting || []).map(function (p) {
+        return '<span class="t3">' + esc(p.title || p.id) + ' does not count' + (p.why ? ': ' + esc(p.why) : '') + '</span>';
+      });
+      h += '<div class="pr-evl"><span class="pr-evn">' + esc(l.name) + '<span class="n">' + esc(plural(l.points, 'point', 'points')) + '</span></span>' +
+        '<span class="pr-evp">' + (by.length ? by.join(', ') : '<span class="t3">nothing answers it</span>') +
+        gone.map(function (g) { return '<br>' + g; }).join('') + '</span></div>';
+    });
+    return h + '<div class="s12"><span class="lk" data-go="#/event">See the event</span></div></div>';
+  }
+
+  function pollEvent() {
+    if (!watched) return;
+    var w = watched;
+    App.get('/api/event').then(function (json) { w.event = { json: json, failed: false }; },
+      function () { w.event = { json: null, failed: true }; }).then(function () {
+      if (watched !== w) return;
+      App.redraw();
+      w.eventTimer = setTimeout(pollEvent, EVENT_EVERY_MS);
+    });
+  }
+
   // ---- the empty state ----
   function emptyHtml() {
     return '<div class="pr-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
@@ -358,7 +393,7 @@
       return loaded ? emptyHtml() : '';
     }
     var tag = U.versionNumber(ctx.versions, ver.id);
-    var left = '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>';
+    var left = eventHtml() + '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>';
     var right = '';
     if (ctx.graph) {
       var graph = ctx.graph, parts = graph.parts || {}, after = replacesOther(ver);
@@ -385,8 +420,9 @@
     built: true, nav: 'product',
     topbar: function () { return '<div class="crumb"><span>Product</span></div><span class="grow"></span>' + U.topRight('Search'); },
     mount: function () {
-      watched = { older: {}, sortId: null, sort: null, sortWatch: null };
+      watched = { older: {}, sortId: null, sort: null, sortWatch: null, event: null, eventTimer: null };
       watched.loadWatch = App.watch('/api/changes', 5000);   // tells "no version yet" from "not loaded yet"
+      pollEvent();
     },
     draw: function (el, ctx) {
       keepWatches(ctx);
@@ -403,6 +439,7 @@
       if (watched) {
         if (watched.sortWatch) watched.sortWatch.stop();
         if (watched.loadWatch) watched.loadWatch.stop();
+        if (watched.eventTimer) clearTimeout(watched.eventTimer);
         Object.keys(watched.older).forEach(function (k) { watched.older[k].stop(); });
       }
       watched = null;

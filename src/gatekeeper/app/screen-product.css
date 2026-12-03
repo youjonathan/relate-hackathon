@@ -26,3 +26,11 @@
 .pr-acts{margin:10px 0 0 16px;flex-wrap:wrap}
 .pr-empty{flex:1;display:flex;align-items:center;justify-content:center}
 .pr-empty .emptyst{max-width:420px}
+.pr-ev{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line, var(--raised))}
+.pr-evdl{font-size:15px;line-height:22px;color:var(--text);text-wrap:pretty}
+.pr-evq{margin:0}
+.pr-evh{margin-top:12px}
+.pr-evl{display:flex;gap:16px;align-items:flex-start;padding:6px 0}
+.pr-evn{flex:none;width:200px;color:var(--text)}
+.pr-evn .n{margin-left:8px}
+.pr-evp{flex:1;min-width:0;color:var(--text2);overflow-wrap:anywhere}
