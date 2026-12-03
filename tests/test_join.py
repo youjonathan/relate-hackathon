@@ -1,0 +1,603 @@
+"""`join` (docs/join.md): a second machine joins the team's record with one command the owner's machine
+prints, and the owner admits it with one confirmation.
+
+Two machines on this Mac: two homes, each with its own shared folder, and `carry` (a stand-in for the bridge
+of `tools/shared-bridge/`) that copies files between the two shared folders. Every run is the real `join`
+script under a pseudo-terminal, in temporary folders; the owner key is an encrypted test key and its test
+passphrase is typed on the terminal. The owner's home is built from the lower-level pieces `start` uses (no
+passkey page), with one software passkey slip so a person's slip travels too. Every process a test starts is
+stopped by its process id."""
+
+import contextlib
+import hashlib
+import json
+import os
+import pty
+import re
+import select
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import client, copy as copy_mod, hooks, join, keys, passkeys, slips, start
+from gatekeeper.copy import Copy
+
+REPO = Path(__file__).resolve().parent.parent
+JOIN = REPO / "join"
+PASSPHRASE = "test passphrase for join"
+OWNER_COPY, NEW_COPY = "maya-laptop", "maya-m2"
+ENV = {**os.environ, "DO_NOT_TRACK": "1"}
+KINDS_SHA = hashlib.sha256((REPO / "kinds" / "team.toml").read_bytes()).hexdigest()
+CODE_RE = re.compile(r"rj1\.[A-Za-z0-9_.-]+")
+TEST_FOLDERS = []
+
+
+class Run:
+    """One `join` run under a pseudo-terminal; what the person would see and type."""
+
+    def __init__(self, argv, cwd, home_dir):
+        env = {**ENV, "HOME": str(home_dir)}
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            try:
+                os.chdir(cwd)
+                os.execve(str(JOIN), [str(JOIN), *argv], env)
+            finally:
+                os._exit(127)
+        self.seen, self.mark, self.eof = "", 0, False
+
+    def _read(self, timeout):
+        if self.eof:
+            return
+        ready, _, _ = select.select([self.fd], [], [], timeout)
+        if not ready:
+            return
+        try:
+            chunk = os.read(self.fd, 65536)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            self.eof = True
+            return
+        self.seen += chunk.decode("utf-8", "replace").replace("\r", "")
+
+    def expect(self, text, timeout=120):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            at = self.seen.find(text, self.mark)
+            if at >= 0:
+                self.mark = at + len(text)
+                return
+            if self.eof:
+                break
+            self._read(0.2)
+        raise AssertionError(f"waited for {text!r}; saw:\n{self.seen[self.mark:]}")
+
+    def send(self, line):
+        os.write(self.fd, (line + "\n").encode())
+
+    def finish(self, timeout=120):
+        end = time.monotonic() + timeout
+        while not self.eof and time.monotonic() < end:
+            self._read(0.2)
+        assert self.eof, f"the command did not end; saw:\n{self.seen[self.mark:]}"
+        _, status = os.waitpid(self.pid, 0)
+        code = os.waitstatus_to_exitcode(status)
+        os.close(self.fd)
+        self.pid = None
+        return code, self.seen
+
+    def flat(self):
+        return " ".join(self.seen.split())
+
+    def abandon(self):
+        if self.pid is not None:
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.kill(self.pid, sig)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.3)
+            with contextlib.suppress(ChildProcessError, OSError):
+                os.waitpid(self.pid, 0)
+            with contextlib.suppress(OSError):
+                os.close(self.fd)
+            self.pid = None
+
+
+def processes_naming(folders):
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=30).stdout
+    found = []
+    for line in out.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if pid.isdigit() and int(pid) != os.getpid() and any(str(f) in cmd for f in folders):
+            found.append((int(pid), cmd.strip()))
+    return found
+
+
+def wait_for(check, what, timeout=90.0, step=0.3):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        value = check()
+        if value:
+            return value
+        time.sleep(step)
+    raise AssertionError(f"timed out waiting for {what}")
+
+
+def tree(root: Path) -> dict:
+    out = {}
+    for p in sorted(root.rglob("*")) if root.exists() else []:
+        if p.is_file() and not p.is_socket():
+            out[str(p.relative_to(root))] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+class World:
+    """An owner's machine and a joining machine: two projects, two homes, two shared folders."""
+
+    def __init__(self):
+        self.base = Path(tempfile.mkdtemp(prefix="join-test-", dir="/tmp")).resolve()
+        TEST_FOLDERS.append(self.base)
+        self.fake_home = self.base / "fakehome"
+        self.fake_home.mkdir()
+        self.owner_project, self.joiner_project = self.base / "owner-project", self.base / "joiner-project"
+        for p in (self.owner_project, self.joiner_project):
+            p.mkdir()
+            git = lambda *a, cwd=p: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                                   cwd=cwd, check=True, capture_output=True)
+            git("init", "-q", "-b", "main")
+            (p / "README.txt").write_text("a project\n")
+            git("add", "README.txt")
+            git("commit", "-q", "-m", "first")
+        self.key = self.base / "owner" / "owner.key"
+        self.oh, self.jh = start.Home(self.base / "owner-home"), start.Home(self.base / "joiner-home")
+        self.runs = []
+        self.private = None
+
+    # -- the owner's machine, built from the pieces `start` uses --
+
+    def make_owner(self, with_up=False):
+        self.key.parent.mkdir(parents=True)
+        self.private, self.public = keys.generate_keypair()
+        keys.save_private_key(self.private, self.key, PASSPHRASE)
+        keys.save_public_key(self.public, self.key.parent / "owner.pub")
+        oh = self.oh
+        for d in (oh.root, oh.shared, oh.logs):
+            d.mkdir(parents=True, exist_ok=True)
+        copy_mod.init_copy(oh.copy, OWNER_COPY, self.key.parent / "owner.pub", start.TEAM_KINDS)
+        copy = Copy.open(oh.copy)
+        helper = OWNER_COPY + "-helper"
+        passkey = passkeys.SoftwarePasskey()
+        texts = [start.helper_slip_text(helper, start.carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES),
+                 slips.person_slip_text("maya", start.carrier_public_b64(copy, "maya"), copy.name,
+                                        passkeys.b64u_encode(passkey.public_key_spki_der),
+                                        passkeys.b64u_encode(passkey.credential_id), "http://localhost:8770",
+                                        copy.kinds)]
+        for text in texts:
+            data = text.encode() if isinstance(text, str) else text
+            copy_mod.install_slip(copy, data, keys.sign(self.private, data))
+        start.write_json(oh.state, {"version": 1, "project": str(self.owner_project), "person": "maya",
+                                    "copy": OWNER_COPY, "helper": helper, "port": 8770, "key": str(self.key),
+                                    "mode": "tell", "home": str(oh.root), "copy_dir": str(oh.copy),
+                                    "shared": str(oh.shared)})
+        if with_up:
+            start.start_up(oh, copy, helper)
+        return copy
+
+    def invite(self, *extra, name=NEW_COPY):
+        argv = ["invite", "--home", str(self.oh.root), "--key", str(self.key), *(["--name", name] if name else []), *extra]
+        return self.run(argv, self.owner_project)
+
+    def join(self, code, *extra):
+        return self.run([code, "--home", str(self.jh.root), "--person", "maya", *extra], self.joiner_project)
+
+    def run(self, argv, cwd):
+        r = Run(argv, cwd, self.fake_home)
+        self.runs.append(r)
+        return r
+
+    def code_of(self, r):
+        r.expect("Waiting for")
+        found = CODE_RE.findall(r.seen)
+        assert len(found) == 1, r.seen
+        return found[0]
+
+    def request_path(self, home=None, name=NEW_COPY):
+        return (home or self.oh).shared / "joins" / f"{name}.json"
+
+    def plant_request(self, name, invite, **over):
+        """A request file as a program on the owner's machine could write it (its own key, which is not any
+        machine's): returns its key id."""
+        _private, public = keys.generate_keypair()
+        data = {"copy": name, "helper": name + "-helper", "key": keys.public_key_b64(public),
+                "key_id": keys.key_id(public), "kinds_sha256": KINDS_SHA, "invite": invite,
+                "made_at": "2026-12-03T00:00:00Z", **over}
+        join.atomic_write(self.request_path(name=name), json.dumps(data).encode())
+        return data["key_id"]
+
+    def carry(self):
+        """The stand-in for the bridge: the owner's record file and slips go to the joining machine; the joining
+        machine's record file and join requests go to the owner's. A file is replaced only by a changed record
+        file; slips and requests are only added."""
+        def copy_file(src, dst, replace):
+            data = src.read_bytes()
+            if dst.exists() and (not replace or dst.read_bytes() == data):
+                return
+            join.atomic_write(dst, data)
+        for src_home, dst_home, own in ((self.oh, self.jh, OWNER_COPY), (self.jh, self.oh, NEW_COPY)):
+            f = src_home.shared / f"{own}.jsonl"
+            if f.is_file():
+                copy_file(f, dst_home.shared / f.name, True)
+        for f in (self.oh.shared / "slips").glob("*") if (self.oh.shared / "slips").is_dir() else ():
+            copy_file(f, self.jh.shared / "slips" / f.name, False)
+        for f in (self.jh.shared / "joins").glob("*") if (self.jh.shared / "joins").is_dir() else ():
+            copy_file(f, self.oh.shared / "joins" / f.name, False)
+
+    def up_pids(self):
+        return [pid for pid in (start.up_pid(self.oh.copy), start.up_pid(self.jh.copy)) if pid is not None]
+
+    def cleanup(self):
+        for r in self.runs:
+            r.abandon()
+        wanted = self.up_pids()
+        for pid in wanted:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGTERM)
+        end = time.monotonic() + 60
+        for pid in wanted:
+            while time.monotonic() < end and not start.pid_gone(pid):
+                time.sleep(0.2)
+        end = time.monotonic() + 20
+        while processes_naming([self.base]) and time.monotonic() < end + 20:   # whatever still names this folder
+            for pid, _cmd in processes_naming([self.base]):
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGTERM if time.monotonic() <= end else signal.SIGKILL)
+            time.sleep(0.3)
+        subprocess.run(["git", "-C", str(self.owner_project), "worktree", "prune"], capture_output=True)
+        shutil.rmtree(self.base, ignore_errors=True)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def nothing_left_running_at_the_end():
+    yield
+    left = processes_naming(TEST_FOLDERS)
+    for pid, _cmd in left:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+    assert not left, f"processes of this run's test folders were left running: {left}"
+
+
+@pytest.fixture
+def world():
+    w = World()
+    try:
+        yield w
+    finally:
+        w.cleanup()
+
+
+def answer_question(r, key_id=None):
+    r.expect("Does it? (yes/no)")
+    if key_id is not None:
+        assert f"should show the key id {join.group4(key_id)}." in r.flat()
+
+
+def received_from(copy_dir, origin):
+    found = []
+    for line in (Path(copy_dir) / "changes.jsonl").read_text().splitlines():
+        with contextlib.suppress(ValueError, KeyError):
+            e = json.loads(line)
+            if e["kind"] == "received" and e["record"]["copy"] == origin:
+                found.append(e)
+    return found
+
+
+def add_agent(copy_dir, name):
+    answer = client.call(copy_dir, {"op": "submit", "request": {
+        "action": "add_item", "kind": "Agent", "fields": {"name": name, "tool": "claude-code"}}}, timeout=60)
+    assert answer["outcome"] == "accepted", answer
+    return answer
+
+
+# ---- the whole way ---------------------------------------------------------------------------------------
+
+def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world):
+    world.make_owner(with_up=True)
+    owner_up_before = start.up_pid(world.oh.copy)
+    inv = world.invite()
+    code = world.code_of(inv)
+    assert str(JOIN) in inv.seen and "from you" in inv.flat() and "chooses which owner" in inv.flat()
+    assert PASSPHRASE not in inv.seen
+
+    # the joining machine: copy, helper key, request; it says its key id and waits
+    jn = world.join(code)
+    jn.expect("Tell the owner this machine's key id: ")
+    jn.expect("Waiting for the owner to admit")
+    request = json.loads(world.request_path(world.jh).read_text())
+    assert request["copy"] == NEW_COPY and request["helper"] == NEW_COPY + "-helper"
+    assert request["kinds_sha256"] == KINDS_SHA and request["invite"] == code.split(".")[4]
+    assert f"key id: {join.group4(request['key_id'])}" in jn.flat()
+    joiner_copy = Copy.open(world.jh.copy)
+    assert keys.public_key_b64(joiner_copy.owner_public_key) == keys.public_key_b64(world.public)
+    assert not list(world.jh.root.rglob("owner.key")) and not any("owner.key" in n for n in tree(world.jh.root))
+
+    # the owner's machine gets the request (the bridge), compares the key id and says yes
+    world.carry()
+    answer_question(inv, request["key_id"])
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code_, out = inv.finish()
+    assert code_ == 0, out
+    assert PASSPHRASE not in out and "restart it to take this one in" in " ".join(out.split())   # B2-P1: this line goes
+    owner_copy = Copy.open(world.oh.copy)
+    book, errors = copy_mod.load_slipbook(owner_copy)
+    slip = book.current(NEW_COPY + "-helper")
+    assert errors == [] and slip is not None and slip.copy == NEW_COPY and not slip.is_person
+    assert keys.public_key_b64(slip.key) == request["key"]
+    assert {g.line() for g in slip.grants} == start.canonical_lines(hooks.SLIP_LINES, owner_copy.kinds)
+    published = sorted(p.name for p in (world.oh.shared / "slips").glob("*.toml"))
+    assert len(published) == 3 and any(n.startswith(NEW_COPY + "-helper.v1.") for n in published)   # person, laptop helper, new helper
+    assert all((world.oh.shared / "slips" / (n + ".sig")).is_file() for n in published)
+
+    # the joining machine installs the slips that came, starts up and the hooks, and says it is ready
+    world.carry()
+    jn.expect("Ready.")
+    code_, out = jn.finish()
+    assert code_ == 0, out
+    flat = " ".join(out.split())
+    assert start.SAY_BACK_SENTENCE in flat and not (world.joiner_project / "CLAUDE.md").exists()
+    assert str(world.jh.copy) in out and "in tell mode" in out and "--stop" in out
+    up_pid = start.up_pid(world.jh.copy)
+    assert up_pid is not None and f"process id {up_pid}" in out
+    settings = (world.joiner_project / ".claude" / "settings.local.json").read_text()
+    assert "gatekeeper.hooks run" in settings and "--mode tell" in settings and "--person maya" in settings
+    assert str(world.jh.copy) in settings
+    book, errors = copy_mod.load_slipbook(joiner_copy)
+    assert errors == [] and book.current(NEW_COPY + "-helper") is not None
+    assert book.current(OWNER_COPY + "-helper") is not None and book.current("maya").is_person
+    assert PASSPHRASE not in out and not (world.jh.root / "join.json").read_text().count("PRIVATE")
+
+    # the owner's running up reads slips only when it starts (B2-P1: drop this restart once slips are taken in live)
+    os.kill(owner_up_before, signal.SIGTERM)
+    wait_for(lambda: start.pid_gone(owner_up_before), "the owner's up to stop")
+    start.start_up(world.oh, owner_copy, OWNER_COPY + "-helper")
+
+    # a helper write on the joining machine arrives on the owner's copy, an owner-side record on the joining copy
+    add_agent(world.jh.copy, "joiner helper")
+    add_agent(world.oh.copy, "owner helper")
+
+    def both_arrived():
+        world.carry()
+        return (received_from(world.oh.copy, NEW_COPY) and received_from(world.jh.copy, OWNER_COPY))
+    wait_for(both_arrived, "both records to arrive", timeout=120, step=1.0)
+    assert "joiner helper" in json.dumps(received_from(world.oh.copy, NEW_COPY))
+    assert "owner helper" in json.dumps(received_from(world.jh.copy, OWNER_COPY))
+
+    # each command a second time changes nothing
+    watched = lambda: {"owner slips": tree(world.oh.copy / "slips"), "owner shared slips": tree(world.oh.shared / "slips"),
+                       "join.json": (world.oh.root / "join.json").read_bytes(),
+                       "joiner slips": tree(world.jh.copy / "slips"), "joiner keys": tree(world.jh.copy / "keys"),
+                       "joiner request": world.request_path(world.jh).read_bytes(),
+                       "joiner join.json": (world.jh.root / "join.json").read_bytes(), "settings": settings,
+                       "joiner copy.toml": (world.jh.copy / "copy.toml").read_bytes()}
+    before = watched()
+    again = world.invite()
+    code_, out = again.finish(timeout=60)   # a prompt would hang here: nobody types
+    assert code_ == 0 and "already admitted" in " ".join(out.split()) and "passphrase" not in out.lower(), out
+    jn2 = world.join(code)
+    code_, out = jn2.finish(timeout=120)
+    assert code_ == 0 and "Ready." in out and "Started up" not in out and f"process id {up_pid}" in out, out
+    assert start.up_pid(world.jh.copy) == up_pid
+    assert (world.joiner_project / ".claude" / "settings.local.json").read_text() == settings
+    assert watched() == before
+
+    # join --stop stops this machine's up and nothing else
+    decoy = subprocess.Popen(["sleep", "600"])
+    try:
+        code_, out = world.run(["--stop", "--home", str(world.jh.root)], world.joiner_project).finish(timeout=120)
+        assert code_ == 0 and "stopped" in out, out
+        assert start.pid_gone(up_pid) and start.up_pid(world.jh.copy) is None
+        assert start.up_pid(world.oh.copy) is not None and decoy.poll() is None   # the owner's up and others are untouched
+        code_, out = world.run(["--stop", "--home", str(world.jh.root)], world.joiner_project).finish(timeout=60)
+        assert code_ == 0 and "not running" in out and decoy.poll() is None
+    finally:
+        decoy.terminate()
+        decoy.wait(timeout=30)
+
+
+# ---- the owner's confirmation ----------------------------------------------------------------------------
+
+def test_a_no_admits_nothing(world):
+    world.make_owner()
+    inv = world.invite()
+    invite = world.code_of(inv).split(".")[4]
+    key_id = world.plant_request(NEW_COPY, invite)
+    answer_question(inv, key_id)
+    inv.send("no")
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "Nothing was admitted" in out and "passphrase" not in out.lower()
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name]
+    assert not [p for p in (world.oh.shared / "slips").glob("*") if NEW_COPY in p.name]
+    assert json.loads((world.oh.root / "join.json").read_text())["invites"][NEW_COPY]["admitted"] is False
+
+
+def test_anything_but_yes_or_y_admits_nothing(world):
+    world.make_owner()
+    inv = world.invite()
+    invite = world.code_of(inv).split(".")[4]
+    world.plant_request(NEW_COPY, invite)
+    answer_question(inv)
+    inv.send("sure")
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "Nothing was admitted" in out
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name]
+
+
+def test_a_request_whose_key_changes_between_the_question_and_the_answer_admits_nothing(world):
+    world.make_owner()
+    inv = world.invite()
+    invite = world.code_of(inv).split(".")[4]
+    key_id = world.plant_request(NEW_COPY, invite)
+    answer_question(inv, key_id)
+    other_id = world.plant_request(NEW_COPY, invite)   # another key, same names, after the question
+    assert other_id != key_id
+    inv.send("yes")
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "changed while you were answering" in " ".join(out.split()) and "Owner key passphrase" not in out
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name]
+    assert not [p for p in (world.oh.shared / "slips").glob("*") if NEW_COPY in p.name]
+
+
+def test_a_request_for_another_invite_or_kinds_file_is_ignored_and_the_wait_goes_on(world):
+    world.make_owner()
+    inv = world.invite("--wait-seconds", "6")
+    invite = world.code_of(inv).split(".")[4]
+    world.plant_request(NEW_COPY, "0" * 16)
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "another invite" in out and "Stopped waiting" in out and "Does it?" not in out
+    inv = world.invite("--wait-seconds", "6")
+    world.plant_request(NEW_COPY, invite, kinds_sha256="1" * 64)
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "another kinds file" in out and "Does it?" not in out
+
+
+def test_a_rerun_with_the_same_name_carries_on_with_the_same_code(world):
+    world.make_owner()
+    first = world.invite("--wait-seconds", "2")
+    code = world.code_of(first)
+    out = first.finish(timeout=60)[1]
+    assert "`join invite --name maya-m2` again" in " ".join(out.split())
+    saved = (world.oh.root / "join.json").read_bytes()
+    second = world.invite("--wait-seconds", "2")
+    assert world.code_of(second) == code
+    second.finish(timeout=60)
+    third = world.invite("--wait-seconds", "2", name=None)   # no name: the outstanding invite is carried on
+    assert world.code_of(third) == code
+    third.finish(timeout=60)
+    assert (world.oh.root / "join.json").read_bytes() == saved
+
+
+def test_the_default_name_is_the_person_m2_then_m3(world):
+    world.make_owner()
+    (world.oh.shared / "maya-m2.jsonl").write_text("")   # taken
+    inv = world.invite("--wait-seconds", "2", name=None)
+    inv.expect("Waiting for")
+    assert ".maya-m3." in inv.seen
+    inv.finish(timeout=60)
+
+
+@pytest.mark.parametrize("how", ["jsonl", "request", "shared slip", "copy slip", "too long", "own copy", "bad chars"])
+def test_a_name_in_use_or_too_long_stops_invite(world, how):
+    world.make_owner()
+    name = NEW_COPY
+    if how == "jsonl":
+        (world.oh.shared / f"{name}.jsonl").write_text("")
+    elif how == "request":
+        world.plant_request(name, "a" * 16)
+    elif how == "shared slip":
+        (world.oh.shared / "slips").mkdir()
+        (world.oh.shared / "slips" / "x.v1.toml").write_text(f'helper = "{name}-helper"\nversion = 1\nallow = []\n')
+    elif how == "copy slip":
+        name = OWNER_COPY + "-helper"   # the owner's own helper's slip names it, and so does the copy's own name
+        name = "maya"                   # the person's slip's name
+    elif how == "too long":
+        name = "maya-" + "x" * 19
+        assert len(name) == 24
+    elif how == "own copy":
+        name = OWNER_COPY
+    else:
+        name = "Maya_M2"
+    before = tree(world.oh.root)
+    code, out = world.invite(name=name).finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and ("Nothing was made" in flat or "already used" in flat or "own copy" in flat), out
+    if how == "too long":
+        assert "at most 23 characters" in flat
+    assert tree(world.oh.root) == before   # nothing written, no invite kept
+
+
+# ---- the joining machine's checks ------------------------------------------------------------------------
+
+def a_code(world, name=NEW_COPY, sha=KINDS_SHA, public=None):
+    _private, other = keys.generate_keypair()
+    return join.make_code(public or world.public or other, sha, name, "ab" * 8)
+
+
+def test_a_wrong_kinds_sha_stops_join_before_anything_is_made(world):
+    world.public = keys.generate_keypair()[1]
+    code = a_code(world, sha="9" * 64)
+    out_code, out = world.join(code).finish(timeout=60)
+    assert out_code == 1 and "run the same commit as the owner's machine" in " ".join(out.split())
+    assert not world.jh.root.exists()
+
+
+@pytest.mark.parametrize("damage", ["cut", "letter", "word"])
+def test_a_damaged_code_stops_join_before_anything_is_made(world, damage):
+    world.public = keys.generate_keypair()[1]
+    code = a_code(world)
+    bad = {"cut": code[:-9], "letter": code[:20] + ("A" if code[20] != "A" else "B") + code[21:],
+           "word": "hello"}[damage]
+    out_code, out = world.join(bad).finish(timeout=60)
+    assert out_code == 1 and "Made the copy" not in out and not world.jh.root.exists()
+
+
+def test_the_code_round_trips_and_holds_nothing_but_the_five_things():
+    private, public = keys.generate_keypair()
+    text = join.make_code(public, KINDS_SHA, "maya-m2", "0123456789abcdef")
+    parts = text.split(".")
+    assert parts[0] == "rj1" and parts[2] == KINDS_SHA and parts[3] == "maya-m2" and parts[4] == "0123456789abcdef"
+    back = join.parse_code(text)
+    assert back["owner_b64"] == keys.public_key_b64(public) and back["copy"] == "maya-m2"
+    assert back["invite"] == "0123456789abcdef" and back["kinds_sha256"] == KINDS_SHA
+    assert len(parts) == 6 and not any(s in text for s in (" ", "\n"))
+
+
+def test_a_home_that_holds_a_copy_of_another_team_is_refused(world):
+    world.public = keys.generate_keypair()[1]
+    first = world.join(a_code(world), "--wait-seconds", "2")
+    code, out = first.finish(timeout=60)
+    assert code == 1 and "Made the copy" in out and "Stopped waiting" in out
+    before = tree(world.jh.root)
+    other_team = keys.generate_keypair()[1]
+    code, out = world.join(a_code(world, public=other_team), "--wait-seconds", "2").finish(timeout=60)
+    assert code == 1 and "different team" in " ".join(out.split())
+    assert tree(world.jh.root) == before
+    code, out = world.join(a_code(world, name="maya-m3"), "--wait-seconds", "2").finish(timeout=60)   # same team, another name
+    assert code == 1 and "holds the copy 'maya-m2'" in " ".join(out.split())
+    assert tree(world.jh.root) == before
+
+
+def test_the_joining_machine_never_makes_or_holds_an_owner_key(world):
+    world.public = keys.generate_keypair()[1]
+    code, out = world.join(a_code(world), "--wait-seconds", "2").finish(timeout=60)
+    assert code == 1
+    assert not [p for p in world.jh.root.rglob("*") if p.name in ("owner.key",) or p.suffix == ".key" and p.parent.name != "keys"]
+    assert sorted(p.name for p in (world.jh.copy / "keys").glob("*")) == [NEW_COPY + "-helper.key"]
+    assert (world.jh.copy / "owner.pub").read_text().strip() == keys.public_key_b64(world.public)
+
+
+def test_a_slip_signed_by_another_owner_is_never_installed(world):
+    world.public = keys.generate_keypair()[1]
+    jn = world.join(a_code(world), "--wait-seconds", "9")
+    jn.expect("Tell the owner this machine's key id: ")
+    request = json.loads(world.request_path(world.jh).read_text())
+    stranger, _pub = keys.generate_keypair()[0], None
+    text = start.helper_slip_text(NEW_COPY + "-helper", request["key"], NEW_COPY, hooks.SLIP_LINES).encode()
+    sig = keys.sign(stranger, text)
+    folder = world.jh.shared / "slips"
+    name = f"{NEW_COPY}-helper.v1.{hashlib.sha256(text).hexdigest()[:12]}.toml"
+    join.atomic_write(folder / (name + ".sig"), (sig + "\n").encode())
+    join.atomic_write(folder / name, text)
+    code, out = jn.finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code == 1 and out.count(f"The slip {name} in the shared folder was not installed") == 1, out
+    assert "Stopped waiting for the owner's slip" in flat and "Ready." not in out
+    assert list((world.jh.copy / "slips").glob("*")) == []
+    assert start.up_pid(world.jh.copy) is None

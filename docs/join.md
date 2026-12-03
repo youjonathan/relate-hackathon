@@ -1,0 +1,74 @@
+# `join`: a second machine joins the team's record
+
+`join` adds another machine to a team whose record already runs on one. The owner's machine prints one line; the other machine runs it; the owner compares one key id and confirms once. Before it, the same ground was eight steps by hand (`docs/start.md`, "A second person on a second laptop"). The code is `src/gatekeeper/join.py`; `join` at the repo root is a small script that runs it with the repo's own `.venv` and `src/`.
+
+It joins a *machine* (a copy and a helper identity, with `up` and the hooks), not a person. People on the joining machine (a passkey and a page there) are not built; the machine's helpers record their work, and the owner's page signs for the owner.
+
+## The two commands
+
+**On the owner's machine** (where `start` has run; it reads the home's `start.json`):
+
+```
+join invite [--home DIR] [--key PATH] [--name COPY] [--wait-seconds N]
+```
+
+1. Checks the new copy's name: lowercase letters, digits and hyphens, starting with a letter, **at most 23 characters** (a longer name cannot be played back by `gatekeeper.session`), not this machine's own copy, and not used by any record file (`*.jsonl`), join request or slip in the shared folder, any slip in the copy, or an invite already made. Default name: `<person>-m2`, then `-m3` and so on (an invite of this machine's that nobody has been admitted under yet is carried on instead of skipped).
+2. Makes sure the copy's own slips (the person's and the laptop helper's, and any admitted earlier) are in `<shared>/slips/`.
+3. Prints one line for the other machine, `<repo path>/join CODE`, and says plainly that the code must reach the other machine **from the owner directly** (a chat message, or typed in): whoever controls the code chooses which owner the new machine trusts. The invite is kept in the home's `join.json` (no secret), so running the command again with the same name carries on with the same code.
+4. Waits for `<shared>/joins/<copy>.json` (Ctrl-C, or `--wait-seconds N` (default 1200), ends the wait with a line saying that the next `join invite --name COPY` carries on). A request that names another invite, copy or kinds file, or whose key id is not its own key's, is named once and ignored. When a good one arrives it works out the key id **from the key in the file** and asks, for example: "The machine maya-m2 should show the key id 1a2b 3c4d 5e6f 7a8b. Does it? (yes/no)". It reads the file again right after the answer; if it changed, nothing is admitted. Anything but `yes` or `y` admits nothing.
+5. On yes: asks the owner key's passphrase (the way `start` does: `getpass`, three tries, the key dropped straight after signing), writes the slip for helper `<copy>-helper` (version 1, the `key` and `copy` lines and exactly `hooks.SLIP_LINES`), signs its exact bytes, installs it in the owner's copy (`copy.install_slip`) and puts the signed pair in `<shared>/slips/` under the same file names. The `up` running on the owner's machine reads slips only when it starts, so it must be restarted to take the new slip in (the command prints the two commands). Running it again for an admitted copy admits nothing new and says so.
+
+**On the joining machine**, in the project's folder (the project is the repo's main working folder, as `start` works it out; the project's code must be at the same commit as the owner's):
+
+```
+join CODE [--home DIR] [--person NAME] [--mode record|tell|stop] [--wait-seconds N]
+join --stop [--home DIR]
+```
+
+1. Reads CODE and checks the repo's `kinds/team.toml` SHA-256 against the code's; if they differ it stops with one line (run the same commit as the owner's machine) and makes nothing. It never makes or reads an owner key, has no page server and makes no passkey. A home that already holds a copy of another team (another owner key), another name or another kinds file is refused and left as it is.
+2. Makes the copy named in the code (as `copy-init` does, with the owner's public key from the code and the repo's `kinds/team.toml`), the helper's key in the copy (it never leaves the copy's `keys/`), and `<shared>/joins/<copy>.json` (fields: `copy`, `helper`, `key`, `key_id`, `kinds_sha256`, `invite`, `made_at` in UTC), by a temporary file and `os.replace`. It prints "Tell the owner this machine's key id: XXXX XXXX XXXX XXXX".
+3. Waits for its own helper slip, installing every slip pair that appears in `<shared>/slips/` through `copy.install_slip`; a pair that fails is named once and never installed (a slip signed by another owner fails here, since the copy checks it against the owner key from the code). When its own helper's slip is installed, naming this machine's key and copy, it starts `up` (`--shared <home>/shared --helper <copy>-helper`) so that it keeps running after the command ends, with its process id kept in the copy's `state.json`; installs the hooks in the project (`hooks install`; mode `tell` by default; `--person` defaults to the name in the copy name before `-m…`, else it asks); and prints the standing say-back sentence for the person to add to the project's `CLAUDE.md` themselves (`join` never writes that file). Then it prints "Ready", with the copy folder, `up`'s process id, the hooks' mode and how to stop.
+4. Safe to run twice: nothing new is made, and `up` is started again if it is down. A wait that ends (Ctrl-C or `--wait-seconds`) says the same command carries on.
+5. `join --stop` stops this machine's `up` by the stop rule in `CLAUDE.md` (the process id in `state.json`, only if it says `"up": true` and `ps -p PID -o command=` shows `gatekeeper up` with this copy folder, then `kill PID`) and nothing else.
+
+The home is `~/.local/share/relate-hackathon/<project folder name>-<8 hex of the project's path>/` as for `start`, or `--home DIR`. A home that `start` made (the owner's) is never used to join. It keeps `copy/`, `shared/`, `logs/up.log` and `join.json` (the invite's number, the names, the mode; no secret).
+
+## The code
+
+`rj1.<owner public key>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`: plain copy-pasteable text with dots between six parts, and nothing else in it.
+
+| Part | What |
+| --- | --- |
+| `rj1` | the format version |
+| owner public key | the 32 bytes of the owner's public key, in base64url without padding (the same bytes `keys.save_public_key` writes to `owner.pub`, in a spelling that has no `/`, `+` or `=` to break a paste) |
+| kinds SHA-256 | the fingerprint of the copy's `kinds.toml`, so the joining repo can check it is at the same commit |
+| copy name | the new copy's name |
+| invite id | 16 random hex characters, so a request answers this invite |
+| check | the first four hex characters of the SHA-256 of everything before it; it catches a cut or mistyped code, and is no protection against a forged one |
+
+## What travels, and how
+
+- **The code** goes from the owner to the other machine directly (a chat message, or typed). It is the only thing that carries trust.
+- **Everything else goes through the shared folder** (`<home>/shared` on each machine), filled between machines by the bridge in `tools/shared-bridge/` (rsync over ssh) or by any synced folder: `<copy>.jsonl` (each copy's own records, `docs/sync.md`), `slips/<helper>.v<version>.<digest>.toml` and `.toml.sig` (owner-signed slips, only ever added, never changed, written by a temporary file and `os.replace`) and `joins/<copy>.json` (a joining machine's unsigned request, written only by that machine). Everything in the shared folder is untrusted.
+
+## The two trust checks
+
+1. **The owner's key in the code.** The joining copy trusts only slips signed by the key in the code, and `copy.install_slip` verifies each slip against it. Anyone who can change the code can choose which owner the new machine trusts; that is why the code travels directly from the owner. A machine that was given a wrong code ends up in a team of its own that nobody admits it to: it never becomes ready.
+2. **The key id, confirmed by the owner.** Anyone who can write into the shared folder can write a join request. The owner's machine works out the key id from the key in the request and asks the owner whether the joining machine shows that id; only a yes, and a request that is the same bytes after the answer, produces a signed slip. The slip holds the key the owner confirmed, so a swapped request cannot get a slip for its own key; the joining machine in turn starts only when the owner's slip names its own key and copy.
+
+What the owner admits is a machine's helper: a slip with exactly the lines the hooks need (`hooks.SLIP_LINES`), bound to one copy.
+
+## What never leaves the owner's machine
+
+The owner's private key and its passphrase. `join invite` reads the key only to sign, after the passphrase is typed on the terminal, and lets it go straight after; the passphrase is never in an argument, an environment variable, a file or a log. The joining machine has no owner key and never asks for one. Its helper's private key stays in its copy's `keys/`.
+
+## macOS and Linux
+
+Both: the commands use `ps`, `kill` and the shared folder only (no `lsof`, no browser). The script needs the repo's `.venv` (`./setup`), as `start` does.
+
+## What it does not do
+
+- **People on the joining machine** (their passkey, a page server there, a person's slip): not built. `docs/start.md` and `docs/slips.md` describe admitting a person.
+- **Three or more machines:** each joins the same way: run `join invite` again (it picks the next name), send that code, confirm. Every machine must hold every slip; a machine takes in the slips for machines admitted after it started when its `up` is restarted (a running `up` does not yet read the slips folder by itself).
+- It does not move files between machines; the shared folder's bridge does.
+- It does not edit the project's `CLAUDE.md` or `README.md`.
