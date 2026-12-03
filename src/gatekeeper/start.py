@@ -764,6 +764,54 @@ def install_hooks(project: Path, copy_root: Path, person: str, mode: str) -> Non
         raise StartError(f"the hooks were not installed: {err.getvalue().strip() or out.getvalue().strip()}")
 
 
+# ---- the standing sentence that makes a helper say a signed change back ---------------------------------------
+
+SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
+                     "command they name, what the change means for your task.")
+
+
+def offer_say_back_sentence(project: Path, state: dict) -> bool:
+    """Once per project (answer kept in `state["say_back_sentence"]`: "added", "declined" or "present"):
+    show the standing sentence and ask to put it in the project's `CLAUDE.md`. Only yes or y adds it, as its
+    own paragraph, touching nothing else. True when `state` changed. Needs a terminal to ask; without one it
+    asks nothing and keeps nothing."""
+    if state.get("say_back_sentence"):
+        return False
+    path = project / "CLAUDE.md"
+    try:
+        text = path.read_bytes().decode("utf-8") if path.exists() else None
+    except (OSError, UnicodeDecodeError):
+        say(f"Could not read {path}, so the say-back sentence was not offered; add it by hand: {SAY_BACK_SENTENCE}")
+        return False
+    if text is not None and SAY_BACK_SENTENCE in text:
+        state["say_back_sentence"] = "present"
+        return True
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        say(f"Not asked (no terminal): to make helpers record what a signed change means for them, add this "
+            f"sentence to {path}: {SAY_BACK_SENTENCE}")
+        return False
+    say("A helper records its own one-line reading of a signed change only when the project's instructions "
+        "ask it to. This is the sentence:")
+    say(f"  {SAY_BACK_SENTENCE}")
+    verb = "Add this sentence to" if text is not None else "Create the file and add this sentence to"
+    if ask(f"{verb} {path}? (yes/no) ").lower() not in ("yes", "y"):
+        state["say_back_sentence"] = "declined"
+        say(f"Nothing was added. To add it by hand later, put that sentence in {path} as its own paragraph.")
+        return True
+    if text is None or not text.strip():
+        new = SAY_BACK_SENTENCE + "\n"
+    else:
+        new = text + ("" if text.endswith("\n\n") else "\n" if text.endswith("\n") else "\n\n") + SAY_BACK_SENTENCE + "\n"
+    try:
+        path.write_bytes(new.encode("utf-8"))
+    except OSError as e:
+        raise StartError(f"could not write {path}: {e}; the sentence was not added") from None
+    state["say_back_sentence"] = "added"
+    say(f"Added the sentence to {path}. That changed a file in your repo: helpers in other worktrees see it only "
+        "once it is committed and in their checkout, and you commit it yourself.")
+    return True
+
+
 # ---- the closing words ---------------------------------------------------------------------------------
 
 def command_line(home: Home, extra: str = "") -> str:
@@ -952,6 +1000,8 @@ def run(args) -> int:
     state = {"version": 1, "project": str(project), "person": person, "copy": copy_name, "helper": helper,
              "port": port, "key": str(key_path), "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared)}
+    if saved and saved.get("say_back_sentence"):
+        state["say_back_sentence"] = saved["say_back_sentence"]
     if not copy_exists:
         make_copy(home, copy_name, pub_path)
     copy = Copy.open(home.copy)
@@ -1017,6 +1067,9 @@ def run(args) -> int:
         install_hooks(project, home.copy, person, mode)
         rows = hook_rows(project)
         say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
+
+    if offer_say_back_sentence(project, state):
+        write_json(home.state, state)
 
     for line in closing_words(home, state, up, page_running, rows):
         say(line)

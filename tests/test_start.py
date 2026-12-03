@@ -42,6 +42,10 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back command "
+            "they name, what the change means for your task.")
+
+
 class Run:
     """One `start` run under a pseudo-terminal; what the person would see and type."""
 
@@ -131,6 +135,8 @@ class World:
         git("add", "README.txt")
         git("commit", "-q", "-m", "first")
         git("worktree", "add", "-q", str(self.second), "-b", "second")
+        # the project already asks for say-backs (a sentence added by hand), so a run does not ask about it
+        (self.project / "CLAUDE.md").write_text("# Notes\n\n" + SAY_BACK + "\n")
         self.fake_home = self.base / "fakehome"
         self.fake_home.mkdir()
         self.key = self.base / "owner" / "owner.key"
@@ -259,6 +265,110 @@ def first_run(world, passkey):
     code, out = r.finish()
     assert code == 0, out
     return out
+
+
+def run_to_sentence_question(world, passkey, answer=None):
+    """A first run typed through to the standing-sentence question; answers it when `answer` is given and
+    returns (run, output so far)."""
+    r = world.run()
+    r.expect("New passphrase for the owner key:")
+    r.send(PASSPHRASE)
+    r.expect("Same passphrase again:")
+    r.send(PASSPHRASE)
+    r.expect("Waiting for it.")
+    world.admit(passkey)
+    r.expect("Does the page show the same fingerprint? (yes/no)")
+    r.send("yes")
+    r.expect("Owner key passphrase")
+    r.send(PASSPHRASE)
+    r.expect("? (yes/no) ")
+    if answer is not None:
+        r.send(answer)
+    return r
+
+
+def claude_md(world) -> Path:
+    return world.project / "CLAUDE.md"
+
+
+def test_yes_adds_the_standing_sentence_once_and_a_second_run_asks_nothing(world):
+    path = claude_md(world)
+    before = b"# My project\n\nSome notes.\n"
+    path.write_bytes(before)
+    r = run_to_sentence_question(world, passkeys.SoftwarePasskey())
+    assert f"Add this sentence to {path}? (yes/no)" in " ".join(r.seen.split()) and SAY_BACK in " ".join(r.seen.split())
+    r.send("yes")
+    code, out = r.finish()
+    assert code == 0, out
+    assert path.read_bytes() == before + b"\n" + SAY_BACK.encode() + b"\n"
+    flat = " ".join(out.split())
+    assert "changed a file in your repo" in flat and "you commit it yourself" in flat
+    assert json.loads(world.home.joinpath("start.json").read_text())["say_back_sentence"] == "added"
+    after = path.read_bytes()
+    state_before = world.home.joinpath("start.json").read_bytes()
+    code, out2 = world.run().finish()
+    assert code == 0 and "sentence" not in out2 and path.read_bytes() == after
+    assert world.home.joinpath("start.json").read_bytes() == state_before
+    # a stop never touches it
+    code, _ = world.run(args=["--stop", "--home", str(world.home)]).finish(timeout=60)
+    assert code == 0 and path.read_bytes() == after
+
+
+def test_no_changes_nothing_and_is_remembered(world):
+    path = claude_md(world)
+    before = b"# My project\n"
+    path.write_bytes(before)
+    r = run_to_sentence_question(world, passkeys.SoftwarePasskey(), answer="no")
+    code, out = r.finish()
+    assert code == 0 and path.read_bytes() == before
+    assert "by hand" in " ".join(out.split())
+    assert json.loads(world.home.joinpath("start.json").read_text())["say_back_sentence"] == "declined"
+    code, out2 = world.run().finish()
+    assert code == 0 and "sentence" not in out2 and path.read_bytes() == before
+
+
+def test_a_sentence_already_in_the_file_is_noticed_and_not_asked_about(world):
+    out = first_run(world, passkeys.SoftwarePasskey())
+    assert "Add this sentence" not in out and claude_md(world).read_text().count(SAY_BACK) == 1
+    assert json.loads(world.home.joinpath("start.json").read_text())["say_back_sentence"] == "present"
+
+
+@pytest.mark.parametrize("answer", ["n", "y"])
+def test_a_missing_file_is_created_only_on_yes(world, answer):
+    claude_md(world).unlink()
+    r = run_to_sentence_question(world, passkeys.SoftwarePasskey(), answer=answer)
+    assert "Create the file and add this sentence" in " ".join(r.seen.split())
+    code, out = r.finish()
+    assert code == 0, out
+    if answer == "y":
+        assert claude_md(world).read_bytes() == SAY_BACK.encode() + b"\n"
+    else:
+        assert not claude_md(world).exists()
+
+
+def test_the_sentence_is_appended_after_a_missing_final_newline(tmp_path):
+    path = tmp_path / "CLAUDE.md"
+    path.write_bytes(b"line")
+    state = {}
+    import builtins
+    old_ask, old_isatty = start.ask, None
+    start.ask = lambda prompt: "yes"
+    try:
+        class T:
+            def isatty(self): return True
+        real_in, real_out = start.sys.stdin, start.sys.stdout
+        start.sys.stdin = T()
+        class Out(T):
+            def write(self, x): return len(x)
+            def flush(self): pass
+        start.sys.stdout = Out()
+        try:
+            assert start.offer_say_back_sentence(tmp_path, state)
+        finally:
+            start.sys.stdin, start.sys.stdout = real_in, real_out
+    finally:
+        start.ask = old_ask
+    assert path.read_bytes() == b"line\n\n" + SAY_BACK.encode() + b"\n" and state == {"say_back_sentence": "added"}
 
 
 def closing(output: str) -> str:

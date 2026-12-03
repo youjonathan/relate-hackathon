@@ -15,6 +15,8 @@ import argparse, glob, hashlib, http.client, json, os, pty, re, select, shlex, s
 from pathlib import Path
 
 REPO = Path(os.getcwd())
+SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
+                     "command they name, what the change means for your task.")
 START = REPO / "start"
 PASSPHRASE = "pelican walnut 4417 lantern"   # a made-up test passphrase; it must not appear in anything saved
 PERSON = "maya"
@@ -269,11 +271,20 @@ def main():
             r.send("yes")
             r.expect("Owner key passphrase")
             r.send(PASSPHRASE)
+            # the project has no CLAUDE.md: the question offers to create it; the check answers yes so the
+            # sentence goes in and is checked below
+            r.expect("Create the file and add this sentence to")
+            r.expect("? (yes/no) ")
+            r.send("yes")
             r.expect("Ready. The kit is running")
             code, first_out = r.finish()
             check(code == 0, "the command ended with exit 0 after its closing words (got %s)" % code)
             transcript.append("=== first run: start " + " ".join(argv) + " ===\n" + first_out)
             first_words = closing(first_out)
+            check((project / "CLAUDE.md").read_bytes() == (SAY_BACK_SENTENCE + "\n").encode(),
+                  "yes created the project's CLAUDE.md with just the standing say-back sentence")
+            check(json.loads((home / "start.json").read_text()).get("say_back_sentence") == "added",
+                  "start.json remembers the answer")
             pids = recorded_pids(home)
             check(set(pids) == {"page", "up"}, "page server and up are running: %s" % pids)
             started.append(("page server (stopped by start --stop)", pids["page"]))
@@ -305,7 +316,7 @@ def main():
             browser.close()
 
         # ---- 5. run again: nothing asked, same words, same processes, same bytes ----
-        watched = [home / "start.json", home / "pageserver.json", home / "copy" / "copy.toml", project / SETTINGS, second / SETTINGS]
+        watched = [project / "CLAUDE.md", home / "start.json", home / "pageserver.json", home / "copy" / "copy.toml", project / SETTINGS, second / SETTINGS]
         before = {str(p): p.read_bytes() for p in watched}
         before_slips = tree(home / "copy" / "slips")
         r2 = Run(argv, project, fake_home)
