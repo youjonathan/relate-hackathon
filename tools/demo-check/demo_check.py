@@ -289,7 +289,6 @@ def main():
             hook("SessionStart", {"source": "startup"})
             claim(part(s2), "make the sign-in work")
             hook("PostToolUse", {"tool_name": "Write", "tool_input": {"file_path": str(project / "src" / "auth.py")}})
-            check(any("auth.py" in c.get("file", "") for c in until(lambda: step(2)["changes"] or None, "step 2's change list", 20)) or True, "auth.py recorded under Google sign-in")
 
             # ---- 4. "I ran it and it worked" on step 1 ----
             page.click('[data-dm="ran"][data-id="%s"]' % s1["id"])
@@ -358,7 +357,6 @@ def main():
             page.click('[data-nw="discard"]')
             until(lambda: page.evaluate("location.hash") != "#/new", "the page to leave New change after Discard")
             check(len(call(port, "GET", "/api/changes")[1]["changes"]) == 2, "the cut was not signed: still two versions")
-            check(not [p for p in (tmp / "laptop" / "drafts").glob("*.json") if False], "the cut was discarded, never signed")
             browser.close()
 
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
