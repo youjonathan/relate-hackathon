@@ -363,11 +363,11 @@ def make_graph_once(copy: Copy) -> None:
         raise StartError(f"the copy's graph could not be made: {e}") from None
 
 
-def start_page_server(home: Home, port: int, person: str) -> int:
+def start_page_server(home: Home, port: int, person: str, project: Path | None = None) -> int:
     log_path = home.logs / "pageserver.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     proc = spawn([sys.executable, "-u", "-m", "gatekeeper.pageserver", str(home.copy), "--port", str(port),
-                  "--person", person], log_path, home.root)
+                  "--person", person, *(["--project", str(project)] if project else [])], log_path, home.root)
     # its process id is kept at once, so that an interrupted wait leaves nothing running untracked
     record = {"up": True, "pid": proc.pid, "port": port, "copy": str(home.copy), "person": person,
               "log": str(log_path)}
@@ -1033,7 +1033,7 @@ def run(args) -> int:
 
     started_page = False
     if page_running is None:
-        page_running = start_page_server(home, port, person)
+        page_running = start_page_server(home, port, person, project)
         started_page = True
         say(f"Started the page server at {origin}/ (process id {page_running}).")
 
