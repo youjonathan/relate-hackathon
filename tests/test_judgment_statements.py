@@ -252,12 +252,13 @@ def test_the_judgment_must_fit_the_graph(world):
     assert sign(world, laptop, judgment_text(J2, line=LN2, card=CARD2)).outcome == "accepted"
 
 
-def test_a_line_that_is_not_in_the_current_event_is_refused(world):
+def test_a_line_listed_in_any_event_version_is_taken_and_one_in_no_event_is_refused(world):
     laptop = with_notes(world)
     assert sign(world, laptop, event_text(EV2, lines=[L2], items_=[I1], replaces=EV1)).outcome == "accepted"
-    out = sign(world, laptop, judgment_text(line=LN1))
-    assert out.outcome == "invalid" and "not in the current event" in out.reason
-    assert sign(world, laptop, judgment_text(line=LN2)).outcome == "accepted"
+    assert sign(world, laptop, judgment_text(line=LN1)).outcome == "accepted"  # LN1 left the current event
+    assert sign(world, laptop, judgment_text(J2, line=LN2)).outcome == "accepted"
+    out = sign(world, laptop, judgment_text(J3, line="line-laptop-none"))
+    assert out.outcome == "invalid" and "no scoring line" in out.reason
 
 
 def test_no_event_means_no_judgment(world):

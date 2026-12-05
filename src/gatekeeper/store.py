@@ -388,10 +388,9 @@ class Store:
                 items[e.id] = event.ItemFact(r["source"], r["words"], listed)
             return event.EventFacts(kind_of, lines=lines, items=items)
         if isinstance(st, event.JudgmentStatement):
-            current = demo.pick_current(conn.execute(event.CURRENT_EVENTS).fetchall())
-            in_current = current is not None and bool(conn.execute(
-                "MATCH (:ScoringLine {id: $l})-[:LISTED_IN]->(:Event {id: $e}) RETURN 1 AS x",
-                {"l": st.line, "e": current}).fetchall())
+            in_current = bool(conn.execute(
+                "MATCH (:ScoringLine {id: $l})-[:LISTED_IN]->(:Event) RETURN 1 AS x",
+                {"l": st.line}).fetchall())
             replaced = None
             if st.replaces:
                 rows = conn.execute(

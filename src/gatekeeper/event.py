@@ -626,7 +626,7 @@ class EventFacts:
     step_ideas: Mapping[str, frozenset[str]] | None = None  # a DemoStep -> ideas of its Demos
     in_event: frozenset[str] = frozenset()  # ScoringLines and RequiredItems LISTED_IN the event
     # a judgment
-    line_in_current: bool = False  # the line is LISTED_IN the team's current Event
+    line_in_current: bool = False  # the line is LISTED_IN some Event (any version)
     replaced_line: str | None = None  # the ScoringLine the replaced Judgment JUDGES
     card_line: str | None = None  # the ScoringLine the named Card ASKS_ABOUT
 
@@ -754,7 +754,7 @@ def _check_judgment(st: JudgmentStatement, facts: EventFacts, copy_name: str) ->
     if kind_of.get(st.line) != "ScoringLine":
         raise DemoError(f"there is no scoring line {st.line} here")
     if not facts.line_in_current:
-        raise DemoError(f"scoring line {st.line} is not in the current event")
+        raise DemoError(f"scoring line {st.line} is not listed in any event")
     for note in st.evidence:
         if kind_of.get(note) != "ResearchNote":
             raise DemoError(f"there is no research note {note} here")
