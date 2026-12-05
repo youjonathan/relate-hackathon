@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import demostate, eventstate, researchstate, saidback
+from . import demostate, eventstate, queuestate, researchstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -377,6 +377,17 @@ class PageData:
                     "crew": crewwrites.crew_state(self.root, self.kinds, reader, person, runs), "runs": runs,
                     "scorecard": scorecard}
         return self._read(ask)
+
+    def queue(self, person: str | None = None) -> dict:
+        """`GET /api/queue`: everything a person must decide, built from what `research` and `event` already read
+        (`queuestate.build`, docs/page-data.md), with the person's own answers kept on this laptop. Reads nothing
+        more than those two answers and the person's file; writes nothing."""
+        def answers_of(idea):
+            try:
+                return self.event(idea, person)
+            except (eventstate.EventStateError, PageDataError, NotFound):
+                return None
+        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person)
 
     def close(self) -> None:
         self._closed = True

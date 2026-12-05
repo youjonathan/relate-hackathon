@@ -14,6 +14,7 @@
   var CHEVRON_RIGHT = '<path d="M5.5 4.5L8 7l-2.5 2.5"/>';
   var KIND_OF = { 'stop': ['stop', 'Stopped'], 'warning': ['warned', 'Warned'], 'carry on': ['go', 'Carried on'] };
 
+  var ov = null;              // the Overturn box of a said-back line (App.overturns), made on mount
   var st = null;              // { id, answer, graph, missing } for the version shown
 
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -140,7 +141,8 @@
     return '<div class="tr g5" data-go="#/helpers/' + encodeURIComponent(h.id) + '">' + name + taskCell + '<span>' +
       (k ? U.pill(k[0], k[1]) : '') + '</span><span class="secs">' + esc(after) + '</span><span class="t3">' +
       U.ico(CHEVRON_RIGHT) + '</span></div>' +
-      (said ? '<div class="ch-sayline" title="' + esc(said) + '">' + esc(said) + '</div>' : '');
+      (said ? '<div class="ch-sayline" title="' + esc(said) + '">' + esc(said) + '</div>' : '') +
+      (said && ov && h.said_id && App.switchOn('decided') ? '<div class="ch-ov">' + ov.box(h.said_id, h.said_overturned) + '</div>' : '');
   }
 
   // The research notes the signed change cites (`based_on`) and, apart and smaller, the ones helpers linked to it
@@ -268,22 +270,38 @@
     return { html: '<div class="split">' + h + '</div>', ticks: f.ticks };
   }
 
+  function onOvClick(e) { if (ov) ov.click(e); }
+  function onOvInput(e) { if (ov) ov.input(e); }
+
   App.screen('change', {
     built: true, nav: '',
     topbar: function (ctx) { return crumbs(ctx) + '<span class="grow"></span>' + U.topRight('Search'); },
-    mount: function (el, ctx) { st = null; ensure(ctx); },
+    mount: function (el, ctx) {
+      st = null; ensure(ctx);
+      ov = App.overturns({ redraw: App.redraw, refresh: function () {   // read the page's answer again at once, after an Overturn
+        var s = st;
+        if (!s || !s.id) return;
+        App.get('/api/changes/' + encodeURIComponent(s.id)).then(function (json) { if (st === s) { s.answer = json; App.redraw(); } }, function () {});
+      } });
+      document.addEventListener('click', onOvClick);
+      document.addEventListener('input', onOvInput);
+    },
     draw: function (el, ctx) {
       ensure(ctx);
       if (!st.answer && st.missing) { U.setHtml(el, '<div class="nb note">No change with this id here.</div>'); return; }
       var page = pageHtml(ctx);
       var scrolls = el._html !== page.html ? keepScroll(el) : null;
-      U.setHtml(el, page.html);
+      App.keepJudgeFocus(el, function () { U.setHtml(el, page.html); });
       if (scrolls) scrolls();
       page.ticks.forEach(function (t) {   // the counters, set in place
         var n = document.getElementById(t[0]), html = esc(t[1]);
         if (n && n.innerHTML !== html) n.innerHTML = html;
       });
     },
-    unmount: function () { st = null; }
+    unmount: function () {
+      document.removeEventListener('click', onOvClick);
+      document.removeEventListener('input', onOvInput);
+      ov = null; st = null;
+    }
   });
 })();

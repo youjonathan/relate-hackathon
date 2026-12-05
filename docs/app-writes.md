@@ -10,7 +10,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver DIR [--p
 
 ## What the server does and does not do
 - It never opens the store for writing and holds no key. Reads go through Relate's live read-only server, as before. Every preview and every signed change goes to the running gatekeeper (`up`) through its socket (`client.call`, `docs/always-on.md`). With no `up` running, preview and sign answer 503 with a plain line.
-- The only files it writes are unsigned drafts in the copy's `drafts/` folder, passkey requests in its `admission/` folder and the Notes assistant's suggestions in its `suggestions/` folder (`docs/assistant.md`).
+- The only files it writes are unsigned drafts in the copy's `drafts/` folder, passkey requests in its `admission/` folder and the Notes assistant's suggestions in its `suggestions/` folder (`docs/assistant.md`) and each person's queue answers in its `queue/` folder (below).
 - A person is admitted in one of two forms (`docs/github-signin.md`): the passkey, which signs in the person's browser, or a GitHub-registered key, which signs in the desktop app (`docs/desktop.md`) and is confirmed there with one click. The slip decides which form a person has; the routes below answer by it. The passkey signs in the person's browser. The server checks only that the text to sign is the saved draft; the gatekeeper, and every other copy, check the signature (`docs/changes.md`).
 
 ## Routes
@@ -59,6 +59,15 @@ They serve the Research screen's crew panel (`docs/crew.md`, `docs/app-screens.m
 - `none`: neither.
 
 `slip_origin` is the origin of the person's installed passkey slip when it is for another page address (another port), else null; such a slip is never `admitted`. Requests for another origin, other people's files, and files that are not valid requests are skipped. Without `--person` it answers 503 with a plain line, as drafting does. The read guards below apply (a wrong Host or Origin is 403, any method but GET is 405). The New change screen polls it (`docs/app-screens.md`).
+
+### The queue's route
+`POST /api/queue/seen` keeps what the person's own looking and answering changes in the queue (`src/gatekeeper/queuestate.py`; the read is `GET /api/queue`, `docs/page-data.md`). It writes only `DIR/queue/<person>.json` on this laptop: no record, nothing synced, no key. The body is an object of any of these fields, and the write guards above apply:
+
+- no field, or `"seen": true`: the person has looked now. The time is kept (it becomes `seen_at`) and the items on the list are kept as asked.
+- `"dismiss": id`: leave the item for good. `"opened": id`: the person opened the place that answers it (a suggested change). Either leaves the item out of the queue from then on. The id must be an item of the queue now (404 with a plain reason otherwise).
+- `"moment": name` with `"key": text`: a moment opened the panel. `event` and `report` keep the newest event's or report's id; `cut` and `writeup` add the draft's id or the event's id to a list (at most 200). A moment never keeps `seen_at`.
+
+Answers 200 with the queue's new answer (the same body as `GET /api/queue`), 400 for a field it does not know or a value it cannot keep, 422 when the page server was started without `--person`.
 
 ### The Notes assistant's routes
 Four routes serve the Notes assistant (`docs/assistant.md`). They write only files under `DIR/suggestions/`, send nothing to `up`, hold no key in a file and sign nothing. The write guards below apply to the POST.
