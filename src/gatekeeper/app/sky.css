@@ -2,9 +2,8 @@
    With the switch off the sky layers are hidden and every panel is solid navy (look.css). */
 :root{--label-back:#0C1222}
 .bl,.gtxt,.gtag{border-radius:6px;background-color:var(--label-back);box-shadow:0 0 0 6px var(--label-back)}   /* Graph labels sit on near-solid navy, so the Graph's lines never cross their words */
-.sky-stars,.sky-moon,.sky-fun{display:none;position:absolute;inset:0;z-index:-1;pointer-events:none}
+.sky-stars,.sky-fun{display:none;position:absolute;inset:0;z-index:-1;pointer-events:none}
 .sky-stars{background:center/100% 100% no-repeat;opacity:var(--sky-star-opacity,1)}
-.sky-moon{background:var(--sky-moon)}
 .sky-fun svg{display:block}
 .sky-born{animation:sky-born 1.6s ease-out 1 both}
 @keyframes sky-born{from{opacity:0}to{opacity:1}}
@@ -21,16 +20,16 @@
 .sky-tog.on i{left:12px;background:#070B15}
 
 /* sky on: the whole app is frosted glass over the night sky, a light blur so stars stay soft points and a navy tint
-   (sky .22, side bar .30, main panel .56, thicker near the moon); a darker band round the window's edge */
+   (sky .22, side bar .30, main panel .56); a darker band round the window's edge */
 .sky-on{--line:rgba(160,190,255,.12);--line2:rgba(160,190,255,.2);--label-back:rgba(10,18,46,.94)}
-.sky-on .sky-stars,.sky-on .sky-moon,.sky-on .sky-fun{display:block}
+.sky-on .sky-stars,.sky-on .sky-fun{display:block}
 .sky-on .screen{background:var(--sky-gradient,var(--bg));isolation:isolate}
-.sky-on .screen::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:rgba(10,18,46,.22);
+.sky-on .screen::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:var(--sky-moon-layers),rgba(10,18,46,.22);
   backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);box-shadow:inset 0 0 0 9px rgba(10,18,46,.6)}
 .sky-on .sb,.sky-on .main{position:relative;z-index:1}
-.sky-on .sb{background:linear-gradient(180deg,rgba(10,18,46,.30) 0,rgba(10,18,46,.30) 660px,rgba(10,18,46,.62) 770px);
+.sky-on .sb{background:var(--sky-moon-layers),linear-gradient(180deg,rgba(10,18,46,.30) 0,rgba(10,18,46,.30) 660px,rgba(10,18,46,.62) 770px);
   backdrop-filter:blur(3px) saturate(1.2);-webkit-backdrop-filter:blur(3px) saturate(1.2)}
-.sky-on .main{background:var(--sky-main-moon),rgba(10,18,46,.56);backdrop-filter:blur(4px) saturate(1.2);-webkit-backdrop-filter:blur(4px) saturate(1.2);
+.sky-on .main{background:var(--sky-moon-layers),rgba(10,18,46,.56);backdrop-filter:blur(4px) saturate(1.2);-webkit-backdrop-filter:blur(4px) saturate(1.2);
   border-color:rgba(190,210,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
   --panel:rgba(12,18,34,.6);--raised:rgba(24,32,54,.6);--overlay:rgba(32,42,68,.66)}
 .sky-on .hp-table .th{background:transparent}
@@ -39,3 +38,8 @@
 .sky-on .ev-col:not(:has(.ev-empty))::before{content:"";display:block;height:40px;border-radius:8px;margin-bottom:22px;box-shadow:inset 0 0 0 1px rgba(190,210,255,.10);
   background:linear-gradient(rgba(10,18,46,.15),rgba(10,18,46,.15)),var(--sky-band-moon),
   linear-gradient(90deg in oklab,oklch(0.20 0.05 262) 0%,oklch(0.24 0.05 260) 70%,oklch(0.36 0.06 250) 88%,oklch(0.60 0.10 55) 100%)}
+
+/* the moon is the top layer of the glass itself (fixed to the window), so no tint dims it; words near it (sky.js marks them)
+   are lit by it: grey words turn moon-white, and each sits on just enough dark glass over the disc (--plate) */
+.sky-on .moonlit{color:var(--text)}
+.sky-on .near-moon{background-image:radial-gradient(circle at var(--moon-x) var(--moon-y),rgba(10,18,46,var(--plate,.9)) 0,rgba(10,18,46,var(--plate,.9)) 22px,rgba(10,18,46,0) 56px);background-attachment:fixed}

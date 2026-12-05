@@ -36,9 +36,18 @@ test('first light: none at 30 hours, .12 at 8, .22 at 6, .78 at 1', () => {
   for (let h = 29; h >= 0; h--) assert.ok(Sky.dawn(h) >= Sky.dawn(h + 1));
 });
 
+test('the moon is pulled in 3% at each end, in the window's own pixels', () => {
+  const a = Sky.skyFor(30, 30), b = Sky.skyFor(6, 30), c = Sky.skyFor(0, 30);
+  near(a.mx, .03 * 1440); near(a.my, .75 * 900);
+  near(b.mx, (3 + .94 * 80) / 100 * 1440); near(b.my, .25 * 900);
+  near(c.mx, .97 * 1440); near(c.my, .5 * 900);
+});
+
 test('the sky mixes in OKLab and the moon is one small function', () => {
   assert.match(Sky.skyGradient(.12), /^linear-gradient\(in oklab 180deg,color-mix\(in oklab, /);
-  assert.match(Sky.moonGradient(73.3, 25.3), /^radial-gradient\(circle at 73\.3% 25\.3%,#E2E8F4 0,/);
+  const m = Sky.moonLayers(1000, 200);
+  assert.match(m, /radial-gradient\(circle at 1000px 200px,#F5F7FC 0,/);
+  assert.equal((m.match(/ fixed/g) || []).length, 3);   // two faint patches and the disc, each fixed to the window
 });
 
 test('a part is finished when its demo step has a confirmed run that worked', () => {

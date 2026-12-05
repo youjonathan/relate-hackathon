@@ -20,6 +20,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import signal
 import socket
 import sys
@@ -88,30 +89,48 @@ def port_from(start):
     raise stills.Failure("No free port from %d up." % start)
 
 
-def patch_event(route, hours):
-    """Answers GET /api/event with the real answer, its clock set to `hours` left (None: no event at all)."""
-    r = route.fetch()
-    try:
-        j = r.json()
-    except Exception:
-        return route.fulfill(response=r)
+def patch_event(route, hours, real):
+    """Answers GET /api/event with the real answer (read once, `real`), its clock set to `hours` left (None: no event at all)."""
+    j = json.loads(json.dumps(real))
     if hours is None:
         j["event"] = None
     elif j.get("clock"):
         j["clock"]["hours_left"] = float(hours)
-    route.fulfill(response=r, body=json.dumps(j), headers={**r.headers, "content-type": "application/json"})
+    try:
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(j))
+    except Exception:   # the page was closed while the answer was on its way
+        pass
 
 
-def measure(browser, port, hours, name, hash_, sel, out):
+FONTS = {}   # the web font's files, fetched once and served from memory to every later page
+
+
+def serve_font(route):
+    url = route.request.url
+    try:
+        if url not in FONTS:
+            r = route.fetch(timeout=60000)
+            FONTS[url] = (r.status, r.headers, r.body())
+        status, headers, body = FONTS[url]
+        route.fulfill(status=status, headers=headers, body=body)
+    except Exception:   # no network, or the page was closed: the page falls back to its system face
+        try:
+            route.abort()
+        except Exception:
+            pass
+
+
+def measure(browser, port, hours, name, hash_, sel, out, real):
     from PIL import Image
     shots = {}
     for mode in ("text", "bg"):
         ctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="UTC")
-        ctx.route("**/api/event*", lambda route, request=None, h=hours: patch_event(route, h))
+        ctx.route("**/api/event*", lambda route, request=None, h=hours: patch_event(route, h, real))
+        ctx.route(re.compile(r"https://fonts\.(googleapis|gstatic)\.com/.*"), serve_font)
         pg = ctx.new_page()
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
-        pg.goto("http://localhost:%d/%s" % (port, hash_))
+        pg.goto("http://localhost:%d/%s" % (port, hash_), wait_until="domcontentloaded", timeout=60000)
         dawn = 0 if hours is None else (pg.evaluate("(h) => Sky.dawn(h)", hours))
         stills.wait_until(lambda: pg.evaluate(READY, [sel, dawn]), "the %s screen at %s hours" % (name, hours), 40, 0.2)
         stills.nap(1.2)
@@ -133,7 +152,7 @@ def measure(browser, port, hours, name, hash_, sel, out):
     for b in boxes:
         col, a = rgb(b["c"])
         box = (int(b["x"]), int(b["y"]), int(b["x"] + b["w"]), int(b["y"] + b["h"]))
-        back = max(bg.crop(box).getdata(), key=lum)
+        back = max((c for _, c in bg.crop(box).getcolors(maxcolors=1 << 24)), key=lum)
         fg = tuple(round(a * col[i] + (1 - a) * back[i]) for i in range(3))
         large = b["fs"] >= 24 or (b["fs"] >= 18.66 and b["fw"] >= 700)
         found.append({"screen": name, "text": b["t"], "contrast": round(ratio(fg, back), 2), "need": 3.0 if large else 4.5, "size": b["fs"]})
@@ -155,6 +174,8 @@ def main():
         port = port_from(8800)
         play, server, folder = stills.play_and_serve("look", stills.PACE_ALL, port, clock=stills.DEMO_CLOCK)
         helper = stills.get_json(port, "/api/helpers")["helpers"][0]["id"]
+        idea = [c for c in stills.get_json(port, "/api/changes")["changes"] if c["current"]][0]["idea_id"]
+        real = stills.get_json(port, "/api/event?idea=" + urllib.parse.quote(idea, safe=""))
         screens = [("product", "#/product", [".pr-lists", ".pr-ev"]),
                    ("helpers", "#/helpers/" + urllib.parse.quote(helper, safe=""), [".hp-name", ".hpanel .pill"]),
                    ("graph", "#/graph", [".gwrap .gcard", "[data-helper]"]),
@@ -169,7 +190,7 @@ def main():
                 for h, scr in runs:
                     found = []
                     for name, hash_, sel in scr:
-                        found += measure(browser, port, h, name, hash_, sel, args.out)
+                        found += measure(browser, port, h, name, hash_, sel, args.out, real)
                     found.sort(key=lambda w: w["contrast"] - w["need"])
                     below = [w for w in found if w["contrast"] < w["need"]]
                     total_below += len(below)
@@ -190,6 +211,8 @@ def main():
         print("Failed: %s" % e)
     except KeyboardInterrupt:
         print("Interrupted.")
+    except Exception as e:
+        print("Failed: %s: %s" % (type(e).__name__, str(e)[:600]))
     finally:
         if not stills.stop_children():
             code = 1

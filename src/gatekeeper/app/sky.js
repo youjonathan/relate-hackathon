@@ -12,11 +12,16 @@
   var EVENT_EVERY_MS = 10000, TICK_MS = 30000;
 
   // ---------- the moon: one small function, so a new drawing drops in ----------
-  // xPct and yPct are the moon's place in the window, in percent from the left and from the top; the answer is a
-  // CSS background value (a soft core, no hard disc, and a bluish halo that fades out over about 240 px).
-  function moonGradient(xPct, yPct) {
-    return 'radial-gradient(circle at ' + xPct.toFixed(1) + '% ' + yPct.toFixed(1) + '%,#E2E8F4 0,#DCE3F1 15px,' +
-      'rgba(220,228,248,.45) 20px,rgba(200,215,255,.18) 50px,rgba(180,200,255,.07) 130px,transparent 240px)';
+  // mx and my are the moon's centre in the window's own pixels (from the left, from the top); the answer is the moon's
+  // background layers, fixed to the window, for the top of the glass's background: two faint grey patches on a soft-edged
+  // disc about 30 px across, a close glow and a wide quiet halo.
+  function moonLayers(mx, my) {
+    function px(v) { return Math.round(v) + 'px'; }
+    function at(x, y) { return 'circle at ' + px(x) + ' ' + px(y); }
+    return 'radial-gradient(' + at(mx - 4, my - 3) + ',rgba(150,160,190,.22) 0,rgba(150,160,190,0) 6px) fixed,' +
+      'radial-gradient(' + at(mx + 5, my + 5) + ',rgba(150,160,190,.16) 0,rgba(150,160,190,0) 5px) fixed,' +
+      'radial-gradient(' + at(mx, my) + ',#F5F7FC 0,#EEF2FA 12px,#E4EAF7 15px,rgba(226,234,250,.5) 16.5px,' +
+      'rgba(206,219,252,.24) 26px,rgba(190,206,255,.09) 56px,rgba(180,200,255,.035) 120px,rgba(180,200,255,0) 210px) fixed';
   }
   // the moon as a small dot on the Event page's band (the band's own x and y, in percent)
   function moonBandGradient(xPct, yPct) {
@@ -50,7 +55,8 @@
     if (hoursLeft == null || isNaN(hoursLeft)) { x = 80; d = 0; }
     else { x = Math.max(0, Math.min(1, (span - hoursLeft) / span)) * 100; d = dawn(hoursLeft); }
     var h = archHeight(x);
-    return { x: x, h: h, up: 100 - h, dawn: d };
+    // his arch is pulled in 3% at each end, so the whole disc shows: across = 3 + 0.94 x percent of the window's width
+    return { x: x, h: h, up: 100 - h, dawn: d, mx: (3 + .94 * x) / 100 * 1440, my: (100 - h) / 100 * 900 };
   }
 
   // ---------- colours: a night set and a day set, mixed by first light in OKLab so blue never passes through green ----------
@@ -171,17 +177,71 @@
     var s = skyFor(hoursLeft(), spanHours());
     var st = de.style;
     st.setProperty('--sky-gradient', skyGradient(s.dawn));
-    st.setProperty('--sky-moon', moonGradient(s.x, s.up));
+    st.setProperty('--sky-moon-layers', moonLayers(s.mx, s.my));
+    st.setProperty('--moon-x', Math.round(s.mx) + 'px');
+    st.setProperty('--moon-y', Math.round(s.my) + 'px');
     st.setProperty('--sky-star-opacity', (1 - .65 * s.dawn).toFixed(3));
-    // the main panel is thicker near the moon; the panel starts 233 px from the left and 9 px from the top of the window
-    st.setProperty('--sky-main-moon', 'radial-gradient(circle at ' + Math.round(s.x / 100 * 1440 - 233) + 'px ' + Math.round(s.up / 100 * 900 - 9) +
-      'px,rgba(10,18,46,.58) 0,rgba(10,18,46,.42) 110px,transparent 260px)');
     st.setProperty('--sky-band-moon', moonBandGradient(Math.max(2.5, Math.min(97.5, s.x)), 100 - (s.h - 15) * 1.25));
     S.last = s;
+    scheduleMark();
+  }
+
+  // ---------- words near the moon are lit by it and stay readable (WCAG AA with a 10% margin) ----------
+  // Each piece of text within 90 px of the moon's centre has its parent marked .near-moon; grey text there is also
+  // marked .moonlit (moon-white; coloured status text keeps its colour). --plate is the least navy strength behind
+  // that text, worked out from its own colour and size, that keeps it AA over the moon's brightest point.
+  var NEAR = 90, NAVY = [10, 18, 46], MOONLIGHT = [245, 247, 252];
+  function linear(c) { c /= 255; return c <= .03928 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4); }
+  function lumOf(c) { return .2126 * linear(c[0]) + .7152 * linear(c[1]) + .0722 * linear(c[2]); }
+  function plateFor(el) {
+    var cs = root.getComputedStyle(el), v = cs.color.match(/[\d.]+/g).map(Number), al = v.length > 3 ? v[3] : 1;
+    var size = parseFloat(cs.fontSize), big = size >= 24 || (size >= 18.66 && +cs.fontWeight >= 700);
+    var need = (big ? 3 : 4.5) * 1.1;
+    for (var a = 0; a <= 1.0001; a += .02) {
+      var bg = MOONLIGHT.map(function (m, i) { return a * NAVY[i] + (1 - a) * m; });
+      var fg = v.slice(0, 3).map(function (c, i) { return al * c + (1 - al) * bg[i]; });
+      var l1 = lumOf(fg), l2 = lumOf(bg);
+      if ((Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05) >= need) return Math.min(1, a + .02);
+    }
+    return 1;
+  }
+  function markNearMoon() {
+    var d = doc();
+    if (!d) return 0;
+    Array.prototype.forEach.call(d.querySelectorAll('.near-moon'), function (e) { e.classList.remove('near-moon', 'moonlit'); e.style.removeProperty('--plate'); });
+    var screen = el('.screen');
+    var mx = S.last ? S.last.mx : NaN, my = S.last ? S.last.my : NaN;
+    if (!S.on || !screen || isNaN(mx)) return 0;
+    var walker = d.createTreeWalker(screen, 4), n, count = 0;   // 4: text nodes
+    while ((n = walker.nextNode())) {
+      if (!n.textContent.trim()) continue;
+      var p = n.parentElement;
+      if (!p || p.closest('.btn.pri')) continue;
+      var range = d.createRange();
+      range.selectNodeContents(n);
+      var boxes = range.getClientRects();
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i], dx = Math.max(b.left - mx, 0, mx - b.right), dy = Math.max(b.top - my, 0, my - b.bottom);
+        if (dx * dx + dy * dy < NEAR * NEAR) {
+          var c = root.getComputedStyle(p).color.match(/[\d.]+/g).map(Number);
+          if (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 60) p.classList.add('moonlit');
+          p.classList.add('near-moon');
+          p.style.setProperty('--plate', plateFor(p).toFixed(2));
+          count++;
+          break;
+        }
+      }
+    }
+    return count;
+  }
+  var markTimer = null;
+  function scheduleMark() {   // at most once in a while, after the page has changed, scrolled or been resized
+    if (markTimer || !root.setTimeout) return;
+    markTimer = root.setTimeout(function () { markTimer = null; markNearMoon(); }, 80);
   }
 
   function layersHtml() {
-    return '<div class="sky-stars"></div><div class="sky-moon"></div><div class="sky-fun"></div>';
+    return '<div class="sky-stars"></div><div class="sky-fun"></div>';
   }
 
   // draws the constellation when the finished parts changed; a star that is new since the last read is born once (a soft fade-in)
@@ -257,12 +317,17 @@
       e.preventDefault();
       setOn(!S.on);
     }
+    doc().addEventListener('scroll', scheduleMark, true);
+    root.addEventListener('resize', scheduleMark);
+    root.addEventListener('hashchange', scheduleMark);
+    var scr = el('.screen');
+    if (scr && root.MutationObserver) new root.MutationObserver(scheduleMark).observe(scr, { childList: true, subtree: true, characterData: true });
     doc().addEventListener('click', press);
     doc().addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') press(e); });
   }
 
   var Sky = {
-    moonGradient: moonGradient, moonBandGradient: moonBandGradient, archHeight: archHeight, dawn: dawn, skyFor: skyFor,
+    moonLayers: moonLayers, markNearMoon: markNearMoon, moonBandGradient: moonBandGradient, archHeight: archHeight, dawn: dawn, skyFor: skyFor,
     skyGradient: skyGradient, starfieldSvg: starfieldSvg, finishedParts: finishedParts, constellationSvg: constellationSvg,
     layersHtml: layersHtml, switchHtml: switchHtml, mount: mount, update: update, shoot: shoot,
     isOn: function () { return S.on; }, setOn: setOn
