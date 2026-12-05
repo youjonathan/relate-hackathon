@@ -2,7 +2,7 @@
    `GET /api/event?idea=` gives a visitor with no person and no project folder, from the replayed
    database. A classic script: it sets window.RelateAnswers.event (module.exports when node loads it).
    A port of `PageData.event` and what it reaches in `eventstate.py`, `demostate.py` (the reads and
-   the steps' states), `sorting.py` (the live spread) and `labels.read_log`. ctx is
+   the steps' states), `sorting.py` (the live spread) and `labels.read_log`, and `researchstate.read_line_kinds` (the `line_kinds` of the answer). ctx is
    {rows, entries, now, copy, kinds, queries} (web/replay.js). Python's wall clock is `ctx.now`.
    Not ported, because a visitor has none: the project folder (file times), the person, the pasted
    pages in `sources/` (so every source says `saved: false`). */
@@ -40,6 +40,8 @@
     // demostate.IDEA_VERSIONS
     IDEA_VERSIONS: 'MATCH (v:Version)-[:OF]->(:Idea {id: $i}) WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) } ' +
       'RETURN v.id AS id ORDER BY id',
+    // researchstate._LINE_TAGS
+    LINE_TAGS: 'MATCH (k:LineKinds)-[:TAGS]->(e:Event {id: $e}) RETURN k.line_kinds AS text, k.at AS at ORDER BY at DESC',
     // demostate.DEMO_FACTS
     DEMO_FACTS: 'MATCH (d:Demo {id: $d}) OPTIONAL MATCH (d)-[:SIGNED_BY]->(p:Person) ' +
       'RETURN d.id AS id, d.at AS at, d.deadline AS deadline, d.order AS ord, p.name AS signer',
@@ -966,6 +968,29 @@
       other_sources: OTHER_SOURCES.concat(demoId ? ['the change log (changes.jsonl), read for each step\'s state'] : []) };
   }
 
+  // `researchstate.read_line_kinds`: {line id: tag} from the current Event's LineKinds item through TAGS;
+  // empty when the copy's kinds have no tags or the event has none. A separate reader, as in `PageData.event`
+  // (its read is not among the answer's queries).
+  var TAGS = ['checkable', 'judgment', 'mixed'];
+  function readLineKinds(ctx, eventId) {
+    var kinds = ctx.kinds, links = kinds.links && kinds.links.TAGS;
+    var ok = kinds.fields && Object.prototype.hasOwnProperty.call(kinds.fields, 'LineKinds') && links &&
+      links.some(function (p) { return p[0] === 'LineKinds' && p[1] === 'Event'; });
+    if (eventId === null || eventId === undefined || !ok) return {};
+    var found = ctx.rows(T.LINE_TAGS, { e: eventId });
+    for (var i = 0; i < found.length; i++) {
+      var pairs;
+      try { pairs = typeof found[i].text === 'string' ? JSON.parse(found[i].text) : []; } catch (e) { continue; }
+      var out = {};
+      if (!Array.isArray(pairs)) return out;
+      pairs.forEach(function (p) {
+        if (Array.isArray(p) && p.length === 2 && TAGS.indexOf(p[1]) >= 0) out[p[0]] = p[1];
+      });
+      return out;
+    }
+    return {};
+  }
+
   // `PageData.event(idea, person=None, project=None)`: what GET /api/event gives a visitor. Throws an
   // error with a numeric `status` (404 for an idea that is not here, 422 for several ideas and none
   // asked for), as `EventStateError` does.
@@ -982,6 +1007,8 @@
     }
     var out = { ok: true, idea: state.idea, person: null };
     Object.keys(state).forEach(function (k) { if (k !== 'idea') out[k] = state[k]; });
+    var tags = state.event ? readLineKinds(ctx, state.event.id) : {};
+    if (Object.keys(tags).length) out.line_kinds = tags;
     return out;
   }
   event.EventStateError = EventStateError;

@@ -37,6 +37,7 @@
   })();
   A.NotFound = NotFound;
 
+  var CREW_TOOL = 'crew';   // research.CREW_TOOL
   function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
 
   // ---- saidback.py ----
@@ -571,6 +572,10 @@
     var linkNames = S.sortedIds(Object.keys(kinds.links).filter(function (k) { return NOT_DRAWN_LINKS.indexOf(k) < 0; }));
     var itemRows = rows(ctx, 'GRAPH_ITEMS', { kinds: kindNames });
     var linkRows = rows(ctx, 'GRAPH_LINKS', { links: linkNames, kinds: kindNames });
+    // the crew's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them
+    itemRows = itemRows.filter(function (r) {
+      return !(r.labels.indexOf('Agent') >= 0 && r.props && r.props.tool === CREW_TOOL);
+    });
     var known = new Set(itemRows.map(function (r) { return r.id; }));
     var items = itemRows.map(function (r) {
       return { id: r.id, kind: r.labels.filter(function (l) { return has(kinds.fields, l); })[0], name: display(r.props, r.id) };
