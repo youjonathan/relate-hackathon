@@ -225,8 +225,8 @@ def test_a_rounds_calls_are_given_in_total_no_more_than_the_cap_and_the_editor_g
     one_report(world, "usage cap")
     budgets = [float(c["argv"][c["argv"].index("--max-budget-usd") + 1]) for c in starts(world) if c["job"] != "editor"]
     assert len(budgets) == 6 and sum(budgets) <= 0.5 and min(budgets) >= 0.01
-    [editor] = starts(world, "editor")
-    assert float(editor["argv"][editor["argv"].index("--max-budget-usd") + 1]) == 0.01  # nothing was left: the least a call gets
+    assert starts(world, "editor") == []  # the calls reported more than the cap: nothing was left, so no editor runs
+    assert "No summary: the cap was used up." in reports(world)[0]["text"]
 
 
 def test_no_round_starts_when_the_cap_cannot_give_every_job_a_cent(world, ups):
