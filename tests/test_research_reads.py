@@ -297,7 +297,7 @@ def test_the_research_command_prints_the_same_facts_and_queries_as_the_api(seede
         assert "\n".join(researchstate.note_lines(n)) in done.stdout
     for q in answer["queries"]:
         assert q["name"] in done.stdout and q["cypher"] in done.stdout
-    assert 'supports Choice "Google sign-in" (choice-laptop-signin) [dropped]' in done.stdout
+    assert 'supports part "Google sign-in" [dropped]' in done.stdout
     assert "source: https://example.org/thread, read 2026-12-04, fingerprint " + SHA[:12] + ", page saved on this laptop" in done.stdout
     assert "added by: theo-claude, maya's helper" in done.stdout and "added by: maya (a person)" in done.stdout
     assert f"cited by maya at " in done.stdout and "flag: Google sign-in, which this note supports, was dropped by maya at " in done.stdout
@@ -325,9 +325,9 @@ def test_try_prints_a_research_section_with_the_same_facts_and_queries(seeded):
     assert out.count("The query") == len(answer["queries"])
 
 
-def test_try_says_so_when_the_example_holds_no_notes():
-    out = trycmd.run([])
-    assert out[-1] == "RESEARCH: none (no research notes)" and "" == out[-2]
+def test_try_prints_the_saved_examples_notes_and_whatif_prints_none():
+    out = "\n".join(trycmd.run([]))  # the saved example holds eleven notes (docs/example.md), so there is no "none" line
+    assert "RESEARCH (11 notes, newest first)" in out and "RESEARCH: none" not in out
     assert not [l for l in trycmd.run(["whatif", "--drop", "dashboard", "--sentence", "x"]) if "RESEARCH" in l]
 
 

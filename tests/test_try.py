@@ -22,7 +22,7 @@ def test_try_prints_the_example_sorting():
     block = {}
     current = None
     for line in out.splitlines():
-        for title in ("STOP", "WARNING", "CARRY ON", "NOT HEARD", "HEARD LATE", "SAID BACK"):
+        for title in ("STOP", "WARNING", "CARRY ON", "NOT HEARD", "HEARD LATE", "SAID BACK", "RESEARCH"):
             if line.startswith(title):
                 current = title
                 block[current] = []
@@ -80,16 +80,16 @@ def test_try_prints_the_event_section_after_the_demo_section():
     out = try_cmd().stdout
     event = out.partition("\nEVENT (Relate by Neo4j Hackathon)")[2].partition("\nRESEARCH")[0]
     assert event and event.rstrip().endswith("nothing here judges whether it does.")
-    assert "Signed by maya at 11:27:00; its rules came from https://relate.devpost.com/rules (read 2026-11-27), " \
+    assert "Signed by maya at 10:58:00; its rules came from https://relate.devpost.com/rules (read 2026-11-27), " \
            "https://relate.devpost.com/ (read 2026-11-27)." in event
     assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in event
     assert "Scoring lines (5):" in event and "Required items (11):" in event
-    assert "    30 points, Relate and connected context: nothing answers it" in event
+    assert "    30 points, Relate and connected context: Shift tables" in event
     assert "    25 points, Functionality and completeness: Dashboard, Texts" in event
-    assert ("    20 points, Usefulness: nothing answers it\n      does not count: Google sign-in: it was cut by maya "
+    assert ("    20 points, Usefulness: Texts\n      does not count: Google sign-in: it was cut by maya "
             "at 2026-11-28T11:02:00Z (version version-maya-2 drops it)") in event
     assert "    15 points, Documentation and reproducibility: Groundwork" in event
-    assert "    10 points, Creativity: nothing answers it" in event
+    assert "    10 points, Creativity: Texts" in event
     shown = [l for l in event.splitlines() if "step '" in l]
     assert len(shown) == 3 and sum("[worked]" in l for l in shown) == 2 and sum("[never run]" in l for l in shown) == 1
     assert event.count("nothing in the record shows it yet") == 8
@@ -108,17 +108,17 @@ def test_the_demo_story_is_in_the_saved_example_and_signed_by_maya():
     import json
     records = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/maya.jsonl").read_text().splitlines()]
     people = [r for r in records if r["action"]["action"] == "person_statement"]
-    assert [r["at"] for r in people] == ["2026-11-28T11:20:00Z", "2026-11-28T11:22:30Z", "2026-11-28T11:24:10Z",
-                                         "2026-11-28T11:27:00Z", "2026-11-28T11:28:00Z"]
-    event, answers = (json.loads(r["action"]["statement"]) for r in people[3:])
+    assert [r["at"] for r in people] == ["2026-11-28T10:58:00Z", "2026-11-28T11:20:00Z", "2026-11-28T11:22:30Z",
+                                         "2026-11-28T11:24:10Z", "2026-11-28T11:28:00Z"]
+    event, answers = (json.loads(people[i]["action"]["statement"]) for i in (0, 4))
     assert event["what"] == "event" and event["name"] == "Relate by Neo4j Hackathon"
     assert event["deadline"] == "2026-12-12T02:00:00Z" and event["deadline_words"] == "Dec 11, 2026 @ 6:00pm PST"
     assert [s.split("|")[0] for s in event["sources"]] == ["rules", "overview"]
     assert [l.split("|")[2] for l in event["lines"]] == ["30", "25", "20", "15", "10"] and len(event["items"]) == 11
-    assert answers["what"] == "answers" and answers["event"] == event["event"] and len(answers["marks"]) == 7
-    steps = json.loads(people[0]["action"]["statement"])
+    assert answers["what"] == "answers" and answers["event"] == event["event"] and len(answers["marks"]) == 10
+    steps = json.loads(people[1]["action"]["statement"])
     assert steps["what"] == "demo steps" and steps["deadline"] == "2026-11-28T17:00:00Z" and len(steps["steps"]) == 4
-    assert [json.loads(r["action"]["statement"])["step"] for r in people[1:3]] == [
+    assert [json.loads(r["action"]["statement"])["step"] for r in people[2:4]] == [
         "demostep-maya-s1", "demostep-maya-s2"]
     assert all(r["helper"] == "maya" for r in people)  # a person's own carrier key, never a helper's
     priya = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/priya.jsonl").read_text().splitlines()]
@@ -175,9 +175,9 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 89 of 89 saved records")
-    assert head.count("\n") == 89 and "accepted" in head
-    assert "89 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 134 of 134 saved records")
+    assert head.count("\n") == 134 and "accepted" in head
+    assert "134 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
 
@@ -185,7 +185,7 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
 def test_try_with_a_stretch_pace_ends_on_the_event_story():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 89 of 89")[0].splitlines()
+    records = paced.stdout.partition("Played 134 of 134")[0].splitlines()
     assert [r for r in records if r.startswith("11:08:00  theo")] and records[-1].startswith("11:28:00  maya")
     assert all("accepted" in r for r in records)
 

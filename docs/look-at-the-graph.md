@@ -1,6 +1,6 @@
 # Look at the graph
 
-The README's "Where the data lives" runs the first query below on the committed store `demo/store/graph`. This page has all five, on that store or on a copy of your own. Run `./setup` first. On the committed store, set `COPY=demo/store` (as `checks/output/look-at-the-graph-store-2026-12-03.txt` did), so the commands written for `"$COPY/graph"` run there.
+The README's "Where the data lives" runs the first query below on the committed store `demo/store/graph`. This page has all five, then a sixth about the research notes, on that store or on a copy of your own. Run `./setup` first. On the committed store, set `COPY=demo/store` (as `checks/output/look-at-the-graph-store-2026-12-03.txt` did), so the commands written for `"$COPY/graph"` run there.
 
 `./try` keeps nothing, so keep a copy and open its Relate store with the `relate` program that `./setup` put in `.tools/`.
 
@@ -91,6 +91,23 @@ Maya signed at 11:02:00 (UTC, as all the example's times are), so `agent-theo-co
 +-----------------------+------------------------+----------------------------------------------------------------------------------------------------------------------------------------+
 ```
 
-The two lines are written by the example's script, not by a real helper. When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
+The two lines are written by the example's script, not by a real helper.
 
-The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The commands as written above, and the first query of "Where the data lives", run on `demo/store/graph` at commit `c737674`, with their output: [checks/output/look-at-the-graph-store-2026-12-03.txt](../checks/output/look-at-the-graph-store-2026-12-03.txt). The five commands run on a `KEEP=1` copy, as run at commit `da05e1a`: [checks/output/look-at-the-graph-2026-12-03.txt](../checks/output/look-at-the-graph-2026-12-03.txt).
+**Which signed changes rest on which research notes, and which notes back a part that was dropped:** a person's signed change cites a note with `BASED_ON`; a helper links a note to a part with `SUPPORTS` ([research.md](research.md)). The query lists every note that a signed version cites or that supports a part some version drops, with the version and the part.
+
+```
+.tools/relate --database "$COPY/graph" --read-only --mode table "MATCH (n:ResearchNote) OPTIONAL MATCH (v:Version)-[:BASED_ON]->(n) OPTIONAL MATCH (n)-[:SUPPORTS]->(c:Choice)<-[:DROPS]-(d:Version) WITH n, v, c, d WHERE v IS NOT NULL OR c IS NOT NULL RETURN n.title AS note, v.id AS cited_by, c.title AS backs_dropped_part, d.id AS dropped_by ORDER BY note"
+```
+
+```
++-----------------------------------------------------------+------------------+--------------------+------------------+
+| note                                                      | cited_by         | backs_dropped_part | dropped_by       |
++-----------------------------------------------------------+------------------+--------------------+------------------+
+| "Google sign-in cut forgotten passwords at one food bank" | <null>           | "Google sign-in"   | "version-maya-2" |
+| "One thing working end to end beat many half-done parts"  | "version-maya-2" | <null>             | <null>           |
++-----------------------------------------------------------+------------------+--------------------+------------------+
+```
+
+The thread note is cited by Maya's version 2 and backs a part that stays; the Google sign-in post backs a part version 2 drops, and no signed change cites it. (The notes are made up for the example; the other nine notes link to scoring lines and are not listed here. `./try` prints all eleven.) When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
+
+The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The commands as written above, and the first query of "Where the data lives", run on `demo/store/graph` at commit `c737674`, with their output: [checks/output/look-at-the-graph-store-2026-12-03.txt](../checks/output/look-at-the-graph-store-2026-12-03.txt). The research query on the committed store, with its output: [checks/output/look-at-the-graph-research-2026-12-05.txt](../checks/output/look-at-the-graph-research-2026-12-05.txt). The five commands run on a `KEEP=1` copy, as run at commit `da05e1a`: [checks/output/look-at-the-graph-2026-12-03.txt](../checks/output/look-at-the-graph-2026-12-03.txt).

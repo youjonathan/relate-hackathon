@@ -184,6 +184,10 @@ def linked_by_helpers(notes: list[dict], version_id: str) -> list[dict]:
     return out
 
 
+# the words `./try` and the command use for what a note links to
+LINK_WORDS = {"Choice": "part", "ScoringLine": "scoring line", "Version": "change", "Idea": "idea"}
+
+
 def note_lines(n: dict) -> list[str]:
     """One note as plain lines, for the command and `./try`."""
     out = [f'"{n["title"]}" ({n["id"]})', f"  {n['summary']}"]
@@ -201,7 +205,7 @@ def note_lines(n: dict) -> list[str]:
     else:
         out.append(f"  added by: {a['name']}" + (f", {a['person']}'s helper" if a["person"] else ""))
     for link in n["links"]:
-        out.append(f"  {link['stance']} {link['kind']} \"{link['name']}\" ({link['id']})"
+        out.append(f"  {link['stance']} {LINK_WORDS.get(link['kind'], link['kind'])} \"{link['name']}\""
                    + (" [dropped]" if link["dropped"] else ""))
     if not n["links"]:
         out.append("  linked to nothing yet")
