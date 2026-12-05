@@ -32,11 +32,11 @@ DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/switches"]
+             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
@@ -159,6 +159,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("answers_draft", None)
         if path == "/api/judgments/drafts":
             return ("judgment_draft", None)
+        if path == "/api/overturns/drafts":
+            return ("overturn_draft", None)
         if path == "/api/research/crew":
             return ("crew_start", None)
         if path == "/api/research/crew/stop":
@@ -229,6 +231,7 @@ class Handler(BaseHTTPRequestHandler):
                  "event_suggest": lambda: w.make_event_suggestion(body),
                  "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
                  "judgment_draft": lambda: w.make_judgment_draft(body),
+                 "overturn_draft": lambda: w.make_overturn_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
@@ -270,6 +273,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, data.research(self.server.person))
             elif path == "/api/queue":
                 self._json(200, data.queue(self.server.person))
+            elif path == "/api/decided":
+                since = parse_qs(url.query).get("since")
+                self._json(200, data.decided(since[0] if since else None))
             elif path == "/api/switches":
                 self._json(200, switches())
             elif path.startswith("/api/event/suggest/"):

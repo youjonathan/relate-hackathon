@@ -300,6 +300,24 @@ def statements_for_answers(st: "event_mod.AnswersStatement", things: dict[str, s
     return out
 
 
+def statements_for_overturn(st: "event_mod.OverturnStatement", person_id: str, at: str,
+                            kinds: Kinds, absent: bool = False) -> list[tuple[str, dict, int]]:
+    """The statements that write one overturn: the Overturn, OVERTURNS its target, the Person and
+    RECORDED_BY. `absent` is a target this copy refused on arrival: the overturn never waits on it,
+    and no link is written to what is not there."""
+    out: list[tuple[str, dict, int]] = []
+    target = st.target_kind
+    kind, item, link = _writer(kinds, ("Overturn", "Person") + (() if absent else (target,)),
+                               st.person, out)
+    item("Overturn", st.overturn, {"at": at, "words": st.words})
+    if not absent:
+        link("OVERTURNS", "Overturn", st.overturn, target, st.target)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": st.person}, 0))
+    link("RECORDED_BY", "Overturn", st.overturn, "Person", person_id)
+    return out
+
+
 def statements_for_judgment(st: "event_mod.JudgmentStatement", person_id: str, at: str,
                             kinds: Kinds, absent: frozenset[str] = frozenset()
                             ) -> list[tuple[str, dict, int]]:

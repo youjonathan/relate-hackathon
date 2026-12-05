@@ -127,6 +127,11 @@ fields = ["at", "question"]
 [kinds.Judgment]
 fields = ["at", "answer", "words"]
 
+# a person's words on one line a helper wrote (a Decided choice or a SaidBack line): what the person
+# wants instead, one line, signed. A helper never writes one (docs/decided.md, "Overturn")
+[kinds.Overturn]
+fields = ["at", "words"]
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
@@ -144,7 +149,7 @@ SHOWS     = [["DemoStep", "Choice"]]
 SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]
 WORKS_FOR = [["Agent", "Person"]]
 SUPERSEDES    = [["Event", "Event"], ["Answers", "Answers"], ["Judgment", "Judgment"]]
-RECORDED_BY   = [["Event", "Person"], ["Answers", "Person"], ["Judgment", "Person"]]
+RECORDED_BY   = [["Event", "Person"], ["Answers", "Person"], ["Judgment", "Person"], ["Overturn", "Person"]]
 LISTED_IN     = [["ScoringLine", "Event"], ["RequiredItem", "Event"]]
 ANSWERS_IDEA  = [["Answers", "Idea"]]
 ANSWERS_EVENT = [["Answers", "Event"]]
@@ -171,14 +176,15 @@ CARD_IN       = [["Card", "ResearchRun"]]
 JUDGES        = [["Judgment", "ScoringLine"]]
 WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"]]
+OVERTURNS     = [["Overturn", "SaidBack"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
-# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, and BASED_ON, a signed change's citation of
+# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, the overturn's by a person's signed overturn, and BASED_ON, a signed change's citation of
 # the research notes it rests on, by a person's signed change)
 [signed]
 kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
-         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment"]
+         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]
 links = [
   ["OF", "Version", "Idea"],
   ["REPLACES", "Version", "Version"],
@@ -213,4 +219,6 @@ links = [
   ["JUDGES", "Judgment", "ScoringLine"],
   ["WEIGHED", "Judgment", "ResearchNote"],
   ["ANSWERS", "Judgment", "Card"],
+  ["RECORDED_BY", "Overturn", "Person"],
+  ["OVERTURNS", "Overturn", "SaidBack"],
 ]

@@ -506,6 +506,8 @@ def describe(record) -> str:
                     f"({len(st.lines)} scoring lines, {len(st.items)} required items)")
         if st.what == "judgment":
             return f"{st.person} signs a judgment on scoring line {st.line} ({st.answer})"
+        if st.what == "overturn":
+            return f"{st.person} signs an overturn of {st.target}"
         if st.what == "answers":
             return f"{st.person} signs the answers for event {st.event} ({len(st.marks)} marks)"
         return f"{st.person} signs the demo steps ({len(st.steps)} steps)"
