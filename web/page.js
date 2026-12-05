@@ -36,7 +36,7 @@ let wipePending = false;       // the Graph starts fresh at the next chance, so 
 let veilToken = 0, veilTimer = null, afterLift = null;
 let dragging = false, dragTimer = null;
 let autoPending = false;       // the page plays by itself once the first drawing is up, unless the judge acts first
-let statusLocked = false;      // an error line is showing
+let statusLocked = false;      // an error line is showing ('replay' when the replay stopped, which Reset clears)
 let clock = 0;                 // the page's clock (ms)
 let playing = false, timer = null, lastWall = 0;
 let versionId = null;          // the id the drawer's queries use
@@ -50,11 +50,11 @@ function whenText(ms) {
   const zone = (new Intl.DateTimeFormat([], { timeZoneName: 'short' }).formatToParts(d).find((x) => x.type === 'timeZoneName') || {}).value || '';
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${zone ? ' ' + zone : ''}`;
 }
-function setStatus(text, bad) {
+function setStatus(text, bad, kind) {
   const el = $('rp-status');
   el.textContent = text;
   el.classList.toggle('rp-error', !!bad);
-  if (bad) statusLocked = true;
+  if (bad) statusLocked = kind || true;
 }
 function refreshStatus() {   // the one line of what is going on
   if (statusLocked || document.body.dataset.rpState !== 'ready') return;
@@ -84,7 +84,7 @@ function setClock(ms, jump) {
   if (signs.some((t) => (was < t && clock >= t) || (jump && clock >= t && clock < t + LIGHT_MS))) wipePending = true;
   const n = stepNumber();
   if (n !== replayer.position()) {
-    try { replayer.seek(n); } catch (e) { stop(); setStatus(`The replay stopped: ${e.message}`, true); }
+    try { replayer.seek(n); } catch (e) { stop(); setStatus(`The replay stopped: ${e.message}`, true, 'replay'); }
   }
   draw();
 }
@@ -93,7 +93,7 @@ function draw() {
   if (!dragging) $('rp-slider').value = String(Math.round((clock - first) / 1000));
   $('rp-time').textContent = whenText(clock);
   $('rp-time').title = `${iso(clock)} (UTC)`;
-  const who = s.origin ? `${s.origin}: ` : '';
+  const who = s.origin && !s.what.startsWith(s.origin + ' ') ? `${s.origin}: ` : '';   // the line says the name once
   $('rp-step').textContent = `Step ${s.n} of ${replay.steps.length - 1}. ${who}${s.what}${s.at ? ' at ' + whenText(Date.parse(s.at)) : ''}`;
   $('rp-step').title = `${s.n}. ${who}${s.what}${s.at ? ' at ' + s.at : ''}`;
   $('rp-back').disabled = clock <= first;
@@ -136,6 +136,7 @@ function liftSoon(token) {
     window.RelateShim.cancel();
     if (wipePending && wipeGraph() && window.App) window.App.redraw();   // the light plays in view
     $('rp-veil').hidden = true;
+    $('rp-veil').classList.remove('rp-first');
     document.body.dataset.rpVeil = 'off';
     const f = afterLift;
     afterLift = null;
@@ -271,6 +272,11 @@ function cell(v) {
   if (v === null || v === undefined) return '<span class="t3">null</span>';
   return esc(typeof v === 'string' ? v : JSON.stringify(v));
 }
+function beforeNote(text, out) {   // no rows because the clock stands before the change the query names
+  if (out.error || out.rows.length || !versionId || !text.includes(versionId)) return '';
+  const r = replayer.run(`MATCH (v:Version {id: '${versionId.replace(/['\\]/g, '')}'}) RETURN v.id AS id`);
+  return !r.error && !r.rows.length ? ' The slider stands before this change is signed.' : '';
+}
 function showResult(text, out) {
   const el = $('rp-d-out');
   if (out.error) {
@@ -279,13 +285,14 @@ function showResult(text, out) {
   }
   if (!out.columns.length) {
     const st = Object.entries(out.stats || {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(', ');
-    el.innerHTML = `<div class="note">Done${st ? ' (' + esc(st) + ')' : ''}. It returned no rows.</div>`;
+    const before = beforeNote(text, out);
+    el.innerHTML = `<div class="note">${before ? '0 rows.' + before : `Done${st ? ' (' + esc(st) + ')' : ''}. It returned no rows.`}</div>`;
     return;
   }
   const rows = out.rows.slice(0, ROW_CAP);
   el.innerHTML = `<table><thead><tr>${out.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>` +
     rows.map((r) => `<tr>${out.columns.map((c) => `<td>${cell(r[c])}</td>`).join('')}</tr>`).join('') +
-    `</tbody></table><div class="note">${out.rows.length} row${out.rows.length === 1 ? '' : 's'}${out.rows.length > ROW_CAP ? `, the first ${ROW_CAP} shown` : ''}.</div>`;
+    `</tbody></table><div class="note">${out.rows.length} row${out.rows.length === 1 ? '' : 's'}${out.rows.length > ROW_CAP ? `, the first ${ROW_CAP} shown` : ''}.${beforeNote(text, out)}</div>`;
 }
 function runText(text) {
   if (!text.trim()) return;
@@ -302,7 +309,8 @@ function reset() {   // the database again from step 0 to the clock's step; what
   const old = replayer;
   replayer = openReplay(relate, replay);
   old.close();
-  try { replayer.seek(n); } catch (e) { setStatus(`The replay stopped: ${e.message}`, true); }
+  if (statusLocked === 'replay') { statusLocked = false; $('rp-status').classList.remove('rp-error'); refreshStatus(); }
+  try { replayer.seek(n); } catch (e) { setStatus(`The replay stopped: ${e.message}`, true, 'replay'); }
   $('rp-d-out').innerHTML = `<div class="note">Reset: the database was replayed from step 0 to step ${n}.</div>`;
   jump(clock);
 }
@@ -335,6 +343,17 @@ function wire() {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); runText($('rp-d-box').value); }
   });
   $('rp-d-reset').addEventListener('click', reset);
+}
+
+// The opening play starts once the tab is showing, so a judge who opens the link in a background tab sees it on switching to it.
+function openingPlay() {
+  if (!autoPending || playing) return;
+  if (document.visibilityState !== 'visible') {
+    document.addEventListener('visibilitychange', openingPlay, { once: true });
+    return;
+  }
+  autoPending = false;
+  setPlaying(true);
 }
 
 // ---- start ----
@@ -392,8 +411,8 @@ async function main() {
     if (name === 'graph' && phase === 'before' && wipePending && document.body.dataset.rpVeil !== 'on') wipeGraph();
   });
   autoPending = signs.length > 0;
-  afterLift = () => { if (autoPending && !playing) { autoPending = false; setPlaying(true); } };
-  veilOn();
+  afterLift = openingPlay;
+  veilOn();   // the veil has covered the app since the page opened; it lifts after the first answers
   window.RelateShim.ready(context);
   refreshStatus();
 }

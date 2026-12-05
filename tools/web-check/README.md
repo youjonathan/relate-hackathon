@@ -28,9 +28,13 @@ From the repo root:
 - The whole Graph at 1440 x 900, 1440 x 800 and 1280 x 720: every helper's mark and label inside the visible frame and clear of the legend.
 - The shim's edge answers (blank query values, trailing slashes, HEAD), Product without its dangling sentence, and a session with no records (a throwaway copy of `web/sessions/` in a temporary folder).
 - The example's facts (step numbers, times, helper names, stopped helpers) are read from its `replay.json` and the app's own answers, not written in the check.
+- The check opens `?session=example` for every check that reads the example's facts, so it does not depend on which session `web/sessions/index.json` names as default (`webreplay add ... --default` changes that); one check opens the page with no `?session=` and finds the default.
+- The control bar keeps a time slider of at least 240 px at 1366 x 768, 1024 x 700 and 800 x 600.
+- While the WebAssembly file is held back (a few seconds, through Playwright's route) the app is covered with a solid veil and the loading line, and no empty Graph shows.
+- The opening play waits for a visible tab; opening on the Graph adds no history entry; the step line says the person's name once; a query with no rows because the slider stands before its change says so; `/api/copies` carries `"person": null`.
 
 ## Pictures
-`control-bar.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`.
+`control-bar.png`, `control-bar-1366x768.png`, `control-bar-1024x700.png`, `control-bar-800x600.png`, `loading.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`.
 
 ## What it needs
 `/opt/miniconda3/bin/python` with Playwright (the repo's `.venv` does not have it) and a Chromium headless shell in `~/Library/Caches/ms-playwright/`.

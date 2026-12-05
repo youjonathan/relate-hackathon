@@ -9,6 +9,10 @@ body{display:flex;flex-direction:column;color:var(--text);font:13px/18px Inter,s
 /* after a jump of the clock the frame is covered until the app has drawn the new clock's answers */
 #rp-veil{position:absolute;left:0;top:0;right:0;bottom:0;z-index:10;background:rgba(8,9,10,.88);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 #rp-veil[hidden]{display:none}
+#rp-veil{display:flex;align-items:center;justify-content:center}
+#rp-veil.rp-first{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}   /* the first cover is solid: nothing of the empty app shows through */
+.rp-veil-line{display:none;color:var(--text2);font-size:13px;line-height:18px}
+#rp-veil.rp-first .rp-veil-line{display:block}
 
 /* screens that only write or need a person are not on this page */
 .ni[data-go="#/event"],.ni[data-go="#/demo"],.ni[data-go="#/notes"],[data-go="#/new"],[data-go="#/event"],[data-go="#/notes"],[data-go="#/demo"]{display:none}
@@ -30,12 +34,12 @@ body{display:flex;flex-direction:column;color:var(--text);font:13px/18px Inter,s
 #rp-bar .btn:focus-visible,#rp-switch a:focus-visible,#rp-d-close:focus-visible,.rp-q:focus-visible{outline:2px solid var(--text);outline-offset:1px}
 #rp-queries-btn[aria-expanded="true"]{background:var(--overlay);border-color:#3A3D47}
 .rp-time{width:116px;flex:none;color:var(--text2);font-size:12px;line-height:16px;white-space:nowrap}
-.rp-step{width:480px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2);font-size:12px;line-height:16px}
+.rp-step{flex:0 1 480px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2);font-size:12px;line-height:16px}
 .rp-status{min-height:16px;font-size:12px;line-height:16px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rp-status.rp-error{color:var(--stop);white-space:normal}
 
 /* the slider: the line is the ticks' base, each tick a step, a signed change taller and in the light */
-.rp-track{flex:1;min-width:0;position:relative;height:28px;padding:0 6px}
+.rp-track{flex:1 0 240px;min-width:240px;position:relative;height:28px;padding:0 6px}
 .rp-ticks{position:absolute;left:6px;right:6px;top:0;bottom:0;pointer-events:none}
 .rp-tick{position:absolute;bottom:4px;width:1px;height:5px;background:var(--text3);opacity:.55}
 .rp-tick.sign{height:12px;width:2px;margin-left:-1px;background:var(--light);opacity:1}
@@ -64,3 +68,5 @@ body{display:flex;flex-direction:column;color:var(--text);font:13px/18px Inter,s
 .rp-d-out th{text-align:left;font-weight:510;color:var(--text3);padding:6px 16px 6px 0;border-bottom:1px solid var(--line2);white-space:nowrap}
 .rp-d-out td{padding:6px 16px 6px 0;border-bottom:1px solid var(--line);color:var(--text);vertical-align:top}
 .rp-d-err{color:var(--stop);font:12px/17px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
+/* under 800 px the control bar may wrap; the slider keeps its row */
+@media (max-width:799px){.rp-ctl{flex-wrap:wrap;height:auto;row-gap:4px}.rp-ctl .rp-step{flex:1 1 100%}}
