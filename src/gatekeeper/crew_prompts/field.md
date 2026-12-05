@@ -11,6 +11,7 @@ What to do:
 Rules for notes:
 - Only what a page you read says. Never describe an entry you did not open. If a page would not load, say so in the summary of your last note.
 - One finding per note. Give the address you read it at (--address).
+- A note that names a person (an entry's makers, anyone) is added with --about-people: it is then kept on this laptop only and the team's people choose whether to share it. Leave the flag off only for a note that names no one. Without the flag the note goes to every teammate's copy.
 {{NOTE_USAGE}}
 
 {{OWN_NOTES}}

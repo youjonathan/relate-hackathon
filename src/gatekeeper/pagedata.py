@@ -343,8 +343,10 @@ class PageData:
             if state["event"]:  # `saved`: this laptop holds the page (`sources/` is never synced)
                 for src in state["event"]["sources"]:
                     src["saved"] = self._source_saved(src["sha256"])
+            reader = demostate.Reader(self.conn)
+            tags = researchstate.read_line_kinds(reader, self.kinds, state["event"]["id"]) if state["event"] else {}
             return {"ok": True, "idea": state["idea"], "person": person, **{
-                k: v for k, v in state.items() if k != "idea"}}
+                k: v for k, v in state.items() if k != "idea"}, **({"line_kinds": tags} if tags else {})}
         return self._read(ask)
 
     def _source_saved(self, sha: str) -> bool:
@@ -366,9 +368,14 @@ class PageData:
             for n in state["notes"]:
                 n["saved"] = self._source_saved(n["sha256"])
             runs = crewwrites.runs_view(self.root, researchstate.read_runs(reader, self.kinds, state["notes"]))
+            scorecard = researchstate.read_scorecard(reader, self.kinds, state["notes"]) if state["kinds"] else {
+                "event": None, "lines": [], "total": None}
+            notes = sorted([*state["notes"], *(research_mod.local_notes(self.root) if state["kinds"] else [])],
+                           key=lambda n: (n["at"] or "", n["id"]), reverse=True)
             return {"kinds": state["kinds"], "command": research_mod.note_command(self.root),
-                    "notes": state["notes"], "queries": [dict(q) for q in researchstate.QUERIES],
-                    "crew": crewwrites.crew_state(self.root, self.kinds, reader, person, runs), "runs": runs}
+                    "notes": notes, "queries": [dict(q) for q in researchstate.QUERIES],
+                    "crew": crewwrites.crew_state(self.root, self.kinds, reader, person, runs), "runs": runs,
+                    "scorecard": scorecard}
         return self._read(ask)
 
     def close(self) -> None:
@@ -648,6 +655,10 @@ class PageData:
         links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS)
         item_rows = self._rows(GRAPH_ITEMS, {"kinds": kinds})
         link_rows = self._rows(GRAPH_LINKS, {"links": links, "kinds": kinds})
+        from . import research as research_mod
+        # the crew's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them
+        item_rows = [r for r in item_rows
+                     if not ("Agent" in r["labels"] and (r["props"] or {}).get("tool") == research_mod.CREW_TOOL)]
         known = {r["id"] for r in item_rows}
         items = [{"id": r["id"], "kind": next(l for l in r["labels"] if l in self.kinds.fields),
                   "name": _display(r["props"], r["id"])} for r in item_rows]

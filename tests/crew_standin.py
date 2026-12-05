@@ -13,6 +13,7 @@ Behaviour comes from a JSON script named by `CREW_STANDIN_SCRIPT`:
   {"jobs": {"<job>": {"<round>" or "default": {"notes": [{"title", "summary", "address" | "argument",
                                                           "supports": [...], "contradicts": [...], "concerns": [...], "extra_args": [...]}],
                                                 "done": [checklist words] | "all", "left": [...], "marks": [...],
+                                                "checks": [...], "facts": [...], "questions": [...],   (the judge's closing lists, as given)
                                                 "cost": 0.5, "no_cost": true, "sleep": seconds, "ignore_term": true, "fail": true}}},
    "editor": {"text", "valid": N, "nested_part": N, "bad_note": N, "bad_part": N, "bad_mark": N, "no_marks_key": true, "fail": true}}
 Every call is appended to the file named by `CREW_STANDIN_LOG` (its arguments, folder, process id and
@@ -160,7 +161,7 @@ def main(argv=None) -> int:
         checklist = re.findall(r"^- \[ \] (.+)$", args.prompt, flags=re.M)
         done = checklist if entry.get("done") == "all" else list(entry.get("done", []))
         left = [c for c in checklist if c not in done] if "left" not in entry else list(entry["left"])
-        closing = {"done": done, "left": left, **({"marks": entry["marks"]} if "marks" in entry else {})}
+        closing = {"done": done, "left": left, **{k: entry[k] for k in ("marks", "checks", "facts", "questions") if k in entry}}
         reply = "Round finished.\n" + json.dumps(closing)
     s.say(reply)
     if os.environ.get("CREW_STANDIN_LOG"):

@@ -1074,6 +1074,7 @@ def cmd_research(args) -> int:
     """Read-only, as `event` is: an embedded read-only connection, no lock, so it works while `up`
     runs. Prints what `GET /api/research` answers, with `--show-query` the Cypher of each read."""
     from . import demostate, researchstate
+    from . import research as research_mod
     copy = Copy.open(args.dir)
     if not researchstate.kinds_have_notes(copy.kinds):
         print(f"No research notes: {copy.name}'s kinds have no ResearchNote, so it cannot hold one; "
@@ -1083,7 +1084,9 @@ def cmd_research(args) -> int:
     conn = _open_read_only(copy)
     try:
         try:
-            notes = researchstate.read_notes(demostate.Reader(conn), copy.kinds)["notes"]
+            reader = demostate.Reader(conn)
+            notes = researchstate.read_notes(reader, copy.kinds)["notes"]
+            card = researchstate.read_scorecard(reader, copy.kinds, notes)
         except relate.Error as e:
             raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
                            "is something else using it?") from None
@@ -1091,7 +1094,13 @@ def cmd_research(args) -> int:
         conn.close()
     for n in notes:
         n["saved"] = researchstate.page_saved(copy.root, n["sha256"])
-    if not notes:
+    if card["lines"]:
+        print("How would we score right now? (a line the team judges shows the team's answer, never a score)")
+        print("\n".join("  " + l for l in researchstate.scorecard_lines(card)))
+    local = research_mod.local_notes(copy.root)
+    for n in local:
+        print(f'"{n["title"]}" ({n["id"]})\n  kept on this laptop only: names people, not shared with the team')
+    if not notes and not local:
         print("No research notes yet.")
     for n in notes:
         print("\n".join(researchstate.note_lines(n)))

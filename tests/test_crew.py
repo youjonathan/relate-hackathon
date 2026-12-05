@@ -139,7 +139,7 @@ def test_the_judge_has_one_checklist_item_per_scoring_line_and_none_without_an_e
 
 def test_a_checklist_is_done_by_the_items_words_or_its_key():
     cl = crew.checklist_of("judge", sample_context())
-    assert crew.done_items(cl, [f"scored: Creativity ({LN1})", LN2], []) == [True, True]
+    assert crew.done_items(cl, [f"evidence gathered and a question asked: Creativity ({LN1})", LN2], []) == [True, True]
     assert crew.done_items(cl, [LN1], [LN1]) == [False, False]
     assert crew.final_json('thinking\n{"done": ["a"], "left": []}') == {"done": ["a"], "left": []}
     assert crew.final_json("no json here") is None
@@ -366,7 +366,7 @@ def test_a_run_is_refused_when_claude_is_missing_or_not_logged_in(world, ups, tm
 
 def test_a_person_who_has_signed_nothing_cannot_have_a_run(world, ups):
     ready(world, ups)
-    refused_by_crew(crew_cli(world, "--person", "zed"), "zed has signed nothing on this team yet")
+    refused_by_crew(crew_cli(world, "--person", "zed"), "zed has confirmed nothing on this team yet")
     nothing_written(world)
 
 

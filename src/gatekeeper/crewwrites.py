@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import crew, hooks
+from . import crew, hooks, research
 from .appwrites import WriteError
 from .client import GatekeeperDown, NoAnswer
 from .schema import ITEM_ID
@@ -110,7 +110,7 @@ def _reason(root: Path, kinds, reader, person: str | None, running: bool) -> tup
             why = why.split(": give idea=ID")[0] + "; the app starts a run only when there is one idea, so use `crew DIR --idea ID`"
         return why, []
     if not reader(crew._PERSON, {"p": hooks.named_id(root, "Person", person)}):
-        return f"{person} has signed nothing on this team yet, so a run cannot be for that person", []
+        return f"{person} has confirmed nothing on this team yet, so a run cannot be for that person", []
     if running:
         return "a crew run of this copy is already running; stop it or wait for it to end", []
     event = ctx["event"]
@@ -237,3 +237,22 @@ class CrewWrites:
         `{"stopped": false}`."""
         found = crew.request_stop(self.root.resolve())
         return 200, {"stopped": found is not None}
+
+    def share(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/research/share {"note": id}`: records a note kept only on this laptop (a note that names people,
+        `docs/research.md`) and its links through the running gatekeeper, NOTED by the page server's person, then removes
+        the local file. 409 when no such note is kept here (shared already, or never made here); 422 for every other
+        refusal, in the note command's own words; 422 when the page server has no person."""
+        if self.person is None:
+            raise WriteError(422, "this page server was started without --person, so a note cannot be shared in anyone's "
+                                  "name; start the page server with --person NAME")
+        unknown = sorted(set(body) - {"note"})
+        if unknown or not isinstance(body.get("note"), str):
+            raise WriteError(400, 'the body is {"note": the id of a note kept on this laptop}')
+        try:
+            lines = research.share_local(self.root, body["note"], self.person)
+        except research.ResearchError as e:
+            raise WriteError(409 if "is not kept on this laptop" in str(e) else 422, str(e)) from None
+        except hooks.HooksError as e:
+            raise WriteError(422, str(e)) from None
+        return 200, {"ok": True, "note": body["note"], "lines": lines}

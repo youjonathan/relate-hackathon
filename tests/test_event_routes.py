@@ -361,7 +361,7 @@ def test_answers_need_an_event_and_an_idea_then_are_signed_replaced_and_shown(ap
     assert status == 409 and "no idea" in a["reason"], a
     v1, parts = app.with_idea()
     status, a = app.page.post("/api/answers/drafts", {"marks": []})
-    assert status == 409 and "no event is signed" in a["reason"], a
+    assert status == 409 and "no event has been confirmed yet" in a["reason"], a
     app.signed_event()
     ev = app.event()
     s1, s2 = app.two_steps(parts)

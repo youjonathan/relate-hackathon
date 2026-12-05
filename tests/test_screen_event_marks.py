@@ -122,8 +122,8 @@ def test_the_newest_report_for_the_idea_wins():
 
 def test_a_refusal_is_shown_and_nothing_is_signed(stub):
     out = go([click("cm-confirm"), {"eval": "window.signCalls"}],
-             extra={"/api/answers/drafts": {"$status": 409, "$body": {"ok": False, "reason": "no event is signed yet"}}}, files=[stub])
-    assert "no event is signed yet" in text(out["steps"][0]["screen"]) and out["values"][-1] == []
+             extra={"/api/answers/drafts": {"$status": 409, "$body": {"ok": False, "reason": "no event has been confirmed yet"}}}, files=[stub])
+    assert "no event has been confirmed yet" in text(out["steps"][0]["screen"]) and out["values"][-1] == []
 
 
 def test_a_draft_that_is_not_the_marks_shown_is_not_signed(stub):

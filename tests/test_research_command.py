@@ -112,7 +112,7 @@ def test_a_person_may_be_the_one_who_noted_it_and_an_unknown_person_is_refused(w
     person = hooks.named_id(world.laptop, "Person", MAYA)
     assert links(world, "NOTED") == [(person, row["id"])]
     err = refused(note(world, "--title", "Nobody's", "--summary", "s", "--address", "x", "--person", "zed", session=None),
-                  "zed has signed nothing on this team yet")
+                  "zed has confirmed nothing on this team yet")
     assert len(notes(world)) == 1 and "--session" not in err
 
 

@@ -205,7 +205,7 @@ def test_the_reasons_for_kinds_and_for_an_idea_that_cannot_be_researched(world, 
         assert why == "this copy's kinds have no research runs, so the crew cannot run; take the newer kinds file"
         monkeypatch.undo()
         for said, expect in (("this copy has no idea yet, so there is nothing for the crew to research", "no idea yet"),
-                             ("the idea i1 has no current version (nobody has signed one), so there is nothing for the crew to research", "no current version"),
+                             ("the idea i1 has no current version (nobody has confirmed one), so there is nothing for the crew to research", "no current version"),
                              ("this copy has more than one idea (a, b): give idea=ID", "crew DIR --idea ID")):
             monkeypatch.setattr(crew, "read_context", lambda reader, idea=None, said=said: (_ for _ in ()).throw(crew.CrewError(said)))
             why, _ = crewwrites._reason(world.laptop, data.kinds, Reader(data.conn), "maya", False)

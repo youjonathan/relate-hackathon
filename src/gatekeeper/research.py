@@ -9,16 +9,18 @@ through Relate's read-only server and never opened for writing."""
 
 import argparse
 import contextlib
+import json
 import os
 import re
 import secrets
 import stat
 import shlex
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import actions, client, eventtext, hooks, saidback
+from . import actions, client, eventtext, hooks, researchstate, saidback
+from .schema import ITEM_ID
 
 TITLE_MAX = 100
 SUMMARY_MAX = 300
@@ -47,6 +49,8 @@ SLIP_LINES = (
     *(f"link ResearchNote {stance} {target}" for stance in STANCES for target in TARGETS),
     "link ResearchNote REPLACES ResearchNote",
     *CREW_SLIP_LINES)
+
+LOCAL_DIR = "local-notes"  # a note that names people stays here, on this laptop (docs/research.md)
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -258,7 +262,7 @@ class _Context:
     def check_adder(self, found: dict) -> None:
         if self.adder not in found or found[self.adder][0] != self.adder_kind:
             if self.adder_kind == "Person":
-                raise ResearchError(f"{self.adder_name} has signed nothing on this team yet, so a note "
+                raise ResearchError(f"{self.adder_name} has confirmed nothing on this team yet, so a note "
                                     "cannot be recorded under that name")
             raise ResearchError("this session's helper is not in the graph yet (no hook has run in this "
                                 "session), so nothing was recorded")
@@ -311,12 +315,15 @@ def _link_step(link, from_id, to_id):
 # ---- the two commands -----------------------------------------------------------------------
 
 def note(copy_dir, *, title, summary, address="", text_file=None, read=None, supports=(), contradicts=(),
-         concerns=(), replaces=None, run=None, session=None, person=None, folder=None) -> list[str]:
+         concerns=(), replaces=None, run=None, session=None, person=None, folder=None,
+         about_people=False) -> list[str]:
     """Record a note: a ResearchNote item, the NOTED link from this session's Agent (or from
     `person`), one link for each thing it supports, contradicts or is about, `replaces`, and
     `FOUND_IN` the research run `run` (the crew's jobs give it). Returns
     the plain lines to print; raises ResearchError (or `hooks.HooksError` from `find_session`) when
-    nothing was recorded. Running it again finishes a half-recorded note."""
+    nothing was recorded. Running it again finishes a half-recorded note. With `about_people` the note
+    names people: it is kept only in this laptop's `local-notes/` folder, never recorded or synced, until
+    a person shares it (`share_local`)."""
     title = _line(title, "title", TITLE_MAX)
     summary = _line(summary, "summary", SUMMARY_MAX)
     address = _line(address, "address", ADDRESS_MAX, required=False)
@@ -329,6 +336,9 @@ def note(copy_dir, *, title, summary, address="", text_file=None, read=None, sup
     note_id = note_item_id(ctx.name, ctx.adder, sha or address, title)
     if replaces is not None and replaces == note_id:
         raise ResearchError("a note cannot replace itself, so no note was recorded")
+    if about_people:
+        return _keep_local(ctx, note_id, title=title, summary=summary, address=address, text=text, sha=sha, when=when,
+                           links=links, replaces=replaces, run=run)
     ctx.check_up()
     found = read_items(ctx.copy, [ctx.adder, *(i for _, i in links), *([replaces] if replaces else []),
                                   *([run] if run else [])])
@@ -356,6 +366,108 @@ def note(copy_dir, *, title, summary, address="", text_file=None, read=None, sup
                 *_shown(links, found)]
     return [f'Recorded note {note_id}: "{title}" ({total} of {total} steps accepted)', *_shown(links, found),
             *([f'  replaces "{hooks.plain(found[replaces][1], 80)}" ({replaces})'] if replaces else [])]
+
+
+# ---- a note that names people stays on this laptop (section "Notes about named people" of docs/research.md) ----
+
+def local_dir(copy_dir) -> Path:
+    return Path(copy_dir) / LOCAL_DIR
+
+
+def _keep_local(ctx: _Context, note_id: str, *, title, summary, address, text, sha, when, links, replaces, run) -> list[str]:
+    """Save a note only at `DIR/local-notes/<id>.json`: its intended links are checked against the graph and kept in
+    the file; nothing is recorded, so nothing is synced. The pasted text is saved in `sources/` as for any note."""
+    found = read_items(ctx.copy, [ctx.adder, *(i for _, i in links), *([replaces] if replaces else []), *([run] if run else [])])
+    _check_targets(links, found)
+    if replaces and found.get(replaces, ("",))[0] != "ResearchNote":
+        raise ResearchError(f"{replaces} is not a research note, so nothing was kept")
+    if run and found.get(run, ("",))[0] != "ResearchRun":
+        raise ResearchError(f"{run} is not a research run here, so nothing was kept")
+    if text is not None:
+        _save_text(ctx.copy, sha, text)
+    adder = found.get(ctx.adder)
+    added_by = ({"kind": "person", "id": ctx.adder, "name": ctx.adder_name, "tool": None, "person": None}
+                if ctx.adder_kind == "Person" else
+                {"kind": "helper", "id": ctx.adder, "name": adder[1] if adder else "a helper", "tool": None, "person": None})
+    data = {"id": note_id, "title": title, "summary": summary, "address": address, "sha256": sha, "read": when,
+            "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "added_by": added_by,
+            "links": [{"stance": stance.lower(), "kind": found[item][0], "id": item, "name": found[item][1]}
+                      for stance, item in links],
+            "replaces": replaces, "run": run}
+    folder = local_dir(ctx.copy)
+    tmp = folder / f".{note_id}.{secrets.token_hex(4)}.tmp"
+    try:
+        folder.mkdir(exist_ok=True)
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, folder / f"{note_id}.json")
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise ResearchError("the note could not be saved in the local-notes folder, so nothing was kept") from None
+    return [f'Kept on this laptop only: note {note_id}: "{title}". It is about named people, so it was not recorded '
+            "and the team does not see it.", *_shown(links, found),
+            "A person shares it with the team from the Research screen (Share with the team); until then it stays here."]
+
+
+def read_local(copy_dir, note_id: str) -> dict | None:
+    """One kept note's file as a dict, or None when there is no readable file for that id."""
+    if not isinstance(note_id, str) or not ITEM_ID.fullmatch(note_id):
+        return None
+    try:
+        data = json.loads((local_dir(copy_dir) / f"{note_id}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("id") == note_id else None
+
+
+def local_notes(copy_dir) -> list[dict]:
+    """The notes kept on this laptop, as `GET /api/research` lists them: the note's own keys, `local` true, the links
+    it is meant to have (never in the graph, never `dropped`), and nothing cited, replaced or flagged."""
+    out = []
+    try:
+        names = sorted(p.name for p in local_dir(copy_dir).glob("*.json"))
+    except OSError:
+        return []
+    for name in names:
+        d = read_local(copy_dir, name[:-5])
+        if d is None or not isinstance(d.get("links"), list):
+            continue
+        out.append({"id": d["id"], "title": d.get("title", ""), "summary": d.get("summary", ""), "address": d.get("address", ""),
+                    "sha256": d.get("sha256", ""), "read": d.get("read"), "at": d.get("at"),
+                    "saved": researchstate.page_saved(copy_dir, d.get("sha256", "")), "added_by": d.get("added_by"),
+                    "links": [{"id": l.get("id"), "kind": l.get("kind"), "name": l.get("name"), "stance": l.get("stance"),
+                               "dropped": False} for l in d["links"] if isinstance(l, dict)],
+                    "cited_by": [], "replaces": d.get("replaces"), "replaced_by": None, "flags": [], "local": True})
+    return out
+
+
+def share_local(copy_dir, note_id: str, person: str) -> list[str]:
+    """Record a kept note and its links through the running gatekeeper, NOTED by `person`, then remove the local file.
+    A note that is not kept here (shared already, or never made here) is refused in one line."""
+    d = read_local(copy_dir, note_id)
+    gone = (f"the note {note_id} is not kept on this laptop (it was shared already, or never made here), "
+            "so nothing was recorded")
+    if d is None:
+        raise ResearchError(gone)
+    by = {"supports": [], "contradicts": [], "concerns": []}
+    for link in d.get("links", []):
+        if isinstance(link, dict) and link.get("stance") in by and isinstance(link.get("id"), str):
+            by[link["stance"]].append(link["id"])
+    sha = d.get("sha256") or ""
+    text_file = str(Path(copy_dir) / "sources" / f"{sha}.txt") if sha and researchstate.page_saved(copy_dir, sha) else None
+    try:
+        lines = note(copy_dir, title=d.get("title", ""), summary=d.get("summary", ""), address=d.get("address", ""),
+                     text_file=text_file, read=d.get("read"), replaces=d.get("replaces"), run=d.get("run"),
+                     person=person, **by)
+    except ResearchError as e:
+        if "already recorded" in str(e):
+            with contextlib.suppress(OSError):
+                (local_dir(copy_dir) / f"{note_id}.json").unlink()
+            raise ResearchError(gone) from None
+        raise
+    with contextlib.suppress(OSError):
+        (local_dir(copy_dir) / f"{note_id}.json").unlink()
+    return lines
 
 
 def note_link(copy_dir, *, note_id, supports=(), contradicts=(), concerns=(), session=None, person=None,
@@ -397,6 +509,8 @@ def add_arguments(sub) -> None:
     n.add_argument("--read")
     n.add_argument("--replaces")
     n.add_argument("--run", metavar="RUN_ID", help="the research run this note was found in (the crew's jobs give it)")
+    n.add_argument("--about-people", action="store_true",
+                   help="the note names people (a judge, a rival entry's makers): keep it on this laptop only, never recorded")
     k = sub.add_parser("note-link", help="link an existing note to more of what it supports, contradicts or is about")
     common(k)
     k.add_argument("--note", required=True)
@@ -411,7 +525,8 @@ def run_command(args) -> int:
                       session=args.session, person=args.person, folder=args.folder)
         if args.cmd == "note":
             lines = note(args.copy, title=args.title, summary=args.summary, address=args.address,
-                         text_file=args.text_file, read=args.read, replaces=args.replaces, run=args.run, **common)
+                         text_file=args.text_file, read=args.read, replaces=args.replaces, run=args.run,
+                         about_people=args.about_people, **common)
         else:
             lines = note_link(args.copy, note_id=args.note, **common)
     except (ResearchError, hooks.HooksError) as e:

@@ -297,11 +297,16 @@ def research_section(conn, changes_path) -> list[str]:
     kinds = load_kinds_file(EXAMPLE / "kinds.toml")
     if not researchstate.kinds_have_notes(kinds):
         return ["", "RESEARCH: none (this copy's kinds have no research notes)"]
-    notes = researchstate.read_notes(demostate.Reader(conn), kinds)["notes"]
+    reader = demostate.Reader(conn)
+    notes = researchstate.read_notes(reader, kinds)["notes"]
+    card = researchstate.read_scorecard(reader, kinds, notes)
+    score = (["  How would we score right now? A line the AI may check shows what it found and its proof; a line the team "
+              "judges shows the team's answer, never a score:"] + ["    " + l for l in researchstate.scorecard_lines(card)]
+             if card["lines"] else [])
     if not notes:
-        return ["", "RESEARCH: none (no research notes)"]
+        return ["", "RESEARCH: none (no research notes)", *score]
     out = ["", f"RESEARCH ({len(notes)} {'note' if len(notes) == 1 else 'notes'}, newest first): what the team read, "
-               "what it backs and who cites it."]
+               "what it backs and who cites it.", *score]
     for n in notes:
         n["saved"] = researchstate.page_saved(Path(changes_path).parent, n["sha256"])
         out += ["  " + line for line in researchstate.note_lines(n)]
