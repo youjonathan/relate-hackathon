@@ -124,12 +124,12 @@ def test_the_slip_lines_for_sessions_are_in_the_hooks_list():
 
 # ---- registration -----------------------------------------------------------------------------
 
-def test_claude_code_registers_a_session_with_the_desktop_apps_session_id_as_reach(world, ups):
+def test_claude_code_registers_a_session_with_its_own_socket_as_reach_before_the_host_id(world, ups):
     env = own(host="local_abc-123", sock="/tmp/cc-socks/4242.sock")
     up = begin(world, ups, env=env)
     got = sessions_of(world)
     assert got == [{"agent": agent(), "item": hooks.session_item_id("laptop", agent()), "session": SESSION,
-                    "reach": "local_abc-123", "folder": str(folder_of(world).resolve())}], got
+                    "reach": "uds:/tmp/cc-socks/4242.sock", "folder": str(folder_of(world).resolve())}], got
     # once per session: later moments add nothing, even with other reach variables
     for event, extra in (("UserPromptSubmit", {"prompt": "go"}), ("PostToolUse", write_tool(folder_of(world) / "a.py"))):
         assert hook(world, event, extra=extra, env=own(host="other"))[1] == 0
@@ -147,6 +147,9 @@ def test_claude_code_without_the_host_id_uses_the_messaging_socket(world, ups):
 @pytest.mark.parametrize("env, reach", [
     # a `claude -p` helper started from a desktop session: the host id is its parent's, the socket its own
     (own(host="local_parent", sock="/tmp/cc-socks/4242.sock", attended="0"), "uds:/tmp/cc-socks/4242.sock"),
+    # with no socket of its own, an attended session's host id is its address
+    (own(host="local_h"), "local_h"),
+    (own(host="local_h", sock="/tmp/cc-socks/9999.sock"), "local_h"),
     # unattended with no socket of its own: nothing it can truthfully give
     (own(host="local_parent", attended="0"), ""),
     # a socket whose name is another process's: not this session's

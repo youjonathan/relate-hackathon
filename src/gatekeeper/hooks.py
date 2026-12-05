@@ -215,29 +215,30 @@ def ended_item_id(copy_name: str, agent_id: str) -> str:
 
 
 def reach_of(program: str, session: str) -> str:
-    """How a program on this laptop reaches the session. Claude Code: the desktop app's session id
-    (`CLAUDE_CODE_HOST_SESSION_ID`, which Claude Code's session messaging takes as an address), else
-    `uds:` and the messaging socket's path, else empty. Codex: `codex-thread:` and the thread id
+    """How a program on this laptop reaches the session. Claude Code: `uds:` and the messaging
+    socket's path (Claude Code's session messaging takes a `uds:` address, across apps too), else the
+    desktop app's session id (`CLAUDE_CODE_HOST_SESSION_ID`, also an address it takes), else empty. Codex: `codex-thread:` and the thread id
     (what `codex queue --thread` takes). It reads only these names, never the messaging token or any
     variable that may hold a key.
 
     A `claude -p` helper started from a session inherits that session's variables (checked on
-    2026-12-05, `docs/sessions.md`, "Nested sessions"), so a variable counts only for the session
-    that owns it: `CLAUDE_CODE_SESSION_ID` must equal this hook's `session_id`; the host id only
-    when `CLAUDE_CODE_SESSION_ATTENDED` is `1` (the helper's is `0` and its host id is its
-    parent's); the socket only when its file name starts with this session's own `CLAUDE_PID`."""
+    2026-12-05, `docs/sessions.md`, "Nested sessions"), so the address recorded is the one provably
+    the session's own: `CLAUDE_CODE_SESSION_ID` must equal this hook's `session_id`; then the socket
+    when its file name starts with this session's own `CLAUDE_PID`; only when there is no such
+    socket, the host id, and only when `CLAUDE_CODE_SESSION_ATTENDED` is `1` (the helper's is `0`
+    and its host id is its parent's)."""
     if program == CODEX_TOOL:
         return f"codex-thread:{session}" if session else ""
     env = os.environ
     if not session or env.get("CLAUDE_CODE_SESSION_ID") != session:
         return ""
-    host = env.get("CLAUDE_CODE_HOST_SESSION_ID", "").strip()
-    if host and env.get("CLAUDE_CODE_SESSION_ATTENDED") == "1":
-        return clean_reach(host)
     sock = env.get("CLAUDE_CODE_MESSAGING_SOCKET", "").strip()
     pid = env.get("CLAUDE_PID", "").strip()
     if sock and pid and os.path.basename(sock).split(".")[0] == pid:
         return clean_reach(sock if sock.startswith("uds:") else f"uds:{sock}")
+    host = env.get("CLAUDE_CODE_HOST_SESSION_ID", "").strip()
+    if host and env.get("CLAUDE_CODE_SESSION_ATTENDED") == "1":
+        return clean_reach(host)
     return ""
 
 
