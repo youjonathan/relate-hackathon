@@ -9,12 +9,12 @@ From the repo root:
 /opt/miniconda3/bin/python tools/add-person-check/add_person_check.py [--out DIR] [--browser PATH]
 ```
 
-`--out` is where the stills and transcript go (default `scratch/add-person-check`, not committed). `--browser` is a Chromium headless shell to use instead of the newest one in `~/Library/Caches/ms-playwright/`. It needs `/opt/miniconda3/bin/python` with Playwright and the repo's `.venv`. Headless only: no window ever opens.
+`--out` is where the stills and transcript go (default `scratch/add-person-check`, not committed). `--browser` is a Chromium headless shell to use instead of the newest one in `~/Library/Caches/ms-playwright/`. It needs `/opt/miniconda3/bin/python` with Playwright and the repo's `.venv`. Headless only: no window ever opens. It gives `start` and `add-person` explicit ports from 8790 up (free ones) and refuses 8770 outright: that port is Jonathan's own copy's.
 
 ## What it does
 1. Makes a temporary project (a git repo) and runs the real `start --person theo` with a new owner key and a test passphrase; theo's passkey is made on theo's page with Chromium's virtual authenticator and admitted.
 2. Runs the real `add-person maya`. Checks maya's page is on its own port, the stop-the-helpers paragraph came first, maya's page shows a fingerprint and the terminal shows the same one, answers `yes`, types the passphrase.
-3. Stops `up` by its process id and runs `start` again so that `up` reads maya's slip (marked `B2-P1` in the script: dropped once a running `up` takes in a new slip by itself).
+3. Waits (bounded) until `up`'s `state.json` shows maya's slip taken in (`slips_held` reaches the number of slips in the copy) and checks it is the same `up` process: no restart.
 4. Maya's page turns to "admitted" by itself; maya signs one change in New change; `/api/changes` shows it signed by `maya`; the page consoles have no errors.
 5. Runs the stop line from the closing words: only maya's page stops; theo's page, `up` and an unrelated process keep running.
 6. Checks the passphrase is in neither the transcript nor any file written.

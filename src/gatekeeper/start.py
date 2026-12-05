@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import copy as copy_mod, hooks, keys, kindsupgrade, passkeys, slips
@@ -753,18 +754,35 @@ def not_yours(path: Path) -> StartError:
                       "make the passkey again on the page, and run the same command again.")
 
 
-def choose_admission(requests: list[tuple[Path, dict, bytes]], reload) -> tuple[Path, dict, bytes]:
+@dataclass(frozen=True)
+class AdmissionTexts:
+    """What `choose_admission` says and asks. The defaults are `start`'s own words (the owner admitting
+    their own passkey); `add-person` gives the words for a person beside the owner."""
+    first_question: str = "Does the page show the same fingerprint? (yes/no) "
+    choose_action: str = "choose which passkey is yours"
+    only_one: str = ("Only one is yours: the one your page shows as \"Your passkey's fingerprint\". Any other was "
+                     "made by something else on this laptop.")
+    type_prompt: str = "Type the first four characters of the fingerprint your page shows: "
+    check_page: str = "Check your page, and run the same command again."
+    last_look: str = "One request starts that way. Check its whole fingerprint against your page's."
+    last_question: str = "Is that exactly the fingerprint your page shows? (yes/no) "
+    delete_advice: str = ("Delete the requests you did not make (they are only requests), make your passkey "
+                          "again on the page, and run the same command again.")
+
+
+def choose_admission(requests: list[tuple[Path, dict, bytes]], reload,
+                     texts: AdmissionTexts = AdmissionTexts()) -> tuple[Path, dict, bytes]:
     """Which request is the person's. The folder is read again (`reload()`) at each step that
     decides, because a program on the laptop can post a request at any moment and the person's own
     may arrive after the first look. One request: the person compares its fingerprint with the page's
     (yes/no). More than one: every fingerprint is listed and the person types the first group of four
     characters of the one the page shows; the folder is read again, only a group that matches exactly
     one request in that fresh list goes on, and then that request's whole fingerprint is shown for a
-    last yes/no. The newest is never picked silently."""
+    last yes/no. The newest is never picked silently. `texts` holds the words said and asked."""
     current = reload() or requests
     if len(current) == 1:
         path, _data, der = current[0]
-        if not confirm_fingerprint(der):
+        if not confirm_fingerprint(der, texts.first_question):
             raise not_yours(path)
         again = reload()    # one more look: a second request may have come while the person compared
         if len(again) == 1 and again[0][0] == path:
@@ -773,30 +791,28 @@ def choose_admission(requests: list[tuple[Path, dict, bytes]], reload) -> tuple[
             raise StartError(f"the passkey request at {path} is gone; nothing was admitted. "
                              "Run the same command again")
         current = again
-    need_terminal("choose which passkey is yours")
+    need_terminal(texts.choose_action)
     say(f"There {'is' if len(current) == 1 else 'are'} {len(current)} passkey "
         f"{'request' if len(current) == 1 else 'requests'} for this name. Their fingerprints:")
     for _path, _data, der in current:
         say(f"  {passkeys.key_fingerprint(der)}")
-    say("Only one is yours: the one your page shows as \"Your passkey's fingerprint\". Any other was made by "
-        "something else on this laptop.")
-    typed = "".join(ask("Type the first four characters of the fingerprint your page shows: ").lower().split())
+    say(texts.only_one)
+    typed = "".join(ask(texts.type_prompt).lower().split())
     fresh = reload()    # the person's own request may have arrived only now: match against what is there now
     hits = [r for r in fresh if passkeys.key_fingerprint(r[2]).split()[0] == typed]
     if len(typed) != 4 or not hits:
         raise StartError(f"Nothing was admitted: {typed or 'nothing'!r} is not the first four characters of any "
-                         "of the fingerprints in the folder now. Check your page, and run the same command again.")
+                         f"of the fingerprints in the folder now. {texts.check_page}")
     if len(hits) > 1:
         files = "\n".join(f"  {r[0]}" for r in hits)
         raise StartError(
             f"Nothing was admitted: more than one request for this name starts with {typed!r}. That can mean "
             "another program on this laptop sent one. The files are:\n"
             f"{files}\n"
-            "Delete the requests you did not make (they are only requests), make your passkey again on the "
-            "page, and run the same command again.")
+            f"{texts.delete_advice}")
     path, _data, der = hits[0]
-    say("One request starts that way. Check its whole fingerprint against your page's.")
-    if not confirm_fingerprint(der, "Is that exactly the fingerprint your page shows? (yes/no) "):
+    say(texts.last_look)
+    if not confirm_fingerprint(der, texts.last_question):
         raise not_yours(path)
     return hits[0]
 
