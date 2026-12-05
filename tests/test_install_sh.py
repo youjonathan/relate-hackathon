@@ -251,3 +251,143 @@ def test_waits_for_the_command_line_tools_then_goes_on(tmp_path):
     assert r.returncode == 0, r.stderr
     assert "click Install" in r.stdout
     assert marker.with_suffix(".1").exists()
+
+
+def _fake_tool_dir(tmp_path, node_version):
+    fake = tmp_path / "fakebin"
+    fake.mkdir(exist_ok=True)
+    (fake / "node").write_text(f'#!/bin/sh\n[ "$1" = "-v" ] && echo v{node_version}\n')
+    (fake / "npm").write_text("#!/bin/sh\nexit 0\n")
+    for f in fake.iterdir():
+        f.chmod(0o755)
+    return fake
+
+
+@pytest.mark.parametrize("version,uses_path_node", [("22.12.0", True), ("22.11.9", False), ("20.18.0", False), ("24.1.0", True), ("23.0.0", True), ("garbage", False)])
+def test_node_on_the_path_is_used_only_from_22_12(tmp_path, version, uses_path_node):
+    home = tmp_path / "home"
+    home.mkdir()
+    fake = _fake_tool_dir(tmp_path, version)
+    dist, name = _fake_dist(tmp_path)
+    work = tmp_path / "relate"
+    work.mkdir()
+    r = call(home, "ensure_node", extra_env={**_node_env(dist), "RELATE_DIR": str(work)}, path=f"{fake}:{SYSTEM_PATH}")
+    assert r.returncode == 0, r.stderr
+    if uses_path_node:
+        assert r.stdout.strip() == ""
+        assert not (work / ".tools").exists()
+    else:
+        assert Path(r.stdout.strip().splitlines()[-1]) == work / ".tools" / "node" / name / "bin"
+
+
+def test_build_step_gets_caches_under_the_tools_folder(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "relate"
+    (work / "desktop").mkdir(parents=True)
+    (work / "desktop" / "package.json").write_text("{}")
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    seen = tmp_path / "seen.txt"
+    (fake / "npm").write_text(
+        f'#!/bin/sh\nenv | grep -E "^(npm_config_cache|electron_config_cache)=" | sort >> "{seen}"\n'
+        f'case "$*" in *build*) mkdir -p "{work}/desktop/out/thing.app" ;; esac\n'
+    )
+    (fake / "npm").chmod(0o755)
+    r = call(home, "build_app", "", extra_env={"RELATE_DIR": str(work)}, path=f"{fake}:{SYSTEM_PATH}")
+    assert r.returncode == 0, r.stderr
+    lines = seen.read_text().splitlines()
+    assert lines.count(f"npm_config_cache={work}/.tools/npm-cache") == 2   # ci and build
+    assert lines.count(f"electron_config_cache={work}/.tools/electron-cache") == 2
+    assert not (home / ".npm").exists()
+
+
+def test_uv_output_goes_to_a_log_that_a_failure_names(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    work = tmp_path / "relate"
+    work.mkdir()
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    cache = tmp_path / "cache.txt"
+    (fake / "uv").write_text(f'#!/bin/sh\necho "uv says: no network"\necho "$UV_CACHE_DIR" > "{cache}"\nexit 1\n')
+    (fake / "uv").chmod(0o755)
+    r = call(home, "ensure_python_and_setup", extra_env={"RELATE_DIR": str(work)}, path=f"{fake}:{SYSTEM_PATH}")
+    assert r.returncode != 0
+    log = work / ".tools" / "uv.log"
+    assert str(log) in r.stderr
+    assert "uv says: no network" in log.read_text()
+    assert cache.read_text().strip() == str(work / ".tools" / "uv-cache")
+
+
+@mac_only
+def test_old_macos_without_a_new_enough_node_is_told_plainly(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "sw_vers").write_text("#!/bin/sh\necho 13.2\n")
+    (fake / "sw_vers").chmod(0o755)
+    r = call(home, "check_mac", path=f"{fake}:{SYSTEM_PATH}")
+    assert r.returncode != 0
+    assert "13.5" in r.stderr
+    # a new enough Node already on the Mac makes the download, and so the limit, moot
+    node = _fake_tool_dir(tmp_path, "22.12.0")
+    r = call(home, "check_mac", path=f"{fake}:{node}:{SYSTEM_PATH}")
+    assert r.returncode == 0, r.stderr
+
+
+def _copy_checkout(tmp_path, home):
+    co = tmp_path / "checkout"
+    co.mkdir()
+    _git(co, "init", "-q", "-b", "main", home=home)
+    shutil.copy(INSTALL, co / "install.sh")
+    (co / "setup").write_text("#!/bin/sh\n")
+    _git(co, "add", ".", home=home)
+    _git(co, "commit", "-q", "-m", "one", home=home)
+    return co
+
+
+def _call_in(co, home, func):
+    env = {"HOME": str(home), "PATH": SYSTEM_PATH, "RELATE_INSTALL_LIB": "1", "RELATE_REPO_URL": "file:///nonexistent/repo.git"}
+    return subprocess.run(["bash", "-c", '. "$0"; "$@"', str(co / "install.sh"), func], capture_output=True, text=True, env=env)
+
+
+def test_run_from_a_checkout_uses_it_without_downloading(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    co = _copy_checkout(tmp_path, home)
+    before = subprocess.run(["git", "-C", str(co), "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+    r = _call_in(co, home, "ensure_repo")
+    assert r.returncode == 0, r.stderr
+    assert "as it is" in r.stdout
+    assert not (home / "Relate").exists()
+    # local changes are built as they are, with a line saying so, and are not touched
+    (co / "setup").write_text("#!/bin/sh\n# mine\n")
+    r = _call_in(co, home, "ensure_repo")
+    assert r.returncode == 0, r.stderr
+    assert "changes of your own" in r.stdout
+    assert "# mine" in (co / "setup").read_text()
+    assert subprocess.run(["git", "-C", str(co), "rev-parse", "HEAD"], capture_output=True, text=True).stdout == before
+
+
+def test_checkout_is_the_project_folder_unless_relate_dir_is_set(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    co = _copy_checkout(tmp_path, home)
+    r = subprocess.run(["bash", "-c", '. "$0"; echo "$DIR $LOCAL_CHECKOUT"', str(co / "install.sh")], capture_output=True, text=True,
+                       env={"HOME": str(home), "PATH": SYSTEM_PATH, "RELATE_INSTALL_LIB": "1"})
+    assert r.stdout.split() == [str(co.resolve()), "1"]
+    r = subprocess.run(["bash", "-c", '. "$0"; echo "$DIR $LOCAL_CHECKOUT"', str(co / "install.sh")], capture_output=True, text=True,
+                       env={"HOME": str(home), "PATH": SYSTEM_PATH, "RELATE_INSTALL_LIB": "1", "RELATE_DIR": str(tmp_path / "elsewhere")})
+    assert r.stdout.split() == [str(tmp_path / "elsewhere"), "0"]
+    # a file that is in no git checkout, and a piped script, use ~/Relate
+    lone = tmp_path / "lone"
+    lone.mkdir()
+    shutil.copy(INSTALL, lone / "install.sh")
+    r = subprocess.run(["bash", "-c", '. "$0"; echo "$DIR $LOCAL_CHECKOUT"', str(lone / "install.sh")], capture_output=True, text=True,
+                       env={"HOME": str(home), "PATH": SYSTEM_PATH, "RELATE_INSTALL_LIB": "1"})
+    assert r.stdout.split() == [f"{home}/Relate", "0"]
+    r = subprocess.run(["bash"], input='RELATE_INSTALL_LIB=1\n' + INSTALL.read_text() + '\necho "$DIR $LOCAL_CHECKOUT"\n', capture_output=True, text=True,
+                       env={"HOME": str(home), "PATH": SYSTEM_PATH}, cwd=co)
+    assert r.stdout.split()[-2:] == [f"{home}/Relate", "0"]

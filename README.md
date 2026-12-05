@@ -60,6 +60,8 @@ A Mac app that shows the team's page in its own window, built on your own Mac fr
 curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
 ```
 
+(Once the repository is public; until then run `bash install.sh` in a clone.)
+
 Judges need nothing beyond the browser way above.
 
 ## Where the data lives

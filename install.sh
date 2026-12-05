@@ -2,6 +2,7 @@
 # One-command install of the Relate desktop app on a Mac: gets the repo, runs ./setup, builds the app from the repo on this Mac and copies it into Applications. No sudo, nothing system-wide. Safe to run twice (it rebuilds and replaces the app). Guide: docs/desktop.md.
 #   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash     (once the repo is public)
 #   bash install.sh [--dry] [--stop-after N]                                                                 (from a clone)
+# Run as a file from inside a git checkout of this project (and RELATE_DIR not set), it uses that checkout as it is: no download, no update.
 # Environment: RELATE_REPO_URL, RELATE_REF, RELATE_DIR, RELATE_APPS_DIR; for tests only RELATE_NODE_DIST, RELATE_NODE_VERSION, RELATE_CLT_POLL.
 set -eu
 set -o pipefail
@@ -9,6 +10,17 @@ set -o pipefail
 REPO_URL="${RELATE_REPO_URL:-https://github.com/youjonathan/relate-hackathon.git}"
 REF="${RELATE_REF:-main}"
 DIR="${RELATE_DIR:-$HOME/Relate}"
+LOCAL_CHECKOUT=0   # 1 when this file is run from inside a git checkout of the project and RELATE_DIR is not set
+if [ -z "${RELATE_DIR:-}" ] && [ -f "${BASH_SOURCE[0]:-}" ]; then
+    _here=$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P) || _here=""
+    if [ -n "$_here" ] && [ -f "$_here/install.sh" ] && [ -f "$_here/setup" ] \
+        && [ "$(git -C "$_here" rev-parse --show-toplevel 2>/dev/null || true)" = "$_here" ]; then
+        DIR="$_here"
+        LOCAL_CHECKOUT=1
+    fi
+fi
+NODE_MIN_MAJOR=22                                 # the build needs Node 22.12 or newer
+NODE_MIN_MINOR=12
 NODE_DIST="${RELATE_NODE_DIST:-https://nodejs.org/dist}"
 NODE_VERSION="${RELATE_NODE_VERSION:-v24.23.0}"   # a current Node.js 24 LTS release
 CLT_POLL="${RELATE_CLT_POLL:-10}"                 # seconds between looks for the Command Line Tools
@@ -57,6 +69,12 @@ check_mac() {
     major=$(sw_vers -productVersion | cut -d. -f1)
     [ "$major" -ge "$MIN_MACOS_MAJOR" ] || die "this Mac runs macOS $major; the installer needs macOS $MIN_MACOS_MAJOR or newer (it was only run on macOS 26.6.2). Update macOS in System Settings, then paste the line again."
     say "  This is a Mac ($(uname -m)) running macOS $(sw_vers -productVersion)."
+    local minor
+    minor=$(sw_vers -productVersion | cut -d. -f2)
+    minor=${minor:-0}
+    if [ "$major" -eq 13 ] && [ "$minor" -lt 5 ] && ! node_ok node; then
+        die "this Mac runs macOS $(sw_vers -productVersion), and the Node.js the build downloads needs macOS 13.5 or newer. Update macOS in System Settings, or install Node.js 22.12 or newer yourself from nodejs.org, then paste the line again."
+    fi
 }
 
 # --- 2 -----------------------------------------------------------------------
@@ -76,6 +94,14 @@ ensure_git() {
 
 # --- 3 -----------------------------------------------------------------------
 ensure_repo() {
+    if [ "$LOCAL_CHECKOUT" = 1 ]; then
+        say "  Using the project you ran this from ($DIR) as it is: nothing is downloaded or updated (to update it, run git pull in it yourself)."
+        if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then
+            say "  It has changes of your own; they are built as they are."
+        fi
+        say "  Project is at $(git -C "$DIR" rev-parse --short HEAD)."
+        return 0
+    fi
     if [ ! -e "$DIR" ]; then
         say "  Downloading the project into $DIR"
         git clone --quiet "$REPO_URL" "$DIR" || die "could not download $REPO_URL. Check the internet connection, then paste the line again."
@@ -101,30 +127,48 @@ ensure_repo() {
 }
 
 # --- 4 -----------------------------------------------------------------------
+uv_log() { mkdir -p "$DIR/.tools"; echo "$DIR/.tools/uv.log"; }
 ensure_uv() {
     export PATH="$HOME/.local/bin:$PATH"
+    export UV_CACHE_DIR="$DIR/.tools/uv-cache"
     if command -v uv >/dev/null 2>&1; then say "  uv is already there ($(command -v uv))."; return 0; fi
     say "  Installing uv (a small tool that fetches Python) into $HOME/.local/bin"
-    curl -LsSf https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 \
-        || die "could not install uv. Check the internet connection, then paste the line again."
+    local log
+    log=$(uv_log)
+    curl -LsSf https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh >"$log" 2>&1 \
+        || die "could not install uv. Check the internet connection, then paste the line again. What uv's installer said is in $log."
     command -v uv >/dev/null 2>&1 || die "uv was installed but cannot be found in $HOME/.local/bin."
 }
 
 # --- 5 -----------------------------------------------------------------------
 ensure_python_and_setup() {
     say "  Getting Python 3.12 (uv keeps its own copy; nothing else on this Mac changes)."
-    uv python install 3.12 >/dev/null 2>&1 </dev/null || die "uv could not download Python 3.12. Check the internet connection, then paste the line again."
+    export UV_CACHE_DIR="$DIR/.tools/uv-cache"
+    local log
+    log=$(uv_log)
+    uv python install 3.12 >>"$log" 2>&1 </dev/null || die "uv could not download Python 3.12. Check the internet connection, then paste the line again. What uv said is in $log."
     say "  Running ./setup in $DIR (the project's packages and the Relate database program)."
     (cd "$DIR" && ./setup </dev/null) || die "./setup failed; the lines above say why. Paste the line again once that is fixed."
 }
 
 # --- 6 -----------------------------------------------------------------------
-node_major() { "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
 node_arch() { case "$(uname -m)" in arm64) echo arm64 ;; *) echo x64 ;; esac; }
 
-# Prints the folder holding the node to use for the build (empty if the one on the PATH is new enough).
+# node_ok NODE: 0 when it is Node 22.12 or newer.
+node_ok() {
+    local v major minor
+    v=$("$1" -v 2>/dev/null) || return 1
+    v=${v#v}
+    major=${v%%.*}
+    minor=${v#*.}
+    minor=${minor%%.*}
+    case "$major$minor" in *[!0-9]* | "") return 1 ;; esac
+    [ "$major" -gt "$NODE_MIN_MAJOR" ] || { [ "$major" -eq "$NODE_MIN_MAJOR" ] && [ "$minor" -ge "$NODE_MIN_MINOR" ]; }
+}
+
+# Prints the folder holding the node to use for the build (empty if the one on the PATH is Node 22.12 or newer).
 ensure_node() {
-    if command -v node >/dev/null 2>&1 && [ "$(node_major node)" -ge 20 ] && command -v npm >/dev/null 2>&1; then
+    if command -v node >/dev/null 2>&1 && node_ok node && command -v npm >/dev/null 2>&1; then
         say "  Node $(node -v) is already on this Mac; using it." >&2
         return 0
     fi
@@ -181,6 +225,9 @@ build_app() {
     [ -f "$DIR/desktop/package.json" ] || die "this version of the project ($REF) has no desktop app in it yet (no desktop/ folder). Nothing was built."
     [ -z "$nodebin" ] || export PATH="$nodebin:$PATH"
     rm -rf "$DIR/desktop/out"
+    mkdir -p "$DIR/.tools"
+    export npm_config_cache="$DIR/.tools/npm-cache"
+    export electron_config_cache="$DIR/.tools/electron-cache"
     say "  Fetching the app's building blocks (npm ci); this is the slow part." >&2
     (cd "$DIR" && npm --prefix desktop ci </dev/null) >&2 || die "npm ci failed; the lines above say why. Paste the line again once that is fixed."
     say "  Building the app (npm run build)." >&2
@@ -239,7 +286,7 @@ main() {
     step "Checking git is installed (macOS may open a window: click Install, then Agree)."
     if ! dry_skip; then ensure_git; fi
     stop_here
-    step "Getting the project into $DIR (or updating it)."
+    step "Getting the project into $DIR (or updating it; a project you ran this from is used as it is)."
     if ! dry_skip; then ensure_repo; fi
     stop_here
     step "Checking uv (a small tool that fetches Python) is installed."
@@ -248,11 +295,11 @@ main() {
     step "Getting Python 3.12 and running ./setup."
     if ! dry_skip; then ensure_python_and_setup; fi
     stop_here
-    step "Checking Node.js 20 or newer is available for the build (downloading it into $DIR/.tools/node if not)."
+    step "Checking Node.js 22.12 or newer is available for the build (downloading it into $DIR/.tools/node if not)."
     local nodebin=""
     if ! dry_skip; then nodebin=$(ensure_node); fi
     stop_here
-    step "Building the app (several minutes the first time)."
+    step "Building the app (about 20 seconds on a fast connection, more on a slow one; no window or password appears)."
     local built=""
     if ! dry_skip; then built=$(build_app "$nodebin" | tail -n 1); fi
     stop_here
