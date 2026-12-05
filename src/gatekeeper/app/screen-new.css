@@ -72,3 +72,7 @@
 .nw-bt2{display:flex;flex-direction:column;min-width:0;flex:1}
 .nw-bt2 .nm{white-space:normal}
 .nw-bt2 .q{white-space:normal;overflow-wrap:anywhere}
+
+/* a line an AI wrote that the person never changed (step 2) */
+.nw-ai{display:inline-block;margin-left:8px;font-size:11px;line-height:16px;color:var(--attn)}
+.nw-aihead{color:var(--attn)}
