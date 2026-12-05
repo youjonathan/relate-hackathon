@@ -1,0 +1,59 @@
+/* The judges' page: the app's frame under a control bar of its own and over a query drawer.
+   Everything uses the app's variables and type (src/gatekeeper/app/look.css). */
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg)}
+body{display:flex;flex-direction:column;color:var(--text);font:13px/18px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;color-scheme:dark}
+#root{flex:1;min-height:0;min-width:0}
+#root .screen{width:100%;height:100%;min-width:1100px}
+
+/* screens that only write or need a person are not on this page */
+.ni[data-go="#/event"],.ni[data-go="#/demo"],.ni[data-go="#/notes"],[data-go="#/new"],[data-go="#/event"],[data-go="#/notes"],[data-go="#/demo"]{display:none}
+
+/* the control bar */
+#rp-bar{flex:none;padding:6px 16px 4px;border-bottom:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;gap:4px;letter-spacing:-.01em}
+.rp-row{display:flex;align-items:center;gap:8px;height:28px;min-width:0}
+.rp-brand{font:590 13px/18px Inter,system-ui,sans-serif;letter-spacing:-.01em;margin-right:4px}
+#rp-title{white-space:nowrap}
+.rp-note{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text3);font-size:12px;line-height:16px}
+#rp-switch{margin-left:0}
+#rp-switch a{padding:0 8px;display:flex;align-items:center;color:var(--text3);text-decoration:none;border-right:1px solid var(--line2);white-space:nowrap}
+#rp-switch a:last-child{border-right:0}
+#rp-switch a.on{background:var(--raised);color:var(--text)}
+#rp-bar .btn{cursor:pointer;font-family:inherit}
+#rp-bar .btn:disabled{opacity:.4;cursor:default}
+#rp-bar .btn:focus-visible,#rp-switch a:focus-visible,#rp-d-close:focus-visible,.rp-q:focus-visible{outline:2px solid var(--text);outline-offset:1px}
+#rp-queries-btn[aria-expanded="true"]{background:var(--overlay);border-color:#3A3D47}
+.rp-time{width:116px;flex:none;color:var(--text2);font-size:12px;line-height:16px;white-space:nowrap}
+.rp-step{width:480px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2);font-size:12px;line-height:16px}
+.rp-status{min-height:16px;font-size:12px;line-height:16px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp-status.rp-error{color:var(--stop);white-space:normal}
+
+/* the slider: the line is the ticks' base, each tick a step, a signed change taller and in the light */
+.rp-track{flex:1;min-width:0;position:relative;height:28px;padding:0 6px}
+.rp-ticks{position:absolute;left:6px;right:6px;top:0;bottom:0;pointer-events:none}
+.rp-tick{position:absolute;bottom:4px;width:1px;height:5px;background:var(--text3);opacity:.55}
+.rp-tick.sign{height:12px;width:2px;margin-left:-1px;background:var(--light);opacity:1}
+#rp-slider{position:absolute;left:0;right:0;top:0;width:100%;height:28px;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
+#rp-slider::-webkit-slider-runnable-track{height:2px;background:var(--line2);border-radius:1px}
+#rp-slider::-moz-range-track{height:2px;background:var(--line2);border-radius:1px}
+#rp-slider::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-5px;border-radius:50%;background:var(--text);border:2px solid var(--bg)}
+#rp-slider::-moz-range-thumb{width:8px;height:8px;border-radius:50%;background:var(--text);border:2px solid var(--bg)}
+#rp-slider:focus-visible{outline:2px solid var(--text);outline-offset:-2px;border-radius:6px}
+
+/* the query drawer, over the foot of the screen */
+#rp-drawer{position:fixed;left:0;right:0;bottom:0;height:min(400px,55vh);z-index:20;display:flex;background:var(--raised);border-top:1px solid var(--line2);box-shadow:0 -16px 48px rgba(0,0,0,.5)}
+#rp-drawer[hidden]{display:none}
+.rp-d-left{width:460px;flex:none;border-right:1px solid var(--line);padding:8px 16px 12px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.rp-d-head{display:flex;align-items:center;gap:8px;height:28px}
+.rp-d-list{display:flex;flex-direction:column;gap:4px}
+.rp-q{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px 0 6px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--text);font:510 12px/16px Inter,system-ui,sans-serif;text-align:left;cursor:pointer}
+.rp-q:hover{background:var(--overlay);border-color:#3A3D47}
+.rp-qn{width:18px;height:18px;border-radius:50%;background:var(--overlay);color:var(--text2);font:510 11px/18px Inter,system-ui,sans-serif;text-align:center;flex:none}
+#rp-d-box{flex:1;min-height:56px;resize:none;border:1px solid var(--line2);border-radius:6px;background:var(--bg);color:var(--text);padding:8px 10px;font:12px/17px ui-monospace,SFMono-Regular,Menlo,monospace}
+#rp-d-box:focus{outline:2px solid var(--text);outline-offset:-1px}
+.rp-d-actions{display:flex;align-items:center;gap:8px}
+.rp-d-actions .btn{cursor:pointer;font-family:inherit}
+.rp-d-right{flex:1;min-width:0;padding:12px 16px;overflow:auto}
+.rp-d-out table{border-collapse:collapse;font-size:12px;line-height:16px;margin-bottom:8px}
+.rp-d-out th{text-align:left;font-weight:510;color:var(--text3);padding:6px 16px 6px 0;border-bottom:1px solid var(--line2);white-space:nowrap}
+.rp-d-out td{padding:6px 16px 6px 0;border-bottom:1px solid var(--line);color:var(--text);vertical-align:top}
+.rp-d-err{color:var(--stop);font:12px/17px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
