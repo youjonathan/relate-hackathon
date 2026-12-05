@@ -1,30 +1,128 @@
-"""Git worktrees and branches for the run: the integration branch and one per helper."""
+"""Git worktrees and branches for the run: the integration branch and one per helper.
+
+Branch names: the integration branch is `overnight/<run id>/merged`; a helper's is
+`overnight/<run id>/<nn>-<slug of the part title>`. Git cannot hold a branch `overnight/<run id>` beside
+these, so there is none."""
 from __future__ import annotations
 
+import os
+import re
+import subprocess
 from pathlib import Path
 
-from .layout import Kit, RunPaths
+from gatekeeper import hooks
+
+from .layout import Kit, OvernightError, RunPaths
+
+SLUG_MAX = 40
+
+# One working folder's per-folder install: `hooks install` writes into every working folder of the repo,
+# the person's included, so the install functions are called for this one folder only.
+INSTALL_ONE = (
+    "import sys\n"
+    "from pathlib import Path\n"
+    "from gatekeeper import hooks\n"
+    "folder, copy = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()\n"
+    "print(hooks.install_one(folder, copy, sys.argv[3], sys.argv[4]))\n"
+    "if sys.argv[5] == '1':\n"
+    "    for line in hooks.install_codex_one(folder, copy, sys.argv[3], sys.argv[4]):\n"
+    "        print(line)\n"
+)
+
+
+def git(folder: Path, *args: str) -> str:
+    """The output of a git command in `folder`; an OvernightError with git's own first line when it fails."""
+    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
+    if done.returncode != 0:
+        lines = (done.stderr or done.stdout).strip().splitlines()
+        raise OvernightError("git " + args[0] + " failed: " + (lines[0] if lines else f"exit {done.returncode}"))
+    return done.stdout.strip()
+
+
+def slug_of(title: str) -> str:
+    """Lower case letters, digits and hyphens, at most 40 characters."""
+    slug = re.sub(r"[^a-z0-9]+", "-", str(title).lower()).strip("-")[:SLUG_MAX].strip("-")
+    return slug or "part"
+
+
+def helper_name(n: int, part: dict) -> str:
+    return f"{int(n):02d}-{slug_of(part.get('title', ''))}"
 
 
 def make_integration(kit: Kit, run: RunPaths, run_id: str) -> dict:
-    """Makes the run's own branch `overnight/<run id>` and its worktree under the run folder's
-    `worktrees/`. Returns {"branch", "worktree", "base_branch", "base_commit"}. Never touches the
-    person's working folder or main."""
-    raise NotImplementedError("filled in by the workspace piece")
+    """Makes the run's own branch `overnight/<run id>/merged` and its worktree `merged` under the run
+    folder's `worktrees/`, from the project's current branch and head. Returns {"branch", "worktree",
+    "base_branch", "base_commit"}. Never touches the person's working folder or main: what is
+    uncommitted there stays there and is not in the run (only commits are)."""
+    done = subprocess.run(["git", "-C", str(kit.project), "symbolic-ref", "--short", "-q", "HEAD"],
+                          capture_output=True, text=True)
+    base_branch = done.stdout.strip()
+    if done.returncode != 0 or not base_branch:
+        raise OvernightError("the project is on no branch (a detached head); switch to a branch first")
+    base_commit = git(kit.project, "rev-parse", "HEAD")
+    branch = f"overnight/{run_id}/merged"
+    worktree = run.worktrees / "merged"
+    git(kit.project, "worktree", "add", "-b", branch, str(worktree), base_commit)
+    return {"branch": branch, "worktree": worktree, "base_branch": base_branch, "base_commit": base_commit}
 
 
 def make_helper_worktree(kit: Kit, run: RunPaths, run_id: str, integration_branch: str, n: int, part: dict) -> dict:
-    """Makes branch `overnight/<run id>/<part>` from the integration branch and its worktree.
-    Returns {"branch", "worktree"}."""
-    raise NotImplementedError("filled in by the workspace piece")
+    """Makes branch `overnight/<run id>/<nn>-<slug>` from the integration branch's current head and its
+    worktree `<nn>-<slug>` under the run folder's `worktrees/`. Returns {"branch", "worktree"}."""
+    name = helper_name(n, part)
+    branch = f"overnight/{run_id}/{name}"
+    worktree = run.worktrees / name
+    git(kit.project, "worktree", "add", "-b", branch, str(worktree), integration_branch)
+    return {"branch": branch, "worktree": worktree}
+
+
+def covered(worktree: Path, program: str) -> bool:
+    """Whether the kit's hooks run in this worktree for `program`: per-folder entries, or the committed
+    shared files, the launcher and this clone's kit file."""
+    worktree = Path(worktree)
+    local = hooks.status_of(worktree)
+    shared_ready = (worktree / ".relate-hook").is_file() and bool(hooks.read_kit(worktree))
+    claude = local["installed"] or (shared_ready and hooks.shared_present(worktree, hooks.SHARED_SETTINGS))
+    if program != "codex":
+        return bool(claude)
+    codex = local["codex"]["installed"] or (shared_ready and hooks.shared_present(worktree, hooks.CODEX_SETTINGS))
+    return bool(claude and codex)
 
 
 def ensure_hooks(kit: Kit, worktree: Path, program: str) -> tuple[bool, str]:
     """Checks that the hooks cover the worktree for `program` ("claude" or "codex"), as `start`
-    installs them. Returns (ok, one plain line)."""
-    raise NotImplementedError("filled in by the workspace piece")
+    installs them. A covered worktree is left alone; else the per-folder install runs for this folder
+    (with the kit's own python and `src`) and the check is made again. Returns (ok, one plain line)."""
+    worktree = Path(worktree)
+    if covered(worktree, program):
+        return True, "the hooks already cover this working folder"
+    codex = program == "codex"
+    env = {**os.environ, "PYTHONPATH": kit.src, "DO_NOT_TRACK": "1"}
+    try:
+        done = subprocess.run([kit.python, "-c", INSTALL_ONE, str(worktree), str(kit.copy), kit.person, kit.mode,
+                               "1" if codex else "0"], capture_output=True, text=True, env=env, cwd=worktree,
+                              timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, f"the hooks could not be installed in this working folder: {e}"
+    if done.returncode != 0:
+        lines = done.stderr.strip().splitlines()
+        return False, "the hooks could not be installed in this working folder: " + (lines[-1] if lines else f"exit {done.returncode}")
+    if covered(worktree, program):
+        return True, "the hooks were installed in this working folder"
+    return False, "the hooks were installed but do not cover this working folder"
 
 
 def remove_worktree(kit: Kit, worktree: Path) -> tuple[bool, str]:
-    """Removes a worktree (never with --force; the branch stays). Returns (removed, one plain line)."""
-    raise NotImplementedError("filled in by the workspace piece")
+    """Removes a worktree (never with --force; the branch stays). A worktree with changes is left and
+    named. Returns (removed, one plain line)."""
+    worktree = Path(worktree)
+    done = subprocess.run(["git", "-C", str(kit.project), "worktree", "remove", str(worktree)],
+                          capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(kit.project), "worktree", "prune"], capture_output=True, text=True)
+    if done.returncode == 0:
+        return True, f"removed the working folder {worktree.name}; its branch is kept"
+    text = (done.stderr or done.stdout).strip()
+    if "modified or untracked" in text or "use --force" in text:
+        return False, f"{worktree.name} has changes that are not saved, so it stays at {worktree}"
+    lines = text.splitlines()
+    return False, f"{worktree.name} stays: " + (lines[0] if lines else "git would not remove it")
