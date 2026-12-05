@@ -6,9 +6,6 @@ the owner-signed slip and every copy checks signatures offline. Nothing here is 
 that could hold a token.
 """
 
-import base64
-import binascii
-import hashlib
 import json
 import os
 import re
@@ -19,8 +16,9 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from .sshkeys import (SIG_BYTES, SIGNED_PREFIX, SshKeyError, is_login, key_fingerprint,  # noqa: F401
+                      normal_fingerprint, parse_openssh_ed25519, signature_problem,
+                      signed_bytes)
 
 API = "https://api.github.com"
 API_ENV = "RELATE_GITHUB_API"  # tests only: the address of a stand-in GitHub on 127.0.0.1
@@ -28,13 +26,10 @@ TIMEOUT = 10  # seconds, for every request and every `gh` call
 KEY_TITLE_PREFIX = "Relate "
 MAX_PAGES = 20
 
-_TYPE = b"ssh-ed25519"
-_B64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
-_LOGIN = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*")
 _REPO = re.compile(r"([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})")
 
 
-class GitHubError(Exception):
+class GitHubError(SshKeyError):
     """GitHub could not be read, or gave something that cannot be used; the message says why."""
 
 
@@ -53,81 +48,6 @@ class RelateKey:
     fingerprint: str  # `key_fingerprint(key)`
 
 
-# ---- the key text ------------------------------------------------------------------------
-
-def is_login(text: object) -> bool:
-    """A GitHub login: 1 to 39 letters, digits and single hyphens, none at either end."""
-    return isinstance(text, str) and len(text) <= 39 and _LOGIN.fullmatch(text) is not None
-
-
-def parse_openssh_ed25519(text: object) -> bytes:
-    """The 32 raw key bytes of `ssh-ed25519 <base64>` (one space, no comment, no other text).
-    Strict: any other form raises GitHubError."""
-    bad = GitHubError("not an SSH Ed25519 public key: it must be exactly `ssh-ed25519 ` and the "
-                      "key's base64, with no comment")
-    if not isinstance(text, str):
-        raise bad
-    kind, space, b64 = text.partition(" ")
-    if kind != "ssh-ed25519" or not space or not _B64.fullmatch(b64):
-        raise bad
-    try:
-        wire = base64.b64decode(b64, validate=True)
-    except (binascii.Error, ValueError):
-        raise bad from None
-    if base64.b64encode(wire).decode("ascii") != b64:
-        raise bad
-    prefix = len(_TYPE).to_bytes(4, "big") + _TYPE + (32).to_bytes(4, "big")
-    if len(wire) != len(prefix) + 32 or not wire.startswith(prefix):
-        raise bad
-    return wire[len(prefix):]
-
-
-def key_fingerprint(text: str) -> str:
-    """The first 16 hex characters of the SHA-256 of the raw 32-byte key, in four groups of four
-    (the look of `passkeys.key_fingerprint`; the app works out the same)."""
-    h = hashlib.sha256(parse_openssh_ed25519(text)).hexdigest()[:16]
-    return " ".join(h[i:i + 4] for i in range(0, 16, 4))
-
-
-def normal_fingerprint(text: str) -> str | None:
-    """A typed fingerprint (any spacing or case) as `1a2b 3c4d 5e6f 7a8b`, or None."""
-    h = re.sub(r"[\s-]", "", text).lower() if isinstance(text, str) else ""
-    if not re.fullmatch(r"[0-9a-f]{16}", h):
-        return None
-    return " ".join(h[i:i + 4] for i in range(0, 16, 4))
-
-
-# ---- the signature (offline: every copy checks it, nothing here calls GitHub) ---------------
-
-SIGNED_PREFIX = b"relate-statement-v1\n"  # the key signs nothing else a copy would accept
-SIG_BYTES = 64
-
-
-def signed_bytes(statement: str) -> bytes:
-    """The exact bytes a person's GitHub-registered key signs for a statement."""
-    return SIGNED_PREFIX + statement.encode("utf-8")
-
-
-def signature_problem(github_key: str, github_sig: str, statement: str) -> str | None:
-    """None if `github_sig` (64 bytes, unpadded base64url) is the Ed25519 signature of
-    `signed_bytes(statement)` by `github_key`; else why not, in plain words."""
-    from . import passkeys  # passkeys reads nothing of this module; late, to keep imports light
-    try:
-        sig = passkeys.b64u_decode(github_sig, "GitHub signature")
-    except passkeys.PasskeyError as e:
-        return str(e)
-    if len(sig) != SIG_BYTES:
-        return "the GitHub signature is not 64 bytes"
-    try:
-        key = Ed25519PublicKey.from_public_bytes(parse_openssh_ed25519(github_key))
-        key.verify(sig, signed_bytes(statement))
-    except (GitHubError, ValueError):
-        return "the GitHub key in the slip cannot be read"
-    except InvalidSignature:
-        return "the GitHub key's signature does not verify over this statement"
-    return None
-
-
 # ---- talking to GitHub -------------------------------------------------------------------
 
 def api_base() -> str:
@@ -136,7 +56,10 @@ def api_base() -> str:
 
 def gh_token() -> str | None:
     """The token `gh auth token` gives when `gh` is installed and logged in, else None. It only
-    lifts the unauthenticated rate limit; it is never printed, logged or kept."""
+    lifts the unauthenticated rate limit; it is never printed, logged or kept. It goes only to
+    GitHub's own address, so with `RELATE_GITHUB_API` set (tests) there is none."""
+    if api_base() != API:
+        return None
     gh = shutil.which("gh")
     if gh is None:
         return None
@@ -234,7 +157,7 @@ def read_relate_keys(login: str) -> list[RelateKey]:
             plain = " ".join(key.split()[:2])  # a comment after the key is dropped
             try:
                 found.append(RelateKey(kid, plain, title, made, key_fingerprint(plain)))
-            except GitHubError:
+            except SshKeyError:
                 continue
         if nxt is None:
             break
@@ -247,13 +170,6 @@ def read_relate_keys(login: str) -> list[RelateKey]:
 
 
 # ---- who can reach the repo (a warning only) -----------------------------------------------
-
-def repo_of_remote(url: str) -> str | None:
-    """`OWNER/REPO` from a git remote address of github.com, else None."""
-    m = re.fullmatch(r"(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
-                     r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?", url.strip())
-    return f"{m[1]}/{m[2]}" if m else None
-
 
 def check_repo_access(login: str, owner_repo: str) -> bool | None:
     """Whether `gh` says `login` can reach `owner_repo`: True (204), False (404), None (anything

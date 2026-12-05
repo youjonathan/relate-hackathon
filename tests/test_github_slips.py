@@ -10,15 +10,17 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import cli, githubkeys, keys, passkeys, slips
-from gatekeeper.copy import Copy, install_slip, load_slipbook, store_helper_key
+from gatekeeper import cli, githubadmit, githubkeys, keys, passkeys, slips
+from gatekeeper.copy import Copy, init_copy, install_slip, load_slipbook, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
 from gatekeeper.slips import SlipError, github_slip_text, parse_slip
 from gatekeeper.store import same_snapshot
 from gatekeeper.sync import sync
-from test_changes import (L, MAYA, TEAM_FILE, World, first, memory_only, second, snap, b64)
-from test_githubkeys import StandIn, fake_gh, new_ssh_key, no_real_gh  # noqa: F401
+from test_changes import (L, MAYA, TEAM_FILE, World, first, kinds_in, memory_only, second,
+                          snap, b64)
+from test_changes import refusal_of as refusal_of_
+from test_githubkeys import StandIn, fake_gh, iso, new_ssh_key, no_real_gh  # noqa: F401
 
 ANN = "ann"
 GIT = __import__("shutil").which("git")
@@ -160,9 +162,10 @@ class GWorld(World):
     def ann_key_text(self):
         return self.ann_text
 
-    def github_slip(self, name, carrier, key_text, login, uid, version=1) -> bytes:
+    def github_slip(self, name, carrier, key_text, login, uid, version=1,
+                    github_from=None) -> bytes:
         return github_slip_text(name, b64(carrier.public_key()), "laptop", login, uid, key_text,
-                                version, KINDS).encode()
+                                version, KINDS, github_from).encode()
 
     def gsign(self, text, private=None):
         """The signature of `text` by a GitHub-registered key (Ann's, unless another is given)."""
@@ -193,9 +196,10 @@ def ann_first(version="version-laptop-a1", idea="idea-laptop-a", tag="a"):
 
 # ---- the switch of a passkey person -----------------------------------------------------------
 
-def switch_slip(world, key_text, version=2, login="maya-gh"):
-    """Maya's next slip: the same carrier `key` and `copy`, the passkey lines swapped for GitHub."""
-    return world.github_slip(MAYA, world.carrier, key_text, login, "9001", version)
+def switch_slip(world, key_text, version=2, login="maya-gh", github_from=2):
+    """Maya's next slip: the same carrier `key` and `copy`, the passkey lines swapped for GitHub,
+    and the cut-off: her records numbered `github_from` and later on the laptop are GitHub's."""
+    return world.github_slip(MAYA, world.carrier, key_text, login, "9001", version, github_from)
 
 
 def test_a_passkey_change_before_the_switch_and_a_github_change_after_it_both_replay(gworld):
@@ -236,6 +240,122 @@ def test_a_passkey_change_before_the_switch_and_a_github_change_after_it_both_re
     Gatekeeper.rebuild(w.laptop)
     laptop = w.open(w.laptop)
     assert same_snapshot(memory_only(snap(laptop)), before)
+
+
+def test_a_copy_made_after_the_switch_takes_the_earlier_passkey_change_and_the_later_github_one(
+        gworld, tmp_path):
+    w = gworld
+    laptop = w.open(w.laptop)
+    assert w.submit(laptop, first()).outcome == "accepted"  # record 1, by the passkey
+    laptop.close()
+    maya_priv, maya_text = new_ssh_key()
+    slip = switch_slip(w, maya_text, github_from=2)
+    assert parse(slip).github_from == 2
+    install_slip(Copy.open(w.laptop), slip, keys.sign(w.owner, slip))
+    laptop = w.open(w.laptop)
+    out = w.gsubmit(laptop, second(), person=MAYA, github_sig=w.gsign(second(), maya_priv))
+    assert out.outcome == "accepted", out  # record 2, by GitHub
+    sync(laptop, w.shared)
+    # a copy made now holds Maya's newest slip, which is the GitHub one
+    late_root = init_copy(tmp_path / "late", "late", tmp_path / "owner.pub", TEAM_FILE)
+    for path in sorted(Path(w.laptop, "slips").glob("*.toml")):
+        install_slip(Copy.open(late_root), path.read_bytes(),
+                     Path(str(path) + ".sig").read_text())
+    late = w.open(late_root)
+    arrivals = sync(late, w.shared)
+    assert [a.outcome for a in arrivals] == ["received", "received"], arrivals
+    assert same_snapshot(memory_only(snap(late)), memory_only(snap(laptop)))
+    laptop.close()
+    late.close()
+    assert cli.main(["compare", str(w.laptop), str(late_root)]) == 0
+    late = w.open(late_root)  # replay of both, and a rebuild
+    before = memory_only(snap(late))
+    late.close()
+    Gatekeeper.rebuild(late_root)
+    assert same_snapshot(memory_only(snap(w.open(late_root))), before)
+
+
+def test_a_passkey_record_at_or_past_the_cut_off_is_refused_and_one_before_it_is_not(gworld):
+    w = gworld
+    laptop = w.open(w.laptop)
+    assert w.submit(laptop, first()).outcome == "accepted"  # record 1
+    record = laptop.own_records()[0]
+    laptop.close()
+    _, maya_text = new_ssh_key()
+    slip = switch_slip(w, maya_text, github_from=2)
+    install_slip(Copy.open(w.cloud), slip, keys.sign(w.owner, slip))
+    cloud = w.open(w.cloud)
+    assert cloud.receive(record).outcome == "received"  # number 1: before the cut-off
+    late = w.forge(2, second())  # number 2: at the cut-off, signed by the passkey
+    out = cloud.receive(late)
+    assert out.outcome == "refused"
+    assert refusal_of_(cloud, out)["headline"] == "this person signs with GitHub"
+    assert kinds_in(cloud, "Version") == ["version-laptop-v1"]
+
+
+def test_a_passkey_change_signed_inside_the_switch_window_stays_where_it_was_taken(gworld,
+                                                                                tmp_path):
+    w = gworld
+    laptop = w.open(w.laptop)
+    assert w.submit(laptop, first()).outcome == "accepted"  # record 1
+    maya_priv, maya_text = new_ssh_key()
+    slip = switch_slip(w, maya_text, github_from=2)  # written now: record 1 is the last
+    assert w.submit(laptop, second()).outcome == "accepted"  # record 2, inside the window
+    laptop.close()
+    install_slip(Copy.open(w.laptop), slip, keys.sign(w.owner, slip))
+    laptop = w.open(w.laptop)  # restart: replay tries every slip of Maya, each by its form
+    third = first(version="version-laptop-m3", idea="idea-laptop-m3",
+                  adds=[("choice-laptop-m3a", "version-laptop-m3", "A")])
+    assert w.gsubmit(laptop, third, person=MAYA,
+                     github_sig=w.gsign(third, maya_priv)).outcome == "accepted"  # record 3
+    want = ["version-laptop-m3", "version-laptop-v1", "version-laptop-v2"]
+    assert sorted(kinds_in(laptop, "Version")) == want
+    before = memory_only(snap(laptop))
+    sync(laptop, w.shared)
+    laptop.close()
+    Gatekeeper.rebuild(w.laptop)  # the copy still starts and keeps the change
+    laptop = w.open(w.laptop)
+    assert same_snapshot(memory_only(snap(laptop)), before)
+    # a copy made later checks arrivals by the cut-off: record 2 is refused there, 1 and 3 are not
+    late_root = init_copy(tmp_path / "late", "late", tmp_path / "owner.pub", TEAM_FILE)
+    for path in sorted(Path(w.laptop, "slips").glob("*.toml")):
+        install_slip(Copy.open(late_root), path.read_bytes(),
+                     Path(str(path) + ".sig").read_text())
+    late = w.open(late_root)
+    arrivals = sync(late, w.shared)
+    assert [a.outcome for a in arrivals] == ["received", "refused", "received"], arrivals
+    assert sorted(kinds_in(late, "Version")) == ["version-laptop-m3", "version-laptop-v1"]
+    assert refusal_of_(late, arrivals[1])["headline"] == "this person signs with GitHub"
+
+
+def test_a_cut_off_with_no_passkey_slip_behind_it_refuses_on_arrival_and_replays_as_before(
+        gworld):
+    w = gworld
+    laptop = w.open(w.laptop)
+    text = ann_first()
+    assert w.gsubmit(laptop, text).outcome == "accepted"  # record 1, GitHub, no cut-off yet
+    record = laptop.own_records()[0]
+    laptop.close()
+    # a later slip, same key and copy, that claims records below 2 were passkey changes: the
+    # history holds no passkey slip of Ann's
+    newer = w.github_slip(ANN, w.ann_carrier, w.ann_text, "ann-gh", "4242", version=2,
+                          github_from=2)
+    for root in (w.laptop, w.cloud):
+        install_slip(Copy.open(root), newer, keys.sign(w.owner, newer))
+    laptop = w.open(w.laptop)  # replay: the record is backed by one of Ann's slips, as before
+    assert kinds_in(laptop, "Version") == ["version-laptop-a1"]
+    laptop.close()
+    Gatekeeper.rebuild(w.laptop)
+    cloud = w.open(w.cloud)
+    out = cloud.receive(record)  # arrival: below the cut-off, and no passkey slip to check by
+    assert out.outcome == "refused", out
+    assert refusal_of_(cloud, out)["headline"] == "no passkey slip backs a record before the switch"
+    assert kinds_in(cloud, "Version") == []
+    # the same on the laptop for a new local record below the cut-off is not possible: its
+    # next number is 2, at the cut-off, and GitHub signs it
+    laptop = w.open(w.laptop)
+    more = ann_first("version-laptop-a2", "idea-laptop-b", "b")
+    assert w.gsubmit(laptop, more).outcome == "accepted"
 
 
 # ---- person-slip --github and slip-sign -------------------------------------------------------
@@ -361,29 +481,29 @@ def test_person_slip_github_warns_but_does_not_refuse_when_gh_says_no_access(
     assert code == 0 and "warning" not in err and "cannot reach" not in err
 
 
-def test_person_slip_github_takes_the_repo_from_the_folders_origin(cli_world, monkeypatch,
-                                                                   capsys, tmp_path):
-    import shutil
+def test_person_slip_github_checks_a_repo_only_when_one_is_given(cli_world, monkeypatch,
+                                                                 capsys, tmp_path):
     import subprocess
     w = cli_world
-    (tmp_path / "empty-bin" / "git").symlink_to(GIT)  # git, and still no real `gh`
+    (tmp_path / "empty-bin" / "git").symlink_to(GIT)
     subprocess.run([GIT, "init", "-q"], cwd=tmp_path, check=True)
     subprocess.run([GIT, "remote", "add", "origin", "git@github.com:acme/thing.git"],
                    cwd=tmp_path, check=True)
     w.github.add_user("zed-gh", 31, relate_keys=[(new_ssh_key()[1], 4)])
     fake_gh(tmp_path / "empty-bin", access="404")
     code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "zed-gh")
-    assert code == 0 and "cannot reach acme/thing" in err
+    assert code == 0 and "cannot reach" not in err and "note:" not in err  # the folder's origin is not used
 
 
-def test_person_slip_github_never_prints_the_token(cli_world, monkeypatch, capsys, tmp_path):
+def test_person_slip_github_never_prints_the_token_and_sends_it_only_to_github(
+        cli_world, monkeypatch, capsys, tmp_path):
     w = cli_world
     token = "ghp_FAKE_TOKEN_FOR_TESTS"
     fake_gh(tmp_path / "empty-bin", token=token)
     w.github.add_user("zed-gh", 31, relate_keys=[(new_ssh_key()[1], 4)])
     code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "zed-gh")
     assert code == 0 and token not in out + err
-    assert {a for _, a in w.github.requests} == {f"Bearer {token}"}
+    assert {a for _, a in w.github.requests} == {None}  # a stand-in address gets no token
 
 
 def test_person_slip_options_do_not_mix(cli_world, monkeypatch, capsys):
@@ -411,7 +531,10 @@ def test_the_switch_writes_the_next_version_with_the_same_key_and_copy(cli_world
     assert (slip.helper, slip.version, slip.form) == (MAYA, 2, "github")
     assert slip.key_id == old.key_id and slip.copy == old.copy == "laptop"
     assert slip.github == "Maya-GH" and slip.github_key == text
-    assert "switch only after every copy shows maya's last passkey change" in out
+    assert slip.github_from == 1  # the laptop has written nothing yet: record 1 is GitHub's
+    assert "numbered 1 and later" in out and "Sign nothing between writing this slip and "\
+        "installing it" in out
+    assert "number 9001" in out  # the account's number is shown
     # no second carrier key was made, and the first is the one the slip names
     assert keys.key_id(w.carrier.public_key()) == slip.key_id
     # the owner's side: sign it, install it, and the copy now holds the GitHub form
@@ -421,11 +544,60 @@ def test_the_switch_writes_the_next_version_with_the_same_key_and_copy(cli_world
                      "--kinds", str(TEAM_FILE)]) == 0
     signed = capsys.readouterr().out
     assert "Maya-GH" in signed and githubkeys.key_fingerprint(text) in signed
+    assert "number 9001" in signed and "numbered 1 and later" in signed
     assert "None" not in signed
     assert cli.main(["slip-install", str(w.laptop), str(w.tmp / "maya2.toml")]) == 0
     book, errors = load_slipbook(Copy.open(w.laptop))
     assert errors == [] and book.current(MAYA).form == "github"
     assert [s.form for s in book.history(MAYA)] == ["passkey", "github"]
+    # a later new key for the same person keeps the cut-off
+    w.github.signing["Maya-GH"].append({"id": 1, "key": new_ssh_key()[1], "title": "Relate Desk 9",
+                                        "created_at": iso(1)})
+    code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "maya-gh",
+                                 name=MAYA, out="maya3.toml")
+    assert code == 0, err
+    third = parse((w.tmp / "maya3.toml").read_text())
+    assert (third.version, third.github_from) == (3, 1)
+
+
+def test_a_person_with_slips_but_no_carrier_key_here_is_not_given_a_new_one(cli_world,
+                                                                          monkeypatch, capsys):
+    w = cli_world
+    w.github.add_user("maya-gh", 9001, relate_keys=[(new_ssh_key()[1], 3)])
+    # the cloud copy holds Maya's slips but her carrier key is only on the laptop
+    monkeypatch.setattr("sys.stdin", io.StringIO("yes\n"))
+    assert cli.main(["person-slip", str(w.cloud), MAYA, "--github", "maya-gh",
+                     str(w.tmp / "maya2.toml")]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "no carrier key in this copy" in err and "own copy" in err
+    assert not (w.tmp / "maya2.toml").exists()
+    assert not (Copy.open(w.cloud).keys_dir / f"{MAYA}.key").exists()
+
+
+def test_the_cut_off_counts_the_copys_own_records_and_a_bad_log_stops_the_tool(
+        cli_world, monkeypatch, capsys):
+    w = cli_world
+    w.github.add_user("maya-gh", 9001, relate_keys=[(new_ssh_key()[1], 3)])
+    laptop = w.open(w.laptop)
+    assert w.submit(laptop, first()).outcome == "accepted"
+    assert w.submit(laptop, second()).outcome == "accepted"
+    laptop.close()
+    code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "maya-gh",
+                                 name=MAYA, out="maya2.toml")
+    assert code == 0, err
+    assert parse((w.tmp / "maya2.toml").read_text()).github_from == 3  # 2 own records, plus one
+    log = Path(w.laptop) / "changes.jsonl"
+    good = log.read_text()
+    log.write_text(good + "not a log line\n")
+    code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "maya-gh",
+                                 name=MAYA, out="maya3.toml")
+    assert code == 1 and err.count("\n") == 1 and "malformed" in err
+    assert not (w.tmp / "maya3.toml").exists()
+    log.unlink()  # no change log at all counts as no records
+    code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "maya-gh",
+                                 name=MAYA, out="maya4.toml")
+    assert code == 0, err
+    assert parse((w.tmp / "maya4.toml").read_text()).github_from == 1
 
 
 def test_a_second_switch_is_the_next_version_again(cli_world, monkeypatch, capsys):
@@ -434,7 +606,8 @@ def test_a_second_switch_is_the_next_version_again(cli_world, monkeypatch, capsy
     code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "ann-gh",
                                  name=ANN, out="ann2.toml")
     assert code == 0, err
-    assert parse((w.tmp / "ann2.toml").read_text()).version == 2
+    again = parse((w.tmp / "ann2.toml").read_text())
+    assert again.version == 2 and again.github_from is None  # never switched: no cut-off
 
 
 def test_a_helper_is_not_switched_into_a_person(cli_world, monkeypatch, capsys):
@@ -456,3 +629,48 @@ def test_slip_sign_prints_the_login_and_fingerprint_of_a_github_slip(cli_world, 
     out = capsys.readouterr().out
     assert "ann-gh" in out and githubkeys.key_fingerprint(w.ann_text) in out
     assert "passkey fingerprint" not in out and "None" not in out
+
+
+# ---- the one admission path (githubadmit.py) ---------------------------------------------------
+
+def test_githubadmit_plans_a_new_person_a_switch_and_a_wrong_copy(cli_world, tmp_path):
+    w = cli_world
+    laptop = Copy.open(w.laptop)
+    _, key_text = new_ssh_key()
+    # a new person: version 1, a new carrier key to keep, no cut-off
+    plan = githubadmit.plan_github_slip(laptop, "zed", "Zed-GH", "31", key_text)
+    assert (plan.version, plan.switching, plan.github_from) == (1, False, None)
+    assert plan.new_carrier_private is not None and not (laptop.keys_dir / "zed.key").exists()
+    assert parse(plan.text).github_from is None
+    githubadmit.write_github_slip(laptop, "zed", plan, tmp_path / "zed.toml")
+    assert (laptop.keys_dir / "zed.key").exists() and (tmp_path / "zed.toml").read_text() == plan.text
+    with pytest.raises(FileExistsError):
+        githubadmit.write_github_slip(laptop, "yan", githubadmit.plan_github_slip(
+            laptop, "yan", "Yan-GH", "32", key_text), tmp_path / "zed.toml")
+    assert not (laptop.keys_dir / "yan.key").exists()  # the key made for it is taken back
+    # a switch of Maya, who has a carrier key here: the next version, the cut-off from the log
+    gk = w.open(w.laptop)
+    assert w.submit(gk, first()).outcome == "accepted"
+    gk.close()
+    switch = githubadmit.admit_github_slip(laptop, MAYA, "Maya-GH", "9001", key_text,
+                                           tmp_path / "maya2.toml")
+    slip = parse(switch.text)
+    assert (switch.version, switch.switching, slip.github_from) == (2, True, 2)
+    assert slip.key_id == keys.key_id(w.carrier.public_key()) and slip.copy == "laptop"
+    assert "Sign nothing between" in githubadmit.switch_notice(MAYA, switch)
+    assert githubadmit.switch_notice("zed", plan) is None
+    # the wrong copy: the cloud copy holds Maya's slips, not her carrier key
+    with pytest.raises(githubadmit.AdmitError, match="own copy"):
+        githubadmit.plan_github_slip(Copy.open(w.cloud), MAYA, "Maya-GH", "9001", key_text)
+
+
+def test_the_old_private_names_in_cli_still_work_and_raise_clierror(cli_world):
+    w = cli_world
+    assert cli.FINGERPRINT_QUESTION == githubadmit.FINGERPRINT_QUESTION
+    key, copy_name, version, switching, cut = cli._github_carrier(Copy.open(w.laptop), MAYA)
+    assert (version, switching, cut, copy_name) == (2, True, 1, "laptop") and key
+    with pytest.raises(cli.CliError, match="own copy"):
+        cli._github_carrier(Copy.open(w.cloud), MAYA)
+    with pytest.raises(cli.CliError, match="16 hex"):
+        cli._chosen_relate_key("x", [], "zz")
+    assert cli._last_own_seq(Copy.open(w.laptop)) == 0

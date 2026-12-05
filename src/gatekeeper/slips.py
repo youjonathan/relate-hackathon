@@ -14,7 +14,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import githubkeys, keys, passkeys
+from . import keys, passkeys, sshkeys
 from .actions import (
     Action, AddIfAbsent, AddItem, AddLink, EditField, Facts, RemoveItem, RemoveLink,
 )
@@ -81,6 +81,7 @@ class Slip:
     github: str | None = None  # a person's GitHub login (the GitHub form of a person's slip)
     github_id: str | None = None  # that account's numeric id, as digits
     github_key: str | None = None  # the person's signing key, `ssh-ed25519 <base64>`
+    github_from: int | None = None  # a switched person's first GitHub-signed record number on `copy`
 
     @property
     def is_person(self) -> bool:
@@ -95,8 +96,8 @@ class Slip:
 
     @property
     def github_fingerprint(self) -> str | None:
-        """`githubkeys.key_fingerprint` of the GitHub key, None for any other slip."""
-        return githubkeys.key_fingerprint(self.github_key) if self.github_key else None
+        """`sshkeys.key_fingerprint` of the GitHub key, None for any other slip."""
+        return sshkeys.key_fingerprint(self.github_key) if self.github_key else None
 
     def is_login(self, login: str) -> bool:
         """Whether this is the GitHub-form slip of `login` (logins compare without case)."""
@@ -239,16 +240,30 @@ def _parse_github_lines(data: dict) -> tuple[str, str, str]:
     for n in names:
         if not isinstance(data[n], str) or not data[n]:
             raise SlipError(f"slip: {n} must be text")
-    if not githubkeys.is_login(data["github"]):
+    if not sshkeys.is_login(data["github"]):
         raise SlipError("slip: github must be a GitHub login (1 to 39 letters, digits and "
                         "single hyphens, none at either end)")
     if not _GITHUB_ID.fullmatch(data["github_id"]):
         raise SlipError("slip: github_id must be the account's number, digits only")
     try:
-        githubkeys.parse_openssh_ed25519(data["github_key"])
-    except githubkeys.GitHubError as e:
+        sshkeys.parse_openssh_ed25519(data["github_key"])
+    except sshkeys.SshKeyError as e:
         raise SlipError(f"slip: github_key is {e}") from None
     return data["github"], data["github_id"], data["github_key"]
+
+
+def _parse_github_from(data: dict) -> int | None:
+    """The cut-off line of a switched person's slip: the first record number on the person's
+    copy that must be GitHub-signed (digits, from 1); records before it were signed by the
+    passkey. Only a GitHub slip may carry it."""
+    if "github_from" not in data:
+        return None
+    text = data["github_from"]
+    if "github" not in data:
+        raise SlipError("slip: github_from goes only with the GitHub lines")
+    if not isinstance(text, str) or not re.fullmatch(r"[1-9][0-9]{0,11}", text):
+        raise SlipError("slip: github_from must be a record number, digits only, from 1")
+    return int(text)
 
 
 def parse_slip(source: bytes, signer_key_id: str = "", kinds: Kinds = SHOP) -> Slip:
@@ -259,7 +274,7 @@ def parse_slip(source: bytes, signer_key_id: str = "", kinds: Kinds = SHOP) -> S
         raise SlipError(f"slip is not valid TOML: {e}") from None
     required = {"helper", "version", "allow"}
     optional = {"key", "copy", "passkey", "credential", "origin", "github", "github_id",
-                "github_key"}
+                "github_key", "github_from"}
     if not required <= data.keys() or not data.keys() <= required | optional:
         missing, extra = sorted(required - data.keys()), sorted(data.keys() - required - optional)
         raise SlipError(f"slip keys wrong: missing {missing}, unexpected {extra}")
@@ -281,12 +296,14 @@ def parse_slip(source: bytes, signer_key_id: str = "", kinds: Kinds = SHOP) -> S
     if key is not None and copy is None:
         raise SlipError("slip: a slip with a key must also name the copy the key signs for "
                         "(copy = \"...\")")
+    cut = _parse_github_from(data)
     has_passkey = bool(data.keys() & {"passkey", "credential", "origin"})
     has_github = bool(data.keys() & {"github", "github_id", "github_key"})
     if has_passkey and has_github:
         raise SlipError("slip: a person's slip holds a passkey or a GitHub key, never both")
     person = _parse_passkey_lines(data) if has_passkey else (None, None, None, None)
     gh = _parse_github_lines(data) if has_github else (None, None, None)
+    gh = (*gh, cut)
     if (person[0] is not None or gh[0] is not None) and (key is None or copy is None):
         raise SlipError("slip: a person's slip (with a passkey or a GitHub key) must also carry "
                         "the key and copy lines: the carrier key and the laptop the person "
@@ -320,7 +337,8 @@ def person_slip_text(name: str, key_b64: str, copy: str, passkey: str, credentia
 
 
 def github_slip_text(name: str, key_b64: str, copy: str, login: str, github_id: str,
-                     github_key: str, version: int = 1, kinds: Kinds = SHOP) -> str:
+                     github_key: str, version: int = 1, kinds: Kinds = SHOP,
+                     github_from: int | None = None) -> str:
     """The unsigned text of a person's slip in the GitHub form: the carrier key, the copy the
     person signs on, the three GitHub lines (the key text keeps its one space) and only what a
     person adds beside a signed change. Version 1 admits a new person; version N+1, with the
@@ -334,9 +352,13 @@ def github_slip_text(name: str, key_b64: str, copy: str, login: str, github_id: 
             raise SlipError("a slip line holds a character that is not allowed there")
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise SlipError("slip: version must be a whole number, 1 or more")
+    if github_from is not None and (isinstance(github_from, bool)
+                                    or not isinstance(github_from, int) or github_from < 1):
+        raise SlipError("slip: github_from must be a record number, 1 or more")
+    cut = f'github_from = "{github_from}"\n' if github_from is not None else ""
     allow = "".join(f'  "{g}",\n' for g in PERSON_ALLOW)
     text = (f'helper = "{name}"\nversion = {version}\nkey = "{key_b64}"\ncopy = "{copy}"\n'
-            f'github = "{login}"\ngithub_id = "{github_id}"\ngithub_key = "{github_key}"\n'
+            f'github = "{login}"\ngithub_id = "{github_id}"\ngithub_key = "{github_key}"\n{cut}'
             f"allow = [\n{allow}]\n")
     slip = parse_slip(text.encode("utf-8"), kinds=kinds)
     if slip.form != "github":
