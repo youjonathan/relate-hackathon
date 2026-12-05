@@ -629,6 +629,10 @@ class EventFacts:
     line_in_current: bool = False  # the line is LISTED_IN some Event (any version)
     replaced_line: str | None = None  # the ScoringLine the replaced Judgment JUDGES
     card_line: str | None = None  # the ScoringLine the named Card ASKS_ABOUT
+    # the named notes and Card this copy does not hold as items but refused on arrival (a Refusal
+    # touching the id): a person's judgment naming one is taken, and WEIGHED / ANSWERS are written
+    # only to what is present
+    refused: frozenset[str] = frozenset()
 
 
 CURRENT_EVENTS = (
@@ -756,6 +760,8 @@ def _check_judgment(st: JudgmentStatement, facts: EventFacts, copy_name: str) ->
     if not facts.line_in_current:
         raise DemoError(f"scoring line {st.line} is not listed in any event")
     for note in st.evidence:
+        if kind_of.get(note) is None and note in facts.refused:
+            continue  # a helper's note this copy refused is not a reason to hold a person's judgment
         if kind_of.get(note) != "ResearchNote":
             raise DemoError(f"there is no research note {note} here")
     if st.replaces:
@@ -763,7 +769,7 @@ def _check_judgment(st: JudgmentStatement, facts: EventFacts, copy_name: str) ->
             raise DemoError(f"there is no judgment {st.replaces} here to replace")
         if facts.replaced_line != st.line:
             raise DemoError(f"judgment {st.replaces} is not about scoring line {st.line}")
-    if st.card is not None:
+    if st.card is not None and not (kind_of.get(st.card) is None and st.card in facts.refused):
         if kind_of.get(st.card) != "Card":
             raise DemoError(f"there is no card {st.card} here")
         if facts.card_line != st.line:

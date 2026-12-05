@@ -301,19 +301,22 @@ def statements_for_answers(st: "event_mod.AnswersStatement", things: dict[str, s
 
 
 def statements_for_judgment(st: "event_mod.JudgmentStatement", person_id: str, at: str,
-                            kinds: Kinds) -> list[tuple[str, dict, int]]:
+                            kinds: Kinds, absent: frozenset[str] = frozenset()
+                            ) -> list[tuple[str, dict, int]]:
     """The statements that write one judgment: the Judgment, JUDGES the scoring line, WEIGHED each
     note of its evidence, ANSWERS the card it answers, SUPERSEDES the replaced judgment, the
-    Person and RECORDED_BY."""
+    Person and RECORDED_BY. `absent` are the named notes and card this copy refused on arrival: a
+    judgment never waits on them, and no link is written to what is not there."""
     out: list[tuple[str, dict, int]] = []
     names = ("Judgment", "ScoringLine", "ResearchNote", "Person") \
-        + (("Card",) if st.card else ())
+        + (("Card",) if st.card and st.card not in absent else ())
     kind, item, link = _writer(kinds, names, st.person, out)
     item("Judgment", st.judgment, {"at": at, "answer": st.answer, "words": st.words})
     link("JUDGES", "Judgment", st.judgment, "ScoringLine", st.line)
     for note in st.evidence:
-        link("WEIGHED", "Judgment", st.judgment, "ResearchNote", note)
-    if st.card:
+        if note not in absent:
+            link("WEIGHED", "Judgment", st.judgment, "ResearchNote", note)
+    if st.card and st.card not in absent:
         link("ANSWERS", "Judgment", st.judgment, "Card", st.card)
     if st.replaces:
         link("SUPERSEDES", "Judgment", st.judgment, "Judgment", st.replaces)

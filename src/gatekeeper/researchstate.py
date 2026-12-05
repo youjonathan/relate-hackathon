@@ -414,11 +414,13 @@ def read_line_kinds(reader, kinds, event_id) -> dict:
     return {}
 
 
-def _given(text):
-    try:
-        return int(text)
-    except (TypeError, ValueError):
+def _given(text, points=None):
+    """A Check's `given` as a whole number from 0 to the line's points, or None when it is anything
+    else: a helper wrote it, so no number is trusted ("99" on a 20-point line, "abc", "3.5", "-1")."""
+    if not isinstance(text, str) or not text.isascii() or not text.isdigit():
         return None
+    n = int(text)
+    return n if isinstance(points, int) and not isinstance(points, bool) and n <= points else None
 
 
 def _note_ref(n: dict, with_summary: bool = True) -> dict:
@@ -499,14 +501,15 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
         if kind == "checkable":
             c = checks.get(ln["id"])
             if c:
-                line["check"] = {"id": c["id"], "given": _given(c["given"]), "found": c["found"], "proof": c["proof"],
-                                 "by": CREW_JUDGE, "person": c["by"], "at": c["at"]}
+                given = _given(c["given"], ln["points"])
+                line["check"] = {"id": c["id"], "given": given, "unreadable": given is None, "found": c["found"],
+                                 "proof": c["proof"], "by": CREW_JUDGE, "person": c["by"], "at": c["at"]}
         else:
             if card:
                 line["card"] = {"id": card["id"], "question": card["question"], "at": card["at"]}
             j = current.get(ln["id"])
             line["judgment"] = j
-            newest = max([n["at"] or "" for n, _ in mine] + ([card["at"] or ""] if card else []), default="")
+            newest = max([n["at"] or "" for n, _ in mine], default="")   # a newer Card alone does not reopen a line
             line["waiting"] = j is None or not ((j["at"] or "") > newest)
             if kind == "mixed":
                 made = [n for n, _ in mine if _is_facts(n)]
@@ -537,6 +540,8 @@ def scorecard_lines(card: dict) -> list[str]:
             c = ln["check"]
             if c and c["given"] is not None:
                 out.append(f"  {c['given']} of {ln['points']}, found: {c['found']} (proof: {c['proof']})")
+            elif c:
+                out.append("  a check that could not be read (no score is shown)")
             else:
                 out.append("  not checked")
             continue
@@ -545,7 +550,7 @@ def scorecard_lines(card: dict) -> list[str]:
             out.append(f"  facts the AI listed: {f['summary']}" if f else "  the AI has listed no facts yet")
         j = ln["judgment"]
         if j and not ln["waiting"]:
-            out.append(f"  {j['by'] or 'a person'} answered {j['answer']}: {j['words']}")
+            out.append(f"  {hooks.person_name(j['by']) if j['by'] else 'a person'} answered {j['answer']}: {j['words']}")
         else:
             out.append("  waiting for a person's answer" + (f" (last answer: {j['answer']}, before newer notes)" if j else ""))
             out.append(f"  question: {ln['question']}")

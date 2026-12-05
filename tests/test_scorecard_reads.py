@@ -186,7 +186,7 @@ def test_a_checkable_line_shows_its_newest_check_with_its_proof_and_who_ran_the_
     check(gk, "check-laptop-c2", FN, 24, found="the demo runs", proof="sha256 of ./demo output: ab12")
     lines = by_line(scorecard(world)[0])
     c = lines[FN]["check"]
-    assert set(c) == {"id", "given", "found", "proof", "by", "person", "at"}
+    assert set(c) == {"id", "given", "unreadable", "found", "proof", "by", "person", "at"}
     assert (c["id"], c["given"], c["found"], c["proof"], c["by"], c["person"]) == (
         "check-laptop-c2", 24, "the demo runs", "sha256 of ./demo output: ab12", "crew judge", "maya")   # the AI that made it, then the person it works for
     assert c["at"].endswith("Z")
@@ -259,7 +259,7 @@ def test_a_line_waits_until_the_person_answers_and_again_when_newer_evidence_arr
     tick()
     judge(world, gk, J1, USE, evidence=[N["for"]], card_id="card-laptop-q1")
     l = by_line(scorecard(world)[0])[USE]
-    assert l["waiting"] is False and l["judgment"]["id"] == J1   # answered after the newest note and the newest card
+    assert l["waiting"] is False and l["judgment"]["id"] == J1   # answered after the newest note
     tick()
     note(gk, "late", AGENT_THEO, "A late voice", concerns=[USE])
     l = by_line(scorecard(world)[0])[USE]
@@ -269,13 +269,13 @@ def test_a_line_waits_until_the_person_answers_and_again_when_newer_evidence_arr
     assert by_line(scorecard(world)[0])[USE]["waiting"] is True
 
 
-def test_a_newer_card_makes_an_answered_line_wait_again(world):
+def test_a_newer_card_alone_does_not_make_an_answered_line_wait_again(world):
     gk = start(world)
     judge(world, gk, J1, CRE, words="Original.")
     assert by_line(scorecard(world)[0])[CRE]["waiting"] is False   # no evidence yet at all
     tick()
     card(gk, "card-laptop-q1", CRE, "Is this still original, given the rival?")
-    assert by_line(scorecard(world)[0])[CRE]["waiting"] is True
+    assert by_line(scorecard(world)[0])[CRE]["waiting"] is False   # only a newer note reopens it
 
 
 def test_the_question_is_the_newest_cards_else_the_default_for_the_line(world):
@@ -366,7 +366,7 @@ def test_the_command_and_try_print_each_line_with_its_tag_and_never_a_score_for_
     assert "Functionality [checkable]" in text and "  24 of 30, found: the demo runs (proof: app.py lines 1 to 40)" in text
     assert "Documentation [checkable]\n  not checked" in text
     assert "Usefulness [judgment]\n  waiting for a person's answer\n  question: Is this actually usefulness?" in text
-    assert "Creativity [judgment]\n  maya answered yes: It is fresh." in text
+    assert "Creativity [judgment]\n  Maya answered yes: It is fresh." in text
     assert "Relate features [mixed]\n  facts the AI listed: Used for Relate features: graph: what it says" in text.replace("\n  waiting", "")
     assert "Polish [judgment, not tagged]" in text
     # no score on any line a person judges, and no total
@@ -380,7 +380,7 @@ def test_the_command_and_try_print_each_line_with_its_tag_and_never_a_score_for_
     card = out.split("How would we score right now?", 1)[1].split('\n  "', 1)[0]   # up to the first note
     assert "[checkable]" in card and "[judgment]" in card and "[mixed]" in card
     assert "not tagged" not in card
-    assert "maya answered yes:" in card and "waiting for a person's answer" in card
+    assert "Maya answered yes:" in card and "waiting for a person's answer" in card
     for tag in ("judgment", "mixed"):
         for block in card.split("[%s]" % tag)[1:]:
             first_lines = block.split("\n")[1:3]

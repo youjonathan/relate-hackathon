@@ -157,7 +157,7 @@ def test_the_scorecard_reads_what_a_run_wrote(world, ups):
     with PageData(world.laptop) as data:
         sc = data.research()["scorecard"]
     lines = {l["id"]: l for l in sc["lines"]}
-    assert (lines[FN]["check"]["given"], lines[FN]["check"]["proof"], lines[FN]["check"]["by"]) == (24, "app.py lines 1 to 40", "maya")
+    assert (lines[FN]["check"]["given"], lines[FN]["check"]["proof"], lines[FN]["check"]["person"]) == (24, "app.py lines 1 to 40", "maya")
     assert lines[DOC]["check"]["given"] == 7 and sc["total"] is None
     assert lines[USE]["question"] == "Would a volunteer pick this over a spreadsheet?" and lines[USE]["card"]["question"] == lines[USE]["question"]
     assert lines[USE]["judgment"] is None and lines[USE]["waiting"] is True and lines[USE]["check"] is None
