@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,12 +31,8 @@ HELPER_ENDS = {
 PROOF_CUT = 160
 NEVER_CAME_UP = "it never came up"
 DID_NOT_START = "did not start:"
-RUN_ENDS = {
-    "cap": "the usage cap",
-    "no-parts": "no parts were left",
-    "stopped": "you stopped it",
-    "error": "an error",
-}
+ERROR_NOTE = "the run stopped with an error: "
+LIMIT_NOTE = re.compile(r"Claude's (.+?) limit was reached")
 GAP_WORDS = {
     "slept": "The laptop slept",
     "restarted": "The laptop restarted or lost power",
@@ -395,18 +392,53 @@ def _cards_part(run: RunPaths, dec: dict) -> list[dict]:
 
 # ---- the summary --------------------------------------------------------------------------------
 
-def _ended_part(run_json: dict, report: dict) -> dict:
+def _error_line(run_json: dict) -> str | None:
+    for note in run_json.get("notes") or []:
+        if str(note).startswith(ERROR_NOTE):
+            return " ".join(str(note)[len(ERROR_NOTE):].split()) or None
+    return None
+
+
+def _cap_words(cap) -> str:
+    cap = cap if isinstance(cap, dict) else {}
+    try:
+        value = f"{float(cap.get('value')):g}"
+    except (TypeError, ValueError):
+        return ""
+    return f"{value}% of Claude's week" if cap.get("kind") == "percent" else f"{value}h of helper time"
+
+
+def _stop_sentence(run_json: dict) -> str:
+    """Why a run that ended ended, as a whole sentence."""
     settings = run_json.get("settings") or {}
+    reason = run_json.get("stop_reason")
+    if reason == "stop-time":
+        until = _local(settings.get("until"))
+        return "It stopped at the stop time you set" + (f" ({until})." if until else ".")
+    if reason == "no-parts":
+        return "It stopped because no parts were left."
+    if reason == "stopped":
+        return "You stopped it."
+    if reason == "error":
+        line = _error_line(run_json)
+        return f"An error stopped it: {line.rstrip('.')}." if line else "An error stopped it."
+    if reason == "cap":
+        cause = run_json.get("stop_cause")
+        window = next((m.group(1) for m in map(LIMIT_NOTE.search, map(str, run_json.get("notes") or [])) if m), None)
+        if cause == "claude-limit" or (cause is None and window):
+            return f"It stopped because Claude's {window or 'usage'} limit was reached."
+        if cause == "codex-limit":
+            return "It stopped because Codex's usage limit was reached."
+        words = _cap_words(settings.get("cap"))
+        return "It stopped at the usage cap you set" + (f" ({words})." if words else ".")
+    return "It ended."
+
+
+def _ended_part(run_json: dict, report: dict) -> dict:
     stopped_at = run_json.get("stopped_at")
     if stopped_at:
-        reason = run_json.get("stop_reason")
-        if reason == "stop-time":
-            until = _local(settings.get("until"))
-            words = "it reached the stop time" + (f" {until}" if until else "")
-        else:
-            words = RUN_ENDS.get(reason, "it ended")
-        return {"state": "ended", "reason": reason, "last_heartbeat": None, "cause": None,
-                "text": f"The run ended because {words}."}
+        return {"state": "ended", "reason": run_json.get("stop_reason"), "last_heartbeat": None, "cause": None,
+                "text": _stop_sentence(run_json)}
     if _runner_alive(run_json):
         return {"state": "running", "reason": None, "last_heartbeat": None, "cause": None,
                 "text": "The run is still going."}
@@ -519,6 +551,11 @@ def build(run: RunPaths) -> dict:
     if merged_any:
         bring_in = (f"git merge {integration}", run_json.get("project"))
     ended = _ended_part(run_json, report)
+    error = _error_line(run_json)
+    notes = [" ".join(str(n).split()) for n in run_json.get("notes") or []
+             if not (error and run_json.get("stop_reason") == "error" and str(n).startswith(ERROR_NOTE))]
+    notes = list(dict.fromkeys(n for n in notes if n))
+    ref_changes = [c["text"] for c in run_json.get("ref_changes") or [] if isinstance(c, dict) and c.get("text")]
     return {
         "display": layout.DISPLAY,
         "title": f"{layout.DISPLAY}: since you last looked",
@@ -527,6 +564,8 @@ def build(run: RunPaths) -> dict:
                 "stopped_at": run_json.get("stopped_at"), "stopped_local": _local(run_json.get("stopped_at")),
                 "until_local": _local(settings.get("until"))},
         "ended": ended,
+        "notes": notes,
+        "ref_changes": ref_changes,
         "gaps": _gap_entries(report),
         "helpers": helpers,
         "not_started": _not_started(run_json, records),
@@ -573,6 +612,11 @@ def as_text(summary: dict) -> str:
             out.append(f"- {g['text']}")
             if g.get("support"):
                 out.append(f"  {g['support'][0].upper()}{g['support'][1:]}.")
+
+    if summary.get("notes") or summary.get("ref_changes"):
+        out += ["", "Notes"]
+        out += [f"- {n}" + ("" if n.endswith((".", "!", "?")) else ".") for n in summary.get("notes") or []]
+        out += [f"- {line}" for line in summary.get("ref_changes") or []]
 
     out += ["", "What got done"]
     if not summary.get("helpers"):

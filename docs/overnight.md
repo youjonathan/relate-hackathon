@@ -19,7 +19,7 @@ Run them in your project's folder, or give `--project DIR` (the project's folder
 | `./all-nighter parts [--idea ID] [--json]` | lists every part of the current plan with `can start` or the reason it cannot (taken, blocked); parts that left the plan are named after the list |
 | `./all-nighter start --parts P... --until TIME --cap CAP [--test CMD] [--test-timeout MIN] [--codex] [--helpers N] [--model M] [--idea ID] [--claude CMD] [--codex-cmd CMD] [--modal] [--foreground]` | starts a run and, unless `--foreground`, lets it go on without the terminal |
 | `./all-nighter status [RUN] [--json]` | says how a run stands (default: the latest): running, ended with its reason, or not running with no stop record; the start and stop times, the cap, the newest usage reading, one line per helper, and the number of cards waiting |
-| `./all-nighter stop [RUN]` | asks the run's process to stop and waits up to 60 seconds for it to stop its helpers and write the summary; when the process is not running it writes `stop-request.json` and says there is nothing to stop |
+| `./all-nighter stop [RUN]` | asks the run's process to stop and waits up to 60 seconds for it to stop its helpers and write the summary; when the process is not running and helpers are recorded as running, it stops them itself, commits their work and writes the summary; when none is recorded as running it writes `stop-request.json` and says there is nothing to stop |
 | `./all-nighter done-when PART [--add ITEM ...] [--accept] [--show] [--idea ID]` | the part's "done when" list (see below): `--add` writes it, `--accept` accepts a helper's draft, with neither (or `--show`) it prints the list and its status |
 | `./all-nighter summary [RUN] [--json]` | prints the morning summary, built from the run's folder, so a run that died with the laptop still gets one |
 
@@ -28,10 +28,10 @@ Options of `start`:
 - `--codex`: also start Codex helpers. Without it only Claude helpers run.
 - `--helpers N`: helpers at once, 1 to 4 (default 2).
 - `--model M`: the Claude model (default `claude-sonnet-5-5`).
-- `--claude CMD`: the command that starts Claude Code, read as words (default `claude`). A command with `standin_claude` in it is a stand-in: no login is checked and no token is used, for example `--claude "python3 tools/real-session/standin_claude.py"`.
+- `--claude CMD`: the command that starts Claude Code, read as words (default `claude`). A command whose script file is `standin_claude.py` (or a test wrapper whose file name starts `standin_`, as `python3 tools/real-session/standin_claude.py` or `python3 /tmp/standin_wrap.py`) is a stand-in: no login is checked and no token is used, for example `--claude "python3 tools/real-session/standin_claude.py"`.
 - `--codex-cmd CMD`: the command that starts Codex, read as words, with `exec` and its flags added after it (default `codex`). A stand-in is the real `codex` with its settings in front, as `tools/overnight-check/check.py` builds it: `env CODEX_HOME=<scratch folder> OPENAI_API_KEY=dummy codex -c model_provider="standin" -c ...`.
 - `--modal`: refused at start with one line, "running helpers on a Modal machine is not built yet" (see the end of this page).
-- `--foreground`: run in this terminal, as the process that started. `status`, `stop` and `summary` see it as running like a detached run.
+- `--foreground`: run in this terminal, as the process that started. `status`, `stop` and `summary` see it as running like a detached run. Closing the terminal (SIGHUP) stops it like `stop` does: the helpers are stopped, their work is committed and the summary is written.
 
 An error is one line, `error: ...`, on the error output, and the exit code is 1. Success is exit 0.
 
@@ -45,10 +45,13 @@ A detached `start` returns 0 as soon as the runner says it is alive; the run goe
 
 ## What a person must decide, and how code catches it
 A helper does not judge what needs a person; code catches it.
-- **The sandbox.** A Claude helper runs inside Claude Code's own sandbox, passed with `--settings`: `sandbox.enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands` false and `failIfUnavailable` true. Its network reaches only `registry.npmjs.org`, `pypi.org` and `files.pythonhosted.org`, and the gatekeeper's Unix socket is allowed so its own `decide` and `say-back` work. It writes only in its worktree and `$TMPDIR`, and it cannot retry a command outside the sandbox. This is not yet proven with a real model: the real check (`check.py --real`) tries a push to a local bare remote and checks that it does not arrive.
-- **No git or GitHub login.** Helpers and the test command run with no git or GitHub login: no agent, no token, no credential helper and no ssh key. The test command still has the network. The deny list only turns plain forms into cards; the sandbox and the removed login are what stop a push.
+- **The sandbox.** A Claude helper runs inside Claude Code's own sandbox, passed with `--settings`: `sandbox.enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands` false and `failIfUnavailable` true. Its network reaches only `registry.npmjs.org`, `pypi.org` and `files.pythonhosted.org`, and the gatekeeper's Unix socket is allowed so its own `decide` and `say-back` work. The commands it runs write only in its worktree and `$TMPDIR`; its file tools cannot write outside its worktree either; and it cannot retry a command outside the sandbox. It may read web pages (its web-fetch tool is not sandboxed), and its prompt says so. The hooks' own files in the worktree cannot be changed by it, and a branch that changes them is not merged. This is not yet proven with a real model: the real check (`check.py --real`) tries a push to a local bare remote and checks that it does not arrive.
+- **No git or GitHub login.** Helpers and the test command run with no git or GitHub login: no agent, no token, no credential helper and no ssh key. The run's own git commands run no repository hooks and use no login. The test command runs under macOS's `sandbox-exec`: no network but localhost, no reading of the person's secret files, and writes only in the integration worktree and the temporary folder; where `sandbox-exec` is missing it runs as before and the summary says so. Package-publishing tokens are removed. The deny list only turns plain forms into cards; the sandbox and the removed login are what stop a push.
 - **Refused calls.** A Claude helper runs with a deny-list: pushing, remotes, `gh`, deploy and cloud commands, mail, `ssh` and `scp`, `sudo`, `security`, `open` and `osascript`, publishing a package. A Codex helper runs in Codex's `workspace-write` sandbox with network access off. Each refused call becomes a card. Cards are read from the whole stream: a question asked mid-run, or a refused call of a helper the run stopped, still becomes a card.
-- **The stored token.** The run never commits a file that holds the stored Claude token. Such a file is left uncommitted in the helper's folder and becomes a card; the stamped stream shows `[token]` in its place.
+- **The stored token.** The run never commits a file that holds the stored Claude token. Such a file is left uncommitted in the helper's folder and becomes a card; the stamped stream shows `[token]` in its place. A branch whose history holds the token is not merged and becomes a card.
+- **Refs.** The helpers' worktrees share the project's `.git`, so a helper could move `main` or delete a branch. At start the run saves every ref outside `refs/heads/overnight/<run id>/` with its commit (`refs_at_start` in `run.json`); at the stop it compares. Each ref that moved, appeared or went becomes a card, "A helper changed <ref> (it was <commit>, now <commit or gone>). Check it.", and a line under "Notes" in the summary (`ref_changes` in `run.json`). A ref you change yourself during the night shows up the same way.
+- **Sandbox refusals.** A Bash result in a Claude helper's stream that is an error and shows the sandbox refused the command ("operation not permitted", the sandbox named, a network refusal to a host that is not a package registry) becomes a card with the command. Best effort: it matches the words, and no real refusal was seen.
+- **Left-over processes.** When a helper ends, anything still running in its process group (a server it started) is stopped (SIGTERM, then SIGKILL after 10 seconds) and the log says so.
 - **`NEEDS A PERSON:`.** A helper may end with one line `NEEDS A PERSON: <one question>` (its prompt carries the person-judgment review's list of fourteen in short). That can add a card and never removes one.
 - **Left-out lines.** Every Decided line of the type "left out" (something made smaller than asked) shows as a card at the top of the summary.
 - **Cards.** A card is a file in the run's folder: the part, one question, the evidence, which line of the list made it a person's, and the refused call if there was one. The same question on the same part is one card.
@@ -65,8 +68,10 @@ A part may have a list of things that must be true before its work counts as fin
 
 ## The runner
 - **Not started tonight.** A picked part that never starts is written under `not_started` in `run.json` with its reason.
-- **`stop`.** On a run whose process is gone, `stop` stops the helpers itself, commits their work and writes the summary.
-- **Claude readings.** Any "rejected" Claude reading stops the Claude helpers under either cap. A percent cap is refused at start when no Claude helper can start.
+- **`stop`.** On a run whose process is gone, `stop` stops each helper still recorded as running, commits its work and writes the summary; with none recorded as running it only writes `stop-request.json`.
+- **Claude readings.** A "rejected" Claude reading in any window stops the Claude helpers under either cap. A percent cap needs a Claude token: with Codex alone it is refused at start, so give an hours cap.
+- **The checklist.** A part with an accepted "done when" list whose verdict cannot be read ends `checklist-failed`; it never merges on its tests alone.
+- **Heartbeat.** It comes from a thread of its own every 30 seconds.
 - **Earlier runs.** Helpers stopped in an earlier run never block a part.
 - **Start line.** The start line prints the command's full path with `--project` and `--home`.
 - **Worktrees.** `remove_worktree` never prunes other worktrees' records.
@@ -89,6 +94,8 @@ While the run lasts it keeps the Mac awake with `caffeinate`. On battery it prin
 
 ## The morning summary
 `./all-nighter summary` prints, in plain words:
+- how the run ended, in one sentence: "It stopped at the stop time you set (08:00).", "It stopped at the usage cap you set (80% of Claude's week).", "It stopped because Claude's 5-hour limit was reached.", "It stopped because no parts were left.", "You stopped it." or "An error stopped it: <the error line>.";
+- "Notes": each line of `notes` in `run.json` once (which limit was hit, Codex turned off, a copy that cannot record Decided lines), then each ref a helper changed;
 - what waits for you, the cards, first the left-out ones, then the "done when" drafts to accept; this comes right after how the run ended;
 - what each helper did, its branch, and whether it merged (and the test result); for a part with a "done when" list, which items passed and which failed, with the proof given;
 - the branches that did not merge and why;
@@ -105,7 +112,7 @@ The run reads the demo check, read-only, at the start and at the end and saves b
 
 ## Where the files are
 One folder per run, `<kit home>/overnight/<run id>/` (the run id is the UTC start time):
-`run.json` (settings and state), `heartbeat.jsonl`, `log.txt`, `merges.jsonl`, `usage.jsonl`, `cards/`, `helpers/<nn>/` (the helper's record, its stamped output, its prompt), `worktrees/` (one per helper and the merged branch's), `summary.txt` and `summary.json`, `demo-start.json`, `demo-end.json`. The kit home is where `start` keeps this project's copy (`docs/start.md`). The "done when" lists are in `<kit home>/overnight/done-when/`. Tests and checks use temporary homes; nothing reads or writes your own copy, and port 8770 is never used.
+`run.json` (settings and state, including `not_started`, `refs_at_start` and `ref_changes`), `heartbeat.jsonl`, `log.txt`, `merges.jsonl`, `usage.jsonl`, `cards/`, `helpers/<nn>/` (the helper's record, its stamped output, its prompt), `worktrees/` (one per helper and the merged branch's), `summary.txt` and `summary.json`, `demo-start.json`, `demo-end.json`. The kit home is where `start` keeps this project's copy (`docs/start.md`). The "done when" lists are in `<kit home>/overnight/done-when/`. Tests and checks use temporary homes; nothing reads or writes your own copy, and port 8770 is never used.
 
 ## Not built
 - Overturning one Decided line (`docs/decided.md`).

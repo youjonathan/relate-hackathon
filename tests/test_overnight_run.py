@@ -31,7 +31,7 @@ CALENDAR = "choice-laptop-calendar"
 
 # A stand-in `claude` that also writes one file named for its part (the real stand-in writes only what the
 # prompt names), that can be held (STANDIN_HOLD seconds) so a helper is still running when the run stops, and
-# that says Claude's rejected limit for the window STANDIN_REJECT names before it starts, and that adds the lines of STANDIN_RESULT_EXTRA to the end of its final result text.
+# that moves refs (STANDIN_REFS) or leaves a child process (STANDIN_CHILD_FILE), that says Claude's rejected limit for the window STANDIN_REJECT names before it starts, and that adds the lines of STANDIN_RESULT_EXTRA to the end of its final result text.
 WRAPPER = f'''import os, re, runpy, sys, time
 args = sys.argv[1:]
 prompt = args[args.index("-p") + 1] if "-p" in args else ""
@@ -45,6 +45,16 @@ if window:
     import json
     print(json.dumps({{"type": "rate_limit_event", "rate_limit_info": {{
         "status": "rejected", "resetsAt": 1796446800, "rateLimitType": window, "utilization": 1.0}}}}), flush=True)
+if os.environ.get("STANDIN_REFS"):  # moves refs of the shared repo, as a helper with a writable .git could
+    import subprocess
+    subprocess.run(["git", "update-ref", "refs/heads/sneaky", "HEAD"], check=True)
+    subprocess.run(["git", "update-ref", "-d", "refs/heads/keepme"], check=True)
+if os.environ.get("STANDIN_CHILD_FILE"):  # leaves a process in its group, as a dev server would
+    import subprocess
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(os.environ["STANDIN_CHILD_FILE"], "w") as handle:
+        handle.write(str(child.pid))
 time.sleep(float(os.environ.get("STANDIN_HOLD", "0")))
 extra = os.environ.get("STANDIN_RESULT_EXTRA")
 if extra:
@@ -651,7 +661,8 @@ def test_a_rejected_five_hour_reading_under_an_hours_cap_stops_the_claude_helper
     assert any("Claude's 5-hour limit was reached" in n for n in data["notes"])
     (record,) = kitchen.records()
     assert record["end_reason"] == "cap" and not procs.any_left(record["pid"])
-    assert data["stop_reason"] == "cap"
+    assert data["stop_reason"] == "cap" and data["stop_cause"] == "claude-limit"
+    assert "It stopped because Claude's 5-hour limit was reached." in kitchen.run().summary_txt.read_text()
 
 
 def test_a_stale_session_from_an_earlier_run_is_found_and_a_live_one_is_not(kitchen):
@@ -690,3 +701,93 @@ def test_a_file_holding_the_claude_token_is_not_committed_and_gives_a_card(kitch
     assert card["question"] == "Helper 7 wrote the Claude token into leak.env; they were not committed. Delete them."
     assert card["why_person"] == prompt.PERSON_LIST[10] and card["why_person"].startswith("11. ")
     assert token not in json.dumps(card)
+
+
+# ---- the second review's fixes (fix r2b) ------------------------------------------------------------------------
+
+def test_a_foreground_run_whose_terminal_closes_stops_cleanly_on_sighup(kitchen):
+    until = (datetime.now() + timedelta(minutes=3)).isoformat(timespec="seconds")
+    argv = [sys.executable, "-m", "gatekeeper.overnight", *kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until)]
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            env={**kitchen.env, "STANDIN_HOLD": "300"}, cwd=kitchen.repo)
+    try:
+        wait_for(lambda: kitchen.runs() and kitchen.records() and kitchen.records()[0].get("pid"), "a helper")
+        helper_pid = kitchen.records()[0]["pid"]
+        proc.send_signal(signal.SIGHUP)
+        proc.wait(timeout=90)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    data = kitchen.data()
+    assert data["stop_reason"] == "stopped" and data["stopped_at"]
+    assert kitchen.records()[0]["end_reason"] == "stopped" and not procs.any_left(helper_pid)
+    assert kitchen.run().summary_txt.is_file()
+    assert "You stopped it." in kitchen.run().summary_txt.read_text()
+
+
+def test_a_checklist_whose_verdict_cannot_be_read_fails_closed(kitchen, capsys, monkeypatch):
+    add_list(kitchen, capsys)
+
+    def broken(items, report):
+        raise ValueError("a verdict that cannot be read")
+
+    monkeypatch.setattr(runner.donewhen, "verdict", broken)
+    assert foreground(kitchen, parts=(CHOICE_MATCH,)) == 0, say(capsys)
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "checklist-failed" and record["merge"] is None
+    assert [i["passed"] for i in record["done_when"]["items"]] == [None, None]
+    assert "could not be read: a verdict that cannot be read" in kitchen.run().log.read_text()
+    assert merges_of(kitchen.repo, kitchen.data()["integration_branch"]) == []
+
+
+def test_a_ref_a_helper_moved_deleted_or_made_becomes_a_card_and_a_summary_line(kitchen):
+    git("branch", "keepme", cwd=kitchen.repo)
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)), env={"STANDIN_REFS": "1"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    data, run = kitchen.data(), kitchen.run()
+    assert "refs/heads/keepme" in data["refs_at_start"] and "refs/heads/sneaky" not in data["refs_at_start"]
+    assert not any(ref.startswith(f"refs/heads/overnight/{data['id']}/") for ref in data["refs_at_start"])
+    changed = {c["ref"]: c for c in data["ref_changes"]}
+    assert set(changed) == {"refs/heads/keepme", "refs/heads/sneaky"}
+    assert changed["refs/heads/keepme"]["now"] is None and changed["refs/heads/sneaky"]["was"] is None
+    questions = [c["question"] for c in cards.load(run)]
+    assert any(q.startswith("A helper changed refs/heads/keepme (it was ") and q.endswith(", now gone). Check it.")
+               for q in questions)
+    assert any(q.startswith("A helper changed refs/heads/sneaky (it did not exist, now ") for q in questions)
+    assert {c["why_person"] for c in cards.load(run) if "A helper changed" in c["question"]} == {cards.NOT_ALLOWED}
+    text = run.summary_txt.read_text()
+    assert "A helper changed refs/heads/keepme" in text and "Notes" in text
+
+
+def test_a_run_that_changed_no_ref_makes_no_ref_card(kitchen):
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert kitchen.data()["refs_at_start"] and kitchen.data().get("ref_changes", []) == []
+    assert not [c for c in cards.load(kitchen.run()) if "A helper changed" in c["question"]]
+
+
+def test_a_process_a_helper_left_in_its_group_is_stopped_when_it_ends(kitchen, tmp_path):
+    pid_file = tmp_path / "child.pid"
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)), env={"STANDIN_CHILD_FILE": str(pid_file)})
+    assert done.returncode == 0, done.stdout + done.stderr
+    child = int(pid_file.read_text())
+    wait_for(lambda: not procs.alive(child), "the leftover child to be gone", 20)
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "finished" and not procs.any_left(record["pid"])
+    assert "left processes running in its group" in kitchen.run().log.read_text()
+
+
+def test_a_merge_result_with_card_keys_becomes_a_card(kitchen, capsys, monkeypatch):
+    real = runner.merge.try_merge
+
+    def refusing(*args, **kw):
+        result = real(*args, **kw)
+        return dict(result, merged=False, commit=None, reason="its history holds the Claude token",
+                    card_question="Helper 1's branch holds the Claude token. Delete it?", card_why=prompt.PERSON_LIST[10])
+
+    monkeypatch.setattr(runner.merge, "try_merge", refusing)
+    assert foreground(kitchen, parts=(CHOICE_MATCH,)) == 0, say(capsys)
+    (card,) = [c for c in cards.load(kitchen.run()) if c["source"] == "refused-call"]
+    assert card["question"] == "Helper 1's branch holds the Claude token. Delete it?"
+    assert card["why_person"] == prompt.PERSON_LIST[10] and card["part"]["id"] == CHOICE_MATCH
