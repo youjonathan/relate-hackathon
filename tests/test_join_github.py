@@ -341,7 +341,7 @@ def test_key_fingerprint_picks_an_older_key_and_a_wrong_one_is_refused(world_of,
     answer_question(inv)
     inv.send("yes")
     code, out = inv.finish(timeout=60)
-    assert code == 1 and "has the fingerprint 0000000000000000" in " ".join(out.split()) and "Same?" not in out, out
+    assert code == 1 and "has the fingerprint 0000 0000 0000 0000" in " ".join(out.split()) and "Same?" not in out, out
     inv = world.invite("--key-fingerprint", githubkeys.key_fingerprint(old_key))
     world.code_of(inv)
     answer_question(inv)
