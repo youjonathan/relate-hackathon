@@ -3,14 +3,16 @@
 helper is run"). Standard library only, so a plain `python3` runs it on either machine.
 
   helper.py --name H1 --n 1 --worktree W --prompt-file F --claim LINE --session UUID --model M
-            --out SIDE_DIR [--resume] [--persist] [--claude CMD] [--max-turns 40]
+            --out SIDE_DIR [--resume] [--persist] [--claude CMD] [--max-turns 40] [--scrub-auth]
 
 Fills `{{CLAIM}}` in the prompt file (`--claim -` leaves a prompt with no claim line as it is), runs
 `claude -p` in W, stamps every stdout line with the UTC time it was read on this machine's clock
 (`SIDE_DIR/transcripts/H1-1.jsonl`), keeps stderr (`logs/`), and writes `helpers/H1-1.json` at the start
 and at the end. Its first stdout line is `pid <its own pid>`. On SIGTERM it stops its child by the
 child's pid (SIGTERM, then SIGKILL after 10 seconds) and records `end_reason` `cap`. It never stops
-anything by name.
+anything by name. With `--scrub-auth` the child's environment has no ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
+CLAUDE_CODE_USE_BEDROCK or CLAUDE_CODE_USE_VERTEX, so the CLAUDE_CODE_OAUTH_TOKEN it was started with is what
+`claude` logs in with; the token is never in an argument, a record or a log.
 """
 
 import argparse
@@ -25,6 +27,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 KILL_AFTER = 10  # seconds between the child's SIGTERM and SIGKILL
+OTHER_AUTH = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")   # each wins over the token
+
+
+def child_env(environ, scrub_auth=False) -> dict:
+    env = {**environ, "DO_NOT_TRACK": "1"}
+    if scrub_auth:
+        for name in OTHER_AUTH:
+            env.pop(name, None)
+    return env
 
 
 def stamp() -> str:
@@ -76,6 +87,7 @@ def main(argv=None) -> int:
     ap.add_argument("--persist", action="store_true")
     ap.add_argument("--claude", default="claude")
     ap.add_argument("--max-turns", type=int, default=40)
+    ap.add_argument("--scrub-auth", action="store_true")
     args = ap.parse_args(argv)
 
     print(f"pid {os.getpid()}", flush=True)
@@ -113,7 +125,7 @@ def main(argv=None) -> int:
     try:
         child = subprocess.Popen(argv_, cwd=args.worktree, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=stderr, text=True, encoding="utf-8", errors="replace",
-                                 env={**os.environ, "DO_NOT_TRACK": "1"})
+                                 env=child_env(os.environ, args.scrub_auth))
     except OSError as e:
         stderr.write(f"helper.py: could not start {argv_[0]}: {e}\n")
         stderr.close()
