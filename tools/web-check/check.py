@@ -5,7 +5,8 @@ Run from anywhere:
 
 It serves the repo with Python's http.server on 127.0.0.1 (a free port from 8841 up) AT A SUB-PATH,
 as GitHub Pages does (the page is at /relate-hackathon/web/), opens the page at 1440x900, waits for
-the replay and prints one line per check, PASS or FAIL with why. Pictures go into OUT_DIR. It exits 1
+the replay and prints one line per check, PASS or FAIL with why. Facts of the example (step numbers,
+times, helper names) are read from its replay.json, not written here. Pictures go into OUT_DIR. It exits 1
 on any failure. The browser is headless only. tools/web-check/README.md has the rest.
 """
 import argparse
@@ -13,6 +14,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -28,6 +30,28 @@ LOAD_LIMIT = 60000       # ms the replay may take to be ready
 SCREEN_LIMIT = 15000     # ms a screen may take to show what it should (the app polls every 1 to 2 s)
 OUTSIDE = re.compile(r"^https://fonts\.(googleapis|gstatic)\.com/")   # the app's Google Fonts link; fails when offline
 ANSWERS = "/web/answers/"
+SIZES = [(1440, 900), (1440, 800), (1280, 720)]   # the windows the whole Graph must be visible in
+BEFORE_S, AFTER_S = 30, 60    # the page's real-time window around a signed change (page.js)
+
+# Added to every page before it loads: counts the 350 ms opening-light animations the Graph starts, and
+# (when __rec is on) records, once per frame, whether the veil is showing and what late helpers the frame says.
+INIT = """
+window.__light = 0; window.__frames = []; window.__rec = false;
+const _animate = Element.prototype.animate;
+Element.prototype.animate = function (k, o) {
+  if (o && typeof o === 'object' && o.duration === 350) window.__light++;
+  return _animate.apply(this, arguments);
+};
+const _tick = () => {
+  if (window.__rec) {
+    const v = document.getElementById('rp-veil'), r = document.getElementById('root');
+    const m = r ? /\\d+ not heard for \\d+ min/.exec(r.innerText) : null;
+    window.__frames.push({veil: !!v && getComputedStyle(v).display !== 'none', late: m ? m[0] : null});
+  }
+  requestAnimationFrame(_tick);
+};
+requestAnimationFrame(_tick);
+"""
 
 results = []             # (name, ok, why)
 servers = []             # (Popen, folder or None), stopped in the end
@@ -135,8 +159,19 @@ def go(page, hash_):
 
 
 def set_slider(page, seconds):
+    """Moves the slider and lets go of it (a drag ends with a change event)."""
     page.evaluate("""s => { const el = document.getElementById('rp-slider'); el.value = String(s);
-        el.dispatchEvent(new Event('input', {bubbles: true})); }""", seconds)
+        el.dispatchEvent(new Event('input', {bubbles: true})); el.dispatchEvent(new Event('change', {bubbles: true})); }""", seconds)
+
+
+def wait_veil_off(page, limit=20000):
+    page.wait_for_function("() => document.body.dataset.rpVeil === 'off'", timeout=limit)
+
+
+def jump_to(page, seconds):
+    """Moves the slider and waits until the page has lifted its veil: the screens show that time."""
+    set_slider(page, seconds)
+    wait_veil_off(page)
 
 
 def shot(page, out, name, clip=None):
@@ -189,6 +224,20 @@ def main():
     signs = [s["at"] for s in replay["steps"] if s["at"] and s["entry"] and s["entry"]["record"]["action"]["action"] == "change_of_mind"]
     distinct = sorted({s["at"] for s in replay["steps"] if s["at"]})
     sign_at = signs[-1]
+    sign_rel = int(round(time_ms(sign_at) / 1000)) - first          # the newest signing, in slider seconds
+    last_n = len(replay["steps"]) - 1
+    n_at = lambda sec: max(s["n"] for s in replay["steps"] if s["at"] and int(round(time_ms(s["at"]) / 1000)) - first <= sec)
+    agents = [m.group(1) for s in replay["steps"] for m in [re.match(r'add Agent "([^"]+)"', s["what"])] if m]
+    # the first quiet stretch after a signing's real-time window, in slider seconds
+    win_ends = [int(round(time_ms(t) / 1000)) - first + AFTER_S for t in signs]
+    win_starts = [int(round(time_ms(t) / 1000)) - first - BEFORE_S for t in signs]
+    quiet_from = win_ends[0] + 1
+    quiet_to = min([w for w in win_starts if w > quiet_from] + [last - first])
+    # the first helpers to hear the newest change, after it was signed
+    heard = [int(round(time_ms(s["at"]) / 1000)) - first - sign_rel for s in replay["steps"]
+             if s["at"] and s["at"] > sign_at and s["what"] == "add Heard"]
+    first_heard = min(heard)
+    watches = []
 
     tmp = tempfile.mkdtemp(prefix="web-check-")
     link = os.path.join(tmp, "relate-hackathon")
@@ -201,7 +250,9 @@ def main():
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=pick_browser(pw, args.browser), headless=True)
             page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
+            page.add_init_script(INIT)
             watch = Watch(page, args.only_page)
+            watches.append(watch)
             if args.answers_stub:
                 page.route("**/web/answers/labels.js", lambda r: r.fulfill(path=args.answers_stub, content_type="text/javascript"))
             say("Page at %s" % base)
@@ -223,20 +274,33 @@ def main():
 
             # ---- the control bar ----
             def bar():
+                wait_veil_off(page)
                 title = [s for s in index["sessions"] if s["name"] == SESSION][0]
                 assert page.inner_text("#rp-title") == title["title"], "title is %r" % page.inner_text("#rp-title")
                 assert page.inner_text("#rp-note").strip() == title["note"].strip(), "the note is not the session's note"
-                assert "Relate is running in this page" in page.inner_text("#rp-status"), "no one-line statement of what is happening"
+                status = page.inner_text("#rp-status")
+                assert "Relate is running in this page" in status, "no one-line statement of what is happening"
+                assert "Play is running" in status, "the line does not say Play is running: %r" % status
                 assert page.get_attribute("body", "data-rp-state") == "ready"
                 assert page.inner_text("#rp-time").strip(), "no current time"
-                assert page.inner_text("#rp-step").startswith("Step %d of %d" % (len(replay["steps"]) - 1, len(replay["steps"]) - 1)), \
-                    "the step line is %r" % page.inner_text("#rp-step")
-                assert "maya" in page.inner_text("#rp-step"), "the step line does not say who"
-                # the page opens at the end of the session on the Graph
+                m = re.match(r"Step (\d+) of %d\." % last_n, page.inner_text("#rp-step"))
+                assert m, "the step line is %r" % page.inner_text("#rp-step")
+                who = replay["steps"][int(m.group(1))]["origin"]
+                assert not who or who in page.inner_text("#rp-step"), "the step line does not say who"
+                # the page opens on the Graph
                 assert page.evaluate("location.hash") == "#/graph", "the page does not open on the Graph"
-                assert int(page.input_value("#rp-slider")) == last - first, "the slider is not at the end"
                 shot(page, out, "control-bar.png", clip={"x": 0, "y": 0, "width": WIDTH, "height": 100})
-            check("control bar: title, note, one-line status, time, step line; opens at the end on the Graph", need(bar))
+            check("control bar: title, note, one-line status, time, step line; opens on the Graph with Play running", need(bar))
+
+            def opening():
+                # it opens a few seconds before the newest signed change and plays on by itself
+                v = int(page.input_value("#rp-slider"))
+                assert page.inner_text("#rp-play") == "Pause", "Play is not running by itself"
+                assert sign_rel - 5 <= v <= sign_rel + 10, "the slider opened at %d s, the newest signing is at %d s" % (v, sign_rel)
+                page.wait_for_function("() => window.__light >= 1", timeout=25000)
+                shot(page, out, "graph-opening-light.png")
+                assert page.evaluate("document.body.dataset.rpVeil") == "off"
+            check("opening: stands just before the newest signing, plays through it by itself and the opening light runs", need(opening))
 
             def switch():
                 links = page.eval_on_selector_all("#rp-switch a", "as => as.map(a => a.getAttribute('href'))")
@@ -254,19 +318,23 @@ def main():
                 sign = page.eval_on_selector_all("#rp-ticks .rp-tick.sign", "ts => ts.length")
                 assert sign == len(signs), "%d marked signed changes, expected %d" % (sign, len(signs))
                 set_slider(page, 0)
-                assert page.inner_text("#rp-step").startswith("Step 1 of"), page.inner_text("#rp-step")
+                want = "Step %d of" % n_at(0)
+                assert page.inner_text("#rp-step").startswith(want), "%r, expected %r" % (page.inner_text("#rp-step"), want)
                 t0 = page.inner_text("#rp-time")
                 set_slider(page, last - first)
-                assert page.inner_text("#rp-step").startswith("Step 89 of"), page.inner_text("#rp-step")
+                want = "Step %d of" % last_n
+                assert page.inner_text("#rp-step").startswith(want), "%r, expected %r" % (page.inner_text("#rp-step"), want)
                 assert page.inner_text("#rp-time") != t0, "the time did not move"
             check("slider: spans the session, ticks at the steps, moving it moves the step and the time", need(slider))
 
             def buttons():
                 set_slider(page, last - first)
                 page.click("#rp-back")
-                assert page.inner_text("#rp-step").startswith("Step 88 of"), page.inner_text("#rp-step")
+                want = "Step %d of" % (last_n - 1)
+                assert page.inner_text("#rp-step").startswith(want), "%r, expected %r" % (page.inner_text("#rp-step"), want)
                 page.click("#rp-fwd")
-                assert page.inner_text("#rp-step").startswith("Step 89 of"), page.inner_text("#rp-step")
+                want = "Step %d of" % last_n
+                assert page.inner_text("#rp-step").startswith(want), "%r, expected %r" % (page.inner_text("#rp-step"), want)
                 assert page.is_disabled("#rp-fwd"), "step forward is open at the end"
                 set_slider(page, 0)
                 assert page.is_disabled("#rp-back"), "step back is open at the start"
@@ -274,7 +342,7 @@ def main():
 
             def play():
                 at = lambda: int(page.input_value("#rp-slider"))
-                # real time inside the 30 s before to 40 s after a signed change of mind
+                # real time inside the 30 s before to 60 s after a signed change of mind
                 set_slider(page, 0)
                 page.click("#rp-play")
                 assert page.inner_text("#rp-play") == "Pause"
@@ -284,14 +352,15 @@ def main():
                 page.click("#rp-play")
                 assert page.inner_text("#rp-play") == "Play", "Play does not come back after Pause"
                 assert 1 <= moved <= 4, "inside the window the clock moved %d s in 2 s, expected about 2" % moved
-                # fast in a quiet stretch (just after the first signing's 40 s)
-                set_slider(page, 45)
+                # fast in a quiet stretch (just after the first signing's real-time window)
+                set_slider(page, quiet_from)
                 v0 = at()
                 page.click("#rp-play")
                 page.wait_for_timeout(1500)
                 page.click("#rp-play")
                 moved = at() - v0
-                assert moved >= 20, "in a quiet stretch the clock moved only %d s in 1.5 s" % moved
+                need_s = min(20, quiet_to - quiet_from - 2)
+                assert moved >= need_s, "in a quiet stretch the clock moved only %d s in 1.5 s, expected %d or more" % (moved, need_s)
                 # at the end it stops by itself
                 set_slider(page, last - first - 3)
                 page.click("#rp-play")
@@ -301,6 +370,7 @@ def main():
 
             # ---- the query drawer ----
             def drawer():
+                jump_to(page, last - first)
                 page.click("#rp-queries-btn")
                 assert page.is_visible("#rp-drawer")
                 n = page.eval_on_selector_all("#rp-d-list [data-q]", "bs => bs.length")
@@ -313,7 +383,14 @@ def main():
                 cols, rows, err = run_query(page, button=1)
                 assert not err, err
                 assert cols == ["helper", "work"], "columns %r" % cols
-                assert sorted(r[0] for r in rows) == ["agent-priya-claude1", "agent-theo-codex1"], "rows %r" % rows
+                # the helpers the app's own answer says would stop (agent ids)
+                stopped = page.evaluate("""async () => {
+                    const c = await (await fetch('/api/changes')).json();
+                    const d = await (await fetch('/api/changes/' + c.changes[0].id)).json();
+                    return d.helpers.filter(h => h.answer === 'stop').map(h => h.id).sort();
+                }""")
+                assert stopped, "the change page names no stopped helper"
+                assert sorted(r[0] for r in rows) == stopped, "rows %r, the change page says %r stop" % (rows, stopped)
                 shot(page, out, "drawer-query.png")
                 for i in (0, 2, 3, 4):
                     cols, rows, err = run_query(page, button=i)
@@ -322,7 +399,7 @@ def main():
 
             def typed():
                 cols, rows, err = run_query(page, text="MATCH (a:Agent) RETURN count(a) AS agents")
-                assert not err and cols == ["agents"] and rows == [["5"]], "got %r %r %r" % (cols, rows, err)
+                assert not err and cols == ["agents"] and rows == [[str(len(agents))]], "got %r %r %r" % (cols, rows, err)
                 cols, rows, err = run_query(page, text="MATCH (")
                 assert err.strip(), "an engine error shows no text"
                 shot(page, out, "drawer-typed.png")
@@ -338,7 +415,7 @@ def main():
                 cols, rows, err = run_query(page, text="MATCH (z:Zzz) RETURN count(z) AS n")
                 assert rows == [["0"]], "Reset left the written item: %r %r" % (rows, err)
                 cols, rows, err = run_query(page, text="MATCH (a:Agent) RETURN count(a) AS agents")
-                assert rows == [["5"]], "after Reset the session's agents are not all there: %r" % rows
+                assert rows == [[str(len(agents))]], "after Reset the session's agents are not all there: %r" % rows
                 shot(page, out, "drawer-reset.png")
                 page.click("#rp-d-close")
             check("Reset: undoes what a judge wrote and replays the session to the shown time", need(reset))
@@ -357,6 +434,65 @@ def main():
                 assert got[5] == 200, "an address outside /api/ did not reach the real fetch: %r" % got[5]
             check("shim: POSTs and unknown /api/ routes answer 501, /api/passkey as with no person, other addresses untouched", need(shim))
 
+            def edges():
+                set_slider(page, last - first)
+                got = page.evaluate("""async () => {
+                    const j = async (u, init) => { const r = await fetch(u, init); let b = null; try { b = await r.clone().json(); } catch (e) {}
+                        return {status: r.status, body: JSON.stringify(b)}; };
+                    const c = await (await fetch('/api/changes')).json();
+                    const id = c.changes[0].id;
+                    const out = {id};
+                    for (const [name, u] of [['graph', '/api/graph'], ['graph-blank', '/api/graph?version='], ['graph-id', '/api/graph?version=' + id],
+                        ['graph-blank-id', '/api/graph?version=&version=' + id], ['event', '/api/event'], ['event-blank', '/api/event?idea='],
+                        ['changes', '/api/changes'], ['changes-slash', '/api/changes/'], ['helpers', '/api/helpers'], ['helpers-slash', '/api/helpers/'],
+                        ['change', '/api/changes/' + id], ['change-slash', '/api/changes/' + id + '/']]) out[name] = await j(u);
+                    out.head = await j('/api/changes', {method: 'HEAD'});
+                    out.headCopies = await j('/api/copies', {method: 'HEAD'});
+                    out.headPasskey = await j('/api/passkey', {method: 'HEAD'});
+                    return out;
+                }""")
+                same = [("graph", "graph-blank"), ("graph-id", "graph-blank-id"), ("event", "event-blank"), ("changes", "changes-slash"),
+                        ("helpers", "helpers-slash"), ("change", "change-slash")]
+                for a, b in same:
+                    assert got[a] == got[b], "%s and %s answer differently: %r / %r" % (a, b, got[a]["status"], got[b]["status"])
+                    assert got[a]["status"] in (200, 404, 503), "%s answered %d" % (a, got[a]["status"])
+                assert got["changes"]["status"] == 200 and got["helpers"]["status"] == 200 and got["change"]["status"] == 200, "a plain address did not answer 200"
+                for name in ("head", "headCopies", "headPasskey"):
+                    assert got[name]["status"] == 405, "HEAD answered %d (%s), as the page server answers 405" % (got[name]["status"], name)
+                    assert "only GET" in got[name]["body"], "HEAD's reason is %r" % got[name]["body"]
+            check("shim: a blank ?idea= or ?version= is absent, a trailing slash is ignored, HEAD answers 405, as the page server does", need(edges))
+
+            def empty_session():
+                # a session with no records, in a temporary copy of web/sessions/ (the repo is not touched)
+                copy = tempfile.mkdtemp(prefix="web-check-sessions-")
+                try:
+                    shutil.copytree(os.path.join(REPO, "web", "sessions"), os.path.join(copy, "sessions"))
+                    emptied = dict(replay, session="empty", steps=replay["steps"][:1], first_at=None, last_at=None)
+                    os.makedirs(os.path.join(copy, "sessions", "empty"))
+                    with open(os.path.join(copy, "sessions", "empty", "replay.json"), "w", encoding="utf-8") as f:
+                        json.dump(emptied, f)
+                    idx = dict(index, sessions=index["sessions"] + [{"name": "empty", "copy": replay["copy"], "title": "A session with nothing in it", "note": ""}])
+                    with open(os.path.join(copy, "sessions", "index.json"), "w", encoding="utf-8") as f:
+                        json.dump(idx, f)
+
+                    def serve_copy(route):
+                        rel = route.request.url.split("/web/sessions/", 1)[1].split("?")[0]
+                        route.fulfill(path=os.path.join(copy, "sessions", rel), content_type="application/json")
+                    ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
+                    try:
+                        p2 = ctx.new_page()
+                        p2.route("**/web/sessions/**", serve_copy)
+                        p2.goto(base + "?session=empty")
+                        p2.wait_for_selector("body[data-rp-state=failed]", timeout=30000)
+                        line = p2.inner_text("#rp-status")
+                        assert "no records" in line and "Loading" not in line and "\n" not in line.strip(), "the line is %r" % line
+                        assert p2.is_hidden("#rp-veil"), "the veil covers the page"
+                    finally:
+                        ctx.close()
+                finally:
+                    shutil.rmtree(copy, ignore_errors=True)
+            check("a session with no records: one plain line says so instead of waiting", empty_session)
+
             def failure():
                 ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
                 try:
@@ -372,24 +508,25 @@ def main():
 
             # ---- the screens (they need web/answers/*.js) ----
             if not args.only_page:
-                def screens_ready():
-                    set_slider(page, last - first)
-
                 def graph_end():
-                    screens_ready()
+                    jump_to(page, last - first)
                     go(page, "#/graph")
-                    page.wait_for_function("() => document.querySelectorAll('.bh').length >= 5", timeout=SCREEN_LIMIT)
+                    page.wait_for_function("(n) => document.querySelectorAll('.bh').length >= n", arg=len(agents), timeout=SCREEN_LIMIT)
                     for word in ("Stopped after", "Warned after", "Carried on after"):
                         wait_text(page, word)
                     shot(page, out, "graph-end.png")
-                check("Graph at the end: five helpers, stopped, warned and carried on", need(graph_end))
+                check("Graph at the end: every helper, stopped, warned and carried on", need(graph_end))
 
                 def product():
                     go(page, "#/product")
                     for word in ("In it now", "How it got here"):
                         wait_text(page, word)
                     shot(page, out, "product.png")
-                check("Product", need(product))
+                    # the sentence about the write-up has no link on this page, so its whole line is gone
+                    assert "The full write-up is in" not in page.inner_text("#root"), "Product shows the unfinished sentence"
+                    line = page.query_selector('.ov-as:has([data-go="#/notes"])')
+                    assert line is None or not line.is_visible(), "the line about the write-up is visible"
+                check("Product reads as complete (no sentence that ends in a hidden link)", need(product))
 
                 newest = {}
 
@@ -403,27 +540,142 @@ def main():
 
                 def helpers():
                     go(page, "#/helpers")
-                    for name in ("maya-opencode", "priya-claude", "theo-codex-1", "theo-codex-2"):
+                    names = page.evaluate("async () => (await (await fetch('/api/helpers')).json()).helpers.map(h => h.name)")
+                    assert len(names) >= len(agents), "%d helpers answered, the replay adds %d" % (len(names), len(agents))
+                    for name in names:
                         wait_text(page, name)
                     shot(page, out, "helpers.png")
                 check("AI helpers", need(helpers))
 
                 def mid_light():
-                    s = int(round(time_ms(sign_at) / 1000)) - first
                     go(page, "#/graph")
-                    set_slider(page, s + 1)    # one second after the signing: nobody has heard
+                    jump_to(page, sign_rel + 1)    # one second after the signing: nobody has heard
                     wait_text(page, "Stopped after", absent=True)
                     wait_text(page, "Not heard yet")
-                    set_slider(page, s + 10)   # three seconds after the four helpers heard; the fifth has not
-                    wait_text(page, "Stopped after 7 s")
+                    t = sign_rel + first_heard + 3   # three seconds after the first helpers heard; a late one has not
+                    jump_to(page, t)
+                    wait_text(page, "Stopped after %d s" % first_heard)
                     wait_text(page, "Not heard yet")
                     shot(page, out, "graph-mid-light.png")
-                    set_slider(page, last - first)
+                    jump_to(page, last - first)
                 check("slider just after the newest change is signed: the Graph mid-light", need(mid_light))
+
+                def light_again():
+                    # the opening light plays when the clock moves to the signing, whichever way it got there
+                    go(page, "#/graph")
+                    jump_to(page, last - first)
+                    page.wait_for_timeout(2500)
+                    jump_to(page, sign_rel - 10)             # before the signing
+                    page.wait_for_timeout(1500)
+                    page.evaluate("window.__light = 0")
+                    jump_to(page, sign_rel + 1)              # forward across it
+                    page.wait_for_timeout(800)
+                    forward = page.evaluate("window.__light")
+                    assert forward >= 1, "no opening light after dragging back before the signing and forward again"
+                    page.wait_for_timeout(4000)
+                    jump_to(page, last - first)              # from the end back onto the signing
+                    page.wait_for_timeout(2500)
+                    page.evaluate("window.__light = 0")
+                    jump_to(page, sign_rel + 2)
+                    page.wait_for_timeout(800)
+                    assert page.evaluate("window.__light") >= 1, "no opening light after dragging from the end to just after the signing"
+                    jump_to(page, sign_rel - 3)              # Play from just before the signing
+                    page.wait_for_timeout(1500)
+                    page.evaluate("window.__light = 0")
+                    page.click("#rp-play")
+                    page.wait_for_function("() => window.__light >= 1", timeout=12000)
+                    page.click("#rp-play")
+                    jump_to(page, last - first)
+                check("the opening light plays at the signing: after a drag back and forward, a drag from the end, and Play", need(light_again))
+
+                def no_impossible():
+                    # right after a jump no frame the judge sees says a helper is late by minutes
+                    go(page, "#/graph")
+                    jump_to(page, last - first)
+                    page.wait_for_timeout(3000)
+                    page.evaluate("window.__frames = []; window.__rec = true")
+                    set_slider(page, sign_rel + 1)
+                    wait_veil_off(page)
+                    page.wait_for_timeout(3500)
+                    frames = page.evaluate("window.__rec = false, window.__frames")
+                    veiled = [f for f in frames if f["veil"]]
+                    shown = [f for f in frames if not f["veil"]]
+                    assert veiled, "the veil never showed after the jump"
+                    assert len(shown) >= 30, "only %d frames were shown after the veil lifted" % len(shown)
+                    bad = [f["late"] for f in shown if f["late"]]
+                    assert not bad, "%d frames shown to the judge say %r" % (len(bad), bad[0])
+                    jump_to(page, last - first)
+                check("after a jump no frame shown says a helper is late by minutes", need(no_impossible))
+
+                # ---- the whole Graph, in each window size ----
+                def fit_one(w, h):
+                    ctx = browser.new_context(viewport={"width": w, "height": h})
+                    try:
+                        p2 = ctx.new_page()
+                        p2.add_init_script(INIT)
+                        wf = Watch(p2, args.only_page)
+                        watches.append(wf)
+                        p2.goto(base)
+                        wait_ready(p2)
+                        wait_veil_off(p2)
+                        jump_to(p2, last - first)
+                        go(p2, "#/graph")
+                        p2.wait_for_function("(n) => document.querySelectorAll('.bh').length >= n", arg=len(agents), timeout=SCREEN_LIMIT)
+                        for word in ("Stopped after", "Warned after", "Carried on after"):
+                            wait_text(p2, word)
+                        p2.wait_for_timeout(2500)    # the app's labels settle
+                        names = p2.evaluate("async () => (await (await fetch('/api/helpers')).json()).helpers.map(h => h.name)")
+                        got = p2.evaluate("""(names) => {
+                            const R = (b) => ({x: b.left, y: b.top, r: b.right, b: b.bottom});
+                            const rect = (e) => R(e.getBoundingClientRect());
+                            const wrap = document.getElementById('gwrap');
+                            const labels = [];
+                            const walk = document.createTreeWalker(wrap, NodeFilter.SHOW_TEXT);
+                            while (walk.nextNode()) {
+                                const t = walk.currentNode;
+                                const name = names.find((n) => t.textContent.trim() === n);
+                                if (!name) continue;
+                                const range = document.createRange(); range.selectNodeContents(t);
+                                labels.push({name, box: R(range.getBoundingClientRect())});
+                            }
+                            return {stage: rect(document.getElementById('rp-stage')), frame: rect(document.querySelector('#root .screen')),
+                                canvas: rect(document.getElementById('canvas')), legend: rect(wrap.parentElement.querySelector('.glegend')),
+                                marks: [...document.querySelectorAll('.bh')].map(rect), labels};
+                        }""", names)
+                        inside = lambda a, b: a["x"] >= b["x"] - 1 and a["y"] >= b["y"] - 1 and a["r"] <= b["r"] + 1 and a["b"] <= b["b"] + 1
+                        meets = lambda a, b: a["x"] < b["r"] and b["x"] < a["r"] and a["y"] < b["b"] and b["y"] < a["b"]
+                        assert inside(got["frame"], got["stage"]), "the app's frame goes outside the room under the bar at %dx%d" % (w, h)
+                        fw = got["frame"]["r"] - got["frame"]["x"]
+                        assert fw <= 1440 + 1 and abs(fw / (got["frame"]["b"] - got["frame"]["y"]) - 1440 / 900) < 0.01, "the frame is not the app's 1440 x 900 scaled whole (%.0f wide)" % fw
+                        assert len(got["marks"]) == len(agents), "%d helper marks, expected %d" % (len(got["marks"]), len(agents))
+                        assert sorted(l["name"] for l in got["labels"]) == sorted(names), "labels %r for helpers %r" % ([l["name"] for l in got["labels"]], names)
+                        for what, box in [("a helper's mark", m) for m in got["marks"]] + [("the label of " + l["name"], l["box"]) for l in got["labels"]]:
+                            assert inside(box, got["canvas"]), "%s is outside the visible Graph at %dx%d" % (what, w, h)
+                            assert inside(box, got["stage"]), "%s is outside the window at %dx%d" % (what, w, h)
+                            assert not meets(box, got["legend"]), "%s lies over the legend at %dx%d" % (what, w, h)
+                        shot(p2, out, "graph-%dx%d.png" % (w, h))
+                        if (w, h) == (1440, 800):
+                            for name, route, words in (("product", "#/product", ("In it now", "How it got here")),
+                                                      ("change", "#/change/" + newest["id"], ("Stopped", "Warned", "Carried on")),
+                                                      ("helpers", "#/helpers", names)):
+                                go(p2, route)
+                                for word in words:
+                                    wait_text(p2, word)
+                                shot(p2, out, "%s-1440x800.png" % name)
+                            p2.set_viewport_size({"width": 900, "height": 700})   # a narrow, short window still shows the frame whole
+                            go(p2, "#/graph")
+                            p2.wait_for_timeout(1500)
+                            f = p2.evaluate("(() => { const b = document.querySelector('#root .screen').getBoundingClientRect(), s = document.getElementById('rp-stage').getBoundingClientRect(); return [b.left >= s.left - 1, b.right <= s.right + 1, b.top >= s.top - 1, b.bottom <= s.bottom + 1]; })()")
+                            assert all(f), "in a 900 x 700 window the frame goes outside the room under the bar: %r" % f
+                    finally:
+                        ctx.close()
+                for (w, h) in SIZES:
+                    check("the whole Graph is visible, clear of the legend, at %dx%d" % (w, h), need(lambda w=w, h=h: fit_one(w, h)))
 
             # ---- no errors ----
             def errors():
-                assert not watch.problems, "; ".join(watch.problems[:5])
+                problems = [p for w in watches for p in w.problems]
+                assert not problems, "; ".join(problems[:5])
             check("no console error or failed request", errors)
 
             # ---- the repo's top folder ----
@@ -433,6 +685,7 @@ def main():
                     w3 = Watch(p3, args.only_page)
                     p3.goto("http://127.0.0.1:%d/web/" % top_port)
                     wait_ready(p3)
+                    set_slider(p3, last - first)
                     cols, rows, err = run_query(p3, button=1)
                     assert not err and rows, "a query from the top folder: %s" % (err or "no rows")
                     assert not w3.problems, "; ".join(w3.problems[:5])

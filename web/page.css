@@ -2,11 +2,18 @@
    Everything uses the app's variables and type (src/gatekeeper/app/look.css). */
 html,body{width:100%;height:100%;overflow:hidden;background:var(--bg)}
 body{display:flex;flex-direction:column;color:var(--text);font:13px/18px Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;color-scheme:dark}
-#root{flex:1;min-height:0;min-width:0}
-#root .screen{width:100%;height:100%;min-width:1100px}
+#rp-stage{flex:1;min-height:0;min-width:0;position:relative}
+#root{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden}
+/* the app's frame keeps its own 1440 x 900 and is scaled as a whole to fit (page.js sets --fs, --fx, --fy) */
+#root .screen{position:absolute;left:0;top:0;width:1440px;height:900px;margin:0;transform-origin:0 0;transform:translate(var(--fx,0px),var(--fy,0px)) scale(var(--fs,1))}
+/* after a jump of the clock the frame is covered until the app has drawn the new clock's answers */
+#rp-veil{position:absolute;left:0;top:0;right:0;bottom:0;z-index:10;background:rgba(8,9,10,.88);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+#rp-veil[hidden]{display:none}
 
 /* screens that only write or need a person are not on this page */
 .ni[data-go="#/event"],.ni[data-go="#/demo"],.ni[data-go="#/notes"],[data-go="#/new"],[data-go="#/event"],[data-go="#/notes"],[data-go="#/demo"]{display:none}
+/* Product's line about the write-up lives in Notes, so the whole line goes */
+.ov-as:has([data-go="#/notes"]){display:none}
 
 /* the control bar */
 #rp-bar{flex:none;padding:6px 16px 4px;border-bottom:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;gap:4px;letter-spacing:-.01em}
