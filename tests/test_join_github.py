@@ -437,3 +437,62 @@ def test_a_second_invite_after_a_half_finished_first_one_asks_nothing_about_the_
     assert github.requests == []   # GitHub was never read
     assert installed(world.oh.copy, NEW_COPY + "-helper") is not None
     assert len(copy_mod.load_slipbook(Copy.open(world.oh.copy))[0].history(PERSON)) == 1
+
+
+def test_a_machine_that_joined_without_github_adds_its_person_later(world_of, github):
+    world = world_of()
+    app_private, app_key = add_user(github)
+    world.make_owner(with_up=True)
+    inv = world.invite()
+    code = world.code_of(inv)
+    jn = world.run([code, "--home", str(world.jh.root), "--person", "maya"], world.joiner_project)   # today's join
+    jn.expect("Waiting for the owner to admit")
+    world.carry()
+    answer_question(inv)
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    assert inv.finish()[0] == 0
+    world.carry()
+    jn.expect("Ready.")
+    assert jn.finish()[0] == 0
+    up_pid = start.up_pid(world.jh.copy)
+    assert up_pid is not None and installed(world.oh.copy, PERSON) is None
+
+    # the joiner runs join again with --github: its up keeps running; the request now asks for a person
+    again = world.gjoin(code, "--wait-seconds", "4")
+    again.expect("Tell the owner this machine's key id: ")
+    code_, out = again.finish(timeout=90)
+    flat = " ".join(out.split())
+    assert code_ == 1 and "Stopped waiting for the owner's slip for the person noor" in flat, out
+    assert "still running as it was" in flat and "Nothing is running yet" not in out
+    request = json.loads(world.request_path(world.jh).read_text())
+    assert (request["person"], request["github"]) == (PERSON, LOGIN)
+    join.atomic_write(world.request_path(), world.request_path(world.jh).read_bytes())   # the bridge's copy of the new request
+
+    inv = world.invite()
+    inv.expect("already admitted as a machine")
+    answer_question(inv, request["key_id"])
+    assert f"for the person {PERSON} with the GitHub account {LOGIN}" in inv.flat()
+    inv.send("yes")
+    inv.expect("Same? (yes/no)")
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code_, out = inv.finish()
+    assert code_ == 0 and out.count("Owner key passphrase") == 1 and f"slip for {PERSON} (GitHub account {LOGIN})" in " ".join(out.split()), out
+    slip = installed(world.oh.copy, PERSON)
+    assert slip.form == "github" and slip.github_key == app_key and slip.copy == NEW_COPY
+    assert len(copy_mod.load_slipbook(Copy.open(world.oh.copy))[0].history(NEW_COPY + "-helper")) == 1   # no second helper slip
+    world.carry()
+    code_, out = world.gjoin(code).finish(timeout=120)
+    assert code_ == 0 and "Ready." in out and f"process id {up_pid}" in out, out
+    assert installed(world.jh.copy, PERSON).github_key == app_key
+
+
+def test_the_invite_line_is_spelled_from_the_owners_home_and_help_says_person_is_required():
+    home = join.JOIN_SCRIPT.parent
+    if " " not in str(home):
+        assert join.script_line(home.parent) == "~/" + home.name + "/join"
+    assert join.script_line(Path("/nonexistent-home")) == join.shlex.quote(str(join.JOIN_SCRIPT))
+    assert "required with --github" in " ".join(join.join_parser().format_help().split())
