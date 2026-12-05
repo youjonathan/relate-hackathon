@@ -783,6 +783,7 @@ def cmd_join(args) -> int:
         if saved is None:   # only the run that makes the copy
             start.check_copy_name_free(git_url, name, home_id,
                                        "If it is not yours, stop here and ask the owner for a new code with another --name.")
+        publish = start.publish_step(git_url, (saved or {}).get("publish"))   # public or unknown: asked, once, before anything is pushed
     person = person_for(args, saved, name)
     login = args.github
     if saved and saved.get("github") and login is not None and login.lower() != saved["github"].lower():
@@ -802,6 +803,8 @@ def cmd_join(args) -> int:
     os.chmod(home.root, 0o700)
     home.shared.mkdir(exist_ok=True)
     home.logs.mkdir(exist_ok=True)
+    if git:
+        start.write_publish(home, publish)
     if not copy_exists:
         pub_path = home.root / "owner.pub.incoming"
         keys.save_public_key(code["owner_public"], pub_path)
@@ -832,7 +835,8 @@ def cmd_join(args) -> int:
     if login is not None:
         state["github"] = login
     if git:
-        state.update(share="git", home_id=home_id, git_url=git_url, git_config=git_config, git_store=str(home.plan))
+        state.update(share="git", home_id=home_id, git_url=git_url, git_config=git_config, git_store=str(home.plan),
+                     publish=publish)
     if saved != state:
         write_json(home.join, state)
     say(f"Tell the owner this machine's key id: {group4(key_id)}")

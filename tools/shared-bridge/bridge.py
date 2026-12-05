@@ -19,6 +19,8 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 
 COPY_NAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
 JSONL = re.compile(r"([a-z][a-z0-9-]{0,63})\.jsonl")
@@ -124,6 +126,11 @@ def parse_args(argv):
     p.add_argument("--git-config-file", metavar="PATH",
                    help="git mode: the same settings as --git-config, one KEY=VALUE per line, in a file of mode 0600 (nothing shows on the command line)")
     p.add_argument("--python", metavar="PATH", help="git mode: the Python that runs the slip check (default: the kit's .venv)")
+    p.add_argument("--publish-file", metavar="PATH",
+                   help="git mode: the kept answer to \"may the plan be pushed to a public repo\" (a plain file of yours, mode 0600, "
+                        "read every round); with it, a repo seen public without that answer is never pushed to")
+    p.add_argument("--visibility-every", type=float, default=600.0, metavar="SECONDS",
+                   help="git mode: seconds between looks at whether a github.com repo is public (default 600)")
     p.add_argument("--log")
     p.add_argument("--once", action="store_true")
     p.add_argument("--ssh-option", action="append", default=[], metavar="OPT")
@@ -142,8 +149,10 @@ def parse_args(argv):
             p.error("git mode needs --git-store, --home-id and --owner-pub")
         if not HOME_ID.fullmatch(a.home_id):
             p.error("--home-id must be 8 to 64 letters, digits, hyphens or underscores")
-    elif a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file:
-        p.error("--git-store, --home-id, --owner-pub, --python, --git-config and --git-config-file go only with a git: REMOTE_SHARED")
+        if a.visibility_every <= 0:
+            p.error("--visibility-every must be above 0")
+    elif a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file or a.publish_file:
+        p.error("--git-store, --home-id, --owner-pub, --python, --git-config, --git-config-file and --publish-file go only with a git: REMOTE_SHARED")
     if a.git_config_file:
         try:
             st = os.stat(a.git_config_file)
@@ -338,6 +347,31 @@ _GIT_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY
              "GIT_NAMESPACE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES")
 
 
+GITHUB_REPO = re.compile(r"(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+GITHUB_API_ENV = "RELATE_GITHUB_API"  # tests only: the address of a stand-in GitHub on 127.0.0.1
+
+
+def github_repo(url):
+    """OWNER/REPO when the address is on github.com, else None (nothing else is ever looked up)."""
+    m = GITHUB_REPO.fullmatch((url or "").strip())
+    return f"{m[1]}/{m[2]}" if m else None
+
+
+def repo_visibility(owner_repo):
+    """`public` (an unauthenticated GET of the repo answers 200), `private` (404: a private repo answers 404 without a token) or
+    `unknown` (anything else, or no answer). No token is ever sent."""
+    base = (os.environ.get(GITHUB_API_ENV) or "https://api.github.com").rstrip("/")
+    req = urllib.request.Request(f"{base}/repos/{owner_repo}", headers={"Accept": "application/vnd.github+json",
+                                                                         "User-Agent": "relate-bridge"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return "public" if r.status == 200 else "unknown"
+    except urllib.error.HTTPError as e:
+        return "private" if e.code == 404 else "unknown"
+    except (OSError, ValueError):
+        return "unknown"
+
+
 def blob_id(data):
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
@@ -398,7 +432,8 @@ class GitBridge:
         self.state = {"home_id": self.home, "rounds": 0, "pushes": 0, "unchanged_skips": 0, "overwritten_rounds": 0,
                       "overwritten_by_copy": {}, "deleted_rounds": 0, "other_home_rounds": 0, "slow_rounds": 0,
                       "last_round_seconds": 0.0, "skipped_last_round": {}, "last_slow_round": None,
-                      "own_files_skipped": [], "fetch_backoff": {}, "last_error": None}
+                      "own_files_skipped": [], "fetch_backoff": {}, "last_error": None,
+                      "repo_visibility": None, "publish_blocked": None, "publish_blocked_rounds": 0}
         self.warned, self.said, self.idcache = set(), {}, {}
         self.tree_cache, self.copy_cache, self.skipped, self.checks_left = {}, {}, {}, 0
         self.read_commit, self.last_attempt, self.pending, self.backoff = {}, {}, set(), {}
@@ -407,6 +442,9 @@ class GitBridge:
         self.slip_cache, self.slip_cache_dirty, self.pub_tag = {}, False, ""
         self.looked_path = os.path.join(self.store, "relate-looked.json")  # the round each branch was last looked at (kept across restarts)
         self.last_error = None
+        self.publish_path = args.publish_file
+        self.github = github_repo(self.url)
+        self.visibility, self.visibility_at = None, 0.0
         self.fetched = False
         self.stop = threading.Event()
         self.child = None
@@ -1018,6 +1056,44 @@ class GitBridge:
         return out
 
 
+    # ---- whether the plan may be pushed (a public repo publishes it; a person agrees once, in `start` or `join`)
+    def kept_answer(self):
+        """The kept answer (`--publish-file`, mode 0600, written by `start`/`join`), or None when there is none or it cannot be trusted."""
+        try:
+            st = os.stat(self.publish_path)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+                self.warn("publish-mode", f"{self.publish_path} is not a plain file of yours with mode 0600; its answer is ignored")
+                return None
+            with open(self.publish_path) as f:
+                a = json.load(f)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            self.warn("publish-read", f"{self.publish_path} cannot be read; its answer is ignored")
+            return None
+        return a if isinstance(a, dict) and a.get("repo") == self.url and a.get("agreed_public") is True else None
+
+    def publish_check(self):
+        """Look at the repo's visibility (at start, then every `--visibility-every` seconds) and return why pushing must wait, or None."""
+        if not self.publish_path or self.github is None:
+            return None
+        now = time.monotonic()
+        if self.visibility is None or now - self.visibility_at >= self.args.visibility_every:
+            seen = repo_visibility(self.github)
+            if seen != "unknown" or self.visibility is None:
+                self.visibility = seen
+            self.visibility_at = now
+            self.state["repo_visibility"] = self.visibility
+        if self.visibility != "public" or self.kept_answer() is not None:
+            self.state["publish_blocked"] = None
+            return None
+        why = (f"{self.url} is now public, so this bridge is not pushing the team's plan (it still fetches and reads). "
+               "A person must run ~/Relate/start (or the join line used here) in the project to confirm that the plan may be public")
+        self.state["publish_blocked"] = why
+        self.state["publish_blocked_rounds"] += 1
+        self.log.line(event="warning", warning=why)  # said every round, not once
+        return why
+
     # ---- our own branches (pushed first in every round)
     def sync_own(self, remote, names):
         pushed, overwritten = 0, False
@@ -1108,7 +1184,8 @@ class GitBridge:
             listing = self.list_remote()
             self.fetched = listing is not None
             valid, names = listing or ({}, [])
-            pushed = self.sync_own(valid if listing else None, names)  # our own push comes first and never waits on the reading below
+            paused = self.publish_check()
+            pushed = 0 if paused else self.sync_own(valid if listing else None, names)  # our own push comes first and never waits on the reading below
             local = self.refs(REMOTE_REFS)
             if listing:
                 for n in [n for n in local if n not in valid]:
@@ -1184,7 +1261,7 @@ class GitBridge:
                     self.state["slow_rounds"] += 1
                 self.state["last_slow_round"] = {"seconds": secs, "skipped": dict(self.skipped)}
                 self.log.line(event="warning", warning=f"slow or capped round ({secs} s); left for later rounds: {dict(self.skipped) or 'nothing'}")
-            problems = [v for k, v in self.said.items() if k == "fetch" or k.startswith("push ")]
+            problems = ([paused] if paused else []) + [v for k, v in self.said.items() if k == "fetch" or k.startswith("push ")]
             self.last_error = problems[0] if problems else None
             return not problems
         except Stopped:
