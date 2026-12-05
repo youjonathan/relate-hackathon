@@ -1,0 +1,366 @@
+"""The All-Nighter morning summary: built from synthetic run folders; the power, merge and cards pieces and
+the Decided read are stood in for, the demo snapshot is read from a real temporary copy."""
+import json
+import os
+import time
+from argparse import Namespace
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import decided
+from gatekeeper.overnight import cards, layout, merge, power, procs, summary
+from gatekeeper.overnight.layout import Kit, RunPaths
+from test_demo_state import scene, world, clock, S1, S2, S3, S4, REPORTS  # noqa: F401  (fixtures)
+from test_demo_state import sign_v2, v2_text
+from test_overnight_seam import make_repo
+
+RUN_ID = "20261205-060000"
+START = "2026-12-05T06:00:00Z"
+STOP = "2026-12-05T16:00:00Z"
+UNTIL = "2026-12-05T16:00:00Z"
+
+
+@pytest.fixture(autouse=True)
+def pacific(monkeypatch):
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    yield
+    monkeypatch.delenv("TZ")
+    time.tzset()
+
+
+def hhmm(utc_hour, minute=0):
+    return f"{(utc_hour - 8) % 24:02d}:{minute:02d}"  # December: Pacific is UTC-8
+
+
+def make_run(tmp_path, stopped=True, runner_pid=None, test="pytest -q", **over):
+    home = tmp_path / "home"
+    root = layout.run_root(home, RUN_ID)
+    root.mkdir(parents=True)
+    data = {"id": RUN_ID, "display_name": "All-Nighter", "project": str(tmp_path / "proj"), "home": str(home),
+            "copy": str(home / "copy"), "mode": "tell", "person": "p1",
+            "settings": {"parts": [], "until": UNTIL, "cap": {"kind": "hours", "value": 6}, "test": test,
+                         "test_timeout_min": 20, "codex": False, "helpers": 2, "model": "m", "idea": None,
+                         "claude_cmd": "claude", "codex_cmd": "codex", "modal": False},
+            "started_at": START, "runner_pid": runner_pid, "caffeinate_pid": None, "base_branch": "main",
+            "base_commit": "abc", "integration_branch": f"overnight/{RUN_ID}/merged",
+            "integration_worktree": str(root / "worktrees" / "merged"),
+            "stopped_at": STOP if stopped else None, "stop_reason": "stop-time" if stopped else None, "notes": []}
+    data.update(over)
+    layout.write_json(root / "run.json", data)
+    return RunPaths(root)
+
+
+def add_helper(run, n, part, program="claude", end="finished", stream=None, **rec):
+    paths = run.helper(n)
+    paths.root.mkdir(parents=True)
+    record = {"n": n, "part": part, "program": program, "session": "s", "branch": f"overnight/{RUN_ID}/{part['id']}",
+              "worktree": str(run.worktrees / part["id"]), "pid": 0, "started_at": START, "ended_at": STOP,
+              "end_reason": end, "exit_code": 0, "argv": [], "wip_commit": None, "merge": None}
+    record.update(rec)
+    layout.write_json(paths.record, record)
+    if stream is not None:
+        paths.stream.write_text("".join(f"{t}\t{line}\n" for t, line in stream), encoding="utf-8")
+    return record
+
+
+def assistant(text=None, tool=None):
+    content = [{"type": "text", "text": text}] if text else [{"type": "tool_use", "name": tool}]
+    return json.dumps({"type": "assistant", "message": {"content": content}})
+
+
+CAL = {"id": "p-cal", "title": "Calendar view"}
+REM = {"id": "p-rem", "title": "Reminder texts"}
+
+
+@pytest.fixture
+def stand_ins(monkeypatch):
+    """Quiet defaults for the pieces other builders fill in; a test changes `state` to say otherwise."""
+    state = {"report": {"last_heartbeat": STOP, "gaps": [], "restarted": False, "pmset": []},
+             "cards": [], "left_cards": [], "decided": {"copy": "c", "since": START, "count": 0, "left_out": 0,
+                                                        "decided": [], "no_choices_logged": [], "note": ""}}
+    monkeypatch.setattr(power, "sleep_report", lambda run, now=None: state["report"])
+    monkeypatch.setattr(merge, "branch_state",
+                        lambda wt: {"last_commit": "c0ffee1 tidy", "last_commit_at": "2026-12-05T15:30:00Z", "uncommitted": 2})
+    monkeypatch.setattr(merge, "undo_line", lambda branch, commit: f"git revert -m 1 {commit}  (on {branch})")
+    monkeypatch.setattr(cards, "load", lambda run: list(state["cards"]))
+    monkeypatch.setattr(cards, "from_left_out", lambda lines, by_work: [dict(c) for c in state["left_cards"]])
+    monkeypatch.setattr(decided, "show", lambda copy, since=None: state["decided"])
+    monkeypatch.setattr(summary, "demo_snapshot", lambda kit, idea: {"steps": [], "note": "no demo here"})
+    return state
+
+
+# ---- how the run ended ------------------------------------------------------------------------------
+
+def test_an_ended_run_says_start_stop_and_the_stop_time(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    s = summary.build(run)
+    assert s["title"] == "All-Nighter: since you last looked"
+    assert (s["run"]["id"], s["run"]["started_local"], s["run"]["stopped_local"]) == (RUN_ID, hhmm(6), hhmm(16))
+    assert s["ended"]["text"] == f"The run ended because it reached the stop time {hhmm(16)}."
+    text = summary.as_text(s)
+    assert "since you last looked" in text and f"Started {hhmm(6)}, stopped {hhmm(16)}." in text
+
+
+@pytest.mark.parametrize("reason,words", [("cap", "the usage cap"), ("no-parts", "no parts were left"),
+                                          ("stopped", "you stopped it"), ("error", "an error")])
+def test_the_other_ways_a_run_ends(tmp_path, stand_ins, reason, words):
+    run = make_run(tmp_path, stop_reason=reason)
+    assert summary.build(run)["ended"]["text"] == f"The run ended because {words}."
+
+
+@pytest.mark.parametrize("kind,restarted,words", [("slept", False, "the laptop slept"),
+                                                  ("stopped", False, "the run was ended"),
+                                                  ("restarted", True, "the laptop restarted or lost power")])
+def test_a_run_whose_process_is_gone_with_no_stop_record_says_its_last_heartbeat(tmp_path, stand_ins, kind, restarted, words):
+    run = make_run(tmp_path, stopped=False, runner_pid=999999)
+    stand_ins["report"] = {"last_heartbeat": "2026-12-05T10:15:00Z", "restarted": restarted, "pmset": [],
+                           "gaps": [{"from": "2026-12-05T10:15:00Z", "to": None, "seconds": 3600, "kind": kind}]}
+    s = summary.build(run)
+    assert s["ended"]["state"] == "died"
+    assert s["ended"]["text"] == f"The run stopped early; its last heartbeat was at {hhmm(10, 15)}: {words}."
+
+
+def test_a_live_runner_is_not_called_dead(tmp_path, stand_ins, monkeypatch):
+    run = make_run(tmp_path, stopped=False, runner_pid=4242)
+    monkeypatch.setattr(procs, "alive", lambda pid: True)
+    monkeypatch.setattr(procs, "command_of", lambda pid: "python -m gatekeeper.overnight _run /x")
+    assert summary.build(run)["ended"]["state"] == "running"
+    # a reused process id that is some other program is not the runner
+    monkeypatch.setattr(procs, "command_of", lambda pid: "/usr/bin/vim notes.txt")
+    assert summary.build(run)["ended"]["state"] == "died"
+
+
+def test_a_sleep_gap_is_said_with_its_times(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    stand_ins["report"]["gaps"] = [{"from": "2026-12-05T10:00:00Z", "to": "2026-12-05T10:45:00Z",
+                                    "seconds": 2700, "kind": "slept"}]
+    text = summary.as_text(summary.build(run))
+    assert f"The laptop slept from {hhmm(10)} to {hhmm(10, 45)} (45 minutes)." in text
+
+
+# ---- what got done ----------------------------------------------------------------------------------
+
+def test_merged_and_unmerged_parts_with_reasons_undo_lines_and_where_each_stopped(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, stream=[("2026-12-05T09:00:00.100Z", assistant("Starting the calendar")),
+                                    ("2026-12-05T09:30:00.250Z", assistant("x" * 150)),
+                                    ("2026-12-05T09:31:00.000Z", json.dumps({"type": "result"}))])
+    add_helper(run, 2, REM, program="codex", end="error",
+               stream=[("2026-12-05T11:00:00.000Z", assistant(tool="Bash"))])
+    layout.append_jsonl(run.merges, {"n": 1, "branch": f"overnight/{RUN_ID}/p-cal", "merged": True, "commit": "deadbee",
+                                     "tests_passed": True, "reason": "", "at": STOP})
+    layout.append_jsonl(run.merges, {"n": 2, "branch": f"overnight/{RUN_ID}/p-rem", "merged": False, "commit": None,
+                                     "tests_passed": False, "reason": "the tests failed", "at": STOP})
+    s = summary.build(run)
+    one, two = s["helpers"]
+    assert one["merged"] and one["merge_commit"] == "deadbee"
+    assert one["undo"] == f"git revert -m 1 deadbee  (on overnight/{RUN_ID}/merged)"
+    assert one["stopped_at"]["at_local"] == hhmm(9, 31)
+    assert one["stopped_at"]["text"] == "x" * 99 + "…" and len(one["stopped_at"]["text"]) == 100
+    assert not two["merged"] and two["not_merged_reason"] == "the tests failed"
+    assert two["stopped_at"]["text"] == "used the tool Bash" and two["program_name"] == "Codex"
+    assert two["branch_state"]["uncommitted"] == 2
+    assert [b["reason"] for b in s["not_merged"]] == ["the tests failed"]
+    text = summary.as_text(s)
+    assert "Helper 1 (Claude Code) worked on \"Calendar view\" and finished its part." in text
+    assert "To undo it: git revert -m 1 deadbee" in text
+    assert "Not merged: the tests failed." in text and "Branches not merged" in text
+    assert "2 files left uncommitted" in text and "last commit c0ffee1 tidy" in text
+
+
+def test_with_no_test_command_nothing_merged_and_the_reason_says_so(tmp_path, stand_ins):
+    run = make_run(tmp_path, test=None)
+    add_helper(run, 1, CAL)
+    s = summary.build(run)
+    assert s["helpers"][0]["not_merged_reason"] == "no test command was given, so nothing merges"
+    assert s["bring_in"] is None
+
+
+def test_the_merge_line_comes_only_when_something_merged(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL)
+    layout.append_jsonl(run.merges, {"n": 1, "branch": f"overnight/{RUN_ID}/p-cal", "merged": False, "commit": None,
+                                     "tests_passed": False, "reason": "the tests failed", "at": STOP})
+    assert "git merge" not in summary.as_text(summary.build(run))
+    layout.append_jsonl(run.merges, {"n": 1, "branch": f"overnight/{RUN_ID}/p-cal", "merged": True, "commit": "abc1234",
+                                     "tests_passed": True, "reason": "", "at": STOP})
+    s = summary.build(run)
+    assert s["bring_in"]["command"] == f"git merge overnight/{RUN_ID}/merged"
+    assert f"run this in {tmp_path / 'proj'}: git merge overnight/{RUN_ID}/merged" in summary.as_text(s)
+
+
+# ---- Decided lines ----------------------------------------------------------------------------------
+
+def line(chose, task_title, work="work-1", kind="choice", over=""):
+    return {"id": f"d-{chose}", "type": kind, "chose": chose, "why": "simpler", "over": over, "at": "2026-12-05T10:00:00Z",
+            "helper": {}, "task": {"work": work, "title": task_title} if task_title else None}
+
+
+def test_decided_lines_are_grouped_by_part_with_the_undo_line_and_the_note_once(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL)
+    add_helper(run, 2, REM)
+    layout.append_jsonl(run.merges, {"n": 1, "branch": f"overnight/{RUN_ID}/p-cal", "merged": True, "commit": "deadbee",
+                                     "tests_passed": True, "reason": "", "at": STOP})
+    stand_ins["decided"] = {"copy": "c", "since": START, "count": 4, "left_out": 0, "note": "", "no_choices_logged": [
+        {"work": "w9", "title": "dashboard", "at": STOP, "files": 3, "helper": None}], "decided": [
+        line("Used SQLite", "calendar view"), line("Used a grid", "Calendar view - month grid", work="w2"),
+        line("Texts only", "reminder texts"), line("Picked tabs", None)]}
+    s = summary.build(run)
+    groups = {g["part"]["id"]: g for g in s["decided"]["groups"]}
+    assert [i["chose"] for i in groups["p-cal"]["lines"]] == ["Used SQLite", "Used a grid"]
+    assert groups["p-cal"]["merged"] and groups["p-cal"]["undo"] == [f"git revert -m 1 deadbee  (on overnight/{RUN_ID}/merged)"]
+    assert not groups["p-rem"]["merged"] and groups["p-rem"]["undo"] == []
+    assert [i["chose"] for i in s["decided"]["other"]] == ["Picked tabs"]
+    text = summary.as_text(s)
+    assert text.count("Overturning one line is not built yet; undo the part instead.") == 1
+    assert "To undo the part: git revert -m 1 deadbee" in text
+    assert "dashboard (3 files)" in text and "Used SQLite (why: simpler)" in text
+
+
+def test_no_choices_logged_and_no_kinds_are_each_said_in_one_line(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    text = summary.as_text(summary.build(run))
+    assert "No choices were logged." in text and "Overturning" not in text
+    stand_ins["decided"] = {"copy": "c", "since": START, "count": 0, "left_out": 0, "decided": [],
+                            "no_choices_logged": [], "no_kinds": True, "note": ""}
+    text = summary.as_text(summary.build(run))
+    assert ("This copy cannot record Decided lines until it takes the newer kinds (start offers it)." in text
+            and "No choices were logged." not in text)
+
+
+def test_the_decided_read_gets_the_run_start_as_its_since(tmp_path, stand_ins, monkeypatch):
+    run = make_run(tmp_path)
+    seen = {}
+    monkeypatch.setattr(decided, "show", lambda copy, since=None: seen.update(copy=copy, since=since) or stand_ins["decided"])
+    summary.build(run)
+    assert seen == {"copy": tmp_path / "home" / "copy", "since": START}
+
+
+# ---- cards ------------------------------------------------------------------------------------------
+
+def test_cards_list_left_out_ones_first_with_question_part_and_why(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL)
+    saved = {"id": "c1", "part": CAL, "n": 1, "question": "Should it send the email?", "evidence": "", "call": "mail",
+             "why_person": "sending", "source": "refused-call", "at": STOP}
+    left = {"id": "c2", "part": CAL, "n": 1, "question": "Is leaving out the calendar link fine?", "evidence": "",
+            "call": None, "why_person": "made smaller than asked", "source": "left-out", "at": STOP}
+    stand_ins["cards"] = [saved]
+    stand_ins["left_cards"] = [left, dict(saved, id="c1-again")]  # the same question on the same part is one card
+    stand_ins["decided"] = {"copy": "c", "since": START, "count": 1, "left_out": 1, "note": "", "no_choices_logged": [],
+                            "decided": [line("the calendar link", "calendar view", kind="left out")]}
+    s = summary.build(run)
+    assert [c["question"] for c in s["cards"]] == ["Is leaving out the calendar link fine?", "Should it send the email?"]
+    text = summary.as_text(s)
+    assert text.index("Is leaving out") < text.index("Should it send") and "Why it is yours: sending" in text
+    assert "(part: Calendar view)" in text
+
+
+def test_with_no_cards_the_section_says_nothing_is_waiting(tmp_path, stand_ins):
+    assert "Nothing is waiting." in summary.as_text(summary.build(make_run(tmp_path)))
+
+
+# ---- the demo check ---------------------------------------------------------------------------------
+
+def snap(*steps):
+    return {"steps": [{"id": i, "title": t, "state": st, "why": w} for i, t, st, w in steps], "note": ""}
+
+
+def test_demo_steps_that_changed_and_the_run_it_again_list(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    layout.write_json(run.demo_start, snap(("s1", "Open the calendar", "worked", ""), ("s2", "See tables", "worked", ""),
+                                           ("s3", "Reports", "never run", "")))
+    layout.write_json(run.demo_end, snap(("s1", "Open the calendar", "run it again", "new work for Calendar"),
+                                         ("s2", "See tables", "worked", ""), ("s3", "Reports", "broken by a cut", "cut")))
+    s = summary.build(run)
+    assert [(c["id"], c["before"], c["after"]) for c in s["demo"]["changed"]] == [
+        ("s1", "worked", "run it again"), ("s3", "never run", "broken by a cut")]
+    assert [r["id"] for r in s["demo"]["run_again"]] == ["s1"]
+    text = summary.as_text(s)
+    assert "\"Open the calendar\": was worked, now run it again." in text
+    assert "1. Open the calendar (new work for Calendar)" in text
+
+
+def test_a_missing_end_check_is_read_fresh_and_never_runs_a_step(tmp_path, stand_ins, monkeypatch):
+    run = make_run(tmp_path)
+    layout.write_json(run.demo_start, snap(("s1", "Open", "worked", "")))
+    called = []
+    monkeypatch.setattr(summary, "demo_snapshot",
+                        lambda kit, idea: called.append((kit.project, idea)) or snap(("s1", "Open", "run it again", "x")))
+    s = summary.build(run)
+    assert called == [(tmp_path / "proj", None)] and s["demo"]["end_saved"] is False
+    assert [r["id"] for r in s["demo"]["run_again"]] == ["s1"]
+    assert "the run saved no check at its end" in summary.as_text(s)
+
+
+# ---- demo_snapshot against a real copy -------------------------------------------------------------
+
+def test_demo_snapshot_reads_a_real_copy_read_only(world, clock, tmp_path):  # noqa: F811
+    laptop = scene(world, clock)
+    sign_v2(world, laptop, clock, v2_text((REPORTS,)))
+    world.close_all()
+    kit = Kit(project=tmp_path, home=tmp_path, copy=world.laptop, mode="tell", person="p", python="", src="", relate=None)
+    before = (world.laptop / "changes.jsonl").read_bytes()
+    snap_ = summary.demo_snapshot(kit, None)
+    assert {s["id"]: s["state"] for s in snap_["steps"]}[S3] == "broken by a cut"
+    assert {"id", "title", "state", "why"} == set(snap_["steps"][0])
+    assert [s for s in snap_["steps"] if s["id"] == S3][0]["why"]
+    assert (world.laptop / "changes.jsonl").read_bytes() == before
+
+
+def test_demo_snapshot_of_a_copy_with_no_demo_is_a_note_not_an_error(world, tmp_path):  # noqa: F811
+    laptop = world.open(world.laptop)
+    world.close_all()
+    kit = Kit(project=tmp_path, home=tmp_path, copy=world.laptop, mode="tell", person="p", python="", src="", relate=None)
+    got = summary.demo_snapshot(kit, None)
+    assert got["steps"] == [] and got["note"]
+    missing = Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "nowhere", mode="", person="", python="", src="", relate=None)
+    got = summary.demo_snapshot(missing, None)
+    assert got["steps"] == [] and got["note"]
+
+
+def test_decided_show_on_a_real_copy_reads_into_the_summary(world, clock, tmp_path, monkeypatch):  # noqa: F811
+    scene(world, clock)
+    world.close_all()
+    run = make_run(tmp_path, copy=str(world.laptop))
+    for name, fn in (("sleep_report", lambda r, now=None: {"last_heartbeat": STOP, "gaps": [], "restarted": False, "pmset": []}),):
+        monkeypatch.setattr(power, name, fn)
+    monkeypatch.setattr(cards, "load", lambda r: [])
+    s = summary.build(run)
+    assert s["decided"]["no_kinds"] is False and s["decided"]["count"] == 0
+    assert "No choices were logged." in summary.as_text(s)
+
+
+# ---- write and the command --------------------------------------------------------------------------
+
+def test_write_makes_both_files_and_returns_the_summary(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    s = summary.write(run)
+    assert json.loads(run.summary_json.read_text())["run"]["id"] == RUN_ID == s["run"]["id"]
+    assert run.summary_txt.read_text() == summary.as_text(s)
+    assert not [p for p in run.root.iterdir() if p.name.endswith(".tmp")]
+
+
+def test_the_command_prints_the_text_and_writes_the_files(tmp_path, stand_ins, capsys):
+    repo, home = make_repo(tmp_path)
+    run = make_run(tmp_path, project=str(repo))
+    code = summary.cmd_summary(Namespace(run=None, home=str(home), project=str(repo), json=False))
+    out = capsys.readouterr().out
+    assert code == 0 and out == run.summary_txt.read_text() and "since you last looked" in out
+
+
+def test_the_command_with_json_prints_the_data(tmp_path, stand_ins, capsys):
+    repo, home = make_repo(tmp_path)
+    run = make_run(tmp_path, project=str(repo))
+    code = summary.cmd_summary(Namespace(run=RUN_ID, home=str(home), project=str(repo), json=True))
+    data = json.loads(capsys.readouterr().out)
+    assert code == 0 and data["run"]["id"] == RUN_ID and data["title"].endswith("since you last looked")
+
+
+def test_the_command_with_no_run_raises_the_plain_error(tmp_path, stand_ins):
+    repo, home = make_repo(tmp_path)
+    with pytest.raises(layout.OvernightError):
+        summary.cmd_summary(Namespace(run=None, home=str(home), project=str(repo), json=False))
