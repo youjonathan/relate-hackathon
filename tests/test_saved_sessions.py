@@ -36,9 +36,11 @@ def committed_store(name: str) -> Path:
 
 
 def _demo_hash() -> str:
-    """One hash of the path and bytes of every file under demo/ (no git: Modal sends no .git)."""
+    """One hash of the path and bytes of every file under demo/ (no git: Modal sends no .git). Python's
+    bytecode caches (`__pycache__` folders, `.pyc` files) are left out: loading make_store.py writes one."""
     digest = hashlib.sha256()
-    for path in sorted(p for p in (ROOT / "demo").rglob("*") if p.is_file()):
+    files = (p for p in (ROOT / "demo").rglob("*") if p.is_file())
+    for path in sorted(p for p in files if "__pycache__" not in p.parts and p.suffix != ".pyc"):
         digest.update(str(path.relative_to(ROOT)).encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()
 
@@ -134,6 +136,17 @@ def test_make_store_refuses_a_to_that_is_not_a_relate_store(tmp_path):
     afile.write_text("x")
     run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(afile))
     assert run.returncode == 1 and afile.read_text() == "x"
+
+
+def test_make_store_refuses_a_to_inside_a_copy_folder(tmp_path):
+    copy = tmp_path / "copy"
+    (copy / "graph" / ".relate").mkdir(parents=True)
+    (copy / "copy.toml").write_text("name = 'throwaway'\n")
+    (copy / "graph" / ".relate" / "keep.txt").write_text("mine")
+    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(copy / "graph"))
+    assert run.returncode == 1 and len(run.stdout.strip().splitlines()) == 1, run.stdout + run.stderr
+    assert (copy / "graph" / ".relate" / "keep.txt").read_text() == "mine"
+    assert (copy / "copy.toml").exists()
 
 
 def test_make_store_replaces_an_earlier_store(tmp_path):
