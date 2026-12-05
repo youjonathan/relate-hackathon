@@ -89,7 +89,7 @@ class AlwaysOn:
                      "check_statement": self._op_check_statement,
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
-                     "heard": self._op_heard}
+                     "heard": self._op_heard, "may_decide": self._op_may_decide}
 
     # -- state file --
 
@@ -419,12 +419,14 @@ class AlwaysOn:
         # whether THIS gatekeeper, with the kinds in force and the slip it holds now, would take a
         # session's records (a newer slip on disk that it has not read yet does not count)
         sessions = hooks.may_register_sessions(self.gk.copy.kinds, book)
+        decided = hooks.may_decide(self.gk.copy.kinds, book)  # the same, for a helper's choices
 
         def read(conn, last):
             if since is not None and since == last:
-                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions}
+                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "sessions": sessions}
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "sessions": sessions,
+                    "decided": decided}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:
@@ -454,6 +456,12 @@ class AlwaysOn:
         hid = hooks.heard_item_id(self.copy.name, agent, version)
         return self._read(lambda conn, last: {"ok": True, "heard": bool(sorting.run(
             conn, hooks.HEARD_QUERY, {"a": agent, "h": hid, "v": version}))})
+
+    def _op_may_decide(self, request) -> dict:
+        """Whether this gatekeeper, with the kinds in force and the slip it holds now, would take a
+        helper's choice (a Decided item and its two links). The decide command asks before it records."""
+        from . import hooks
+        return {"ok": True, "decided": hooks.may_decide(self.gk.copy.kinds, self.gk._book.current(self.helper))}
 
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}

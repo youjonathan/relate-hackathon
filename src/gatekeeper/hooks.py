@@ -30,7 +30,7 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, client, saidback
+from . import actions, client, decided, saidback
 from .launcher import KIT_NAME, LAUNCHER, LAUNCHER_PATH
 from .client import GatekeeperDown, NoAnswer
 
@@ -84,7 +84,8 @@ SLIP_LINES = (
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
     "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
     "add Session (session, reach, folder)", "link Agent REGISTERED Session",
-    "add Ended (at)", "link Agent ENDED Ended")
+    "add Ended (at)", "link Agent ENDED Ended",
+    "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work")
 
 
 def kinds_allow_say_back(kinds) -> bool:
@@ -148,6 +149,45 @@ def sessions_allowed(copy_dir) -> bool:
         return False
 
 
+def kinds_allow_decided(kinds) -> bool:
+    """True when the kinds file has the Decided kind with its fields and its two links."""
+    return ({"chose", "why", "over", "type"} <= set(kinds.fields.get("Decided", ()))
+            and ("Agent", "Decided") in kinds.links.get("DECIDED", ())
+            and ("Decided", "Work") in kinds.links.get("ABOUT", ()))
+
+
+def slip_allows_decided(slip) -> bool:
+    """True when the helper's slip grants the three lines the decide command needs."""
+    if slip is None:
+        return False
+    adds = any(g.verb == "add" and g.kind == "Decided" and {"chose", "why", "over", "type"} <= set(g.fields)
+               for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and {("Agent", "DECIDED", "Decided"), ("Decided", "ABOUT", "Work")} <= links
+
+
+def may_decide(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record a choice: the copy's kinds in force have Decided
+    and its slip grants `add Decided (...)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`."""
+    return kinds_allow_decided(kinds) and slip_allows_decided(slip)
+
+
+def decide_allowed(copy_dir) -> bool:
+    """`may_decide` for the copy at `copy_dir`, read from its folder (the kinds in force from the change
+    log, the newest slip of the helper `state.json` names); False when anything cannot be read. The
+    command uses it only when the running gatekeeper is too old to answer."""
+    try:
+        from .copy import Copy, load_slipbook
+        copy = Copy.open(copy_dir)
+        if not kinds_allow_decided(copy.kinds):
+            return False
+        helper = json.loads(copy.state_path.read_text(encoding="utf-8")).get("helper")
+        book, _ = load_slipbook(copy)
+        return slip_allows_decided(book.current(helper))
+    except Exception:
+        return False
+
+
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
 
 
@@ -203,6 +243,12 @@ def heard_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
 def said_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
     """One line per helper per version: the id is worked out from both."""
     return f"{actions.id_prefix('SaidBack', copy_name)}{sha16(agent_id, version_id)}"
+
+
+def decided_item_id(copy_name: str, agent_id: str, kind: str, chose: str, why: str, over: str) -> str:
+    """One line per helper per content: the id is worked out from the helper and the cleaned texts and
+    type, so the same line written twice is one line."""
+    return f"{actions.id_prefix('Decided', copy_name)}{sha16(agent_id, kind, chose, why, over)}"
 
 
 def session_item_id(copy_name: str, agent_id: str) -> str:
@@ -288,6 +334,13 @@ def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "S
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} say-back "
             f"--copy {shlex.quote(str(copy_dir))} --version {shlex.quote(version_id)} "
             f"--session {shlex.quote(session)} \"one line\"")
+
+
+def decide_command(copy_dir, session: str = "SESSION_ID") -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} decide "
+            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} "
+            "--chose \"what it chose\" --why \"why\" --over \"what it chose over\"")
 
 
 # ---- the state each session keeps in its working folder -------------------------------------
@@ -627,9 +680,14 @@ def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
             f"For this helper: {meaning(entry, shared_shown)}")
 
 
-def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None) -> str:
+def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None, decides: bool = False,
+               session_id: str = "SESSION_ID") -> str:
     lines = ["Work in this folder is recorded with a gatekeeper that keeps a shared record for the team. "
              f"A task is recorded by running: {claim_command(copy_dir, session)}"]
+    if decides:  # a fact about the command that records the helper's own choices
+        lines.append("This helper's own choices, one line each (what it chose, why, what over; and anything it "
+                     "made smaller than asked, as left out, by adding --left-out), are recorded for the team by "
+                     f"running: {decide_command(copy_dir, session_id)}")
     if work:
         lines.append(f"This session's current task is {quoted(work.get('title'))}, serving the part "
                      f"{quoted(work.get('choice_title') or work.get('choice'))}.")
@@ -676,6 +734,7 @@ class Run:
         self.st: State | None = None
         self.shell_start: float | None = None
         self.sessions_flag: bool | None = None  # what the running gatekeeper says about taking session records
+        self.decided_flag: bool | None = None  # what it says about taking a helper's choices
 
     # -- registering the Agent and its Work
     def register(self) -> None:
@@ -808,6 +867,8 @@ class Run:
             return None
         if isinstance(answer.get("sessions"), bool):
             self.sessions_flag = answer["sessions"]
+        if isinstance(answer.get("decided"), bool):
+            self.decided_flag = answer["decided"]
         if answer.get("unchanged") and usable:
             return cached
         view = answer.get("view")
@@ -848,6 +909,15 @@ class Run:
         except Exception:
             return False
 
+    def decides(self) -> bool:
+        """Whether the statement of the decide command is true here and for this helper: only when the
+        running gatekeeper says its kinds in force and the slip it holds allow it (no flag, no statement:
+        better none than an untrue one), never for an inner helper (the command records under the
+        session's main Agent), and in `stop` mode not for a helper that is stopped (it is refused every call)."""
+        if self.inner or not self.decided_flag:
+            return False
+        return not (self.mode == "stop" and self.stopped() is not None)
+
     def pending(self, view: dict) -> list[dict]:
         told = set(self.st.agent(self.key).setdefault("told", []))
         return [e for e in view["versions"].values() if not e["heard"] and e["id"] not in told]
@@ -874,7 +944,8 @@ class Run:
             return None
         entries = sorted(self.pending(view), key=lambda e: (e["at"] or "", e["id"]), reverse=True)  # newest first
         parts = [intro_text(self.copy, view["live"], self.st.data.get("work"),
-                            self.session if self.codex else None)] if intro else []
+                            self.session if self.codex else None, self.decides() if intro else False,
+                            self.session)] if intro else []
         used = len(parts[0]) if parts else 0
         told = []
         # a helper that any current version stops is refused every call in stop mode, so it cannot
@@ -1029,7 +1100,7 @@ def codex_guard_reason(run: Run) -> str | None:
                 return why
     elif tool == "Bash":
         cmd = str(tin.get("command") or "")
-        if len(cmd) <= FORM_MAX and (CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd)):
+        if len(cmd) <= FORM_MAX and helper_form(cmd):
             return None
         if NEAR_MISS.match(cmd):
             return NEAR_MISS_WHY
@@ -1062,7 +1133,7 @@ def guard_reason(run: Run) -> str | None:
                 return why
     elif tool == "Bash":
         cmd = str(tin.get("command") or "")
-        if len(cmd) <= FORM_MAX and (CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd)):
+        if len(cmd) <= FORM_MAX and helper_form(cmd):
             return None
         if NEAR_MISS.match(cmd):
             return NEAR_MISS_WHY
@@ -1095,13 +1166,22 @@ CLAIM_FORM = re.compile(_START + rf"claim(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 # one say-back command and nothing else on the line
 SAY_BACK_FORM = re.compile(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
+# one decide command and nothing else on the line
+DECIDE_FORM = re.compile(_START + rf"decide(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
+
+def helper_form(cmd: str) -> bool:
+    """Whether the command is exactly one `claim`, `say-back` or `decide` command and nothing else."""
+    return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd))
+
+
 # a longer command never matches the forms: the check stays quick at any length, and a hook that
 # runs out of time lets the call through
 FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
-NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back)\b")
-NEAR_MISS_WHY = ("this looks like a claim or say-back command but is not one the hooks pass: it must be "
+NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide)\b")
+NEAR_MISS_WHY = ("this looks like a claim, say-back or decide command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
                  "string with no ' inside, and nothing after it; say the line again in such a string "
@@ -1114,8 +1194,8 @@ class CommandParser(argparse.ArgumentParser):
 
 
 def parse_helper_command(cmd: str):
-    """The sub command (`claim` or `say-back`) and its arguments from one command line that passed
-    `CLAIM_FORM` or `SAY_BACK_FORM`; None when it cannot be read."""
+    """The sub command (`claim`, `say-back` or `decide`) and its arguments from one command line that
+    passed `helper_form`; None when it cannot be read."""
     try:
         words = shlex.split(cmd)
         i = next(n for n, w in enumerate(words[:-2]) if w == "-m" and words[n + 1] == MODULE)
@@ -1130,6 +1210,11 @@ def parse_helper_command(cmd: str):
         elif sub == "say-back":
             p.add_argument("--version", required=True)
             p.add_argument("line")
+        elif sub == "decide":
+            p.add_argument("--chose", required=True)
+            p.add_argument("--why", required=True)
+            p.add_argument("--over", default="")
+            p.add_argument("--left-out", action="store_true")
         else:
             return None
         return sub, p.parse_args(rest)
@@ -1138,13 +1223,13 @@ def parse_helper_command(cmd: str):
 
 
 def helper_command(run: Run) -> bool:
-    """Whether this call is exactly one `claim` or `say-back` command of a Codex helper (not an inner
+    """Whether this call is exactly one `claim`, `say-back` or `decide` command of a Codex helper (not an inner
     helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
     hook, which runs outside it, does the work."""
     if not run.codex or run.inner or run.data.get("tool_name") != "Bash":
         return False
     cmd = str((run.data.get("tool_input") or {}).get("command") or "")
-    return len(cmd) <= FORM_MAX and bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd))
+    return len(cmd) <= FORM_MAX and helper_form(cmd)
 
 
 def pre_tool(reason: str) -> dict:
@@ -1153,7 +1238,7 @@ def pre_tool(reason: str) -> dict:
 
 
 def perform_helper_command(run: Run) -> dict | None:
-    """Do the helper's `claim` or `say-back` here, and answer allow with the command rewritten to
+    """Do the helper's `claim`, `say-back` or `decide` here, and answer allow with the command rewritten to
     print what really happened (`updatedInput`; Codex 0.172.0 runs the rewritten command)."""
     parsed = parse_helper_command(str(run.data["tool_input"]["command"]))
     if parsed is None:
@@ -1173,6 +1258,8 @@ def perform_helper_command(run: Run) -> dict | None:
             if name is None:
                 raise HooksError(f"{run.copy} is not a copy folder")
             lines = claim_in(run.st, run.copy, name, ns.choice, clean_title(ns.title), run.folder, run.session, CODEX_TOOL)
+        elif sub == "decide":
+            lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         else:
             lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session)
     except HooksError as e:
@@ -1188,7 +1275,7 @@ def handle(run: Run) -> dict | None:
     if ev == "PreToolUse":
         if run.codex:
             run.note_shell_start()
-        does = helper_command(run)  # Codex: a claim or say-back is done here, in every mode
+        does = helper_command(run)  # Codex: a claim, say-back or decide is done here, in every mode
         if run.mode != "stop" and not does:
             return None
         reason = None
@@ -1417,6 +1504,87 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
         raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
                          "recorded, and nothing was noted. Check again before asking twice") from None
     return [f'Recorded for {version}: "{text}" (3 of 3 steps accepted)']
+
+
+# ---- logging a choice ----------------------------------------------------------------------
+
+def session_work(base, session: str) -> str | None:
+    """The id of the session's current Work (its latest claim), read from the session's state file;
+    None when it has taken no task."""
+    try:
+        data = json.loads((Path(base) / (CODEX_STATE_DIR if program_of(base, session) == CODEX_TOOL else STATE_DIR)
+                           / f"{sha16(session)}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    work = data.get("work") if isinstance(data, dict) else None
+    return work["id"] if isinstance(work, dict) and isinstance(work.get("id"), str) and work["id"] else None
+
+
+def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = False, folder=None,
+           session: str | None = None) -> list[str]:
+    """Record this session's Agent's own account of one choice: a Decided item, the DECIDED link from the
+    Agent and, when the session has a task, the ABOUT link to its Work. Returns the plain lines to print;
+    raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down."""
+    try:
+        chose, why, over = decided.clean_texts(chose, why, over)
+    except decided.DecidedError as e:
+        raise HooksError(str(e)) from None
+    base, session = find_session(folder, session, "the choice", strict=True)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    agent = agent_item_id(name, session)
+    kind = decided.LEFT_OUT if left_out else decided.CHOICE
+    did = decided_item_id(name, agent, kind, chose, why, over)
+    work = session_work(base, session)
+    gate = Gate(copy)
+    down = "The gatekeeper is not running, so the choice was not recorded."
+    try:
+        answer = gate.call({"op": "may_decide"})
+        if gate.down:
+            raise HooksError(down)
+        if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+            restart_note()
+            allowed = decide_allowed(copy)
+        elif answer is None or not answer.get("ok"):
+            raise HooksError(f"the gatekeeper could not say whether a choice may be recorded: {(answer or {}).get('error')}")
+        else:
+            allowed = bool(answer.get("decided"))
+        if not allowed:
+            raise HooksError("This copy cannot record a choice yet (its kinds or this laptop's helper slip lack the "
+                             "Decided lines), so no choice was recorded.")
+        steps = [lambda: gate.submit({"action": "add_item", "kind": "Decided", "item_id": did,
+                                      "fields": {"chose": chose, "why": why, "over": over, "type": kind}}, note=False),
+                 lambda: gate.submit({"action": "add_link", "link": "DECIDED", "from_id": agent, "to_id": did}, note=False)]
+        names = ["DECIDED"]
+        if work:
+            steps.append(lambda: gate.submit({"action": "add_link", "link": "ABOUT", "from_id": did, "to_id": work}, note=False))
+            names.append("ABOUT")
+        item_there, made = False, []  # the item was there already; the links this run made
+        for n, step in enumerate(steps):
+            outcome = step()
+            if outcome is None:
+                raise HooksError(down if n == 0 else
+                                 "the gatekeeper stopped answering part way, so the choice may be only partly recorded; nothing was noted. "
+                                 "Run the command again to finish it")
+            if outcome.get("outcome") == "accepted":
+                if n:
+                    made.append(names[n - 1])
+            elif n == 0 and "taken" in str(outcome.get("reason")):
+                item_there = True  # an earlier run made the item; the links are made below if missing
+            elif not (n and settled(outcome)):  # a link that is already there counts as done
+                raise HooksError(f"the gatekeeper did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")
+        if item_there and not made:
+            return ["This choice is already recorded for this helper; it stays as it was (nothing new was recorded)."]
+        if item_there:
+            return [f"Finished the choice that was only partly recorded: the {' and '.join(made)} link was missing "
+                    "and is made now; the choice already there stays as it was"]
+    except Abandon:
+        raise HooksError("the gatekeeper was asked but did not answer in time; the choice may or may not be "
+                         "recorded, and nothing was noted. Check again before asking twice") from None
+    said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
+    return [f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"]
 
 
 # ---- the hook entries in each working folder's settings file -------------------------------
@@ -2016,6 +2184,14 @@ def main(argv=None) -> int:
     sb.add_argument("--session")
     sb.add_argument("--folder")
     sb.add_argument("line")
+    d = sub.add_parser("decide", help="record this helper's own one-line account of a choice it made")
+    d.add_argument("--copy", required=True)
+    d.add_argument("--chose", required=True)
+    d.add_argument("--why", required=True)
+    d.add_argument("--over", default="")
+    d.add_argument("--left-out", action="store_true", help="the choice is something made smaller than what was asked")
+    d.add_argument("--session")
+    d.add_argument("--folder")
     i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
     i.add_argument("folder")
     i.add_argument("--copy", required=True)
@@ -2046,6 +2222,10 @@ def main(argv=None) -> int:
             return 0
         if args.cmd == "say-back":
             for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session):
+                print(out_line)
+            return 0
+        if args.cmd == "decide":
+            for out_line in decide(args.copy, args.chose, args.why, args.over, args.left_out, args.folder, args.session):
                 print(out_line)
             return 0
         folders = worktrees(args.folder)
