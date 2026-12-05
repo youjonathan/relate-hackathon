@@ -249,7 +249,7 @@ def _laptops_of(taken: list[dict], version_id: str, at: str | None) -> tuple[lis
     names = sorted({rec["copy"] for rec in taken})
     words = f"{_plural(len(names), 'laptop')} found in {_plural(len(taken), 'log record')} read"
     if not signing:
-        return [], f"no laptops listed: the change log holds no signing record for {version_id} ({words})"
+        return [], f"no laptops listed: the change log has no record of this change ({words})"
     sign = min(signing, key=lambda r: (r["copy"], r["seq"]))
     out = []
     for name in names:
@@ -526,7 +526,7 @@ class PageData:
                           for w in (got.labels if got else ()) if w.agent == h["id"]]
             h["built_before_heard"] = sum(1 for b in h["built"] if b["label"] == labels_mod.BEFORE_HEARD)
         if got is None:
-            return "no pieces of work labelled: the change log holds no signing record for this version"
+            return "no pieces of work labelled: the change log has no record of this change"
         return f"{got.coverage()} labelled"
 
     def _change_sorted(self, version_id: str) -> dict:

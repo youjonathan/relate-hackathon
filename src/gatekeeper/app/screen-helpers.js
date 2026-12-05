@@ -191,7 +191,7 @@
       if (seen != null && at != null && seen < at) {
         tl += '<div class="tl"><span class="t">' + clockTime(h.last_seen) + '</span><span>Last reported step</span></div>';
       }
-      tl += '<div class="tl"><span class="t">' + clockTime(ver.at) + '</span><span>The change was signed.' +
+      tl += '<div class="tl"><span class="t">' + clockTime(ver.at) + '</span><span>The change was confirmed.' +
         (wait ? ' It has not heard.' : '') + '</span></div>';
       if (!wait && row.path && row.path.heard_at) {
         tl += '<div class="tl"><span class="t">' + clockTime(row.path.heard_at) + '</span><span>It heard.</span></div>';

@@ -285,7 +285,7 @@
     return typeof window !== 'undefined' && !!window.relateDesktop && typeof window.relateDesktop.confirm === 'function';
   }
   function notePasskeyState(a) { passState = a && a.state ? String(a.state) : null; }
-  var BROWSER_GITHUB = 'Not signed: this person confirms changes in the desktop app, not in a browser.';
+  var BROWSER_GITHUB = 'Not confirmed: this person confirms changes in the desktop app, not in a browser.';
   // The words the signing screens use (one place): `will` is the line over the text to be signed, `none` says
   // there is nothing to sign with, `desktop` is true in the app. The page asks /api/passkey once, on first use,
   // to know a browser's GitHub person, and draws again when it answers.
@@ -301,10 +301,10 @@
     }
     if (passState === 'github') {
       return { desktop: false, github: true, will: 'You confirm changes in the desktop app, not in this browser. The app will show exactly this text',
-        none: 'You confirm changes in the desktop app, so nothing can be signed in this browser.' };
+        none: 'You confirm changes in the desktop app, so nothing can be confirmed in this browser.' };
     }
-    return { desktop: false, will: 'Your passkey will sign exactly this text',
-      none: 'You have no admitted passkey on this page, so nothing can be signed yet.' };
+    return { desktop: false, will: 'Your passkey will confirm exactly this text',
+      none: 'You have no admitted passkey on this page, so nothing can be confirmed yet.' };
   }
   // The same steps as New change's own signing: ask for the challenge, check that the statement is the
   // one the person was shown (when `shown` is given) and that the challenge is its SHA-256, ask the
@@ -321,10 +321,10 @@
       try { asked = Promise.resolve(window.relateDesktop.confirm(id, shown)); } catch (e) { asked = Promise.reject(e); }
       return asked.then(function (r) {
         if (r && r.ok) return { ok: true, outcome: r.outcome };
-        var why = r && r.reason ? String(r.reason) : 'Not signed: the app did not confirm the change.';
+        var why = r && r.reason ? String(r.reason) : 'Not confirmed: the app did not confirm the change.';
         return fail(why, /person slip/i.test(why));
       }).then(null, function (e) {
-        return fail('Not signed: ' + (e && e.message ? e.message : 'the app did not confirm the change.'));
+        return fail('Not confirmed: ' + (e && e.message ? e.message : 'the app did not confirm the change.'));
       });
     }
     return get('/api/passkey').then(function (a) { notePasskeyState(a); return a; }, function () { return null; }).then(function (a) {
@@ -337,13 +337,13 @@
         return fail(why, /person slip/i.test(why));
       }
       got = r.body; text = got.statement;
-      if (shown != null && text !== shown) return fail('Not signed: the server’s statement is not the one shown.');
+      if (shown != null && text !== shown) return fail('Not confirmed: the server’s statement is not the one shown.');
       if (typeof crypto === 'undefined' || !crypto.subtle || typeof TextEncoder === 'undefined') {
-        return fail('Not signed: this browser cannot work out the statement’s fingerprint here.');
+        return fail('Not confirmed: this browser cannot work out the statement’s fingerprint here.');
       }
       return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (hash) {
-        if (b64u(hash) !== got.challenge) return fail('Not signed: the statement does not match its fingerprint.');
-        if (typeof navigator === 'undefined' || !navigator.credentials) return fail('Not signed: this browser cannot use a passkey here.');
+        if (b64u(hash) !== got.challenge) return fail('Not confirmed: the statement does not match its fingerprint.');
+        if (typeof navigator === 'undefined' || !navigator.credentials) return fail('Not confirmed: this browser cannot use a passkey here.');
         return navigator.credentials.get({ publicKey: {
           rpId: 'localhost', challenge: hash, userVerification: 'required',
           allowCredentials: [{ type: 'public-key', id: unb64u(got.credential) }]
@@ -355,12 +355,12 @@
             return s.status === 200 && s.body && s.body.ok ? { ok: true, outcome: s.body } : fail(refusal(s));
           });
         }, function (e) {
-          return fail(e && e.name === 'NotAllowedError' ? 'Not signed: the passkey was not used.' :
-            'Not signed: ' + (e && e.message ? e.message : 'the passkey was not used.'));
+          return fail(e && e.name === 'NotAllowedError' ? 'Not confirmed: the passkey was not used.' :
+            'Not confirmed: ' + (e && e.message ? e.message : 'the passkey was not used.'));
         });
       });
     }).then(null, function (e) {
-      return fail('Not signed: ' + (e && e.message ? e.message : 'the server could not be reached.'));
+      return fail('Not confirmed: ' + (e && e.message ? e.message : 'the server could not be reached.'));
     });
   }
 
@@ -419,7 +419,7 @@
     function foldedHtml(l, j, pending) {
       var by = j.by ? personName(j.by) : '', at = j.at ? clockTime(j.at) : '';
       var h = '<div class="jc-card jc-done" data-line="' + esc(l.id) + '">' + head(l) + '<div class="jc-a">' + answerLine(j) + '</div>' +
-        '<div class="jc-w">' + esc(j.words) + '</div><div class="s12 t3">' + (pending ? 'Signed. This page reads it back in a moment.' :
+        '<div class="jc-w">' + esc(j.words) + '</div><div class="s12 t3">' + (pending ? 'Confirmed. This page reads it back in a moment.' :
         (by ? 'By ' + esc(by) : '') + (at ? (by ? ' at ' : 'At ') + esc(at) : '') + '.') + '</div><div class="acts jc-act">' +
         '<span class="btn sm ghost" data-jc="reopen" data-line="' + esc(l.id) + '">Change my answer</span>';
       if (!pending && j.answer === 'no' && j.id) {
@@ -470,7 +470,7 @@
         try { s = JSON.parse(r.body.statement); } catch (e) { s = null; }
         if (!s || s.what !== 'judgment' || s.line !== id || s.answer !== answer || s.words !== words ||
             JSON.stringify(s.evidence || []) !== JSON.stringify(body.evidence) || (s.replaces || '') !== (body.replaces || '')) {
-          fail('Not signed: the server’s draft is not the answer shown.'); return null;
+          fail('Not confirmed: the server’s draft is not the answer shown.'); return null;
         }
         return window.App.signDraft(r.body.id, r.body.statement).then(function (res) {
           if (res.ok) {

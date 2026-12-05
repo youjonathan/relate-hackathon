@@ -310,7 +310,7 @@
       });
       h.built_before_heard = h.built.filter(function (b) { return b.label === L.BEFORE_HEARD; }).length;
     });
-    if (got === null) return 'no pieces of work labelled: the change log holds no signing record for this version';
+    if (got === null) return 'no pieces of work labelled: the change log has no record of this change';
     return got.coverage() + ' labelled';
   }
 
@@ -327,7 +327,7 @@
     var names = Sorting().sortedIds(new Set(taken.map(function (r) { return r.copy; })));
     var words = plural(names.length, 'laptop') + ' found in ' + plural(taken.length, 'log record') + ' read';
     if (!signing.length) {
-      return [[], 'no laptops listed: the change log holds no signing record for ' + versionId + ' (' + words + ')'];
+      return [[], 'no laptops listed: the change log has no record of this change (' + words + ')'];
     }
     var sign = signing.reduce(function (m, r) { return (L.cmp(r.copy, m.copy) || (r.seq - m.seq)) < 0 ? r : m; });
     var out = names.map(function (name) {
