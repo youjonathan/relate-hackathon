@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 181,
-  "next_rel_id": 300,
-  "checkpoint_lsn": 113,
-  "commit_ts": 113,
+  "next_node_id": 188,
+  "next_rel_id": 306,
+  "checkpoint_lsn": 114,
+  "commit_ts": 114,
   "node_parts": [
     {
-      "path": "nodes/0-262144-f7c331887f511c0c969cead6a82ef7e4.parquet",
+      "path": "nodes/0-262144-a457ccf259662155ab65d5d597eda4f6.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 181,
-      "bytes": 10046
+      "rows": 188,
+      "bytes": 10270
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-52161fe0a7d54c2611aca68d8cbb61b4.parquet",
+      "path": "relationships/0-262144-a8373ac3eb7d67a98f2599b7e738a968.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 300,
-      "bytes": 4881
+      "rows": 306,
+      "bytes": 4949
     }
   ],
-  "bytes_per_node": 55.50276243093923,
-  "bytes_per_rel": 16.27,
+  "bytes_per_node": 54.62765957446808,
+  "bytes_per_rel": 16.173202614379086,
   "codec": "parquet",
   "indexes": [
     {
@@ -114,6 +114,11 @@
     {
       "name": "item_id_RequiredItem",
       "label": "RequiredItem",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ResearchNote",
+      "label": "ResearchNote",
       "property": "id"
     },
     {
@@ -367,6 +372,17 @@
         ],
         "with_properties": []
       },
+      "item_id_ResearchNote": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ResearchNote"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Run": {
         "kind": "Range",
         "relationship": false,
@@ -464,6 +480,7 @@
       "item_id_Person": {},
       "item_id_Refusal": {},
       "item_id_RequiredItem": {},
+      "item_id_ResearchNote": {},
       "item_id_Run": {},
       "item_id_SaidBack": {},
       "item_id_ScoringLine": {},

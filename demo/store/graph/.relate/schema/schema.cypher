@@ -16,6 +16,7 @@ CREATE RANGE INDEX `item_id_Mark` FOR (n:`Mark`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Person` FOR (n:`Person`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Refusal` FOR (n:`Refusal`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_RequiredItem` FOR (n:`RequiredItem`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_ResearchNote` FOR (n:`ResearchNote`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Run` FOR (n:`Run`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_SaidBack` FOR (n:`SaidBack`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_ScoringLine` FOR (n:`ScoringLine`) ON (n.`id`);
