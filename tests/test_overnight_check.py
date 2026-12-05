@@ -14,6 +14,7 @@ from gatekeeper import hooks, start
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "overnight-check"
+REAL_SESSION = ROOT / "tools" / "real-session"
 
 
 def load(name: str):
@@ -69,6 +70,18 @@ def test_real_without_a_token_waits_and_makes_nothing(tmp_path, capsys, monkeypa
 
 
 # ---- the throwaway world -----------------------------------------------------------------------
+
+def test_the_parts_name_their_files_the_way_the_stand_in_reads_them():
+    sys.path.insert(0, str(REAL_SESSION))
+    try:
+        import standin_claude
+    finally:
+        sys.path.remove(str(REAL_SESSION))
+    for title, name in zip(PARTS, ("greeting", "farewell")):
+        files = [p for p in standin_claude.plan(f"Your part is: {title}\nThe note says: {check.NOTES[title]}")[1]
+                 if p[0] == "Write"]
+        assert [i["file_path"] for _, i in files] == [f"pantry/{name}.py", f"tests/test_{name}.py"]
+
 
 def test_the_world_has_a_copy_up_a_signed_version_and_a_project_with_hooks(tmp_path):
     world = world_mod.make_world(tmp_path / "w", PARTS, codex=True)

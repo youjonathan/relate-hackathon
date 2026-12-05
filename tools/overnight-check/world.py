@@ -74,10 +74,13 @@ def git(folder: Path, *args: str) -> str:
 
 
 def make_project(project: Path) -> None:
-    """A small git project on `main`: a README and a test file `python3 -m unittest` runs."""
+    """A small git project on `main`: a README, a test file `python3 -m unittest` runs, and the empty packages `pantry` and `tests`."""
     project.mkdir(parents=True)
     (project / "README.md").write_text("# Greeter\n\nA tiny Python module.\n", encoding="utf-8")
     (project / "test_basics.py").write_text(PROJECT_TEST, encoding="utf-8")
+    for package in ("pantry", "tests"):     # where a part's module and test go; `python3 -m unittest` finds them
+        (project / package).mkdir()
+        (project / package / "__init__.py").write_text("", encoding="utf-8")
     git(project, "init", "-q", "-b", "main")
     git(project, *GIT_USER, "add", "-A")
     git(project, *GIT_USER, "commit", "-q", "-m", "Greeter template")
