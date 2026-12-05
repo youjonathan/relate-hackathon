@@ -104,6 +104,29 @@ fields = ["at", "rules", "jobs"]
 [kinds.ResearchReport]
 fields = ["at", "stopped_by", "text", "suggestions", "marks"]
 
+# how a person tagged an event's scoring lines: `checkable` (facts a helper can verify with proof),
+# `judgment` (taste; the person decides) or `mixed` (the helper lists facts, the person judges).
+# `line_kinds` is a text holding a JSON list of [line id, tag] pairs sorted by line id. Written
+# only with the person's signed event, one per Event that carries tags (the kinds upgrade cannot
+# add a field to Event, so the tags have their own kind, linked to the Event by TAGS)
+[kinds.LineKinds]
+fields = ["at", "line_kinds"]
+
+# what a helper checked on one checkable scoring line of a research run: what it found (one line),
+# the proof a reader can test and the whole points it gave, as text. A helper's record; a person's
+# judgment never rests on it alone
+[kinds.Check]
+fields = ["at", "found", "proof", "given"]
+
+# one plain question a helper put to the person about a scoring line (judgment or mixed). It holds
+# no number
+[kinds.Card]
+fields = ["at", "question"]
+
+# a person's own answer on one scoring line: yes, no or unsure, in their own words, signed
+[kinds.Judgment]
+fields = ["at", "answer", "words"]
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
@@ -120,8 +143,8 @@ STEP_OF   = [["DemoStep", "Demo"]]
 SHOWS     = [["DemoStep", "Choice"]]
 SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]
 WORKS_FOR = [["Agent", "Person"]]
-SUPERSEDES    = [["Event", "Event"], ["Answers", "Answers"]]
-RECORDED_BY   = [["Event", "Person"], ["Answers", "Person"]]
+SUPERSEDES    = [["Event", "Event"], ["Answers", "Answers"], ["Judgment", "Judgment"]]
+RECORDED_BY   = [["Event", "Person"], ["Answers", "Person"], ["Judgment", "Person"]]
 LISTED_IN     = [["ScoringLine", "Event"], ["RequiredItem", "Event"]]
 ANSWERS_IDEA  = [["Answers", "Idea"]]
 ANSWERS_EVENT = [["Answers", "Event"]]
@@ -140,14 +163,22 @@ RUN_OF        = [["ResearchRun", "Idea"], ["ResearchRun", "Version"]]
 STARTED_BY    = [["ResearchRun", "Person"]]
 FOUND_IN      = [["ResearchNote", "ResearchRun"]]
 REPORTS_ON    = [["ResearchReport", "ResearchRun"]]
+TAGS          = [["LineKinds", "Event"]]
+CHECKS        = [["Check", "ScoringLine"]]
+CHECKED_IN    = [["Check", "ResearchRun"]]
+ASKS_ABOUT    = [["Card", "ScoringLine"]]
+CARD_IN       = [["Card", "ResearchRun"]]
+JUDGES        = [["Judgment", "ScoringLine"]]
+WEIGHED       = [["Judgment", "ResearchNote"]]
+ANSWERS       = [["Judgment", "Card"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
-# event's by a person's signed event and answers list, and BASED_ON, a signed change's citation of
+# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, and BASED_ON, a signed change's citation of
 # the research notes it rests on, by a person's signed change)
 [signed]
 kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
-         "RequiredItem", "Answers", "Mark"]
+         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment"]
 links = [
   ["OF", "Version", "Idea"],
   ["REPLACES", "Version", "Version"],
@@ -176,4 +207,10 @@ links = [
   ["MARK_TARGET", "Mark", "ScoringLine"],
   ["MARK_TARGET", "Mark", "RequiredItem"],
   ["BASED_ON", "Version", "ResearchNote"],
+  ["SUPERSEDES", "Judgment", "Judgment"],
+  ["RECORDED_BY", "Judgment", "Person"],
+  ["TAGS", "LineKinds", "Event"],
+  ["JUDGES", "Judgment", "ScoringLine"],
+  ["WEIGHED", "Judgment", "ResearchNote"],
+  ["ANSWERS", "Judgment", "Card"],
 ]

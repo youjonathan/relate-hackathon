@@ -16,6 +16,7 @@ allow = [
   "add SaidBack (line, at)",
   "link Agent SAID SaidBack",
   "link SaidBack OF Version",
+  "link Agent WORKS_FOR Person",
   "add ResearchNote (title, summary, address, sha256, read, at)",
   "link Agent NOTED ResearchNote",
   "link Person NOTED ResearchNote",
@@ -39,4 +40,10 @@ allow = [
   "link ResearchNote FOUND_IN ResearchRun",
   "add ResearchReport (at, stopped_by, text, suggestions, marks)",
   "link ResearchReport REPORTS_ON ResearchRun",
+  "add Check (at, found, proof, given)",
+  "link Check CHECKS ScoringLine",
+  "link Check CHECKED_IN ResearchRun",
+  "add Card (at, question)",
+  "link Card ASKS_ABOUT ScoringLine",
+  "link Card CARD_IN ResearchRun",
 ]

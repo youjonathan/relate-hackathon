@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 282,
-  "next_rel_id": 596,
-  "checkpoint_lsn": 160,
-  "commit_ts": 160,
+  "next_node_id": 350,
+  "next_rel_id": 754,
+  "checkpoint_lsn": 260,
+  "commit_ts": 260,
   "node_parts": [
     {
-      "path": "nodes/0-262144-d028b3dd540a3ea1be1e1f5c4463b9ae.parquet",
+      "path": "nodes/0-262144-d0e2a84a31c8ce5d48caf5a8d12906e1.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 282,
-      "bytes": 15949
+      "rows": 350,
+      "bytes": 24639
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-1b06f433fedd7ecaf83868b7f51005ab.parquet",
+      "path": "relationships/0-262144-8d2eebb7487a0ae6d441d4115a8a824f.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 596,
-      "bytes": 7826
+      "rows": 754,
+      "bytes": 9884
     }
   ],
-  "bytes_per_node": 56.55673758865248,
-  "bytes_per_rel": 13.130872483221477,
+  "bytes_per_node": 70.39714285714285,
+  "bytes_per_rel": 13.108753315649867,
   "codec": "parquet",
   "indexes": [
     {
@@ -34,6 +34,16 @@
     {
       "name": "item_id_Answers",
       "label": "Answers",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Card",
+      "label": "Card",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Check",
+      "label": "Check",
       "property": "id"
     },
     {
@@ -92,8 +102,18 @@
       "property": "id"
     },
     {
+      "name": "item_id_Judgment",
+      "label": "Judgment",
+      "property": "id"
+    },
+    {
       "name": "item_id_Kind",
       "label": "Kind",
+      "property": "id"
+    },
+    {
+      "name": "item_id_LineKinds",
+      "label": "LineKinds",
       "property": "id"
     },
     {
@@ -200,6 +220,28 @@
         "relationship": false,
         "labels": [
           "Answers"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Card": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Card"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Check": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Check"
         ],
         "properties": [
           "id"
@@ -327,11 +369,33 @@
         ],
         "with_properties": []
       },
+      "item_id_Judgment": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Judgment"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Kind": {
         "kind": "Range",
         "relationship": false,
         "labels": [
           "Kind"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_LineKinds": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "LineKinds"
         ],
         "properties": [
           "id"
@@ -496,6 +560,8 @@
     "index_options": {
       "item_id_Agent": {},
       "item_id_Answers": {},
+      "item_id_Card": {},
+      "item_id_Check": {},
       "item_id_Choice": {},
       "item_id_Clash": {},
       "item_id_ClashValue": {},
@@ -507,7 +573,9 @@
       "item_id_Heard": {},
       "item_id_Helper": {},
       "item_id_Idea": {},
+      "item_id_Judgment": {},
       "item_id_Kind": {},
+      "item_id_LineKinds": {},
       "item_id_Mark": {},
       "item_id_Person": {},
       "item_id_Refusal": {},
