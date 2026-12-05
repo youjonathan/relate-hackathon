@@ -262,7 +262,7 @@
         '<span class="tab inert">Parts' + (parts ? '<span class="n">' + parts + '</span>' : '') + '</span></div>';
       h += tableHtml(ctx, helpers, at, f);
     }
-    h += linkedHtml(a.linked_by_helpers);
+    if (App.switchOn('research')) h += linkedHtml(a.linked_by_helpers);   // a helper's claim, not a signed fact: shown with the research switch on
     h += '</div></section>' + sideHtml(ctx, ver, a, at, notHeard);
     if (late) f.ticks.push(['ch-late', U.dur(elapsed)]);
     return { html: '<div class="split">' + h + '</div>', ticks: f.ticks };

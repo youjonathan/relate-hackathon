@@ -11,7 +11,7 @@ LINKED = [{"id": "note-2", "title": "Rival entry", "added_by": "theo-claude", "s
 
 def page(**extra):
     answer = dict(change2(), **extra)
-    return run_screen(spec(answer=answer))["screen"]
+    return run_screen(spec(answer=answer, extra={"/api/switches": {"research": True}}))["screen"]
 
 
 def test_based_on_lists_the_notes_with_links_host_and_flags():
@@ -53,5 +53,17 @@ def test_a_flag_time_is_the_local_time_of_day_and_never_the_raw_time():
     assert not re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d", t)
 
 
-def test_based_on_shows_with_the_research_switch_off():   # a signed fact: no switch is asked
-    assert "Based on" in text(page(based_on=BASED, linked_by_helpers=LINKED)) and "Linked by helpers" in text(page(based_on=BASED, linked_by_helpers=LINKED))
+
+
+def page_with(on, **extra):
+    spec_ = spec(answer=dict(change2(), **extra), extra={"/api/switches": {"research": on}})
+    return run_screen(spec_)["screen"]
+
+
+def test_linked_by_helpers_shows_only_with_the_research_switch_on():
+    on = page_with(True, based_on=BASED, linked_by_helpers=LINKED)
+    assert "Linked by helpers" in on and "Rival entry" in on and "Based on" in on
+    for off in (False, None):
+        s = page_with(off, based_on=BASED, linked_by_helpers=LINKED)
+        assert "Linked by helpers" not in s and "Rival entry" not in s and "ch-linked" not in s
+        assert "Based on" in text(s) and "One thing working beat a pile of features" in text(s)   # a signed fact always shows

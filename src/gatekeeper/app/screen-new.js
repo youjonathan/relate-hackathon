@@ -234,7 +234,7 @@
     S.sentence = oneLine(sug.sentence); S.reason = oneLine(sug.reason);
     (sug.goes || []).forEach(function (g) {
       if (g && m.top.indexOf(g.id) >= 0) S.drops[g.id] = true;
-      else c.left.push(String((g && (g.title || g.id)) || ''));
+      else c.left.push({ id: g && g.id, title: String((g && (g.title || g.id)) || ''), parent: g && m.parent && m.parent[g.id] ? m.nameOf(m.parent[g.id]) : '' });
     });
     (sug.based_on || []).forEach(function (n) { if (n && n.id) S.based[n.id] = true; });
   }
@@ -244,10 +244,15 @@
     if (c.missing) return '<div class="note nw-warn nw-bnote">That suggestion is not in the crew\u2019s report any more. Write the change yourself.</div>';
     if (!c.filled) return '';
     var h = '<div class="note nw-bnote">Drafted from the crew\u2019s report. Check each line, change what you like, then review and sign it yourself.</div>';
-    if (c.left.length) {
-      h += '<div class="note nw-warn nw-bnote">' + esc(list(c.left)) + (c.left.length === 1 ? ' is' : ' are') +
-        ' no longer a live part of the product, so ' + (c.left.length === 1 ? 'it is' : 'they are') + ' left out of this change.</div>';
+    var gone = c.left.filter(function (x) { return !x.parent; }), nested = c.left.filter(function (x) { return x.parent; });
+    if (gone.length) {
+      var gt = gone.map(function (x) { return x.title; });
+      h += '<div class="note nw-warn nw-bnote">' + esc(list(gt)) + (gt.length === 1 ? ' is' : ' are') +
+        ' no longer a live part of the product, so ' + (gt.length === 1 ? 'it is' : 'they are') + ' left out of this change.</div>';
     }
+    nested.forEach(function (x) {   // a change drops only top-level parts; a nested one goes with its parent
+      h += '<div class="note nw-warn nw-bnote">' + esc(x.title) + ' is part of ' + esc(x.parent) + ' and is dropped with it, not on its own.</div>';
+    });
     return h;
   }
 

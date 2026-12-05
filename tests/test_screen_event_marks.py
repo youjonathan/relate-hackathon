@@ -145,3 +145,18 @@ def test_everything_from_the_server_is_escaped():
     res = research(report([mark("c-match", "line-2", BAD, BAD, BAD)]))
     s = go(res=res)["screen"]
     assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 3
+
+
+def test_an_earlier_signed_mark_that_no_longer_fits_is_named_before_confirm(stub):
+    ans = answer(marks=[["c-cal", "line-1"], ["c-gone", "line-1"], ["s1", "item-1"]])
+    out = go(ans=ans)
+    t = text(out["screen"])
+    assert "1 earlier mark left out of the new list because the part, step, line or item is no longer there: “c-gone” answering or showing “Usefulness”." in t
+    assert t.index("left out of the new list") < t.index("Confirm 2 marks")
+    body = drafted_body([("c-cal", "line-1"), ("c-match", "line-2"), ("s1", "item-1"), ("s2", "item-2")])
+    both = go([click("cm-confirm")], ans=ans, extra={"/api/answers/drafts": {"$status": 201, "$body": body}}, files=[stub])
+    assert ["c-gone", "line-1"] not in json.loads(both["posted"][0]["body"])["marks"]
+
+
+def test_no_left_out_line_when_every_earlier_mark_fits():
+    assert "left out of the new list" not in text(go()["screen"])
