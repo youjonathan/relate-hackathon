@@ -44,6 +44,7 @@ REPO = start.REPO
 TEAM_KINDS = start.TEAM_KINDS
 JOIN_SCRIPT = REPO / "join"
 CODE_PREFIX = "rj1"            # "rj" and the format version
+GIT_CODE_PREFIX = "rj2"        # a code that also carries the transport (git) and the repo address
 NAME_MAX = 23                  # a copy name here: "<name>-helper" is then a name `gatekeeper.session` can play back
 HELPER_SUFFIX = start.HELPER_SUFFIX
 WAIT_SECONDS = 20 * 60         # how long either command waits for the other machine (--wait-seconds)
@@ -156,12 +157,19 @@ def script_line(home: Path | None = None) -> str:
     return "~/" + shlex.quote(str(rel)) if str(rel) != "." else shlex.quote(str(JOIN_SCRIPT))
 
 
-def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str) -> str:
+def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str,
+              repo: str | None = None) -> str:
     """`rj1.<owner public key, base64url>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`:
-    plain text, nothing secret. The last four characters catch a mistyped or cut code."""
+    plain text, nothing secret. The last four characters catch a mistyped or cut code. With `repo` (git mode)
+    the code is `rj2.` and the invite part reads `<invite id>:git:<repo address, base64url>`: the same six
+    parts, so a reader that knows only rj1 refuses it by its version, in plain words."""
     raw = keys._raw(owner_public)
     key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite])
+    if repo is None:
+        body = ".".join([CODE_PREFIX, key, kinds_sha256, copy_name, invite])
+    else:
+        where = base64.urlsafe_b64encode(repo.encode("utf-8")).decode("ascii").rstrip("=")
+        body = ".".join([GIT_CODE_PREFIX, key, kinds_sha256, copy_name, f"{invite}:git:{where}"])
     return f"{body}.{_checksum(body)}"
 
 
@@ -171,13 +179,27 @@ def parse_code(text: str) -> dict:
                     "(it starts rj1.). Nothing was made")
     if len(parts) != 6 or not parts[0].startswith("rj"):
         raise bad
-    if parts[0] != CODE_PREFIX:
+    if parts[0] not in (CODE_PREFIX, GIT_CODE_PREFIX):
         raise JoinError("this code is from a different version of join; ask the owner for a new code made by "
                         "the same commit as this repo. Nothing was made")
     if parts[5] != _checksum(".".join(parts[:5])):
         raise JoinError("the code does not check out (a character is wrong or missing); copy it again from the "
                         "owner. Nothing was made")
-    _prefix, key, kinds_sha, name, invite = parts[:5]
+    prefix, key, kinds_sha, name, invite = parts[:5]
+    repo = None
+    if prefix == GIT_CODE_PREFIX:
+        invite, colon, rest = invite.partition(":git:")
+        try:
+            repo = base64.urlsafe_b64decode(rest + "=" * (-len(rest) % 4)).decode("utf-8") if colon and rest else None
+            if repo is not None:
+                start.check_git_address(repo)
+        except (binascii.Error, ValueError):
+            raise bad from None
+        except StartError:
+            raise JoinError("the repo address in the code is not one this can use; ask the owner for a new "
+                            "code. Nothing was made") from None
+        if repo is None:
+            raise bad
     try:
         raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
         owner = Ed25519PublicKey.from_public_bytes(raw)
@@ -186,7 +208,7 @@ def parse_code(text: str) -> dict:
     if not HEX64.fullmatch(kinds_sha) or not HEX16.fullmatch(invite):
         raise bad
     return {"owner_public": owner, "owner_b64": keys.public_key_b64(owner), "kinds_sha256": kinds_sha,
-            "copy": check_name(name), "invite": invite}
+            "copy": check_name(name), "invite": invite, "transport": "git" if repo else "folder", "repo": repo}
 
 
 # ---- slips in the shared folder ----------------------------------------------------------------------
@@ -415,7 +437,8 @@ def person_slip_matches(copy: Copy, name: str, data: dict) -> bool:
             and len(book.history(data["person"])) == 1)
 
 
-def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data: dict, fingerprint: str | None = None):
+def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data: dict, fingerprint: str | None = None,
+                       git_url: str | None = None):
     """The owner's side of a request for a GitHub person: refuse a name in use, read the login's `Relate `
     key from GitHub, show its fingerprint and ask the owner to compare it by voice, video or in person,
     warn when the login cannot reach the project's repo. Returns the unsigned GitHub-form slip text (None
@@ -434,6 +457,8 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     need_terminal("check the key's fingerprint")
     try:
         user = githubkeys.read_user(data["github"])
+        if git_url is not None:
+            start.admit_collaborator(user.login, git_url)   # git mode: a collaborator of the repo, or not admitted
         found = githubkeys.read_relate_keys(user.login)
         if not found:
             raise JoinError(f"{user.login} has no Relate key on GitHub; {person} signs in with GitHub in the "
@@ -445,7 +470,8 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     say(f"The key's fingerprint:  {chosen.fingerprint}")
     if ask(githubadmit.FINGERPRINT_QUESTION.format(name=person)).lower() not in ("yes", "y"):
         raise JoinError("Not confirmed. Nothing was admitted.")
-    start.warn_repo_access(user.login, start.project_of(Path.cwd()))
+    if git_url is None:
+        start.warn_repo_access(user.login, start.project_of(Path.cwd()))
     try:
         text = slips.github_slip_text(person, data["person_key"], name, user.login, user.id, chosen.key, 1,
                                       copy.kinds)
@@ -477,6 +503,11 @@ def cmd_invite(args) -> int:
     start.check_owner_key(key_path)
     if not start.check_copy(home, saved["copy"], pub_path):
         raise JoinError(f"{home.copy} holds no copy; nothing was made")
+    git_url = saved.get("git_url") if saved.get("share") == "git" else None
+    if saved.get("share") == "git" and (not git_url or start.bridge_pid(home) is None):
+        raise JoinError(f"this kit shares through git, but its bridge is not running, so the request could not "
+                        f"reach this machine. Run {shlex.quote(str(start.START_SCRIPT))} again (it starts the "
+                        "bridge again), then this. Nothing was made")
     copy = Copy.open(home.copy)
     state = read_owner_state(home)
     name = pick_name(args, home, saved, copy, state)
@@ -502,7 +533,7 @@ def cmd_invite(args) -> int:
         home.root.mkdir(parents=True, exist_ok=True)
         write_json(home.join, state)
     invite = entry["invite"]
-    code = make_code(copy.owner_public_key, kinds_sha, name, invite)
+    code = make_code(copy.owner_public_key, kinds_sha, name, invite, git_url)
 
     if person_only:
         say(f"{name} is already admitted as a machine; its request now also asks to admit a person.")
@@ -516,7 +547,12 @@ def cmd_invite(args) -> int:
             "name and an invite number. Give it to the other machine yourself, straight from you (a chat message "
             "or typed in). Whoever controls the code chooses which owner the new machine trusts, so a code that "
             "came from anywhere else must not be used.")
-        say(f"Everything else travels through the shared folder ({home.shared}), by the bridge or any synced folder.")
+        if git_url is not None:
+            say(f"The code also holds the repo address ({git_url}); the machine must run this in a clone of that "
+                f"repo. Everything else travels on the branches relate/* of that repo, by the bridge (it keeps "
+                f"{home.shared} in step).")
+        else:
+            say(f"Everything else travels through the shared folder ({home.shared}), by the bridge or any synced folder.")
         say(f"Waiting for {name}'s request. Press Ctrl-C to stop; `join invite --name {name}` carries on.")
 
     raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds)
@@ -534,7 +570,7 @@ def cmd_invite(args) -> int:
                         f"join again, then `join invite --name {name}`.")
     person_text, github_user = None, None
     if "github" in data:
-        person_text, github_user = github_person_slip(copy, home, state, name, data, args.key_fingerprint)
+        person_text, github_user = github_person_slip(copy, home, state, name, data, args.key_fingerprint, git_url)
     again = read_small(home.requests / f"{name}.json")
     if again != raw:
         raise JoinError(f"The request from {name} changed while you were answering, so nothing was admitted. Run "
@@ -709,14 +745,32 @@ def cmd_join(args) -> int:
         raise JoinError("This repo's kinds/team.toml is not the owner machine's: run the same commit as the owner's "
                         "machine, then run this again. Nothing was made")
     project = start.project_of(Path.cwd())
+    git = code["transport"] == "git"
+    if git:   # the code is for the owner's repo: the project here must be a clone of it
+        try:
+            origin = start.project_origin(project)
+        except StartError:
+            origin = None
+        if origin is None or not start.same_repo(origin, code["repo"]):
+            raise JoinError(f"this code is for the repo {code['repo']}, but this project folder's origin is "
+                            f"{origin or 'not set'}; run join in a clone of that repo. Nothing was made")
     home = joiner_home(args, project)
     saved = read_json(home.join)
     if saved is not None and saved.get("role") != "joiner":
         raise JoinError(f"{home.join} is not a joining machine's file; nothing was changed")
     if saved and saved.get("project") != str(project):
         raise JoinError(f"{home.root} belongs to the project at {saved.get('project')}; nothing was changed")
+    if saved and (saved.get("share") or "folder") != code["transport"]:
+        raise JoinError(f"this machine joined through {'git' if saved.get('share') == 'git' else 'a folder'}, "
+                        f"and this code is for {'git' if git else 'a folder'}; nothing was changed. Use --home "
+                        "with a new folder")
     name, helper = code["copy"], code["copy"] + HELPER_SUFFIX
     copy_exists = check_existing_copy(home, code)
+    home_id = None
+    if git:   # fetch first: a copy name another home already uses on the remote is refused, before anything is made
+        home_id = (saved or {}).get("home_id") or start.new_home_id()
+        start.check_copy_name_free(code["repo"], name, home_id,
+                                   "Ask the owner for a new code with another --name.", first=saved is None)
     person = person_for(args, saved, name)
     login = args.github
     if saved and saved.get("github") and login is not None and login.lower() != saved["github"].lower():
@@ -765,6 +819,8 @@ def cmd_join(args) -> int:
              "owner_key_id": keys.key_id(code["owner_public"])}
     if login is not None:
         state["github"] = login
+    if git:
+        state.update(share="git", home_id=home_id, git_url=code["repo"], git_store=str(home.plan))
     if saved != state:
         write_json(home.join, state)
     say(f"Tell the owner this machine's key id: {group4(key_id)}")
@@ -773,6 +829,14 @@ def cmd_join(args) -> int:
             "the owner can tell if any of them was changed on the way.)")
         say(f"Open the desktop app on this Mac and sign in with GitHub as {login}. The owner will read your key's "
             "fingerprint to you by voice, video or in person; check it matches the one the app shows.")
+
+    # -- git mode: the bridge, before this machine waits for its slips (the request and the slips travel by it) --
+    bridge = None
+    if git:
+        bridge = start.bridge_pid(home)
+        if bridge is None:
+            bridge = start.start_bridge(home, name, home_id, code["repo"])
+            say(f"Started the bridge to {code['repo']} (process id {bridge}).")
 
     # -- the owner's slip for this machine's helper --
     again = f"{shlex.quote(str(JOIN_SCRIPT))} {args.code.strip()}" + (f" --home {shlex.quote(str(home.root))}" if args.home else "")
@@ -803,6 +867,8 @@ def cmd_join(args) -> int:
     say(f"Ready. The machine {name} has joined the team's record for {person}.")
     say(f"  The copy folder: {home.copy}")
     say(f"  up (gatekeeper): running, process id {up}")
+    if bridge is not None:
+        say(f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of {code['repo']}")
     say(f"  Hooks:           {have} of {len(rows)} working folders of {project}, in {mode} mode")
     say(f"  Logs:            {home.logs}")
     say(f"To stop it (from any folder): {stop}")
@@ -816,11 +882,18 @@ def own_slip_state_quiet(copy: Copy, helper: str, helper_b64: str, github: dict 
 
 
 def cmd_stop(args) -> int:
-    """Stop this machine's `up` by the rule in CLAUDE.md, and nothing else."""
+    """Stop this machine's `up` (and, in git mode, its bridge) by the rule in CLAUDE.md, and nothing else."""
     project = start.project_of(Path.cwd())
     home = JoinHome(Path(args.home).expanduser().resolve() if args.home else start.default_home(project))
     if not home.root.is_dir():
         raise JoinError(f"nothing was started with this --home ({home.root}); nothing to stop")
+    code = stop_up(home)
+    if home.bridge.exists():
+        code = max(code, start.stop_bridge(home, "bridge"))
+    return code
+
+
+def stop_up(home: JoinHome) -> int:
     try:
         state = read_json(home.copy / "state.json")
     except StartError as e:

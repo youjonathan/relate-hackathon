@@ -19,11 +19,13 @@ import json
 import math
 import os
 import re
+import secrets
 import shlex
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 from dataclasses import dataclass
@@ -40,6 +42,7 @@ from .schema import COPY_NAME_MAX
 REPO = Path(__file__).resolve().parents[2]
 TEAM_KINDS = REPO / "kinds" / "team.toml"
 START_SCRIPT = REPO / "start"
+BRIDGE_SCRIPT = REPO / "tools" / "shared-bridge" / "bridge.py"
 FIRST_PORT = 8770
 LAST_PORT = 8870
 DEFAULT_MODE = "tell"
@@ -94,6 +97,8 @@ class Home:
     logs = property(lambda s: s.root / "logs")
     state = property(lambda s: s.root / "start.json")
     page = property(lambda s: s.root / "pageserver.json")
+    bridge = property(lambda s: s.root / "bridge.json")   # git mode: the bridge's process id
+    plan = property(lambda s: s.root / "plan.git")        # git mode: the bridge's bare repository
 
 
 def read_json(path: Path) -> dict | None:
@@ -150,6 +155,20 @@ def page_pid(home: Home) -> int | None:
         return None
     cmd = command_of(state.get("pid"))
     ok = cmd and f"gatekeeper.pageserver {home.copy} --port {state.get('port')}" in cmd
+    return state["pid"] if ok else None
+
+
+def bridge_pid(home: Home) -> int | None:
+    """The git-mode bridge's process id, by the same rule, from `bridge.json` in the home: the file says
+    up and `ps` shows `bridge.py` with this home's git store."""
+    try:
+        state = read_json(home.bridge)
+    except StartError:
+        return None
+    if not state or state.get("up") is not True:
+        return None
+    cmd = command_of(state.get("pid"))
+    ok = cmd and "bridge.py" in cmd and f"--git-store {home.plan} " in cmd + " "
     return state["pid"] if ok else None
 
 
@@ -675,6 +694,13 @@ SWITCH_WARNING = ("Switch only after every copy of this project shows {person}'s
                   "had not read it. Every copy must also run the code that knows GitHub slips. ")
 
 
+def repo_of_url(url: str) -> str | None:
+    """OWNER/REPO when `url` is a GitHub address (github.com); None otherwise."""
+    m = re.fullmatch(r"(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                     r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?", (url or "").strip())
+    return f"{m[1]}/{m[2]}" if m else None
+
+
 def project_repo(project: Path) -> str | None:
     """OWNER/REPO of the project's GitHub repo, from the project folder's `origin` when it is on
     github.com; None otherwise."""
@@ -685,9 +711,7 @@ def project_repo(project: Path) -> str | None:
         return None
     if done.returncode != 0:
         return None
-    m = re.fullmatch(r"(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
-                     r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?", done.stdout.strip())
-    return f"{m[1]}/{m[2]}" if m else None
+    return repo_of_url(done.stdout)
 
 
 def warn_repo_access(login: str, project: Path) -> None:
@@ -701,8 +725,241 @@ def warn_repo_access(login: str, project: Path) -> None:
         say(f"Note: could not check whether {login} can reach {repo}.")
 
 
+# ---- git mode: the team's plan on branches of the project's own repository (docs/sync.md) ---------
+
+HOME_LINE = re.compile(r"relate-home ([A-Za-z0-9_-]{8,64})")   # the first line of every commit the bridge pushes
+
+
+def check_git_address(url: str) -> str:
+    """The repo address the bridge will use, or a StartError in plain words (the bridge refuses the same ones)."""
+    if not url or url.startswith("-") or re.search(r"[\s\x00-\x1f]", url):
+        raise StartError("the repo address is not one this can use (empty, or with spaces or a leading dash); "
+                         "nothing was made")
+    if re.match(r"(?i)(https?|git|ftp)://[^/]*@", url) or re.match(r"(?i)ssh://[^/@]*:[^/@]*@", url):
+        raise StartError("the repo address holds a login or a password (user@ or user:token@); the bridge uses "
+                         "your own git login, so set the project's origin to the plain address and run again. "
+                         "Nothing was made")
+    return url
+
+
+def repo_key(url: str) -> str:
+    """A form of a repo address that two spellings of the same repo share: github.com addresses by
+    lowercase OWNER/REPO, any other by its path or text without a trailing `.git` or slash."""
+    if (repo := repo_of_url(url)) is not None:
+        return "github.com/" + repo.lower()
+    text = url.strip()
+    if text.startswith("file://"):
+        text = text[len("file://"):]
+    if text.startswith("/"):
+        with contextlib.suppress(OSError):
+            text = str(Path(text).resolve())
+    return re.sub(r"(?:\.git)?/*\Z", "", text)
+
+
+def same_repo(a: str, b: str) -> bool:
+    return repo_key(a) == repo_key(b)
+
+
+def project_origin(project: Path) -> str:
+    """The project folder's `origin` address, read once; a StartError when there is none."""
+    try:
+        done = subprocess.run(["git", "-C", str(project), "remote", "get-url", "origin"],
+                              capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    if done is None or done.returncode != 0 or not done.stdout.strip():
+        raise StartError(f"the project folder {project} has no `origin` remote, and git mode shares the plan "
+                         "through the project's own repository. Add the repo's address (git remote add origin "
+                         "ADDRESS) and run again, or leave out --share git to use a shared folder. Nothing was made")
+    return check_git_address(done.stdout.strip())
+
+
+def git_env() -> dict:
+    """The environment for the few git commands here: never a prompt, no hooks from a template, the
+    person's own ssh command kept (else ssh in batch mode, as the bridge does)."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file:https:http:ssh:git")
+    if "GIT_SSH_COMMAND" not in env:
+        try:
+            have = subprocess.run(["git", "config", "--get", "core.sshCommand"], capture_output=True,
+                                  timeout=10, stdin=subprocess.DEVNULL, env=env).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            have = b""
+        if not have:
+            env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=10"
+    return env
+
+
+def last_line(text: bytes) -> str:
+    lines = [x.strip() for x in text.decode("utf-8", "replace").splitlines() if x.strip()]
+    keep = [x for x in lines if x.startswith(("remote:", "fatal:", "error:"))] or lines
+    return (keep[-1] if keep else "no answer")[:200]
+
+
+def remote_relate_branches(url: str) -> dict[str, str]:
+    """`relate/<copy>` branch name (the part after `relate/`) -> commit id, by `git ls-remote`; a
+    StartError, one plain line, when the remote does not answer."""
+    try:
+        done = subprocess.run(["git", "ls-remote", "--heads", "--", url, "refs/heads/relate/*"],
+                              capture_output=True, timeout=60, stdin=subprocess.DEVNULL, env=git_env())
+    except (OSError, subprocess.SubprocessError) as e:
+        raise StartError(f"cannot reach {url} ({type(e).__name__}); nothing was made. Check the address and "
+                         "your git login (the one you use to push to it), then run again") from None
+    if done.returncode != 0:
+        raise StartError(f"cannot reach {url} ({last_line(done.stderr)}); nothing was made. Check the address "
+                         "and your git login (the one you use to push to it), then run again")
+    found = {}
+    for line in done.stdout.decode("utf-8", "replace").splitlines():
+        sha, _, ref = line.partition("\t")
+        if ref.startswith("refs/heads/relate/") and re.fullmatch(r"[0-9a-f]{40}", sha):
+            found[ref[len("refs/heads/relate/"):]] = sha
+    return found
+
+
+def branch_home_id(url: str, copy_name: str) -> str | None:
+    """The home id named by the last commit of the remote's `relate/<copy_name>` (the bridge's first
+    line, `relate-home <id>`); None when the branch cannot be read or its last commit names no home.
+    Read by fetching only that branch into a store that is thrown away."""
+    folder = tempfile.mkdtemp(prefix="relate-branch-")
+    try:
+        env = git_env()
+        base = ["git", "--git-dir", folder, "-c", "core.hooksPath=/dev/null"]
+        subprocess.run(["git", "init", "--bare", "-q", "--template=", folder], capture_output=True,
+                       timeout=30, stdin=subprocess.DEVNULL, env=env, check=True)
+        got = subprocess.run([*base, "fetch", "-q", "--no-tags", "--depth=1", "--", url,
+                              f"+refs/heads/relate/{copy_name}:refs/relate-check"],
+                             capture_output=True, timeout=120, stdin=subprocess.DEVNULL, env=env)
+        if got.returncode != 0:
+            return None
+        subject = subprocess.run([*base, "log", "-1", "--format=%s", "refs/relate-check"], capture_output=True,
+                                 text=True, timeout=30, stdin=subprocess.DEVNULL, env=env).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    m = HOME_LINE.fullmatch(subject)
+    return m[1] if m else None
+
+
+def check_copy_name_free(url: str, copy_name: str, home_id: str, advice: str, first: bool = True) -> None:
+    """Fetch first: refuse, in plain words, to make a copy whose `relate/<copy_name>` branch is on the
+    remote with a last commit that names another home. `first`: this is the first run in this home, so a
+    remote that does not answer stops the run with nothing made; later it is only said (work stays local)."""
+    try:
+        heads = remote_relate_branches(url)
+    except StartError as e:
+        if first:
+            raise
+        say(f"Note: {str(e).split('; nothing was made')[0]}; carrying on, the bridge catches up when it is back.")
+        return
+    if copy_name not in heads:
+        return
+    other = branch_home_id(url, copy_name)
+    if other is not None and other != home_id:
+        raise StartError(f"the copy name {copy_name} is already in use on {url}: its branch relate/{copy_name} was "
+                         f"last pushed by another home (id {other[:8]}), so a second home with the same name "
+                         f"would fight it. {advice} Nothing was made")
+
+
+def new_home_id() -> str:
+    return secrets.token_hex(12)
+
+
+def kit_python() -> Path:
+    py = REPO / ".venv" / "bin" / "python"
+    return py if py.exists() else Path(sys.executable)
+
+
+def start_bridge(home: Home, copy_name: str, home_id: str, url: str) -> int:
+    """Start the bridge in git mode (`tools/shared-bridge/bridge.py`, with the kit's `.venv` Python) for this
+    home's copy; its process id is kept at once in `bridge.json`. A StartError, with the log's last lines, when it
+    does not come up."""
+    log_path = home.logs / "bridge-out.log"
+    offset = log_path.stat().st_size if log_path.exists() else 0
+    py = str(kit_python())
+    proc = spawn([py, "-u", str(BRIDGE_SCRIPT), str(home.shared), f"git:{url}", "--mine", copy_name,
+                  "--git-store", str(home.plan), "--home-id", home_id, "--owner-pub", str(home.copy / "owner.pub"),
+                  "--python", py, "--log", str(home.logs / "bridge.log")], log_path, home.root)
+    record = {"up": True, "pid": proc.pid, "store": str(home.plan), "url": url, "log": str(log_path)}
+    write_json(home.bridge, record)
+
+    def give_up() -> None:
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.terminate()
+            with contextlib.suppress(subprocess.SubprocessError):
+                proc.wait(timeout=30)
+        with contextlib.suppress(OSError):
+            write_json(home.bridge, {**record, "up": False})
+
+    try:
+        ok = wait_until(lambda: proc.poll() is not None or f"pid {proc.pid}" in log_tail(log_path, offset, 50), 60)
+    except BaseException:
+        give_up()
+        raise
+    if proc.poll() is not None or not ok:
+        give_up()
+        raise StartError(f"the bridge did not start (log: {log_path}): {log_tail(log_path, offset)}")
+    return proc.pid
+
+
+def stop_bridge(home: Home, label: str = "The bridge") -> int:
+    """Stop this home's bridge by the stop rule (`bridge_pid`, then SIGTERM); 0, or 1 when something was
+    not as the file says, said plainly."""
+    try:
+        state = read_json(home.bridge)
+    except StartError as e:
+        say(f"{label}: {e}; stopped nothing of it")
+        return 1
+    if not state or state.get("up") is not True:
+        say(f"{label}: not running (its file does not say it is up).")
+        return 0
+    pid = bridge_pid(home)
+    if pid is None:
+        say(f"{label}: its file says it is up, but process {state.get('pid')} is not the bridge running on "
+            f"{home.plan}; stopped nothing of it. If it died, run the start or join command again.")
+        return 1
+    try:
+        os.kill(pid, 15)
+    except ProcessLookupError:
+        pass
+    except OSError as e:
+        say(f"{label}: could not stop process id {pid} ({e.strerror or e}); stopped nothing more of it.")
+        return 1
+    if not wait_until(lambda: pid_gone(pid), 90):
+        say(f"{label}: sent it a stop (process id {pid}) but it is still running; stopped nothing more of it.")
+        return 1
+    with contextlib.suppress(OSError):
+        write_json(home.bridge, {**state, "up": False})
+    say(f"{label}: stopped (process id {pid}).")
+    return 0
+
+
+def admit_collaborator(login: str, url: str) -> None:
+    """The collaborator rule of git mode: a login is admitted only if GitHub says it is a collaborator of
+    the repo the plan travels on (`gh api repos/OWNER/REPO/collaborators/LOGIN` answers 204). Not on
+    github.com: no check, said. No `gh` logged in (or no answer): one plain line, and only a typed yes
+    carries on."""
+    repo = repo_of_url(url)
+    if repo is None:
+        say(f"The repo {url} is not on github.com, so the check that {login} is a collaborator of it was not made.")
+        return
+    reach = githubkeys.check_repo_access(login, repo)
+    if reach is True:
+        return
+    if reach is False:
+        raise StartError(f"GitHub says {login} is not a collaborator of {repo}, the repo the team's plan travels "
+                         f"on, so {login} cannot be admitted. Add {login} to the repo's collaborators first, "
+                         "then run this again. Nothing was changed")
+    need_terminal("answer whether to carry on without the collaborator check")
+    say(f"The check that {login} is a collaborator of {repo} could not be made (no `gh` logged in, or GitHub "
+        "did not answer).")
+    if ask("Admit them without it? Only a typed yes carries on (yes/no) ").lower() != "yes":
+        raise StartError(f"Not admitted: {login}'s place on {repo} was not checked. Nothing was changed. Log in "
+                         "with `gh auth login` and run this again, or answer yes")
+
+
 def github_slip_job(copy: Copy, project: Path, person: str, login: str, current,
-                    fingerprint: str | None = None) -> bytes | None:
+                    fingerprint: str | None = None, git_url: str | None = None) -> bytes | None:
     """The GitHub-form slip to sign for `person`, or None when nothing is to change. `current` is
     the person's installed slip: none (a new person, version 1), a passkey slip (an offer to
     switch: the next version with the same key and copy; yes only) or a GitHub slip (the same
@@ -722,6 +979,8 @@ def github_slip_job(copy: Copy, project: Path, person: str, login: str, current,
             raise StartError("Not switched. Nothing was changed.")
     try:
         user = githubkeys.read_user(login)
+        if git_url is not None:
+            admit_collaborator(user.login, git_url)   # git mode: a collaborator of the repo, or not admitted
         found = githubkeys.read_relate_keys(user.login)
         if not found:
             raise StartError(f"{user.login} has no Relate key on GitHub; sign in with GitHub in the desktop "
@@ -733,7 +992,8 @@ def github_slip_job(copy: Copy, project: Path, person: str, login: str, current,
     say(f"The key's fingerprint:  {chosen.fingerprint}")
     if ask(GITHUB_FINGERPRINT_QUESTION).lower() not in ("yes", "y"):
         raise StartError("Not confirmed. Nothing was admitted.")
-    warn_repo_access(user.login, project)
+    if git_url is None:
+        warn_repo_access(user.login, project)
     try:
         plan = githubadmit.plan_github_slip(copy, person, user.login, user.id, chosen.key)
         githubadmit.keep_new_carrier(copy, person, plan)   # kept before the slip is signed; a run stopped here is carried on from
@@ -1139,7 +1399,8 @@ def next_step_line(has: bool | None) -> str:
     return "Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you."
 
 
-def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str | None = None) -> list[str]:
+def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str | None = None,
+                  bridge: int | None = None) -> list[str]:
     copy_root = home.copy
     have = sum(1 for r in rows if r["installed"])
     try:
@@ -1158,6 +1419,8 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         *app,
         f"  up (gatekeeper): running, process id {up}",
         f"  Page server:     running, process id {page}",
+        *([f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of "
+           f"{state['git_url']}"] if bridge is not None else []),
         f"  The copy folder: {copy_root}",
         f"  Hooks:           {have} of {len(rows)} working folders of {state['project']}, in {state['mode']} mode",
         *([f"  Codex hooks:     {sum(1 for r in rows if (r.get('codex') or {}).get('installed'))} of {len(rows)} "
@@ -1218,6 +1481,8 @@ def stop_everything(home: Home) -> int:
         if label == "The page server":
             write_json(home.page, {**state, "up": False})
         say(f"{label}: stopped (process id {pid}).")
+    if home.bridge.exists():   # git mode: the bridge, stopped by the same rule
+        problems += stop_bridge(home)
     return 1 if problems else 0
 
 
@@ -1241,6 +1506,13 @@ def stop_up(home: Home) -> None:
 
 
 # ---- the run -----------------------------------------------------------------------------------------
+
+def _origin_now(project: Path) -> str | None:
+    try:
+        return project_origin(project)
+    except StartError:
+        return None
+
 
 def run(args) -> int:
     project = project_of(Path.cwd())
@@ -1275,6 +1547,12 @@ def run(args) -> int:
     if args.github is not None and not githubkeys.is_login(args.github):
         raise StartError(f"{args.github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens); "
                          "nothing was changed")
+    share = args.share or (saved or {}).get("share") or "folder"
+    if saved and args.share and args.share != (saved.get("share") or "folder"):
+        raise StartError(f"this project's kit shares through {'git' if saved.get('share') == 'git' else 'a folder'}, "
+                         f"so --share {args.share} cannot be used with it; nothing was changed. To change, "
+                         "start a new kit with a new --home")
+    git = share == "git"
     key_path = key_path or Path(saved["key"] if saved else default_key_path())
     mode = args.mode or (saved or {}).get("mode") or DEFAULT_MODE
     copy_name = f"{person}{COPY_SUFFIX}"
@@ -1298,6 +1576,20 @@ def run(args) -> int:
     pub_path = key_path.parent / "owner.pub"
     copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
     upgrade = pending_upgrade(home) if copy_exists else None
+    git_url = home_id = None
+    if git:   # read the origin once, show it, keep it; fetch first and refuse a copy name another home uses
+        if saved:
+            git_url, home_id = saved["git_url"], saved["home_id"]
+            if (now := _origin_now(project)) is not None and not same_repo(now, git_url):
+                say(f"Note: the project's origin is now {now}; this kit keeps sharing through {git_url}.")
+        else:
+            git_url, home_id = project_origin(project), new_home_id()
+        check_copy_name_free(git_url, copy_name, home_id,
+                             "Start again with another name (--person NAME), or ask whoever uses it to stop.",
+                             first=saved is None)
+        if not saved:
+            say(f"Git mode: the team's plan will travel on branches named relate/<copy> of the project's own "
+                f"repository, {git_url} (its `origin`, read once and kept). Anyone who can read that repo can read the plan.")
     page_running = page_pid(home)
     if saved:
         port = saved["port"]
@@ -1321,6 +1613,8 @@ def run(args) -> int:
     state = {"version": 1, "project": str(project), "person": person, "copy": copy_name, "helper": helper,
              "port": port, "key": str(key_path), "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared)}
+    if git:
+        state.update(share="git", home_id=home_id, git_url=git_url, git_store=str(home.plan))
     for kept in ("say_back_sentence", "say_back_sentence_agents", "codex_hooks"):
         if saved and saved.get(kept):
             state[kept] = saved[kept]
@@ -1349,7 +1643,8 @@ def run(args) -> int:
     if args.github is not None:
         if person_slip is None or person_slip.form == "passkey":
             check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
-        text = github_slip_job(copy, project, person, args.github, person_slip, args.key_fingerprint)   # None: same login, nothing to do
+        text = github_slip_job(copy, project, person, args.github, person_slip, args.key_fingerprint,
+                              git_url)   # None: same login, nothing to do
         if text is not None:
             jobs.append((person, text))
     elif person_slip is None:
@@ -1395,6 +1690,14 @@ def run(args) -> int:
         up = start_up(home, copy, helper)
         say(f"Started up for {helper} (process id {up}).")
 
+    # -- the bridge (git mode), after up --
+    bridge = None
+    if git:
+        bridge = bridge_pid(home)
+        if bridge is None:
+            bridge = start_bridge(home, copy_name, home_id, git_url)
+            say(f"Started the bridge to {git_url} (process id {bridge}).")
+
     # -- hooks --
     rows = hooks_step(project, home, state, person, mode)
 
@@ -1405,7 +1708,8 @@ def run(args) -> int:
         write_json(home.state, state)
 
     now = copy_mod.load_slipbook(copy)[0].current(person)
-    for line in closing_words(home, state, up, page_running, rows, now.github if now is not None and now.form == "github" else None):
+    for line in closing_words(home, state, up, page_running, rows, now.github if now is not None and now.form == "github" else None,
+                              bridge):
         say(line)
     return 0
 
@@ -1427,6 +1731,9 @@ def build_parser() -> argparse.ArgumentParser:
                    "offers to switch")
     p.add_argument("--key-fingerprint", metavar="FP", help="with --github: pick the Relate key with this "
                    "fingerprint (when the newest is older than 30 minutes, or there are several)")
+    p.add_argument("--share", choices=("folder", "git"), help="how copies swap records: a shared folder (default; "
+                   "the folder bridge or a synced folder) or git, on branches of the project's own repository "
+                   "(its origin; docs/sync.md); kept")
     p.add_argument("--no-open", action="store_true", help="do not open the browser; just print the address")
     p.add_argument("--wait-seconds", type=float, default=WAIT_PASSKEY_SECONDS, metavar="N",
                    help=f"how long to wait for your passkey (default {WAIT_PASSKEY_SECONDS})")
