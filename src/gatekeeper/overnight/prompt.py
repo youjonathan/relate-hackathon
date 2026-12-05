@@ -64,12 +64,18 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
     if claim_command:
         lines += ["", "First, before anything else, run this command exactly as written. It records that you are working on this part:",
                   claim_command]
+    if program == "codex":
+        limits = ("Your commands have no network at all, and you cannot write outside this folder. "
+                  "Pushing, deploying, sending anything, spending money and signing in are refused. "
+                  "The git login is not available to you. Each refused call goes to the person as a question.")
+    else:
+        limits = ("The commands you run cannot reach the network beyond the package registries, and you cannot write "
+                  "outside this folder. You may read web pages. Pushing, deploying, sending anything, spending money "
+                  "and signing in are refused. The git login is not available to you. Each refused call goes to the "
+                  "person as a question.")
     lines += [
         "",
-        "The commands you run cannot reach the network beyond the package registries, and you cannot write "
-        "outside this folder. You may read web pages. Pushing, deploying, sending anything, spending money "
-        "and signing in are refused. The git login is not available to you. Each refused call goes to the "
-        "person as a question.",
+        limits,
         "",
         "Some calls belong to a person, not to you. If any of these comes up, you do not decide it:",
         *PERSON_LIST,

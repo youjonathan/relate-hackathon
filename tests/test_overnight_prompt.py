@@ -1,0 +1,20 @@
+"""What a helper is told, per program."""
+from gatekeeper.overnight import prompt
+
+PART = {"id": "p1", "title": "Shift tables"}
+
+
+def text(program):
+    return prompt.helper_prompt(PART, {"sentence": "x", "signer": "Maya"}, program, "claim p1", "pytest -q", [])
+
+
+def test_a_claude_helper_is_told_about_the_registries_and_web_pages():
+    said = text("claude")
+    assert "beyond the package registries" in said and "You may read web pages." in said
+
+
+def test_a_codex_helper_is_told_its_commands_have_no_network_at_all():
+    said = text("codex")
+    assert "Your commands have no network at all" in said
+    assert "package registries" not in said and "read web pages" not in said
+    assert "Each refused call goes to the person as a question." in said

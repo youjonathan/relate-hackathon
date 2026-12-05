@@ -29,6 +29,8 @@ run.json:
      "stop_reason" (null|"stop-time"|"cap"|"no-parts"|"stopped"|"error"), "notes": [str],
      "stop_cause" (only with stop_reason "cap": "usage-cap" the person's cap, "claude-limit" or "codex-limit" a limit of the
                    program's own, as the summary says them),
+     "boot_at_start" (the laptop's boot time when the run started; a helper's left-over processes are stopped only
+                    while it is unchanged),
      "refs_at_start": {ref: commit} (every ref of the repo outside `refs/heads/overnight/<run id>/`, read at start),
      "ref_changes": [{"ref", "was" (commit|null), "now" (commit|null), "text"}] (refs that moved, appeared or went by the
                     stop; each is also a card),
@@ -43,6 +45,7 @@ helpers/<nn>/record.json:
      "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"stop-time"
                    |"dropped"|"claim-missing"|"checklist-failed"),
      "exit_code", "argv", "wip_commit", "merge": null|{"commit","at","tests_passed"},
+     "hooks_json_sha256" (a Codex helper: the hash of its worktree's `.codex/hooks.json` at start; a change stops it),
      "hooks_check_failed" (true on a Codex helper the hooks check refused: Codex is off for the night, the part is not skipped),
      "done_when" (only when the part had an accepted list and the helper finished):
          {"all_passed": bool, "items": [{"k", "item", "passed": true|false|null (no line), "proof"}]},

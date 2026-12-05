@@ -7,6 +7,7 @@ Which parts are running, finished, merged or skipped tonight is read from the he
 tick, so a helper started by `start_one` is seen by the loop."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,7 @@ from pathlib import Path
 
 from gatekeeper import hooks
 from gatekeeper import start as gk_start
+from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
 from . import cards, claude, codex, donewhen, merge, plan, power, procs, prompt, summary, usage, workspace
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
@@ -278,7 +280,7 @@ def cmd_start(args) -> int:
         "started_at": utc_now(), "runner_pid": None, "caffeinate_pid": None,
         "base_branch": integration["base_branch"], "base_commit": integration["base_commit"],
         "integration_branch": integration["branch"], "integration_worktree": str(integration["worktree"]),
-        "stopped_at": None, "stop_reason": None, "notes": notes,
+        "stopped_at": None, "stop_reason": None, "notes": notes, "boot_at_start": power.boot_time(),
         "refs_at_start": refs_of(kit.project, run_id)}
     write_json(run.run_json, data)
     write_json(run.demo_start, summary.demo_snapshot(kit, settings["idea"]))
@@ -290,6 +292,8 @@ def cmd_start(args) -> int:
           f"{_cap_text(cap)}, or when no parts are left.")
     for line in power.start_lines(power.on_battery()):
         print(line)
+    if settings["test"]:
+        print("The test command runs offline, in a fresh copy of the code.")
     for line in notes:
         print(f"Note: {line}.")
     print(f"The run's folder: {root}")
@@ -313,8 +317,9 @@ def _detach(root: Path) -> int:
     env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env["DO_NOT_TRACK"] = "1"
     env["RELATE_NO_BROWSER"] = "1"
+    env["PYTHONSAFEPATH"] = "1"  # the runner loads no module from its working folder
     with open(root / "runner.txt", "ab") as out:
-        proc = subprocess.Popen([sys.executable, "-m", "gatekeeper.overnight", "_run", str(root)],
+        proc = subprocess.Popen([sys.executable, "-P", "-m", "gatekeeper.overnight", "_run", str(root)],
                                 stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env,
                                 start_new_session=True)
     end = time.monotonic() + START_WAIT
@@ -471,7 +476,11 @@ class Night:
                   "done_when": (self.settings.get("done_when") or {}).get(part["id"], [])},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
+        digest = self.hooks_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)
+        if digest and not record.get("end_reason"):
+            record["hooks_json_sha256"] = digest
+            write_json(self.run.helper(n).record, record)
         if record.get("end_reason"):
             line = record.get("claim_line") or record["end_reason"]
             log(self.run, f"helper {n:02d} ({part['title']}): not started: {line}")
@@ -521,17 +530,45 @@ class Night:
             while time.monotonic() < end and procs.any_left(pid):
                 time.sleep(0.1)
 
+    def group_names_helper(self, record: dict) -> bool:
+        """True when some live process in the helper's group has a command line that names the helper's own
+        folder or worktree: the proof the group is the helper's and not another program's after an id was reused."""
+        pid = record.get("pid")
+        needles = set()
+        for path in (self.run.helper(int(record["n"])).root, Path(record.get("worktree") or "")):
+            if str(path) not in ("", "."):
+                needles.add(str(path))
+                needles.add(str(path.resolve()))
+        out = subprocess.run(["ps", "-axww", "-o", "pgid=,stat=,command="], capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            parts = line.split(None, 2)
+            if len(parts) == 3 and parts[0] == str(pid) and not parts[1].startswith("Z") \
+                    and any(needle in parts[2] for needle in needles):
+                return True
+        return False
+
     def stop_leftovers(self, record: dict) -> None:
-        """Stops what a helper left in its process group when it ended (a server it started): a group that
-        still has members cannot have had its id reused, so it is the helper's. Not touched when the group's
-        leader is alive and is not the stamp wrapper (an id another program took after the group emptied)."""
+        """Stops what a helper left in its process group when it ended (a server it started). Only when the
+        group still has members, the leader (when alive) is the stamp wrapper, the laptop has not restarted
+        since the run started (an id could be another program's after a restart) and some live member's command
+        line names the helper's own folder or worktree. Anything else is left alone and the log says so."""
         pid = record.get("pid")
         if not isinstance(pid, int) or pid <= 1 or pid == os.getpid() or not procs.any_left(pid):
             return
+        n = int(record["n"])
         leader = procs.command_of(pid)
         if leader and STAMP not in leader:
             return
-        log(self.run, f"helper {int(record['n']):02d}: left processes running in its group {pid}; stopping them")
+        before, now = self.data.get("boot_at_start"), power.boot_time()
+        if not isinstance(before, (int, float)) or now is None or abs(now - before) > 2:
+            log(self.run, f"helper {n:02d}: process group {pid} was left running: the laptop restarted since the "
+                          "run started (or the boot time is unknown), so it may not be this helper's")
+            return
+        if not self.group_names_helper(record):
+            log(self.run, f"helper {n:02d}: process group {pid} was left running: no process in it names this "
+                          "helper's folder, so it was not signalled")
+            return
+        log(self.run, f"helper {n:02d}: left processes running in its group {pid}; stopping them")
         for sig, wait in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
             try:
                 os.killpg(pid, sig)
@@ -542,6 +579,44 @@ class Night:
                 time.sleep(0.1)
             if not procs.any_left(pid):
                 return
+
+    @staticmethod
+    def hooks_digest(worktree: Path) -> str | None:
+        try:
+            return hashlib.sha256((Path(worktree) / hooks.CODEX_SETTINGS).read_bytes()).hexdigest()
+        except OSError:
+            return None
+
+    def hook_tampered(self, record: dict) -> bool:
+        """True for a Codex helper whose worktree's `.relate-hook` (when it has one) is no longer the launcher's
+        own text, or whose `.codex/hooks.json` no longer matches the hash saved at its start. Codex runs hooks
+        outside its sandbox, so a launcher the helper wrote would run at the next hook event."""
+        if record.get("program") != "codex":
+            return False
+        worktree = Path(record["worktree"])
+        launcher = worktree / LAUNCHER_PATH
+        if launcher.exists() or launcher.is_symlink():
+            try:
+                if launcher.is_symlink() or launcher.read_bytes() != LAUNCHER.encode("utf-8"):
+                    return True
+            except OSError:
+                return True
+        saved = record.get("hooks_json_sha256")
+        return bool(saved) and self.hooks_digest(worktree) != saved
+
+    def tampered_card(self, record: dict) -> None:
+        n, part = int(record["n"]), record.get("part") or {}
+        text = f"Helper {n} changed the hook launcher in its folder, so it was stopped; its branch is not merged."
+        log(self.run, f"helper {n:02d} ({part.get('title', '')}): {text}")
+        cards.save(self.run, [cards._card(part, n, text, "`.relate-hook` or `.codex/hooks.json` in the helper's "
+                                          f"folder changed: {record.get('worktree')}", cards.NOT_ALLOWED,
+                                          "refused-call", None)])
+
+    def stop_tampered(self, record: dict) -> None:
+        """Stops a Codex helper that changed the hook launcher in its folder: ended "stopped", a card, no merge."""
+        self.tampered_card(record)
+        self.stop_group_of(record)
+        self.end_helper(record, "stopped")
 
     def check_refs(self) -> None:
         """Compares the repo's refs with `refs_at_start`: each ref outside the run's branches that moved, appeared
@@ -557,7 +632,8 @@ class Night:
                 continue
             old = f"it was {was[:10]}" if was else "it did not exist"
             new = is_now[:10] if is_now else "gone"
-            text = f"A helper changed {ref} ({old}, now {new}). Check it."
+            text = (f"{ref} moved during the night ({old}, now {new}): a helper or something else on this "
+                    "laptop moved it. Check it.")
             changes.append({"ref": ref, "was": was, "now": is_now, "text": text})
             cards.save(self.run, [cards._card({"id": "", "title": "the whole run"}, 0, text, text,
                                               cards.NOT_ALLOWED, "refused-call", None)])
@@ -566,13 +642,14 @@ class Night:
             self.data["ref_changes"] = changes
             self.save()
 
-    def end_helper(self, record: dict, reason: str) -> dict:
+    def end_helper(self, record: dict, reason: str, leftovers: bool = True) -> dict:
         """Records the end of a helper whose processes are gone: reason, cards, work in progress, merge."""
         n = int(record["n"])
         paths = self.run.helper(n)
         part = record.get("part") or {}
         done = read_json(paths.exit) or {}
-        self.stop_leftovers(record)
+        if leftovers:
+            self.stop_leftovers(record)
         record["end_reason"] = reason
         record["ended_at"] = utc_now()
         record["exit_code"] = done.get("code")
@@ -593,6 +670,9 @@ class Night:
             cards.save(self.run, [cards._card(
                 part, n, f"Helper {n} wrote the Claude token into {names}; they were not committed. Delete them.",
                 f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
+        if reason == "finished" and self.hook_tampered(record):
+            reason = record["end_reason"] = "stopped"
+            self.tampered_card(record)
         reason = self.check_done_when(record, reason)
         write_json(paths.record, record)
         log(self.run, f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
@@ -690,6 +770,9 @@ class Night:
     def watch(self, records: list[dict]) -> None:
         for record in [r for r in records if _is_running(r)]:
             n, part = int(record["n"]), record.get("part") or {}
+            if record.get("program") == "codex" and self.hook_tampered(record):
+                self.stop_tampered(record)
+                continue
             if record.get("program") == "codex" and n not in self.claim_ok:
                 seen, line = codex.claim_seen(self.context(record), record)
                 if seen is True:
@@ -869,6 +952,8 @@ def run_loop(run_root: Path) -> int:
     run = RunPaths(Path(run_root))
     night = Night(run)
     night.data["runner_pid"] = os.getpid()
+    if night.data.get("boot_at_start") is None:
+        night.data["boot_at_start"] = power.boot_time()
     night.save()
     night.data["caffeinate_pid"] = power.start_caffeinate(os.getpid())
     night.save()
@@ -1022,6 +1107,7 @@ def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
         n, pid = int(record["n"]), record["pid"]
         title = (record.get("part") or {}).get("title", "")
         command = procs.command_of(pid)
+        leave = False
         if STAMP in command and str(run.helper(n).root) in command:
             procs.stop_group(pid, STAMP)
             end = time.monotonic() + GROUP_WAIT
@@ -1031,11 +1117,12 @@ def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
         elif procs.any_left(pid):
             said = (f"Helper {n:02d} ({title}): process group {pid} is still there but its leader is not this "
                     "helper's wrapper, so it was left alone.")
+            leave = True
         else:
             said = f"Helper {n:02d} ({title}) had already gone."
         log(run, said)
         try:
-            night.end_helper(record, "stopped")
+            night.end_helper(record, "stopped", leftovers=not leave)
             if record.get("wip_commit"):
                 said += " Its work in progress is committed on its branch."
         except Exception as problem:

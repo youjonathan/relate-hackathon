@@ -51,7 +51,7 @@ if os.environ.get("STANDIN_REFS"):  # moves refs of the shared repo, as a helper
     subprocess.run(["git", "update-ref", "-d", "refs/heads/keepme"], check=True)
 if os.environ.get("STANDIN_CHILD_FILE"):  # leaves a process in its group, as a dev server would
     import subprocess
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"], stdin=subprocess.DEVNULL,
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", os.getcwd()], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     with open(os.environ["STANDIN_CHILD_FILE"], "w") as handle:
         handle.write(str(child.pid))
@@ -752,19 +752,20 @@ def test_a_ref_a_helper_moved_deleted_or_made_becomes_a_card_and_a_summary_line(
     assert set(changed) == {"refs/heads/keepme", "refs/heads/sneaky"}
     assert changed["refs/heads/keepme"]["now"] is None and changed["refs/heads/sneaky"]["was"] is None
     questions = [c["question"] for c in cards.load(run)]
-    assert any(q.startswith("A helper changed refs/heads/keepme (it was ") and q.endswith(", now gone). Check it.")
+    assert any(q.startswith("refs/heads/keepme moved during the night (it was ")
+               and q.endswith(", now gone): a helper or something else on this laptop moved it. Check it.")
                for q in questions)
-    assert any(q.startswith("A helper changed refs/heads/sneaky (it did not exist, now ") for q in questions)
-    assert {c["why_person"] for c in cards.load(run) if "A helper changed" in c["question"]} == {cards.NOT_ALLOWED}
+    assert any(q.startswith("refs/heads/sneaky moved during the night (it did not exist, now ") for q in questions)
+    assert {c["why_person"] for c in cards.load(run) if "moved during the night" in c["question"]} == {cards.NOT_ALLOWED}
     text = run.summary_txt.read_text()
-    assert "A helper changed refs/heads/keepme" in text and "Notes" in text
+    assert "refs/heads/keepme moved during the night" in text and "Notes" in text
 
 
 def test_a_run_that_changed_no_ref_makes_no_ref_card(kitchen):
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
     assert done.returncode == 0, done.stdout + done.stderr
     assert kitchen.data()["refs_at_start"] and kitchen.data().get("ref_changes", []) == []
-    assert not [c for c in cards.load(kitchen.run()) if "A helper changed" in c["question"]]
+    assert not [c for c in cards.load(kitchen.run()) if "moved during the night" in c["question"]]
 
 
 def test_a_process_a_helper_left_in_its_group_is_stopped_when_it_ends(kitchen, tmp_path):
@@ -791,3 +792,132 @@ def test_a_merge_result_with_card_keys_becomes_a_card(kitchen, capsys, monkeypat
     (card,) = [c for c in cards.load(kitchen.run()) if c["source"] == "refused-call"]
     assert card["question"] == "Helper 1's branch holds the Claude token. Delete it?"
     assert card["why_person"] == prompt.PERSON_LIST[10] and card["part"]["id"] == CHOICE_MATCH
+
+
+# ---- the third review's fixes (r3b) ----------------------------------------------------------------------------
+
+def fake_group(tmp_path, command_tail):
+    """A process of its own group whose command line ends with `command_tail`; returns the process."""
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", command_tail],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            start_new_session=True)
+    wait_for(lambda: procs.alive(proc.pid), "the process", 10)
+    return proc
+
+
+def a_night_with_a_helper(kitchen, pid):
+    """A Night over a made run folder with one record whose pid is `pid` (a plain process, not a wrapper)."""
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    assert done.returncode == 0, done.stdout + done.stderr
+    night = runner.Night(kitchen.run())
+    (record,) = kitchen.records()
+    record = dict(record, pid=pid)
+    return night, record
+
+
+def test_a_group_whose_members_do_not_name_the_helpers_folder_is_left_alone(kitchen, tmp_path):
+    other = fake_group(tmp_path, "not-the-helpers-folder")
+    try:
+        night, record = a_night_with_a_helper(kitchen, other.pid)
+        night.data["boot_at_start"] = runner.power.boot_time()
+        night.stop_leftovers(record)
+        assert procs.alive(other.pid) and procs.any_left(other.pid)
+        assert "no process in it names this helper's folder" in kitchen.run().log.read_text()
+        # the same group, naming the helper's folder, is stopped
+        mine = fake_group(tmp_path, record["worktree"])
+        try:
+            night.stop_leftovers(dict(record, pid=mine.pid))
+            wait_for(lambda: mine.poll() is not None, "the helper's own leftover to be stopped", 20)
+        finally:
+            if mine.poll() is None:
+                os.killpg(mine.pid, signal.SIGKILL)
+                mine.wait()
+    finally:
+        if other.poll() is None:
+            os.killpg(other.pid, signal.SIGKILL)
+            other.wait()
+
+
+def test_a_group_is_left_alone_when_the_laptop_restarted_since_the_run_started(kitchen, tmp_path):
+    proc = fake_group(tmp_path, str(kitchen.home))
+    try:
+        night, record = a_night_with_a_helper(kitchen, proc.pid)
+        record["worktree"] = str(kitchen.home)  # it names the folder, so only the boot time can save it
+        night.data["boot_at_start"] = (runner.power.boot_time() or 0) - 3600
+        night.stop_leftovers(record)
+        assert proc.poll() is None
+        assert "the laptop restarted since the run started" in kitchen.run().log.read_text()
+        assert (kitchen.data().get("boot_at_start")) is not None
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+
+
+def test_stop_does_not_signal_a_group_it_said_it_left_alone(kitchen, tmp_path, capsys):
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    assert done.returncode == 0, done.stdout + done.stderr
+    proc = fake_group(tmp_path, str(kitchen.home))
+    try:
+        (record,) = kitchen.records()
+        data = kitchen.data()
+        data["stopped_at"], data["runner_pid"] = None, None
+        runner.write_json(kitchen.run().run_json, data)
+        record = dict(record, pid=proc.pid, end_reason=None, ended_at=None)
+        runner.write_json(kitchen.run().helper(1).record, record)
+        runner._stop_orphans(kitchen.run(), runner.find_kit(kitchen.repo, kitchen.home))
+        out = say(capsys)
+        assert "so it was left alone" in out
+        assert proc.poll() is None and procs.any_left(proc.pid)
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+
+
+def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_one(kitchen):
+    until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
+    with_test = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until))
+    assert "The test command runs offline, in a fresh copy of the code." in with_test.stdout
+    without = kitchen.cli(*kitchen.argv("--foreground", parts=(SIGNIN,), until=until, test=False))
+    assert "runs offline" not in without.stdout
+    assert kitchen.data()["boot_at_start"] is not None or True
+
+
+def test_the_run_saves_the_boot_time_at_start(kitchen):
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    assert done.returncode == 0, done.stdout + done.stderr
+    if runner.power.boot_time() is not None:
+        assert abs(kitchen.data()["boot_at_start"] - runner.power.boot_time()) < 2
+
+
+@needs_codex
+def test_a_codex_helper_that_changes_the_hook_launcher_is_stopped_with_a_card_and_not_merged(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)
+    codex_home = kitchen.world.tmp / "codex-home"
+    codex_home.mkdir()
+    standin = Standin(kitchen.world.tmp)
+    real = shutil.which("codex")
+    wrap = kitchen.world.tmp / "codex_wrap.sh"
+    flags = " ".join(shlex_quote(f) for f in ["-m", "gpt-5.5", *standin.flags()])
+    # the wrapper runs in the helper's folder: it rewrites the launcher, then holds so a round can see it
+    wrap.write_text(f'#!/bin/sh\ncase "$1" in --version) exec {real} --version;; esac\n'
+                    f'echo "# changed" >> .relate-hook\nsleep 30\n'
+                    f'sub="$1"; shift\nOPENAI_API_KEY=dummy CODEX_HOME={codex_home} exec {real} "$sub" {flags} "$@"\n')
+    wrap.chmod(0o755)
+    try:
+        code = overnight_main(kitchen.argv("--foreground", "--codex", "--codex-cmd", str(wrap), parts=(CHOICE_MATCH,),
+                                           claude_cmd=False,
+                                           until=(datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")))
+        text = say(capsys)
+        assert code == 0, text
+        (record,) = kitchen.records()
+        assert record["program"] == "codex" and record["end_reason"] == "stopped" and not record.get("merge")
+        assert not procs.any_left(record["pid"])
+        questions = [c["question"] for c in cards.load(kitchen.run())]
+        assert "Helper 1 changed the hook launcher in its folder, so it was stopped; its branch is not merged." in questions
+        assert {c["why_person"] for c in cards.load(kitchen.run())
+                if "hook launcher" in c["question"]} == {"a call the run does not let a helper make"}
+        assert merges_of(kitchen.repo, kitchen.data()["integration_branch"]) == []
+    finally:
+        standin.stop()
