@@ -93,7 +93,18 @@ ensure_git() {
 }
 
 # --- 3 -----------------------------------------------------------------------
+# A git worktree of the project (or a folder whose .venv or .tools is a link) shares those folders with another checkout, so it is not built.
+refuse_linked_checkout() {
+    [ -d "$DIR/.git" ] || [ -f "$DIR/.git" ] || return 0
+    local gd cd
+    gd=$(git -C "$DIR" rev-parse --absolute-git-dir 2>/dev/null || true)
+    cd=$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+    if { [ -n "$gd" ] && [ -n "$cd" ] && [ "$gd" != "$cd" ]; } || [ -L "$DIR/.venv" ] || [ -L "$DIR/.tools" ]; then
+        die "$DIR is a git worktree, or its .venv or .tools is a link to another folder, so it was not built (it would write into that other folder). Run install.sh from a normal clone, or set RELATE_DIR to a new folder."
+    fi
+}
 ensure_repo() {
+    refuse_linked_checkout
     if [ "$LOCAL_CHECKOUT" = 1 ]; then
         say "  Using the project you ran this from ($DIR) as it is: nothing is downloaded or updated (to update it, run git pull in it yourself)."
         if [ -n "$(git -C "$DIR" status --porcelain --untracked-files=no)" ]; then

@@ -391,3 +391,20 @@ def test_checkout_is_the_project_folder_unless_relate_dir_is_set(tmp_path):
     r = subprocess.run(["bash"], input='RELATE_INSTALL_LIB=1\n' + INSTALL.read_text() + '\necho "$DIR $LOCAL_CHECKOUT"\n', capture_output=True, text=True,
                        env={"HOME": str(home), "PATH": SYSTEM_PATH}, cwd=co)
     assert r.stdout.split()[-2:] == [f"{home}/Relate", "0"]
+
+
+def test_a_git_worktree_or_linked_tools_folder_is_refused(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    co = _copy_checkout(tmp_path, home)
+    wt = tmp_path / "wt"
+    _git(co, "worktree", "add", "-q", "-b", "side", str(wt), home=home)
+    r = _call_in(wt, home, "ensure_repo")
+    assert r.returncode != 0
+    assert "worktree" in r.stderr
+    assert _call_in(co, home, "ensure_repo").returncode == 0   # the main checkout is fine
+    (tmp_path / "elsewhere").mkdir()
+    (co / ".tools").symlink_to(tmp_path / "elsewhere")
+    r = _call_in(co, home, "ensure_repo")
+    assert r.returncode != 0
+    assert "link" in r.stderr
