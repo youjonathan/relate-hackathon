@@ -28,6 +28,8 @@
       ctx: null, changes: null,
       key: null,           // the route's own parameters, so a new suggestion starts the screen afresh
       sg: null,            // suggested mode: { id, data, status, acc, sugOf, filled, again }
+      jd: null,            // judgment mode (#/new/judgment/<judgment id>): { judgment, filled, missing }
+      jc: null,            // the judgment cards of "Before the cut" (App.judgeCards), made when first needed
       cr: null             // crew mode (#/new/crew/<report id>/<n>): { report, index, filled, missing, left }
     };
   }
@@ -256,6 +258,49 @@
     return h;
   }
 
+  // ---- step 1 written from a signed "no" (#/new/judgment/<judgment id>): the reason is their words, Based on is the evidence ----
+  function judgmentLine() {   // { line, judgment } for the route's judgment, from the last GET /api/research answer, or null
+    var r = S.research, d = S.jd, sc = r && r.scorecard, found = null;
+    if (!d || !sc || !Array.isArray(sc.lines)) return null;
+    sc.lines.forEach(function (l) { if (l && l.judgment && l.judgment.id === d.judgment && l.judgment.answer === 'no') found = l; });
+    return found;
+  }
+  function judgmentActive() { return !!(S.jd && App.switchOn('research')); }
+  function judgmentFill(ctx) {   // once: the reason and the notes ticked; the sentence and every field stay the person's to write
+    var d = S.jd;
+    if (!d || d.filled || d.missing || !App.switchOn('research') || !S.research) return;
+    var m = model(ctx);
+    if (!m.ready) return;
+    var l = judgmentLine();
+    if (!l) { d.missing = true; return; }
+    d.filled = true; d.line = l.name;
+    S.reason = oneLine(l.judgment.words);
+    (l.judgment.evidence || []).forEach(function (n) { if (n && n.id) S.based[n.id] = true; });
+  }
+  function judgmentLines() {
+    var d = S.jd;
+    if (!judgmentActive()) return '';
+    if (d.missing) return '<div class="note nw-warn nw-bnote">That answer is not in the research record any more. Write the change yourself.</div>';
+    if (!d.filled) return '';
+    return '<div class="note nw-bnote">Started from your \u201cno\u201d on ' + esc(d.line) + '. The reason is your own words and the notes you weighed are ticked under Based on. Say the change, then review and sign it yourself.</div>';
+  }
+
+  // ---- step 2: "Before the cut" (the judgment cards; they never block signing) ----
+  function cards() {
+    if (!S.jc) S.jc = App.judgeCards({ lines: function () { var sc = S && S.research && S.research.scorecard; return sc && Array.isArray(sc.lines) ? sc.lines : []; },
+      redraw: render, refresh: function () { App.get('/api/research').then(function (j) { if (S) { S.research = j; render(); } }, function () { /* the watch asks again */ }); } });
+    return S.jc;
+  }
+  function cutCards(st) {
+    var sc = S.research && S.research.scorecard;
+    if (!App.switchOn('research') || !st || !(st.goes || []).length || !sc || !Array.isArray(sc.lines)) return '';
+    var jc = cards(), asked = U.askedLines(sc);
+    if (!asked.some(function (l) { return l.waiting || jc.st.done[l.id]; })) return '';
+    return '<div class="gapv"></div><div class="jc-sec" id="nw-cut"><div class="hd nw-quiet">Before the cut<span class="n">' +
+      jc.waiting(asked).length + '</span></div>' +
+      '<div class="note">This change drops a part. Your answers on the scoring lines are yours; none of this stops you signing.</div>' + jc.cards(asked) + '</div>';
+  }
+
   function basedReview(st) {   // step 2: the titles of the notes the statement cites
     var ids = st && Array.isArray(st.based_on) ? st.based_on : [];
     if (!ids.length) return '';
@@ -336,7 +381,7 @@
     if (!m.ready) return '<div class="nw-wrap"></div>';
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
-    h += passkeyFirst(ctx) + crewLines();
+    h += passkeyFirst(ctx) + crewLines() + judgmentLines();
     if (m.first) {
       h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
@@ -564,6 +609,8 @@
       pollSuggestion(params[1]);
     } else if (params[0] === 'crew' && params[1] && /^\d+$/.test(params[2] || '')) {
       S.cr = { report: params[1], index: Number(params[2]), filled: false, missing: false, left: [] };
+    } else if (params[0] === 'judgment' && params[1]) {
+      S.jd = { judgment: params[1], filled: false, missing: false, line: '' };
     }
   }
 
@@ -747,6 +794,7 @@
     });
     if (rows) h += '<div class="gapv"></div><div class="nw-notes">' + rows + '</div>';
     h += basedReview(st);
+    h += cutCards(st);
     h += '<div style="margin-top:16px"><span class="btn sm ghost">' + U.ico(U.ICON.graph) + 'See what it reaches</span></div>';
     if (S.pk && S.pk.open) h += passkeyPanel();
     h += '</div></div>';
@@ -980,6 +1028,7 @@
     if (n && S && n.getAttribute('data-nw') === 'discard') discard();
   }
   function onClick(e) {
+    if (S && S.jc && S.jc.click(e)) return;
     var n = closestOf(e.target, '[data-nw]');
     if (!n || !S) return;
     var a = n.getAttribute('data-nw'), id = n.getAttribute('data-id');
@@ -1008,6 +1057,7 @@
     else if (a === 'pk-make') { S.pk = S.pk || { open: false, working: false, result: null, error: null }; makePasskey(); }
   }
   function onInput(e) {
+    if (S && S.jc && S.jc.input(e)) return;
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
     if (f == null || !S) return;
     var v = oneLine(t.value);
@@ -1077,12 +1127,13 @@
       watchPasskey(ctx);
       syncRoute(ctx);
       crewFill(ctx);
+      judgmentFill(ctx);
       var html = S.step === 1 ? (S.sg ? suggested(ctx) : step1(ctx)) : step2(ctx);
       if (el._html === html) return;
       var box = el.querySelector ? el.querySelector('.nw-r') : null, scroll = box ? box.scrollTop : 0;
       var a = document.activeElement, key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
-      U.setHtml(el, html);
+      App.keepJudgeFocus(el, function () { U.setHtml(el, html); });
       var again = el.querySelector ? el.querySelector('.nw-r') : null;
       if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
       if (key != null && el.querySelector) {

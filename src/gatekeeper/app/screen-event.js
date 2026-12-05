@@ -29,6 +29,7 @@
   function fresh() {
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read', key: false,
       ed: null, mk: null, seeOpen: false, nextKey: 1,
+      jc: null,   // the judgment cards of "Before the write-up" (App.judgeCards), made when first needed
       research: null, rw: null,   // GET /api/research's last answer and its watch (only with the research switch on)
       cm: { off: {}, busy: false, foot: null, passkey: false, done: false } };   // the crew's drafted marks: the unticked, a call running, a plain line
   }
@@ -133,7 +134,7 @@
       });
       h += '</div></div>';
     });
-    h += '</div>' + crewMarksHtml();
+    h += '</div>' + crewMarksHtml() + writeUpHtml();
     if (!signer()) h += '<div class="note ev-warn">No one is set to sign on this laptop, so nothing here can be signed. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
     h += '<details class="ev-see"' + (S.seeOpen ? ' open' : '') + '><summary data-ev="see-toggle">What this cannot see</summary><div class="ev-seeb">';
     (a.cannot_see || []).forEach(function (t) { h += '<div class="ev-li"><span class="tk"><i></i></span><span class="ev-lt">' + esc(t) + '</span></div>'; });
@@ -149,13 +150,43 @@
   }
 
   // ---- the event editor ----
-  function blankLine(source) { return { key: S.nextKey++, id: null, source: source, name: '', points: '', words: '', orig: null }; }
+  function blankLine(source) { return { key: S.nextKey++, id: null, source: source, name: '', points: '', words: '', kind: '', orig: null }; }
   function blankItem(source) { return { key: S.nextKey++, id: null, source: source, words: '', orig: null }; }
   function nextSourceKey(ed) {
     for (var i = 0; i < KEYS.length; i++) if (!ed.sources.some(function (s) { return s.key === KEYS.charAt(i); })) return KEYS.charAt(i);
     return null;
   }
   function blankSource(ed) { return { key: nextSourceKey(ed), address: '', read: today(), paste: '', sha256: null, busy: false, from: null }; }
+
+  // ---- the scoring lines' tags (research switch on): checkable, judgment or mixed ----
+  var KINDS = [['checkable', 'Checkable', 'Facts the AI can check with proof.'], ['judgment', 'Judgment', 'Taste: the team decides.'],
+    ['mixed', 'Mixed', 'The AI lists the facts, the team judges.']];
+  function kindName(k) { var f = ''; KINDS.forEach(function (x) { if (x[0] === k) f = x[1]; }); return f; }
+  function kindOk(k) { return KINDS.some(function (x) { return x[0] === k; }); }
+  function kindOf(l) {   // what the signed event or the research answer says about this line; '' when nothing was chosen
+    if (!App.switchOn('research')) return '';
+    var a = S.ans, m = a && a.line_kinds, k = m && !Array.isArray(m) && l.id ? m[l.id] : '';
+    if (!kindOk(k)) k = kindOk(l.kind) && l.tagged !== false ? l.kind : '';
+    if (!kindOk(k) && S.research && S.research.scorecard && Array.isArray(S.research.scorecard.lines)) {
+      S.research.scorecard.lines.forEach(function (x) { if (x && x.id === l.id && x.tagged === true && kindOk(x.kind)) k = x.kind; });
+    }
+    return kindOk(k) ? k : '';
+  }
+  function kindsPayload() {   // {line id: kind} for the chosen lines that keep their id; null when there is none to send
+    var out = {}, n = 0;
+    if (!App.switchOn('research')) return null;
+    S.ed.lines.forEach(function (l) { if (kindOk(l.kind) && l.id && !lineChanged(l)) { out[l.id] = l.kind; n++; } });
+    return n ? out : null;
+  }
+  function kindsHtml(l) {
+    var h = '<div class="ev-kinds" role="radiogroup" aria-label="What kind of line this is">';
+    KINDS.forEach(function (k) {
+      var on = l.kind === k[0];
+      h += '<span class="btn sm ev-kind' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-ev="ln-kind" data-key="' + l.key + '" data-kind="' + k[0] + '" title="' + esc(k[2]) + '">' +
+        (on ? '<span aria-hidden="true">\u2713</span>' : '') + k[1] + '</span>';
+    });
+    return h + '</div>';
+  }
 
   function openEditor(blank) {
     var e = blank ? null : ev();
@@ -167,7 +198,7 @@
         ed.sources.push({ key: s.key, address: s.address || '', read: s.read, paste: kept ? null : '', sha256: kept ? s.sha256 : null, busy: false, unsaved: !kept });
       });
       (S.ans.lines || []).forEach(function (l) {
-        ed.lines.push({ key: S.nextKey++, id: l.id, source: l.source, name: l.name, points: String(l.points), words: l.words,
+        ed.lines.push({ key: S.nextKey++, id: l.id, source: l.source, name: l.name, points: String(l.points), words: l.words, kind: kindOf(l),
           orig: [l.source, l.name, String(l.points), l.words] });
       });
       (S.ans.items || []).forEach(function (it) {
@@ -245,7 +276,7 @@
 
   function payload() {   // the draft as POST /api/event/drafts takes it; a changed row has no id
     var ed = S.ed;
-    return {
+    var out = {
       name: ed.name.trim(), deadline_words: normal(ed.words), deadline: ed.utc.trim(),
       sources: ed.sources.map(function (s) {
         var o = { key: s.key, address: s.address.trim(), read: s.read };
@@ -255,6 +286,7 @@
       lines: ed.lines.map(function (l) {
         var o = { source: l.source, name: l.name.trim(), points: l.points.trim(), words: l.words.trim() };
         if (l.id && !lineChanged(l)) o.id = l.id;
+        if (App.switchOn('research') && kindOk(l.kind)) o.kind = l.kind;   // every chosen line carries its kind, new and changed ones too
         return o;
       }),
       items: ed.items.map(function (i) {
@@ -263,6 +295,9 @@
         return o;
       })
     };
+    var kinds = kindsPayload();
+    if (kinds) out.line_kinds = kinds;
+    return out;
   }
 
   function review() {
@@ -287,7 +322,8 @@
     if (ed.words.trim() === '' && b.deadline) { ed.words = b.deadline.words; ed.utc = b.deadline.utc || ''; }
     (b.lines || []).forEach(function (l) {
       if (ed.lines.some(function (x) { return x.source === key && normal(x.words) === normal(l.words); })) return;
-      if (ed.lines.length < MAX_LINES) ed.lines.push({ key: S.nextKey++, id: null, source: key, name: l.name, points: String(l.points), words: l.words, orig: null });
+      if (ed.lines.length < MAX_LINES) ed.lines.push({ key: S.nextKey++, id: null, source: key, name: l.name, points: String(l.points), words: l.words,
+        kind: App.switchOn('research') && kindOk(l.kind) ? l.kind : '', orig: null });
     });
     (b.items || []).forEach(function (i) {
       if (ed.items.some(function (x) { return x.source === key && cleanItem(x.words) === i.words; })) return;
@@ -334,6 +370,11 @@
     return { person: o.person, name: o.name, deadline: o.deadline, words: o.deadline_words, replaces: o.replaces,
       sources: o.sources.map(function (s) { var p = cut(s, 3); return { key: p[0], read: p[1], sha: p[2], address: p[3] }; }),
       lines: o.lines.map(function (s) { var p = cut(s, 4); return { id: p[0], source: p[1], points: p[2], name: p[3], words: p[4] }; }),
+      kinds: (function () {   // "<line id>|<kind>", the kind after the last bar
+        var m = {};
+        (Array.isArray(o.line_kinds) ? o.line_kinds : []).forEach(function (s) { var at = String(s).lastIndexOf('|'); if (at > 0) m[String(s).slice(0, at)] = String(s).slice(at + 1); });
+        return m;
+      })(),
       items: o.items.map(function (s) { var p = cut(s, 2); return { id: p[0], source: p[1], words: p[2] }; }) };
   }
 
@@ -399,12 +440,15 @@
     else if (u !== '') h += '<div class="s12 ev-warn ev-note">Not a UTC time like 2026-12-12T02:00:00Z.</div>';
     else if (ed.words.trim() !== '') h += '<div class="s12 t3 ev-note">Left empty, the server reads the words (for example \u201cDec 11, 2026 @ 6:00pm PST\u201d). If it cannot read them with certainty it says so and you type the UTC time.</div>';
     h += '<div class="ev-sec">Scoring lines <span class="t3">' + esc(plural(ed.lines.length, 'line', 'lines')) + '</span></div>';
+    var tagging = App.switchOn('research');
+    if (tagging) h += '<div class="s12 t2 ev-note">Say what kind of line each one is. Checkable: facts the AI can check with proof. Judgment: taste, the team decides. Mixed: the AI lists the facts, the team judges. A line with no choice is treated as a judgment line.</div>';
     ed.lines.forEach(function (l, i) {
       var why = lineProblem(ed, l), changed = lineChanged(l);
       h += '<div class="ev-row ev-ed"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
         '<textarea class="ev-in" rows="2" data-f="lwords:' + l.key + '" placeholder="The whole line, copied from the page" maxlength="' + WORDS_MAX + '">' + esc(l.words) + '</textarea>' +
         '<div class="ev-two"><input class="ev-in" type="text" data-f="lname:' + l.key + '" value="' + esc(l.name) + '" placeholder="Its name, a part of the words" maxlength="' + NAME_MAX + '">' +
         '<input class="ev-in ev-pt" type="text" data-f="lpoints:' + l.key + '" value="' + esc(l.points) + '" placeholder="Points"></div>' +
+        (tagging ? kindsHtml(l) : '') +
         '<div class="ev-mini">' + sourceSelect(ed, 'lsource', l) + (why ? '<span class="s12 ev-warn">' + esc(why) + '</span>' :
           (l.id ? '<span class="s12 t3">' + (changed ? 'Changed: becomes a new line.' : 'Unchanged: keeps its marks.') + '</span>' : '')) +
         '<span class="grow"></span>' + btn('Move up', 'ln-up', ' data-key="' + l.key + '"', 'sm ghost' + (i === 0 ? ' off' : '')) +
@@ -445,7 +489,8 @@
           '. <span class="t3">sha256 ' + esc(s.sha.slice(0, 12)) + '\u2026</span></span></div>'; }).join('');
       h += '<div class="ev-sec">Scoring lines</div><div class="ev-list">' + p.lines.map(function (l, i) {
         return '<div class="ev-row"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b"><div class="ev-top"><span class="ev-text">' + esc(l.name) +
-          '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span></div><div class="ev-words">' + esc(l.words) + '</div></div></div>'; }).join('') + '</div>';
+          '</span><span class="tag ev-pts">' + esc(l.points) + ' points</span>' + (kindOk(p.kinds[l.id]) ? '<span class="tag ev-pts">' + esc(kindName(p.kinds[l.id])) + '</span>' : '') +
+          '</div><div class="ev-words">' + esc(l.words) + '</div></div></div>'; }).join('') + '</div>';
       h += '<div class="ev-sec">Required submission items</div><div class="ev-list">' + p.items.map(function (it, i) {
         return '<div class="ev-row"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b"><div class="ev-words">' + esc(it.words) + '</div></div></div>'; }).join('') + '</div>';
     } else {
@@ -591,6 +636,22 @@
   }
 
 
+  // ---- "Before the write-up": every judgment and mixed line's card (research switch on) ----
+  function cards() {
+    if (!S.jc) S.jc = App.judgeCards({ lines: function () { var sc = S && S.research && S.research.scorecard; return sc && Array.isArray(sc.lines) ? sc.lines : []; },
+      redraw: render, refresh: function () { App.get('/api/research').then(function (j) { if (S) { S.research = j; render(); } }, function () { /* the watch asks again */ }); } });
+    return S.jc;
+  }
+  function writeUpHtml() {
+    var sc = S.research && S.research.scorecard;
+    if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
+    var asked = U.askedLines(sc);
+    if (!asked.length) return '';
+    var waiting = cards().waiting(asked).length;
+    return '<div class="ev-sec" id="ev-write">Before the write-up <span class="t3">' + (waiting ? esc(plural(waiting, 'question', 'questions')) + ' waiting' : 'all answered') + '</span></div>' +
+      '<div class="s12 t2 ev-note">These lines are a judgment call, so the AI has not scored them. Your answer is signed as yours.</div><div class="jc-sec">' + cards().cards(asked) + '</div>';
+  }
+
   // ---- the crew judge's drafted marks (docs/app-screens.md): unsigned, shown with the research switch on ----
   function fits(thing, target) {   // a part answers a scoring line, or a demo step shows a required item, in the answer on screen
     var a = S.ans, has = function (list, id) { return (list || []).some(function (x) { return x.id === id; }); };
@@ -729,6 +790,7 @@
 
   function onClick(e) {
     if (!S) return;
+    if (S.jc && S.jc.click(e)) return;
     var n = closestOf(e.target, '[data-ev]');
     if (!n) return;
     var a = attr(n, 'data-ev'), key = attr(n, 'data-key'), ed = S.ed;
@@ -759,6 +821,7 @@
       else if (a === 'src-repaste' && s) { s.paste = ''; s.sha256 = null; render(); }
       else if (a === 'ln-add') { if (ed.lines.length < MAX_LINES) { ed.lines.push(blankLine(ed.sources[0].key)); ed.foot = null; render(); } }
       else if (a === 'it-add') { if (ed.items.length < MAX_ITEMS) { ed.items.push(blankItem(ed.sources[0].key)); ed.foot = null; render(); } }
+      else if (a === 'ln-kind' && l && App.switchOn('research') && kindOk(attr(n, 'data-kind'))) { l.kind = l.kind === attr(n, 'data-kind') ? '' : attr(n, 'data-kind'); ed.foot = null; render(); }
       else if (a === 'ln-rm' && l) { ed.lines.splice(ed.lines.indexOf(l), 1); ed.foot = null; render(); }
       else if (a === 'it-rm' && it) { ed.items.splice(ed.items.indexOf(it), 1); ed.foot = null; render(); }
       else if (a === 'ln-up' && l) { move(ed.lines, l, -1); render(); }
@@ -769,6 +832,7 @@
   }
 
   function onInput(e) {
+    if (S && S.jc && S.jc.input(e)) return;
     if (!S || !S.ed || S.mode !== 'edit') return;
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
     if (f == null) return;
@@ -831,7 +895,7 @@
       var a = typeof document !== 'undefined' ? document.activeElement : null;
       var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
-      U.setHtml(el, out);
+      App.keepJudgeFocus(el, function () { U.setHtml(el, out); });
       var again = el.querySelector ? el.querySelector('.ev-wrap') : null;
       if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
       if (key != null && el.querySelector) {

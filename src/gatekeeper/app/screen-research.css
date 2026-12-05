@@ -64,3 +64,36 @@
 .rs-sg{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .rs-sgs{font-weight:590;line-height:20px;overflow-wrap:anywhere}
 .rs-sgr{overflow-wrap:anywhere;text-wrap:pretty}
+/* the scorecard */
+.rs-sl{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.rs-slh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.rs-sn{font-weight:590;overflow-wrap:anywhere}
+.rs-sa{overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
+.rs-sw{color:var(--text)}
+.rs-fs{font-size:12px;line-height:16px;overflow-wrap:anywhere}
+.rs-need{color:var(--attn)}
+.rs-st{border-top:1px solid var(--line);padding-top:8px}
+/* the judgment cards, shared by Research, New change and the Event screen */
+.jc-sec{margin-top:16px;border:1px solid var(--line);border-radius:6px;background:var(--raised);padding:12px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.jc-card{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.jc-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.jc-n{font:590 14px/20px Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.jc-words{border-left:2px solid var(--line2);padding-left:12px;color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
+.jc-eg{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px;line-height:16px;min-width:0}
+.jc-egn{flex:none;width:92px;color:var(--text3);font-weight:510}
+.jc-egl{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.jc-ev{cursor:pointer;display:flex;flex-direction:column;min-width:0}
+.jc-et{color:var(--accent);overflow-wrap:anywhere}
+.jc-es{overflow-wrap:anywhere}
+.jc-q{font-weight:590;line-height:20px;overflow-wrap:anywhere}
+.jc-picks{display:flex;gap:6px}
+.jc-pick{cursor:pointer}
+.jc-pick.on{border-color:var(--accent);background:var(--accentbg)}
+.jc-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px Inter,system-ui,sans-serif;outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere}
+.jc-in:focus{border-color:var(--accent)}
+.jc-in::placeholder{color:var(--text3)}
+.jc-act{gap:8px}
+.jc-foot{color:var(--attn)}
+.jc-ans{font-weight:590}
+.jc-w{overflow-wrap:anywhere;text-wrap:pretty}
+[data-jc]{cursor:pointer}
