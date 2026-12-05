@@ -491,7 +491,9 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
                                "--person", MAYA], input=json.dumps(data), capture_output=True, text=True, cwd=folder,
                               env={**ENV, "PYTHONPATH": str(pythonpath)}, timeout=120)
         assert done.returncode == 0, done.stderr
-        return done.stdout.replace(session, "SESSION").replace(str(pythonpath), "SRC")
+        out = done.stdout.replace(session, "SESSION").replace(str(pythonpath), "SRC")
+        import re  # the one statement added since (the decide command, docs/hooks.md, "Logging a choice") is not "as before"
+        return re.sub(r'\\nThis helper\'s own choices, one line each.*?what it chose over\\"', "", out)
 
     mine, theirs = "55555555-aaaa-0000-0000-000000000001", "55555555-bbbb-0000-0000-000000000002"
     steps = [("SessionStart", {"source": "startup"}), ("UserPromptSubmit", {"prompt": "x"}),

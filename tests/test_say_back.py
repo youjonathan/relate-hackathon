@@ -473,7 +473,8 @@ def test_the_answers_of_up_say_whether_the_helper_may_record_a_line(world, ups):
         assert answer["ok"] and answer["say_back"] is True
     unchanged = up.call({"op": "unheard", "agent": agent_id(world), "person": None, "all": False,
                          "since": answer["last_change"]})
-    assert unchanged == {"ok": True, "last_change": answer["last_change"], "unchanged": True, "sessions": True}
+    assert unchanged == {"ok": True, "last_change": answer["last_change"], "unchanged": True, "sessions": True,
+                         "decided": True}
     # a hook that reads again keeps the flag of the view it cached
     in_a_row = [hook(world, "UserPromptSubmit", "tell", extra={"prompt": "x"}) for _ in range(2)]
     assert all(code == 0 for _, code, _ in in_a_row)
