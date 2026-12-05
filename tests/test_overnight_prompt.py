@@ -18,3 +18,8 @@ def test_a_codex_helper_is_told_its_commands_have_no_network_at_all():
     assert "Your commands have no network at all" in said
     assert "package registries" not in said and "read web pages" not in said
     assert "Each refused call goes to the person as a question." in said
+
+
+def test_a_claude_helper_is_told_to_read_the_project_s_claude_md_and_a_codex_helper_is_not():
+    assert "read it first: it holds the project's own instructions" in text("claude")
+    assert "CLAUDE.md" not in text("codex")

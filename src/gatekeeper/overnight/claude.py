@@ -108,11 +108,11 @@ def hook_entries(kit) -> dict:
     """The `hooks` object of the kit's per-folder install (`hooks.install_one` builds it the same way: the
     same moments, groups and limits, the same command line), each command with `-P` after the python path,
     so a module the helper writes in its worktree is never imported by a hook."""
-    command = hooks.hook_command(kit.copy, kit.mode, kit.person)
-    plain = f"{shlex.quote(sys.executable)} {hooks.RUN_MARK}"
-    if plain not in command:
-        raise OvernightError("the hook command has a form this run does not know, so no Claude helper starts")
-    command = command.replace(plain, f"{shlex.quote(sys.executable)} -P {hooks.RUN_MARK}", 1)
+    env = [f"PYTHONPATH={shlex.quote(kit.src)}", "DO_NOT_TRACK=1"] if kit.src else ["DO_NOT_TRACK=1"]
+    if kit.relate:
+        env.append(f"RELATE_PROGRAM={shlex.quote(kit.relate)}")
+    command = (" ".join(env) + f" {shlex.quote(kit.python or sys.executable)} -P {hooks.RUN_MARK} --copy "
+               f"{shlex.quote(str(kit.copy))} --mode {kit.mode} --person {shlex.quote(kit.person)}")
     out: dict = {}
     for event in hooks.EVENTS:
         if event == "PreToolUse" and kit.mode != "stop":
@@ -259,18 +259,7 @@ def build_argv(claude_cmd: str, prompt: str, session: str, model: str, socket: s
 def exclude_local_settings(worktree: Path) -> None:
     """Adds `/.claude/settings.local.json` to the repository's shared exclude file, so the run's `git add -A`
     never commits the stand-in's hook file, whatever the machine's global git ignore says."""
-    shared = subprocess.run(["git", "rev-parse", "--git-path", "info/exclude"], cwd=worktree, capture_output=True,
-                            text=True, check=True).stdout.strip()
-    exclude = Path(shared) if Path(shared).is_absolute() else Path(worktree) / shared
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    line = "/" + LOCAL_SETTINGS.as_posix()
-    text = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
-    if line in text.splitlines():
-        return
-    if text and not text.endswith("\n"):
-        text += "\n"
-    exclude.write_text(text + line + "\n", encoding="utf-8")
-
+    hooks.add_excludes(worktree, ("/" + LOCAL_SETTINGS.as_posix(),))
 
 def start(ctx: HelperContext) -> dict:
     """Claims the part, starts the helper under the stamping wrapper and returns its record (the

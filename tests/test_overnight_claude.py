@@ -410,8 +410,13 @@ def test_the_claim_imports_nothing_from_the_worktree(world, ups, tmp_path):
 # ---- the hooks come from the run, in `--settings` -------------------------------------------
 
 def plain_kit(tmp_path, mode="tell"):
+    try:  # the program the in-process install names, as the kit does
+        from gatekeeper.pagedata import relate_program
+        relate = relate_program()
+    except Exception:
+        relate = None
     return layout.Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "copy", mode=mode, person=MAYA,
-                      python=sys.executable, src=str(ROOT / "src"), relate=None)
+                      python=sys.executable, src=str(ROOT / "src"), relate=relate)
 
 
 @pytest.mark.parametrize("mode", ["tell", "stop"])
@@ -430,6 +435,14 @@ def test_the_hook_entries_are_the_per_folder_installs_with_dash_p_after_the_pyth
                 assert f"{shlex.quote(sys.executable)} -P -m gatekeeper.hooks run" in handler["command"]
                 handler["command"] = handler["command"].replace(" -P -m", " -m")
     assert made == written
+
+
+def test_the_hook_entries_name_the_kit_s_python_src_and_relate_program(tmp_path):
+    kit = layout.Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "copy", mode="tell", person=MAYA,
+                     python="/kit/bin/python", src="/kit/src", relate="/kit/bin/relate")
+    text = json.dumps(claude.hook_entries(kit))
+    assert "PYTHONPATH=/kit/src" in text and "/kit/bin/python -P -m gatekeeper.hooks run" in text
+    assert "RELATE_PROGRAM=/kit/bin/relate" in text and sys.executable not in text
 
 
 def test_the_settings_carry_the_hooks_and_no_settings_file_is_loaded(token, tmp_path):
