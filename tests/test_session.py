@@ -100,8 +100,8 @@ def test_play_takes_every_saved_record(tmp_path):
     assert summary.total == len(lines) == 215 and summary.ok
     assert summary.count("received") == 215
     assert summary.lines()[0].startswith("Played 215 of 215 saved records into maya-replay: 215 accepted, 0 refused, 0 stopped")
-    assert lines[0].startswith("10:58:00  maya") and "signs the event" in lines[0]  # the event is signed first
-    assert lines[1].startswith("11:00:00  maya") and "signs version-maya-1" in lines[1]
+    assert lines[0].startswith("10:58:00  maya") and "confirms the event" in lines[0]  # the event is confirmed first
+    assert lines[1].startswith("11:00:00  maya") and "changes the plan" in lines[1] and "version-maya-1" not in lines[1]
     assert [l[:8] for l in lines] == sorted(l[:8] for l in lines)
 
 

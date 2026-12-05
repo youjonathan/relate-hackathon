@@ -257,7 +257,7 @@ def test_check_person_statement_checks_a_draft_and_saves_nothing(world):
 def test_an_overturn_record_is_described_in_plain_words():
     plain = {"action": {"action": "person_statement", "statement": overturn_text(),
                         "assertion": dict(ASSERTION), "credential": "c"}}
-    assert session.describe(plain) == f"{MAYA} signs an overturn of {S1}"
+    assert session.describe(plain) == f'Maya overturns an earlier decision: "{WORDS}"'
 
 
 # ---- a copy without the Decided kind, a copy without Overturn --------------------------------

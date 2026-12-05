@@ -27,6 +27,7 @@ From the repo root:
 - After a jump, no frame shown to the judge (a frame counted once per animation frame, with the veil not showing) says a helper is late by minutes.
 - The whole Graph at 1440 x 900, 1440 x 800 and 1280 x 720: every helper's mark and label inside the visible frame and clear of the legend.
 - The shim's edge answers (blank query values, trailing slashes, HEAD), Product without its dangling sentence, and a session with no records (a throwaway copy of `web/sessions/` in a temporary folder).
+- The helpers the check expects are the example's Agents whose tool is not `crew`: the crew's Agents are in the database (a typed count query sees them) but are no helpers, so the Graph, the helper list and the helper count leave them out.
 - The example's facts (step numbers, times, helper names, stopped helpers) are read from its `replay.json` and the app's own answers, not written in the check.
 - The check opens `?session=example` for every check that reads the example's facts, so it does not depend on which session `web/sessions/index.json` names as default (`webreplay add ... --default` changes that); one check opens the page with no `?session=` and finds the default.
 - The control bar keeps a time slider of at least 240 px at 1366 x 768, 1024 x 700 and 800 x 600.

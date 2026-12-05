@@ -1085,9 +1085,9 @@ def test_an_event_record_is_described_in_plain_words():
         return {"action": {"action": "person_statement", "statement": text,
                            "assertion": dict(ASSERTION), "credential": "c"}}
     assert session.describe(plain(event_text())) == \
-        f'{MAYA} signs the event "Relate Hackathon" (2 scoring lines, 1 required items)'
+        f'Maya confirms the event "Relate Hackathon" (2 scoring lines, 1 required items)'
     assert session.describe(plain(answers_text())) == \
-        f"{MAYA} signs the answers for event {EV1} (2 marks)"
+        "Maya marks what answers each scoring line (2 marks)"
     assert session.describe(plain("junk")) == "a person's statement"
 
 
