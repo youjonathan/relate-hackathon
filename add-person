@@ -1,0 +1,11 @@
+#!/bin/sh
+# Let a person who never opens a terminal join on this laptop and sign changes from the browser. Run it where `start` has run (docs/add-person.md).
+# It does not cd: the folder you stand in is the project, as for ./start.
+self=$0
+while [ -L "$self" ]; do
+    target=$(readlink "$self")
+    case "$target" in /*) self=$target ;; *) self=$(dirname "$self")/$target ;; esac
+done
+REPO=$(cd "$(dirname "$self")" && pwd -P) || exit 1
+[ -x "$REPO/.venv/bin/python" ] || { echo "add-person stopped: no .venv in $REPO; run ./setup there first." >&2; exit 1; }
+PYTHONPATH="$REPO/src" DO_NOT_TRACK=1 exec "$REPO/.venv/bin/python" -m gatekeeper.addperson "$@"
