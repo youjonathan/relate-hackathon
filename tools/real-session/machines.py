@@ -200,6 +200,9 @@ class SshMachine(Machine):
     def command(argv, cwd=None, env=None, replace=False) -> str:
         """One shell line. With `replace` the program takes the shell's own process id (`exec`), so the id that
         `spawn` reports is the program's."""
+        for k, v in (env or {}).items():
+            if v is not None and any(w in k.upper() for w in ("TOKEN", "API_KEY", "SECRET", "PASSWORD")):
+                raise MachineError(f"{k} may not go into a command line over ssh (it would show in `ps` there)")
         parts = []
         if cwd:
             parts.append(f"cd {shlex.quote(str(cwd))} &&")
