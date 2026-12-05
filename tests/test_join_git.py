@@ -42,11 +42,11 @@ class JoinWorld(World):
         self.oh, self.jh = start.Home(self.home), start.Home(self.base / "joiner-home")
 
     def invite(self, *extra):
-        return self.run(["invite", "--home", str(self.home), "--key", str(self.key), "--name", NEW_COPY, *extra],
+        return self.run(args=["invite", "--home", str(self.home), "--key", str(self.key), "--name", NEW_COPY, *extra],
                         script=JOIN)
 
     def join(self, code, *extra, cwd=None, home=None):
-        return self.run([code, "--home", str(home or self.jh.root), "--person", "maya", *extra],
+        return self.run(args=[code, "--home", str(home or self.jh.root), "--person", "maya", *extra],
                         cwd=cwd or self.joiner_project, script=JOIN)
 
     def code_of(self, r):
@@ -165,15 +165,15 @@ def test_start_share_git_then_a_teammates_join_both_slips_travel_by_the_branches
     owner_bridge, owner_up = start.bridge_pid(world.oh), start.up_pid(world.oh.copy)
     decoy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
     world.decoys.append(decoy)
-    code_, out = world.run(["--stop", "--home", str(world.jh.root)], script=JOIN, cwd=world.joiner_project).finish(timeout=180)
+    code_, out = world.run(args=["--stop", "--home", str(world.jh.root)], script=JOIN, cwd=world.joiner_project).finish(timeout=180)
     assert code_ == 0 and f"up: stopped (process id {up_pid})" in out and f"bridge: stopped (process id {joiner_bridge})" in out, out
     assert start.pid_gone(up_pid) and start.pid_gone(joiner_bridge) and decoy.poll() is None
     assert start.bridge_pid(world.oh) == owner_bridge and start.up_pid(world.oh.copy) == owner_up   # the owner's, untouched
-    code_, out = world.run(["--stop", "--home", str(world.jh.root)], script=JOIN, cwd=world.joiner_project).finish(timeout=60)
+    code_, out = world.run(args=["--stop", "--home", str(world.jh.root)], script=JOIN, cwd=world.joiner_project).finish(timeout=60)
     assert code_ == 0 and "up: not running" in out and "bridge: not running" in out and decoy.poll() is None
 
     # with the owner's bridge stopped, `join invite` says so before it waits for anything
-    code_, out = world.run(["--stop", "--home", str(world.home)], script=start.START_SCRIPT).finish(timeout=180)
+    code_, out = world.run(args=["--stop", "--home", str(world.home)], script=start.START_SCRIPT).finish(timeout=180)
     assert code_ == 0 and f"The bridge: stopped (process id {owner_bridge})" in out, out
     code_, out = world.invite().finish(timeout=60)
     assert code_ == 1 and "its bridge is not running" in " ".join(out.split()) and "Waiting for" not in out, out

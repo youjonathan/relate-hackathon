@@ -20,6 +20,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -394,6 +395,7 @@ def test_the_stop_rule_stops_only_the_bridge_that_ps_shows_with_this_stores_name
         start.write_json(home.bridge, {"up": False, "pid": bridge_like.pid})
         assert start.stop_bridge(home) == 0 and bridge_like.poll() is None
         assert "not running" in capsys.readouterr().out
+        threading.Thread(target=bridge_like.wait, daemon=True).start()   # reaped when it ends, as a shell would
         start.write_json(home.bridge, {"up": True, "pid": bridge_like.pid})
         assert start.bridge_pid(home) == bridge_like.pid and start.stop_bridge(home) == 0
         bridge_like.wait(timeout=30)
