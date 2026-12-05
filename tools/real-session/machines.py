@@ -139,12 +139,13 @@ class LocalMachine(Machine):
     def exists(self, path) -> bool:
         return Path(path).exists()
 
-    def fetch(self, remote, dest: Path):
+    def fetch(self, remote, dest: Path, exclude=()):
         """Copy a file or a folder of this machine to `dest` on the Mac (a folder's files go into `dest`)."""
         remote, dest = Path(remote), Path(dest)
+        skip = [f"--exclude={e}" for e in exclude]
         if remote.is_dir():
             dest.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["rsync", "-a", f"{remote}/", f"{dest}/"], check=True, capture_output=True)
+            subprocess.run(["rsync", "-a", *skip, f"{remote}/", f"{dest}/"], check=True, capture_output=True)
         elif remote.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(["rsync", "-a", str(remote), str(dest)], check=True, capture_output=True)
@@ -231,7 +232,7 @@ class SshMachine(Machine):
     def exists(self, path) -> bool:
         return self.ssh(f"test -e {shlex.quote(str(path))}", check=False, timeout=60).returncode == 0
 
-    def fetch(self, remote, dest: Path):
+    def fetch(self, remote, dest: Path, exclude=()):
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         is_dir = self.ssh(f"test -d {shlex.quote(str(remote))}", check=False, timeout=60).returncode == 0
@@ -240,7 +241,7 @@ class SshMachine(Machine):
         if is_dir:
             dest.mkdir(parents=True, exist_ok=True)
         src = f"{self.target}:{remote}" + ("/" if is_dir else "")
-        out = subprocess.run(["rsync", "-a", "-e", " ".join(SSH_BASE), src, f"{dest}/" if is_dir else str(dest)],
+        out = subprocess.run(["rsync", "-a", *[f"--exclude={e}" for e in exclude], "-e", " ".join(SSH_BASE), src, f"{dest}/" if is_dir else str(dest)],
                              capture_output=True, text=True, timeout=600)
         if out.returncode != 0:
             raise MachineError(f"{self.name}: rsync of {remote} failed: {(out.stderr or out.stdout).strip()[-400:]}")

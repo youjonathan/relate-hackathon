@@ -234,7 +234,7 @@ def test_whole_run_h3_heard_change_1_and_stopped_writing_part_c(whole_run):
     assert c_writes and c_writes[0]["t"] < heard[0]["at"]
     offset = sorted(r["other_minus_mac_s"] for r in run["clock_offset"]["readings"])[len(run["clock_offset"]["readings"]) // 2]
     t = lambda s: runner.parse_iso(s)   # noqa: E731
-    after_hearing = [e for e in c_writes if t(e["t"]) > t(heard[0]["at"])]
+    after_hearing = [e for e in c_writes if t(e["t"]) > t(heard[0]["at"]) + 1.5]   # the Heard time is whole seconds
     assert not after_hearing, after_hearing
     assert t(heard[0]["at"]) - offset > t(c1)
 

@@ -951,13 +951,9 @@ class Runner:
         folder = Path(self.args.save_session)
         say(f"Saving the session to {folder}.")
         saved = self.run_dir / "other-copy-for-session"
-        self.other.fetch(self.other.copy, saved)
-        for sub in ("keys", "graph", "state.json", "gatekeeper.sock"):
-            p = saved / sub
-            if p.is_dir():
-                shutil.rmtree(p, ignore_errors=True)
-            elif p.exists():
-                p.unlink()
+        # only what a saved session reads: copy.toml, owner.pub, kinds.toml, slips/, changes.jsonl (never keys/)
+        self.other.fetch(self.other.copy, saved, exclude=("keys", "graph", "state.json", "gatekeeper.sock", "*.lock",
+                                                         "drafts", "logs", "refusals.jsonl"))
         out = subprocess.run([sys.executable, "-m", "gatekeeper.session", "save", str(self.mac.copy), str(saved), "--to", str(folder)],
                              capture_output=True, text=True, env={**os.environ, **self.mac.py_env()})
         if out.returncode != 0:
@@ -1007,7 +1003,10 @@ class Runner:
                 self.infos, self.heard, self.arrivals = getattr(self, "infos", {}), getattr(self, "heard", {"read": False, "items": []}), []
             try:
                 if self.args.save_session and aborted is None:
-                    self.save_session()
+                    try:
+                        self.save_session()
+                    except Exception as e:   # noqa: BLE001 - the run's own evidence is saved all the same
+                        self.note(f"the session could not be saved: {e}")
             finally:
                 self.stop_everything()
                 self.write_run_json()
