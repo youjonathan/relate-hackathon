@@ -42,9 +42,13 @@ It works from any folder. Inside a git repo, "the project" is the repo's main wo
 
 9-Codex. **The Codex question.** If Codex is found in the project (a `.codex` folder in a working folder, our Codex hooks already installed in one, or a Codex process working in one, found read-only by `ps` and `lsof` as the helper check is) and there is no kept answer yet, `start` asks once: "Codex was found in this project (<why>). Install the hooks for Codex too, so Codex helpers hear a signed change at their next step? (yes/no)". Only `yes` or `y` is a yes; either answer is kept in `start.json` as `codex_hooks` (`yes` or `no`), so a later run asks nothing, and with `yes` the Codex hooks are installed with the others (`hooks install ... --shared --codex`: the committed `.codex/hooks.json`, and it joins the commit note) and the run says that Codex runs them only after the person trusts the folder and trusts the hooks once in `/hooks` (`docs/hooks.md`, "Codex"). Where Codex is not found, nothing is asked and no Codex file is written. Without a terminal it asks nothing, keeps nothing and prints the `hooks install ... --codex` command to run by hand.
 
-9a. **The standing sentence.** After the hooks, if the project's main working folder's `CLAUDE.md` does not already hold this sentence, `start` shows it with the file's path and asks once, "Add this sentence to PATH? (yes/no)" (with no such file: "Create the file and add this sentence to PATH? (yes/no)"):
+9a. **The standing sentences.** After the hooks, if the project's main working folder's `CLAUDE.md` does not already hold these two sentences, `start` shows the ones it lacks with the file's path and asks once, "Add these sentences to PATH? (yes/no)" (with no such file: "Create the file and add these sentences to PATH? (yes/no)"; with one sentence missing, "this sentence"):
 
     When the hooks tell you about a signed change, record in one line, with the say-back command they name, what the change means for your task.
+
+    When you make a choice or leave out part of what was asked, record it in one line, with the decide command the hooks name: what you chose, why, and what over.
+
+   The second asks helpers to log their choices with `decide` (`docs/decided.md`, `docs/hooks.md`, "Logging a choice"). Each sentence has its own kept answer, so a project that already has the first (kept as `added` or `present`) is asked only about the second, and one question covers both when neither is there; yes adds the missing ones together as one paragraph. The second's answer is `decided_sentence` (`decided_sentence_agents` for `AGENTS.md`), with the same three values.
 
    When the Codex answer is `yes`, the same offer is made for the project's `AGENTS.md` (the file Codex reads as Claude Code reads `CLAUDE.md`), with its own kept answer `say_back_sentence_agents` (`added`, `declined` or `present`) and the same rules (the file is created if there is none). It is not shown that a Codex helper records a line without the sentence: the real Codex runs asked for the line in their prompt.
 
@@ -66,7 +70,7 @@ Outside the project, in the home, which is `~/.local/share/relate-hackathon/<pro
 | `copy/` | the copy (`docs/gatekeeper.md`), its slips, its helper keys, its change log |
 | `shared/` | the shared folder `up` syncs through |
 | `logs/up.log`, `logs/pageserver.log` | what `up` and the page server print |
-| `start.json` | the project's path, your name, the copy and helper names, the port, the owner key's path, the hook mode, `say_back_sentence` and `say_back_sentence_agents` (`added`, `declined` or `present`) and `codex_hooks` (`yes` or `no`). No secret |
+| `start.json` | the project's path, your name, the copy and helper names, the port, the owner key's path, the hook mode, `say_back_sentence`, `say_back_sentence_agents`, `decided_sentence` and `decided_sentence_agents` (`added`, `declined` or `present`) and `codex_hooks` (`yes` or `no`). No secret |
 | `pageserver.json` | the page server's process id, port and whether it is up |
 
 Every later run reads `start.json`, so you never retype an option. A run that is given a different name, key or port than `start.json` holds stops with one line.

@@ -47,8 +47,11 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back command "
-            "they name, what the change means for your task.")
+SAY_BACK_ONLY = ("When the hooks tell you about a signed change, record in one line, with the say-back command "
+                 "they name, what the change means for your task.")
+DECIDED = ("When you make a choice or leave out part of what was asked, record it in one line, with the "
+           "decide command the hooks name: what you chose, why, and what over.")
+SAY_BACK = SAY_BACK_ONLY + " " + DECIDED   # what the offer writes: both standing sentences, as one paragraph
 
 
 class Run:
@@ -377,7 +380,7 @@ def test_yes_adds_the_standing_sentence_once_and_a_second_run_asks_nothing(world
     before = b"# My project\n\nSome notes.\n"
     path.write_bytes(before)
     r = run_to_sentence_question(world, passkeys.SoftwarePasskey())
-    assert f"Add this sentence to {path}? (yes/no)" in " ".join(r.seen.split()) and SAY_BACK in " ".join(r.seen.split())
+    assert f"Add these sentences to {path}? (yes/no)" in " ".join(r.seen.split()) and SAY_BACK in " ".join(r.seen.split())
     r.send("yes")
     code, out = r.finish()
     assert code == 0, out
@@ -410,7 +413,7 @@ def test_no_changes_nothing_and_is_remembered(world):
 
 def test_a_sentence_already_in_the_file_is_noticed_and_not_asked_about(world):
     out = first_run(world, passkeys.SoftwarePasskey())
-    assert "Add this sentence" not in out and claude_md(world).read_text().count(SAY_BACK) == 1
+    assert "Add these sentences" not in out and claude_md(world).read_text().count(SAY_BACK) == 1
     assert json.loads(world.home.joinpath("start.json").read_text())["say_back_sentence"] == "present"
 
 
@@ -418,7 +421,7 @@ def test_a_sentence_already_in_the_file_is_noticed_and_not_asked_about(world):
 def test_a_missing_file_is_created_only_on_yes(world, answer):
     claude_md(world).unlink()
     r = run_to_sentence_question(world, passkeys.SoftwarePasskey(), answer=answer)
-    assert "Create the file and add this sentence" in " ".join(r.seen.split())
+    assert "Create the file and add these sentences" in " ".join(r.seen.split())
     code, out = r.finish()
     assert code == 0, out
     if answer == "y":
@@ -444,7 +447,7 @@ def test_the_sentence_is_appended_after_a_missing_final_newline(tmp_path, monkey
     path = tmp_path / "CLAUDE.md"
     path.write_bytes(b"line")
     changed, state = offer_on(monkeypatch, tmp_path)
-    assert changed and state == {"say_back_sentence": "added"}
+    assert changed and state == {"say_back_sentence": "added", "decided_sentence": "added"}
     assert path.read_bytes() == b"line\n\n" + SAY_BACK.encode() + b"\n"
 
 
@@ -454,7 +457,7 @@ def test_a_sentence_wrapped_over_two_lines_or_spaced_differently_is_already_ther
     before = ("# Notes\n\n" + " ".join(words[:8]) + "\n  " + "   ".join(words[8:]) + "\n").encode()
     path.write_bytes(before)
     changed, state = offer_on(monkeypatch, tmp_path)
-    assert changed and state == {"say_back_sentence": "present"} and path.read_bytes() == before
+    assert changed and state == {"say_back_sentence": "present", "decided_sentence": "present"} and path.read_bytes() == before
 
 
 def test_the_files_own_line_ending_is_kept(tmp_path, monkeypatch):

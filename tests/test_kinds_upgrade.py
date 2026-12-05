@@ -31,13 +31,13 @@ OLD_COMMIT = "b7cd6ca"  # the code before kinds upgrades existed
 # ---- the kinds files used here -----------------------------------------------------------------
 
 def newer_text(signed: bool = False) -> str:
-    """kinds/team.toml plus one test-only kind (Remark) and link (ABOUT), and Remark on OF."""
+    """kinds/team.toml plus one test-only kind (Remark) and link (ON_IDEA), and Remark on OF."""
     text = TEAM_FILE.read_text()
-    text = text.replace("\n[links]\n", '\n[kinds.Remark]\nfields = ["text"]\n\n[links]\nABOUT     = [["Remark", "Idea"]]\n', 1)
+    text = text.replace("\n[links]\n", '\n[kinds.Remark]\nfields = ["text"]\n\n[links]\nON_IDEA   = [["Remark", "Idea"]]\n', 1)
     text = text.replace('OF        = [["Version", "Idea"],', 'OF        = [["Remark", "Version"], ["Version", "Idea"],', 1)
     if signed:
         text = text.replace('kinds = ["Idea",', 'kinds = ["Remark", "Idea",', 1)
-        text = text.replace('links = [\n', 'links = [\n  ["ABOUT", "Remark", "Idea"],\n', 1)
+        text = text.replace('links = [\n', 'links = [\n  ["ON_IDEA", "Remark", "Idea"],\n', 1)
     kinds_mod.loads(text.encode())  # a file the loader accepts
     return text
 
@@ -196,7 +196,7 @@ def test_the_upgrade_arrives_on_a_second_copy_and_is_re_checked(trio):
     told = arrive(trio, "cloud")
     assert [t.outcome for t in told] == ["received"]
     kinds = Copy.open(trio.dirs["cloud"]).kinds
-    assert "Remark" in kinds.fields and ("Remark", "Idea") in kinds.links["ABOUT"]
+    assert "Remark" in kinds.fields and ("Remark", "Idea") in kinds.links["ON_IDEA"]
     assert trio.gk["cloud"].copy.kinds.sha256 == trio.gk["laptop"].copy.kinds.sha256  # running copy too
     # the same upgrade again is already handled
     assert [t.outcome for t in trio.pull("cloud", ["laptop"])] == ["skipped"]
@@ -361,8 +361,8 @@ def test_no_slip_line_can_grant_anything_in_signed_new_entries_included(trio, tm
     text = newer_text(signed=True)
     assert upgrade(trio, text=text).outcome == "accepted"
     force = Copy.open(trio.dirs["laptop"]).kinds
-    assert "Remark" in force.signed_kinds and ("ABOUT", "Remark", "Idea") in force.signed_links
-    for line in ("add Remark (text)", "link Remark ABOUT Idea"):
+    assert "Remark" in force.signed_kinds and ("ON_IDEA", "Remark", "Idea") in force.signed_links
+    for line in ("add Remark (text)", "link Remark ON_IDEA Idea"):
         with pytest.raises(slips.SlipError, match="signed"):
             slips.parse_grant(line, force)
     data = v2_slip("laptop-helper", "laptop", trio.helper_key["laptop"][1])
@@ -390,7 +390,7 @@ def test_the_command_prints_what_it_adds_and_needs_the_copy_to_itself(trio, caps
     trio.gk["laptop"].close()
     assert cli.main(["kinds-upgrade", str(trio.dirs["laptop"]), "--kinds", str(trio.newer), "--key", str(key)]) == 0
     out = capsys.readouterr().out
-    assert "new kind Remark: fields text" in out and "new link ABOUT: Remark to Idea" in out
+    assert "new kind Remark: fields text" in out and "new link ON_IDEA: Remark to Idea" in out
     assert "upgraded: record 1" in out
     # a file that does more than add is refused with the reason, before any key is read
     bigger = tmp_path / "bigger.toml"
@@ -456,7 +456,7 @@ def test_start_offers_the_upgrade_says_what_it_adds_and_yes_upgrades(tmp_path, m
     monkeypatch.setattr(start, "_ask_passphrase", lambda prompt: asked.append(prompt) or "pw")
     start.offer_upgrade(home, key, upgrade_plan)
     said = capsys.readouterr().out
-    assert "new kind Remark: fields text" in said and "new link ABOUT: Remark to Idea" in said
+    assert "new kind Remark: fields text" in said and "new link ON_IDEA: Remark to Idea" in said
     assert asked[0].startswith("Put these kinds in force") and "Owner key passphrase" in asked[1]
     assert "Remark" in Copy.open(home.copy).kinds.fields
     assert start.pending_upgrade(home) is None            # nothing more to offer

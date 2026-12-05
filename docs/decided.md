@@ -1,0 +1,100 @@
+# Decided: one line for each choice a helper makes
+
+An AI coding helper makes many small choices while it works: which library, which shape, what to leave out. A `Decided` record is the helper's own one-line account of one choice: what it chose, why, and what it chose over. A person sees one line and can overturn it. This page is the record's shape, for the screens build that draws the feed; the command that writes it is in `docs/hooks.md` ("Logging a choice"), the read is below.
+
+**Its class is "logged".** A helper writes it and it stands; a person sees it and may overturn it. It never counts as a person's statement and moves nothing: no sorting, no stop, no demo check and no event check reads a Decided item. (The four classes are from the person-judgment review, 4.1: person, draft, logged, checked. Said-back lines and claims are logged too.)
+
+**Held from `main`.** The code that writes and reads this record is on the branch `build/decided`, which sits on `build/registry`; both are held from `main` until after Monday 12/7 (the day's real runs are saved first), together with the kinds change. This page is on `main` now only so that the screens build can draw the feed from it. Until the kinds change is in force on a copy, that copy has no Decided items and the read says so ("no_kinds", below).
+
+## The kind
+
+`kinds/team.toml` gains one kind and two links (added only; a copy made earlier takes them with the kinds upgrade `start` offers, `docs/kinds.md`).
+
+| Kind | Fields | What it holds |
+| --- | --- | --- |
+| `Decided` | `chose`, `why`, `over`, `type`, `at` | one choice |
+
+- `chose`: what was chosen. At most 120 characters, not empty.
+- `why`: the reason. At most 120 characters, not empty.
+- `over`: what it was chosen over. At most 120 characters; **may be empty** (a choice with no named alternative).
+- `type`: `choice` or `left out`.
+- `at`: the time, set by the gatekeeper as `Heard`'s and `SaidBack`'s are (UTC, `2026-12-05T18:04:09Z`), never by the helper.
+
+Each text goes through the one cleaner, `saidback.clean` (control characters, line and paragraph separators and direction marks become spaces, runs of white space collapse, the ends are cut), and is then counted: the limit is on the cleaned text. The limits are checked by the command, not by the kinds file.
+
+**Left out** is its own type of Decided line, for anything a helper made smaller than what was asked: a feature it skipped, a case it did not handle, a check it did not run. In a left-out line `chose` says what was left out, `why` says why, and `over` may say what was asked. Left-out lines sort first, because they are the ones a person most wants to reverse.
+
+## The links
+
+| Link | From | To | Meaning |
+| --- | --- | --- | --- |
+| `DECIDED` | Agent | Decided | the helper whose choice it is; the session's main Agent |
+| `ABOUT` | Decided | Work | the task the helper was on; made only when the helper has a task (its latest `claim`) |
+
+A Decided item with no `ABOUT` link is a choice made before any task was taken; the feed shows it with no task. A line written again under a later task is the same item (see the id, below) and gains a second `ABOUT` link; the read shows the latest task.
+
+## Who writes it
+
+Only a helper, through the hook command `python -m gatekeeper.hooks decide` (`docs/hooks.md`, "Logging a choice"). The laptop's one helper identity signs it, as it signs claims and said-back lines, so a record can show which laptop wrote it and not which helper on that laptop. **A person never writes one**: no screen, statement or signed change makes a Decided item, and the kinds file does not list it under `[signed]` (that table is what no slip can grant; a helper's slip grants this). The helper's slip must hold `add Decided (chose, why, over, type, at)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`; without them, or without the kinds, the command refuses with one plain line and the hooks do not mention it.
+
+The id is `decided-<copy name>-<16 hex>`, worked out from the helper's Agent and the type and the cleaned texts, so the same line written twice by the same helper is one line (the second run prints that it is already recorded, exits 0 and adds nothing). The command:
+
+```
+python -m gatekeeper.hooks decide --copy DIR --chose "..." --why "..." [--over "..."] [--left-out] [--session S] [--folder F]
+```
+
+**Code cannot make a helper log a choice.** The hooks only state that the command exists; `start`'s standing sentence for the team's instruction file asks for it. A Work that changed files and has no Decided item shows as "no choices logged" in the read, which is itself worth a look.
+
+## The order
+
+Left out first, then the rest; inside each group the newest first (`at` descending, then the id). The read returns them in this order, so the feed need not sort.
+
+## The read the feed uses
+
+```
+python -m gatekeeper.decided DIR [--since ISO] [--json] [--show-query]
+```
+
+In code: `gatekeeper.decided.show(copy_dir, since=None) -> dict` (raises `decided.DecidedError` with a plain message). It is read-only, takes no copy lock, works while `up` runs and reads the graph through Relate's read-only server (`pagedata.ReadOnlyConnection`), the way `python -m gatekeeper.sessions` does. `--since` is a UTC time such as `2026-12-05T18:00:00Z` and keeps the Decided items, and the "no choices logged" works, whose time is that or later. Without `--json` it prints one line per item, then one line per work with no choice logged. Exit 0, or 1 with one plain line on a bad argument or a copy that cannot be read.
+
+The JSON (`--json`, and what `show` returns):
+
+```json
+{
+  "copy": "laptop",
+  "since": null,
+  "count": 2,
+  "left_out": 1,
+  "decided": [
+    {"id": "decided-laptop-0123456789abcdef",
+     "type": "left out",
+     "chose": "Left out the calendar link",
+     "why": "Reminders go out by text only",
+     "over": "Reminders by text and calendar link",
+     "at": "2026-12-05T18:04:09Z",
+     "helper": {"agent": "agent-laptop-89abcdef01234567", "name": "project 1a2b3c4d",
+                "program": "claude-code", "laptop": "laptop"},
+     "task": {"work": "work-laptop-1a2b3c4d", "title": "reminder texts"}}
+  ],
+  "no_choices_logged": [
+    {"work": "work-laptop-5e6f7a8b", "title": "dashboard", "at": "2026-12-05T17:40:00Z", "files": 3,
+     "helper": {"agent": "agent-laptop-89abcdef01234567", "name": "project 1a2b3c4d",
+                "program": "claude-code", "laptop": "laptop"}}
+  ],
+  "note": "..."
+}
+```
+
+- `decided` is in the order above. `task` is `null` when there is no `ABOUT` link. `over` is `""` when empty. `helper.laptop` is the copy that made the Agent (its id is `agent-<copy>-<16 hex>`), `helper.program` the Agent's tool (`claude-code` or `codex`).
+- `no_choices_logged`: each Work that has at least one `CHANGED` file and no Decided item `ABOUT` it, newest first, with the number of files and a helper that took it.
+- `count` is the length of `decided`, `left_out` how many of them are left out.
+- With `--show-query` the object also has `queries` (the Cypher of each read, by name).
+- A copy whose kinds in force have no `Decided` gives `"no_kinds": true`, empty lists and `count` 0 (exit 0); the feed shows nothing for it rather than an error.
+
+## Overturn
+
+**Overturn** is a person's click on a line, and the helper is to hear it at its next step. **It is not built here, and its record is not decided**: this build has no overturn kind, link, statement or hook, and the read above does not look for one, so until a later piece adds it every Decided item stands. The same button is planned for a wrong said-back line. The piece that builds it chooses what the record is (its class, its kind, who signs it) and then changes this page.
+
+## Where it comes from
+
+`Relate Person Judgment Review (Fable) 2026-12-05`, section 4.5 ("One line for everything an AI decides") and builder brief B: the decided line with its left-out type and the hook command (this build), and Product's "AI decided" feed with Overturn (the screens build, which reads this page).

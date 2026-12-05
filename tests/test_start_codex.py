@@ -254,20 +254,20 @@ def test_the_agents_offer_adds_the_sentence_as_its_own_paragraph_and_claude_md_i
     state = {}
     assert start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
     assert agents.read_bytes() == b"# Agents\n\nNotes.\n\n" + SAY_BACK.encode() + b"\n"
-    assert state == {"say_back_sentence_agents": "added"} and claude.read_bytes() == b"# Claude\n"
+    assert state == {"say_back_sentence_agents": "added", "decided_sentence_agents": "added"} and claude.read_bytes() == b"# Claude\n"
     assert not start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
     terminal(monkeypatch, ["yes"])   # the CLAUDE.md offer, with its own key, asks and adds as before
     assert start.offer_say_back_sentence(tmp_path, state)
     assert claude.read_bytes() == b"# Claude\n\n" + SAY_BACK.encode() + b"\n"
-    assert state == {"say_back_sentence_agents": "added", "say_back_sentence": "added"}
+    assert state == {"say_back_sentence_agents": "added", "decided_sentence_agents": "added", "say_back_sentence": "added", "decided_sentence": "added"}
 
 
 def test_the_agents_offer_names_the_file_and_no_makes_nothing(tmp_path, monkeypatch):
     asked = terminal(monkeypatch, ["no"])
     state = {}
     assert start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
-    assert asked == [f"Create the file and add this sentence to {tmp_path / 'AGENTS.md'}? (yes/no) "]
-    assert state == {"say_back_sentence_agents": "declined"} and not (tmp_path / "AGENTS.md").exists()
+    assert asked == [f"Create the file and add these sentences to {tmp_path / 'AGENTS.md'}? (yes/no) "]
+    assert state == {"say_back_sentence_agents": "declined", "decided_sentence_agents": "declined"} and not (tmp_path / "AGENTS.md").exists()
 
 
 # ---- the whole command ---------------------------------------------------------------------------
@@ -294,7 +294,7 @@ def test_the_whole_command_yes_installs_both_files_offers_agents_md_and_a_second
     r = run_to_codex_question(world, passkeys.SoftwarePasskey())
     r.send("yes")
     r.expect("trust each Relate hook")
-    r.expect("Create the file and add this sentence to")
+    r.expect("Create the file and add these sentences to")
     r.send("y")
     code, out = r.finish()
     assert code == 0, out

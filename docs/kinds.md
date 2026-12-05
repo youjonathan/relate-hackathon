@@ -81,6 +81,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | File | path | a file a piece of work changed, recorded the first time; one item per path (`named_by = "path"`) |
 | Heard | at | an agent heard a version |
 | SaidBack | line, at | a helper's own words, one line, on what a version it heard means for its task; written with `say-back` (`docs/hooks.md`), shown to people in the app and never passed to another helper |
+| Decided | chose, why, over, type, at | a helper's own one-line account of one choice: what it chose, why, what over (each at most 120 characters, `over` may be empty); `type` is `choice` or `left out` (anything made smaller than asked); written with `decide` (`docs/hooks.md`, "Logging a choice"), class "logged": it stands and a person may overturn it (not built); the record's shape and its read are in `docs/decided.md` |
 | Person | name | a teammate who can sign; one item per name (`named_by = "name"`) |
 | Agent | name, tool | an AI coding helper at work; not the gatekeeper's own Helper kind |
 | Demo | at, deadline, order | the team's demo for an idea: a person's signed list of steps; a Demo replaces the one before it, and the newest is the demo. `at` is the record's time, `deadline` a UTC time as text or empty, `order` a text holding a JSON list of step ids in the order shown (the format has no list type) |
@@ -110,6 +111,8 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | CHANGED | Work | File | the work changed the file |
 | HEARD | Agent | Heard | the agent heard a version |
 | SAID | Agent | SaidBack | the helper whose words the line holds |
+| DECIDED | Agent | Decided | the helper whose choice it is |
+| ABOUT | Decided | Work | the task the helper was on when it logged the choice |
 | OF | Demo | Idea | the demo is the idea's |
 | OF | Run | DemoStep | the step that was run |
 | REPLACES | Demo | Demo | the new demo replaces an earlier one |
@@ -149,7 +152,7 @@ A change adds a new Version. It has a REPLACES link to the version it replaces, 
 - When an idea has more than one current version (a fork), a part is live if it is live under at least one current version: it has a PART_OF path (through any parent parts) to that version, and that same version drops neither it nor any part on the path. A part nested under a dropped part is dropped with it.
 
 ## How an agent's work shows
-An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time. A helper that heard a version may add one SaidBack for it: the Agent SAID it, it is OF that version, and it carries the line and the time.
+An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time. A helper that heard a version may add one SaidBack for it: the Agent SAID it, it is OF that version, and it carries the line and the time. A helper may add a Decided item for a choice it made: the Agent DECIDED it, it is ABOUT the Work the Agent was then on, and it carries the texts, the type and the time (`docs/decided.md`).
 
 ## Example
 On Shift Match, Maya signs version 2, "Volunteers sign up by text message, not in an app." It drops the parts "Calendar view" and "Google sign-in".

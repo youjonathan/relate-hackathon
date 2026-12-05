@@ -1113,50 +1113,77 @@ def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -
 SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
                      "command they name, what the change means for your task.")
 
+DECIDED_SENTENCE = ("When you make a choice or leave out part of what was asked, record it in one line, with the "
+                    "decide command the hooks name: what you chose, why, and what over.")
+
 
 def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.md",
-                            key: str = "say_back_sentence") -> bool:
-    """Once per project (answer kept in `state[key]`: "added", "declined" or "present"):
-    show the standing sentence and ask to put it in the project's `filename` (`CLAUDE.md`, or Codex's `AGENTS.md`). Only yes or y adds it, as its
-    own paragraph, touching nothing else. True when `state` changed. Needs a terminal to ask; without one it
-    asks nothing and keeps nothing."""
-    if state.get(key):
+                            key: str = "say_back_sentence", decided_key: str | None = None) -> bool:
+    """Once per project: show the standing sentences that are missing from the project's `filename`
+    (`CLAUDE.md`, or Codex's `AGENTS.md`) and ask once to put them in. The say-back sentence's answer is kept
+    in `state[key]` and the decide sentence's in `state[decided_key]` (the key with `decided_sentence` in place
+    of `say_back_sentence` when not given), each "added", "declined" or "present". A sentence already kept or
+    already in the file is not offered again, so a project that has the first is offered only the second.
+    Only yes or y adds them, together as one paragraph, touching nothing else. True when `state` changed.
+    Needs a terminal to ask; without one it asks nothing and keeps nothing."""
+    decided_key = decided_key or key.replace("say_back_sentence", "decided_sentence")
+    wanted = [(SAY_BACK_SENTENCE, key), (DECIDED_SENTENCE, decided_key)]
+    if all(state.get(k) for _, k in wanted):
         return False
     path = project / filename
     try:
         text = path.read_bytes().decode("utf-8") if path.exists() else None
     except (OSError, UnicodeDecodeError):
-        say(f"Could not read {path}, so the say-back sentence was not offered; add it by hand: {SAY_BACK_SENTENCE}")
+        say(f"Could not read {path}, so the standing sentences were not offered; add them by hand: "
+            + " ".join(sentence for sentence, k in wanted if not state.get(k)))
         return False
-    if text is not None and SAY_BACK_SENTENCE in " ".join(text.split()):   # wrapped or spaced differently by hand
-        state[key] = "present"
-        return True
+    flat = " ".join(text.split()) if text is not None else ""
+    changed, missing = False, []
+    for sentence, k in wanted:
+        if state.get(k):
+            continue
+        if sentence in flat:   # wrapped or spaced differently by hand
+            state[k] = "present"
+            changed = True
+        else:
+            missing.append((sentence, k))
+    if not missing:
+        return changed
+    block = " ".join(sentence for sentence, _ in missing)
+    many = len(missing) > 1
+    what = "the choices they make" if missing[0][1] == decided_key else (
+        "what a signed change means for them and the choices they make" if many else "what a signed change means for them")
+    this = "these sentences" if many else "this sentence"
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        say(f"Not asked (no terminal): to make helpers record what a signed change means for them, add this "
-            f"sentence to {path}: {SAY_BACK_SENTENCE}")
-        return False
-    say("A helper records its own one-line reading of a signed change only when the project's instructions "
-        "ask it to. This is the sentence:")
-    say(f"  {SAY_BACK_SENTENCE}")
-    verb = "Add this sentence to" if text is not None else "Create the file and add this sentence to"
+        say(f"Not asked (no terminal): to make helpers record {what}, add {this} to {path}: {block}")
+        return changed
+    say("A helper records " + ("its own one-line reading of a signed change, and the choices it makes, " if many else
+        "the choices it makes, " if missing[0][1] == decided_key else "its own one-line reading of a signed change, ")
+        + f"only when the project's instructions ask it to. {'These are the sentences' if many else 'This is the sentence'}:")
+    for sentence, _ in missing:
+        say(f"  {sentence}")
+    verb = f"Add {this} to" if text is not None else f"Create the file and add {this} to"
     if ask(f"{verb} {path}? (yes/no) ").lower() not in ("yes", "y"):
-        state[key] = "declined"
-        say(f"Nothing was added. To add it by hand later, put that sentence in {path} as its own paragraph.")
+        for _, k in missing:
+            state[k] = "declined"
+        say(f"Nothing was added. To add {'them' if many else 'it'} by hand later, put "
+            f"{'those sentences' if many else 'that sentence'} in {path} as its own paragraph.")
         return True
     crlf = (text or "").count("\r\n")
     eol = "\r\n" if crlf > (text or "").count("\n") - crlf else "\n"   # the file's own line ending
     if not text:
-        new = SAY_BACK_SENTENCE + eol
+        new = block + eol
     else:
         ends = text[len(text.rstrip("\r\n")):].count("\n")   # blank lines are kept, never removed
-        new = text + ("" if ends >= 2 else eol if ends == 1 else eol * 2) + SAY_BACK_SENTENCE + eol
+        new = text + ("" if ends >= 2 else eol if ends == 1 else eol * 2) + block + eol
     try:
         path.write_bytes(new.encode("utf-8"))
     except OSError as e:
         raise StartError(f"could not write {path}: {e}; the sentence was not added") from None
-    state[key] = "added"
-    say(f"Added the sentence to {path}. That changed a file in your repo: helpers in other worktrees see it only "
-        "once it is committed and in their checkout, and you commit it yourself.")
+    for _, k in missing:
+        state[k] = "added"
+    say(f"Added {'the sentences' if many else 'the sentence'} to {path}. That changed a file in your repo: helpers in "
+        "other worktrees see it only once it is committed and in their checkout, and you commit it yourself.")
     return True
 
 
@@ -1390,7 +1417,8 @@ def run(args) -> int:
     state = {"version": 1, "project": str(project), "person": person, "copy": copy_name, "helper": helper,
              "port": port, "key": str(key_path), "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared)}
-    for kept in ("say_back_sentence", "say_back_sentence_agents", "codex_hooks"):
+    for kept in ("say_back_sentence", "say_back_sentence_agents", "decided_sentence", "decided_sentence_agents",
+                 "codex_hooks"):
         if saved and saved.get(kept):
             state[kept] = saved[kept]
     if not copy_exists:
