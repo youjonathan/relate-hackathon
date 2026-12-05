@@ -72,28 +72,28 @@ STEPS = "MATCH (s:DemoStep) WHERE s.id IN $ids RETURN s.id AS id, labels(s)[0] A
 LINES = "MATCH (l:ScoringLine) WHERE l.id IN $ids RETURN l.id AS id, labels(l)[0] AS kind, l.name AS name"
 ITEMS = "MATCH (i:RequiredItem) WHERE i.id IN $ids RETURN i.id AS id, labels(i)[0] AS kind, i.words AS name"
 
-# the scorecard's reads (docs/judgment.md, docs/research.md "The scorecard"): the tags of the current
+# the scorecard's reads, private so that `web/queries.json` (the web page's copy of the module-level Cypher) is unchanged: the tags of the current
 # event's lines, the helpers' Checks and Cards, and the people's Judgments
-LINE_TAGS = (
+_LINE_TAGS = (
     "MATCH (k:LineKinds)-[:TAGS]->(e:Event {id: $e}) RETURN k.line_kinds AS text, k.at AS at ORDER BY at DESC")
 
-CHECKS = (
+_CHECKS = (
     "MATCH (c:Check)-[:CHECKS]->(l:ScoringLine) OPTIONAL MATCH (c)-[:CHECKED_IN]->(:ResearchRun)-[:STARTED_BY]->(p:Person) "
     "RETURN c.id AS id, l.id AS line, c.given AS given, c.found AS found, c.proof AS proof, c.at AS at, "
     "p.name AS by ORDER BY line, at DESC, id DESC")
 
-CARDS = (
+_CARDS = (
     "MATCH (c:Card)-[:ASKS_ABOUT]->(l:ScoringLine) "
     "RETURN c.id AS id, l.id AS line, c.question AS question, c.at AS at ORDER BY line, at DESC, id DESC")
 
-JUDGMENTS = (
+_JUDGMENTS = (
     "MATCH (j:Judgment)-[:JUDGES]->(l:ScoringLine) OPTIONAL MATCH (j)-[:RECORDED_BY]->(p:Person) "
     "RETURN j.id AS id, l.id AS line, j.answer AS answer, j.words AS words, j.at AS at, p.name AS by "
     "ORDER BY line, at DESC, id DESC")
 
-SUPERSEDED = "MATCH (:Judgment)-[:SUPERSEDES]->(o:Judgment) RETURN o.id AS id ORDER BY id"
+_SUPERSEDED = "MATCH (:Judgment)-[:SUPERSEDES]->(o:Judgment) RETURN o.id AS id ORDER BY id"
 
-WEIGHED = (
+_WEIGHED = (
     "MATCH (j:Judgment)-[:WEIGHED]->(n:ResearchNote) RETURN j.id AS judgment, n.id AS note, n.title AS title "
     "ORDER BY judgment, note")
 
@@ -110,12 +110,12 @@ QUERIES = [
     {"name": "the crew's reports", "cypher": REPORTS},
     {"name": "the current versions of every idea", "cypher": sorting.CURRENT_VERSIONS},
     {"name": "the parts live under a version, one link at a time", "cypher": sorting.LIVE_STEP},
-    {"name": "how the event's scoring lines are tagged", "cypher": LINE_TAGS},
-    {"name": "what the AI checked, with its proof", "cypher": CHECKS},
-    {"name": "the questions the AI asked", "cypher": CARDS},
-    {"name": "the people's answers to those questions", "cypher": JUDGMENTS},
-    {"name": "which answers a newer answer replaces", "cypher": SUPERSEDED},
-    {"name": "the notes each answer weighed", "cypher": WEIGHED},
+    {"name": "how the event's scoring lines are tagged", "cypher": _LINE_TAGS},
+    {"name": "what the AI checked, with its proof", "cypher": _CHECKS},
+    {"name": "the questions the AI asked", "cypher": _CARDS},
+    {"name": "the people's answers to those questions", "cypher": _JUDGMENTS},
+    {"name": "which answers a newer answer replaces", "cypher": _SUPERSEDED},
+    {"name": "the notes each answer weighed", "cypher": _WEIGHED},
 ]
 
 
@@ -400,7 +400,7 @@ def read_line_kinds(reader, kinds, event_id) -> dict:
     if event_id is None or (kinds is not None and not kinds_have_tags(kinds)):
         return {}
     try:
-        rows = list(reader(LINE_TAGS, {"e": event_id}))
+        rows = list(reader(_LINE_TAGS, {"e": event_id}))
     except Exception:   # a copy whose kinds have no LineKinds cannot answer the read
         if kinds is not None:
             raise
@@ -457,21 +457,21 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
     ids = {ln["id"] for ln in ev["lines"]}
     checks: dict[str, dict] = {}
     if kinds_have_checks(kinds):
-        for r in reader(CHECKS):   # newest first: a line keeps its first row
+        for r in reader(_CHECKS):   # newest first: a line keeps its first row
             if r["line"] in ids:
                 checks.setdefault(r["line"], r)
     cards: dict[str, dict] = {}
     if kinds_have_cards(kinds):
-        for r in reader(CARDS):
+        for r in reader(_CARDS):
             if r["line"] in ids:
                 cards.setdefault(r["line"], r)
     current: dict[str, dict] = {}
     if kinds_have_judgments(kinds):
-        replaced = {r["id"] for r in reader(SUPERSEDED)}
+        replaced = {r["id"] for r in reader(_SUPERSEDED)}
         weighed: dict[str, list[dict]] = {}
-        for r in reader(WEIGHED):
+        for r in reader(_WEIGHED):
             weighed.setdefault(r["judgment"], []).append({"id": r["note"], "title": r["title"]})
-        for r in reader(JUDGMENTS):
+        for r in reader(_JUDGMENTS):
             if r["line"] in ids and r["id"] not in replaced:
                 current.setdefault(r["line"], {"id": r["id"], "answer": r["answer"], "words": r["words"], "by": r["by"],
                                                "at": r["at"], "evidence": weighed.get(r["id"], [])})
