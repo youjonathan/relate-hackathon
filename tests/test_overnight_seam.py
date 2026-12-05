@@ -225,6 +225,14 @@ def test_helper_prompt_both_programs():
     assert "DONE-WHEN DRAFT: <item>" in claude and "DONE-WHEN <k>: PASS" not in claude
 
 
+def test_helper_prompt_says_what_is_refused():
+    text = prompt.helper_prompt(PART, VERSION, "claude", None, None)
+    assert "Writes outside this folder are refused" in text and "network beyond the package registries" in text
+    assert "pushing, deploying, sending anything, spending money and signing in" in text
+    assert "The git login is not available to you" in text
+    assert "delete anything outside" not in text
+
+
 def test_helper_prompt_with_a_done_when_list():
     items = ["the page loads", "its test passes"]
     for text in (prompt.helper_prompt(PART, VERSION, "claude", None, None, items),
@@ -284,7 +292,7 @@ STUBS = {
               "build_argv": ["codex_cmd", "prompt", "worktree", "model"], "start": ["ctx"],
               "claim_seen": ["ctx", "record"]},
     "power": {"on_battery": [], "start_caffeinate": ["pid"], "heartbeat": ["run"], "boot_time": [],
-              "sleep_report": ["run", "now"]},
+              "sleep_report": ["run", "now", "end"]},
     "merge": {"commit_wip": ["worktree", "message"], "branch_state": ["worktree"],
               "try_merge": ["integration_worktree", "branch", "test_cmd", "timeout_min", "log_path"],
               "undo_line": ["integration_branch", "merge_commit"]},

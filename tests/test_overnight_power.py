@@ -178,3 +178,28 @@ def test_start_caffeinate_follows_child():
 def test_start_caffeinate_missing(monkeypatch):
     monkeypatch.setattr(power, "CAFFEINATE", "/nonexistent/caffeinate")
     assert power.start_caffeinate(1) is None
+
+
+def test_an_end_time_stops_the_last_gap_there(run):
+    beats(run, [("2026-12-05T10:00:00Z", 100, 1000), ("2026-12-05T10:00:30Z", 130, 1000)])
+    late = utc("2026-12-05T16:00:00Z")
+    assert power.sleep_report(run, now=late)["gaps"][0]["kind"] == "stopped"
+    assert power.sleep_report(run, now=late, end=utc("2026-12-05T10:01:00Z"))["gaps"] == []
+    assert power.sleep_report(run, end=utc("2026-12-05T10:05:00Z"))["gaps"][0]["to"] == "2026-12-05T10:05:00Z"
+
+
+def test_the_pmset_log_is_read_only_when_there_is_a_gap(run, monkeypatch):
+    reads = []
+
+    def lines():
+        reads.append(1)
+        return iter(["2026-12-05 02:10:00 -0800 Sleep   \tEntering Sleep state"])
+    monkeypatch.setattr(power, "_pmset_log_lines", lines)
+    beats(run, [("2026-12-05T10:00:00Z", 100, 1000), ("2026-12-05T10:00:30Z", 130, 1000)])
+    power.sleep_report(run, now=utc("2026-12-05T10:01:00Z"))
+    assert reads == []
+    beats(run, [("2026-12-05T10:00:00Z", 100, 1000), ("2026-12-05T11:00:00Z", 130, 1000)])
+    rep = power.sleep_report(run, now=utc("2026-12-05T11:00:10Z"))
+    assert reads == [1]
+    assert rep["gaps"][0]["pmset"] == [{"at": "2026-12-05T10:10:00Z",
+                                        "line": "2026-12-05 02:10:00 -0800 Sleep   \tEntering Sleep state"}]

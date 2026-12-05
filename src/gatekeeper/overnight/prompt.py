@@ -66,8 +66,9 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
                   claim_command]
     lines += [
         "",
-        "The run does not let you push, deploy, send anything, spend money, or delete anything outside "
-        "this folder. Such calls are refused, and each refusal goes to the person as a question.",
+        "Writes outside this folder are refused, and so is network beyond the package registries. So is "
+        "pushing, deploying, sending anything, spending money and signing in. The git login is not "
+        "available to you. Each refused call goes to the person as a question.",
         "",
         "Some calls belong to a person, not to you. If any of these comes up, you do not decide it:",
         *PERSON_LIST,
