@@ -325,6 +325,11 @@ ipcMain.handle('relate:setup-open', (e) => {
 });
 ipcMain.handle('relate:setup-skip', (e) => { if (!fromBundledPage(e)) return; signIn.cancel(); skipped = true; show(); });
 ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); });
+// The no-copy page asks every few seconds whether `start` or `join` has made a copy yet (it then moves on by itself).
+ipcMain.handle('relate:setup-has-copy', async (e) => {
+  if (!fromBundledPage(e)) return false;
+  try { return lib.copyAppeared(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']))); } catch { return false; }
+});
 
 // ---- the Confirm window: app-owned, a modal child of the main window, a bundled page (never the page server) -----------
 let confirmWin = null;

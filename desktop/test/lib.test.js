@@ -80,6 +80,13 @@ test('home choice', () => {
   assert.deepEqual(lib.chooseHome([a, b], '/b/copy'), { kind: 'one', home: b });
 });
 
+test('a copy appeared', () => {
+  assert.equal(lib.copyAppeared([]), false);
+  assert.equal(lib.copyAppeared(null), false);
+  assert.equal(lib.copyAppeared({}), false);
+  assert.equal(lib.copyAppeared([{ copy_dir: '/a/copy' }]), true);
+});
+
 test('title, data folder, product name', () => {
   assert.equal(lib.windowTitle('x', '/p/my-team'), 'x — my-team');
   assert.equal(lib.windowTitle('x', null), 'x');

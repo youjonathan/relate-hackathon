@@ -1,13 +1,40 @@
 <!doctype html>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>No team copy yet</title>
 <style>
-  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 34em; margin: 12vh auto; padding: 0 1.5em; color: #222; }
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
   code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
-  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } }
+  #who { font-size: 18px; font-weight: 600; }
+  #fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  [hidden] { display: none !important; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } }
 </style>
 <h1>No team copy on this Mac yet</h1>
-<p>This app shows your team's page, but it finds no team copy on this Mac.</p>
-<p>There are two ways to get one. In Terminal, stand in your team's project folder (the folder your AI helpers work in) and type the path to the script. The team's owner runs it as <code>~/Relate/start</code>, with the path to wherever the Relate folder is. A teammate runs the <code>~/Relate/join CODE</code> line the owner sends, the same way. Then open this app again.</p>
+<p id="who" hidden></p>
+<p>This app shows your team&rsquo;s page, but it finds no team copy on this Mac. In Terminal, stand in your team&rsquo;s project folder (the folder your AI helpers work in; type <code>cd </code> and drag the folder onto the window) and paste one of these:</p>
+<ul>
+  <li>if you are the one who started the project: <code>~/Relate/start --github <span class="login">LOGIN</span></code></li>
+  <li>if you use your own Mac and the owner sent you a <code>join</code> line: <code>~/Relate/join CODE --github <span class="login">LOGIN</span> --person NAME</code>, with the owner&rsquo;s code in place of <code>CODE</code> and the name the owner chose for you in place of <code>NAME</code></li>
+</ul>
+<p id="fpnote" hidden>The owner&rsquo;s Terminal then shows a key fingerprint. <strong>It is read to you, or you read the one above to the owner, by voice, video or in person</strong>, never in a chat or email message: someone else&rsquo;s helper could send its own.</p>
+<p>This page looks again every few seconds and moves on by itself once the copy is there.</p>
+<p><button id="check">Check again</button></p>
 <p>The steps for both are in <code>docs/desktop.md</code> in the Relate folder.</p>
+<script>
+  const api = window.relateSetup;
+  api.state().then((s) => {
+    const id = s.identity;
+    if (!id) return;
+    const who = document.getElementById('who');
+    const a = document.createElement('span'); a.textContent = 'Signed in as @' + id.login + ' · your key ';
+    const b = document.createElement('span'); b.id = 'fp'; b.textContent = id.fingerprint || '';
+    who.append(a, b); who.hidden = false;
+    document.getElementById('fpnote').hidden = false;
+    for (const el of document.querySelectorAll('.login')) el.textContent = id.login;
+  });
+  async function look() { try { if (await api.hasCopy()) return api.recheck(); } catch (e) {} setTimeout(look, 4000); }
+  document.getElementById('check').onclick = () => api.recheck();
+  setTimeout(look, 4000);
+</script>

@@ -42,7 +42,7 @@ The app is where you confirm changes. Three things happen once, in this order: y
 2. Click the button to open GitHub's page (github.com/login/device), type the 8 characters there, and click Authorize. GitHub asks this once, to let the app add a signing key to your account.
 3. The app makes a key that only this app can use, adds it to your GitHub account (it shows up there as a signing key whose name starts with `Relate`), and keeps the private half locked on this Mac. It then says "Signed in as @LOGIN" and shows the key's fingerprint: four groups of four letters and digits, such as `1a2b 3c4d 5e6f 7a8b`. LOGIN is your GitHub user name (the name in the address of your GitHub page, for example `maya-gh`). Leave the app open.
 
-GitHub sign-in in the app works only once the project's OAuth app client id is in `desktop/github-oauth.json` (a short file in the project's folder; it is empty until the repo's owner registers the project as an OAuth app on GitHub and turns on "Enable Device Flow" for it). Until then the app says it is not set up, and the browser page that `./start` opens, with passkeys (the fingerprint or the Mac's lock sign-in), works as before: run `./start` without `--github` and sign in the browser. A passkey is tied to that page's address, so it cannot be used inside the app.
+GitHub sign-in in the app works only once the project's OAuth app client id is in `desktop/github-oauth.json` (a short file in the project's folder, empty until the repo's owner has done the one-time setup at the end of this page). Until then the app says it is not set up, and the browser page that `./start` opens, with passkeys (the fingerprint or the Mac's lock sign-in), works as before: run `./start` without `--github` and sign in the browser. A passkey is tied to that page's address, so it cannot be used inside the app.
 
 ### 2. Start or join the project
 
@@ -54,8 +54,8 @@ GitHub sign-in in the app works only once the project's OAuth app client id is i
   ~/Relate/start --github LOGIN
   ```
 
-  It opens the team's page in your browser and keeps it running. It asks for a new passphrase twice (a password only for this team; keep it somewhere safe), then shows your key's fingerprint and asks whether it is the same as the one in your app. Compare them on your own screen, and type `yes`.
-- **A teammate on their own Mac** does the same `cd ` and drag into their own copy of the project's folder, then pastes the `join` line the owner sent, with `--github` and their own GitHub user name added at the end. The line has the form `~/Relate/join CODE --github LOGIN`, with the owner's code in place of `CODE` (paste exactly what was sent). The owner sends the code to you directly, in a message or by voice, and nobody else's.
+  It keeps the team's page and its helper program running in the background (the app shows the page). It asks for a new passphrase twice (a password only for this team; keep it somewhere safe), then shows your key's fingerprint and asks whether it is the same as the one in your app. Compare them on your own screen, and type `yes`.
+- **A teammate on their own Mac** does the same `cd ` and drag into their own copy of the project's folder, then pastes the `join` line the owner sent, with `--github` and `--person` added at the end: `~/Relate/join CODE --github LOGIN --person NAME`. `CODE` is the owner's code (paste exactly what was sent), `LOGIN` is your GitHub user name and `NAME` is the name the owner chose for you on the team (a short lowercase name such as `maya`). The owner sends the code to you directly, in a message or by voice, and nobody else's.
 
 (If you installed from a folder you were given instead of `~/Relate`, type that folder's path in place of `~/Relate`.)
 
@@ -68,6 +68,19 @@ When a teammate joins, the owner's Terminal reads the teammate's new key from Gi
 From then on, a change you make in the app's page (a new change, a new part, a demo step) is confirmed with one click. The app opens its own small window named "Confirm", which lists every field of the change in plain lines and then the exact text that will be signed. Scroll to the end; the Confirm button turns on after you have scrolled down and a second has passed. Click Confirm to sign, or Cancel (or press Escape) to sign nothing. After a Cancel, the app refuses to confirm anything for 5 seconds. Reading the window is the check: if it shows something you did not mean, press Cancel.
 
 Every other copy of the team checks your signature on its own, without going to GitHub. The app's own how-to, for people who code, is `desktop/README.md`; the checks behind GitHub signing are in `docs/github-signin.md`.
+
+## Setting up GitHub sign-in, once (the repo's owner only)
+
+This is done one time, by the person who owns the project's repository on GitHub, so that the app can ask GitHub for the sign-in code. Nobody else can do it, and nothing here is secret: the Client ID you copy is public.
+
+1. On github.com, click your picture at the top right, then **Settings**, then (at the bottom of the left list) **Developer settings**, then **OAuth Apps**, then **New OAuth App**.
+2. Fill in: **Application name** (for example the project's name), **Homepage URL** (the project's GitHub address), and **Authorization callback URL**: `http://127.0.0.1/` (the app's sign-in does not use it, but GitHub wants one).
+3. Tick **Enable Device Flow**.
+4. Click **Register application**. GitHub shows the app's page with a **Client ID** (a short line of letters and digits). Copy it. Do **not** click "Generate a new client secret": the app has no secret and needs none.
+5. In the project's folder in the Relate folder (`~/Relate`), open `desktop/github-oauth.json` in any text editor. It holds `{"client_id": ""}`. Paste the Client ID between the empty quotes, save, then commit and push the change as you do any other change to the project.
+6. Everyone who uses the app pastes the install line from the top of this page again. That updates `~/Relate` and rebuilds the app with the Client ID in it. Quit the app first if it is open.
+
+If the app later says GitHub does not know its client id, or that sign-in is switched off, step 2 or 3 was missed: fix it on the OAuth app's page on GitHub (no rebuild is needed for step 3).
 
 ## Update
 

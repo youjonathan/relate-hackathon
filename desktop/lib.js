@@ -83,6 +83,9 @@ function chooseHome(homes, remembered) {
   return kept ? { kind: 'one', home: kept } : { kind: 'pick' };
 }
 
+// Whether `gatekeeper.desktop homes` found any team copy (the no-copy page checks this every few seconds).
+function copyAppeared(homes) { return Array.isArray(homes) && homes.length > 0; }
+
 function windowTitle(productName, project) {
   const folder = project ? path.basename(project) : '';
   return folder ? `${productName} — ${folder}` : productName;
@@ -115,4 +118,4 @@ function selfTestUntil(env, isPackaged) {
 }
 
 module.exports = { selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
-  classifyNavigation, pickFromUrl, chooseHome, windowTitle, dataDir, productNameFrom };
+  classifyNavigation, pickFromUrl, chooseHome, copyAppeared, windowTitle, dataDir, productNameFrom };

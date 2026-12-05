@@ -231,7 +231,7 @@ def run(args) -> int:
         return stop_person(home, name)
     if args.github is not None:
         raise AddPersonError("a person who signs with GitHub joins from their own Mac: run ~/Relate/join invite "
-                             "here and send them the line it prints, which they run with --github LOGIN. "
+                             "here and send them the line it prints, which they run in their project folder as ~/Relate/join CODE --github LOGIN --person NAME. "
                              "Nothing was made")
     if args.port is not None:
         check_port(args.port)
