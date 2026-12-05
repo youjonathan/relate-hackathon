@@ -43,11 +43,11 @@ The signer types or pastes these exactly (idea title, sentence, product, part ti
 - Parts A, B and D stay, with their version 1 descriptions word for word.
 - Product: `Pantry Weekend is a command-line tool, in three independent parts, that helps a small food pantry's coordinator run one weekend: who works which shift, what is in stock, and a short report at the end. The coordinator phones volunteers; the tool sends no texts.`
 
-**Change 2** (an edit to part A's description; nothing dropped; replaces change 1's version):
+**Change 2** (a change of the product statement; nothing dropped or added; replaces change 1's version):
 - Sentence: the same as change 1's.
 - Reason: `Shifts are handed out at the door in time order, so the roster must be in time order.`
-- Part A description: `Reads shift lines of the form name,day,start,end and prints one line per shift, sorted by day (Sat before Sun) and then by start time, such as Sat 09:00-12:00 Ana, and a last line such as 3 shifts.`
-- Parts B and D stay, descriptions unchanged. Part C was dropped by change 1 and is not listed again. Product: the same as change 1's.
+- Parts A, B and D stay, with their descriptions unchanged (the app's New change screen carries a kept part's description over and has no field to change it). Part C was dropped by change 1 and is not listed again. Nothing is dropped or added.
+- Product: `Pantry Weekend is a command-line tool, in three independent parts, that helps a small food pantry's coordinator run one weekend: who works which shift, listed in time order for handing out at the door, what is in stock, and a short report at the end. The coordinator phones volunteers; the tool sends no texts.`
 
 ## Prompts
 `prompts/` has one file per helper and step: `H1-1.md` (part A), `H2-0.md` (warm-up: read the project, write `PLAN-B.md`, no code), `H2-1.md` (part B), `H3-1.md` (part C), `H4-1.md` (part D). The same files serve both runs. The runner fills one placeholder, `{{CLAIM}}`, with the claim line for that helper's machine, the exact form the hooks print in `tell` mode at session start and that `record` mode does not print:
