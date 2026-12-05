@@ -1,4 +1,6 @@
-# codex-check: a stand-in model for `codex exec`
+# codex-check: a stand-in model for `codex exec`, and the real check of the Codex hooks
+
+Two uses. The stand-in below reads what Codex hands its hooks and what reaches the model, with no login. `real_check.py` (`REAL-CHECK.md`) runs one real Codex helper against the hooks in `docs/hooks.md`, "Codex": `real_check.py SCENARIO ROOT (--standin PORT | --login)`; `--standin` costs no model use, `--login` uses the person's own Codex login and costs model use. The 2026-12-05 evidence these tools made is in Jonathan's vault (`Projects/Relate Hackathon/Evidence/Codex listeners 2026-12-05/`), not in this repo.
 
 `standin_model.py` plays the model for Codex 0.172.0 so hooks and what reaches the model can be read without a real model or a login.
 It speaks the Responses API (`POST /v1/responses`, streamed events), saves each request body as `request-NNN.json`, and answers from a scenario file.
