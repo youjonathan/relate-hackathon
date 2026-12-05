@@ -70,7 +70,7 @@ What each query reads, in words, in the order they are printed:
 5. Who dropped a part a note links to: for each part that is not live, the nearest version that drops it or a part it is nested under, and who signed that version.
 6. The current versions of every idea, and 7. the parts live under a version, one link at a time: the sorting's own questions (`docs/sorting.md`). A part is dropped when it is not live under any current version.
 
-A part is "dropped" only by that rule. The flags are worded from the data: `<part>, which this note supports, was dropped by <signer> at <time>.` (the time is the version's own UTC time; the screen shows the person's local time; a part dropped because the part it is nested under was cut says `was dropped with <that part> by ...`) and `Read again on <date>: replaced by "<newer title>".`
+A part is "dropped" only by that rule. The flags are worded from the data: `<part>, which this note supports, was dropped by <signer> at <time>.` (a flag is `{kind, words, at}`: `words` carry no time and `at` is the version's own UTC time, or null; the screens show it as the person's local time, and the command and `./try` print it in UTC, as `at <time>` before the full stop; a part dropped because the part it is nested under was cut says `was dropped with <that part> by ...`) and `Read again on <date>: replaced by "<newer title>".`
 
 It does not read the notes' text, and it does not say whether a note is right: `saved` says only that the page is on this laptop.
 
@@ -81,3 +81,5 @@ It does not prove who added a note. The laptop's one helper identity signs every
 
 ## Tests
 `tests/test_research_notes.py`: the kinds file only adds to the one before (checked against commit `1f7e2bf`), no slip line grants `BASED_ON`, `based_on` in the statement, a change that cites notes, two and three copies (a change waits for a note its writer had read), replay and rebuild, and a copy made with the earlier kinds that refuses and then takes `based_on` after `kinds-upgrade`. `tests/test_research_command.py`: the command against a running `up`. `tests/test_research_reads.py`: the reads (the API's shape for every case above, a change's `based_on` and `linked_by_helpers`, a copy with the earlier kinds), the draft route's `based_on`, `python -m gatekeeper research`, `change-draft --based-on`, `./try`, and the Research screen drawing a real copy's answer. Passkeys are software passkeys, so the tests show the checks work, not that a real passkey protects anyone.
+
+The Research screen and New change's "Based on" picker are switched off in the side bar until they have been looked at; the switch is one line in `src/gatekeeper/app/switches.json` (`docs/app-screens.md`). A signed change's "Based on" on its page always shows.

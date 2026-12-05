@@ -13,6 +13,7 @@ prints one line per request and shuts the Relate server down on Ctrl-C and on ex
 
 import argparse
 import json
+import os
 import signal
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -28,12 +29,14 @@ DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>", "/api/research"]
+             "/api/event/suggest/<id>", "/api/research", "/api/switches"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
                    "/api/event/drafts", "/api/answers/drafts"]
 APP_DIR = Path(__file__).resolve().parent / "app"
+SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
+SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript",
@@ -42,6 +45,20 @@ APP_FILES = {"index.html": "text/html", "look.css": "text/css",
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def switches() -> dict:
+    """`GET /api/switches`: each screen's switch, from `switches.json` with the names in `RELATE_SWITCHES_ON`
+    turned on. A file that cannot be read or is not a name-to-true/false object switches nothing on."""
+    try:
+        found = json.loads(SWITCHES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = {}
+    out = {k: v is True for k, v in found.items()} if isinstance(found, dict) else {}
+    for name in os.environ.get(SWITCHES_ENV, "").split(","):
+        if name.strip():
+            out[name.strip()] = True
+    return out
 
 
 def log(text: str) -> None:
@@ -231,6 +248,8 @@ class Handler(BaseHTTPRequestHandler):
                                            self.server.writes.project))
             elif path == "/api/research":
                 self._json(200, data.research())
+            elif path == "/api/switches":
+                self._json(200, switches())
             elif path.startswith("/api/event/suggest/"):
                 self._answer(lambda: self.server.writes.get_event_suggestion(path[len("/api/event/suggest/"):]))
             elif path == "/api/passkey":

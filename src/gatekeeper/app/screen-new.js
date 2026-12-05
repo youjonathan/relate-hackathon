@@ -190,9 +190,9 @@
   }
 
   // ---- step 1: the "Based on" picker (the research notes, GET /api/research) ----
-  function researchNotes() {   // the notes the picker offers: none when the kinds have no notes, the request failed or there are none
+  function researchNotes() {   // the notes the picker offers: none when the switch is off, the kinds have no notes, the request failed or there are none
     var r = S && S.research;
-    return r && r.kinds !== false && Array.isArray(r.notes) ? r.notes.filter(function (n) { return n && n.id; }) : [];
+    return App.switchOn('research') && r && r.kinds !== false && Array.isArray(r.notes) ? r.notes.filter(function (n) { return n && n.id; }) : [];
   }
   function basedIds() {        // the ticked notes that are still listed, sorted
     var have = {};

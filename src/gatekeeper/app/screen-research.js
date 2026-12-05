@@ -18,9 +18,6 @@
   function fresh() { return { ans: null, watch: null, seeOpen: false, scrolled: null }; }
 
   // ---- small helpers ----
-  function localTimes(t) {   // a UTC time inside a server line is shown as the person's own time of day
-    return String(t == null ? '' : t).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, function (m) { return U.clockTime(m) || m; });
-  }
   function safeLink(address) {   // the address when it is an http or https one with no white space, else null
     var a = String(address == null ? '' : address).trim();
     return /^https?:\/\/[^\s]+$/i.test(a) ? a : null;
@@ -83,7 +80,7 @@
 
   function flagsHtml(n) {
     return (n.flags || []).map(function (f) {
-      return '<div class="rs-flag"><span class="dot hollow attn"></span><span>' + esc(localTimes(f.words)) + '</span></div>';
+      return '<div class="rs-flag"><span class="dot hollow attn"></span><span>' + esc(U.flagWords(f)) + '</span></div>';
     }).join('');
   }
 

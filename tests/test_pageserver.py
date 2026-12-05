@@ -604,9 +604,11 @@ def test_a_data_go_click_navigates_and_the_stub_shows_its_screen(STUBS):
 
 
 def test_every_side_bar_row_is_a_data_go_link():
-    sb = run_app()["sb"]
-    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', sb) == ["#/event", "#/product", "#/demo", "#/notes", "#/research", "#/helpers", "#/graph"]
+    sb = run_app()["sb"]   # Research is switched off until /api/switches says otherwise
+    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', sb) == ["#/event", "#/product", "#/demo", "#/notes", "#/helpers", "#/graph"]
     assert "data-route" not in sb
+    on = run_app({"answers": {"/api/switches": {"research": True}}})["sb"]
+    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', on) == ["#/event", "#/product", "#/demo", "#/notes", "#/research", "#/helpers", "#/graph"]
 
 
 def test_top_rights_new_change_goes_to_new_on_every_screen(STUBS):

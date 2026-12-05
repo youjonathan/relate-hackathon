@@ -159,7 +159,7 @@
         (n.summary ? '<div class="ch-ns t2">' + esc(n.summary) + '</div>' : '') +
         (host || n.read ? '<div class="ch-nm2 t3">' + esc([host, n.read ? 'read on ' + n.read : ''].filter(Boolean).join(', ')) + '</div>' : '') +
         (n.flags || []).map(function (f) {
-          return '<div class="ch-nf"><span class="dot hollow attn"></span><span>' + esc(f.words) + '</span></div>';
+          return '<div class="ch-nf"><span class="dot hollow attn"></span><span>' + esc(U.flagWords(f)) + '</span></div>';
         }).join('') + '</div>';
     });
     return h + '</div>';

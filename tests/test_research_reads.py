@@ -146,7 +146,7 @@ def test_every_note_has_exactly_the_contract_keys_newest_first(seeded):
         for c in n["cited_by"]:
             assert set(c) == {"version", "signer", "at", "sentence"}
         for f in n["flags"]:
-            assert set(f) == {"kind", "words"} and f["kind"] in ("part-dropped", "source-replaced")
+            assert set(f) == {"kind", "words", "at"} and f["kind"] in ("part-dropped", "source-replaced")
 
 
 def test_a_helpers_note_and_a_persons_note_say_who_added_them(seeded):
@@ -173,8 +173,9 @@ def test_a_note_supporting_a_dropped_part_is_flagged_and_one_contradicting_it_is
     notes = by_id(answer)
     with PageData(seeded.laptop) as data:
         [v2] = [c for c in data.changes()["changes"] if c["id"] == V2]
-    flag = {"kind": "part-dropped", "words": f"Google sign-in, which this note supports, was dropped by maya at {v2['at']}."}
-    assert notes[A]["flags"] == [flag]
+    flag = {"kind": "part-dropped", "words": "Google sign-in, which this note supports, was dropped by maya.", "at": v2["at"]}
+    assert notes[A]["flags"] == [flag]   # the words carry no time: each screen shows `at` as the person's own time of day
+    assert researchstate.flag_words(flag) == f"Google sign-in, which this note supports, was dropped by maya at {v2['at']}."
     assert [l["dropped"] for l in notes[B]["links"] if l["id"] == SIGNIN] == [True]
     assert [f["kind"] for f in notes[B]["flags"]] == ["source-replaced"]
     assert notes[C2]["flags"] == [] and notes[D]["flags"] == []
@@ -185,7 +186,7 @@ def test_a_replaced_note_is_flagged_and_both_ways_are_named(seeded):
     assert notes[B]["replaced_by"] == {"id": C2, "title": "Sign-in costs a day, again", "read": "2026-12-05"}
     assert notes[B]["replaces"] is None
     assert notes[B]["flags"] == [{"kind": "source-replaced",
-                                  "words": 'Read again on 2026-12-05: replaced by "Sign-in costs a day, again".'}]
+                                  "words": 'Read again on 2026-12-05: replaced by "Sign-in costs a day, again".', "at": None}]
     assert notes[C2]["replaces"] == B and notes[C2]["replaced_by"] is None
 
 
@@ -458,3 +459,31 @@ def test_a_based_on_that_is_not_a_note_or_names_one_twice_is_refused_before_a_pa
     assert status == 422 and answer["ok"] is False, answer
     status, answer = page.post("/api/drafts", {**body, "based_on": [f"researchnote-laptop-{i}" for i in range(21)]})
     assert status == 422 and "1 to 20" in answer["reason"], answer
+
+
+# ---- the side bar switch -----------------------------------------------------------------------
+
+def test_the_switch_file_has_research_off_and_the_page_server_serves_it_read_only(tmp_path, monkeypatch):
+    from gatekeeper import pageserver
+    assert json.loads(pageserver.SWITCHES_FILE.read_text()) == {"research": False}
+    assert "/api/switches" in pageserver.ADDRESSES
+    monkeypatch.delenv(pageserver.SWITCHES_ENV, raising=False)
+    assert pageserver.switches() == {"research": False}
+    monkeypatch.setenv(pageserver.SWITCHES_ENV, "research, other,")   # names turn on without editing the file
+    assert pageserver.switches() == {"research": True, "other": True}
+    monkeypatch.setattr(pageserver, "SWITCHES_FILE", tmp_path / "missing.json")   # no file: nothing on but the named
+    assert pageserver.switches() == {"research": True, "other": True}
+    monkeypatch.delenv(pageserver.SWITCHES_ENV)
+    (tmp_path / "bad.json").write_text("[1]")
+    monkeypatch.setattr(pageserver, "SWITCHES_FILE", tmp_path / "bad.json")
+    assert pageserver.switches() == {}
+
+
+def test_get_api_switches_over_http(empty):
+    page = Page(empty.laptop, free_port(), person=None)
+    try:
+        assert page.get("/api/switches") == (200, {"research": False})
+        assert page.post("/api/switches", {})[0] == 405
+        assert page.get("/api/switches", host="evil.example")[0] == 403
+    finally:
+        page.stop()
