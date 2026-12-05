@@ -28,9 +28,11 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import copy as copy_mod, hooks, keys, kindsupgrade, passkeys, slips
-from .cli import CliError, _ask_passphrase, _make_owner_key, _new_passphrase, default_key_path, new_key_example
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, kindsupgrade, passkeys, slips
+from .cli import (CliError, _ask_passphrase, _make_owner_key,
+                  _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
+from .gatekeeper import GatekeeperError
 from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
 
@@ -647,18 +649,98 @@ def check_helpers(project: Path, skip: set[int]) -> None:
 # ---- the person's passkey and the two slips ----------------------------------------------------------
 
 def person_slip_of(copy: Copy, person: str, origin: str):
-    """The person's passkey slip when it is for this page's address; None when there is none. A slip
-    for another address could never sign here, so it stops the run with the plain reason."""
+    """The person's slip: a GitHub slip as it is (it has no address), a passkey slip when it is for
+    this page's address; None when there is none. A passkey slip for another address could never
+    sign here, so it stops the run with the plain reason."""
     book, _errors = copy_mod.load_slipbook(copy)
     slip = book.current(person)
     if slip is None or not slip.is_person:
         return None
+    if slip.form == "github":
+        return slip
     if slip.origin != origin:
         raise StartError(
             f"{person}'s passkey slip in this copy is for {slip.origin}, but this page is at {origin}, so it "
             f"could not sign here and nothing was changed. Run again with --port {slip.origin.rsplit(':', 1)[-1]} "
             "(the port the passkey was made on), or start a new copy with a new --home.")
     return slip
+
+
+ADMIT_PROBLEMS = (githubadmit.AdmitError, slips.SlipError, GatekeeperError, CopyError, OSError)   # one plain line each
+GITHUB_FINGERPRINT_QUESTION = ("Check it matches the key fingerprint your own desktop app shows (the app's "
+                               "sign-in screen). Same? (yes/no) ")
+SWITCH_WARNING = ("Switch only after every copy of this project shows {person}'s last passkey change: a passkey "
+                  "change still travelling when the new slip is installed is refused for good on a copy that "
+                  "had not read it. Every copy must also run the code that knows GitHub slips. ")
+
+
+def project_repo(project: Path) -> str | None:
+    """OWNER/REPO of the project's GitHub repo, from the project folder's `origin` when it is on
+    github.com; None otherwise."""
+    try:
+        done = subprocess.run(["git", "-C", str(project), "remote", "get-url", "origin"],
+                              capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode != 0:
+        return None
+    m = re.fullmatch(r"(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                     r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?", done.stdout.strip())
+    return f"{m[1]}/{m[2]}" if m else None
+
+
+def warn_repo_access(login: str, project: Path) -> None:
+    repo = project_repo(project)
+    if repo is None:
+        return
+    reach = githubkeys.check_repo_access(login, repo)
+    if reach is False:
+        say(f"Warning: GitHub says {login} cannot reach {repo}; check you mean this account.")
+    elif reach is None:
+        say(f"Note: could not check whether {login} can reach {repo}.")
+
+
+def github_slip_job(copy: Copy, project: Path, person: str, login: str, current,
+                    fingerprint: str | None = None) -> bytes | None:
+    """The GitHub-form slip to sign for `person`, or None when nothing is to change. `current` is
+    the person's installed slip: none (a new person, version 1), a passkey slip (an offer to
+    switch: the next version with the same key and copy; yes only) or a GitHub slip (the same
+    login: nothing; another login: a StartError). Reads GitHub and asks only when a slip is to
+    be made."""
+    if current is not None and current.form == "github":
+        if current.is_login(login):
+            return None
+        raise StartError(f"{person} is already admitted with the GitHub account {current.github}, so "
+                         f"{login} cannot be used; nothing was changed")
+    need_terminal("check the key's fingerprint")
+    if current is not None:
+        say(f"{person} has a passkey in this copy. Switching makes the next version of {person}'s slip "
+            "the GitHub form, with the same key and copy; the passkey stops signing.")
+        if ask("Switch " + person + " to GitHub? " + SWITCH_WARNING.format(person=person)
+               + "(yes/no) ").lower() not in ("yes", "y"):
+            raise StartError("Not switched. Nothing was changed.")
+    try:
+        user = githubkeys.read_user(login)
+        found = githubkeys.read_relate_keys(user.login)
+        if not found:
+            raise StartError(f"{user.login} has no Relate key on GitHub; sign in with GitHub in the desktop "
+                             "app first, then run this again. Nothing was changed")
+        chosen = githubadmit.choose_relate_key(user.login, found, fingerprint)
+    except (githubkeys.GitHubError, githubadmit.AdmitError) as e:
+        raise StartError(f"{e}. Nothing was changed") from None
+    say(f"{user.login}'s key for {person}: {chosen.title}")
+    say(f"The key's fingerprint:  {chosen.fingerprint}")
+    if ask(GITHUB_FINGERPRINT_QUESTION).lower() not in ("yes", "y"):
+        raise StartError("Not confirmed. Nothing was admitted.")
+    warn_repo_access(user.login, project)
+    try:
+        plan = githubadmit.plan_github_slip(copy, person, user.login, user.id, chosen.key)
+        githubadmit.keep_new_carrier(copy, person, plan)   # kept before the slip is signed; a run stopped here is carried on from
+    except ADMIT_PROBLEMS as e:
+        raise StartError(f"{e}. Nothing was changed") from None
+    if (notice := githubadmit.switch_notice(person, plan)) is not None:
+        say(notice)
+    return plan.text.encode("utf-8")
 
 
 def admission_files(copy: Copy, person: str) -> list[Path]:
@@ -988,7 +1070,7 @@ def next_step_line(has: bool | None) -> str:
     return "Next, in the app: write and sign the idea's first version in New change. Nothing has been signed for you."
 
 
-def closing_words(home: Home, state: dict, up: int, page: int, rows) -> list[str]:
+def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str | None = None) -> list[str]:
     copy_root = home.copy
     have = sum(1 for r in rows if r["installed"])
     try:
@@ -996,11 +1078,15 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows) -> list[str
     except Exception:
         claim = (f'python -m gatekeeper.hooks claim --copy {shlex.quote(str(copy_root))} '
                  '--choice PART_ID "task title"')
+    if github is not None:
+        app = ["  The app:         open the desktop app, sign in with GitHub as " + github + ", and confirm changes there"]
+    else:
+        app = [f"  The app:         http://localhost:{state['port']}/   (the New change screen: http://localhost:{state['port']}/#/new)"]
     return [
         "",
         f"Ready. The kit is running for {state['person']} on this laptop.",
         "",
-        f"  The app:         http://localhost:{state['port']}/   (the New change screen: http://localhost:{state['port']}/#/new)",
+        *app,
         f"  up (gatekeeper): running, process id {up}",
         f"  Page server:     running, process id {page}",
         f"  The copy folder: {copy_root}",
@@ -1112,6 +1198,11 @@ def run(args) -> int:
         need_terminal("ask your name")
         person = ask(f"Your name, for the signature on your changes (lowercase, like maya): ")
     person = check_person(person)
+    if args.key_fingerprint is not None and args.github is None:
+        raise StartError("--key-fingerprint goes with --github; nothing was changed")
+    if args.github is not None and not githubkeys.is_login(args.github):
+        raise StartError(f"{args.github!r} is not a GitHub login (1 to 39 letters, digits and single hyphens); "
+                         "nothing was changed")
     key_path = key_path or Path(saved["key"] if saved else default_key_path())
     mode = args.mode or (saved or {}).get("mode") or DEFAULT_MODE
     copy_name = f"{person}{COPY_SUFFIX}"
@@ -1182,7 +1273,13 @@ def run(args) -> int:
     book, _errors = copy_mod.load_slipbook(copy)
     helper_slip = book.current(helper)
     jobs: list[tuple[str, bytes]] = []   # (what, slip text) to sign together with one passphrase
-    if person_slip is None:
+    if args.github is not None:
+        if person_slip is None or person_slip.form == "passkey":
+            check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
+        text = github_slip_job(copy, project, person, args.github, person_slip, args.key_fingerprint)   # None: same login, nothing to do
+        if text is not None:
+            jobs.append((person, text))
+    elif person_slip is None:
         check_helpers(project, {p for p in (page_running, up_pid(home.copy)) if p})
         url = f"{origin}/#/new"
         say(f"Next: make your passkey. Open {url} in your browser and choose \"Make a passkey for this laptop\".")
@@ -1197,6 +1294,8 @@ def run(args) -> int:
         text = slips.person_slip_text(person, carrier_public_b64(copy, person), copy.name, data["passkey"],
                                       data["credential"], data["origin"], copy.kinds)
         jobs.append((person, text.encode("utf-8")))
+    elif person_slip.form == "github":
+        say(f"{person} confirms changes in the desktop app: open it, sign in with GitHub as {person_slip.github}.")
     elif started_page and not args.no_open:
         open_in_browser(f"{origin}/#/new")
     if (text := helper_slip_job(copy, helper, helper_slip)) is not None:
@@ -1233,7 +1332,8 @@ def run(args) -> int:
     if offer_say_back_sentence(project, state):
         write_json(home.state, state)
 
-    for line in closing_words(home, state, up, page_running, rows):
+    now = copy_mod.load_slipbook(copy)[0].current(person)
+    for line in closing_words(home, state, up, page_running, rows, now.github if now is not None and now.form == "github" else None):
         say(line)
     return 0
 
@@ -1250,6 +1350,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=hooks.MODES, help=f"what the hooks do (default {DEFAULT_MODE}; kept)")
     p.add_argument("--port", type=int, metavar="N", help=f"the page's port on the first run (default: the first "
                    f"free one from {FIRST_PORT}; kept for good)")
+    p.add_argument("--github", metavar="LOGIN", help="admit your own person by your GitHub login instead of "
+                   "a passkey (you confirm each change in the desktop app); on a person with a passkey it "
+                   "offers to switch")
+    p.add_argument("--key-fingerprint", metavar="FP", help="with --github: pick the Relate key with this "
+                   "fingerprint (when the newest is older than 30 minutes, or there are several)")
     p.add_argument("--no-open", action="store_true", help="do not open the browser; just print the address")
     p.add_argument("--wait-seconds", type=float, default=WAIT_PASSKEY_SECONDS, metavar="N",
                    help=f"how long to wait for your passkey (default {WAIT_PASSKEY_SECONDS})")

@@ -83,6 +83,15 @@ function chooseHome(homes, remembered) {
   return kept ? { kind: 'one', home: kept } : { kind: 'pick' };
 }
 
+// Whether `gatekeeper.desktop homes` found any team copy (the no-copy page checks this every few seconds).
+function copyAppeared(homes) { return Array.isArray(homes) && homes.length > 0; }
+
+// The two Terminal lines the no-copy page shows: with a GitHub sign-in (login given) the GitHub forms, else the plain ones.
+function noCopyCommands(login) {
+  if (typeof login === 'string' && login) return { owner: `~/Relate/start --github ${login}`, teammate: `~/Relate/join CODE --github ${login} --person NAME` };
+  return { owner: '~/Relate/start', teammate: '~/Relate/join CODE' };
+}
+
 function windowTitle(productName, project) {
   const folder = project ? path.basename(project) : '';
   return folder ? `${productName} — ${folder}` : productName;
@@ -100,5 +109,19 @@ function productNameFrom(text) {
   return m[1];
 }
 
-module.exports = { FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
-  classifyNavigation, pickFromUrl, chooseHome, windowTitle, dataDir, productNameFrom };
+// The person of a copy whose GitHub key is the app's own: `people` is what `gatekeeper.desktop people`
+// printed, `publicKey` the app's `ssh-ed25519 ...` text. The name of that person, or null.
+function ownPerson(people, publicKey) {
+  if (!Array.isArray(people) || typeof publicKey !== 'string' || !publicKey) return null;
+  const mine = people.find((p) => p && p.form === 'github' && p.github_key === publicKey && typeof p.person === 'string' && p.person);
+  return mine ? mine.person : null;
+}
+
+// The bundled page a self-test waits for before it takes its picture (`RELATE_DESKTOP_SELFTEST_UNTIL`), or null.
+// Only an unpackaged self-test signs in: a packaged one never reaches GitHub or safeStorage.
+function selfTestUntil(env, isPackaged) {
+  return env.RELATE_DESKTOP_SELFTEST && !isPackaged && /^[a-z]+\.html$/.test(env.RELATE_DESKTOP_SELFTEST_UNTIL || '') ? env.RELATE_DESKTOP_SELFTEST_UNTIL : null;
+}
+
+module.exports = { selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+  classifyNavigation, pickFromUrl, chooseHome, copyAppeared, noCopyCommands, windowTitle, dataDir, productNameFrom };

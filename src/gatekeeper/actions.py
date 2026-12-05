@@ -10,6 +10,7 @@ import secrets
 from dataclasses import dataclass
 from typing import Literal
 
+from . import passkeys
 from .kinds import Kinds
 from .schema import (ITEM_ID, RESERVED_FIELDS, SHOP, SYSTEM_ID_PREFIXES, SYSTEM_KINDS,
                      is_value)
@@ -71,28 +72,33 @@ class RemoveItem:
 
 @dataclass(frozen=True)
 class ChangeOfMind:
-    """A person's signed change of mind: the exact statement text, the passkey's assertion
-    over it and the passkey's credential id. It is granted by no slip line (`docs/changes.md`)."""
+    """A person's signed change of mind: the exact statement text and either the passkey's
+    assertion over it and the passkey's credential id, or the GitHub key's signature
+    (`github_sig`, 64 bytes as unpadded base64url); exactly one of the two. It is granted by no
+    slip line (`docs/changes.md`)."""
 
     statement: str
-    assertion: dict
-    credential: str
+    assertion: dict | None = None
+    credential: str | None = None
+    github_sig: str | None = None
 
 
 @dataclass(frozen=True)
 class PersonStatement:
-    """A person's signed demo statement (demo steps or a demo run): the exact statement text, the
-    passkey's assertion over it and the passkey's credential id. It is granted by no slip line
-    (`docs/demo.md`). Its person checks are a change of mind's."""
+    """A person's signed demo statement (demo steps or a demo run): the exact statement text and
+    the passkey's assertion and credential id, or the GitHub key's signature. It is granted by no
+    slip line (`docs/demo.md`). Its person checks are a change of mind's."""
 
     statement: str
-    assertion: dict
-    credential: str
+    assertion: dict | None = None
+    credential: str | None = None
+    github_sig: str | None = None
 
 
 Action = (AddItem | AddIfAbsent | EditField | AddLink | RemoveLink | RemoveItem | ChangeOfMind
           | PersonStatement)
 
+PERSON_NAMES = ("change_of_mind", "person_statement")
 ASSERTION_KEYS = ("authenticator_data", "client_data_json", "signature")
 
 
@@ -153,9 +159,11 @@ _KEYS = {
     "add_link": ("link", "from_id", "to_id"),
     "remove_link": ("link", "from_id", "to_id"),
     "remove_item": ("item_id",),
-    "change_of_mind": ("statement", "assertion", "credential"),
-    "person_statement": ("statement", "assertion", "credential"),
+    "change_of_mind": ("statement",),  # and the passkey pair or `github_sig`: `_PERSON_FORMS`
+    "person_statement": ("statement",),
 }
+_PERSON_FORMS = {"passkey": ("assertion", "credential"), "github": ("github_sig",)}
+GITHUB_SIG_BYTES = 64
 
 
 def to_dict(action: Action) -> dict:
@@ -179,12 +187,26 @@ def to_dict(action: Action) -> dict:
         case RemoveItem():
             return {"action": "remove_item", "item_id": action.item_id}
         case ChangeOfMind():
-            return {"action": "change_of_mind", "statement": action.statement,
-                    "assertion": dict(action.assertion), "credential": action.credential}
+            return {"action": "change_of_mind", **_person_proof(action)}
         case PersonStatement():
-            return {"action": "person_statement", "statement": action.statement,
-                    "assertion": dict(action.assertion), "credential": action.credential}
+            return {"action": "person_statement", **_person_proof(action)}
     raise InvalidAction(f"not an action: {action!r}")
+
+
+def _person_proof(action) -> dict:
+    """The statement and the one form of proof a person's action carries."""
+    if action.github_sig is not None:
+        return {"statement": action.statement, "github_sig": action.github_sig}
+    return {"statement": action.statement, "assertion": dict(action.assertion),
+            "credential": action.credential}
+
+
+def _one_proof(action) -> bool:
+    """Whether a person's action carries exactly one form of proof, whole."""
+    passkey = (action.assertion is not None, action.credential is not None)
+    if action.github_sig is not None:
+        return passkey == (False, False)
+    return passkey == (True, True)
 
 
 def _is_plain_value(v: object) -> bool:
@@ -200,6 +222,12 @@ def from_dict(d: object, kinds: Kinds | None = None) -> Action:
     if not isinstance(name, str) or name not in _KEYS:
         raise InvalidAction(f"unknown action {name!r}")
     expected = set(_KEYS[name]) | {"action"}
+    if name in PERSON_NAMES:
+        forms = [f for f, names in _PERSON_FORMS.items() if set(names) & d.keys()]
+        if len(forms) > 1:
+            raise InvalidAction(f"{name}: a person's record carries a passkey's assertion and "
+                                "credential or a GitHub signature, never both")
+        expected |= set(_PERSON_FORMS[forms[0] if forms else "passkey"])
     missing = expected - d.keys()
     if missing:
         raise InvalidAction(f"{name}: missing key(s) {sorted(missing)}")
@@ -239,13 +267,22 @@ def from_dict(d: object, kinds: Kinds | None = None) -> Action:
         return AddLink(need_str("link"), need_str("from_id"), need_str("to_id"))
     if name == "remove_link":
         return RemoveLink(need_str("link"), need_str("from_id"), need_str("to_id"))
-    if name in ("change_of_mind", "person_statement"):
+    if name in PERSON_NAMES:
+        cls = ChangeOfMind if name == "change_of_mind" else PersonStatement
+        if "github_sig" in d:
+            sig = d["github_sig"]
+            try:
+                if not isinstance(sig, str) or len(passkeys.b64u_decode(sig)) != GITHUB_SIG_BYTES:
+                    raise passkeys.PasskeyError("wrong size")
+            except passkeys.PasskeyError:
+                raise InvalidAction(f"{name}: github_sig must be 64 bytes as unpadded "
+                                    "base64url") from None
+            return cls(need_str("statement"), None, None, sig)
         assertion = d["assertion"]
         if (not isinstance(assertion, dict) or set(assertion) != set(ASSERTION_KEYS)
                 or not all(isinstance(v, str) for v in assertion.values())):
             raise InvalidAction(f"{name}: assertion must hold exactly "
                                 f"{', '.join(ASSERTION_KEYS)}, each as text")
-        cls = ChangeOfMind if name == "change_of_mind" else PersonStatement
         return cls(need_str("statement"), dict(assertion), need_str("credential"))
     return RemoveItem(need_str("item_id"))
 
@@ -327,6 +364,9 @@ def validate(action: Action, kinds: Kinds = SHOP, origin: str | None = None) -> 
                 raise InvalidAction("a link cannot join an item to itself")
         case RemoveItem():
             _check_id(action.item_id)
+        case ChangeOfMind() | PersonStatement() if not _one_proof(action):
+            raise InvalidAction("a person's record carries exactly one proof: a passkey's "
+                                "assertion and credential, or a GitHub signature")
         case ChangeOfMind():
             from . import changes  # changes reads this module, so import late
             changes.require_kinds(kinds)

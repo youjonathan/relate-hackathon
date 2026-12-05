@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Sign in with GitHub</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 34em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
+  code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
+  #code { font: 700 56px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.08em; text-align: center; margin: 0.6em 0; user-select: all; }
+  button { font: inherit; padding: 0.55em 1.1em; margin: 0.3em 0.5em 0.3em 0; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  button.main { background: #0b5fd9; border-color: #0b5fd9; color: #fff; }
+  #notice { color: #a05a00; }
+  [hidden] { display: none !important; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } button.main { background: #2a76e8; border-color: #2a76e8; } #notice { color: #ffb347; } }
+</style>
+<h1>Sign in with GitHub</h1>
+<p id="line">One moment&hellip;</p>
+<p id="notice" hidden></p>
+<div id="code" hidden></div>
+<div id="steps" hidden>
+  <ol>
+    <li>Click the blue button. GitHub opens in your browser.</li>
+    <li>Type the code above and click Authorize.</li>
+    <li>Come back here. This page changes by itself.</li>
+  </ol>
+</div>
+<p>
+  <button id="open" class="main" hidden>Open github.com/login/device</button>
+  <button id="again" hidden>Try again</button>
+  <button id="skip" hidden>Continue without GitHub</button>
+</p>
+<p id="why" hidden>This happens once on this Mac. The app makes a signing key, adds it to your GitHub account (you can remove it there any time) and keeps it encrypted here. It never keeps GitHub&rsquo;s access token.</p>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const api = window.relateSetup;
+  const show = (id, on) => { $(id).hidden = !on; };
+  let started = false;
+  function paint(s) {
+    show('why', true);
+    $('notice').textContent = s.notice || ''; show('notice', Boolean(s.notice));
+    $('code').textContent = s.code || ''; show('code', s.phase === 'code'); show('steps', s.phase === 'code');
+    show('open', s.phase === 'code'); show('again', s.phase === 'error'); show('skip', ['unconfigured', 'noencrypt', 'error', 'code', 'idle'].includes(s.phase));
+    const lines = {
+      idle: 'Asking GitHub for a code…',
+      starting: 'Asking GitHub for a code…',
+      code: 'Your code is ready. It works for a few minutes.',
+      registering: 'Signed in. Making your signing key and adding it to your GitHub account…',
+      error: s.message || 'Something went wrong.',
+      noencrypt: 'This Mac cannot keep the key encrypted for this app, so signing in with GitHub is off here. Nothing was made and nothing was signed.',
+      unconfigured: 'GitHub sign-in is not set up in this copy yet. Only the owner of the project’s repository on GitHub can set it up, once: the steps are under “Setting up GitHub sign-in” in docs/desktop.md in the Relate folder (~/Relate). You can carry on without it.',
+      done: 'Signed in.',
+    };
+    $('line').textContent = lines[s.phase] || '';
+    if (s.phase === 'idle' && !started) { started = true; api.start(); }
+  }
+  async function tick() { try { paint(await api.state()); } catch (e) {} setTimeout(tick, 700); }
+  $('open').onclick = () => api.openGitHub();
+  $('again').onclick = () => { started = true; api.start(); };
+  $('skip').onclick = () => api.continueWithout();
+  tick();
+</script>
