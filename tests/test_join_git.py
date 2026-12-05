@@ -41,6 +41,14 @@ class JoinWorld(World):
         (self.joiner_project / "CLAUDE.md").write_text("# Notes\n")
         self.oh, self.jh = start.Home(self.home), start.Home(self.base / "joiner-home")
 
+    def alias_joiner_origin(self):
+        """The teammate reaches the same repo by another spelling: an alias that `url.<base>.insteadOf` in the
+        project's own git config turns into a path through a link (the stand-in for an ssh host alias)."""
+        (self.base / "via").symlink_to(self.base)
+        git("config", f"url.file://{self.base}/via/.insteadOf", "alias:", cwd=self.joiner_project)
+        git("remote", "set-url", "origin", "alias:remote.git", cwd=self.joiner_project)
+        self.joiner_url = f"file://{self.base}/via/remote.git"
+
     def invite(self, *extra):
         return self.run(args=["invite", "--home", str(self.home), "--key", str(self.key), "--name", NEW_COPY, *extra],
                         script=JOIN)
@@ -102,6 +110,7 @@ def slip_names(copy_dir):
 
 def test_start_share_git_then_a_teammates_join_both_slips_travel_by_the_branches_and_a_change_is_heard(world):
     passkey = passkeys.SoftwarePasskey()
+    world.alias_joiner_origin()   # the owner is on one spelling of the address, the teammate on another
     out = world.first_run(passkey)
     assert "Started the bridge" in out
     owner_state = json.loads(world.oh.state.read_text())
@@ -121,10 +130,12 @@ def test_start_share_git_then_a_teammates_join_both_slips_travel_by_the_branches
     jn.expect("Waiting for the owner to admit")
     request = json.loads((world.jh.shared / "joins" / f"{NEW_COPY}.json").read_text())
     joiner_state = json.loads((world.jh.root / "join.json").read_text())
-    assert joiner_state["share"] == "git" and joiner_state["git_url"] == world.url
+    assert joiner_state["share"] == "git" and joiner_state["git_url"] == world.joiner_url != world.url   # its own form
     assert re.fullmatch(r"[0-9a-f]{24}", joiner_state["home_id"]) and joiner_state["home_id"] != owner_state["home_id"]
     joiner_bridge = start.bridge_pid(world.jh)
     assert joiner_bridge is not None and f"--mine {NEW_COPY}" in start.command_of(joiner_bridge)
+    assert f"git:{world.joiner_url}" in start.command_of(joiner_bridge)   # not the owner's form of the address
+    assert f"--git-config url.file://{world.base}/via/.insteadof=alias:" in start.command_of(joiner_bridge)
 
     # the owner reads the request through the bridge (no stand-in), compares the key id and says yes
     inv.expect("Does it? (yes/no)", timeout=240)
@@ -229,14 +240,16 @@ def test_join_in_a_clone_of_another_repo_is_one_plain_line_and_nothing_is_made(w
     assert not world.jh.root.exists() and out.strip().count("\n") == 0
 
 
-def test_join_refuses_a_copy_name_another_home_uses_on_the_remote_and_makes_nothing(world):
+def test_join_shows_a_copy_name_another_home_claims_and_a_no_makes_nothing(world):
     _private, public = keys.generate_keypair()
     code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, world.url)
     world.plant_branch(NEW_COPY, "relate-home someotherhome1234")
-    code_, out = world.join(code).finish(timeout=90)
-    flat = " ".join(out.split())
-    assert code_ == 1 and f"the copy name {NEW_COPY} is already in use on {world.url}" in flat
-    assert "another home" in flat and "Ask the owner for a new code" in flat
+    r = world.join(code)
+    r.expect("type yes to carry on:", timeout=90)
+    assert f"The copy name {NEW_COPY} is already claimed on {world.url}" in r.flat() and "ask the owner for a new code" in r.flat()
+    r.send("no")
+    code_, out = r.finish(timeout=60)
+    assert code_ == 1 and "by another home" in " ".join(out.split()) and "nothing was made" in out
     assert not world.jh.root.exists() and not processes_naming([world.jh.root])
 
 

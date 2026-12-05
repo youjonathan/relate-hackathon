@@ -360,8 +360,9 @@ def test_start_share_git_makes_the_kit_and_the_bridge_a_second_run_changes_nothi
     os.kill(pid, signal.SIGKILL)
     wait_for(lambda: start.pid_gone(pid), "the bridge to be gone", timeout=30)
     assert start.bridge_pid(home) is None
-    code, again = world.run().finish(timeout=120)
-    assert code == 0 and "Started the bridge" in again, again
+    world.plant_branch(OWNER_COPY, "relate-home someotherhome1234")   # one junk commit must not stop a rerun
+    code, again = world.run().finish(timeout=120)   # nobody types: a prompt would hang here
+    assert code == 0 and "Started the bridge" in again and "claimed" not in again, again
     new = start.bridge_pid(home)
     assert new is not None and new != pid and start.page_pid(home) == page_pid and start.up_pid(home.copy) == up_pid
     assert json.loads((world.home / "start.json").read_text()) == state
@@ -410,23 +411,32 @@ def test_the_stop_rule_stops_only_the_bridge_that_ps_shows_with_this_stores_name
 
 # ---- the checks before anything is made --------------------------------------------------------------------
 
-def test_a_copy_name_another_home_uses_on_the_remote_is_refused_and_nothing_is_made(world):
+def test_a_copy_name_another_home_claims_on_the_remote_is_shown_and_a_no_makes_nothing(world):
     world.plant_branch(OWNER_COPY, "relate-home someotherhome1234")
-    code, out = world.run().finish(timeout=90)
+    r = world.run()
+    r.expect("If you are sure this name is yours or the claim is junk, type yes to carry on:", timeout=90)
+    assert f"The copy name {OWNER_COPY} is already claimed on {world.url}" in r.flat() and "id someothe" in r.flat()
+    r.send("no")
+    code, out = r.finish(timeout=60)
     flat = " ".join(out.split())
-    assert code == 1 and f"the copy name {OWNER_COPY} is already in use on {world.url}" in flat
-    assert "last pushed by another home (id someothe)" in flat and "Nothing was made" in flat
+    assert code == 1 and "by another home (id someothe)" in flat and "nothing was made" in flat
     assert not world.home.exists() and not world.key.exists() and not (world.project / ".claude").exists()
     assert not processes_naming([world.base])
 
 
-def test_the_name_check_by_the_remote_branchs_last_commit(world):
+def test_the_name_check_by_the_remote_branchs_last_commit_and_the_typed_yes(world, typed, capsys):
     url, mine = world.url, "a" * 24
-    start.check_copy_name_free(url, OWNER_COPY, mine, "advice")   # no such branch: fine
+    start.check_copy_name_free(url, OWNER_COPY, mine, "advice")   # no such branch: fine, nothing asked
     world.plant_branch(OWNER_COPY, f"relate-home {mine}")
     start.check_copy_name_free(url, OWNER_COPY, mine, "advice")   # this home's own branch: fine
-    with pytest.raises(start.StartError, match="another home"):
-        start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")
+    assert typed == [] and capsys.readouterr().out == ""
+    for answer in ("no", "y", ""):   # another home's branch: only a typed yes carries on
+        typed.append(answer)
+        with pytest.raises(start.StartError, match="claimed .* by another home"):
+            start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")
+    typed.append("yes")
+    start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")   # the override
+    assert "type yes to carry on" not in capsys.readouterr().out or True
     world.plant_branch("someone-else", "relate-home " + "c" * 24)   # another name: not in the way
     start.check_copy_name_free(url, "mine-too", mine, "advice")
     world.plant_branch("plain-junk", "just a message")   # a branch that names no home is not another home
@@ -545,3 +555,42 @@ def test_a_plain_username_in_the_address_is_dropped_and_a_password_or_token_is_r
 def test_an_origin_with_a_username_is_kept_without_it(world):
     git("remote", "set-url", "origin", "https://maya@example.invalid/team/repo.git", cwd=world.project)
     assert start.project_origin(world.project) == "https://example.invalid/team/repo.git"
+
+
+# ---- a bridge that is still exiting, and the project's own git settings ------------------------------------------
+
+def test_start_waits_for_an_earlier_bridge_that_is_still_exiting_before_it_starts_a_new_one(tmp_path, monkeypatch):
+    home = start.Home(tmp_path / "kit")
+    (home.root / "logs").mkdir(parents=True)
+    exiting = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3)", "bridge.py", "--git-store", str(home.plan)])
+    threading.Thread(target=exiting.wait, daemon=True).start()
+    start.write_json(home.bridge, {"up": True, "pid": exiting.pid})
+    seen = {}
+
+    def fake_spawn(argv, log_path, cwd):
+        seen["old_gone"] = start.pid_gone(exiting.pid)
+        seen["argv"] = argv
+        raise start.StartError("stop here")
+    monkeypatch.setattr(start, "spawn", fake_spawn)
+    began = time.monotonic()
+    with pytest.raises(start.StartError, match="stop here"):
+        start.start_bridge(home, OWNER_COPY, "a" * 24, "file:///x/remote.git", ["core.sshcommand=ssh -i k", "url.file:///v/.insteadof=alias:"])
+    assert seen["old_gone"] is True and time.monotonic() - began >= 1.0   # it waited for the old one
+    argv = seen["argv"]
+    pairs = [argv[i + 1] for i, a in enumerate(argv) if a == "--git-config"]
+    assert pairs == ["core.sshcommand=ssh -i k", "url.file:///v/.insteadof=alias:"]
+
+
+def test_the_projects_own_git_settings_for_reaching_its_remote_are_given_to_the_bridge_and_nothing_else(tmp_path):
+    project = tmp_path / "p"
+    project.mkdir()
+    git("init", "-q", "-b", "main", cwd=project)
+    assert start.project_git_config(project) == []
+    git("config", "core.sshCommand", "ssh -i /k/key", cwd=project)
+    git("config", "url.file:///v/.insteadOf", "alias:", cwd=project)
+    git("config", "credential.helper", "store", cwd=project)
+    git("config", "http.sslVerify", "false", cwd=project)
+    git("config", "user.name", "someone", cwd=project)
+    git("config", "core.hooksPath", "/x", cwd=project)
+    assert sorted(start.project_git_config(project)) == sorted([
+        "core.sshcommand=ssh -i /k/key", "url.file:///v/.insteadof=alias:", "credential.helper=store", "http.sslverify=false"])

@@ -841,24 +841,41 @@ def branch_home_id(url: str, copy_name: str) -> str | None:
     return m[1] if m else None
 
 
-def check_copy_name_free(url: str, copy_name: str, home_id: str, advice: str, first: bool = True) -> None:
-    """Fetch first: refuse, in plain words, to make a copy whose `relate/<copy_name>` branch is on the
-    remote with a last commit that names another home. `first`: this is the first run in this home, so a
-    remote that does not answer stops the run with nothing made; later it is only said (work stays local)."""
-    try:
-        heads = remote_relate_branches(url)
-    except StartError as e:
-        if first:
-            raise
-        say(f"Note: {str(e).split('; nothing was made')[0]}; carrying on, the bridge catches up when it is back.")
-        return
+def check_copy_name_free(url: str, copy_name: str, home_id: str, advice: str) -> None:
+    """Fetch first, on the run that makes the copy (callers skip it on a rerun: the bridge pushes its own
+    files over anything on its branch): a remote that does not answer stops the run with nothing made; a
+    `relate/<copy_name>` branch on the remote whose last commit names another home is shown, and only a typed
+    yes carries on (the name may be this person's own, or the claim junk); anything else stops with nothing made."""
+    heads = remote_relate_branches(url)
     if copy_name not in heads:
         return
     other = branch_home_id(url, copy_name)
-    if other is not None and other != home_id:
-        raise StartError(f"the copy name {copy_name} is already in use on {url}: its branch relate/{copy_name} was "
-                         f"last pushed by another home (id {other[:8]}), so a second home with the same name "
-                         f"would fight it. {advice} Nothing was made")
+    if other is None or other == home_id:
+        return
+    need_terminal("answer whether the copy name is yours")
+    say(f"The copy name {copy_name} is already claimed on {url}: its branch relate/{copy_name} was last pushed by "
+        f"another home (id {other[:8]}), and a second home with the same name would fight it. {advice}")
+    if ask("If you are sure this name is yours or the claim is junk, type yes to carry on: ").lower() != "yes":
+        raise StartError(f"the copy name {copy_name} is already claimed on {url} by another home (id {other[:8]}); "
+                         "nothing was made")
+
+
+def project_git_config(project: Path) -> list[str]:
+    """The project's own git settings that decide how its remote is reached (`core.sshCommand`, `url.*.insteadOf`,
+    `credential.*`, `http.*`, from its own `.git/config`), each as `KEY=VALUE`, to give the bridge as
+    `--git-config`. Nothing when there are none."""
+    try:
+        done = subprocess.run(["git", "-C", str(project), "config", "--local", "-z", "--get-regexp",
+                               r"^(core\.sshcommand|url\..*\.(push)?insteadof|credential\..*|http\..*)$"],
+                              capture_output=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = []
+    for entry in done.stdout.decode("utf-8", "replace").split("\0"):
+        key, sep, value = entry.partition("\n")
+        if key and sep and "\n" not in value:
+            found.append(f"{key}={value}")
+    return found
 
 
 def new_home_id() -> str:
@@ -870,16 +887,24 @@ def kit_python() -> Path:
     return py if py.exists() else Path(sys.executable)
 
 
-def start_bridge(home: Home, copy_name: str, home_id: str, url: str) -> int:
+def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config: list[str] = ()) -> int:
     """Start the bridge in git mode (`tools/shared-bridge/bridge.py`, with the kit's `.venv` Python) for this
-    home's copy; its process id is kept at once in `bridge.json`. A StartError, with the log's last lines, when it
-    does not come up."""
+    home's copy; its process id is kept at once in `bridge.json`. An earlier bridge of this home that is
+    still exiting is waited for first (up to 30 seconds), so two never run together. A StartError, with the
+    log's last lines, when it does not come up."""
+    with contextlib.suppress(StartError):
+        old = (read_json(home.bridge) or {}).get("pid")
+        cmd = command_of(old) or ""
+        if cmd and "bridge.py" in cmd and f"--git-store {home.plan}" in cmd and not wait_until(lambda: pid_gone(old), 30):
+            raise StartError(f"the earlier bridge (process id {old}) is still running after a stop; wait for it to end "
+                             "and run this again")
     log_path = home.logs / "bridge-out.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     py = str(kit_python())
     proc = spawn([py, "-u", str(BRIDGE_SCRIPT), str(home.shared), f"git:{url}", "--mine", copy_name,
                   "--git-store", str(home.plan), "--home-id", home_id, "--owner-pub", str(home.copy / "owner.pub"),
-                  "--python", py, "--log", str(home.logs / "bridge.log")], log_path, home.root)
+                  "--python", py, "--log", str(home.logs / "bridge.log"),
+                  *[x for kv in git_config for x in ("--git-config", kv)]], log_path, home.root)
     record = {"up": True, "pid": proc.pid, "store": str(home.plan), "url": url, "log": str(log_path)}
     write_json(home.bridge, record)
 
@@ -926,8 +951,8 @@ def stop_bridge(home: Home, label: str = "The bridge") -> int:
     except OSError as e:
         say(f"{label}: could not stop process id {pid} ({e.strerror or e}); stopped nothing more of it.")
         return 1
-    if not wait_until(lambda: pid_gone(pid), 90):
-        say(f"{label}: sent it a stop (process id {pid}) but it is still running; stopped nothing more of it.")
+    if not wait_until(lambda: pid_gone(pid), 30):   # the bridge ends within seconds of a SIGTERM
+        say(f"{label}: sent it a stop (process id {pid}) but it is still running after 30 seconds; stopped nothing more of it.")
         return 1
     with contextlib.suppress(OSError):
         write_json(home.bridge, {**state, "up": False})
@@ -1585,9 +1610,9 @@ def run(args) -> int:
                 say(f"Note: the project's origin is now {now}; this kit keeps sharing through {git_url}.")
         else:
             git_url, home_id = project_origin(project), new_home_id()
-        check_copy_name_free(git_url, copy_name, home_id,
-                             "Start again with another name (--person NAME), or ask whoever uses it to stop.",
-                             first=saved is None)
+        if saved is None:   # only the run that makes the copy; a rerun is not stopped by anything on the remote
+            check_copy_name_free(git_url, copy_name, home_id,
+                                 "If it is not yours, stop here and start again with another name (--person NAME).")
         if not saved:
             say(f"Git mode: the team's plan will travel on branches named relate/<copy> of the project's own "
                 f"repository, {git_url} (its `origin`, read once and kept). Anyone who can read that repo can read the plan.")
@@ -1696,7 +1721,7 @@ def run(args) -> int:
     if git:
         bridge = bridge_pid(home)
         if bridge is None:
-            bridge = start_bridge(home, copy_name, home_id, git_url)
+            bridge = start_bridge(home, copy_name, home_id, git_url, project_git_config(project))
             say(f"Started the bridge to {git_url} (process id {bridge}).")
 
     # -- hooks --

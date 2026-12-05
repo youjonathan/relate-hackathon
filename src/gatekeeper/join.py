@@ -746,6 +746,7 @@ def cmd_join(args) -> int:
                         "machine, then run this again. Nothing was made")
     project = start.project_of(Path.cwd())
     git = code["transport"] == "git"
+    git_url = None
     if git:   # the code is for the owner's repo: the project here must be a clone of it
         try:
             origin = start.project_origin(project)
@@ -754,6 +755,7 @@ def cmd_join(args) -> int:
         if origin is None or not start.same_repo(origin, code["repo"]):
             raise JoinError(f"this code is for the repo {code['repo']}, but this project folder's origin is "
                             f"{origin or 'not set'}; run join in a clone of that repo. Nothing was made")
+        git_url = origin   # after the check, this machine's own form of the address is the one it uses
     home = joiner_home(args, project)
     saved = read_json(home.join)
     if saved is not None and saved.get("role") != "joiner":
@@ -769,8 +771,10 @@ def cmd_join(args) -> int:
     home_id = None
     if git:   # fetch first: a copy name another home already uses on the remote is refused, before anything is made
         home_id = (saved or {}).get("home_id") or start.new_home_id()
-        start.check_copy_name_free(code["repo"], name, home_id,
-                                   "Ask the owner for a new code with another --name.", first=saved is None)
+        git_url = (saved or {}).get("git_url") or git_url   # a rerun keeps the address it first used
+        if saved is None:   # only the run that makes the copy
+            start.check_copy_name_free(git_url, name, home_id,
+                                       "If it is not yours, stop here and ask the owner for a new code with another --name.")
     person = person_for(args, saved, name)
     login = args.github
     if saved and saved.get("github") and login is not None and login.lower() != saved["github"].lower():
@@ -820,7 +824,7 @@ def cmd_join(args) -> int:
     if login is not None:
         state["github"] = login
     if git:
-        state.update(share="git", home_id=home_id, git_url=code["repo"], git_store=str(home.plan))
+        state.update(share="git", home_id=home_id, git_url=git_url, git_store=str(home.plan))
     if saved != state:
         write_json(home.join, state)
     say(f"Tell the owner this machine's key id: {group4(key_id)}")
@@ -835,8 +839,8 @@ def cmd_join(args) -> int:
     if git:
         bridge = start.bridge_pid(home)
         if bridge is None:
-            bridge = start.start_bridge(home, name, home_id, code["repo"])
-            say(f"Started the bridge to {code['repo']} (process id {bridge}).")
+            bridge = start.start_bridge(home, name, home_id, git_url, start.project_git_config(project))
+            say(f"Started the bridge to {git_url} (process id {bridge}).")
 
     # -- the owner's slip for this machine's helper --
     again = f"{shlex.quote(str(JOIN_SCRIPT))} {args.code.strip()}" + (f" --home {shlex.quote(str(home.root))}" if args.home else "")
@@ -868,7 +872,7 @@ def cmd_join(args) -> int:
     say(f"  The copy folder: {home.copy}")
     say(f"  up (gatekeeper): running, process id {up}")
     if bridge is not None:
-        say(f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of {code['repo']}")
+        say(f"  Bridge (git):    running, process id {bridge}; the team's plan travels on relate/* branches of {git_url}")
     say(f"  Hooks:           {have} of {len(rows)} working folders of {project}, in {mode} mode")
     say(f"  Logs:            {home.logs}")
     say(f"To stop it (from any folder): {stop}")
