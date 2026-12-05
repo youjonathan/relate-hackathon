@@ -1,0 +1,241 @@
+"""The app's answers in JavaScript (`web/answers/*.js`, the judges' no-install page) equal the page server's
+answers (`PageData` on a played copy): at the end of the example, and at a point between the signing of
+version 2 and the last helper hearing it (the session played only up to that time). The labels in JavaScript
+equal `labels.labels_of` on the inputs `tests/test_labels.py` builds."""
+
+import importlib.util
+import json
+import random
+from datetime import datetime, timedelta
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import labels
+from gatekeeper.pagedata import NotFound, PageData
+from test_labels import AGENT, V1, V2, base, hearing, v2, work_records, link, rec
+from test_webreplay import require_fresh
+
+ROOT = Path(__file__).resolve().parents[1]
+SESSION = ROOT / "demo" / "sessions" / "example"
+REPLAY = ROOT / "web" / "sessions" / "example" / "replay.json"
+QUERIES = ROOT / "web" / "queries.json"
+CHECK_JS = ROOT / "tests" / "js" / "web_answers_check.mjs"
+NODE = shutil.which("node")
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="node is not on the PATH")
+
+# Fields that come from the wall-clock time a record arrived in the played copy. The JS gives the replay's step
+# time for each, and the tests check that instead of comparing with the played copy's clock.
+WALL_CLOCK = ["copies.served_at", "copies.others[].last_received_at"]
+
+
+def _node(*args) -> dict:
+    proc = subprocess.run([NODE, str(CHECK_JS), *map(str, args)], capture_output=True, text=True, timeout=600, cwd=ROOT)
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def _part_way(replay: dict) -> tuple[str, int]:
+    """A time part-way through the newest version that replaces another, worked out from the replay: one
+    minute after that version is signed, when some helper has heard it and some has not. Skips when the
+    session has no such moment."""
+    steps = replay["steps"]
+    signed = [(s["n"], s["at"], x["p"]["from_id"]) for s in steps for x in s["statements"]
+              if "`REPLACES`" in x["q"]]
+    if not signed:
+        pytest.skip("no version in this session replaces another")
+    n, at, version = signed[-1]
+    heard = [s["at"] for s in steps for x in s["statements"]
+             if "`Heard`" in x["q"] and "`OF`" in x["q"] and x["p"]["to_id"] == version]
+    cut = (datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ") + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not heard or not min(heard) <= cut < max(heard):
+        pytest.skip(f"{version} is not heard by some helpers and not yet by others one minute after it is signed")
+    return cut, n
+
+
+def _python_answers(copy_dir: Path) -> dict:
+    with PageData(copy_dir) as pd:
+        out = {"copies": pd.copies(), "changes": pd.changes(), "helpers": pd.helpers(), "change": {}, "graph": {"": pd.graph(None)}}
+        for v in out["changes"]["changes"]:
+            out["change"][v["id"]] = pd.change(v["id"])
+            out["graph"][v["id"]] = pd.graph(v["id"])
+        out["notFound"] = {}
+        for name, ask in (("change", pd.change), ("graph", pd.graph)):
+            with pytest.raises(NotFound) as e:
+                ask("nope")
+            out["notFound"][name] = str(e.value)
+    return out
+
+
+def _step_times(replay: dict, step: int) -> dict:
+    """The step time each other copy's newest received entry arrived at, from the replay."""
+    newest: dict[str, str] = {}
+    for s in replay["steps"][: step + 1]:
+        e = s["entry"]
+        if e and e["kind"] != "own" and isinstance(e["record"].get("copy"), str):
+            name = e["record"]["copy"]
+            newest[name] = max(newest.get(name, ""), s["at"])
+    return newest
+
+
+def _same_but_wall_clock(js: dict, py: dict, replay: dict) -> None:
+    """Check the wall-clock fields of the JS answers against the replay's step times, then blank them in both."""
+    arrival = _step_times(replay, js["step"])
+    assert js["copies"]["served_at"] == js["now"] == replay["steps"][js["step"]]["at"]
+    for o in js["copies"]["others"]:
+        assert o["last_received_at"] == arrival[o["copy"]], o["copy"]
+    for side in (js, py):
+        side["copies"]["served_at"] = None
+        for o in side["copies"]["others"]:
+            o["last_received_at"] = None
+
+
+def _ordered(x):
+    """A JSON text in the answer's own key order. The `parts` of a graph answer are an unordered set of
+    choices (Python lists them in set order), so their keys are sorted."""
+    def fix(v):
+        if isinstance(v, dict):
+            return {k: (dict(sorted(w.items())) if k == "parts" and isinstance(w, dict) else fix(w)) for k, w in v.items()}
+        if isinstance(v, list):
+            return [fix(w) for w in v]
+        return v
+    return json.dumps(fix(x), ensure_ascii=False)
+
+
+def _compare(js: dict, py: dict) -> None:
+    for key in ("copies", "changes", "helpers"):
+        assert _ordered(js[key]) == _ordered(py[key]), key
+    assert sorted(js["change"]) == sorted(py["change"])
+    for vid in py["change"]:
+        assert _ordered(js["change"][vid]) == _ordered(py["change"][vid]), f"change {vid}"
+    assert sorted(js["graph"]) == sorted(py["graph"])
+    for vid in py["graph"]:
+        assert _ordered(js["graph"][vid]) == _ordered(py["graph"][vid]), f"graph {vid!r}"
+    for name in ("change", "graph"):
+        got = js["notFound"][name]
+        assert got["status"] == 404 and got["isNotFound"] is True
+        assert got["message"] == py["notFound"][name] == "no change with the id 'nope'"
+
+
+@pytest.fixture(scope="module")
+def home(tmp_path_factory):
+    mp = pytest.MonkeyPatch()
+    mp.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    mp.setenv("RELATE_NO_BROWSER", "1")
+    mp.setenv("DO_NOT_TRACK", "1")
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def replay() -> dict:
+    return require_fresh(REPLAY, SESSION)
+
+
+def _make_store():
+    spec = importlib.util.spec_from_file_location("make_store", ROOT / "demo" / "store" / "make_store.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _play(folder: Path, root: Path) -> Path:
+    """Play the session into `root` at instant pace; the played `maya` copy's folder."""
+    return _make_store().play_session(folder, "maya", root).parent
+
+
+def _cut_session(to: Path, at: str) -> Path:
+    """A copy of the example session whose records files hold only the records with `at` at or before `at`."""
+    shutil.copytree(SESSION, to)
+    for f in (to / "records").glob("*.jsonl"):
+        lines = f.read_text(encoding="utf-8").splitlines(keepends=True)
+        f.write_text("".join(l for l in lines if json.loads(l)["at"] <= at), encoding="utf-8")
+    return to
+
+
+# ---- the answers at the end of the example and part-way ----------------------------------
+
+def test_the_answers_at_the_end_of_the_example_equal_the_page_servers(home, replay, tmp_path):
+    py = _python_answers(_play(SESSION, tmp_path))
+    js = _node(REPLAY, QUERIES)
+    assert js["step"] == len(replay["steps"]) - 1
+    versions = sum(1 for s in replay["steps"] for x in s["statements"] if x["q"].startswith("CREATE (n:`Version`"))
+    assert len(js["change"]) == versions > 0
+    _same_but_wall_clock(js, py, replay)
+    _compare(js, py)
+
+
+def test_the_answers_between_the_signing_and_the_last_hearing_equal_the_page_servers(home, replay, tmp_path):
+    cut_at, signed = _part_way(replay)
+    cut = _cut_session(tmp_path / "cut", cut_at)
+    py = _python_answers(_play(cut, tmp_path / "root"))
+    js = _node(REPLAY, QUERIES, cut_at)
+    assert signed <= js["step"] < len(replay["steps"]) - 1  # the version is signed and helpers are still to hear it
+    assert replay["steps"][js["step"]]["at"] <= cut_at < replay["steps"][js["step"] + 1]["at"]
+    _same_but_wall_clock(js, py, replay)
+    _compare(js, py)
+    # the point is a real one: helpers have heard the version and not all of them
+    heard = [h["heard"][-1]["heard"] for h in py["helpers"]["helpers"]]
+    assert any(heard) and not all(heard)
+
+
+# ---- the labels -----------------------------------------------------------------------
+
+def _label_cases() -> dict:
+    """The inputs tests/test_labels.py builds: each of the three labels, a mix, a shuffled log, a partial
+    hearing, a work with no record of its own, and a version no change signed."""
+    mixed = (base(AGENT) + hearing() + work_records(6) + work_records(9, {"cloud": 1}, copy="phone") + [v2({"laptop": 2})])
+    heard = [rec("cloud", 2, {"action": "add_item", "kind": "Heard", "item_id": "heard-cloud-h1", "fields": {}}),
+             rec("cloud", 3, link("OF", "heard-cloud-h1", V2)),
+             rec("cloud", 4, link("HEARD", "agent-laptop-a1", "heard-cloud-h1"))]
+    partial = work_records(1, {"cloud": 3, "laptop": 2}, copy="phone")
+    full = work_records(4, {"cloud": 4, "laptop": 2}, copy="phone")
+    lost = rec("laptop", 5, link("SERVES", "work-laptop-lost", "choice-laptop-matching"))
+    refused = base(AGENT) + work_records(3)
+    refused[-3]["kind"] = "refused"
+    cases = {
+        "before the change": (base(AGENT) + work_records(3) + [v2({"laptop": 5})], V2),
+        "saw only part of the work": (base(AGENT) + work_records(3) + [v2({"laptop": 2})], V2),
+        "before it heard": (base(AGENT) + work_records(3) + [v2({"laptop": 2})], V2),
+        "after it heard": (base(AGENT) + hearing() + work_records(6) + [v2({"laptop": 2})], V2),
+        "mixed": (mixed, V2),
+        "a heard record not read": (base(AGENT) + [v2({"laptop": 2})] + heard + partial + full, V2),
+        "work before the hearing": (base(AGENT) + work_records(3) + [
+            rec("laptop", 6, {"action": "add_item", "kind": "Heard", "item_id": "heard-laptop-h1", "fields": {}}),
+            rec("laptop", 7, link("OF", "heard-laptop-h1", V2)),
+            rec("laptop", 8, link("HEARD", "agent-laptop-a1", "heard-laptop-h1")), v2({"laptop": 2})], V2),
+        "work with no record": (base(AGENT) + [rec("laptop", 3, link("SERVES", "work-laptop-lost", "choice-laptop-matching")), v2({})], V2),
+        "one with, one without": (base(AGENT) + work_records(3) + [lost, v2({"laptop": 5})], V2),
+        "the first version": (mixed, V1),
+        "an unsigned version": (base(AGENT), "version-nobody-v9"),
+        "a refused entry": (refused + [v2({"laptop": 5})], V2),
+    }
+    for seed in range(5):
+        shuffled = list(mixed)
+        random.Random(seed).shuffle(shuffled)
+        cases[f"mixed, shuffled {seed}"] = (shuffled, V2)
+    return cases
+
+
+def _python_label(entries, version) -> dict:
+    try:
+        found = labels.labels_of(entries, version)
+    except labels.LabelError as e:
+        return {"error": str(e)}
+    return {"labels": [[w.work, w.agent, w.label] for w in found.labels], "total": found.total,
+            "coverage": found.coverage(), "each": {w.work: labels.label_of(entries, w.work, version) for w in found.labels}}
+
+
+def test_the_labels_in_javascript_equal_the_python_labels(tmp_path):
+    cases = _label_cases()
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps([{"name": n, "entries": e, "version": v} for n, (e, v) in cases.items()]), encoding="utf-8")
+    js = _node("--labels", path)
+    for name, (entries, version) in cases.items():
+        assert js[name] == _python_label(entries, version), name
+    # the three labels all occur among the inputs
+    seen = {l[2] for name in js for l in js[name].get("labels", [])}
+    assert seen == set(labels.LABELS)

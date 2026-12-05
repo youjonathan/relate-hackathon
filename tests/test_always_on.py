@@ -155,9 +155,9 @@ def test_state_file_socket_mode_and_clean_exit(world, ups):
     assert state["last_sync"]["at"] and "brought" in state["last_sync"]
     assert state["last_change"] >= 1 and isinstance(state["positions"], dict)
     assert up.call({"op": "status"})["status"]["pid"] == up.pid
-    assert not list(world.laptop.glob(".state.json*.tmp"))
     assert (world.laptop / ".gatekeeper.running").exists()
     assert up.stop() == 0
+    assert not list(world.laptop.glob(".state.json*.tmp"))  # checked after the clean exit: while `up` runs it rewrites the file every round
     assert not (world.laptop / "gatekeeper.sock").exists()
     assert not (world.laptop / ".gatekeeper.running").exists()
     assert json.loads((world.laptop / "state.json").read_text())["up"] is False

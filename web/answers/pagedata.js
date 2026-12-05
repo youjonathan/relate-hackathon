@@ -1,0 +1,617 @@
+/* The app's answers for the judges' page, in the browser: a port of the read side of src/gatekeeper/pagedata.py
+   (docs/page-data.md). Each answer takes the replay's context `ctx` ({rows, entries, now, copy, kinds, queries}
+   from web/replay.js) and gives the JSON the page server gives for the same route on a copy at the same
+   point: copies (/api/copies), changes (/api/changes), change (/api/changes/<id>), helpers (/api/helpers) and
+   graph (/api/graph?version=). An unknown id throws RelateAnswers.NotFound (status 404). A classic script: it
+   sets RelateAnswers.copies, .changes, .change, .helpers, .graph and .NotFound (and module.exports when node
+   loads it); labels.js and sorting.js come first. */
+(function (root) {
+  'use strict';
+
+  var A = root.RelateAnswers = root.RelateAnswers || {};
+
+  function part(name) {
+    if (A[name]) return A[name];
+    if (typeof require !== 'undefined') return require('./' + name.toLowerCase() + '.js');
+    throw new Error('web/answers/' + name.toLowerCase() + '.js must load before pagedata.js');
+  }
+  function Labels() { return part('Labels'); }
+  function Sorting() { return part('Sorting'); }
+
+  var NAME_FIELDS = ['title', 'sentence', 'name', 'path'];
+  // what the page never draws: a helper's own words are shown to people only, as items of the copy
+  var NOT_DRAWN_KINDS = ['SaidBack'];
+  var NOT_DRAWN_LINKS = ['SAID'];
+  var SAID_MAX = 200; // saidback.SAID_MAX
+
+  // pagedata.NotFound: the id asked about is not in the copy's graph
+  var NotFound = A.NotFound || (function () {
+    function NotFound(message) {
+      var e = new Error(message);
+      e.name = 'NotFound';
+      e.status = 404;
+      e.isNotFound = true;
+      return e;
+    }
+    return NotFound;
+  })();
+  A.NotFound = NotFound;
+
+  function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
+
+  // ---- saidback.py ----
+
+  // the characters saidback._ODD turns into spaces, and the white space str.split() collapses, by code point
+  function charClass(ranges) {
+    return new RegExp('[' + ranges.map(function (r) {
+      return r.map(function (c) { return String.fromCharCode(92) + 'u' + ('0000' + c.toString(16)).slice(-4); }).join('-');
+    }).join('') + ']', 'g');
+  }
+  var ODD = charClass([[0x00, 0x1f], [0x7f, 0x9f], [0x2028], [0x2029], [0x202a, 0x202e], [0x2066, 0x2069], [0x200e], [0x200f], [0x61c]]);
+  var PY_WHITE = charClass([[0x09, 0x0d], [0x1c, 0x1f], [0x20], [0x85], [0xa0], [0x1680], [0x2000, 0x200a], [0x2028], [0x2029], [0x202f], [0x205f], [0x3000]]);
+  var PY_SPACE_END = new RegExp(PY_WHITE.source + '+$');
+
+  // saidback.clean: the line on one line; anything that is not text is empty
+  function saidClean(text) {
+    if (typeof text !== 'string') text = (text === null || text === undefined) ? '' : String(text);
+    return text.replace(ODD, ' ').split(PY_WHITE).filter(function (x) { return x !== ''; }).join(' ');
+  }
+
+  // saidback.shown: the cleaned line, more than SAID_MAX characters cut to SAID_MAX ending in an ellipsis; null
+  // when nothing is left
+  function shown(text) {
+    text = saidClean(text);
+    var cps = Array.from(text);
+    if (cps.length > SAID_MAX) text = cps.slice(0, SAID_MAX - 1).join('').replace(PY_SPACE_END, '') + '…';
+    return text || null;
+  }
+
+  // pagedata.clean_said: a helper's line as the page shows it; None for anything that is not text
+  function cleanSaid(line) {
+    if (typeof line !== 'string') return null;
+    return shown(line);
+  }
+
+  // ---- small helpers of pagedata.py ----
+
+  // pagedata._newest
+  function newest(a, b) {
+    var best = null;
+    [a, b].forEach(function (x) { if (x && (best === null || x > best)) best = x; });
+    return best;
+  }
+
+  // pagedata._plural
+  function plural(n, word) {
+    if (n === 1) return n + ' ' + word;
+    return n + ' ' + (word.slice(-1) === 'y' ? word.slice(0, -1) + 'ies' : word + 's');
+  }
+
+  // pagedata._display
+  function display(props, id) {
+    for (var i = 0; i < NAME_FIELDS.length; i++) {
+      var v = props[NAME_FIELDS[i]];
+      if (v !== undefined && v !== null && v !== '' && v !== 0 && v !== false) return Sorting().short(String(v));
+    }
+    return Sorting().short(id);
+  }
+
+  // pagedata._saved_list: what a Version keeps in `part_notes` or `drop_reasons`: a JSON list of lists of text;
+  // an empty list when the field is absent or is not that
+  function savedList(text, width) {
+    if (typeof text !== 'string') return [];
+    var got;
+    try { got = JSON.parse(text); } catch (e) { return []; }
+    if (!Array.isArray(got) || !got.every(function (e) {
+      return Array.isArray(e) && e.length === width && e.every(function (x) { return typeof x === 'string'; });
+    })) return [];
+    return got;
+  }
+
+  // pagedata._why_text
+  function whyText(why) {
+    var short = Sorting().short, parts = [];
+    why.forEach(function (w) {
+      if (w.way === 'dropped choice') {
+        parts.push('its work serves "' + short(w.choice_title) + '", which is no longer live');
+      } else if (w.way === 'shared file') {
+        var names = w.dropped.slice(0, 3).map(function (d) { return '"' + short(d.title) + '"'; }).join(', ');
+        parts.push('its work changed ' + short(w.file) + ', which work for ' + names + ' also changed');
+      } else {
+        parts.push('"' + short(w.choice_title) + '" needs "' + short(w.needed_title) + '", which is no longer live');
+      }
+    });
+    return Array.from(new Set(parts)).join('; ');
+  }
+
+  // PageData._rows: one named Cypher text of web/queries.json (the module-level constants of pagedata.py)
+  function rows(ctx, name, params) { return ctx.rows(ctx.queries.pagedata[name], params || {}); }
+
+  // PageData.__init__ and session.play: the page server's copy for a played session is named "<copy>-replay"
+  // and says it is a replay of <copy> (its folder holds the session marker)
+  function copyNames(ctx) {
+    var suffix = '-replay';
+    if (ctx.copy.length > suffix.length && ctx.copy.slice(-suffix.length) === suffix) {
+      return { name: ctx.copy, replayOf: ctx.copy.slice(0, -suffix.length) };
+    }
+    return { name: ctx.copy + suffix, replayOf: ctx.copy };
+  }
+
+  // ---- the copies and their sync status ----
+
+  // PageData.copies
+  function copies(ctx) {
+    var entries = ctx.entries;
+    var own = entries.filter(function (e) { return e.kind === 'own'; });
+    var ownAt = null;
+    own.forEach(function (e) { ownAt = newest(ownAt, e.record.at); });
+    var others = new Map();
+    entries.forEach(function (e) {
+      if (e.kind === 'own') return;
+      var rec = e.record, name = rec.copy;
+      if (typeof name !== 'string') return;
+      if (!others.has(name)) {
+        others.set(name, { copy: name, highest_seq: 0, records: 0, newest_record_at: null, last_received_at: null });
+      }
+      var o = others.get(name);
+      o.records += 1;
+      if (Number.isInteger(rec.seq)) o.highest_seq = Math.max(o.highest_seq, rec.seq);
+      o.newest_record_at = newest(o.newest_record_at, rec.at);
+      o.last_received_at = newest(o.last_received_at, e.at);
+    });
+    var listed = Sorting().sortedIds(others.keys()).map(function (k) { return others.get(k); });
+    var names = copyNames(ctx);
+    return {
+      copy: names.name, replay_of: names.replayOf, kinds: ctx.kinds.name, served_at: ctx.now,
+      own_records: own.length, own_newest_at: ownAt,
+      others: listed,
+      coverage: 'all ' + plural(entries.length, 'log entry') + ' in changes.jsonl: ' + plural(own.length, 'own record') +
+        ', records read from ' + plural(listed.length, 'other copy')
+    };
+  }
+
+  // ---- changes of mind ----
+
+  // PageData._product_fields: for each version row, `product`, `part_notes` and `drop_reasons`
+  function productFields(ctx, rs) {
+    var decoded = new Map(), ids = new Set();
+    rs.forEach(function (r) {
+      var notes = savedList(r.part_notes, 2), drops = savedList(r.drop_reasons, 3);
+      decoded.set(r.id, [notes, drops]);
+      notes.concat(drops).forEach(function (e) { ids.add(e[0]); });
+    });
+    var names = new Map();
+    if (ids.size) rows(ctx, 'PART_NAMES', { ids: Sorting().sortedIds(ids) }).forEach(function (c) { names.set(c.id, c.title); });
+    var out = new Map();
+    rs.forEach(function (r) {
+      var d = decoded.get(r.id), notes = d[0], drops = d[1];
+      out.set(r.id, {
+        product: r.product,
+        part_notes: notes.map(function (n) { return { part: n[0], name: names.has(n[0]) ? names.get(n[0]) : null, text: n[1] }; }),
+        drop_reasons: drops.map(function (n) {
+          return { part: n[0], name: names.has(n[0]) ? names.get(n[0]) : null, reason: n[1], words: n[2] };
+        })
+      });
+    });
+    return out;
+  }
+
+  // PageData._versions
+  function versions(ctx) {
+    var rs = rows(ctx, 'CHANGES');
+    var forked = new Map();
+    rs.forEach(function (r) {
+      if (r.current && r.idea_id !== null) forked.set(r.idea_id, (forked.get(r.idea_id) || 0) + 1);
+    });
+    var extras = productFields(ctx, rs);
+    var out = rs.map(function (r) {
+      return Object.assign({
+        id: r.id, sentence: r.sentence, reason: r.reason, signer: r.signer, at: r.at,
+        replaces: Sorting().sortedIds(r.replaces), current: !!r.current, idea: r.idea, idea_id: r.idea_id,
+        idea_forked: r.idea_id !== null && (forked.get(r.idea_id) || 0) > 1
+      }, extras.get(r.id));
+    });
+    // sorted by (at or "", id), newest first
+    out.sort(function (a, b) {
+      var x = a.at || '', y = b.at || '';
+      return (x === y ? Sorting().cmp(b.id, a.id) : (x < y ? 1 : -1));
+    });
+    return out;
+  }
+
+  // PageData.changes (and _changes)
+  function changes(ctx) {
+    var vs = versions(ctx);
+    var current = vs.filter(function (v) { return v.current; }).length;
+    var forkSet = new Set();
+    vs.forEach(function (v) { if (v.idea_forked && v.current && v.idea_id) forkSet.add(v.idea_id); });
+    var forks = Sorting().sortedIds(forkSet);
+    var forkNote = forks.length ? '; ' + plural(forks.length, 'idea') + ' with more than one current version' : '';
+    return {
+      changes: vs, forked_ideas: forks,
+      coverage: 'all ' + plural(vs.length, 'version') + ', newest first (' + current + ' current' + forkNote + ')'
+    };
+  }
+
+  // PageData._replaced
+  function replaced(versionId) {
+    return {
+      found: true, current: false, version_id: versionId, helpers: [],
+      message: versionId + ' is replaced, so it is not sorted; ask about a current version',
+      coverage: '0 of 0 helpers sorted: the version is replaced'
+    };
+  }
+
+  // PageData._helper_answer
+  function helperAnswer(a) {
+    return {
+      id: a.id, name: a.name, tool: a.tool, answer: a.answer, why: a.why, why_text: whyText(a.why), works: a.works,
+      heard: a.heard, heard_at: a.heard_at, path: a.path, path_missing: a.path_missing
+    };
+  }
+
+  // PageData._said_back: {(Agent id, Version id): [cleaned line, its time]} for the lines helpers recorded; empty
+  // when the copy's kinds have no SaidBack or no SAID link
+  function saidBack(ctx) {
+    var out = new Map();
+    var kinds = ctx.kinds;
+    if (!NOT_DRAWN_KINDS.every(function (k) { return has(kinds.fields, k); }) ||
+        !NOT_DRAWN_LINKS.every(function (k) { return has(kinds.links, k); })) return out;
+    rows(ctx, 'SAID_BACK').forEach(function (r) { // oldest first, so the newest line of a pair wins
+      var line = cleanSaid(r.line);
+      if (line !== null) out.set(JSON.stringify([r.agent, r.version]), [line, typeof r.at === 'string' ? r.at : null]);
+    });
+    return out;
+  }
+  function saidOf(said, agent, version) { return said.get(JSON.stringify([agent, version])) || [null, null]; }
+
+  // PageData._change_sorted
+  function changeSorted(ctx, versionId) {
+    var res;
+    try {
+      res = Sorting().sortVersion(ctx, versionId);
+    } catch (e) {
+      if (e && e.name === 'ValueError') {
+        if (e.message.indexOf('is replaced') >= 0) return replaced(versionId);
+        throw NotFound('no change with the id ' + Sorting().pyRepr(versionId));
+      }
+      throw e;
+    }
+    var helpers = res.agents.map(helperAnswer);
+    var said = saidBack(ctx);
+    helpers.forEach(function (h) {
+      var s = saidOf(said, h.id, versionId);
+      h.said = s[0];
+      h.said_at = s[1];
+    });
+    var c = res.coverage;
+    return {
+      found: true, current: true, version: res.version, fork: res.fork, current_versions: res.current_versions,
+      dropped: res.dropped.map(function (d) { return { id: d.id, title: d.title }; }),
+      helpers: helpers,
+      coverage: c.sorted + ' of ' + c.with_work + ' helpers with work sorted; ' + c.heard + ' of ' + c.with_work +
+        ' have heard ' + versionId,
+      counts: c
+    };
+  }
+
+  // PageData._add_built: give each helper `built` and `built_before_heard`; returns the coverage words
+  function addBuilt(found, entries, versionId) {
+    var L = Labels(), got = null;
+    try {
+      got = L.labelsOf(entries, versionId);
+    } catch (e) {
+      if (!(e && e.isLabelError)) throw e;
+    }
+    found.helpers.forEach(function (h) {
+      var titles = new Map(h.works.map(function (w) { return [w.id, w.title]; }));
+      h.built = (got ? got.labels : []).filter(function (w) { return w.agent === h.id; }).map(function (w) {
+        return { work: w.work, title: titles.has(w.work) ? titles.get(w.work) : w.work, label: w.label };
+      });
+      h.built_before_heard = h.built.filter(function (b) { return b.label === L.BEFORE_HEARD; }).length;
+    });
+    if (got === null) return 'no pieces of work labelled: the change log holds no signing record for this version';
+    return got.coverage() + ' labelled';
+  }
+
+  // pagedata._laptops_of: each laptop whose records the change log holds, and whether it had the version;
+  // returns [laptops, coverage words]
+  function laptopsOf(taken, versionId, at) {
+    var L = Labels(), signing = [];
+    taken.forEach(function (rec) {
+      var act = rec.action;
+      if (act.action !== 'change_of_mind') return;
+      var st = L.parseStatement(act.statement);
+      if (st && st.version === versionId) signing.push(rec);
+    });
+    var names = Sorting().sortedIds(new Set(taken.map(function (r) { return r.copy; })));
+    var words = plural(names.length, 'laptop') + ' found in ' + plural(taken.length, 'log record') + ' read';
+    if (!signing.length) {
+      return [[], 'no laptops listed: the change log holds no signing record for ' + versionId + ' (' + words + ')'];
+    }
+    var sign = signing.reduce(function (m, r) { return (L.cmp(r.copy, m.copy) || (r.seq - m.seq)) < 0 ? r : m; });
+    var out = names.map(function (name) {
+      if (name === sign.copy) return { copy: name, signed_here: true, has_it_at: at };
+      var heard = taken.filter(function (r) { return r.copy === name && L.saw(r, sign); });
+      var first = heard.length ? heard.reduce(function (m, r) { return r.seq < m.seq ? r : m; }) : null;
+      return { copy: name, signed_here: false, has_it_at: first ? first.at : null };
+    });
+    out.sort(function (a, b) {
+      return ((!a.signed_here) - (!b.signed_here)) || ((a.has_it_at === null) - (b.has_it_at === null)) ||
+        L.cmp(a.has_it_at || '', b.has_it_at || '') || L.cmp(a.copy, b.copy);
+    });
+    return [out, words];
+  }
+
+  // ---- researchstate.py: the notes a change cites (the page's change answer carries them) ----
+
+  var STANCES = ['supports', 'contradicts', 'concerns'];
+  var KIND_ORDER = ['ScoringLine', 'Choice', 'Version', 'Idea'];
+
+  // researchstate.kinds_have_notes
+  function kindsHaveNotes(kinds) {
+    function pair(link, a, b) {
+      return has(kinds.links, link) && kinds.links[link].some(function (p) { return p[0] === a && p[1] === b; });
+    }
+    return has(kinds.fields, 'ResearchNote') && pair('NOTED', 'Agent', 'ResearchNote') &&
+      ['SUPPORTS', 'CONTRADICTS', 'CONCERNS'].every(function (s) { return pair(s, 'ResearchNote', 'Choice'); }) &&
+      pair('REPLACES', 'ResearchNote', 'ResearchNote') && pair('BASED_ON', 'Version', 'ResearchNote');
+  }
+
+  function researchRows(ctx, name, params) { return ctx.rows(ctx.queries.researchstate[name], params || {}); }
+
+  function addedBy(r) {
+    if (r.adder === null) return null;
+    if (r.adder_kind === 'Person') return { kind: 'person', id: r.adder, name: r.adder_name, tool: null, person: null };
+    return { kind: 'helper', id: r.adder, name: r.adder_name, tool: r.tool, person: r.person };
+  }
+
+  function droppedWords(name, cut, partId) {
+    if (cut === null) return name + ', which this note supports, is no longer part of the idea.';
+    var who = cut.signer ? ' by ' + cut.signer : '';
+    var nested = cut.cut_part === partId ? '' : ' with ' + (cut.cut_title || cut.cut_part);
+    return name + ', which this note supports, was dropped' + nested + who + '.';
+  }
+
+  // researchstate.read_notes: the notes newest first, each as GET /api/research gives it (without `saved`)
+  function readNotes(ctx) {
+    var L = Labels(), S = Sorting();
+    if (!kindsHaveNotes(ctx.kinds)) return [];
+    var byId = new Map();
+    researchRows(ctx, 'NOTES').forEach(function (r) { if (!byId.has(r.id)) byId.set(r.id, r); });
+    var links = new Map();
+    researchRows(ctx, 'LINKS').forEach(function (r) {
+      if (!links.has(r.note)) links.set(r.note, []);
+      links.get(r.note).push({ id: r.id, kind: r.kind, name: r.name, stance: r.stance.toLowerCase(), dropped: false });
+    });
+    var all = [];
+    links.forEach(function (ls) { ls.forEach(function (l) { all.push(l); }); });
+    var parts = S.sortedIds(new Set(all.filter(function (l) { return l.kind === 'Choice'; }).map(function (l) { return l.id; })));
+    var cuts = new Map();
+    if (parts.length) {
+      var live = new Set(S.liveChoices(ctx).map(function (c) { return c.id; }));
+      var gone = parts.filter(function (p) { return !live.has(p); });
+      all.forEach(function (l) { if (l.kind === 'Choice') l.dropped = gone.indexOf(l.id) >= 0; });
+      (gone.length ? researchRows(ctx, 'CUT_OF', { ids: gone }) : []).forEach(function (c) {
+        if (!cuts.has(c.part)) cuts.set(c.part, []);
+        cuts.get(c.part).push(c);
+      });
+    }
+    var cited = new Map();
+    researchRows(ctx, 'CITED_BY').forEach(function (r) {
+      if (!cited.has(r.note)) cited.set(r.note, []);
+      cited.get(r.note).push({ version: r.version, signer: r.signer, at: r.at, sentence: r.sentence });
+    });
+    var olderOf = new Map(), newerOf = new Map();
+    researchRows(ctx, 'REPLACED').forEach(function (r) {
+      if (!olderOf.has(r.newer)) olderOf.set(r.newer, r.older);
+      newerOf.set(r.older, { id: r.newer, title: r.title, read: r.read });
+    });
+    var notes = [];
+    byId.forEach(function (n) {
+      var mine = (links.get(n.id) || []).slice().sort(function (a, b) {
+        var ka = KIND_ORDER.indexOf(a.kind), kb = KIND_ORDER.indexOf(b.kind);
+        return (STANCES.indexOf(a.stance) - STANCES.indexOf(b.stance)) || ((ka < 0 ? 9 : ka) - (kb < 0 ? 9 : kb)) || L.cmp(a.id, b.id);
+      });
+      var flags = [];
+      mine.forEach(function (l) {
+        if (l.dropped && l.stance === 'supports') {
+          var found = cuts.get(l.id) || [];
+          var cut = found.length ? found.slice().sort(function (a, b) {
+            return (a.distance - b.distance) || L.cmp(a.at || '', b.at || '') || L.cmp(a.version, b.version);
+          })[0] : null;
+          flags.push({ kind: 'part-dropped', words: droppedWords(l.name, cut, l.id), at: cut && cut.at ? cut.at : null });
+        }
+      });
+      var newer = newerOf.has(n.id) ? newerOf.get(n.id) : null;
+      if (newer) flags.push({ kind: 'source-replaced', words: 'Read again on ' + newer.read + ': replaced by "' + newer.title + '".', at: null });
+      notes.push({ id: n.id, title: n.title, summary: n.summary, address: n.address, sha256: n.sha256, read: n.read, at: n.at,
+                   added_by: addedBy(n), links: mine, cited_by: cited.get(n.id) || [],
+                   replaces: olderOf.has(n.id) ? olderOf.get(n.id) : null, replaced_by: newer, flags: flags });
+    });
+    return notes.sort(function (a, b) { return L.cmp(b.at || '', a.at || '') || L.cmp(b.id, a.id); });
+  }
+
+  // researchstate.based_on
+  function basedOn(notes, versionId) {
+    return notes.filter(function (n) { return n.cited_by.some(function (c) { return c.version === versionId; }); })
+      .map(function (n) { return { id: n.id, title: n.title, summary: n.summary, address: n.address, read: n.read, flags: n.flags }; });
+  }
+
+  // researchstate.linked_by_helpers
+  function linkedByHelpers(notes, versionId) {
+    var out = [];
+    notes.forEach(function (n) {
+      n.links.forEach(function (l) {
+        if (l.kind === 'Version' && l.id === versionId) {
+          out.push({ id: n.id, title: n.title, added_by: n.added_by ? n.added_by.name : null, stance: l.stance });
+        }
+      });
+    });
+    return out;
+  }
+
+  // PageData.change (and _change)
+  function change(ctx, versionId) {
+    var found = changeSorted(ctx, versionId);
+    var mine = rows(ctx, 'CHANGES').filter(function (r) { return r.id === versionId; });
+    if (mine.length) Object.assign(found, productFields(ctx, mine).get(versionId));
+    var entries = ctx.entries;
+    var taken = entries.filter(function (e) { return e.kind === 'own' || e.kind === 'received'; }).map(function (e) { return e.record; });
+    var lap = laptopsOf(taken, versionId, mine.length ? mine[0].at : null);
+    found.laptops = lap[0];
+    var builtNote = addBuilt(found, entries, versionId);
+    var notes = readNotes(ctx);
+    found.based_on = basedOn(notes, versionId);
+    found.linked_by_helpers = linkedByHelpers(notes, versionId);
+    if (entries.length) found.coverage += '; ' + lap[1] + '; ' + builtNote; // an empty log has nothing to cover
+    return found;
+  }
+
+  // ---- helpers ----
+
+  // PageData._laptops: {Agent id: the copy whose change-log record added it}, from the log's first such record
+  // among the records this copy took
+  function laptops(ctx) {
+    var found = new Map();
+    ctx.entries.forEach(function (e) {
+      if (e.kind !== 'own' && e.kind !== 'received') return;
+      var rec = e.record, act = rec && rec.action;
+      if (act && typeof act === 'object' && act.action === 'add_item' && act.kind === 'Agent' &&
+          typeof act.item_id === 'string' && typeof rec.copy === 'string' && !found.has(act.item_id)) {
+        found.set(act.item_id, rec.copy);
+      }
+    });
+    return found;
+  }
+
+  // PageData.helpers (and _helpers)
+  function helpers(ctx) {
+    var S = Sorting();
+    var agents = rows(ctx, 'AGENTS');
+    var works = new Map(); // agent -> Map work id -> work
+    S.run(ctx, 'WORKS').forEach(function (r) {
+      if (r.work === null) return;
+      if (!works.has(r.agent)) works.set(r.agent, new Map());
+      var mine = works.get(r.agent);
+      if (!mine.has(r.work)) mine.set(r.work, { id: r.work, title: r.work_title, at: null, choices: [] });
+      if (r.choice !== null) mine.get(r.work).choices.push({ id: r.choice, title: r.choice_title });
+    });
+    var seen = new Map();
+    rows(ctx, 'WORK_TIMES').forEach(function (r) {
+      var mine = works.get(r.agent);
+      if (mine && mine.has(r.work)) mine.get(r.work).at = r.at;
+      seen.set(r.agent, newest(seen.has(r.agent) ? seen.get(r.agent) : null, r.at));
+    });
+    rows(ctx, 'HEARD_TIMES').forEach(function (r) {
+      seen.set(r.agent, newest(seen.has(r.agent) ? seen.get(r.agent) : null, r.at));
+    });
+    var lap = laptops(ctx);
+    var current = S.currentVersions(ctx).map(function (v) { return v.id; });
+    var heard = new Map();
+    current.forEach(function (v) {
+      var m = new Map();
+      S.heard(ctx, v).forEach(function (r) { m.set(r.agent, r); });
+      heard.set(v, m);
+    });
+    var said = saidBack(ctx);
+    var out = agents.map(function (a) {
+      return {
+        id: a.id, name: a.name, tool: a.tool, person: a.person,
+        laptop: lap.has(a.id) ? lap.get(a.id) : null,
+        works: works.has(a.id) ? Array.from(works.get(a.id).values()) : [],
+        heard: current.map(function (v) {
+          var h = heard.get(v).get(a.id), s = saidOf(said, a.id, v);
+          return { version: v, heard: !!(h && h.heard), at: h && h.heard ? h.at : null, said: s[0], said_at: s[1] };
+        }),
+        last_seen: seen.has(a.id) ? seen.get(a.id) : null
+      };
+    });
+    var counts = current.map(function (v, i) {
+      return out.filter(function (h) { return h.heard[i].heard; }).length + ' of ' + out.length + ' have heard ' + v;
+    }).join(', ');
+    return {
+      helpers: out,
+      last_seen_note: 'Last seen covers only work taken and changes heard; the files a hook records as changed and ' +
+        'other steps are not counted, so a helper may be working without showing it here.',
+      coverage: out.length + ' of ' + out.length + ' helpers' + (counts ? '; ' + counts : '')
+    };
+  }
+
+  // ---- the graph ----
+
+  // pagedata._parts_of: each choice that is kept, new or dropped by the version (docs/page-data.md). The
+  // answer is an object; its keys are listed in id order.
+  function partsOf(ctx, versionId, replacesList) {
+    var S = Sorting();
+    var now = new Set(S.liveUnder(ctx, versionId).found.keys());
+    var before = new Set();
+    replacesList.forEach(function (r) { S.liveUnder(ctx, r).found.forEach(function (_, k) { before.add(k); }); });
+    var gone = new Set(Array.from(S.droppedUnder(ctx, versionId).keys()).filter(function (c) { return before.has(c); }));
+    var parts = {};
+    S.sortedIds(now).forEach(function (c) { parts[c] = before.has(c) ? 'kept' : 'new'; });
+    var all = new Set();
+    before.forEach(function (c) { if (!now.has(c)) all.add(c); });
+    gone.forEach(function (c) { if (!now.has(c)) all.add(c); });
+    S.sortedIds(all).forEach(function (c) { parts[c] = 'dropped'; });
+    return parts;
+  }
+
+  // PageData._parts
+  function parts(ctx, versionId) {
+    var v = versions(ctx).filter(function (x) { return x.id === versionId; })[0];
+    return partsOf(ctx, versionId, v ? v.replaces : []);
+  }
+
+  // PageData.graph (and _graph)
+  function graph(ctx, versionId) {
+    if (versionId === undefined) versionId = null;
+    var S = Sorting(), kinds = ctx.kinds;
+    var kindNames = S.sortedIds(Object.keys(kinds.fields).filter(function (k) { return NOT_DRAWN_KINDS.indexOf(k) < 0; }));
+    var linkNames = S.sortedIds(Object.keys(kinds.links).filter(function (k) { return NOT_DRAWN_LINKS.indexOf(k) < 0; }));
+    var itemRows = rows(ctx, 'GRAPH_ITEMS', { kinds: kindNames });
+    var linkRows = rows(ctx, 'GRAPH_LINKS', { links: linkNames, kinds: kindNames });
+    var known = new Set(itemRows.map(function (r) { return r.id; }));
+    var items = itemRows.map(function (r) {
+      return { id: r.id, kind: r.labels.filter(function (l) { return has(kinds.fields, l); })[0], name: display(r.props, r.id) };
+    });
+    var edges = linkRows.filter(function (r) { return known.has(r.from_id) && known.has(r.to_id); })
+      .map(function (r) { return { from: r.from_id, to: r.to_id, link: r.link }; });
+    var out = {
+      items: items, links: edges, version: versionId, paths: [], parts: {},
+      coverage: 'all ' + plural(items.length, 'item') + ' and ' + plural(edges.length, 'link') + ' of the ' + kinds.name + ' kinds'
+    };
+    if (versionId === null) return out;
+    var res;
+    try {
+      res = S.sortVersion(ctx, versionId);
+    } catch (e) {
+      if (e && e.name === 'ValueError') {
+        if (e.message.indexOf('is replaced') >= 0) {
+          out.message = versionId + ' is replaced, so no light runs from it';
+          out.parts = parts(ctx, versionId);
+          out.coverage += '; no paths: the version is replaced';
+          return out;
+        }
+        throw NotFound('no change with the id ' + S.pyRepr(versionId));
+      }
+      throw e;
+    }
+    out.parts = parts(ctx, versionId);
+    res.agents.forEach(function (a) {
+      out.paths.push({ helper: a.id, name: a.name, answer: a.answer, lit: !!a.heard, heard_at: a.heard_at, path: a.path });
+    });
+    var lit = out.paths.filter(function (p) { return p.lit; }).length;
+    out.coverage += '; ' + out.paths.length + ' of ' + out.paths.length + ' helpers with a path, ' + lit + ' lit and ' +
+      (out.paths.length - lit) + ' dark';
+    return out;
+  }
+
+  A.copies = copies;
+  A.changes = changes;
+  A.change = change;
+  A.helpers = helpers;
+  A.graph = graph;
+  A.cleanSaid = cleanSaid;
+  if (typeof module !== 'undefined' && module.exports) module.exports = A;
+})(typeof window !== 'undefined' ? window : globalThis);
