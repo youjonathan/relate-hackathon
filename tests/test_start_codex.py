@@ -348,3 +348,33 @@ def test_a_rerun_of_start_after_a_shared_install_and_a_commit_writes_no_per_fold
     assert hooks.main(["status", str(project)]) == 0
     out = capsys.readouterr().out
     assert f"{project}: covered by Claude Code: the shared files with this clone's kit file; Codex: the shared files with this clone's kit file" in out
+
+
+def test_a_project_installed_before_a_moment_was_added_gets_it_on_the_next_start(tmp_path, capsys):
+    """`hooks_in_place` wants exactly the code's current groups for every moment, timeouts included."""
+    project, _second = git_project(tmp_path)
+    home = fake_copy(tmp_path)
+    state = {"codex_hooks": "yes"}
+    start.hooks_step(project, home, state, "maya", "tell")
+    assert start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    capsys.readouterr()
+    start.hooks_step(project, home, state, "maya", "tell")   # everything current: nothing changes, nothing said
+    assert capsys.readouterr().out == ""
+    for rel in (CLAUDE, CODEX):   # the old event set: our SessionEnd entry is not there
+        data = json.loads((project / rel).read_text())
+        data["hooks"].pop("SessionEnd")
+        (project / rel).write_text(json.dumps(data, indent=2) + "\n")
+        assert hooks.shared_present(project, rel)   # the old check would have called this in place
+    assert not start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    start.hooks_step(project, home, state, "maya", "tell")
+    out = capsys.readouterr().out
+    assert "Installed the hooks" in out and "Commit these files" in out and str(CLAUDE) in out and str(CODEX) in out
+    for rel in (CLAUDE, CODEX):
+        group = json.loads((project / rel).read_text())["hooks"]["SessionEnd"][0]["hooks"][0]
+        assert group["timeout"] == hooks.END_TIMEOUT
+    assert start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)
+    # a changed timeout is not current either
+    data = json.loads((project / CLAUDE).read_text())
+    data["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] = 30
+    (project / CLAUDE).write_text(json.dumps(data, indent=2) + "\n")
+    assert not start.hooks_in_place(project, home.copy, "maya", "tell", codex=True)

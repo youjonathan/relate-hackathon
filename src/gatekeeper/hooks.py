@@ -41,7 +41,7 @@ TOOL = "claude-code"
 CODEX_TOOL = "codex"
 PROGRAMS = (TOOL, CODEX_TOOL)
 CALL_WAIT = 5.0  # seconds to wait for the gatekeeper's answer
-END_WAIT = 2.0  # the same at a session's end, which both programs cut short (Codex: 1 s by default, 3 s at most)
+END_WAIT = 1.0  # the same at a session's end (two calls at most), which both programs cut short (Codex: 1 s by default, 3 s at most)
 HOOK_TIMEOUT = 30  # seconds Claude Code lets a hook run
 END_TIMEOUT = 3  # the limit installed for SessionEnd, in both programs
 STATE_DIR = Path(".claude") / "relate-hooks"
@@ -219,14 +219,24 @@ def reach_of(program: str, session: str) -> str:
     (`CLAUDE_CODE_HOST_SESSION_ID`, which Claude Code's session messaging takes as an address), else
     `uds:` and the messaging socket's path, else empty. Codex: `codex-thread:` and the thread id
     (what `codex queue --thread` takes). It reads only these names, never the messaging token or any
-    variable that may hold a key."""
+    variable that may hold a key.
+
+    A `claude -p` helper started from a session inherits that session's variables (checked on
+    2026-12-05, `docs/sessions.md`, "Nested sessions"), so a variable counts only for the session
+    that owns it: `CLAUDE_CODE_SESSION_ID` must equal this hook's `session_id`; the host id only
+    when `CLAUDE_CODE_SESSION_ATTENDED` is `1` (the helper's is `0` and its host id is its
+    parent's); the socket only when its file name starts with this session's own `CLAUDE_PID`."""
     if program == CODEX_TOOL:
         return f"codex-thread:{session}" if session else ""
-    host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "").strip()
-    if host:
+    env = os.environ
+    if not session or env.get("CLAUDE_CODE_SESSION_ID") != session:
+        return ""
+    host = env.get("CLAUDE_CODE_HOST_SESSION_ID", "").strip()
+    if host and env.get("CLAUDE_CODE_SESSION_ATTENDED") == "1":
         return clean_reach(host)
-    sock = os.environ.get("CLAUDE_CODE_MESSAGING_SOCKET", "").strip()
-    if sock:
+    sock = env.get("CLAUDE_CODE_MESSAGING_SOCKET", "").strip()
+    pid = env.get("CLAUDE_PID", "").strip()
+    if sock and pid and os.path.basename(sock).split(".")[0] == pid:
         return clean_reach(sock if sock.startswith("uds:") else f"uds:{sock}")
     return ""
 
@@ -664,6 +674,7 @@ class Run:
             self.person_id = named_id(self.copy, "Person", person)
         self.st: State | None = None
         self.shell_start: float | None = None
+        self.sessions_flag: bool | None = None  # what the running gatekeeper says about taking session records
 
     # -- registering the Agent and its Work
     def register(self) -> None:
@@ -684,7 +695,6 @@ class Run:
             # an inner helper works on the session's current task, which several Agents may take
             add_link(self.gate, "TOOK", self.agent_id, work["id"])
             ag["took"].append(work["id"])  # when down it is noted, once
-        self.register_session(ag)
 
     def register_session(self, ag: dict) -> None:
         """The session's own record (a Session item and the REGISTERED link), once per session and
@@ -694,12 +704,11 @@ class Run:
         state = ag.get("session")
         if self.inner or state in ("done", "noted"):
             return
-        if state == "no" and self.event != "SessionStart":
-            return
         if not (ag.get("registered") or ag.get("noted")):
             return  # the Agent is not in the graph (or noted) yet
         if state in (None, "no"):
-            if not sessions_allowed(self.copy):
+            allowed = self.sessions_allowed_now(state is None or self.event == "SessionStart")
+            if not allowed:
                 ag["session"] = "no"
                 return
             state = ag["session"] = "start"
@@ -730,6 +739,17 @@ class Run:
             ag["session"] = "noted"
         else:
             ag["session"] = "no"
+
+    def sessions_allowed_now(self, may_read_disk: bool) -> bool:
+        """Whether session records may be written now. The running gatekeeper's own answer when it
+        sends one (it checks against the slip it holds, which may be older than the one on disk, so a
+        record it would refuse is never sent); else, when it is down or too old to send it, the copy's
+        folder (`sessions_allowed`) at a session's first moment and at each session start."""
+        if self.sessions_flag is None and not self.gate.down:
+            self.view()  # one call, answered `unchanged` when nothing moved
+        if self.sessions_flag is not None:
+            return self.sessions_flag
+        return may_read_disk and sessions_allowed(self.copy)
 
     def end_session(self) -> None:
         """A session's end: an Ended item and the ENDED link, only for a session whose own record was
@@ -781,6 +801,8 @@ class Run:
             return self.view_by_server(ag, all_versions)
         if answer is None or not answer.get("ok"):
             return None
+        if isinstance(answer.get("sessions"), bool):
+            self.sessions_flag = answer["sessions"]
         if answer.get("unchanged") and usable:
             return cached
         view = answer.get("view")
@@ -1195,6 +1217,8 @@ def handle(run: Run) -> dict | None:
         with contextlib.suppress(Abandon):
             run.record_files()
     text = run.hear(intro=(ev == "SessionStart"))
+    with contextlib.suppress(Abandon):
+        run.register_session(run.st.agent(run.key))
     if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on
         return {"decision": "block", "reason": text} if text else None
     if ev == "SessionStart" and not run.codex:
@@ -1895,6 +1919,26 @@ def shared_present(folder: Path, settings: Path) -> bool:
         return False
     return any(is_shared_ours(h) for groups in data.get("hooks", {}).values() if isinstance(groups, list)
                for g in groups if isinstance(g, dict) for h in g.get("hooks", []))
+
+
+def shared_current(folder: Path, settings: Path, codex: bool) -> bool:
+    """Whether the shared settings file holds exactly our current groups for every moment (what
+    `shared_groups` writes, timeouts included) and no other group of ours."""
+    try:
+        data, _ = read_settings(folder / settings)
+    except HooksError:
+        return False
+    hooks = data.get("hooks", {})
+    want: dict[str, list] = {}
+    for event, group in shared_groups(codex):
+        want.setdefault(event, []).append(group)
+    for event in set(hooks) | set(want):
+        groups = hooks.get(event, [])
+        ours = [g for g in groups if isinstance(g, dict) and any(is_shared_ours(h) for h in g.get("hooks", []))] \
+            if isinstance(groups, list) else []
+        if ours != want.get(event, []):
+            return False
+    return True
 
 
 def shared_status(folders: list[Path]) -> list[str]:

@@ -35,8 +35,20 @@ SESSION_LINES = ("add Session (session, reach, folder)", "link Agent REGISTERED 
 def no_messaging_variables(monkeypatch):
     """The hooks' environment holds none of the session-messaging variables unless a test sets them
     (this test may itself run inside a Claude Code session that has them)."""
-    for name in ("CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN"):
+    for name in ("CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+                 "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_PID"):
         monkeypatch.delitem(ENV, name, raising=False)
+
+
+def own(session=SESSION, host=None, sock=None, pid="4242", attended="1"):
+    """The environment of a Claude Code session's own hook: its session id, whether a person is attending,
+    its process id, and (when given) the desktop app's session id and the messaging socket."""
+    env = {"CLAUDE_CODE_SESSION_ID": session, "CLAUDE_CODE_SESSION_ATTENDED": attended, "CLAUDE_PID": pid}
+    if host:
+        env["CLAUDE_CODE_HOST_SESSION_ID"] = host
+    if sock:
+        env["CLAUDE_CODE_MESSAGING_SOCKET"] = sock
+    return env
 
 
 def agent(session=SESSION, inner=""):
@@ -113,22 +125,40 @@ def test_the_slip_lines_for_sessions_are_in_the_hooks_list():
 # ---- registration -----------------------------------------------------------------------------
 
 def test_claude_code_registers_a_session_with_the_desktop_apps_session_id_as_reach(world, ups):
-    env = {"CLAUDE_CODE_HOST_SESSION_ID": "local_abc-123", "CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/cc-socks/x.sock"}
+    env = own(host="local_abc-123", sock="/tmp/cc-socks/4242.sock")
     up = begin(world, ups, env=env)
     got = sessions_of(world)
     assert got == [{"agent": agent(), "item": hooks.session_item_id("laptop", agent()), "session": SESSION,
                     "reach": "local_abc-123", "folder": str(folder_of(world).resolve())}], got
     # once per session: later moments add nothing, even with other reach variables
     for event, extra in (("UserPromptSubmit", {"prompt": "go"}), ("PostToolUse", write_tool(folder_of(world) / "a.py"))):
-        assert hook(world, event, extra=extra, env={"CLAUDE_CODE_HOST_SESSION_ID": "other"})[1] == 0
+        assert hook(world, event, extra=extra, env=own(host="other"))[1] == 0
     assert sessions_of(world) == got
     assert rows(world, "MATCH (:Agent)-[r:REGISTERED]->(:Session) RETURN count(r) AS n") == [{"n": 1}]
     up.stop()
 
 
 def test_claude_code_without_the_host_id_uses_the_messaging_socket(world, ups):
-    up = begin(world, ups, env={"CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/cc-socks/x.sock"})
-    assert [s["reach"] for s in sessions_of(world)] == ["uds:/tmp/cc-socks/x.sock"]
+    up = begin(world, ups, env=own(sock="/tmp/cc-socks/4242.sock"))
+    assert [s["reach"] for s in sessions_of(world)] == ["uds:/tmp/cc-socks/4242.sock"]
+    up.stop()
+
+
+@pytest.mark.parametrize("env, reach", [
+    # a `claude -p` helper started from a desktop session: the host id is its parent's, the socket its own
+    (own(host="local_parent", sock="/tmp/cc-socks/4242.sock", attended="0"), "uds:/tmp/cc-socks/4242.sock"),
+    # unattended with no socket of its own: nothing it can truthfully give
+    (own(host="local_parent", attended="0"), ""),
+    # a socket whose name is another process's: not this session's
+    (own(sock="/tmp/cc-socks/9999.sock"), ""),
+    # variables that belong to another session
+    ({**own(host="local_x", sock="/tmp/cc-socks/4242.sock"), "CLAUDE_CODE_SESSION_ID": "someone-else"}, ""),
+    ({k: v for k, v in own(host="local_x").items() if k != "CLAUDE_CODE_SESSION_ID"}, ""),
+])
+def test_a_variable_counts_only_for_the_session_that_owns_it(world, ups, env, reach):
+    """Evidence in docs/sessions.md, "Nested sessions": a child session inherits its parent's variables."""
+    up = begin(world, ups, env=env)
+    assert [(s["reach"] or "") for s in sessions_of(world)] == [reach]
     up.stop()
 
 
@@ -245,7 +275,7 @@ def test_a_session_registered_while_down_is_noted_and_taken_in_later(world, ups)
     up = start(world, ups)
     sign(world, up, first())
     assert up.stop() == 0
-    assert hook(world, "SessionStart", extra={"source": "startup"}, env={"CLAUDE_CODE_HOST_SESSION_ID": "local_down"})[1] == 0
+    assert hook(world, "SessionStart", extra={"source": "startup"}, env=own(host="local_down"))[1] == 0
     lines = [json.loads(l)["request"]["request"] for l in (world.laptop / "pending.jsonl").read_text().splitlines()]
     assert [(l["action"], l.get("kind") or l.get("link")) for l in lines] == [
         ("add_item", "Agent"), ("add_item", "Session"), ("add_link", "REGISTERED")]
@@ -259,8 +289,8 @@ def test_a_session_registered_while_down_is_noted_and_taken_in_later(world, ups)
 # ---- the token is never recorded --------------------------------------------------------------
 
 def test_the_messaging_token_appears_nowhere(world, ups):
-    env = {"CLAUDE_CODE_MESSAGING_TOKEN": TOKEN, "CLAUDE_CODE_MESSAGING_SOCKET": "/tmp/cc-socks/t.sock",
-           "CLAUDE_CODE_HOST_SESSION_ID": "local_tok", "ANTHROPIC_API_KEY": TOKEN, "CLAUDE_CODE_OAUTH_TOKEN": TOKEN}
+    env = {**own(host="local_tok", sock="/tmp/cc-socks/4242.sock"), "CLAUDE_CODE_MESSAGING_TOKEN": TOKEN,
+           "ANTHROPIC_API_KEY": TOKEN, "CLAUDE_CODE_OAUTH_TOKEN": TOKEN}
     up = begin(world, ups, env=env)
     outputs = []
     for event, extra in (("UserPromptSubmit", {"prompt": "go"}), ("PostToolUse", write_tool(folder_of(world) / "a.py")),
@@ -296,10 +326,10 @@ def three_sessions(world, ups, tmp_socket):
     the matching part that has ended, and a Codex session with no task; then version 2 (drops the drag part)."""
     up = start(world, ups)
     sign(world, up, first())
-    assert hook(world, "SessionStart", extra={"source": "startup"}, env={"CLAUDE_CODE_MESSAGING_SOCKET": str(tmp_socket)})[1] == 0
+    assert hook(world, "SessionStart", extra={"source": "startup"}, env=own(sock=str(tmp_socket)))[1] == 0
     assert claim(world, CHOICE_DRAG, "drag handles").returncode == 0
     assert hook(world, "SessionStart", extra={"source": "startup"}, session=S2,
-                env={"CLAUDE_CODE_HOST_SESSION_ID": "local_s2"})[1] == 0
+                env=own(session=S2, host="local_s2"))[1] == 0
     assert claim(world, CHOICE_MATCH, "matching tables", session=S2).returncode == 0
     assert chook(world, "SessionStart", extra={"source": "startup"})[1] == 0
     sign(world, up, second())
@@ -307,7 +337,7 @@ def three_sessions(world, ups, tmp_socket):
 
 
 def test_the_read_lists_running_sessions_with_their_task_and_what_they_have_not_heard(world, ups, tmp_path):
-    sock = tmp_path / "s.sock"
+    sock = tmp_path / "4242.sock"
     sock.write_text("")
     up = three_sessions(world, ups, sock)
     assert hook(world, "SessionEnd", extra={}, session=S2)[1] == 0
@@ -330,7 +360,7 @@ def test_the_read_lists_running_sessions_with_their_task_and_what_they_have_not_
 
 
 def test_the_read_with_a_version_lists_only_the_sessions_it_touches(world, ups, tmp_path):
-    up = three_sessions(world, ups, tmp_path / "none.sock")
+    up = three_sessions(world, ups, tmp_path / "4242.sock")
     done = read(world, "--version", "version-laptop-v2")
     body = [l for l in done.stdout.splitlines() if l.startswith("  ")]
     assert len(body) == 1 and "drag handles" in body[0] and "version-laptop-v2: stop, not heard" in body[0], done.stdout
@@ -347,7 +377,7 @@ def test_the_read_with_a_version_lists_only_the_sessions_it_touches(world, ups, 
 
 
 def test_the_read_as_json_and_with_the_query(world, ups, tmp_path):
-    sock = tmp_path / "j.sock"
+    sock = tmp_path / "4242.sock"
     sock.write_text("")
     up = three_sessions(world, ups, sock)
     data = json.loads(read(world, "--json", "--all").stdout)
@@ -377,3 +407,40 @@ def test_the_read_takes_no_lock_and_refuses_a_folder_that_is_not_a_copy(world, u
                          capture_output=True, text=True, env=ENV, timeout=60)
     assert bad.returncode == 1 and bad.stderr.startswith("error:")
     up.stop()
+
+
+# ---- a newer slip on disk that `up` has not read yet --------------------------------------------
+
+def test_a_slip_on_disk_that_up_has_not_loaded_is_not_acted_on(world, ups):
+    """Slip v3 (no session lines) is in `up`; v4 (with them) is on disk. A session starting in that gap writes
+    no refusal and is not marked for good; after `up`'s next round it is registered."""
+    install_slip_without(world, SESSION_LINES, version=3)
+    up = start(world, ups)
+    sign(world, up, first())
+    install_slip_without(world, (), version=4)   # the full list, signed and installed on disk only
+    assert hooks.sessions_allowed(world.laptop)   # what a hook reading the disk alone would have decided
+    assert hook(world, "SessionStart", extra={"source": "startup"}, env=own())[1] == 0
+    assert hook(world, "UserPromptSubmit", extra={"prompt": "go"}, env=own())[1] == 0
+    assert sessions_of(world) == []
+    refusals = world.laptop / "refusals.jsonl"
+    assert not refusals.exists() or refusals.read_text() == ""
+    assert up.call({"op": "status"})["status"].get("local_refusals", 0) == 0
+    assert up.call({"op": "sync"})["ok"]   # the round that reads the slips again
+    assert hook(world, "UserPromptSubmit", extra={"prompt": "again"}, env=own())[1] == 0
+    assert [s["session"] for s in sessions_of(world)] == [SESSION]
+    assert not refusals.exists() or refusals.read_text() == ""
+    up.stop()
+
+
+def test_up_says_whether_it_would_take_session_records(world, ups):
+    up = start(world, ups)
+    sign(world, up, first())
+    ask = {"op": "unheard", "agent": agent(), "person": None, "all": False, "since": None}
+    answer = up.call(ask)
+    assert answer["sessions"] is True and answer["say_back"] is True
+    assert up.call({**ask, "since": answer["last_change"]})["sessions"] is True   # the unchanged answer carries it too
+    up.stop()
+
+
+def test_the_end_hook_stays_inside_codexs_cap():
+    assert 2 * hooks.END_WAIT < hooks.END_TIMEOUT == 3

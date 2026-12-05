@@ -414,13 +414,17 @@ class AlwaysOn:
             return _error('"since" is a change number or nothing')
         from . import hooks  # the one place the answer's shape is made, shared with the hook's old path
 
-        say_back = hooks.may_say_back(self.gk.copy.kinds, self.gk._book.current(self.helper))
+        book = self.gk._book.current(self.helper)
+        say_back = hooks.may_say_back(self.gk.copy.kinds, book)
+        # whether THIS gatekeeper, with the kinds in force and the slip it holds now, would take a
+        # session's records (a newer slip on disk that it has not read yet does not count)
+        sessions = hooks.may_register_sessions(self.gk.copy.kinds, book)
 
         def read(conn, last):
             if since is not None and since == last:
-                return {"ok": True, "last_change": last, "unchanged": True}
+                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back}
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "sessions": sessions}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:
