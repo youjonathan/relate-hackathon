@@ -258,3 +258,71 @@ def test_end_reason_reads_exit_and_the_last_result(tmp_path):
     assert claude.end_reason(paths) == "error"
     done(-15)  # a stop by the run: the run sets "stopped" itself
     assert claude.end_reason(paths) != "stopped"
+
+
+# ---- the sandbox, the login and the claim order ---------------------------------------------
+
+def test_build_argv_passes_the_sandbox_with_the_socket_and_no_fallback(token):
+    argv = claude.build_argv("claude", "p", "s", "m", "/copy/gatekeeper.sock")
+    settings = json.loads(argv[argv.index("--settings") + 1])
+    box = settings["sandbox"]
+    assert box["enabled"] is True and box["autoAllowBashIfSandboxed"] is True
+    assert box["allowUnsandboxedCommands"] is False and box["failIfUnavailable"] is True
+    assert box["network"]["allowUnixSockets"] == ["/copy/gatekeeper.sock"]
+    assert box["network"]["allowedDomains"] == ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]
+    assert "filesystem" not in box  # writes stay at the default: the worktree and the temp folder
+    assert TOKEN not in " ".join(argv)
+
+
+def test_the_deny_list_holds_the_rewordings():
+    for rule in ("Bash(command git push:*)", "Bash(env git push:*)", "Bash(/usr/bin/git push:*)", "Bash(rm -rf /:*)",
+                 "Bash(rm -rf ~:*)", "Bash(curl -X POST:*)", "Bash(curl --data:*)"):
+        assert rule in claude.DENIED_TOOLS, rule
+    assert "Bash(git -C:*)" not in claude.DENIED_TOOLS
+
+
+def test_helper_env_has_no_git_or_github_login(token):
+    dirty = {"PATH": "/bin", "SSH_AUTH_SOCK": "/tmp/a", "GH_TOKEN": "g", "GITHUB_TOKEN": "g", "GIT_ASKPASS": "x"}
+    env = claude.helper_env(dirty, "claude")
+    for name in ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "GIT_ASKPASS"):
+        assert name not in env
+    assert env["GIT_TERMINAL_PROMPT"] == "0" and env["PYTHONDONTWRITEBYTECODE"] == "1"
+    assert env["GIT_CONFIG_VALUE_0"] == "" and env["GIT_CONFIG_KEY_0"] == "credential.helper"
+    assert "GH_TOKEN" not in claude.helper_env(dirty, STANDIN)
+
+
+def test_no_claim_is_recorded_when_no_helper_can_start(world, ups, tmp_path, no_token, monkeypatch):
+    up, repo, wt = make_world_project(world, ups)
+    monkeypatch.setattr(claude, "claim", lambda *a, **k: pytest.fail("a claim was recorded with no token"))
+    ctx = context_for(world, wt, tmp_path / "run", claude_cmd="claude")
+    record = claude.start(ctx)
+    assert record["end_reason"] == "error" and record["pid"] is None
+
+
+def test_is_standin_looks_at_the_script_file_name_only():
+    assert claude.is_standin(STANDIN)
+    assert claude.is_standin("/x/standin_claude.py")
+    assert claude.is_standin("python3 /x/standin_wrapper.py --flag")
+    assert not claude.is_standin("claude")
+    assert not claude.is_standin("/Users/me/standin_claude/bin/claude")
+    assert not claude.is_standin("claude --append-system-prompt standin_claude")
+    assert not claude.is_standin("python3 /x/real.py standin_claude.py")
+    assert not claude.is_standin("")
+
+
+def test_the_stamp_wrapper_hides_a_token_it_holds_in_both_streams(tmp_path):
+    made_up = "tok-" + "Z" * 30
+    script = ("import sys; print('out ' + '%s'); print('err ' + '%s', file=sys.stderr)" % (made_up, made_up))
+    paths = {name: tmp_path / name for name in ("out", "err", "exit")}
+    env = {**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": made_up, "PYTHONPATH": str(ROOT / "src")}
+    subprocess.run([sys.executable, "-m", "gatekeeper.overnight.stamp", "--out", str(paths["out"]), "--err",
+                    str(paths["err"]), "--exit", str(paths["exit"]), "--", sys.executable, "-c", script],
+                   env=env, check=True, timeout=60)
+    for name, word in (("out", "out"), ("err", "err")):
+        text = paths[name].read_text()
+        assert made_up not in text and f"{word} [token]" in text
+    short = {**env, "CLAUDE_CODE_OAUTH_TOKEN": "short"}
+    subprocess.run([sys.executable, "-m", "gatekeeper.overnight.stamp", "--out", str(tmp_path / "o2"), "--err",
+                    str(tmp_path / "e2"), "--exit", str(tmp_path / "x2"), "--", sys.executable, "-c",
+                    "print('a short short one')"], env=short, check=True, timeout=60)
+    assert "short short" in (tmp_path / "o2").read_text()

@@ -183,3 +183,54 @@ def test_a_command_that_runs_past_the_limit_is_stopped_with_its_whole_group(tmp_
 def test_the_undo_line():
     assert merge.undo_line("overnight/20261205-230000/merged", "abc123") == \
         "undo this part: git revert -m 1 abc123 on overnight/20261205-230000/merged"
+
+
+# ---- the token, the logins and a clean folder -------------------------------------------------
+
+SECRET = "sk-test-0123456789abcdefghij"
+
+
+@pytest.fixture(autouse=True)
+def no_keychain(monkeypatch):
+    """No test here reads the real Keychain: the stored token is None unless a test says otherwise."""
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: None)
+
+
+def test_a_file_holding_the_stored_token_is_not_committed(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    (repo / "ok.txt").write_text("fine\n")
+    (repo / "leak.env").write_text(f"T={SECRET}\n")
+    held = []
+    commit = merge.commit_wip(repo, "wip", held)
+    assert commit and held == ["leak.env"]
+    assert git("show", "--name-only", "--format=", "HEAD", cwd=repo).split() == ["ok.txt"]
+    assert (repo / "leak.env").exists()  # left where it is, uncommitted
+    assert SECRET not in git("log", "-p", "--all", cwd=repo)
+
+
+def test_a_commit_of_only_a_secret_file_makes_no_commit(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    (repo / "leak.env").write_text(SECRET)
+    assert merge.commit_wip(repo, "wip") is None
+
+
+def test_the_test_command_has_no_login_in_its_environment(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/agent.sock")
+    monkeypatch.setenv("GH_TOKEN", "ghp_made_up")
+    cmd = 'test -z "$SSH_AUTH_SOCK" && test -z "$GH_TOKEN" && test "$GIT_TERMINAL_PROMPT" = 0 && test "$DO_NOT_TRACK" = 1'
+    got = merge.try_merge(repo, "h1", cmd, 5, tmp_path / "t.log")
+    assert got["merged"] and got["tests_passed"], (got, (tmp_path / "t.log").read_text())
+
+
+def test_the_integration_folder_is_clean_after_a_failed_run(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    got = merge.try_merge(repo, "h1", "echo x >> a.txt; echo y > made.txt; mkdir sub; echo z > sub/f; exit 1", 5,
+                          tmp_path / "t.log")
+    assert got["tests_passed"] is False and not got["merged"]
+    assert git("status", "--porcelain", "-uall", cwd=repo) == ""
+    assert (repo / "a.txt").read_text() == "one\n" and not (repo / "made.txt").exists()

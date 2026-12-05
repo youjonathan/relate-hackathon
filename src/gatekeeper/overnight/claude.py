@@ -9,7 +9,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from . import procs, prompt
+from . import procs, prompt, safety
 from .layout import HelperContext, OvernightError, read_json, utc_now, write_json
 
 # `tools/real-session` is Monday's; it is imported, never changed (run.py puts it on the path the same way)
@@ -28,9 +28,20 @@ NO_TOKEN = "no Claude token is stored, so no Claude helper can start (python3 to
 ALLOWED_TOOLS = ("Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "Bash", "TodoWrite", "WebFetch", "WebSearch")
 
 # What a helper may never run: each is a person's action, refused by code. (rule, one-line reason)
+# These patterns match only the start of a command, so a reworded one (`sh -c 'git push'`, a python script)
+# is not caught by them: they turn the plain forms into cards. What stops the rest is Claude Code's sandbox
+# (SANDBOX below: writes only in the worktree, network only to package registries) and the removed git
+# login (`safety.scrub_logins`): with no key, no agent and no credential helper, a push has no way in.
 DENIED = (
     ("Bash(git push:*)", "pushing is a person's act"),
     ("Bash(git push --force:*)", "force-pushing is a person's act"),
+    ("Bash(command git push:*)", "pushing is a person's act"),
+    ("Bash(env git push:*)", "pushing is a person's act"),
+    ("Bash(/usr/bin/git push:*)", "pushing is a person's act"),
+    ("Bash(rm -rf /:*)", "deleting outside the folder loses work"),
+    ("Bash(rm -rf ~:*)", "deleting outside the folder loses work"),
+    ("Bash(curl -X POST:*)", "sending data to another machine is a person's act"),
+    ("Bash(curl --data:*)", "sending data to another machine is a person's act"),
     ("Bash(git remote:*)", "changing where the work goes is a person's act"),
     ("Bash(git branch -D:*)", "deleting a branch loses work"),
     ("Bash(gh:*)", "GitHub is public and sends things to people"),
@@ -66,18 +77,48 @@ DENIED = (
 )
 DENIED_TOOLS = tuple(rule for rule, _ in DENIED)
 
+# Claude Code's own sandbox, passed with `--settings` (settings keys on https://code.claude.com/docs/en/sandboxing
+# and https://code.claude.com/docs/en/settings-reference#sandbox-settings, read for Claude Code 2.1.314): on, Bash
+# runs without a prompt only inside it, no retry outside it, writes only in the worktree (the default write scope
+# is the working folder and $TMPDIR; nothing is added), network only to package registries, and the gatekeeper's
+# Unix socket so the helper's own `decide` and `say-back` work.
+REGISTRIES = ("registry.npmjs.org", "pypi.org", "files.pythonhosted.org")
+
+
+def sandbox_settings(socket: str | None) -> dict:
+    """The `--settings` object: the sandbox, with the gatekeeper's socket when given. Holds no token."""
+    return {"sandbox": {
+        "enabled": True,
+        "autoAllowBashIfSandboxed": True,
+        "allowUnsandboxedCommands": False,
+        "failIfUnavailable": True,
+        "network": {"allowedDomains": list(REGISTRIES), "allowUnixSockets": [socket] if socket else []},
+    }}
+
 
 def is_standin(claude_cmd: str) -> bool:
-    return "standin_claude" in str(claude_cmd)
+    """True only when the command's script file is `standin_claude.py` or a test wrapper named `standin_*`:
+    the first word, or the second when the first is an interpreter (`python3 .../standin_claude.py`)."""
+    try:
+        words = shlex.split(str(claude_cmd))
+    except ValueError:
+        return False
+    if not words:
+        return False
+    script = words[1] if len(words) > 1 and os.path.basename(words[0]).startswith("python") else words[0]
+    name = os.path.basename(script)
+    return name == "standin_claude.py" or (name.startswith("standin_") and name.endswith(".py"))
 
 
 def helper_env(environ: dict, claude_cmd: str) -> dict:
     """The scrubbed environment for a Claude helper, with the stored token. Returns a new dict.
 
-    Every way of logging in is removed (`helper.child_env`), the token from the Keychain is put in, and
-    no browser opens. A stand-in `claude` needs no token. The Mac's own login is never used."""
-    env = helper.child_env(dict(environ), scrub_auth=True)
+    Every way of logging in is removed (`helper.child_env`), git's and GitHub's logins too
+    (`safety.scrub_logins`), the token from the Keychain is put in, and no browser opens. A stand-in
+    `claude` needs no token. The Mac's own login is never used."""
+    env = safety.scrub_logins(helper.child_env(dict(environ), scrub_auth=True))
     env["DO_NOT_TRACK"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["RELATE_NO_BROWSER"] = "1"
     if is_standin(claude_cmd):
         return env
@@ -144,13 +185,14 @@ def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:
     return False, f"the claim for {part.get('id')} was not recorded: {last}"[:300]
 
 
-def build_argv(claude_cmd: str, prompt: str, session: str, model: str) -> list[str]:
+def build_argv(claude_cmd: str, prompt: str, session: str, model: str, socket: str | None = None) -> list[str]:
     """The helper's command line (stream-json output, hook events, the session id, the model, the
-    deny-list). Holds no token."""
+    deny-list, the sandbox with the gatekeeper's `socket`). Holds no token."""
     return [*shlex.split(claude_cmd), "-p", prompt, "--model", model, "--session-id", session,
             "--output-format", "stream-json", "--verbose", "--include-hook-events",
             "--setting-sources", "local,project", "--disable-slash-commands", "--max-turns", str(MAX_TURNS),
-            "--allowedTools", ",".join(ALLOWED_TOOLS), "--disallowedTools", ",".join(DENIED_TOOLS)]
+            "--allowedTools", ",".join(ALLOWED_TOOLS), "--disallowedTools", ",".join(DENIED_TOOLS),
+            "--settings", json.dumps(sandbox_settings(socket), separators=(",", ":"))]
 
 
 def start(ctx: HelperContext) -> dict:
@@ -166,6 +208,12 @@ def start(ctx: HelperContext) -> dict:
               "started_at": utc_now(), "ended_at": None, "end_reason": None, "exit_code": None, "argv": [],
               "wip_commit": None, "merge": None}
     paths.root.mkdir(parents=True, exist_ok=True)
+    try:  # the token is read first: nothing is claimed when no helper can start
+        env = helper_env(ctx.environ, claude_cmd)
+    except OvernightError as error:
+        record.update(ended_at=utc_now(), end_reason="error", claim_line=str(error))
+        write_json(paths.record, record)
+        return record
     ok, line = claim(ctx, session)
     if not ok:
         record.update(ended_at=utc_now(), end_reason="claim-missing", claim_line=line)
@@ -173,13 +221,7 @@ def start(ctx: HelperContext) -> dict:
         return record
     text = prompt.helper_prompt(ctx.part, ctx.version, "claude", None, settings.get("test"))
     paths.prompt.write_text(text, encoding="utf-8")
-    argv = build_argv(claude_cmd, text, session, model)
-    try:
-        env = helper_env(ctx.environ, claude_cmd)
-    except OvernightError as error:
-        record.update(ended_at=utc_now(), end_reason="error", claim_line=str(error))
-        write_json(paths.record, record)
-        return record
+    argv = build_argv(claude_cmd, text, session, model, str(ctx.kit.copy / "gatekeeper.sock"))
     record["pid"] = procs.spawn_stamped(argv, ctx.worktree, env, paths)
     record["argv"] = argv
     write_json(paths.record, record)

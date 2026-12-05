@@ -8,8 +8,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import layout, safety
+
 NO_TEST = "no test command was given, so nothing merges"
-FALLBACK_IDENTITY = ("-c", "user.name=All-Nighter", "-c", "user.email=all-nighter@localhost")
+FALLBACK_IDENTITY = ("-c", f"user.name={layout.DISPLAY}", "-c", "user.email=all-nighter@localhost")
 
 
 def _git(folder: Path, *args: str, identity: bool = False) -> subprocess.CompletedProcess:
@@ -26,12 +28,22 @@ def _head(folder: Path) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def commit_wip(worktree: Path, message: str) -> str | None:
+def commit_wip(worktree: Path, message: str, secret_files: list | None = None) -> str | None:
     """Commits everything in the worktree (`git add -A` follows `.gitignore` and `.git/info/exclude`, where
-    the hooks' state folders are). Uses the project's name and email, else All-Nighter's for that one
-    commit. Returns the commit id, None when there was nothing to commit."""
+    the hooks' state folders are), except any file holding the stored Claude token: those are unstaged
+    (`git reset -q -- <file>`), left in the folder uncommitted, and their names are appended to
+    `secret_files` (the out-parameter the runner reads to make a card). With no stored token the check is
+    skipped. Uses the project's name and email, else All-Nighter's for that one commit. Returns the commit
+    id, None when there was nothing to commit."""
     worktree = Path(worktree)
     _git(worktree, "add", "-A")
+    token = safety.stored_token()
+    if token:
+        held = safety.files_holding(worktree, token)
+        for name in held:
+            _git(worktree, "reset", "-q", "--", name)
+        if held and secret_files is not None:
+            secret_files.extend(held)
     if _git(worktree, "diff", "--cached", "--quiet").returncode == 0:
         return None
     done = _git(worktree, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", message, identity=True)
@@ -56,6 +68,13 @@ def branch_state(worktree: Path) -> dict:
 def _abort(folder: Path) -> None:
     if _git(folder, "merge", "--abort").returncode != 0:
         _git(folder, "reset", "--hard", "HEAD")  # the run's own worktree: nothing of anyone's is in it
+
+
+def _clean(folder: Path) -> None:
+    """After a failed or timed-out run: what the tests changed or made in the integration worktree goes
+    (it is the run's own, so nothing of anyone's is in it)."""
+    _git(folder, "reset", "--hard", "HEAD")
+    _git(folder, "clean", "-fdq")
 
 
 def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
@@ -83,8 +102,10 @@ def _run_tests(test_cmd: str, cwd: Path, timeout_min, log_path: Path) -> bool | 
     with open(log_path, "ab") as log:
         log.write(f"$ {test_cmd}\n".encode())
         log.flush()
+        # the helpers' code runs here: with no git or GitHub login, as for the helpers themselves
+        env = {**safety.scrub_logins(os.environ), "DO_NOT_TRACK": "1"}
         proc = subprocess.Popen(test_cmd, shell=True, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, start_new_session=True)
+                                stdin=subprocess.DEVNULL, start_new_session=True, env=env)
         pgid = proc.pid
         try:
             code = proc.wait(timeout=float(timeout_min) * 60)
@@ -119,13 +140,15 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
     result = _run_tests(test_cmd, tree, timeout_min, log_path)
     if result is None:
         _abort(tree)
+        _clean(tree)
         return {"merged": False, "commit": None, "tests_passed": None,
                 "reason": f"the tests ran past {timeout_min} minutes"}
     if not result:
         _abort(tree)
+        _clean(tree)
         return {"merged": False, "commit": None, "tests_passed": False, "reason": "the tests failed"}
     made = _git(tree, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m",
-                f"All-Nighter: merge {branch} (tests passed)", identity=True)
+                f"{layout.DISPLAY}: merge {branch} (tests passed)", identity=True)
     if made.returncode != 0:
         _abort(tree)
         lines = (made.stderr or made.stdout).strip().splitlines()
