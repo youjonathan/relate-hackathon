@@ -312,3 +312,53 @@ def test_state_shows_the_slips_held_and_refused_and_a_round_takes_a_new_slip_in(
     assert state["slips_refused"] == [{"file": "junk.toml", "in": "shared folder",
                                        "reason": "not a slip file name"}]
     assert laptop._book.current(C) is not None
+
+
+def test_a_slip_refused_before_a_kinds_upgrade_arrives_is_taken_in_after_it(tmp_path):
+    """The laptop upgrades its kinds and signs a version 2 helper slip naming a new kind. The
+    cloud copy refuses the slip ("unknown kind") and takes the upgrade in the same round; the
+    refusal depended on the kinds in force, so a later round reads the slip again."""
+    import test_kinds_upgrade as K
+    from gatekeeper.sync import sync
+    t = K.Trio(tmp_path)
+    try:
+        assert K.upgrade(t).outcome == "accepted"
+        data = K.v2_slip(K.HELPER["laptop"], "laptop", t.helper_key["laptop"][1])
+        install_slip(Copy.open(t.dirs["laptop"]), data, keys.sign(t.owner, data))
+        t.gk["laptop"].reload_slips()
+        sync(t.gk["laptop"], t.shared, warn=lambda m: None, slip_state=SlipSharing())
+        state, said = SlipSharing(), []
+        for _ in range(3):
+            sync(t.gk["cloud"], t.shared, warn=said.append, slip_state=state)
+        assert "Remark" in t.gk["cloud"].copy.kinds.fields
+        assert t.gk["cloud"]._book.current(K.HELPER["laptop"]).version == 2
+        assert state.refused_list() == []
+        assert K.remark(t, "laptop").outcome == "accepted"
+        sync(t.gk["laptop"], t.shared, warn=lambda m: None, slip_state=SlipSharing())
+        outs = sync(t.gk["cloud"], t.shared, warn=said.append, slip_state=state)
+        assert "received" in [o.outcome for o in outs if o.origin_copy == "laptop"]
+    finally:
+        t.close()
+
+
+def test_a_slip_and_a_record_that_use_an_upgrade_arriving_together_are_both_taken_in(tmp_path):
+    """The laptop upgrades its kinds, signs a version 2 slip allowing Remark and adds a Remark
+    record while the cloud copy is offline. One sync on the cloud copy takes the upgrade, reads
+    the slips again, and only then judges the record, so it is received, not refused for good."""
+    import test_kinds_upgrade as K
+    from gatekeeper.sync import sync
+    t = K.Trio(tmp_path)
+    try:
+        assert K.upgrade(t).outcome == "accepted"
+        data = K.v2_slip(K.HELPER["laptop"], "laptop", t.helper_key["laptop"][1])
+        install_slip(Copy.open(t.dirs["laptop"]), data, keys.sign(t.owner, data))
+        t.gk["laptop"].reload_slips()
+        assert K.remark(t, "laptop").outcome == "accepted"
+        sync(t.gk["laptop"], t.shared, warn=lambda m: None, slip_state=SlipSharing())
+        outs = sync(t.gk["cloud"], t.shared, warn=lambda m: None, slip_state=SlipSharing())
+        mine = [(o.outcome, o.headline) for o in outs if o.origin_copy == "laptop"]
+        assert [o for o, _ in mine] == ["received", "received"], mine
+        assert t.gk["cloud"]._book.current(K.HELPER["laptop"]).version == 2
+        assert "refused" not in [o.outcome for o in outs]
+    finally:
+        t.close()

@@ -134,13 +134,23 @@ def slip_of(world, name=NAME):
     return copy_mod.load_slipbook(Copy.open(world.copy_dir))[0].current(name)
 
 
-def restart_up(world):
-    """B2-P1: drop this restart once slips are taken in live."""
-    pid = start.up_pid(world.copy_dir)
-    os.kill(pid, signal.SIGTERM)
-    assert start.wait_until(lambda: start.pid_gone(pid), 90)
-    code, out = world.run().finish(timeout=180)   # `start` again: it starts `up` again and asks nothing
-    assert code == 0 and "Started up" in out, out
+def wait_for_slip_taken_in(world, seconds=90):
+    """Wait, bounded, until `up`'s state.json shows every slip pair in the copy's slips/ folder read
+    (`slips_held` has reached the number of pairs there); return `up`'s process id."""
+    state_path = world.copy_dir / "state.json"
+    slips_dir = Copy.open(world.copy_dir).slips_dir
+    wanted = len([f for f in os.listdir(slips_dir) if f.endswith(".toml")])
+
+    def taken_in():
+        try:
+            state = json.loads(state_path.read_text())
+        except (OSError, ValueError):
+            return None
+        return state["pid"] if state.get("up") is True and state.get("slips_held", 0) >= wanted else None
+
+    pid = start.wait_until(taken_in, seconds)
+    assert pid, f"`up` did not take in the {wanted} slips within {seconds} seconds: {state_path.read_text()}"
+    return pid
 
 
 def test_noor_is_admitted_end_to_end_and_up_accepts_noors_change(world):
@@ -167,7 +177,7 @@ def test_noor_is_admitted_end_to_end_and_up_accepts_noors_change(world):
     assert world.pids() == owner_pids   # the owner's page and `up` were not touched
     assert PERSON not in json.dumps(kept)
 
-    restart_up(world)   # B2-P1: drop this restart once slips are taken in live
+    assert wait_for_slip_taken_in(world) == owner_pids["up"]   # the same `up`: no restart
     status, draft = post(port, "/api/drafts", {"idea_title": "Shift Match", "sentence": "Volunteers sign up in an app",
                                                 "reason": "", "add": ["Calendar view", "Google sign-in"]})
     assert status == 201, draft
@@ -178,6 +188,7 @@ def test_noor_is_admitted_end_to_end_and_up_accepts_noors_change(world):
     assert status == 200 and signed["outcome"] == "accepted", signed
     changes = start.wait_until(lambda: post(port, "/api/changes", None, "GET")[1]["changes"], 60)
     assert [c["signer"] for c in changes] == [NAME] and changes[0]["id"] == draft["id"]
+    assert world.pids()["up"] == owner_pids["up"]   # still the `up` that was running before noor was admitted
 
 
 def test_running_it_again_for_an_admitted_name_makes_no_slip_and_starts_a_page_that_is_down(world):

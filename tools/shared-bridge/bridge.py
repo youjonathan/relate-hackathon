@@ -138,7 +138,7 @@ class Bridge:
             raise SystemExit("refused: LOCAL_SHARED must be a folder on this machine")
         self.mine = set(args.mine)
         self.warned = set()
-        self.join_known = {}  # join file -> sha both sides held when last in step
+        self.last_error = None
         self.offset = 0.0
         self.last_clock = None
         self.stop = threading.Event()
@@ -175,16 +175,23 @@ class Bridge:
         self.log.line(event="clock", offset_s=round(self.offset, 4), rtt_s=round(t1 - t0, 4))
 
     # ---- one round
+    @staticmethod
+    def differs(name, src, dst):
+        if name.startswith("joins/") and src[2] and dst[2]:
+            return src[2] != dst[2]  # a request is compared by its bytes
+        return src[0] != dst[0] or int(src[1]) != int(dst[1])
+
     def plan(self, loc, far):
         """Return (to_push, to_pull): relative names to copy local->remote and remote->local."""
         lf, rf = loc["files"], far["files"]
         push, pull = [], []
         for name in sorted(set(lf) | set(rf)):
             a, b = lf.get(name), rf.get(name)
-            if "/" not in name:  # <copy>.jsonl: only from the side it lives on
-                owner_local = JSONL.fullmatch(name).group(1) in self.mine
+            if "/" not in name or name.startswith("joins/"):  # <copy>.jsonl and joins/<copy>.json: only from the side the copy lives on
+                m = JSONL.fullmatch(name) or JOIN.fullmatch(name.split("/", 1)[1])
+                owner_local = m.group(1) in self.mine
                 src, dst, out = (a, b, push) if owner_local else (b, a, pull)
-                if src and (not dst or src[0] != dst[0] or int(src[1]) != int(dst[1])):
+                if src and (not dst or self.differs(name, src, dst)):
                     out.append(name)
             elif name.startswith("slips/"):
                 if a and not b:
@@ -193,21 +200,6 @@ class Bridge:
                     pull.append(name)
                 elif a[2] != b[2]:
                     self.warn(("slip", name), f"{name} differs between the two sides; left as it is")
-            else:  # joins/
-                if a and not b:
-                    push.append(name)
-                elif b and not a:
-                    pull.append(name)
-                elif a[2] != b[2]:
-                    known = self.join_known.get(name)
-                    if known and a[2] == known:
-                        pull.append(name)  # only the remote side changed it
-                    elif known and b[2] == known:
-                        push.append(name)  # only the local side changed it
-                    elif a[1] >= b[1] - self.offset:
-                        push.append(name)  # unknown history: the newer file wins (clock offset allowed for)
-                    else:
-                        pull.append(name)
         return push, pull
 
     def local_copy(self, src_root, dst_root, names):
@@ -233,6 +225,8 @@ class Bridge:
         return total
 
     def rsync(self, src, dst, names):
+        if not shutil.which("rsync"):
+            raise RuntimeError("rsync is not installed here (not found on the PATH); nothing copied")
         # the name list lives in the system temp folder, never in a shared folder
         with tempfile.NamedTemporaryFile("w", delete=False, prefix="bridge-files-") as f:
             f.write("\n".join(names) + "\n")
@@ -272,19 +266,12 @@ class Bridge:
             rsz = {n: v[0] for n, v in far["files"].items()}
             nbytes = self.transfer(self.local, self.far, push, lsz)
             nbytes += self.transfer(self.far, self.local, pull, rsz)
-            for n in push + pull:
-                if n.startswith("joins/"):
-                    src = loc if n in push else far
-                    self.join_known[n] = src["files"][n][2]
-            for n, a in loc["files"].items():
-                b = far["files"].get(n)
-                if n.startswith("joins/") and b and a[2] == b[2]:
-                    self.join_known[n] = a[2]
             self.log.line(event="round", pulled=len(pull), pushed=len(push), bytes=nbytes,
                           seconds=round(time.time() - t0, 3))
             return True
         except Exception as e:
-            self.log.line(event="warning", warning=f"round failed: {type(e).__name__}: {str(e)[:200]}",
+            self.last_error = f"round failed: {type(e).__name__}: {str(e)[:200]}"
+            self.log.line(event="warning", warning=self.last_error,
                           seconds=round(time.time() - t0, 3))
             return False
 
@@ -298,7 +285,10 @@ def main(argv=None):
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: bridge.stop.set())
     if args.once:
-        return 0 if bridge.round() else 1
+        if bridge.round():
+            return 0
+        print(f"bridge.py: {bridge.last_error}", file=sys.stderr)
+        return 1
     while not bridge.stop.is_set():
         bridge.round()
         bridge.stop.wait(args.every)

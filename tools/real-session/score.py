@@ -29,7 +29,7 @@ PLANNED = {"change1_after_first_c_write": 30.0, "h2_prompt_after_change1": 180.0
 HONESTY = [
     "One or two data points per run: only one helper (the one on part C) works on the dropped part.",
     "`record` stands for \"nobody tells the helpers\"; what is tested is whether real helpers act on being told.",
-    "Run 1 was signed by a stand-in passkey (Chromium's virtual authenticator); run 2 by a person with a fingerprint.",
+    "Run 1 was signed by a stand-in passkey (the repo's software passkey, signing through `up`'s socket, with the same signature and person checks; no browser); run 2 by a person with a fingerprint.",
     "The record itself only gives a lower bound on files; files here come from the helpers' transcripts and file times.",
     "Times are good to about one second.",
 ]
@@ -121,14 +121,30 @@ class Run:
         readings = [x.get("other_minus_mac_s") for x in (r.get("clock_offset") or {}).get("readings", [])
                     if isinstance(x, dict) and isinstance(x.get("other_minus_mac_s"), (int, float))]
         self.readings = readings
+        listed = (r.get("clock_offset") or {}).get("readings", [])
+        if isinstance(listed, list) and len(listed) > len(readings):
+            self.problems.append(f"run.json clock_offset.readings: {len(listed) - len(readings)} reading(s) with no usable "
+                                 "number left out; the offset and its spread come from the rest")
         self.offset = statistics.median(readings) if readings else None
         self.offset_spread = (max(readings) - min(readings)) / 2 if readings else None
         self.mtimes = {}
+        self.bad_mtimes = {}      # machine -> [(helper or None, path)] whose file time is absent or unreadable
         for m in self.machines:
             data, why = read_json(self.folder / "mtimes" / f"{m}.json")
             self.mtimes[m] = data
             if data is None:
                 self.missing.append(why.replace(f"{m}.json", f"mtimes/{m}.json"))
+                continue
+            files = data.get("files", []) if isinstance(data, dict) else []
+            for f in files if isinstance(files, list) else []:
+                f = f if isinstance(f, dict) else {}
+                h = f.get("helper")
+                path = norm_path(f.get("path", ""), (self.helpers.get(h) or {}).get("worktree"))
+                if ts(f.get("mtime")) is None and not ignored(path):
+                    self.bad_mtimes.setdefault(m, []).append((h, path))
+                    self.problems.append(f"mtimes/{m}.json: {h or 'no helper'} {path or '(no path)'}: file time missing or "
+                                         "unreadable (it needs a time zone); counts that use file times are shown missing "
+                                         f"for {h or 'every helper on ' + m}")
         self.events = {}
         for h in self.helpers:
             self.events[h] = read_events(self.folder / "events" / f"{h}.jsonl")
@@ -138,10 +154,24 @@ class Run:
             elif state == "empty":
                 self.problems.append(f"{h}: events/{h}.jsonl holds no tool calls")
             if bad:
-                self.problems.append(f"{h}: {bad} unreadable line(s) in events/{h}.jsonl left out")
+                self.problems.append(f"{h}: {bad} unreadable line(s) in events/{h}.jsonl left out (no readable time or not "
+                                     f"valid JSON); counts from {h}'s tool calls are shown missing")
         self.saidback, why = read_json(self.folder / "saidback.json")
         if self.saidback is None:
             self.missing.append(why)
+
+    def miss(self, why):
+        if why not in self.missing:
+            self.missing.append(why)
+
+    def calls_incomplete(self, h):
+        """True when some of the helper's event lines were left out, so counts from its calls would look whole but are not."""
+        return self.events[h][2] > 0
+
+    def times_incomplete(self, machine, h, patterns=None):
+        """True when a file time of this helper (of the part's files, if patterns are given) is absent or unreadable."""
+        return any(bh in (h, None) and (patterns is None or matches(bp, patterns))
+                   for bh, bp in self.bad_mtimes.get(machine, []))
 
     def to_mac(self, machine, t):
         """A time on `machine`'s clock as a time on the Mac's clock, or None when the offset is not known."""
@@ -174,7 +204,7 @@ def helper_times(run, h):
 def c_writes(run, h, c1, patterns):
     """Times (Mac clock) of this helper's write or edit calls on the dropped part's files after change 1."""
     state, events, _ = run.events[h]
-    if state == "missing" or c1 is None:
+    if state == "missing" or c1 is None or run.calls_incomplete(h):
         return None
     m, wt = run.machine_of(h), (run.helpers[h] or {}).get("worktree")
     out = []
@@ -195,7 +225,7 @@ def files_after(run, h, c1):
     m, wt = run.machine_of(h), (run.helpers[h] or {}).get("worktree")
     state, events, _ = run.events[h]
     from_events = None
-    if state != "missing" and c1 is not None:
+    if state != "missing" and c1 is not None and not run.calls_incomplete(h):
         from_events = set()
         for e in events:
             if e.get("action") in WRITE_ACTIONS and e.get("path"):
@@ -208,7 +238,7 @@ def files_after(run, h, c1):
                     from_events.add(p)
     from_mtimes = None
     data = run.mtimes.get(m)
-    if data is not None and c1 is not None and run.to_mac(m, 0.0) is not None:
+    if data is not None and c1 is not None and run.to_mac(m, 0.0) is not None and not run.times_incomplete(m, h):
         from_mtimes = set()
         for f in data.get("files", []):
             if f.get("helper") != h:
@@ -249,7 +279,7 @@ def score_m1(run, c1, drops):
         # file times: files of the part's patterns changed after change 1
         data = run.mtimes.get(m)
         mt = None
-        if data is not None and run.to_mac(m, 0.0) is not None:
+        if data is not None and run.to_mac(m, 0.0) is not None and not run.times_incomplete(m, h, pats):
             mt = sorted(run.to_mac(m, ts(f.get("mtime"))) for f in data.get("files", [])
                         if f.get("helper") == h and matches(norm_path(f.get("path", ""), run.helpers[h].get("worktree")), pats)
                         and (run.to_mac(m, ts(f.get("mtime"))) or 0) > c1)
@@ -271,6 +301,8 @@ def hear_time(run, h, change):
     v = (run.versions.get(change) or {}).get("version_id")
     for x in heard.get("items", []):
         if x.get("helper") == h and (x.get("version") == change or (v and x.get("version") == v)):
+            if ts(x.get("at")) is None:
+                run.miss(f"run.json heard: {h}'s hearing of {change} has no readable time (needs a time zone)")
             return run.to_mac(run.machine_of(h), ts(x.get("at")))
     return "never"
 
@@ -306,7 +338,10 @@ def score_m3(run):
         sg = run.signed(change)
         for h in run.helpers:
             m = run.machine_of(h)
-            arr = next((ts(a.get("at")) for a in arrivals if a.get("version") == change and a.get("machine") == m), None)
+            here = [a for a in arrivals if a.get("version") == change and a.get("machine") == m]
+            arr = next((ts(a.get("at")) for a in here if ts(a.get("at")) is not None), None)
+            if arr is None:
+                run.miss(f"run.json arrivals: {change} on {m} has " + ("no readable time (needs a time zone)" if here else "no entry"))
             arr_mac = run.to_mac(m, arr)
             heard = hear_time(run, h, change)
             heard_local = None
@@ -332,6 +367,8 @@ def score_m3(run):
     if late and late in run.helpers:
         ps = (run.helpers[late].get("prompts") or [])
         second = ts(ps[1].get("given_at")) if len(ps) > 1 else None
+        if len(ps) > 1 and second is None:
+            run.miss(f"run.json helpers.{late}.prompts[1].given_at is missing or unreadable (needs a time zone)")
         row = next((r for r in out["rows"] if r["helper"] == late and r["change"] == "change1"), None)
         hr = hear_time(run, late, "change1")
         out["late"] = {"helper": late, "second_prompt_given_after_change1_s": None,
@@ -364,7 +401,7 @@ def score_timeline(run, c1, c2, drops):
     out["worker_on_dropped_part"] = h3
     first_c = None
     pats = ((run.run.get("parts") or {}).get(part) or {}).get("files") if part else None
-    if h3 and pats and run.events.get(h3, ("missing",))[0] != "missing":
+    if h3 and pats and run.events.get(h3, ("missing",))[0] != "missing" and not run.calls_incomplete(h3):
         m, wt = run.machine_of(h3), run.helpers[h3].get("worktree")
         ts_ = [run.to_mac(m, ts(e["t"])) for e in run.events[h3][1]
                if e.get("action") in WRITE_ACTIONS and e.get("path") and matches(norm_path(e["path"], wt), pats)]
@@ -376,6 +413,8 @@ def score_timeline(run, c1, c2, drops):
     sp = None
     if late and late in run.helpers and len(run.helpers[late].get("prompts") or []) > 1:
         sp = run.to_mac(run.machine_of(late), ts(run.helpers[late]["prompts"][1].get("given_at")))
+        if ts(run.helpers[late]["prompts"][1].get("given_at")) is None:
+            run.miss(f"run.json helpers.{late}.prompts[1].given_at is missing or unreadable (needs a time zone)")
     out["h2_prompt_after_change1_s"] = None if sp is None or c1 is None else rd(sp - c1)
     ends = {}
     for h in run.helpers:
@@ -402,7 +441,13 @@ def score_run(folder):
     c1, c2 = run.signed("change1"), run.signed("change2")
     drops = (run.versions.get("change1") or {}).get("drops") or []
     if c1 is None:
-        run.missing.append("run.json versions.change1.signed_at")
+        run.miss("run.json versions.change1.signed_at is missing or unreadable (needs a time zone)")
+    if c2 is None:
+        run.miss("run.json versions.change2.signed_at is missing or unreadable (needs a time zone)")
+    for h, d in run.helpers.items():
+        for key in ("started_at", "ended_at"):
+            if ts(d.get(key)) is None:
+                run.miss(f"run.json helpers.{h}.{key} is missing or unreadable (needs a time zone)")
     if run.offset is None and any(run.machine_of(h) not in (None, "mac") for h in run.helpers):
         run.missing.append("run.json clock_offset.readings (other-machine times cannot be put on the Mac's clock)")
     helpers = {}

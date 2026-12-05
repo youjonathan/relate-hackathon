@@ -32,7 +32,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import copy as copy_mod, hooks, keys, slips, start
+from . import copy as copy_mod, hooks, keys, slips, start, sync
 from .cli import CliError, _ask_passphrase
 from .copy import COPY_NAME, Copy, CopyError
 from .start import StartError, ask, need_terminal, read_json, say, write_json
@@ -164,27 +164,22 @@ def parse_code(text: str) -> dict:
 
 # ---- slips in the shared folder ----------------------------------------------------------------------
 
-def publish_slips(copy: Copy, shared: Path) -> int:
-    """Put every installed slip pair of the owner's copy in `<shared>/slips/` under the same file names:
-    only ever added, never changed (signature first, then the slip, each by a temporary file and
-    `os.replace`). Returns how many files were added."""
-    folder = shared / "slips"
-    folder.mkdir(parents=True, exist_ok=True)
-    added = 0
-    for toml in sorted(copy.slips_dir.glob("*.toml")):
-        sig = toml.with_name(toml.name + ".sig")
-        if not sig.is_file():
-            continue
-        for src in (sig, toml):
-            data, dst = src.read_bytes(), folder / src.name
-            if dst.exists():
-                if dst.read_bytes() != data:
-                    say(f"Warning: {dst} is there with other contents than this copy's {src.name}; slips in the "
-                        "shared folder are never changed, so it was left alone.")
-                continue
-            atomic_write(dst, data)
-            added += 1
-    return added
+class _CopyOnly:
+    """What `sync.exchange_slips` needs of a gatekeeper when none is running here: the copy, nothing to
+    read again, no slip problems. A running `up` does its own exchange every round."""
+
+    def __init__(self, copy: Copy):
+        self.copy, self.slip_errors = copy, []
+
+    def reload_slips(self) -> None:
+        pass
+
+
+def exchange(copy: Copy, shared: Path, state: sync.SlipSharing) -> None:
+    """One slip exchange through the slips piece's code (`sync.exchange_slips`): the copy's slips are
+    published to `<shared>/slips/` and the ones found there are installed through `copy.install_slip`,
+    after its checks. A refused file is named once on stderr (in `state`)."""
+    sync.exchange_slips(_CopyOnly(copy), shared, state, warn=say)
 
 
 def slip_names_in(*folders: Path) -> set[str]:
@@ -260,6 +255,9 @@ def pick_name(args, home: JoinHome, saved: dict, copy: Copy, state: dict) -> str
     k = 2
     while True:
         name = f"{saved['person']}-m{k}"
+        if len(name) > NAME_MAX:
+            raise JoinError(f"the name it would have used, {name}, is too long: give --name NAME (at most "
+                            f"{NAME_MAX} characters). Nothing was made")
         entry = state["invites"].get(name)
         if entry is not None and not entry.get("admitted") and not helper_slip_in(copy, name + HELPER_SUFFIX):
             return check_name(name)
@@ -344,12 +342,6 @@ def sign_slip_with_owner_key(key_path: Path, copy: Copy, name: str, data: bytes)
     raise JoinError("the passphrase was wrong three times; nothing was signed. Run the same command again")
 
 
-def restart_words(home: JoinHome) -> list[str]:
-    # B2-P1: once a running `up` takes in new slips by itself, these two lines say that and nothing is restarted
-    return [f"The `up` running on this machine reads slips only when it starts, so restart it to take this one in: "
-            f"{start.command_line(home, '--stop')}  and then  {start.command_line(home)}"]
-
-
 def cmd_invite(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
     home, saved, key_path = owner_home(args)
@@ -363,8 +355,9 @@ def cmd_invite(args) -> int:
     helper = name + HELPER_SUFFIX
     kinds_sha = copy.kinds.sha256
     entry = state["invites"].get(name)
+    sharing = sync.SlipSharing()
 
-    publish_slips(copy, home.shared)
+    exchange(copy, home.shared, sharing)
     if entry is not None and (entry.get("admitted") or helper_slip_in(copy, helper)):
         if not entry.get("admitted"):
             entry.update(admitted=True, admitted_at=now_utc())
@@ -411,13 +404,12 @@ def cmd_invite(args) -> int:
         copy_mod.install_slip(copy, text, sig)
     except slips.SlipError as e:
         raise JoinError(f"the slip for {helper} was not installed: {e}") from None
-    publish_slips(copy, home.shared)
+    exchange(copy, home.shared, sharing)
     entry.update(admitted=True, admitted_at=now_utc(), key_id=key_id)
     write_json(home.join, state)
     say(f"Signed and installed the slip for {helper}, and put it in {home.slips}.")
-    for line in restart_words(home):
-        say(line)
-    say(f"{name} installs it from the shared folder and starts when the bridge has carried it over.")
+    say(f"A running `up` on this machine takes the new slip in by itself; nothing needs restarting. {name} "
+        "installs it from the shared folder and starts when the bridge has carried it over.")
     return 0
 
 
@@ -483,23 +475,6 @@ def person_for(args, saved: dict | None, copy_name: str) -> str:
     return start.check_person(person)
 
 
-def install_arrived_slips(copy: Copy, home: JoinHome, tried: set) -> None:
-    """Install every slip pair in the shared folder through `install_slip`; a pair that fails is named once
-    and never installed (it is not tried again unless its bytes change)."""
-    for toml in sorted(home.slips.glob("*.toml")) if home.slips.is_dir() else ():
-        try:
-            body, sig = read_small(toml), read_small(toml.with_name(toml.name + ".sig"))
-            if body is None or sig is None:
-                continue   # the pair is still arriving
-            mark = (toml.name, hashlib.sha256(body + b"\0" + sig).hexdigest())
-            if mark in tried:
-                continue
-            tried.add(mark)
-            copy_mod.install_slip(copy, body, sig.decode("ascii").strip())
-        except (JoinError, slips.SlipError, UnicodeDecodeError, ValueError, OSError) as e:
-            say(f"The slip {toml.name} in the shared folder was not installed: {e}")
-
-
 def own_slip_state(copy: Copy, helper: str, helper_b64: str) -> bool:
     """True when the owner's slip for this machine's helper is installed and names this machine's key and
     copy; False when it has not arrived; a slip that names another key is a stop."""
@@ -514,11 +489,11 @@ def own_slip_state(copy: Copy, helper: str, helper_b64: str) -> bool:
 
 
 def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, seconds: float, again: str) -> None:
-    tried: set = set()
+    sharing = sync.SlipSharing()
     end = time.monotonic() + seconds
     try:
         while True:
-            install_arrived_slips(copy, home, tried)
+            exchange(copy, home.shared, sharing)
             if own_slip_state(copy, helper, helper_b64):
                 return
             if time.monotonic() >= end:

@@ -86,7 +86,13 @@ class Run:
         while not self.eof and time.monotonic() < end:
             self._read(0.2)
         assert self.eof, f"the command did not end; saw:\n{self.seen[self.mark:]}"
-        _, status = os.waitpid(self.pid, 0)
+        end = time.monotonic() + 30
+        while True:
+            done, status = os.waitpid(self.pid, os.WNOHANG)
+            if done:
+                break
+            assert time.monotonic() < end, "the command closed its output but did not exit"
+            time.sleep(0.1)
         code = os.waitstatus_to_exitcode(status)
         os.close(self.fd)
         self.pid = None
@@ -96,18 +102,27 @@ class Run:
         return " ".join(self.seen.split())
 
     def abandon(self):
-        if self.pid is not None:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
+        """Stop the run by its process id and reap it, with an upper bound on every step. The terminal's
+        master side is closed first: on macOS a child whose output nobody reads cannot finish exiting (it
+        sits in the exit, not even SIGKILL ends it) until the master side is read or closed."""
+        if self.pid is None:
+            return
+        with contextlib.suppress(OSError):
+            os.close(self.fd)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            with contextlib.suppress(ProcessLookupError, OSError):
+                os.kill(self.pid, sig)
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
                 try:
-                    os.kill(self.pid, sig)
-                except ProcessLookupError:
-                    break
-                time.sleep(0.3)
-            with contextlib.suppress(ChildProcessError, OSError):
-                os.waitpid(self.pid, 0)
-            with contextlib.suppress(OSError):
-                os.close(self.fd)
-            self.pid = None
+                    done, _status = os.waitpid(self.pid, os.WNOHANG)
+                except ChildProcessError:
+                    done = self.pid
+                if done:
+                    self.pid = None
+                    return
+                time.sleep(0.1)
+        self.pid = None
 
 
 def processes_naming(folders):
@@ -177,13 +192,13 @@ class World:
         texts = [start.helper_slip_text(helper, start.carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES),
                  slips.person_slip_text("maya", start.carrier_public_b64(copy, "maya"), copy.name,
                                         passkeys.b64u_encode(passkey.public_key_spki_der),
-                                        passkeys.b64u_encode(passkey.credential_id), "http://localhost:8770",
+                                        passkeys.b64u_encode(passkey.credential_id), "http://localhost:8799",
                                         copy.kinds)]
         for text in texts:
             data = text.encode() if isinstance(text, str) else text
             copy_mod.install_slip(copy, data, keys.sign(self.private, data))
         start.write_json(oh.state, {"version": 1, "project": str(self.owner_project), "person": "maya",
-                                    "copy": OWNER_COPY, "helper": helper, "port": 8770, "key": str(self.key),
+                                    "copy": OWNER_COPY, "helper": helper, "port": 8799, "key": str(self.key),
                                     "mode": "tell", "home": str(oh.root), "copy_dir": str(oh.copy),
                                     "shared": str(oh.shared)})
         if with_up:
@@ -264,6 +279,24 @@ class World:
 
 
 @pytest.fixture(scope="module", autouse=True)
+def home_is_a_temporary_folder():
+    """HOME is a temporary folder for the whole module, so anything that falls back to the real home
+    (`start.default_home`, `Path.home()`, `~` in a path, the default owner key path) lands there and never
+    in the person's own folders. Put back at the end."""
+    folder = Path(tempfile.mkdtemp(prefix="join-test-home-", dir="/tmp")).resolve()
+    old = os.environ.get("HOME")
+    os.environ["HOME"] = str(folder)
+    try:
+        yield folder
+    finally:
+        if old is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = old
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+@pytest.fixture(scope="module", autouse=True)
 def nothing_left_running_at_the_end():
     yield
     left = processes_naming(TEST_FOLDERS)
@@ -301,7 +334,7 @@ def received_from(copy_dir, origin):
 def add_agent(copy_dir, name):
     answer = client.call(copy_dir, {"op": "submit", "request": {
         "action": "add_item", "kind": "Agent", "fields": {"name": name, "tool": "claude-code"}}}, timeout=60)
-    assert answer["outcome"] == "accepted", answer
+    assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
     return answer
 
 
@@ -335,7 +368,7 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     inv.send(PASSPHRASE)
     code_, out = inv.finish()
     assert code_ == 0, out
-    assert PASSPHRASE not in out and "restart it to take this one in" in " ".join(out.split())   # B2-P1: this line goes
+    assert PASSPHRASE not in out and "nothing needs restarting" in " ".join(out.split()) and "restart it" not in out
     owner_copy = Copy.open(world.oh.copy)
     book, errors = copy_mod.load_slipbook(owner_copy)
     slip = book.current(NEW_COPY + "-helper")
@@ -364,10 +397,8 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     assert book.current(OWNER_COPY + "-helper") is not None and book.current("maya").is_person
     assert PASSPHRASE not in out and not (world.jh.root / "join.json").read_text().count("PRIVATE")
 
-    # the owner's running up reads slips only when it starts (B2-P1: drop this restart once slips are taken in live)
-    os.kill(owner_up_before, signal.SIGTERM)
-    wait_for(lambda: start.pid_gone(owner_up_before), "the owner's up to stop")
-    start.start_up(world.oh, owner_copy, OWNER_COPY + "-helper")
+    # the owner's running up takes the new slip in by itself (no restart): its own up is the one running
+    assert start.up_pid(world.oh.copy) == owner_up_before
 
     # a helper write on the joining machine arrives on the owner's copy, an owner-side record on the joining copy
     add_agent(world.jh.copy, "joiner helper")
@@ -493,6 +524,18 @@ def test_the_default_name_is_the_person_m2_then_m3(world):
     inv.finish(timeout=60)
 
 
+def test_a_default_name_that_would_be_too_long_stops_and_asks_for_name(world):
+    world.make_owner()
+    state = json.loads(world.oh.state.read_text())
+    state["person"] = "p" * 23   # "<person>-m2" is then 26 characters
+    world.oh.state.write_text(json.dumps(state))
+    before = tree(world.oh.root)
+    code, out = world.invite(name=None).finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and "too long" in flat and "--name NAME" in flat and "at most 23 characters" in flat, out
+    assert tree(world.oh.root) == before
+
+
 @pytest.mark.parametrize("how", ["jsonl", "request", "shared slip", "copy slip", "too long", "own copy", "bad chars"])
 def test_a_name_in_use_or_too_long_stops_invite(world, how):
     world.make_owner()
@@ -589,7 +632,7 @@ def test_a_slip_signed_by_another_owner_is_never_installed(world):
     jn.expect("Tell the owner this machine's key id: ")
     request = json.loads(world.request_path(world.jh).read_text())
     stranger, _pub = keys.generate_keypair()[0], None
-    text = start.helper_slip_text(NEW_COPY + "-helper", request["key"], NEW_COPY, hooks.SLIP_LINES).encode()
+    text = start.helper_slip_text(NEW_COPY + "-helper", request["key"], NEW_COPY, hooks.SLIP_LINES)
     sig = keys.sign(stranger, text)
     folder = world.jh.shared / "slips"
     name = f"{NEW_COPY}-helper.v1.{hashlib.sha256(text).hexdigest()[:12]}.toml"
@@ -597,7 +640,22 @@ def test_a_slip_signed_by_another_owner_is_never_installed(world):
     join.atomic_write(folder / name, text)
     code, out = jn.finish(timeout=90)
     flat = " ".join(out.split())
-    assert code == 1 and out.count(f"The slip {name} in the shared folder was not installed") == 1, out
+    assert code == 1 and out.count(f"slip file {name} in the shared folder was not taken in") == 1, out
     assert "Stopped waiting for the owner's slip" in flat and "Ready." not in out
     assert list((world.jh.copy / "slips").glob("*")) == []
     assert start.up_pid(world.jh.copy) is None
+
+
+# ---- no test reaches the person's own folders ------------------------------------------------------------
+
+def test_the_default_home_and_default_key_land_in_a_temporary_folder(world, home_is_a_temporary_folder):
+    tmp = home_is_a_temporary_folder
+    assert Path.home() == tmp and os.path.expanduser("~") == str(tmp)
+    assert tmp.name.startswith("join-test-home-") and tmp.parent == Path("/tmp").resolve()
+    assert start.default_home(world.joiner_project).is_relative_to(tmp)
+    assert Path("~/.config/relate-hackathon/owner.key").expanduser().is_relative_to(tmp)
+    # the real script, given no --home, under the run's fake home: the home it names is inside that folder
+    code, out = world.run(["--stop"], world.joiner_project).finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and str(world.fake_home) in flat and "nothing was started with this --home" in flat, out
+    assert not (world.fake_home / ".config").exists()

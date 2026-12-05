@@ -9,6 +9,7 @@ import base64
 import getpass
 import json
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -211,7 +212,8 @@ def cmd_person_slip(args) -> int:
     print(f"passkey fingerprint: {passkeys.key_fingerprint(der)} "
           "(compare it with the one on the person's page)")
     print(f"next: 1. python -m gatekeeper slip-sign {out} --kinds {copy.kinds_path}")
-    print(f"      2. python -m gatekeeper slip-install DIR {out} on every copy")
+    print(f"      2. python -m gatekeeper slip-install DIR {out} on one copy (a running `up` "
+          "shares it with the others through the shared folder and takes it in)")
     return 0
 
 
@@ -240,6 +242,23 @@ def cmd_slip_install(args) -> int:
     return 1 if failed else 0
 
 
+def _up_holds(copy_root: Path) -> bool:
+    """Whether this copy's own running `up` holds it: the stop rule's checks (the process id in
+    the copy's `state.json` with "up": true, and `ps -p PID -o command=` showing `gatekeeper up`
+    with this copy folder), with the folder compared by real path so a relative path or
+    `/tmp` against `/private/tmp` does not matter."""
+    from . import start as start_mod  # start imports this module
+    try:
+        state = start_mod.read_json(copy_root / "state.json")
+    except start_mod.StartError:
+        return False
+    if not state or state.get("up") is not True:
+        return False
+    cmd = start_mod.command_of(state.get("pid"))
+    found = re.search(r"gatekeeper up (.+?) --shared", cmd or "")
+    return bool(found) and os.path.realpath(found.group(1)) == os.path.realpath(copy_root)
+
+
 def _show_new_slips_in_graph(copy: Copy) -> None:
     """Make the graph show the slips just installed (docs/permissions.md): open and close a
     gatekeeper, which remakes the permission layer. If one holds the copy, say so."""
@@ -248,8 +267,12 @@ def _show_new_slips_in_graph(copy: Copy) -> None:
             pass
     except GatekeeperError as e:
         if "another gatekeeper or rebuild is using this copy" in str(e):
-            print("a gatekeeper is running on this copy: it takes the new slip in, and shows it in "
-                  "the graph, within one sync round (no restart)")
+            if _up_holds(Path(copy.root)):
+                print("a gatekeeper is running on this copy: it takes the new slip in, and shows "
+                      "it in the graph, within one sync round (no restart)")
+            else:
+                print("a gatekeeper is running on this copy: it reads slips only when it starts, "
+                      "so restart it for the new slip to count and show in the graph")
         else:
             print(f"the slips are installed, but the graph was not updated ({e})",
                   file=sys.stderr)

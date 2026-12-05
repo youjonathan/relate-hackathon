@@ -12,7 +12,6 @@ import re
 import stat
 import sys
 import tempfile
-from os import replace as _replace  # slips only: a test breaks `os.replace` to fail the export
 from pathlib import Path
 
 from . import keys, slips
@@ -86,10 +85,11 @@ def _read_file(path: Path, cap: int) -> bytes:
         os.close(fd)
 
 
-def _fingerprint(*paths: Path) -> tuple:
-    """What a retry depends on: each file's type, size, modification time and inode (None if
-    the file is not there). A refused file is looked at again only when this changes."""
-    out = []
+def _fingerprint(copy, *paths: Path) -> tuple:
+    """What a retry depends on: the sha256 of the kinds in force (a slip is read against
+    them) and each file's type, size, modification time and inode (None if the file is not
+    there). A refused file is looked at again only when this changes."""
+    out = [copy.kinds.sha256]
     for p in paths:
         try:
             st = os.lstat(p)
@@ -138,7 +138,7 @@ def _write_new(path: Path, data: bytes) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
-        _replace(tmp, path)
+        os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -207,7 +207,7 @@ def exchange_slips(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing,
         theirs_ok = False
     if theirs_ok:
         for name, path in mine.items():
-            fp = _fingerprint(path, path.with_name(name + ".sig"))
+            fp = _fingerprint(copy, path, path.with_name(name + ".sig"))
             if state._skip("copy", name, fp):
                 continue
             try:
@@ -243,7 +243,7 @@ def exchange_slips(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing,
                 continue  # a file being written, or a publisher's leftover
             base = entry[:-4] if entry.endswith(".sig") else entry
             path = shared_slips / entry
-            fp = _fingerprint(path)
+            fp = _fingerprint(copy, path)
             if not SLIP_FILE.fullmatch(base):
                 if entry != base and base in listing:
                     continue  # named with its .toml
@@ -254,7 +254,7 @@ def exchange_slips(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing,
             sig_path = shared_slips / (entry + ".sig")
             if not os.path.lexists(sig_path):
                 continue  # wait for the pair
-            fp = _fingerprint(path, sig_path)
+            fp = _fingerprint(copy, path, sig_path)
             if state._skip("shared folder", entry, fp):
                 continue
             if entry in mine:
@@ -350,9 +350,11 @@ def _wrong_file(origin: str, record) -> ArrivalOutcome | None:
 TAKEN_IN = ("received", "refused", "stale", "clash", "clash_update", "superseded")
 
 
-def _pull_round(gatekeeper: Gatekeeper, shared: Path, warn) -> list[ArrivalOutcome]:
+def _pull_round(gatekeeper: Gatekeeper, shared: Path, warn) -> tuple[list[ArrivalOutcome], bool]:
     """One go round every other copy's file, in name order, each file in order. A file stops
-    at its first `stopped` or `waiting` outcome; the next file is still read."""
+    at its first `stopped` or `waiting` outcome; the next file is still read. The whole round
+    stops right after a record that puts newer kinds in force (the second value is True), so
+    no later record is judged before the slips are read again against the new kinds."""
     outcomes: list[ArrivalOutcome] = []
     for path in sorted(shared.glob("*.jsonl")):
         origin = path.stem
@@ -369,32 +371,49 @@ def _pull_round(gatekeeper: Gatekeeper, shared: Path, warn) -> list[ArrivalOutco
                     if isinstance(item, ArrivalOutcome):
                         out = item
                     else:
+                        held = len(gatekeeper.copy.kinds_history)
                         out = _wrong_file(origin, item) or gatekeeper.receive(item)
+                        if len(gatekeeper.copy.kinds_history) != held:
+                            outcomes.append(out)
+                            return outcomes, True
                     outcomes.append(out)
                     if out.outcome in ("stopped", "waiting"):
                         break
         except OSError:
             outcomes.append(_unreadable(origin, 0, "could not be read"))
-    return outcomes
+    return outcomes, False
 
 
-def pull(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr) -> list[ArrivalOutcome]:
+MAX_UPGRADE_ROUNDS = 100  # a bound only; each upgrade is a record, so the pull ends well before
+
+
+def pull(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr,
+         after_upgrade=None) -> list[ArrivalOutcome]:
     """Receive every other copy's records. The files are read round after round while a round
     brings something new and some record is waiting for one that may have come in the same
     round, so records that arrive in any order are taken in once what they need is there.
     Returns every arrival once (a `skipped` one too); a `stopped` or `waiting` one is told
-    only for the last round. Only regular files are read; anything else is skipped with a warning
+    only for the last round. When a record puts newer kinds in force the round stops there,
+    `after_upgrade` (if given) runs, and the files are read again from the start (what is
+    handled is skipped), so a later record is judged with everything the new kinds allow. Only regular files are read; anything else is skipped with a warning
     (`warn` gets the message, once)."""
     shared = Path(shared_dir)
     outcomes: list[ArrivalOutcome] = []
     if not shared.is_dir():
         return outcomes
     reported: set[tuple] = set()  # a record is told once, not again when a later round skips it
+    upgrades = 0
     while True:
-        this_round = _pull_round(gatekeeper, shared, warn)
+        this_round, upgraded = _pull_round(gatekeeper, shared, warn)
         warn = lambda message: None  # said once, not again on the next round
-        again = (any(o.outcome in TAKEN_IN for o in this_round)
-                 and any(o.outcome == "waiting" for o in this_round))
+        if upgraded and upgrades < MAX_UPGRADE_ROUNDS:
+            upgrades += 1
+            if after_upgrade is not None:
+                after_upgrade()
+            again = True
+        else:
+            again = (any(o.outcome in TAKEN_IN for o in this_round)
+                     and any(o.outcome == "waiting" for o in this_round))
         for out in this_round:
             if out.outcome in ("stopped", "waiting"):
                 if not again:  # told once, after the last round
@@ -412,7 +431,8 @@ def sync(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr,
     done (a folder or other non-file in place of this copy's own file, or any write error) is
     warned about, naming the real file, and the pull still runs. `slip_state` is what a
     running `up` keeps between rounds (the one-shot `sync` command makes a fresh one)."""
-    exchange_slips(gatekeeper, shared_dir, slip_state or SlipSharing(), warn)
+    slip_state = slip_state or SlipSharing()
+    exchange_slips(gatekeeper, shared_dir, slip_state, warn)
     name = f"{gatekeeper.copy.name}.jsonl"
     target = Path(shared_dir) / name
     try:
@@ -430,4 +450,5 @@ def sync(gatekeeper: Gatekeeper, shared_dir, warn=_warn_to_stderr,
         except OSError as e:
             warn(f"warning: could not write {name} in the shared folder "
                  f"({e.strerror or type(e).__name__}); this copy's records were not shared")
-    return pull(gatekeeper, shared_dir, warn)
+    return pull(gatekeeper, shared_dir, warn,
+                after_upgrade=lambda: exchange_slips(gatekeeper, shared_dir, slip_state, warn))

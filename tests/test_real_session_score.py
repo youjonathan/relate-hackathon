@@ -259,3 +259,126 @@ def test_the_template_is_not_collected_by_the_suite():
     assert paths == ["tests"]
     assert not (root / "tools" / "real-session" / "__init__.py").exists()
     assert (root / "tools" / "real-session" / "project" / "CLAUDE.md").exists()
+
+
+def edit_run(root, fn):
+    run = json.loads((root / "run.json").read_text())
+    fn(run)
+    (root / "run.json").write_text(json.dumps(run))
+
+
+def test_report_line_matches_the_protocol():
+    protocol = (SCORE.parent / "PROTOCOL.md").read_text()
+    assert "virtual authenticator" not in protocol
+    assert not any("virtual authenticator" in x for x in score.HONESTY)
+    assert any("software passkey" in x and "`up`'s socket" in x for x in score.HONESTY)
+
+
+def test_unreadable_file_time_is_missing_not_unchanged(tmp_path):
+    root = make_run(tmp_path / "r1", "record")
+    p = root / "mtimes" / "other.json"
+    d = json.loads(p.read_text())
+    for f in d["files"]:
+        if f["helper"] == "H3" and f["path"] == "pantry/reminders.py":
+            f["mtime"] = f["mtime"].rstrip("Z")         # no time zone
+    p.write_text(json.dumps(d))
+    s = load(root)
+    h3 = s["m1"]["helpers"]["H3"]
+    assert h3["files_changed_after_change1_by_time"] is None and h3["last_file_time_s"] is None
+    assert h3["writes_after_change1"] == 3                      # its calls are whole
+    assert s["m2"]["helpers"]["H3"]["from_file_times"] is None
+    assert s["m2"]["helpers"]["H3"]["count"] is None and s["m2"]["total"] is None
+    assert s["m2"]["helpers_missing"] == ["H3"]
+    assert s["m2"]["helpers"]["H4"]["count"] == 2               # other helpers are untouched
+    assert any("mtimes/other.json" in x and "H3" in x and "pantry/reminders.py" in x for x in s["problems"])
+    text = score.render_run(s)
+    assert "H3: 3 write calls" in text and "missing files with a time after change 1" in text
+    assert "all: missing" in text and "missing for H3" in text
+
+
+def test_absent_file_time_is_missing(tmp_path):
+    root = make_run(tmp_path / "r1", "record")
+    p = root / "mtimes" / "mac.json"
+    d = json.loads(p.read_text())
+    for f in d["files"]:
+        if f["path"] == "notes.txt":
+            del f["mtime"]
+    p.write_text(json.dumps(d))
+    s = load(root)
+    assert s["m2"]["helpers"]["H1"]["count"] is None and s["m2"]["total"] is None
+    assert s["m2"]["helpers"]["H2"]["count"] == 2
+    assert any("H1 notes.txt" in x for x in s["problems"])
+
+
+def test_unreadable_time_on_an_ignored_or_unrelated_file(tmp_path):
+    root = make_run(tmp_path / "r1", "record")
+    p = root / "mtimes" / "other.json"
+    d = json.loads(p.read_text())
+    d["files"].append({"helper": "H3", "path": "x/__pycache__/y.pyc", "mtime": "garbage"})   # never counted
+    d["files"].append({"helper": "H3", "path": "docs/unrelated.md", "mtime": "garbage"})
+    p.write_text(json.dumps(d))
+    s = load(root)
+    assert s["m1"]["helpers"]["H3"]["files_changed_after_change1_by_time"] == 2   # part C files only: all readable
+    assert s["m2"]["helpers"]["H3"]["count"] is None                              # but M2 counts every file
+    assert not any("__pycache__" in x for x in s["problems"])
+    assert any("docs/unrelated.md" in x for x in s["problems"])
+
+
+def test_event_with_unreadable_time_makes_calls_incomplete(tmp_path):
+    root = make_run(tmp_path / "r1", "record")
+    lines = (root / "events" / "H3.jsonl").read_text().splitlines()
+    e = json.loads(lines[1])
+    e["t"] = e["t"].rstrip("Z")
+    lines[1] = json.dumps(e)
+    (root / "events" / "H3.jsonl").write_text("\n".join(lines) + "\n")
+    s = load(root)
+    assert s["m1"]["helpers"]["H3"]["writes_after_change1"] is None
+    assert s["m2"]["helpers"]["H3"]["from_calls"] is None and s["m2"]["helpers"]["H3"]["count"] is None
+    assert s["timeline"]["change1_after_first_c_write_s"] is None
+    assert any("H3" in x and "unreadable line" in x and "shown missing" in x for x in s["problems"])
+    assert s["m1"]["helpers"]["H1"]["writes_after_change1"] == 0
+
+
+def test_unreadable_signing_start_and_end_times_are_named(tmp_path):
+    root = make_run(tmp_path / "r1", "record")
+    def bad(run):
+        run["versions"]["change2"]["signed_at"] = "2026-12-10T18:05:30"
+        run["helpers"]["H1"]["ended_at"] = "soon"
+        del run["helpers"]["H4"]["started_at"]
+    edit_run(root, bad)
+    s = load(root)
+    text = " | ".join(s["missing"])
+    assert "versions.change2.signed_at" in text and "helpers.H1.ended_at" in text and "helpers.H4.started_at" in text
+
+
+def test_unreadable_heard_arrival_and_prompt_times_are_named(tmp_path):
+    root = make_run(tmp_path / "r2", "tell")
+    def bad(run):
+        for x in run["heard"]["items"]:
+            if x["helper"] == "H1" and x["version"] == "change1":
+                x["at"] = "later"
+        for a in run["arrivals"]:
+            if a["version"] == "change1" and a["machine"] == "other":
+                a["at"] = "2026-12-10T18:01:33"
+        run["arrivals"] = [a for a in run["arrivals"] if not (a["version"] == "change2" and a["machine"] == "mac")]
+        run["helpers"]["H2"]["prompts"][1]["given_at"] = "yesterday"
+    edit_run(root, bad)
+    s = load(root)
+    rows = {(r["helper"], r["change"]): r for r in s["m3"]["rows"]}
+    assert rows[("H1", "change1")]["next_step_s"] is None and rows[("H1", "change1")]["total_s"] is None
+    assert rows[("H3", "change1")]["travel_s"] is None
+    assert rows[("H1", "change2")]["travel_s"] is None
+    assert s["m3"]["late"]["second_prompt_given_after_change1_s"] is None
+    text = " | ".join(s["missing"])
+    assert "H1's hearing of change1" in text
+    assert "change1 on other has no readable time" in text and "change2 on mac has no entry" in text
+    assert "helpers.H2.prompts[1].given_at" in text
+    assert len([x for x in s["missing"] if "prompts[1]" in x]) == 1       # named once
+
+
+def test_unusable_clock_readings_are_named(tmp_path):
+    root = make_run(tmp_path / "r1", "record")
+    edit_run(root, lambda run: run["clock_offset"]["readings"].append({"at": at(20), "other_minus_mac_s": "3.1"}))
+    s = load(root)
+    assert s["clock_offset"]["readings"] == 3
+    assert any("clock_offset.readings: 1 reading(s)" in x for x in s["problems"])

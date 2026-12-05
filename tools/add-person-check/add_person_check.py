@@ -12,18 +12,48 @@ types the owner key's test passphrase, has maya sign one change in New change, s
 --out, prints one line per check and stops what it started by process id. Exit 0 only when every check passes.
 The browser is headless only; the virtual authenticator is not a real fingerprint reader.
 """
-import argparse, glob, http.client, json, os, pty, re, select, shlex, shutil, signal, subprocess, sys, tempfile, time
+import argparse, contextlib, glob, http.client, json, os, pty, re, select, shlex, shutil, signal, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 REPO = Path(os.getcwd())
 START, ADD = REPO / "start", REPO / "add-person"
 PASSPHRASE = "pelican walnut 4417 lantern"   # a made-up test passphrase; it must not appear in anything saved
 OWNER, NAME = "theo", "maya"
+FORBIDDEN_PORT = 8770   # Jonathan's own copy runs there: this check never binds, connects to or names it
+FIRST_PORT = 8790
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1")
 SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back "
             "command they name, what the change means for your task.")
+
+
+def port_is_free(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def pick_ports(count):
+    """`count` free ports from FIRST_PORT up, never FORBIDDEN_PORT."""
+    found, port = [], FIRST_PORT
+    while len(found) < count and port < FIRST_PORT + 200:
+        if port != FORBIDDEN_PORT and port_is_free(port):
+            found.append(port)
+        port += 1
+    assert len(found) == count, "no free ports from %d" % FIRST_PORT
+    assert FORBIDDEN_PORT not in found
+    return found
+
+
+def refuse_forbidden(argv):
+    """Every argument list this check passes to a command goes through here first."""
+    assert not any(str(FORBIDDEN_PORT) == a or a.endswith(":%d" % FORBIDDEN_PORT) for a in argv), \
+        "this check never uses port %d" % FORBIDDEN_PORT
+    return argv
 
 
 class CheckFailed(AssertionError):
@@ -43,6 +73,7 @@ class Run:
 
     def __init__(self, script, argv, cwd, home_dir):
         env = dict(ENV, HOME=str(home_dir))
+        refuse_forbidden(argv)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             try:
@@ -87,25 +118,39 @@ class Run:
         while not self.eof and time.monotonic() < end:
             self._read(0.2)
         assert self.eof, "the command did not end; saw:\n" + self.seen[self.mark:][-1500:]
-        _, status = os.waitpid(self.pid, 0)
+        end = time.monotonic() + 30
+        while True:
+            done, status = os.waitpid(self.pid, os.WNOHANG)
+            if done:
+                break
+            assert time.monotonic() < end, "the command closed its output but did not exit"
+            time.sleep(0.1)
         os.close(self.fd)
         self.pid = None
         return os.waitstatus_to_exitcode(status), self.seen
 
     def abandon(self):
-        if self.pid is not None:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
+        """Stop the run by its process id and reap it, with an upper bound on every step. The terminal's
+        master side is closed first: on macOS a child whose output nobody reads cannot finish exiting
+        until the master side is read or closed."""
+        if self.pid is None:
+            return
+        with contextlib.suppress(OSError):
+            os.close(self.fd)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            with contextlib.suppress(ProcessLookupError, OSError):
+                os.kill(self.pid, sig)
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
                 try:
-                    os.kill(self.pid, sig)
-                except ProcessLookupError:
-                    break
-                time.sleep(0.3)
-            for f in (lambda: os.waitpid(self.pid, 0), lambda: os.close(self.fd)):
-                try:
-                    f()
-                except (ChildProcessError, OSError):
-                    pass
-            self.pid = None
+                    done, _status = os.waitpid(self.pid, os.WNOHANG)
+                except ChildProcessError:
+                    done = self.pid
+                if done:
+                    self.pid = None
+                    return
+                time.sleep(0.1)
+        self.pid = None
 
 
 def call(port, method, path):
@@ -210,8 +255,9 @@ def main():
         (project / "CLAUDE.md").write_text("# Notes\n\n" + SAY_BACK + "\n")
         git("add", "README.txt", "CLAUDE.md")
         git("commit", "-q", "-m", "first")
-        start_argv = ["--person", OWNER, "--key", str(key), "--home", str(home), "--no-open"]
-        add_argv = ["--home", str(home), "--no-open"]
+        owner_wanted, maya_wanted = pick_ports(2)
+        start_argv = ["--person", OWNER, "--key", str(key), "--home", str(home), "--no-open", "--port", str(owner_wanted)]
+        add_argv = ["--home", str(home), "--no-open", "--port", str(maya_wanted)]
 
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -239,6 +285,7 @@ def main():
             r.expect("Waiting for it.")
             owner_url = re.search(r"Open (http://localhost:\d+/#/new) in your browser", r.seen).group(1)
             owner_port = int(re.search(r":(\d+)/", owner_url).group(1))
+            check(owner_port == owner_wanted != FORBIDDEN_PORT, "the owner's page is on the port asked for (%d), never %d" % (owner_port, FORBIDDEN_PORT))
             octx, opage = new_page()
             opage.goto(owner_url)
             fp = make_passkey(opage, r, OWNER)
@@ -260,7 +307,7 @@ def main():
             address = re.search(r"%s: open this address on this laptop and make your passkey: (http://localhost:(\d+)/#/new)" % NAME, seen)
             check(address, "the terminal gave %s's address: %s" % (NAME, address.group(1) if address else "none"))
             url, port = address.group(1), int(address.group(2))
-            check(port != owner_port and port > owner_port, "%s's page is on its own port (%d), not the owner's (%d)" % (NAME, port, owner_port))
+            check(port == maya_wanted != owner_port, "%s's page is on its own port (%d), the one asked for, not the owner's (%d)" % (NAME, port, owner_port))
             check("stop every AI coding helper" in seen, "the stop-the-helpers paragraph was printed before the request was waited for")
             ctx, page = new_page()
             page.goto(url)
@@ -281,15 +328,21 @@ def main():
             pids = recorded_pids(home)
             check(set(pids) == {"owner page", "%s page" % NAME, "up"}, "the owner's page, %s's page and up are running: %s" % (NAME, pids))
 
-            # B2-P1: drop this restart once slips are taken in live (a running `up` reads slips only when it starts)
-            os.kill(pids["up"], signal.SIGTERM)
-            check(gone(pids["up"]), "up stopped by its process id (%d) so that it reads %s's new slip" % (pids["up"], NAME))
-            s2 = Run(START, start_argv, project, fake_home)
-            runs.append(s2)
-            code, again = s2.finish(timeout=180)
-            transcript.append("=== start again (restarts up) ===\n" + again)
-            check(code == 0 and "Started up" in again, "start again started up and asked nothing")
-            pids = recorded_pids(home)
+            # a running `up` takes the new slip in by itself (no restart): its state.json shows the slip read
+            up_before = pids["up"]
+            state_path, slips_dir = home / "copy" / "state.json", home / "copy" / "slips"
+            wanted = len([f for f in os.listdir(slips_dir) if f.endswith(".toml")])
+
+            def slips_read():
+                try:
+                    state = json.loads(state_path.read_text())
+                except (OSError, ValueError):
+                    return None
+                return state if state.get("up") is True and state.get("slips_held", 0) >= wanted else None
+
+            state = until(slips_read, "up's state.json to show %d slips held" % wanted, 90)
+            check(state["pid"] == up_before and recorded_pids(home).get("up") == up_before,
+                  "the same up (process id %d) took in %s's slip by itself: slips_held reached %d, no restart" % (up_before, NAME, state["slips_held"]))
 
             # ---- 3. maya's page turns to admitted by itself, and she signs one change ----
             page.wait_for_selector(".nw-adm", timeout=60000)

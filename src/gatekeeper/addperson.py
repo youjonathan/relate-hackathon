@@ -18,9 +18,9 @@ from pathlib import Path
 
 from . import copy as copy_mod, passkeys, slips
 from .copy import Copy, CopyError
-from .start import (REPO, Home, StartError, ask, carrier_public_b64, check_helpers, check_person,
-                    check_port, check_wait_seconds, command_of, default_home, fresh_requests,
-                    need_terminal, not_yours, open_in_browser, pid_gone, port_is_free, project_of,
+from .start import (REPO, AdmissionTexts, Home, StartError, carrier_public_b64, check_helpers, check_person,
+                    check_port, check_wait_seconds, choose_admission, command_of, default_home, fresh_requests,
+                    open_in_browser, pid_gone, port_is_free, project_of,
                     read_json, say, sign_with_owner_key, spawn, up_pid, wait_for_admission,
                     wait_until, write_json, log_tail)
 
@@ -124,65 +124,24 @@ def beside_question(name: str) -> str:
     return f"Is {name} beside you, and does {name}'s page show this fingerprint? (yes/no) "
 
 
-def confirm_beside(name: str, der: bytes, question: str | None = None) -> bool:
-    """Show the fingerprint and ask the owner. Anything but yes or y admits nothing."""
-    need_terminal("compare the passkey's fingerprint")
-    say(f"The passkey that was made has the fingerprint:  {passkeys.key_fingerprint(der)}")
-    for _ in range(3):
-        answer = ask(question or beside_question(name)).lower()
-        if answer in ("yes", "y"):
-            return True
-        if answer in ("no", "n"):
-            return False
-        say("Please type yes or no.")
-    return False
+def admission_texts(name: str) -> AdmissionTexts:
+    return AdmissionTexts(
+        first_question=beside_question(name),
+        choose_action=f"choose which passkey is {name}'s",
+        only_one=(f"Only one is {name}'s: the one {name}'s page shows as \"Your passkey's fingerprint\". Any "
+                  "other was made by something else on this laptop."),
+        type_prompt=f"Type the first four characters of the fingerprint {name}'s page shows: ",
+        check_page=f"Check {name}'s page, and run the same command again.",
+        last_look="One request starts that way. Check its whole fingerprint against the page's.",
+        last_question=beside_question(name).replace("this fingerprint", "exactly this fingerprint"),
+        delete_advice=(f"Delete the requests that were not made by {name} (they are only requests), have {name} "
+                       "make the passkey again on the page, and run the same command again."))
 
 
 def choose_request(name: str, requests, reload):
-    """Which request is NAME's. As `start` decides it: the folder is read again before each decision;
-    one request: the owner compares its fingerprint with NAME's page, with NAME beside them; several:
-    every fingerprint is listed and the owner types the first four characters of the one NAME's page
-    shows, the folder is read again, only a group matching exactly one request goes on, and that
-    request's whole fingerprint gets a last yes/no. The newest is never picked silently."""
-    current = reload() or requests
-    if len(current) == 1:
-        path, _data, der = current[0]
-        if not confirm_beside(name, der):
-            raise not_yours(path)
-        again = reload()    # one more look: a second request may have come while they compared
-        if len(again) == 1 and again[0][0] == path:
-            return current[0]
-        if not again:
-            raise AddPersonError(f"the passkey request at {path} is gone; nothing was admitted. "
-                                 "Run the same command again")
-        current = again
-    need_terminal(f"choose which passkey is {name}'s")
-    say(f"There {'is' if len(current) == 1 else 'are'} {len(current)} passkey "
-        f"{'request' if len(current) == 1 else 'requests'} for this name. Their fingerprints:")
-    for _path, _data, der in current:
-        say(f"  {passkeys.key_fingerprint(der)}")
-    say(f"Only one is {name}'s: the one {name}'s page shows as \"Your passkey's fingerprint\". Any other was "
-        "made by something else on this laptop.")
-    typed = "".join(ask(f"Type the first four characters of the fingerprint {name}'s page shows: ").lower().split())
-    fresh = reload()    # NAME's own request may have arrived only now: match against what is there now
-    hits = [r for r in fresh if passkeys.key_fingerprint(r[2]).split()[0] == typed]
-    if len(typed) != 4 or not hits:
-        raise AddPersonError(f"Nothing was admitted: {typed or 'nothing'!r} is not the first four characters of "
-                             "any of the fingerprints in the folder now. Check NAME's page, and run the same "
-                             "command again.".replace("NAME", name))
-    if len(hits) > 1:
-        files = "\n".join(f"  {r[0]}" for r in hits)
-        raise AddPersonError(
-            f"Nothing was admitted: more than one request for this name starts with {typed!r}. That can mean "
-            "another program on this laptop sent one. The files are:\n"
-            f"{files}\n"
-            f"Delete the requests that were not made by {name} (they are only requests), have {name} make the "
-            "passkey again on the page, and run the same command again.")
-    path, _data, der = hits[0]
-    say("One request starts that way. Check its whole fingerprint against the page's.")
-    if not confirm_beside(name, der, beside_question(name).replace("this fingerprint", "exactly this fingerprint")):
-        raise not_yours(path)
-    return hits[0]
+    """Which request is NAME's: `start`'s rules (`choose_admission`), with the owner comparing
+    fingerprints with NAME beside them."""
+    return choose_admission(requests, reload, admission_texts(name))
 
 
 # ---- the closing words ---------------------------------------------------------------------------
