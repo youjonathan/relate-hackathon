@@ -1,4 +1,4 @@
-# relate-hackathon
+# All-Nighter
 
 When a person signs a change, every AI helper on every laptop hears at its next step what it means for its own task, and the graph shows who has heard, who has not, and which work was built before each helper heard, even after a crash.
 
