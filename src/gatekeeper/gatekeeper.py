@@ -27,7 +27,7 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, changes, demo, keys, kindsupgrade, labels as labels_mod, passkeys
+from . import actions, changes, demo, githubkeys, keys, kindsupgrade, labels as labels_mod, passkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
@@ -275,6 +275,18 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
 PERSON_ACTIONS = ("change_of_mind", "person_statement")
 
 
+def _person_request(name, statement, assertion, credential, github_sig) -> dict:
+    """The request a person's change or statement makes: the passkey pair or `github_sig`. Both
+    given (or a half of the pair beside a signature) stay in the request, so `from_dict` refuses
+    it with its reason."""
+    request = {"action": name, "statement": statement}
+    if github_sig is not None:
+        request["github_sig"] = github_sig
+    if assertion is not None or credential is not None or github_sig is None:
+        request["assertion"], request["credential"] = assertion, credential
+    return request
+
+
 def _parse_person_statement(action):
     """The parsed statement a person's signed action carries (a change of mind or a demo
     statement)."""
@@ -301,10 +313,12 @@ def _replay_change(rec: dict, store: Store, book) -> None:
     if st.person != rec["helper"]:
         raise GatekeeperError(f"the statement names {st.person}, not {rec['helper']}")
     for slip in book.history(rec["helper"]):
-        if slip.is_person and not slip.blocked and slip.credential == action.credential \
-                and _assertion_problem(action, slip) is None:
+        if slip.is_person and not slip.blocked and _form_problem(action, slip) is None:
             break
     else:
+        if action.github_sig is not None:
+            raise ChangeReplayError("the GitHub signature does not match the GitHub key of any "
+                                    f"slip this copy holds for {rec['helper']}")
         raise ChangeReplayError("the passkey signature does not match the passkey, credential "
                                 f"and origin of any slip this copy holds for {rec['helper']}")
     result = _apply_person_statement(store, st, rec["at"], rec["copy"])
@@ -315,6 +329,21 @@ def _replay_change(rec: dict, store: Store, book) -> None:
 def _item_of(st) -> str:
     """The id a person's statement adds (the version, the demo or the run), for an outcome."""
     return st.version if isinstance(st, changes.Statement) else st.item_id
+
+
+def _form_problem(action, slip) -> str | None:
+    """None if the person's slip, by its own form, backs the record: a GitHub slip needs a
+    `github_sig` its key made, a passkey slip its own credential and an assertion over exactly
+    the statement. The record's form never chooses the check. Else why not."""
+    if slip.form == "github":
+        if action.github_sig is None:
+            return "the record is signed with a passkey, and this slip holds a GitHub key"
+        return githubkeys.signature_problem(slip.github_key, action.github_sig, action.statement)
+    if action.github_sig is not None:
+        return "the record is signed with a GitHub key, and this slip holds a passkey"
+    if action.credential != slip.credential:
+        return "the passkey is not the one in the slip"
+    return _assertion_problem(action, slip)
 
 
 def _assertion_problem(action, slip) -> str | None:
@@ -594,7 +623,7 @@ class Gatekeeper:
                 try:
                     ledger = _replay(entries, check, self._owner_key_id, book)
                 except ChangeReplayError as e:
-                    raise ChangeReplayError(f"{e}; not starting. A slip that names the passkey "
+                    raise ChangeReplayError(f"{e}; not starting. A slip that names the key "
                                             "the change was signed with has to be installed "
                                             "first.") from None
                 except GatekeeperError as e:
@@ -668,23 +697,27 @@ class Gatekeeper:
         because of what the request contains."""
         return self._call(lambda: self._handle(helper, request))
 
-    def submit_change(self, person: str, statement_text: str, assertion: dict,
-                      credential: str) -> Outcome:
+    def submit_change(self, person: str, statement_text: str, assertion: dict | None = None,
+                      credential: str | None = None, github_sig: str | None = None) -> Outcome:
         """Check and, if allowed, apply a person's signed change of mind (`docs/changes.md`).
         The channel names the person, never the request. The gatekeeper signs the record with
         that person's carrier key from `keys/` (refused if this copy holds none, as for a
-        helper). Blocks until done; never raises because of what the arguments contain."""
-        return self.submit(person, {"action": "change_of_mind", "statement": statement_text,
-                                    "assertion": assertion, "credential": credential})
+        helper). The proof is the passkey's `assertion` and `credential`, or a `github_sig`, never
+        both; the person's slip decides which one counts. Blocks until done; never raises because
+        of what the arguments contain."""
+        return self.submit(person, _person_request("change_of_mind", statement_text, assertion,
+                                                   credential, github_sig))
 
-    def submit_person_statement(self, person: str, statement_text: str, assertion: dict,
-                                credential: str) -> Outcome:
+    def submit_person_statement(self, person: str, statement_text: str,
+                                assertion: dict | None = None, credential: str | None = None,
+                                github_sig: str | None = None) -> Outcome:
         """Check and, if allowed, apply a person's signed demo statement, demo steps or a demo run
         (`docs/demo.md`), with every check a change of mind gets. The channel names the person,
         never the request; the record is signed with that person's carrier key, as for
-        `submit_change`. Blocks until done; never raises because of what the arguments contain."""
-        return self.submit(person, {"action": "person_statement", "statement": statement_text,
-                                    "assertion": assertion, "credential": credential})
+        `submit_change`; the proof is either form as there. Blocks until done; never raises because
+        of what the arguments contain."""
+        return self.submit(person, _person_request("person_statement", statement_text, assertion,
+                                                   credential, github_sig))
 
     def check_person_statement(self, statement_text: str) -> dict:
         """Whether a draft demo statement fits this copy's graph, saving nothing and checking no
@@ -1130,14 +1163,30 @@ class Gatekeeper:
                 noun, with_article = "event or answers", "an event or answers list"
         if slip is None or not slip.is_person:
             return ("slip", f"a helper cannot sign {with_article}",
-                    f"{helper} is not a person: its slip holds no passkey, so nothing it signs "
-                    f"can be a person's {noun}.")
+                    f"{helper} is not a person: its slip holds no passkey or GitHub key, so "
+                    f"nothing it signs can be a person's {noun}.")
         if st.person != helper:
             return ("invalid", "the statement names another person",
                     f"The statement is for {st.person}, but {helper} signed the record.")
         if st.copy != copy_name:
             return ("invalid", "the statement names another copy",
                     f"The statement is for copy {st.copy}, but the record is from {copy_name}.")
+        if slip.form == "github":
+            if action.github_sig is None:
+                return ("slip", "this person signs with GitHub",
+                        f"{helper}'s slip (version {slip.version}) holds a GitHub key, so a "
+                        f"{noun} that is not signed with that key is refused.")
+            why = githubkeys.signature_problem(slip.github_key, action.github_sig,
+                                               action.statement)
+            if why is not None:
+                return ("slip", f"the GitHub signature does not match this {noun}",
+                        f"{why[:1].upper()}{why[1:]}; {helper}'s GitHub key did not sign "
+                        "exactly this statement.")
+            return None
+        if action.github_sig is not None:
+            return ("slip", "this person signs with a passkey",
+                    f"{helper}'s slip (version {slip.version}) holds a passkey, so a {noun} "
+                    "signed with a GitHub key is refused.")
         if action.credential != slip.credential:
             return ("slip", "the passkey is not the one in the slip",
                     f"The credential sent is not the one in {helper}'s slip "

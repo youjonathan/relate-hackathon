@@ -1,0 +1,74 @@
+# Signing in with GitHub
+
+A person can sign their changes with a key registered on their GitHub account instead of a passkey. The desktop app makes the key once, when the person signs in with GitHub, and from then on each change is one click on Confirm. GitHub is read only when the owner admits the person. After that the key sits in the owner-signed slip and every copy checks every signature offline, exactly as it checks a passkey's. The code is in `src/gatekeeper/githubkeys.py` (reading GitHub, the key text, the signature check), `slips.py` (the slip), `actions.py` (the record), `gatekeeper.py` (the check) and `cli.py` (`person-slip --github`). The app's side is another piece of work; this page says what the gatekeeper side does.
+
+## What the person does
+1. Maya opens the app. Once on this Mac it asks her to sign in with GitHub, makes her a signing key, registers it on her GitHub account as an SSH signing key titled `Relate ...`, keeps the private half encrypted on her Mac and shows "Signed in as @maya-gh" and the key's fingerprint, four groups of four (for example `1a2b 3c4d 5e6f 7a8b`).
+2. The team's owner admits her by her GitHub login: `person-slip DIR maya --github maya-gh OUT`, then `slip-sign` and `slip-install` as for any person. The owner's tool reads her `Relate ` keys from GitHub, shows the newest one's fingerprint, and the owner reads it to her **by voice, video or in person** and checks it matches the one in her app. It never goes by a chat or email message: a helper with her messaging tools could send its own. The owner types `yes`.
+3. From then on each change she signs is one click on Confirm in the app's own dialog, which shows the change.
+
+## The slip
+A person's slip in the GitHub form has these lines (`docs/slips.md`):
+
+```toml
+github = "maya-gh"
+github_id = "4242"
+github_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..."
+```
+
+- `github` is a GitHub login: 1 to 39 letters, digits and single hyphens, not starting or ending with a hyphen. Logins compare without regard to case.
+- `github_id` is the account's number, digits only (no leading zero). Logins can be renamed and reclaimed; the number is what stays. It is kept in the slip and shown, and nothing checks it after admission.
+- `github_key` is `ssh-ed25519`, one space and the key's base64, with no comment. The base64 holds SSH's wire form of a 32-byte Ed25519 key, and only that.
+- With `key` and `copy` (the carrier key and the laptop the person signs on), as for a passkey person. Never together with `passkey`, `credential` or `origin`.
+
+`Slip.form` is `"passkey"` or `"github"` for a person's slip, `is_person` is true for both, and `Slip.github_fingerprint` is the key's fingerprint: the first 16 hex characters of the SHA-256 of the raw 32-byte key, in four groups of four. The app works out the same.
+
+### Switching a person who has a passkey
+`person-slip DIR NAME --github LOGIN OUT` on a NAME that already has a carrier key in the copy writes the next version of the slip (the newest version the copy holds, plus one), with the same `key` and `copy` and the passkey lines swapped for the GitHub ones. Nothing else about the person changes: their earlier changes still replay, each by the slip whose key signed it.
+
+Switch only after every copy shows NAME's last passkey change. A passkey change that is still travelling when the new version is installed is refused for good on a copy that had not read it, because a copy checks an arriving record against the person's newest slip. The tool says so when it writes the slip.
+
+## The record
+`change_of_mind` and `person_statement` (`docs/changes.md`, `docs/demo.md`) carry `statement` and exactly one of:
+- `assertion` and `credential` (the passkey, as before), or
+- `github_sig`: the Ed25519 signature, 64 bytes, as unpadded base64url. One spelling only: padding, the standard alphabet, a different length or spare bits that are not zero are all refused when the record is read.
+
+The key signs `b"relate-statement-v1\n"` followed by the statement's UTF-8 text. The prefix keeps the key from signing anything else a copy would accept as a change.
+
+## The check
+Every copy, offline, in `_change_problem` (on the laptop and on arrival) and `_replay_change` (at start and on `rebuild`). The slip's form decides, never the record's:
+- A GitHub slip needs a `github_sig` that verifies over the signed bytes with the slip's `github_key`. A record with a passkey assertion is refused: "this person signs with GitHub".
+- A passkey slip needs the passkey assertion as before. A record with a `github_sig` is refused: "this person signs with a passkey".
+- Everything else is as for a passkey (`docs/changes.md`): the signer must be a person, the statement names the signer and the record's copy, and it fits the graph.
+
+A bad `github_sig` on arrival is refused and logged, with a Refusal item in the graph, and the read position moves on, as for a bad passkey signature. A record that carries both forms, or neither, or a `github_sig` that is not one spelling of 64 bytes, is not a record at all and is `stopped`, as a malformed assertion is. Replay and `rebuild` take any slip of the person in the copy's history, each by its own form. The tampered gatekeeper (`docs/limits.md`) still skips the person check, and the other copies still refuse what it signs.
+
+No network is used anywhere in this: not by the gatekeeper, `up`, sync, replay, `rebuild` or a saved session.
+
+## Admission reads GitHub
+Only `person-slip --github` calls GitHub (`githubkeys.py`; no other module does):
+- `GET /users/LOGIN` for the login as GitHub spells it and the numeric id; `GET /users/LOGIN/ssh_signing_keys?per_page=100`, following pages.
+- Only keys whose title starts with `Relate ` count. The tool lists each one's title, time and fingerprint and proposes the newest made in the last 30 minutes, or the one whose fingerprint is given with `--key-fingerprint`. With neither it stops with one plain line and exit 1. The fingerprint comparison is what stops a key that a helper registered with a phished sign-in code: it is not the one on Maya's screen.
+- It asks: "Read this fingerprint to NAME by voice, video or in person and check it matches the one in NAME's app (never from a chat or email message). Same? (yes/no)". Only `yes` or `y` goes on.
+- When `gh` is installed and logged in, the requests carry its token (`gh auth token`), which only lifts the 60-an-hour limit; the lists are public. The token is never printed, logged or kept. Without `gh` the requests carry none. `gh api repos/OWNER/REPO/collaborators/LOGIN` then checks that the login can reach the project's repo (`--repo OWNER/REPO`, or the folder's `origin` when it is on github.com): 204 yes, 404 no, anything else unknown. A "no" is a warning, never a refusal.
+- Every request has a 10-second limit. A network error, a 403, a 429 or a 5xx is one plain error, "GitHub could not be read: ...", and no slip is written. A redirect is not followed.
+- `RELATE_GITHUB_API` replaces `https://api.github.com`. It is for tests only: they point it at a stand-in on 127.0.0.1, so no test calls GitHub.
+
+Admission needs GitHub reachable. Signing does not.
+
+## Rules for running it
+- **Every copy runs the new code before the first GitHub slip is signed.** A copy on old code refuses a GitHub slip ("slip keys wrong") and cannot read a `github_sig` record.
+- **Build and update the app while no helper runs**, from a commit a person checked. An app rebuilt or changed by a helper can reach the key it keeps (see below).
+- **Admit people while no helper runs**, as for a passkey (`docs/slips.md`).
+- **Switch a passkey person only after every copy shows their last passkey change.**
+
+## What it stops
+A helper signing a change as the person on its own: every copy accepts a change only with a signature that verifies against the key in the person's owner-signed slip, and the private key is kept by the app, encrypted, not in a file a helper can read. Moving or reusing a signature: it covers the exact statement. A changed record: one changed character and every copy refuses it. A key a helper registers on the person's account with a phished sign-in code, or any other key on the account: only keys titled `Relate ` are shown, and the owner admits one by comparing its fingerprint with the person's own app, by voice, video or in person. A later key added to the account: the slip holds one key, and nothing re-reads GitHub.
+
+## What it does not stop
+- A helper with accessibility control of the Mac (it can click the app's Confirm).
+- A helper that edits or rebuilds the app, if the person then types the Mac password at the Keychain prompt that follows. The key is kept with Electron's `safeStorage`; an app rebuilt or changed by a helper may be able to read it, possibly with no prompt.
+- A helper that edits the page or the Python code can change what the page shows (the titles beside ids, for one), and on its own laptop can do what it can today (`docs/limits.md`).
+- A phished sign-in code matters only at admission, and the fingerprint comparison is what catches it. If the owner compares a fingerprint read from a chat or email message instead, it does not.
+- Admission needs GitHub reachable.
+- A key stolen from the person's Mac with the Mac's password.
