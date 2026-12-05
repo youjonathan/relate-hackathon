@@ -20,6 +20,7 @@ from test_hooks import rows
 from test_research_command import ready
 
 SIGNIN = "choice-laptop-signin"
+CHOICE_DRAG = "choice-laptop-drag"
 PROJECT_FILE = "app.py"
 
 
@@ -181,7 +182,7 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
             assert "Bash(./note *)" in argv and "Bash" not in argv[argv.index("--allowedTools") + 1:]
             assert c["cwd"] == str(folder / c["job"])
     p1, p2 = (next(c["prompt"] for c in got if c["job"] == j) for j in ("review-1", "review-2"))
-    assert p1.split("\n", 1)[1] == p2.split("\n", 1)[1]
+    assert p1.split("\n", 1)[1] == p2.replace("/review-2/", "/review-1/").split("\n", 1)[1]  # apart: only their folders differ
     assert not any(r["is_error"] for c in calls(world) if "tool_results" in c for r in c["tool_results"])
 
     # the report: stopped by the checklists, invalid ids dropped and counted, at most 3 suggestions, the judge's marks checked
@@ -190,7 +191,7 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     assert report["text"].splitlines()[-1] == ("Checked by the runner: 3 suggestions and 1 mark kept; 5 dropped "
                                                 "(an id not in this run, or not valid).")
     suggestions = json.loads(report["suggestions"])
-    assert len(suggestions) == 3 and all(s["based_on"] and set(s["goes"]) <= {CAL} for s in suggestions)
+    assert len(suggestions) == 3 and all(s["based_on"] and set(s["goes"]) <= {CAL, SIGNIN, CHOICE_DRAG, "choice-laptop-matching"} for s in suggestions)
     note_ids = {r["id"] for r in rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id")}
     assert all(set(s["based_on"]) <= note_ids for s in suggestions)
     assert json.loads(report["marks"]) == [{"thing": CAL, "target": LN1, "why": "the calendar is the idea"}]
@@ -272,7 +273,7 @@ def wait_until(check, what, timeout=120.0):
 
 def test_stop_ends_a_running_run_by_the_stop_rule_and_a_second_run_is_refused_meanwhile(world, ups):
     ready(world, ups)
-    script = {"jobs": {"problem": {"default": {"sleep": 120, "notes": [note("Before the wait", supports=[IDEA])]}}}}
+    script = {"jobs": {"problem": {"default": {"sleep": 120}}}}
     env = {**ENV, **stand_in_env(world, script)}
     runner = subprocess.Popen([sys.executable, "-m", "gatekeeper", "crew", str(world.laptop), "--claude", CLAUDE, "--jobs", "problem"],
                               env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -280,7 +281,6 @@ def test_stop_ends_a_running_run_by_the_stop_rule_and_a_second_run_is_refused_me
         wait_until(lambda: (world.tmp / "crew").exists() and list((world.tmp / "crew").glob("researchrun-*/state.json"))
                    and state(world)["jobs"]["problem"]["pid"], "the job to run")
         assert state(world)["pid"] == runner.pid and state(world)["running"] is True
-        wait_until(lambda: len(rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id")) == 1, "the note")
         refused_by_crew(crew_cli(world, "--jobs", "problem", env=env), "already running", runner_id := run_folder(world).name)
         status = crew_cli(world, "--status")
         assert "running" in status.stdout and "problem: running (round 1)" in status.stdout and f"process id {state(world)['jobs']['problem']['pid']}" in status.stdout

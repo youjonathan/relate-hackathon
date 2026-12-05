@@ -281,8 +281,9 @@ def test_the_crew_slip_lines_are_in_the_helpers_slip_lines_and_parse_on_the_team
 # ---- the refusals: each says why in one line and writes nothing ------------------------------------------
 
 def test_a_run_is_refused_while_no_gatekeeper_is_running(world):
+    log = (world.laptop / "changes.jsonl").read_bytes()
     refused_by_crew(crew_cli(world), "gatekeeper is not running")
-    assert not (world.tmp / "crew").exists() and not (world.laptop / "graph").exists()  # no graph was made to write in
+    assert not (world.tmp / "crew").exists() and (world.laptop / "changes.jsonl").read_bytes() == log  # nothing was logged
 
 
 def test_a_run_is_refused_for_a_copy_whose_kinds_have_no_crew_kinds(tmp_path, ups):
