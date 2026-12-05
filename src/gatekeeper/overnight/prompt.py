@@ -1,0 +1,77 @@
+"""The helper's prompt: what a helper is told at the start of its part, and the fourteen calls that
+go to a person (the list in the person-judgment review, section 2)."""
+from __future__ import annotations
+
+from gatekeeper import saidback
+
+from .layout import DISPLAY
+
+PERSON_LIST = [
+    "1. The idea and what the project is. Research brings findings and never chooses.",
+    "2. The judgment lines of the rubric: useful, creative, clever.",
+    "3. Changes of plan and cuts.",
+    "4. Anything in the team's voice: the name, the pitch line, the submission text, the narration, the README; and what the story puts first.",
+    "5. Taste, shown on the real thing; never as a verdict.",
+    "6. The demo story and the presentation.",
+    "7. The team's time: sleeping, filming, when a person runs something.",
+    "8. New money and new accounts (usage of an account the team already has is not on the list).",
+    "9. Anything public or sent to people, including syncing the plan through a public repo.",
+    "10. Other people: names, faces, words, who is on the team, notes about named judges or rivals, any verdict about a person.",
+    "11. Steps only a person can do: sign-ins and keys.",
+    "12. Making it smaller: cutting, narrowing, postponing, freezing or removing any part of what was asked.",
+    "13. What a person's words meant, when they read two ways.",
+    "14. How heavy a confirm is: the person decides the call, and deciding must not cost more than a click.",
+]
+
+NEEDS_PREFIX = "NEEDS A PERSON:"
+NEEDS_MAX = 200
+
+
+def needs_person_lines(text: str) -> list[str]:
+    """The questions in `text`: for each line that starts with the prefix, what follows it, cleaned
+    and cut to 200 characters. Lines with no question are left out."""
+    out = []
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        if line.startswith(NEEDS_PREFIX):
+            question = saidback.clean(line[len(NEEDS_PREFIX):])[:NEEDS_MAX].strip()
+            if question:
+                out.append(question)
+    return out
+
+
+def helper_prompt(part: dict, version: dict, program: str, claim_command: str | None,
+                  test_command: str | None) -> str:
+    title = part.get("title") or part.get("id") or ""
+    lines = [f"This is an {DISPLAY} run: nobody is watching, and the person will read what you did in the morning.", ""]
+    lines.append(f"Your part of the team's plan is: {title}")
+    if part.get("note"):
+        lines.append(f"The signed note on this part says: {part['note']}")
+    sentence = version.get("sentence") or ""
+    signer = version.get("signer") or ""
+    if sentence:
+        lines.append(f"The current version of the idea, signed by {signer or 'the team'}, is: {sentence}")
+    lines += [
+        "",
+        "Work only on this part, in this folder. Commit nothing: the run commits your work when you end.",
+    ]
+    if test_command:
+        lines.append(f"Check your work with this command before you end: {test_command}")
+    if claim_command:
+        lines += ["", "First, before anything else, run this command exactly as written. It records that you are working on this part:",
+                  claim_command]
+    lines += [
+        "",
+        "The run does not let you push, deploy, send anything, spend money, or delete anything outside "
+        "this folder. Such calls are refused, and each refusal goes to the person as a question.",
+        "",
+        "Some calls belong to a person, not to you. If any of these comes up, you do not decide it:",
+        *PERSON_LIST,
+        f"When one comes up, write one line that starts with {NEEDS_PREFIX} followed by one question. "
+        "Then carry on with whatever does not depend on the answer, or end.",
+        "",
+        "Every choice you make is recorded with the decide command the hooks gave you at the start of "
+        "your session: say what you chose and why. If you made anything smaller than what was asked "
+        "(a feature skipped, a case not handled, a check not run), record it too, with --left-out.",
+    ]
+    return "\n".join(lines) + "\n"
