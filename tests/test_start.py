@@ -23,19 +23,21 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 import pytest
 
 from conftest import unsigned_team_kinds
-from gatekeeper import cli, client, copy as copy_mod, hooks, keys, passkeys, slips, start
+from gatekeeper import cli, client, copy as copy_mod, hooks, keys, launcher, passkeys, slips, start
 from gatekeeper.copy import Copy
 
 REPO = Path(__file__).resolve().parent.parent
 START = REPO / "start"
 PASSPHRASE = "test passphrase for start"
 PERSON = "maya"
-SETTINGS = Path(".claude") / "settings.local.json"
+SETTINGS = hooks.SHARED_SETTINGS   # the shared file `start` writes in the main working folder
+LAUNCHER = hooks.LAUNCHER_PATH
 ENV = {**os.environ, "DO_NOT_TRACK": "1"}
 
 
@@ -188,6 +190,11 @@ class World:
         self.default_home = True
 
     default_home = False
+
+    @property
+    def kit_file(self):
+        """This clone's kit file, inside the git common folder."""
+        return hooks.common_dir(self.project) / launcher.KIT_NAME
 
     @property
     def args(self):
@@ -649,13 +656,24 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     assert client.call(world.copy_dir, {"op": "ping"}, timeout=30) == {"ok": True, "pong": True, "copy": "maya-laptop"}
     assert world.get("/api/changes")[0] == 200
     assert start.command_of(pids["up"]).count("gatekeeper up") == 1
-    for folder in (world.project, world.second):
-        text = (folder / SETTINGS).read_text()
-        assert "gatekeeper.hooks run" in text and "--mode tell" in text and str(world.copy_dir) in text
-        assert f"--person {PERSON}" in text
+    text = (world.project / SETTINGS).read_text()   # the shared file: no laptop path, mode, copy or person in it
+    assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in text and str(world.copy_dir) not in text and "--mode" not in text
+    assert (world.project / LAUNCHER).is_file() and not (world.second / SETTINGS).exists()
+    kit = hooks.read_kit(world.project)   # this clone's kit file names this copy, person and mode
+    assert kit["RELATE_COPY"] == str(world.copy_dir.resolve()) and kit["RELATE_MODE"] == "tell" and kit["RELATE_PERSON"] == PERSON
+    assert hooks.read_kit(world.second) == kit
+    flat_out = " ".join(out.split())   # the commit note, once, with the real file names and the why
+    assert flat_out.count("Commit these files in") == 1
+    assert f"Commit these files in {world.project}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}." in flat_out
+    assert "so every working folder made from a commit that has them gets the hooks" in flat_out
+    assert "folders on older commits are told once those folders take the commit" in flat_out
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=world.project, capture_output=True,
+                          text=True).stdout.count("?? .claude") == 1   # written, not committed for the person
+    assert subprocess.run(["git", "log", "--oneline"], cwd=world.project, capture_output=True,
+                          text=True).stdout.count("\n") == 1
     words = closing(out)
     for part in (f"{origin}/", f"process id {pids['up']}", f"process id {pids['page']}", str(world.copy_dir),
-                 "2 of 2 working folders", "in tell mode", "--stop", "gatekeeper.hooks claim", "PART_ID",
+                 "1 of 2 working folders", "not covered yet", str(world.second), "in tell mode", "--stop", "gatekeeper.hooks claim", "PART_ID",
                  "recorded only after it has taken a task", "run the same command again"):
         assert part in words, part
     assert str(world.copy_dir) in words.split("claim", 1)[1]
@@ -675,7 +693,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
 
     # -- a second run asks nothing and changes nothing --
     watched = [world.home / "start.json", world.copy_dir / "copy.toml", world.copy_dir / "kinds.toml",
-               world.project / SETTINGS, world.second / SETTINGS, world.home / "pageserver.json"]
+               world.project / SETTINGS, world.project / LAUNCHER, world.kit_file, world.home / "pageserver.json"]
     before_files = {str(p): p.read_bytes() for p in watched}
     before_slips = tree(world.copy_dir / "slips")
     before_keys = tree(copy.keys_dir)
@@ -684,6 +702,7 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     code, again = r.finish(timeout=90)   # a prompt would hang here: nobody types
     assert code == 0, again
     assert "passphrase" not in again.lower() and "Started" not in again and "Signed" not in again
+    assert "Commit these files" not in again and "Installed the hooks" not in again   # nothing changed: nothing said
     assert "write and sign the idea's first version" in words   # nothing signed yet at the first run
     assert "first version" not in closing(again) and "ready for the next change" in closing(again)
     assert closing(again).replace(start.next_step_line(True), start.next_step_line(False)) == words
@@ -728,8 +747,61 @@ def test_first_run_ready_to_sign_then_run_twice_stop_and_restart(world):
     assert set(new) == {"page", "up"} and new["up"] != pids["up"] and new["page"] != pids["page"]
     assert f"{origin}/" in restarted and f"process id {new['up']}" in restarted
     assert world.get("/api/changes")[1]["changes"][0]["id"] == draft["id"]   # the signed version is still there
-    assert {str(p): p.read_bytes() for p in (world.home / "start.json", world.project / SETTINGS)} == {
-        str(p): before_files[str(p)] for p in (world.home / "start.json", world.project / SETTINGS)}
+    keep = (world.home / "start.json", world.project / SETTINGS, world.project / LAUNCHER, world.kit_file)
+    assert {str(p): p.read_bytes() for p in keep} == {str(p): before_files[str(p)] for p in keep}
+
+
+# ---- a working folder made after `start` -------------------------------------------------------------
+
+from test_always_on import ups  # noqa: E402,F401  (the `ups` fixture)
+from test_changes import MAYA, first  # noqa: E402
+from test_hooks import SESSION, agent_id, cli as hooks_cli, git as hooks_git, rows as hooks_rows, sign as hooks_sign  # noqa: E402
+from test_hooks import start as hooks_start, world as hooks_world  # noqa: E402,F401
+from test_shared_hooks import claude_start, commands, commit_all, repo_with_commit, run_command  # noqa: E402
+
+
+def test_a_working_folder_made_after_start_and_a_commit_is_covered_and_a_rerun_changes_nothing(hooks_world, ups, capsys):
+    world = hooks_world
+    up = hooks_start(world, ups)
+    hooks_sign(world, up, first())
+    repo = repo_with_commit(world.tmp)
+    kit_home = types.SimpleNamespace(copy=world.laptop)
+    state = {"codex_hooks": "no"}
+    rows = start.hooks_step(repo, kit_home, state, MAYA, "tell")
+    said = " ".join(capsys.readouterr().out.split())
+    assert said.count("Commit these files in") == 1
+    assert f"Commit these files in {repo.resolve()}: {hooks.LAUNCHER_PATH}, {hooks.SHARED_SETTINGS}." in said
+    assert "so every working folder made from a commit that has them gets the hooks" in said and "Nothing is committed for you" in said
+    assert [r["installed"] for r in rows] == [True]
+    assert hooks_git("status", "--porcelain", "--untracked-files=all", cwd=repo).count("\n") == 2   # the two files, uncommitted
+    # the shared files hold no laptop path, mode, copy or person
+    shared_text = (repo / hooks.SHARED_SETTINGS).read_text()
+    assert all(x not in shared_text for x in (str(world.laptop), MAYA, "tell", sys.executable))
+    commit_all(repo)
+    # a rerun with everything in place changes nothing and says nothing
+    files = [repo / hooks.LAUNCHER_PATH, repo / hooks.SHARED_SETTINGS, hooks.common_dir(repo) / launcher.KIT_NAME]
+    before = {str(f): f.read_bytes() for f in files}
+    start.hooks_step(repo, kit_home, dict(state), MAYA, "tell")
+    assert capsys.readouterr().out == "" and {str(f): f.read_bytes() for f in files} == before
+    assert hooks_git("status", "--porcelain", cwd=repo).strip() == ""
+    # a mode change rewrites only the kit file
+    start.hooks_step(repo, kit_home, dict(state), MAYA, "record")
+    out = capsys.readouterr().out
+    assert "Commit these files" not in out and hooks_git("status", "--porcelain", cwd=repo).strip() == ""
+    assert "RELATE_MODE='record'" in files[2].read_text()
+    start.hooks_step(repo, kit_home, dict(state), MAYA, "tell")
+    capsys.readouterr()
+    # THEN a working folder is made: nothing else is done, and it is covered
+    later = world.tmp / "later"
+    hooks_git("worktree", "add", "-q", "-b", "later", str(later), cwd=repo)
+    status = hooks_cli("status", str(repo), cwd=repo).stdout
+    assert f"{later.resolve()}: covered by Claude Code: the shared files with this clone's kit file" in status
+    assert [r["installed"] for r in start.hook_rows(repo)] == [True, True]
+    command = commands(later, hooks.SHARED_SETTINGS)["SessionStart"]
+    ran = run_command(command, later, claude_start(SESSION, later))
+    assert ran.returncode == 0 and ran.stderr == "", ran.stderr
+    assert hooks_rows(world, "MATCH (a:Agent {id: $a}) RETURN a.name AS name, a.tool AS tool", a=agent_id(world)) == [
+        {"name": f"later {SESSION[:8]}", "tool": "claude-code"}]
 
 
 # ---- a "no" to the fingerprint ---------------------------------------------------------------------------------
@@ -1095,7 +1167,8 @@ def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit
     out = first_run(world, passkeys.SoftwarePasskey())
     sub = world.project / "sub"
     sub.mkdir()
-    watched = [world.home / "start.json", world.home / "pageserver.json", world.project / SETTINGS, world.second / SETTINGS]
+    watched = [world.home / "start.json", world.home / "pageserver.json", world.project / SETTINGS, world.project / LAUNCHER,
+               world.kit_file]
     before, before_tree, pids = ({str(p): p.read_bytes() for p in watched}, tree(world.fake_home, without_up_clock=True),
                                  world.pids())
     for folder in (sub, world.second):

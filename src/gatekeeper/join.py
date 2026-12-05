@@ -789,11 +789,13 @@ def cmd_join(args) -> int:
     if up is None:
         up = start.start_up(home, copy, helper)
         say(f"Started up for {helper} (process id {up}).")
-    rows = start.hook_rows(project)
-    if not start.hooks_in_place(rows, home.copy, person, mode):
-        start.install_hooks(project, home.copy, person, mode)
+    if not start.hooks_in_place(project, home.copy, person, mode):
+        changed = start.install_hooks(project, home.copy, person, mode)
         rows = start.hook_rows(project)
-        say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
+        say(f"Installed the hooks: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+        for line in start.commit_note(hooks.worktrees(project)[0], changed):
+            say(line)
+    rows = start.hook_rows(project)
 
     for line in say_back_words(project):
         say(line)
@@ -803,7 +805,9 @@ def cmd_join(args) -> int:
     say(f"Ready. The machine {name} has joined the team's record for {person}.")
     say(f"  The copy folder: {home.copy}")
     say(f"  up (gatekeeper): running, process id {up}")
-    say(f"  Hooks:           {have} of {len(rows)} working folders of {project}, in {mode} mode")
+    say(f"  Hooks:           {have} of {len(rows)} working folders of {project} covered now, in {mode} mode")
+    for line in start.uncovered_lines(rows):
+        say(line)
     say(f"  Logs:            {home.logs}")
     say(f"To stop it (from any folder): {stop}")
     return 0

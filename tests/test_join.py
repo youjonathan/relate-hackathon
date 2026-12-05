@@ -389,9 +389,12 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     assert str(world.jh.copy) in out and "in tell mode" in out and "--stop" in out
     up_pid = start.up_pid(world.jh.copy)
     assert up_pid is not None and f"process id {up_pid}" in out
-    settings = (world.joiner_project / ".claude" / "settings.local.json").read_text()
-    assert "gatekeeper.hooks run" in settings and "--mode tell" in settings and "--person maya" in settings
-    assert str(world.jh.copy) in settings
+    settings = (world.joiner_project / hooks.SHARED_SETTINGS).read_text()   # the shared file: nothing of this laptop in it
+    assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in settings and str(world.jh.copy) not in settings and "--mode" not in settings
+    assert (world.joiner_project / hooks.LAUNCHER_PATH).is_file()
+    kit = hooks.read_kit(world.joiner_project)
+    assert kit["RELATE_COPY"] == str(world.jh.copy.resolve()) and kit["RELATE_MODE"] == "tell" and kit["RELATE_PERSON"] == "maya"
+    assert " ".join(out.split()).count("Commit these files in") == 1   # the project has no committed shared files yet
     book, errors = copy_mod.load_slipbook(joiner_copy)
     assert errors == [] and book.current(NEW_COPY + "-helper") is not None
     assert book.current(OWNER_COPY + "-helper") is not None and book.current("maya").is_person
@@ -426,7 +429,8 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     code_, out = jn2.finish(timeout=120)
     assert code_ == 0 and "Ready." in out and "Started up" not in out and f"process id {up_pid}" in out, out
     assert start.up_pid(world.jh.copy) == up_pid
-    assert (world.joiner_project / ".claude" / "settings.local.json").read_text() == settings
+    assert (world.joiner_project / hooks.SHARED_SETTINGS).read_text() == settings
+    assert "Commit these files" not in out and "Installed the hooks" not in out
     assert watched() == before
 
     # join --stop stops this machine's up and nothing else
@@ -659,3 +663,36 @@ def test_the_default_home_and_default_key_land_in_a_temporary_folder(world, home
     flat = " ".join(out.split())
     assert code == 1 and str(world.fake_home) in flat and "nothing was started with this --home" in flat, out
     assert not (world.fake_home / ".config").exists()
+
+
+def test_a_clone_that_already_has_the_committed_shared_files_gets_only_its_kit_file(tmp_path):
+    """join's hooks step (`start.hooks_in_place`, then `start.install_hooks`) on a second machine's clone."""
+    def git(*a, cwd):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", *a], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    (copy_dir / "copy.toml").write_text('name = "maya-m2"\n')
+    other = tmp_path / "other-copy"
+    other.mkdir()
+    (other / "copy.toml").write_text('name = "owner-m1"\n')
+    first = tmp_path / "first-machine"
+    first.mkdir()
+    git("init", "-q", "-b", "main", cwd=first)
+    (first / "a.txt").write_text("a\n")
+    git("add", ".", cwd=first)
+    git("commit", "-q", "-m", "one", cwd=first)
+    start.install_hooks(first, other, "owner", "tell")   # the first machine's install, committed
+    git("add", "-A", cwd=first)
+    git("commit", "-q", "-m", "hooks", cwd=first)
+    clone = tmp_path / "clone"
+    git("clone", "-q", str(first), str(clone), cwd=tmp_path)
+    committed = {rel: (clone / rel).read_bytes() for rel in (hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS)}
+    assert not start.hooks_in_place(clone, copy_dir, "maya", "tell")   # no kit file in this clone yet
+    assert start.install_hooks(clone, copy_dir, "maya", "tell") == []   # no shared file written or changed
+    assert {rel: (clone / rel).read_bytes() for rel in committed} == committed
+    assert git("status", "--porcelain", cwd=clone).strip() == ""
+    kit = hooks.read_kit(clone)
+    assert kit["RELATE_COPY"] == str(copy_dir.resolve()) and kit["RELATE_PERSON"] == "maya"
+    assert start.hooks_in_place(clone, copy_dir, "maya", "tell")
+    assert start.commit_note(clone, []) == []   # so nothing is said about committing
