@@ -39,7 +39,7 @@ def project(world):
     return top, sub
 
 
-def chook(world, event, mode="tell", session=CS, extra=None, cwd=None, program=True):
+def chook(world, event, mode="tell", session=CS, extra=None, cwd=None, program=True, env=None):
     """One Codex hook moment: the JSON on stdin, run in the session's cwd. (parsed stdout or None, exit code, stderr)."""
     cwd = cwd or project(world)[1]
     data = {"session_id": session, "transcript_path": "/x/rollout.jsonl", "cwd": str(cwd), "hook_event_name": event,
@@ -50,7 +50,7 @@ def chook(world, event, mode="tell", session=CS, extra=None, cwd=None, program=T
         data.pop("tool_response", None)
     argv = [sys.executable, "-m", "gatekeeper.hooks", "run", "--copy", str(world.laptop), "--mode", mode,
             "--person", MAYA] + (["--program", "codex"] if program else [])
-    done = subprocess.run(argv, input=json.dumps(data), capture_output=True, text=True, cwd=cwd, env=ENV, timeout=120)
+    done = subprocess.run(argv, input=json.dumps(data), capture_output=True, text=True, cwd=cwd, env={**ENV, **(env or {})}, timeout=120)
     out = json.loads(done.stdout) if done.stdout.strip() else None
     return out, done.returncode, done.stderr
 
@@ -756,3 +756,90 @@ def test_shell_start_times_older_than_an_hour_are_dropped(world, ups):
     path.write_text(json.dumps(data))
     shell_pre(world, "call-new")
     assert sorted(json.loads(path.read_text())["shell"]) == ["call-new", "fresh"]
+
+
+# ---- fix round 2 ---------------------------------------------------------------------------
+
+def test_a_shell_call_records_at_most_fifty_files_and_only_regular_files(world, ups):
+    top, sub = project(world)
+    up, _ = begin(world, ups)
+    work = work_of(world)["work"]
+    shell_pre(world, "call-big")
+    (top / "bulk").mkdir()
+    for n in range(60):
+        (top / "bulk" / f"f{n:02d}.txt").write_text("x")
+    nested = top / "nested"
+    nested.mkdir()
+    git("init", "-q", "-b", "main", cwd=nested)  # git shows an untracked nested repo as `nested/`
+    (nested / "inside.txt").write_text("x")
+    out, code, err = shell_post(world, "call-big")
+    assert code == 0 and out is None
+    recorded = files_of(world, work)
+    assert recorded == [f"bulk/f{n:02d}.txt" for n in range(50)]  # the first 50 in git's order; not "nested"
+    assert "10 more files" in err and "skipped" in err
+
+
+def test_a_shell_call_does_not_make_git_write_the_index(world, ups):
+    import os
+    import time
+    top, sub = project(world)
+    up, _ = begin(world, ups)
+    (top / "tracked.txt").write_text("v1")
+    git("add", "tracked.txt", cwd=top)
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "t", cwd=top)
+    work = work_of(world)["work"]
+    shell_pre(world, "call-idx")
+    (top / "tracked.txt").write_text("v2")
+    (top / "tracked.txt").write_text("v1")  # the same content again: a plain `git status` would refresh the index
+    os.utime(top / "tracked.txt", (time.time() + 5, time.time() + 5))
+    before = (top / ".git" / "index").stat().st_mtime_ns
+    shell_post(world, "call-idx")
+    assert (top / ".git" / "index").stat().st_mtime_ns == before
+    assert files_of(world, work) == []  # unchanged content is not "modified"
+
+
+def _why(n):
+    return [{"way": "shared file", "file": f"src/file{i}.py", "dropped_titles": ["Drag-to-swap"]} for i in range(n)]
+
+
+def entry_with(n_files, sentence="Volunteers sign up by text message."):
+    return {"id": "version-laptop-v2", "signer": "maya", "at": "2026-12-05T11:02:00Z", "sentence": sentence,
+            "heard": False, "answer": "warning", "why": _why(n_files), "dropped": [{"id": "c", "title": "Calendar view"}]}
+
+
+def test_codex_shows_at_most_five_shared_file_reasons_and_cuts_middle_facts_over_the_cap(world, monkeypatch):
+    entry = entry_with(40)
+    claude = hooks.version_facts(entry, "agent", world.laptop, CS)
+    codex = hooks.version_facts(entry, "agent", world.laptop, CS, codex=True)
+    assert claude.count('its work changed "src/file') == 40 and "more shared files" not in claude  # Claude Code's text is as it was
+    assert codex.count('its work changed "src/file') == 5 and "and 35 more shared files" in codex
+    assert len(codex) < 2500 and codex.splitlines()[-1].startswith("This helper's own reading of this change")
+    # the same entry on Claude Code's path is byte for byte what it was without the new argument
+    assert claude == hooks.version_facts(entry, "agent", world.laptop, CS, codex=False)
+    # over the cap: middle facts go; the opening sentence, the signed sentence and the say-back statement stay
+    monkeypatch.setattr(hooks, "CODEX_CONTEXT_MAX", 1400)
+    cut = hooks.version_facts(entry_with(40, "Words " * 100), "agent", world.laptop, CS, codex=True)
+    lines = cut.splitlines()
+    assert len(cut) <= 1400
+    assert lines[0] == hooks.opening_text(entry_with(40)) and lines[1].startswith("Signed sentence from Maya, word for word:")
+    assert lines[-1].startswith("This helper's own reading of this change") and "A change is current" not in cut
+
+
+def test_a_copy_path_with_a_home_marker_is_expanded_before_the_hook_compares_it(world, ups, tmp_path):
+    up, _ = begin(world, ups, claim=None)
+    home = tmp_path / "homedir"
+    home.mkdir()
+    (home / "copylink").symlink_to(world.laptop)
+    line = (f"{sys.executable} -m gatekeeper.hooks claim --copy ~/copylink --session {CS} --choice {CHOICE_MATCH} \"via home\"")
+    out, code, err = chook(world, "PreToolUse", extra=bash(line), env={"HOME": str(home)})
+    text, rc = printed(out)
+    assert rc == 0 and "Recorded the task" in text, (out, err)
+    # and a working folder named with the marker is compared the same way
+    top, sub = project(world)
+    (home / "projlink").symlink_to(top)
+    line2 = line.replace('"via home"', '"again"') + " --folder ~/projlink"
+    out, _, _ = chook(world, "PreToolUse", extra=bash(line2), env={"HOME": str(home)})
+    assert out["hookSpecificOutput"]["permissionDecision"] in ("allow", "deny")
+    elsewhere = line.replace('"via home"', '"x"').replace("--copy ~/copylink", "--copy ~/nowhere")
+    out, _, _ = chook(world, "PreToolUse", extra=bash(elsewhere), env={"HOME": str(home)})
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
