@@ -20,12 +20,17 @@ REFUSED_MARKS = ("Operation not permitted", "deny(1)")  # what the sandbox's ref
 FALLBACK_IDENTITY = ("-c", f"user.name={layout.DISPLAY}", "-c", "user.email=all-nighter@localhost")
 
 
+COMMITTING = ("commit", "merge", "revert", "cherry-pick", "rebase", "am", "pull", "stash")
+
+
 def _git(folder: Path, *args: str, identity: bool = False) -> subprocess.CompletedProcess:
     """A git command in `folder`, with no hook of the folder's running (`core.hooksPath=/dev/null`: a
-    helper can write its own) and no login in the environment."""
+    helper can write its own) and no login in the environment. A command that makes a commit (a merge, even
+    with `--no-commit`, a revert and the like) uses the run's fallback name and email when git has none."""
     env = safety.git_env()
     pre = ()
-    if identity:
+    verbs = [a for a in args if not a.startswith("-") and "=" not in a][:1]
+    if identity or (verbs and verbs[0] in COMMITTING):
         have = all(subprocess.run(safety.git_args("-C", str(folder), "config", key), capture_output=True,
                                   text=True, env=env).stdout.strip() for key in ("user.name", "user.email"))
         pre = () if have else FALLBACK_IDENTITY

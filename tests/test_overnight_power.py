@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 
@@ -57,8 +58,18 @@ def test_boot_time_parse_and_real(monkeypatch):
     assert power.boot_time() == 1795941204.5
     monkeypatch.setattr(power, "_boot_text", lambda: "junk")
     assert power.boot_time() is None
-    monkeypatch.undo()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="`sysctl kern.boottime` is a macOS tool")
+def test_boot_time_real(monkeypatch):
+    monkeypatch.undo()  # the fixture below stands in for the tool: this test reads the real one
     assert isinstance(power.boot_time(), float)
+
+
+def test_boot_time_is_none_where_the_tool_is_missing(monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr(power.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("sysctl")))
+    assert power.boot_time() is None
 
 
 def test_heartbeat_lines(run, monkeypatch):
@@ -203,3 +214,13 @@ def test_the_pmset_log_is_read_only_when_there_is_a_gap(run, monkeypatch):
     assert reads == [1]
     assert rep["gaps"][0]["pmset"] == [{"at": "2026-12-05T10:10:00Z",
                                         "line": "2026-12-05 02:10:00 -0800 Sleep   \tEntering Sleep state"}]
+
+
+def test_start_caffeinate_is_none_where_the_tool_is_missing(monkeypatch):
+    monkeypatch.setattr(power, "CAFFEINATE", "/nonexistent/caffeinate")
+    assert power.start_caffeinate(os.getpid()) is None
+
+
+def test_the_power_questions_are_none_where_pmset_is_missing(monkeypatch):
+    monkeypatch.setattr(power.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("pmset")))
+    assert power.on_battery() is None
