@@ -445,7 +445,7 @@ def test_a_project_with_no_origin_or_an_origin_with_a_login_stops_with_one_plain
     assert code == 1 and out.strip().count("\n") == 0 and "no `origin` remote" in out and "Nothing was made" in out, out
     git("remote", "add", "origin", "https://maya:secret-token@example.invalid/team/repo.git", cwd=world.project)
     code, out = world.run().finish(timeout=90)
-    assert code == 1 and out.strip().count("\n") == 0 and "holds a login or a password" in out, out
+    assert code == 1 and out.strip().count("\n") == 0 and "holds a password or a token" in out, out
     assert "secret-token" not in out and not world.home.exists() and not world.key.exists()
 
 
@@ -527,3 +527,19 @@ def test_start_github_in_git_mode_refuses_before_any_key_is_read(monkeypatch, ty
     monkeypatch.setattr(githubkeys, "read_relate_keys", lambda login: [])
     with pytest.raises(start.StartError, match="has no Relate key"):
         start.github_slip_job(None, Path("/nonexistent"), "noor", "noor", None, None)
+
+
+def test_a_plain_username_in_the_address_is_dropped_and_a_password_or_token_is_refused():
+    assert start.check_git_address("https://maya@github.com/team/pantry-weekend.git") == "https://github.com/team/pantry-weekend.git"
+    assert start.check_git_address("https://github.com/team/repo") == "https://github.com/team/repo"
+    assert start.check_git_address("git@github.com:team/repo.git") == "git@github.com:team/repo.git"
+    for bad in ("https://maya:secret@github.com/team/repo.git", "https://:ghp_token@github.com/x/y", "git://u@host/x"):
+        with pytest.raises(start.StartError, match="password or a token") as e:
+            start.check_git_address(bad)
+        assert "secret" not in str(e.value) and "ghp_token" not in str(e.value)
+    assert start.same_repo("https://maya@example.org/t/r.git", "https://example.org/t/r")
+
+
+def test_an_origin_with_a_username_is_kept_without_it(world):
+    git("remote", "set-url", "origin", "https://maya@example.invalid/team/repo.git", cwd=world.project)
+    assert start.project_origin(world.project) == "https://example.invalid/team/repo.git"

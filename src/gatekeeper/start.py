@@ -735,8 +735,9 @@ def check_git_address(url: str) -> str:
     if not url or url.startswith("-") or re.search(r"[\s\x00-\x1f]", url):
         raise StartError("the repo address is not one this can use (empty, or with spaces or a leading dash); "
                          "nothing was made")
+    url = re.sub(r"(?i)\A(https?://)[^/@:]+@", r"\1", url)   # a plain username is dropped: the person's own git login is used
     if re.match(r"(?i)(https?|git|ftp)://[^/]*@", url) or re.match(r"(?i)ssh://[^/@]*:[^/@]*@", url):
-        raise StartError("the repo address holds a login or a password (user@ or user:token@); the bridge uses "
+        raise StartError("the repo address holds a password or a token (user:token@); the bridge uses "
                          "your own git login, so set the project's origin to the plain address and run again. "
                          "Nothing was made")
     return url
@@ -747,7 +748,7 @@ def repo_key(url: str) -> str:
     lowercase OWNER/REPO, any other by its path or text without a trailing `.git` or slash."""
     if (repo := repo_of_url(url)) is not None:
         return "github.com/" + repo.lower()
-    text = url.strip()
+    text = re.sub(r"(?i)\A(https?://)[^/@:]+@", r"\1", url.strip())
     if text.startswith("file://"):
         text = text[len("file://"):]
     if text.startswith("/"):
