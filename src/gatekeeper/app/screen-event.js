@@ -601,6 +601,11 @@
     ((S.ans.answers && S.ans.answers.marks) || []).forEach(function (m) { if (fits(m[0], m[1])) set[markKey(m[0], m[1])] = [m[0], m[1]]; });
     return set;
   }
+  function leftOutMarks() {   // the current answers list's marks that no longer fit, named: Confirm does not carry them into the new list
+    var out = [];
+    ((S.ans.answers && S.ans.answers.marks) || []).forEach(function (m) { if (!fits(m[0], m[1])) out.push('“' + titleOf(m[0]) + '” answering or showing “' + titleOf(m[1]) + '”'); });
+    return out;
+  }
   // The newest report (for the idea on screen) with the marks it drafted, as { rows: [{ key, thing, target, why, fits, signed }] }, or null.
   function crewMarks() {
     if (!S || !S.ans || !App.switchOn('research') || !S.research || !Array.isArray(S.research.runs)) return null;
@@ -645,6 +650,8 @@
         (r.fits ? '' : '<div class="ev-det ev-warn ev-cwhy">This part, step, line or item is no longer there, so this mark is left out.</div>') + '</div>';
     });
     h += '</div>';
+    var left = leftOutMarks();
+    if (left.length) h += '<div class="s12 t3 ev-note">' + esc(plural(left.length, 'earlier mark', 'earlier marks')) + ' left out of the new list because the part, step, line or item is no longer there: ' + esc(left.join('; ')) + '.</div>';
     if (merged.length > MAX_MARKS) h += '<div class="note ev-warn">An answers list holds at most ' + MAX_MARKS + ' marks.</div>';
     if (cm.done) h += '<div class="s12 t2 ev-note">Signed. The ticked marks are now in the answers list.</div>';
     if (cm.passkey) { var w = App.signWords(); h += '<div class="note ev-warn">' + esc(w.none) + '</div>'; }

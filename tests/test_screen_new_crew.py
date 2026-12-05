@@ -65,11 +65,12 @@ def test_the_draft_request_carries_exactly_what_is_shown_after_an_edit(tmp_path)
     assert body["based_on"] == ["note-b", "note-c"]
 
 
-def test_a_part_that_is_no_longer_live_is_left_out_with_one_plain_line(tmp_path):
+def test_a_part_that_is_gone_or_nested_is_left_out_with_the_true_line_for_each(tmp_path):
     s = flat(run(crew(1), tmp_path)["screen"])
     # Drag-to-swap is live but nested under Calendar view, which a change cannot drop on its own
-    assert "Old part and Drag-to-swap are no longer a live part of the product, so they are left out of this change." in s
-    assert s.count("no longer a live part") == 1
+    assert "Old part is no longer a live part of the product, so it is left out of this change." in s
+    assert "Drag-to-swap is part of Calendar view and is dropped with it, not on its own." in s
+    assert s.count("no longer a live part") == 1 and "Drag-to-swap is no longer" not in s and "Drag-to-swap are" not in s
     body = drafts_posts(run(crew(1, [click("review")]), tmp_path))[0]["body"]
     assert body["goes"] == ["choice-cal"] and "based_on" not in body   # the unlisted note is not sent
 
