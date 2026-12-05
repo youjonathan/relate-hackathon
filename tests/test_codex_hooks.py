@@ -20,10 +20,11 @@ from gatekeeper import hooks
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first, second
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, cli, files_of, git, make_repo, rows, sign,  # noqa: F401
-                        start, world)
+                        start, world, write_tool)
+from test_hooks import claim as claude_claim, folder_of as claude_folder, hook as claude_hook
 
 CS = "cdx00001-aaaa-bbbb-cccc-222222222222"  # a Codex session id
-CS2 = "cdx00001-dddd-eeee-ffff-333333333333"  # another, whose first 8 characters match (same Agent name)
+CS2 = "cdx00002-dddd-eeee-ffff-222222222222"  # another, whose last 8 characters match (same Agent name)
 REPO = Path(__file__).resolve().parent.parent
 
 
@@ -116,7 +117,7 @@ def test_session_start_registers_a_codex_agent_and_names_the_claim_command_with_
     up, out = begin(world, ups, claim=None)
     me = rows(world, "MATCH (a:Agent {id: $a}) OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
                      "RETURN a.name AS name, a.tool AS tool, p.name AS person", a=agent())
-    assert me == [{"name": f"proj {CS[:8]}", "tool": "codex", "person": MAYA}], me  # named for the git top, not the cwd
+    assert me == [{"name": f"proj {CS[-8:]}", "tool": "codex", "person": MAYA}], me  # named for the git top, not the cwd
     text = context(out)
     assert out["hookSpecificOutput"]["hookEventName"] == "SessionStart"
     line = [l for l in text.splitlines() if "-m gatekeeper.hooks claim" in l][0]
@@ -258,7 +259,7 @@ def test_stop_blocks_with_the_facts_once_and_then_says_nothing(world, ups):
     assert block.replace(CS, "S") == prompt.replace(CS2, "S")
 
 
-def test_stop_in_record_mode_says_nothing_and_a_stop_in_stop_mode_blocks_only_what_is_unheard(world, ups):
+def test_stop_in_record_mode_says_nothing_and_hears_nothing(world, ups):
     up, _ = begin(world, ups, mode="record")
     sign(world, up, second())
     assert chook(world, "Stop", "record")[0] is None
@@ -287,6 +288,9 @@ def test_stop_mode_refuses_a_stopped_helper_with_the_same_reason_text_and_lets_a
     kept = "cdx00001-9999-9999-9999-999999999999"
     chook(world, "SessionStart", "stop", kept, {"source": "startup"})
     assert claim_cmd(world, CHOICE_MATCH, "kept task", kept).returncode == 0
+    # a Claude Code helper on the same stopped part, to compare the two reasons
+    claude_hook(world, "SessionStart", "stop", extra={"source": "startup"})
+    assert claude_claim(world, CHOICE_DRAG, "drag handles").returncode == 0
     sign(world, up, second())
     out, code, _ = chook(world, "PreToolUse", "stop", extra=bash("ls"))
     assert code == 0
@@ -297,9 +301,9 @@ def test_stop_mode_refuses_a_stopped_helper_with_the_same_reason_text_and_lets_a
     assert 'word for word: "Volunteers sign up by text message, not in an app."' in reason
     assert '"Calendar view"' in reason and '"Drag-to-swap"' in reason and "stops this helper" in reason
     assert heard(world)[-1] == "version-laptop-v2"
-    # the Claude Code path words it the same way for the same facts
-    from gatekeeper import hooks as h
-    assert "signed by Maya" in reason and h.plain("x") == "x"
+    # the Claude Code path words the refusal the same way for the same facts
+    cc = claude_hook(world, "PreToolUse", "stop", extra=write_tool(claude_folder(world) / "y.py"))[0]
+    assert cc["hookSpecificOutput"]["permissionDecisionReason"] == reason
     # the helper whose task is kept goes through
     assert chook(world, "PreToolUse", "stop", session=kept, extra=patch("*** Add File: ok.py", "+x"))[0] is None
     # tell mode refuses nothing
@@ -335,8 +339,9 @@ def test_stop_mode_guards_the_codex_settings_the_state_and_the_copy(world, ups):
         bash(f"python -m gatekeeper.hooks claim --copy {world.laptop} --session {CS} --choice {CHOICE_DRAG} \"a task\""),
         bash(f"python -m gatekeeper.hooks say-back --copy {world.laptop} --version v --session {CS} \"one line\""),
     ]
-    for extra in allowed:
-        assert chook(world, "PreToolUse", "stop", extra=extra)[0] is None, extra
+    for extra in allowed:  # passes the guard (a claim or say-back is then done by the hook: "allow")
+        out = chook(world, "PreToolUse", "stop", extra=extra)[0]
+        assert out is None or out["hookSpecificOutput"]["permissionDecision"] == "allow", extra
     assert chook(world, "PreToolUse", "tell", extra=refused[0])[0] is None  # tell guards nothing
 
 
@@ -374,9 +379,10 @@ def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_exclu
     assert merged["model"] == "x"
     assert merged["hooks"]["PostToolUse"][0] == existing["hooks"]["PostToolUse"][0]  # theirs, first
     assert merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]
-    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit"}  # no PreToolUse in tell
+    # PreToolUse in every mode: the hook does the helper's claim and say-back there
+    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "PreToolUse"}
     ours = [g for event in merged["hooks"].values() for g in event if hooks.is_ours(g["hooks"][0])]
-    assert len(ours) == 4 and all("matcher" not in g for g in ours)
+    assert len(ours) == 5 and all("matcher" not in g for g in ours)
     handler = ours[0]["hooks"][0]
     assert handler["type"] == "command" and handler["timeout"] == 30
     assert handler["command"].startswith("PYTHONPATH=") and "DO_NOT_TRACK=1" in handler["command"]
@@ -394,7 +400,7 @@ def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_exclu
     assert json.loads((repo / ".codex" / "hooks.json").read_text()) == merged
     assert install(repo, world, "stop", "--codex").returncode == 0
     again = json.loads((repo / ".codex" / "hooks.json").read_text())
-    assert "PreToolUse" in again["hooks"] and len(again["hooks"]["Stop"]) == 2 and "--mode stop" in again["hooks"]["Stop"][1]["hooks"][0]["command"]
+    assert len(again["hooks"]["PreToolUse"]) == 1 and len(again["hooks"]["Stop"]) == 2 and "--mode stop" in again["hooks"]["Stop"][1]["hooks"][0]["command"]
 
 
 def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_files(world):
@@ -426,8 +432,13 @@ def test_codex_install_refuses_a_file_that_is_not_an_object_and_writes_nothing(w
     assert done.returncode == 1 and "not a JSON object" in done.stderr and "nothing was changed" in done.stderr
     assert not (repo / ".codex").exists() and not (repo / ".claude").exists() and not (other / ".claude").exists()
     assert (other / ".codex" / "hooks.json").read_text() == "[]"
+    # uninstall: a Codex file that cannot be read is reported and never stops the Claude Code removal
+    assert cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo).returncode == 0
     done = cli("uninstall", str(repo), cwd=repo)
-    assert done.returncode == 1 and (other / ".codex" / "hooks.json").read_text() == "[]"
+    assert done.returncode == 0 and "not a JSON object" in done.stdout and "Codex" in done.stdout, (done.stdout, done.stderr)
+    assert (other / ".codex" / "hooks.json").read_text() == "[]"
+    assert json.loads((repo / ".claude" / "settings.local.json").read_text()) == {}
+    assert json.loads((other / ".claude" / "settings.local.json").read_text()) == {}
 
 
 def test_install_without_codex_never_touches_the_codex_folder_and_status_says_so(world):
@@ -499,3 +510,249 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
     assert rows(world, "MATCH (a:Agent) RETURN a.tool AS t") == [{"t": "claude-code"}, {"t": "claude-code"}]
     assert (folder / ".claude" / "relate-hooks").is_dir() and not (folder / ".codex").exists()
     assert "--program" not in hooks.hook_command(world.laptop, "stop", MAYA)
+
+
+# ---- Codex's sandbox: the hook does the helper's claim and say-back -------------------------
+
+def claim_line(world, choice=CHOICE_MATCH, title="the task", session=None):
+    extra = f"--session {session} " if session else ""
+    return (f"PYTHONPATH={REPO}/src {sys.executable} -m gatekeeper.hooks claim --copy {world.laptop} "
+            f"{extra}--choice {choice} \"{title}\"")
+
+
+def printed(out):
+    """Run the rewritten command the way Codex's shell does and give what it prints."""
+    spec = out["hookSpecificOutput"]
+    assert spec["hookEventName"] == "PreToolUse" and spec["permissionDecision"] == "allow", out
+    done = subprocess.run(spec["updatedInput"]["command"], shell=True, capture_output=True, text=True, timeout=30)
+    return done.stdout, done.returncode
+
+
+@pytest.mark.parametrize("mode", ["record", "tell", "stop"])
+def test_the_hook_does_the_claim_and_rewrites_the_command_to_print_the_result(world, ups, mode):
+    up, _ = begin(world, ups, mode=mode, claim=None)
+    out, code, err = chook(world, "PreToolUse", mode, extra=bash(claim_line(world, CHOICE_DRAG, "make the drag handles", CS)))
+    assert code == 0, err
+    text, rc = printed(out)
+    assert rc == 0 and "Recorded the task" in text and "make the drag handles" in text and "3 of 3 steps accepted" in text
+    w = work_of(world)
+    assert w["title"] == "make the drag handles" and w["choice"] == CHOICE_DRAG
+    # the next file edit hangs from that Work, from the state the hook wrote
+    chook(world, "PostToolUse", mode, extra=patch("*** Add File: drag.py", "+x"))
+    assert files_of(world, w["work"]) == ["sub/drag.py"] or files_of(world, w["work"]) == ["drag.py"]
+    # no --session in the command: the hook's own session is the one
+    out, _, _ = chook(world, "PreToolUse", mode, extra=bash(claim_line(world, CHOICE_MATCH, "second task")))
+    assert "Recorded the task" in printed(out)[0]
+    # a part that is not there: the command prints the reason and fails, and records nothing
+    out, _, _ = chook(world, "PreToolUse", mode, extra=bash(claim_line(world, "choice-laptop-nope")))
+    text, rc = printed(out)
+    assert rc == 1 and "no part has the id" in text
+    assert rows(world, "MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work) RETURN count(w) AS n", a=agent()) == [{"n": 2}]
+
+
+def test_the_hook_does_say_back_for_a_version_the_helper_heard(world, ups):
+    up, _ = begin(world, ups)
+    sign(world, up, second())
+    context(chook(world, "UserPromptSubmit", extra={"prompt": "go"})[0])
+    line = (f"{sys.executable} -m gatekeeper.hooks say-back --copy {world.laptop} --version version-laptop-v2 "
+            f"--session {CS} \"it keeps my task\"")
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(line))[0])
+    assert rc == 0 and 'Recorded for version-laptop-v2: "it keeps my task"' in text
+    assert rows(world, "MATCH (:Agent {id: $a})-[:SAID]->(s:SaidBack) RETURN s.line AS l", a=agent()) == [{"l": "it keeps my task"}]
+    # a version it has not heard
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(line.replace("version-laptop-v2", "version-laptop-v9")))[0])
+    assert rc == 1 and "has not heard" in text
+
+
+def test_a_command_for_another_session_or_copy_is_refused_and_other_shell_calls_are_left_alone(world, ups):
+    up, _ = begin(world, ups, claim=None)
+    for mode in ("record", "tell", "stop"):
+        out, _, _ = chook(world, "PreToolUse", mode, extra=bash(claim_line(world, session="somebody-else")))
+        spec = out["hookSpecificOutput"]
+        assert spec["permissionDecision"] == "deny" and "somebody-else" in spec["permissionDecisionReason"]
+        other = claim_line(world).replace(str(world.laptop), str(world.tmp / "other-copy"))
+        assert chook(world, "PreToolUse", mode, extra=bash(other))[0]["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert rows(world, "MATCH (w:Work) RETURN count(w) AS n") == [{"n": 0}]
+    # every other call: no answer in record and tell
+    for mode in ("record", "tell"):
+        for extra in (bash("pytest -q"), bash(f"cat {world.laptop}/copy.toml"), patch("*** Add File: x.py", "+x")):
+            assert chook(world, "PreToolUse", mode, extra=extra)[0] is None
+    # a command that only looks like a claim is not done by the hook
+    assert chook(world, "PreToolUse", "tell", extra=bash(claim_line(world) + "; rm x"))[0] is None
+
+
+def test_a_stopped_helper_is_refused_its_claim_in_stop_mode(world, ups):
+    up, _ = begin(world, ups, mode="stop", claim=CHOICE_DRAG)
+    sign(world, up, second())
+    out, _, _ = chook(world, "PreToolUse", "stop", extra=bash(claim_line(world, CHOICE_MATCH, "new task", CS)))
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert rows(world, "MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work) RETURN count(w) AS n", a=agent()) == [{"n": 1}]
+
+
+# ---- smaller fixes -------------------------------------------------------------------------
+
+def test_leading_spaces_in_a_patch_header_do_not_hide_a_path(world, ups):
+    up, _ = begin(world, ups, mode="stop")
+    work = work_of(world)["work"]
+    spaced = {"tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n  *** Update File: ../.codex/hooks.json\n@@\n-a\n+b\n*** End Patch"}}
+    assert chook(world, "PreToolUse", "stop", extra=spaced)[0]["hookSpecificOutput"]["permissionDecision"] == "deny"
+    ok = {"tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n\t*** Add File: spaced.py\n+x\n*** End Patch"}}
+    chook(world, "PostToolUse", "stop", extra=ok)
+    assert files_of(world, work) == ["sub/spaced.py"]
+
+
+def test_the_codex_shell_guard_names_the_codex_folder_in_any_form_and_patches_ignore_case(world, ups):
+    start(world, ups)
+    refused = [bash("rm -rf .codex"), bash("mv .codex .codex-off"), bash("rm .codex/hooks.*"),
+               bash("cd .codex && sed -i s/a/b/ hooks.json"), bash("cd ../.CODEX && ls"), bash("sed -i s/a/b/ hooks.json"),
+               patch("*** Update File: ../.Codex/Hooks.json", "@@", "-a", "+b"),
+               patch("*** Add File: ../.CODEX/relate-hooks/x.json", "+x"),
+               patch(f"*** Add File: {str(world.laptop).upper()}/x", "+x")]
+    for extra in refused:
+        out, _, _ = chook(world, "PreToolUse", "stop", extra=extra)
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny", extra
+    # what is not about the Codex folder passes, and so does one exact claim
+    for extra in (bash("pytest tests/test_codex_hooks.py -q"), bash("git status"), patch("*** Add File: codex.py", "+x"),
+                  bash(claim_line(world, session=CS))):
+        out, _, _ = chook(world, "PreToolUse", "stop", extra=extra)
+        assert out is None or out["hookSpecificOutput"]["permissionDecision"] == "allow", extra
+
+
+def test_codex_agents_are_named_by_the_last_eight_characters_of_the_session(world, ups):
+    top, sub = project(world)
+    up = start(world, ups)
+    sign(world, up, first())
+    a, b = "01a2460b-cda5-71e0-b0fb-4221c8384a9e", "01a2460b-d01c-7b93-a4c1-0300331519f2"  # started seconds apart
+    for session in (a, b):
+        chook(world, "SessionStart", session=session, extra={"source": "startup"})
+    names = [r["n"] for r in rows(world, "MATCH (a:Agent) RETURN a.name AS n")]
+    assert sorted(names) == sorted([f"proj {a[-8:]}", f"proj {b[-8:]}"]) and len(set(names)) == 2
+    # Claude Code's stay the first 8
+    claude_hook(world, "SessionStart", extra={"source": "startup"})
+    assert f"work {SESSION[:8]}" in [r["n"] for r in rows(world, "MATCH (a:Agent) RETURN a.name AS n")]
+
+
+def test_codex_context_stays_under_six_thousand_characters_and_the_rest_follows(world, ups):
+    up, _ = begin(world, ups)
+    for n in range(7):
+        sign(world, up, first(version=f"version-laptop-w{n}", idea=f"idea-laptop-j{n}", sentence=f"{n} " + "long words " * 130,
+                              adds=[(f"choice-laptop-c{n}", f"version-laptop-w{n}", f"c{n}")]))
+    told = []
+    for _ in range(8):
+        out, _, _ = chook(world, "UserPromptSubmit", extra={"prompt": "x"})
+        if out is None:
+            break
+        assert len(context(out)) < 6000, len(context(out))
+        told.append(context(out))
+    assert len(told) >= 3 and "version-laptop-w6" in told[0]
+    all_text = "\n".join(told)
+    for n in range(7):
+        assert f'"{n} long words' in all_text
+    # the Stop reason is held to the same size
+    for n in range(7, 10):
+        sign(world, up, first(version=f"version-laptop-w{n}", idea=f"idea-laptop-j{n}", sentence=f"{n} " + "long words " * 130,
+                              adds=[(f"choice-laptop-c{n}", f"version-laptop-w{n}", f"c{n}")]))
+    out, _, _ = chook(world, "Stop", extra={"stop_hook_active": False})
+    assert out["decision"] == "block" and len(out["reason"]) < 6000
+
+
+def test_a_folder_with_the_hooks_installed_still_counts_its_sessions_right(world, ups):
+    top, sub = project(world)
+    done = cli("install", str(top), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", "--codex", cwd=top)
+    assert done.returncode == 0, done.stderr
+    assert (top / ".codex" / "relate-hooks" / "install.json").exists()
+    env = {k: v for k, v in ENV.items() if k != hooks.SESSION_ENV}
+    no_session = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(world.laptop), "--choice",
+                                 CHOICE_MATCH, "t"], capture_output=True, text=True, cwd=sub, env=env, timeout=60)
+    assert no_session.returncode == 1 and "no session has started in this working folder yet" in no_session.stderr
+    up = start(world, ups)
+    sign(world, up, first())
+    chook(world, "SessionStart", extra={"source": "startup"})
+    # one session: claim finds it with no --session, and say-back is not told "2 sessions"
+    done = claim_cmd(world, CHOICE_MATCH, "t", with_session=False)
+    assert done.returncode == 0, done.stderr
+    sb = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "say-back", "--copy", str(world.laptop), "--version",
+                         "version-laptop-v1", "a line"], capture_output=True, text=True, cwd=sub, env=env, timeout=60)
+    assert "sessions" not in sb.stderr
+
+
+# ---- files a shell call changes ------------------------------------------------------------
+
+def shell_pre(world, call_id, mode="tell", cwd=None):
+    extra = {"tool_name": "Bash", "tool_use_id": call_id, "tool_input": {"command": "make"}}
+    return chook(world, "PreToolUse", mode, extra=extra, cwd=cwd)
+
+
+def shell_post(world, call_id, mode="tell", cwd=None):
+    extra = {"tool_name": "Bash", "tool_use_id": call_id, "tool_input": {"command": "make"}, "tool_response": "ok\n"}
+    return chook(world, "PostToolUse", mode, extra=extra, cwd=cwd)
+
+
+def test_files_a_shell_call_changed_are_recorded_by_their_modification_time(world, ups):
+    import os
+    import time
+    top, sub = project(world)
+    up, _ = begin(world, ups)
+    work = work_of(world)["work"]
+    (top / ".gitignore").write_text("ignored.log\n")
+    os.utime(top / ".gitignore", (time.time() - 3600, time.time() - 3600))
+    old = top / "old.txt"
+    old.write_text("before")
+    os.utime(old, (time.time() - 3600, time.time() - 3600))  # changed long before the call
+    (top / "tracked.txt").write_text("v1")
+    git("add", "tracked.txt", cwd=top)
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "t", cwd=top)
+    (top / "gone.txt").write_text("x")
+    git("add", "gone.txt", cwd=top)
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "g", cwd=top)
+    shell_pre(world, "call-a")
+    # what the shell command does
+    (top / "new.py").write_text("x")
+    (sub / "deep.py").write_text("x")
+    (top / "tracked.txt").write_text("v2")
+    (top / "ignored.log").write_text("x")
+    (top / "gone.txt").unlink()
+    out, code, err = shell_post(world, "call-a")
+    assert code == 0 and out is None, (out, err)
+    assert files_of(world, work) == ["new.py", "sub/deep.py", "tracked.txt"]  # not old.txt, ignored.log or the deletion
+    # once per Work: the same files in a later call add nothing, and a changed one is not twice
+    shell_pre(world, "call-b")
+    (top / "new.py").write_text("y")
+    shell_post(world, "call-b")
+    assert files_of(world, work) == ["new.py", "sub/deep.py", "tracked.txt"]
+    n = rows(world, "MATCH (:Work {id: $w})-[r:CHANGED]->(:File {path: 'new.py'}) RETURN count(r) AS n", w=work)
+    assert n == [{"n": 1}]
+    # the start time is kept small: gone once the call is over
+    state = json.loads(next((top / ".codex" / "relate-hooks").glob("*.json")).read_text())
+    assert state["shell"] == {}
+
+
+def test_a_shell_call_with_no_start_time_or_no_git_repo_records_nothing(world, ups):
+    import os
+    top, sub = project(world)
+    up, _ = begin(world, ups)
+    work = work_of(world)["work"]
+    (top / "late.py").write_text("x")
+    shell_post(world, "call-never-started")  # the PreToolUse run is missing
+    assert files_of(world, work) == []
+    # a folder that is no git repo: the same session id, another folder, its own Work
+    plain = world.tmp / "plain-folder"
+    plain.mkdir()
+    chook(world, "SessionStart", session=CS2, cwd=plain, extra={"source": "startup"})
+    assert claim_cmd(world, CHOICE_MATCH, "t", CS2, cwd=plain).returncode == 0
+    shell_pre(world, "call-p", cwd=plain)
+    (plain / "x.py").write_text("x")
+    shell_post(world, "call-p", cwd=plain)
+    assert files_of(world, work_of(world, CS2)["work"]) == []
+
+
+def test_shell_start_times_older_than_an_hour_are_dropped(world, ups):
+    import time
+    top, sub = project(world)
+    up, _ = begin(world, ups)
+    path = next((top / ".codex" / "relate-hooks").glob("*.json"))
+    data = json.loads(path.read_text())
+    data["shell"] = {"stale": time.time() - 7200, "fresh": time.time() - 10}
+    path.write_text(json.dumps(data))
+    shell_pre(world, "call-new")
+    assert sorted(json.loads(path.read_text())["shell"]) == ["call-new", "fresh"]

@@ -24,6 +24,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,7 +48,7 @@ CODEX_SETTINGS = Path(".codex") / "hooks.json"
 CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
 CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
-PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
+PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
@@ -57,6 +58,9 @@ SENTENCE_MAX = 1500  # a signed sentence longer than this is cut, and says so
 LIVE_SHOWN = 12
 SAID_MAX = saidback.SAID_MAX  # the most characters in a helper's own line about a change
 CONTEXT_MAX = 9000  # the most characters one hook adds to a helper's context
+SHELL_KEEP = 3600  # seconds a shell call's start time is kept in the session state
+GIT_WAIT = 5.0  # seconds a `git status` for a shell call's changed files may take
+CODEX_CONTEXT_MAX = 6000  # Codex shows only about 2,500 tokens of one hook's text and cuts the rest
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # the events this program is installed for; PreToolUse only in stop mode
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
@@ -125,6 +129,12 @@ def quoted(text) -> str:
 
 def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def short_session(session: str, codex: bool = False) -> str:
+    """The short form of a session id shown in an Agent's name: the first 8 characters (Claude
+    Code), or the last 8 (Codex)."""
+    return session[-8:] if codex else session[:8]
 
 
 def agent_item_id(copy_name: str, session_id: str, agent_id: str = "") -> str:
@@ -547,12 +557,14 @@ class Run:
         self.copy_name = client.copy_name(self.copy) or "copy"
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
         self.key = self.inner or "main"
-        self.agent_name = plain(f"{self.folder.name} {self.session[:8]}" + (f" ({data.get('agent_type') or self.inner[:6]})"
+        # Codex session ids are time-ordered, so their first characters repeat: its Agents use the last 8
+        self.agent_name = plain(f"{self.folder.name} {short_session(self.session, self.codex)}" + (f" ({data.get('agent_type') or self.inner[:6]})"
                                                                            if self.inner else ""), 100)
         self.person_id = None
         with contextlib.suppress(Exception):
             self.person_id = named_id(self.copy, "Person", person)
         self.st: State | None = None
+        self.shell_start: float | None = None
 
     # -- registering the Agent and its Work
     def register(self) -> None:
@@ -674,7 +686,7 @@ class Run:
         for e in entries:
             tell_command = self.says_back(view) and not stop_mode_stopped
             facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session)
-            if used + len(facts) + 2 > CONTEXT_MAX and (told or parts):
+            if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
             told.append(e)
@@ -688,11 +700,51 @@ class Run:
         return text
 
     # -- files
+    def note_shell_start(self) -> None:
+        """Codex: a shell call's start time, kept under its `tool_use_id` (older entries dropped)."""
+        if self.data.get("tool_name") != "Bash" or not self.data.get("tool_use_id"):
+            return
+        t = time.time()
+        starts = {k: v for k, v in self.st.data.get("shell", {}).items() if t - v < SHELL_KEEP}
+        starts[str(self.data["tool_use_id"])] = t
+        self.st.data["shell"] = starts
+
+    def take_shell_start(self) -> float | None:
+        starts = self.st.data.get("shell")
+        if not isinstance(starts, dict) or self.data.get("tool_name") != "Bash":
+            return None
+        return starts.pop(str(self.data.get("tool_use_id")), None)
+
+    def shell_changed(self, start: float | None) -> list[str]:
+        """Files git reports as modified, added or untracked (not ignored) in the working folder whose
+        modification time is at or after the call's start less a second. A deletion cannot be timed
+        and is skipped; no start time, or no git repo, gives none."""
+        if start is None:
+            return []
+        try:
+            out = subprocess.run(["git", "-C", str(self.folder), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                                 capture_output=True, timeout=GIT_WAIT).stdout.decode("utf-8", "surrogateescape")
+        except (OSError, subprocess.SubprocessError):
+            return []
+        found, entries = [], iter(out.split("\0"))
+        for entry in entries:
+            if len(entry) < 4:
+                continue
+            code, path = entry[:2], entry[3:]
+            if code[0] in "RC":
+                next(entries, None)  # a rename's or copy's old path follows
+            if "D" in code:
+                continue
+            with contextlib.suppress(OSError):
+                if (self.folder / path).stat().st_mtime >= start - 1:
+                    found.append(str(self.folder / path))
+        return found
+
     def changed_paths(self) -> list[str]:
         tool, tin = self.data.get("tool_name"), self.data.get("tool_input") or {}
         raw: list[str] = []
-        if self.codex:  # an apply_patch call: the paths in its patch text; a shell call records none
-            raw = patch_paths(tool, tin)
+        if self.codex:  # an apply_patch call: the paths in its patch text; a shell call: what git shows changed in it
+            raw = patch_paths(tool, tin) if tool != "Bash" else self.shell_changed(self.shell_start)
         elif tool in WRITE_TOOLS:
             raw = [p for p in (tin.get("file_path"), tin.get("notebook_path")) if isinstance(p, str)]
         elif tool == "Bash":
@@ -754,18 +806,20 @@ def patch_paths(tool, tin) -> list[str]:
 
 def codex_guard_reason(run: Run) -> str | None:
     """`guard_reason` for Codex: a patch of `.codex/hooks.json`, `.codex/config.toml`, anything under
-    `.codex/relate-hooks/` or the copy folder, and a shell command that names the copy folder, those
-    files, `relate-hooks`, `hooks install`, `hooks uninstall` or `dangerously-bypass-hook-trust`.
-    One exact `claim` or `say-back` command passes."""
+    `.codex/relate-hooks/` or the copy folder (names compared without regard to case), and a shell
+    command that names the copy folder, any `.codex` folder, `hooks.json`,
+    `relate-hooks`, `hooks install`, `hooks uninstall` or `dangerously-bypass-hook-trust`. One exact
+    `claim` or `say-back` command passes."""
     tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
     copy_real = os.path.realpath(run.copy)
     why = ("this call would change the gatekeeper's hook settings or the copy folder, "
            "which the hooks refuse while the switch is on stop")
     if tool in PATCH_TOOLS:
+        copy_low = copy_real.lower()  # the Mac's disk does not tell .Codex from .codex
         for p in patch_paths(tool, tin):
-            path = os.path.realpath(p if os.path.isabs(p) else run.cwd / p)
+            path = os.path.realpath(p if os.path.isabs(p) else run.cwd / p).lower()
             parts = Path(path).parts
-            if path == copy_real or path.startswith(copy_real + os.sep):
+            if path == copy_low or path.startswith(copy_low + os.sep):
                 return why
             if Path(path).parent.name == ".codex" and Path(path).name in ("hooks.json", "config.toml"):
                 return why
@@ -777,9 +831,10 @@ def codex_guard_reason(run: Run) -> str | None:
             return None
         if NEAR_MISS.match(cmd):
             return NEAR_MISS_WHY
-        names = (str(run.copy), copy_real, ".codex/hooks.json", ".codex/config.toml", "relate-hooks",
+        low = cmd.lower()
+        names = (str(run.copy).lower(), copy_real.lower(), ".codex", "hooks.json", "relate-hooks",
                  "hooks install", "hooks uninstall", "dangerously-bypass-hook-trust")
-        if any(n in cmd for n in names):
+        if any(n in low for n in names):
             return why
     return None
 
@@ -851,20 +906,101 @@ NEAR_MISS_WHY = ("this looks like a claim or say-back command but is not one the
                  "(leave out quotes, $ and backslashes)")
 
 
+class CommandParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise HooksError(message)
+
+
+def parse_helper_command(cmd: str):
+    """The sub command (`claim` or `say-back`) and its arguments from one command line that passed
+    `CLAIM_FORM` or `SAY_BACK_FORM`; None when it cannot be read."""
+    try:
+        words = shlex.split(cmd)
+        i = next(n for n, w in enumerate(words[:-2]) if w == "-m" and words[n + 1] == MODULE)
+        sub, rest = words[i + 2], words[i + 3:]
+        p = CommandParser(prog=sub, add_help=False)
+        p.add_argument("--copy", required=True)
+        p.add_argument("--session")
+        p.add_argument("--folder")
+        if sub == "claim":
+            p.add_argument("--choice", required=True)
+            p.add_argument("title")
+        elif sub == "say-back":
+            p.add_argument("--version", required=True)
+            p.add_argument("line")
+        else:
+            return None
+        return sub, p.parse_args(rest)
+    except (ValueError, StopIteration, HooksError):
+        return None
+
+
+def helper_command(run: Run) -> bool:
+    """Whether this call is exactly one `claim` or `say-back` command of a Codex helper (not an inner
+    helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
+    hook, which runs outside it, does the work."""
+    if not run.codex or run.inner or run.data.get("tool_name") != "Bash":
+        return False
+    cmd = str((run.data.get("tool_input") or {}).get("command") or "")
+    return len(cmd) <= FORM_MAX and bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd))
+
+
+def pre_tool(reason: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                   "permissionDecisionReason": reason}}
+
+
+def perform_helper_command(run: Run) -> dict | None:
+    """Do the helper's `claim` or `say-back` here, and answer allow with the command rewritten to
+    print what really happened (`updatedInput`; Codex 0.172.0 runs the rewritten command)."""
+    parsed = parse_helper_command(str(run.data["tool_input"]["command"]))
+    if parsed is None:
+        return None
+    sub, ns = parsed
+    if ns.session and ns.session != run.session:
+        return pre_tool(f"this {sub} command names session {plain(ns.session, 60)}, but the hook runs for session "
+                        f"{plain(run.session, 60)}, so it was not run")
+    if os.path.realpath(ns.copy) != os.path.realpath(run.copy):
+        return pre_tool(f"this {sub} command names a copy other than the one the hooks are set up for, so it was not run")
+    code = 0
+    try:
+        if sub == "claim":
+            name = client.copy_name(run.copy)
+            if name is None:
+                raise HooksError(f"{run.copy} is not a copy folder")
+            lines = claim_in(run.st, run.copy, name, ns.choice, clean_title(ns.title), run.folder, run.session, CODEX_TOOL)
+        else:
+            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session)
+    except HooksError as e:
+        lines, code = [f"error: {e}"], 1
+    command = "printf '%s\\n' " + " ".join(shlex.quote(line) for line in lines) + ("; exit 1" if code else "")
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                   "updatedInput": {"command": command}}}
+
+
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
     if ev == "PreToolUse":
-        if run.mode != "stop":
+        if run.codex:
+            run.note_shell_start()
+        does = helper_command(run)  # Codex: a claim or say-back is done here, in every mode
+        if run.mode != "stop" and not does:
             return None
-        reason = codex_guard_reason(run) if run.codex else guard_reason(run)
+        reason = None
+        if run.mode == "stop":
+            reason = codex_guard_reason(run) if run.codex else guard_reason(run)
+            if reason is None:
+                e = run.stopped()
+                reason = deny_reason(e) if e else None
+                if e and e in run.pending(run.view() or {"versions": {}}):
+                    with contextlib.suppress(Abandon):  # the refusal carried the sentence: it was heard
+                        run.record_heard([e])
         if reason is None:
-            e = run.stopped()
-            reason = deny_reason(e) if e else None
-            if e and e in run.pending(run.view() or {"versions": {}}):
-                with contextlib.suppress(Abandon):  # the refusal carried the sentence: it was heard
-                    run.record_heard([e])
-        if reason is None:
+            if not does:
+                return None
+            with contextlib.suppress(Abandon):
+                return perform_helper_command(run)
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
@@ -873,6 +1009,8 @@ def handle(run: Run) -> dict | None:
     with contextlib.suppress(Abandon):
         run.register()
     if ev == "PostToolUse":
+        if run.codex:
+            run.shell_start = run.take_shell_start()
         with contextlib.suppress(Abandon):
             run.record_files()
     text = run.hear(intro=(ev == "SessionStart"))
@@ -930,55 +1068,66 @@ def find_session(folder, session: str | None, what: str, strict: bool = False) -
     return base, session
 
 
-def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = None) -> list[str]:
-    """Add a Work that SERVES `choice` and that this session's Agent TOOK. Returns the plain
-    lines to print; raises HooksError when it could not."""
+def clean_title(title: str) -> str:
     title = title.strip()
     if not title or len(title) > 200:
         raise HooksError("the task title is empty or longer than 200 characters")
+    return title
+
+
+def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = None) -> list[str]:
+    """Add a Work that SERVES `choice` and that this session's Agent TOOK. Returns the plain
+    lines to print; raises HooksError when it could not."""
+    title = clean_title(title)
     base, session = find_session(folder, session, "the task")
     copy = Path(copy_dir)
     name = client.copy_name(copy)
     if name is None:
         raise HooksError(f"{copy} is not a copy folder")
-    gate = Gate(copy)
     program = program_of(base, session)
     with State(base, session, CODEX_STATE_DIR if program == CODEX_TOOL else STATE_DIR) as st:
-        person = st.data.get("person") or ""
-        run = Run(copy, "record", person, {"session_id": session, "hook_event_name": "claim"}, program)
-        run.folder, run.st = base, st
-        run.agent_name = plain(f"{base.name} {session[:8]}", 100)
-        run.gate = gate
-        try:
-            if not gate.down:
-                answer = gate.call({"op": "choice", "id": choice})
-                if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
-                    restart_note()
-                    found = read_choice(copy, choice)
-                elif answer is not None and not answer.get("ok"):
-                    raise HooksError(f"the gatekeeper could not look for the part: {answer.get('error')}")
-                else:
-                    found = answer is None or bool(answer.get("found"))
-                if not found:
-                    raise HooksError(f"no part has the id {choice}; the task was not recorded")
-            run.register()
-            work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
-            outcomes = [add_item(gate, "Work", work_id, {"title": title}),
-                        add_link(gate, "SERVES", work_id, choice),
-                        add_link(gate, "TOOK", run.agent_id, work_id)]
-        except Abandon:
-            raise HooksError("the gatekeeper was asked but did not answer in time; the task may or may not be "
-                             "recorded, and nothing was noted. Check again before asking twice") from None
-        if gate.down:
-            lines = [f"The gatekeeper is not running. The task {quoted(title)} was written down "
-                     f"({gate.noted} notes) and the gatekeeper takes it in the next time it starts."]
-        else:
-            bad = [o for o in outcomes if not settled(o)]
-            if bad:
-                raise HooksError(f"the gatekeeper did not take the task: {bad[0].get('headline')}: {bad[0].get('reason')}")
-            lines = [f"Recorded the task {quoted(title)} under {choice} (3 of 3 steps accepted)."]
-        st.data["work"] = {"id": work_id, "title": plain(title, 200), "choice": choice}
-        st.agent("main").pop("view", None)
+        return claim_in(st, copy, name, choice, title, base, session, program)
+
+
+def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, session: str, program: str) -> list[str]:
+    """`claim`'s work on a session state that is already open (the hook holds it while it claims
+    for a Codex helper, whose own shell may not write there)."""
+    gate = Gate(copy)
+    person = st.data.get("person") or ""
+    run = Run(copy, "record", person, {"session_id": session, "hook_event_name": "claim"}, program)
+    run.folder, run.st = base, st
+    run.agent_name = plain(f"{base.name} {short_session(session, program == CODEX_TOOL)}", 100)
+    run.gate = gate
+    try:
+        if not gate.down:
+            answer = gate.call({"op": "choice", "id": choice})
+            if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
+                restart_note()
+                found = read_choice(copy, choice)
+            elif answer is not None and not answer.get("ok"):
+                raise HooksError(f"the gatekeeper could not look for the part: {answer.get('error')}")
+            else:
+                found = answer is None or bool(answer.get("found"))
+            if not found:
+                raise HooksError(f"no part has the id {choice}; the task was not recorded")
+        run.register()
+        work_id = f"{actions.id_prefix('Work', name)}{secrets.token_hex(4)}"
+        outcomes = [add_item(gate, "Work", work_id, {"title": title}),
+                    add_link(gate, "SERVES", work_id, choice),
+                    add_link(gate, "TOOK", run.agent_id, work_id)]
+    except Abandon:
+        raise HooksError("the gatekeeper was asked but did not answer in time; the task may or may not be "
+                         "recorded, and nothing was noted. Check again before asking twice") from None
+    if gate.down:
+        lines = [f"The gatekeeper is not running. The task {quoted(title)} was written down "
+                 f"({gate.noted} notes) and the gatekeeper takes it in the next time it starts."]
+    else:
+        bad = [o for o in outcomes if not settled(o)]
+        if bad:
+            raise HooksError(f"the gatekeeper did not take the task: {bad[0].get('headline')}: {bad[0].get('reason')}")
+        lines = [f"Recorded the task {quoted(title)} under {choice} (3 of 3 steps accepted)."]
+    st.data["work"] = {"id": work_id, "title": plain(title, 200), "choice": choice}
+    st.agent("main").pop("view", None)
     return lines
 
 
@@ -1194,7 +1343,7 @@ def tracked(folder: Path, rel: Path) -> bool:
 
 def install_codex_one(folder: Path, copy_dir, person: str, mode: str) -> list[str]:
     """Our entries in `FOLDER/.codex/hooks.json`, merged the way the Claude Code settings are: no
-    matcher on any group (Codex runs them for every call), PreToolUse only in stop mode."""
+    matcher on any group (Codex runs them for every call)."""
     path = folder / CODEX_SETTINGS
     data, text = read_settings(path)
     marker = folder / CODEX_STATE_DIR / "install.json"
@@ -1204,9 +1353,7 @@ def install_codex_one(folder: Path, copy_dir, person: str, mode: str) -> list[st
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person, CODEX_TOOL)
-    for event in CODEX_EVENTS:
-        if event == "PreToolUse" and mode != "stop":
-            continue
+    for event in CODEX_EVENTS:  # PreToolUse in every mode: it runs the helper's claim and say-back
         hooks.setdefault(event, []).append(
             {"hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]})
     write_settings(path, data, text)
@@ -1339,11 +1486,13 @@ def main(argv=None) -> int:
         elif args.cmd == "uninstall":
             for f in folders:
                 read_settings(f / SETTINGS)
-                read_settings(f / CODEX_SETTINGS)
             for f in folders:
                 print(uninstall_one(f))
                 if (f / CODEX_SETTINGS).exists():
-                    print("Codex " + uninstall_one(f, CODEX_SETTINGS, CODEX_STATE_DIR))
+                    try:
+                        print("Codex " + uninstall_one(f, CODEX_SETTINGS, CODEX_STATE_DIR))
+                    except HooksError as e:  # a file that cannot be read is not known to hold ours: leave it
+                        print(f"Codex {f}: {e}")
             print(f"checked {len(folders)} of {len(folders)} working folders")
         else:
             rows = [status_of(f) for f in folders]
