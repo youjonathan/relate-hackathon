@@ -24,6 +24,12 @@ def ssh_base(options=()) -> list:
     return [*SSH_BASE, *(a for o in options for a in ("-o", o))]
 
 
+def merged_env(extra) -> dict:
+    """This process's environment with `extra` laid over it; a name whose value is None is removed."""
+    full = {**os.environ, **(extra or {})}
+    return {k: v for k, v in full.items() if v is not None}
+
+
 class MachineError(Exception):
     """A plain reason a command on a machine could not be done."""
 
@@ -79,9 +85,10 @@ class LocalMachine(Machine):
     kind = "local"
 
     def run(self, argv, cwd=None, env=None, timeout=300, check=True, input=None):
-        full = {**os.environ, **(env or {})}
+        full = merged_env(env)
         try:
             out = subprocess.run([str(a) for a in argv], cwd=str(cwd) if cwd else None, env=full, input=input,
+                                 stdin=subprocess.DEVNULL if input is None else None,
                                  capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise MachineError(f"{self.name}: `{shlex.join(map(str, argv))[:200]}` took more than {timeout} s") from None
@@ -96,7 +103,7 @@ class LocalMachine(Machine):
         """Start a program that goes on after this call; its output goes to `log`. Returns its process id."""
         Path(log).parent.mkdir(parents=True, exist_ok=True)
         with open(log, "ab") as f:
-            proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), env={**os.environ, **(env or {})},
+            proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), env=merged_env(env),
                                     stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
                                     start_new_session=True)
         self.handles[proc.pid] = proc
@@ -154,10 +161,10 @@ class LocalMachine(Machine):
         skip = [f"--exclude={e}" for e in exclude]
         if remote.is_dir():
             dest.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["rsync", "-a", *skip, f"{remote}/", f"{dest}/"], check=True, capture_output=True)
+            subprocess.run(["rsync", "-a", *skip, f"{remote}/", f"{dest}/"], check=True, capture_output=True, stdin=subprocess.DEVNULL)
         elif remote.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["rsync", "-a", str(remote), str(dest)], check=True, capture_output=True)
+            subprocess.run(["rsync", "-a", str(remote), str(dest)], check=True, capture_output=True, stdin=subprocess.DEVNULL)
 
     def describe(self) -> str:
         u = os.uname()
@@ -181,8 +188,9 @@ class SshMachine(Machine):
 
     def ssh(self, command: str, timeout=300, check=True, input=None):
         try:
+            # no input: stdin is /dev/null, so this never reads the terminal that a person types into during `join invite`
             out = subprocess.run([*self.ssh_argv, self.target, command], capture_output=True, text=True,
-                                 timeout=timeout, input=input)
+                                 timeout=timeout, input=input, stdin=subprocess.DEVNULL if input is None else None)
         except subprocess.TimeoutExpired:
             raise MachineError(f"{self.name}: ssh `{command[:200]}` took more than {timeout} s") from None
         if check and out.returncode != 0:
@@ -194,13 +202,16 @@ class SshMachine(Machine):
     def command(argv, cwd=None, env=None, replace=False) -> str:
         """One shell line. With `replace` the program takes the shell's own process id (`exec`), so the id that
         `spawn` reports is the program's."""
+        for k, v in (env or {}).items():
+            if v is not None and any(w in k.upper() for w in ("TOKEN", "API_KEY", "SECRET", "PASSWORD")):
+                raise MachineError(f"{k} may not go into a command line over ssh (it would show in `ps` there)")
         parts = []
         if cwd:
             parts.append(f"cd {shlex.quote(str(cwd))} &&")
         if replace:
             parts.append("exec")
-        if env:
-            parts.append("env " + " ".join(f"{k}={shlex.quote(str(v))}" for k, v in env.items()))
+        if env:   # a value of None removes the name there (`env -u`)
+            parts.append("env " + " ".join(f"-u {k}" if v is None else f"{k}={shlex.quote(str(v))}" for k, v in env.items()))
         parts.append(shlex.join(str(a) for a in argv))
         return " ".join(parts)
 
@@ -256,7 +267,7 @@ class SshMachine(Machine):
             dest.mkdir(parents=True, exist_ok=True)
         src = f"{self.target}:{remote}" + ("/" if is_dir else "")
         out = subprocess.run(["rsync", "-a", *[f"--exclude={e}" for e in exclude], "-e", shlex.join(self.ssh_argv), src, f"{dest}/" if is_dir else str(dest)],
-                             capture_output=True, text=True, timeout=600)
+                             capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
         if out.returncode != 0:
             raise MachineError(f"{self.name}: rsync of {remote} failed: {(out.stderr or out.stdout).strip()[-400:]}")
 

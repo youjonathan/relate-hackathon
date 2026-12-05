@@ -45,6 +45,17 @@ The tests above are in `tests/`. Three runs, each with the commit it belongs to:
 
 The Modal output files saved so far, including the one at `15fa4d1`, contain two lines near the top: `Error in sitecustomize; set PYTHONVERBOSE for traceback:` and `PermissionError: [Errno 13] Permission denied: '/pkg/sitecustomize.py'`. Modal's container sets `PYTHONPATH=/pkg/:/root/`, and `/pkg/sitecustomize.py` is readable only by root, while the tests run as a plain user, so each Python process prints that line. It changes no test result. `checks/modal_tests.py` now runs the tests without that `PYTHONPATH`, so outputs made after that change do not have the line.
 
+## The author's own count (the README's "21 of my 71")
+
+On 2026-12-05 a Claude Code session read the author's own Claude Code session records for 2026-11-04 to 2026-12-04, on one Mac, across his three Claude accounts. The method was written down before counting: what counts as a change of decision, as a helper working on it, as told, and as work on the old plan. A word search found candidate messages; AI helpers sorted them, and every change they called a change was re-read by hand (5 wrong in a random 30 at the sorting step; 6 of 49 dropped on re-reading; none found in 100 random skipped messages).
+
+- 71 changes of decision; 21 of them reached AI helpers already working on that thing (13 without stop orders such as "close every session").
+- Usually one helper had to be told, at most four. The last helper knew within about 45 seconds in the middle case and 5.3 minutes at the longest, because one session the author had set up passed each change on.
+- Once, two helpers started by another helper never heard, and about 20 minutes of their work was mostly thrown away.
+- Not covered: helpers that were idle, other coding programs, cloud sessions, and anything said in person.
+
+The session records themselves are private and are not in this repository.
+
 ## Not yet
 
 | What | Where it is stated |

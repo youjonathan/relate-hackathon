@@ -102,7 +102,8 @@ class Side:
             if r.returncode != 0:
                 raise RuntimeError(f"ssh listing failed ({r.returncode}): {r.stderr.strip().splitlines()[-1:] }")
             return json.loads(r.stdout)
-        r = subprocess.run([sys.executable, "-I", "-c", LISTING, self.path], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-I", "-c", LISTING, self.path], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL)
         return json.loads(r.stdout)
 
 
@@ -166,7 +167,7 @@ class Bridge:
             return
         t0 = time.time()
         r = subprocess.run([*self.far.ssh, self.far.host, "python3", "-c", "'import time;print(time.time())'"],
-                           capture_output=True, text=True, timeout=30)
+                           capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         t1 = time.time()
         if r.returncode != 0:
             raise RuntimeError("clock reading failed")
@@ -233,7 +234,7 @@ class Bridge:
             listfile = f.name
         try:
             cmd = ["rsync", "-t", f"--files-from={listfile}", "-e", shlex.join(self.far.ssh), src.rsync_arg(), dst.rsync_arg()]
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
             if r.returncode != 0:
                 raise RuntimeError(f"rsync failed ({r.returncode}): {r.stderr.strip().splitlines()[-1:]}")
         finally:
