@@ -982,6 +982,10 @@ def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex:
                            "--mode", mode, *(["--codex"] if codex else [])])
     if code != 0:
         raise StartError(f"the hooks were not installed: {err.getvalue().strip() or out.getvalue().strip()}")
+    for line in out.getvalue().splitlines():   # the routine lines are summed up by the run; a warning is passed on
+        if line.strip() and "hooks installed (" not in line and not line.startswith("installed in ") \
+                and line != hooks.CODEX_APPROVE:
+            say(line)
 
 
 CODEX_PROGRAM = "codex"
