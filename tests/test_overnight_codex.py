@@ -415,3 +415,7 @@ def test_a_whole_codex_helper_claims_its_part_and_finishes(world, ups, mode):
 def world_rows(world, statement, **params):
     from test_hooks import rows
     return rows(world, statement, **params)
+
+
+def test_codex_helper_env_loads_no_module_from_the_worktree():
+    assert codex.helper_env({"PATH": "/bin"})["PYTHONSAFEPATH"] == "1"

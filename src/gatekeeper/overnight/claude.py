@@ -9,8 +9,6 @@ import sys
 import uuid
 from pathlib import Path
 
-from gatekeeper import client
-
 from . import procs, prompt, safety
 from .layout import HelperContext, OvernightError, read_json, utc_now, write_json
 
@@ -68,6 +66,10 @@ DENIED = (
     ("Bash(npm publish:*)", "publishing a package is public"),
     ("Bash(pnpm publish:*)", "publishing a package is public"),
     ("Bash(yarn publish:*)", "publishing a package is public"),
+    ("Bash(yarn npm publish:*)", "publishing a package is public"),
+    ("Bash(bun publish:*)", "publishing a package is public"),
+    ("Bash(gem push:*)", "publishing a package is public"),
+    ("Bash(npm pub:*)", "publishing a package is public"),
     ("Bash(twine:*)", "publishing a package is public"),
     ("Bash(cargo publish:*)", "publishing a package is public"),
     ("Bash(mail:*)", "sending mail goes to people"),
@@ -93,7 +95,6 @@ DENIED_TOOLS = tuple(rule for rule, _ in DENIED)
 # The hooks' own files in the worktree are denied to both.
 REGISTRIES = ("registry.npmjs.org", "pypi.org", "files.pythonhosted.org")
 HOOK_PATHS = (".relate-hook", ".claude/settings.json", ".claude/settings.local.json", ".codex")  # not `.claude/relate-hooks/`
-SOCKET_LINK_FOLDERS = ("/tmp", "/private/tmp")  # where `client.socket_address` makes its link (`gk-<hex>`) for a long path
 
 
 def sandbox_settings(socket: str | None, worktree: Path | None = None) -> dict:
@@ -101,12 +102,6 @@ def sandbox_settings(socket: str | None, worktree: Path | None = None) -> dict:
     helper's `worktree` when given. Holds no token."""
     unix = [socket] if socket else []
     allow_write: list[str] = []
-    if socket and len(str(socket).encode()) > client._SHORT_PATH:
-        # a long socket path is reached through a short-lived link `/tmp/gk-<hex>` the client makes and removes
-        name = Path(socket).name
-        for folder in SOCKET_LINK_FOLDERS:
-            allow_write.append(f"{folder}/gk-*")
-            unix.append(f"{folder}/gk-*/{name}")
     box: dict = {
         "enabled": True,
         "autoAllowBashIfSandboxed": True,
@@ -149,6 +144,8 @@ def helper_env(environ: dict, claude_cmd: str) -> dict:
     env = safety.scrub_logins(helper.child_env(dict(environ), scrub_auth=True))
     env["DO_NOT_TRACK"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONSAFEPATH"] = "1"  # the hooks Claude Code starts load no module from the worktree
+    env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"  # Claude Code takes the token out of its commands' and hooks' environment
     env["RELATE_NO_BROWSER"] = "1"
     if is_standin(claude_cmd):
         return env
@@ -196,7 +193,7 @@ def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:
     kit = ctx.kit
     part = ctx.part
     title = str(part.get("title") or part.get("id") or "")[:200]
-    argv = [kit.python or sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(kit.copy),
+    argv = [kit.python or sys.executable, "-P", "-m", "gatekeeper.hooks", "claim", "--copy", str(kit.copy),
             "--choice", str(part["id"]), "--session", session, "--folder", str(ctx.worktree), title]
     env = dict(ctx.environ)
     if kit.src:
@@ -204,6 +201,7 @@ def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:
     if kit.relate:
         env["RELATE_PROGRAM"] = kit.relate
     env["DO_NOT_TRACK"] = "1"
+    env["PYTHONSAFEPATH"] = "1"
     try:
         done = subprocess.run(argv, capture_output=True, text=True, cwd=str(ctx.worktree), env=env, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:

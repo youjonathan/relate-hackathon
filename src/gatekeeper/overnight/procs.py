@@ -17,8 +17,9 @@ def spawn_stamped(argv: list[str], cwd: Path, env: dict, paths: HelperPaths) -> 
     paths.root.mkdir(parents=True, exist_ok=True)
     src = str(Path(__file__).resolve().parents[2])
     child_env = dict(env)
+    child_env["PYTHONSAFEPATH"] = "1"  # no module of the helper's folder is imported by the wrapper or what it starts
     child_env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    command = [sys.executable, "-m", "gatekeeper.overnight.stamp", "--out", str(paths.stream),
+    command = [sys.executable, "-P", "-m", "gatekeeper.overnight.stamp", "--out", str(paths.stream),
                "--err", str(paths.stderr), "--exit", str(paths.exit), "--", *argv]
     proc = subprocess.Popen(command, cwd=str(cwd), env=child_env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)

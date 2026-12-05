@@ -341,3 +341,93 @@ def test_the_test_command_runs_in_the_sandbox_and_cannot_write_outside_the_folde
     assert got["tests_passed"] is False and not outside.exists() and "tests_sandboxed" not in got
     got = merge.try_merge(repo, "h1", "echo ok > made.txt && git status --short", 5, tmp_path / "t2.log")
     assert got["merged"], (got, (tmp_path / "t2.log").read_text())
+
+
+# ---- the test command and the integration branch's git state --------------------------------
+
+REWRITE_HEAD = "printf 'ref: refs/heads/main\\n' > \"$(git rev-parse --git-dir)/HEAD\"; exit 0"
+
+
+def project_with_integration_worktree(tmp_path):
+    """The reviewer's set-up: a project on `main`, the run's worktree on `merged`, one helper branch."""
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    git("init", "-q", "-b", "main", cwd=proj)
+    (proj / "a.txt").write_text("a\n")
+    git(*COMMIT, "add", ".", cwd=proj)
+    git(*COMMIT, "commit", "-qm", "base", cwd=proj)
+    tree = tmp_path / "merged-tree"
+    git("worktree", "add", "-q", "-b", "overnight/r1/merged", str(tree), "main", cwd=proj)
+    git("checkout", "-q", "-b", "overnight/r1/01-part", "overnight/r1/merged", cwd=tree)
+    (tree / "b.txt").write_text("b\n")
+    git(*COMMIT, "add", ".", cwd=tree)
+    git(*COMMIT, "commit", "-qm", "helper work", cwd=tree)
+    git("checkout", "-q", "overnight/r1/merged", cwd=tree)
+    return proj, tree
+
+
+@pytest.mark.parametrize("boxed", [True, False])
+def test_a_test_command_that_rewrites_head_never_lands_a_merge_on_main(tmp_path, monkeypatch, boxed):
+    (tmp_path / "sbtmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "sbtmp"))
+    if boxed and not os.access(merge.safety.SANDBOX_EXEC, os.X_OK):
+        pytest.skip("no sandbox-exec on this machine")
+    if not boxed:
+        monkeypatch.setattr(merge.safety, "sandboxed_command", lambda *a, **k: None)
+    proj, tree = project_with_integration_worktree(tmp_path)
+    main_before = git("rev-parse", "main", cwd=proj).strip()
+    merged_before = git("rev-parse", "overnight/r1/merged", cwd=proj).strip()
+    got = merge.try_merge(tree, "overnight/r1/01-part", REWRITE_HEAD, 5, tmp_path / "t.log")
+    assert git("rev-parse", "main", cwd=proj).strip() == main_before
+    assert git("status", "--short", cwd=proj).strip() == ""
+    assert git("symbolic-ref", "HEAD", cwd=tree).strip() == "refs/heads/overnight/r1/merged"
+    assert git("rev-parse", "HEAD", cwd=tree).strip() == merged_before or got["merged"]
+    if boxed:  # the profile stopped the write: the merge is an ordinary one on the integration branch
+        assert got["merged"] and git("log", "-1", "--format=%P", cwd=tree).split()[0] == merged_before
+    else:  # nothing stopped the write: the check caught it and nothing merged
+        assert got["merged"] is False and git("rev-parse", "HEAD", cwd=tree).strip() == merged_before
+        assert got["card_question"] == "The test command changed the integration branch's git state, so nothing was merged."
+        assert got["card_why"] == merge.NOT_A_HELPER_CALL
+        assert git("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=tree, check=False).strip() == ""
+        assert git("status", "--porcelain", cwd=tree).strip() == "" and not (tree / "b.txt").exists()
+
+
+def test_a_test_command_that_moves_head_to_another_commit_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(merge.safety, "sandboxed_command", lambda *a, **k: None)
+    proj, tree = project_with_integration_worktree(tmp_path)
+    merged_before = git("rev-parse", "HEAD", cwd=tree).strip()
+    got = merge.try_merge(tree, "overnight/r1/01-part", "git -c core.hooksPath=/dev/null update-ref HEAD overnight/r1/01-part", 5,
+                          tmp_path / "t.log")
+    assert got["merged"] is False and got["card_why"] == merge.NOT_A_HELPER_CALL
+    assert git("rev-parse", "overnight/r1/merged", cwd=proj).strip() == merged_before
+
+
+@pytest.mark.skipif(not os.access(merge.safety.SANDBOX_EXEC, os.X_OK), reason="no sandbox-exec on this machine")
+def test_a_refusal_by_the_sandbox_is_named_in_the_reason(tmp_path, monkeypatch):
+    (tmp_path / "sbtmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "sbtmp"))
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    log = tmp_path / "t.log"
+    got = merge.try_merge(repo, "h1", f"echo x > {tmp_path}/outside.txt", 5, log)
+    assert got["tests_passed"] is False
+    assert got["reason"] == f"the tests failed; the sandbox refused a write or a network call (see {log})"
+    got = merge.try_merge(repo, "h1", "echo plain failure; exit 1", 5, tmp_path / "t2.log")
+    assert got["reason"] == "the tests failed"
+
+
+@pytest.mark.skipif(not os.access(merge.safety.SANDBOX_EXEC, os.X_OK), reason="no sandbox-exec on this machine")
+def test_a_test_command_using_the_projects_own_venv_and_a_cache_folder_runs_in_the_sandbox(tmp_path, monkeypatch):
+    (tmp_path / "sbtmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "sbtmp"))
+    project = tmp_path / "made-up-project"  # outside the worktree: read, never written
+    (project / ".venv" / "bin").mkdir(parents=True)
+    (project / ".venv" / "bin" / "python").symlink_to(__import__("sys").executable)
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"test_b.py": "def test_b():\n    assert True\n"})
+    cmd = (f"{project}/.venv/bin/python -c \"import os, pathlib; "
+           "c = pathlib.Path(os.environ['UV_CACHE_DIR']); c.mkdir(parents=True); (c / 'x').write_text('ok'); "
+           "print('cache', c)\"")
+    got = merge.try_merge(repo, "h1", cmd, 5, tmp_path / "t.log")
+    assert got["merged"], (got, (tmp_path / "t.log").read_text())
+    assert str(tmp_path / "sbtmp") in (tmp_path / "t.log").read_text()

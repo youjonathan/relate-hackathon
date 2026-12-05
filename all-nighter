@@ -7,4 +7,4 @@ while [ -L "$self" ]; do
 done
 REPO=$(cd "$(dirname "$self")" && pwd -P) || exit 1
 [ -x "$REPO/.venv/bin/python" ] || { echo "all-nighter stopped: no .venv in $REPO; run ./setup there first." >&2; exit 1; }
-PYTHONPATH="$REPO/src" DO_NOT_TRACK=1 exec "$REPO/.venv/bin/python" -m gatekeeper.overnight "$@"
+PYTHONPATH="$REPO/src" PYTHONSAFEPATH=1 DO_NOT_TRACK=1 exec "$REPO/.venv/bin/python" -P -m gatekeeper.overnight "$@"

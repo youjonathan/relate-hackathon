@@ -2,12 +2,15 @@
 
 import os
 import socket
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+from pathlib import Path
 
 from gatekeeper.overnight import safety
 
@@ -283,3 +286,115 @@ def test_the_profile_names_every_login_path_and_the_keychain_service(tmp_path):
     for rel in safety.SECRET_HOME_PATHS:
         assert f'(deny file-read* (subpath "{tmp_path / "home" / rel}"))' in profile
     assert '(deny mach-lookup (global-name "com.apple.SecurityServer"))' in profile
+
+
+# ---- the sandbox's other ways out (Unix sockets, LaunchServices, launchctl, the git folder) -------
+
+SOCKET_PROBE = ("import socket, sys\ns = socket.socket(socket.AF_UNIX); s.settimeout(5)\n"
+                "try:\n    s.connect(sys.argv[1]); print('connected')\nexcept OSError as e:\n    print(type(e).__name__)\n")
+
+
+def _listening(path):
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(str(path))
+    server.listen(4)
+    return server
+
+
+@needs_sandbox
+def test_a_unix_socket_outside_the_worktree_and_temp_folder_is_refused_one_inside_is_not():
+    short = Path(tempfile.mkdtemp(prefix="gk-", dir="/tmp"))  # a Unix socket path is short
+    try:
+        home, wt, temp, outside = short / "h", short / "w", short / "t", short / "o"
+        for folder in (home, wt, temp, outside):
+            folder.mkdir()
+        servers = [_listening(outside / "s"), _listening(temp / "s"), _listening(wt / "s")]
+        try:
+            def probe(path):
+                return run_boxed(f"{sys.executable} -c \"{SOCKET_PROBE}\" {path}", wt, home, temp).stdout.strip()
+            assert probe(outside / "s") == "PermissionError"
+            assert probe(temp / "s") == "connected"
+            assert probe(wt / "s") == "connected"
+        finally:
+            for s in servers:
+                s.close()
+    finally:
+        shutil.rmtree(short, ignore_errors=True)
+
+
+@needs_sandbox
+def test_launchctl_open_osascript_and_docker_cannot_be_started(boxed):
+    home, wt, temp = boxed
+    for program in ("/bin/launchctl print system", "/usr/bin/open -Ra Safari", "/usr/bin/osascript -e 1"):
+        got = run_boxed(program, wt, home, temp)
+        assert got.returncode != 0 and "not permitted" in got.stderr.lower(), (program, got)
+    fake = temp / "docker"  # a harmless stand-in program named docker: never the real one
+    fake.write_text("#!/bin/sh\necho started\n")
+    fake.chmod(0o755)
+    got = run_boxed(f"{fake} ps", wt, home, temp)
+    assert got.returncode != 0 and "started" not in got.stdout, got
+
+
+@needs_sandbox
+def test_launchservices_and_the_security_daemon_cannot_be_looked_up(boxed):
+    home, wt, temp = boxed
+    code = ("import ctypes, ctypes.util\n"
+            "lib = ctypes.CDLL(ctypes.util.find_library('System'))\n"
+            "port = ctypes.c_uint(0)\n"
+            "lib.bootstrap_look_up.argtypes = [ctypes.c_uint, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint)]\n"
+            "boot = ctypes.c_uint(0)\n"
+            "lib.task_get_special_port.argtypes = [ctypes.c_uint, ctypes.c_int, ctypes.POINTER(ctypes.c_uint)]\n"
+            "lib.mach_task_self_ = ctypes.c_uint.in_dll(lib, 'mach_task_self_')\n"
+            "lib.task_get_special_port(lib.mach_task_self_, 4, ctypes.byref(boot))\n"
+            "for name in sys.argv[1:]:\n"
+            "    print(name, lib.bootstrap_look_up(boot, name.encode(), ctypes.byref(port)))\n")
+    names = ["com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.securityd.xpc",
+             "com.apple.SecurityServer", "com.apple.system.notification_center"]
+    got = run_boxed(f"{sys.executable} -c \"import sys\n{code}\" {' '.join(names)}", wt, home, temp)
+    results = dict(line.rsplit(" ", 1) for line in got.stdout.strip().splitlines())
+    assert results, got
+    assert all(results[n] != "0" for n in names[:4]), results
+    assert results["com.apple.system.notification_center"] == "0", results  # an ordinary service still answers
+
+
+@needs_sandbox
+def test_the_test_command_cannot_write_the_git_folder_of_its_worktree(tmp_path):
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    env = safety.git_env()
+    for args in (("init", "-q", "-b", "main"), ("-c", "user.name=t", "-c", "user.email=t@x", "commit", "-q", "--allow-empty", "-m", "a"),
+                 ("worktree", "add", "-q", "-b", "side", str(tmp_path / "wt"))):
+        subprocess.run(["git", "-C", str(repo), *args], check=True, env=env, capture_output=True)
+    temp = tmp_path / "tmp"
+    temp.mkdir()
+    for wt in (repo, tmp_path / "wt"):
+        got = run_boxed("printf 'ref: refs/heads/main\\n' > \"$(git rev-parse --git-dir)/HEAD\"; "
+                        "echo x > .git 2>/dev/null; echo y > f.txt", wt, tmp_path / "home", temp)
+        assert "Operation not permitted" in got.stderr, got
+        assert (wt / "f.txt").read_text() == "y\n"  # the worktree's own files are still writable
+    assert (repo / ".git" / "HEAD").read_text() == "ref: refs/heads/main\n"
+    assert (tmp_path / "wt" / ".git").read_text().startswith("gitdir:")
+
+
+def test_the_cache_folders_sit_in_the_temporary_folder(tmp_path):
+    env = safety.cache_env(tmp_path)
+    assert set(env) == set(safety.CACHE_NAMES) >= {"UV_CACHE_DIR", "npm_config_cache", "XDG_CACHE_HOME",
+                                                    "PIP_CACHE_DIR", "YARN_CACHE_FOLDER"}
+    assert all(Path(v).parent.parent == tmp_path for v in env.values())
+
+
+@needs_sandbox
+def test_a_test_command_using_the_projects_own_virtual_environment_by_full_path_works(boxed):
+    home, wt, temp = boxed
+    project = home / "Projects" / "made-up"  # the project's folder is outside the worktree: readable, not writable
+    (project / ".venv" / "bin").mkdir(parents=True)
+    venv_python = project / ".venv" / "bin" / "python"
+    venv_python.symlink_to(sys.executable)
+    (project / ".venv" / "pyvenv.cfg").write_text(f"home = {Path(sys.executable).parent}\n")
+    (wt / "test_a.py").write_text("def test_a():\n    assert 1 + 1 == 2\n")
+    env_words = " ".join(f"{k}={v}" for k, v in safety.cache_env(temp).items())
+    got = run_boxed(f"env {env_words} {venv_python} -c \"import sys; print(sys.prefix.endswith('.venv'))\"", wt, home, temp)
+    assert got.returncode == 0 and got.stdout.strip() == "True", got
+    cache = safety.cache_env(temp)["UV_CACHE_DIR"]
+    wrote = run_boxed(f"mkdir -p {cache}/x && echo ok > {cache}/x/y", wt, home, temp)
+    assert wrote.returncode == 0, wrote

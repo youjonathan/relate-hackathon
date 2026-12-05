@@ -190,3 +190,18 @@ def test_the_run_s_git_calls_in_the_worktrees_run_no_hook(tmp_path):
     git("config", "core.hooksPath", str(hooks_dir), cwd=kit.project)
     made = workspace.make_helper_worktree(kit, run, RUN_ID, "main", 1, {"title": "One"})
     assert made["worktree"].is_dir() and not mark.exists()
+
+
+def test_the_installer_imports_nothing_from_the_worktree(tmp_path):
+    kit, run = make_project(tmp_path)
+    made = workspace.make_helper_worktree(kit, run, RUN_ID, "main", 1, {"title": "One"})
+    wt = made["worktree"]
+    marker = tmp_path / "marker"
+    plant = f"open({str(marker)!r}, 'a').write('imported')\n"
+    (wt / "json.py").write_text(plant)
+    (wt / "pathlib.py").write_text(plant)
+    (wt / "gatekeeper").mkdir()
+    (wt / "gatekeeper" / "__init__.py").write_text(plant)
+    ok, line = workspace.ensure_hooks(kit, wt, "claude")
+    assert ok, line
+    assert not marker.exists()

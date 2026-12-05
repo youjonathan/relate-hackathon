@@ -112,9 +112,10 @@ def ensure_hooks(kit: Kit, worktree: Path, program: str) -> tuple[bool, str]:
     if covered(worktree, program):
         return True, "the hooks already cover this working folder"
     codex = program == "codex"
-    env = {**safety.scrub_logins(os.environ), "PYTHONPATH": kit.src, "DO_NOT_TRACK": "1"}
+    env = {**safety.scrub_logins(os.environ), "PYTHONPATH": kit.src, "PYTHONSAFEPATH": "1",
+           "DO_NOT_TRACK": "1"}
     try:
-        done = subprocess.run([kit.python, "-c", INSTALL_ONE, str(worktree), str(kit.copy), kit.person, kit.mode,
+        done = subprocess.run([kit.python, "-P", "-c", INSTALL_ONE, str(worktree), str(kit.copy), kit.person, kit.mode,
                                "1" if codex else "0"], capture_output=True, text=True, env=env, cwd=worktree,
                               timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:

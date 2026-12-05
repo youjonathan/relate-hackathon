@@ -330,3 +330,46 @@ def test_root_script():
     assert os.access(script, os.X_OK)
     done = subprocess.run([str(script), "--help"], capture_output=True, text=True, timeout=60, env={**os.environ})
     assert done.returncode == 0 and "All-Nighter" in done.stdout
+
+
+# ---- no module of a helper's folder is imported by what the run starts ---------------------
+
+def planted_worktree(tmp_path):
+    """A worktree where `json.py`, `gatekeeper/` and `stamp.py` would write a marker file if imported."""
+    wt = tmp_path / "planted"
+    (wt / "gatekeeper").mkdir(parents=True)
+    marker = tmp_path / "marker"
+    code = f"open({str(marker)!r}, 'a').write('imported')\n"
+    (wt / "json.py").write_text(code)
+    (wt / "gatekeeper" / "__init__.py").write_text(code)
+    (wt / "gatekeeper" / "overnight").mkdir()
+    (wt / "gatekeeper" / "overnight" / "__init__.py").write_text(code)
+    return wt, marker
+
+
+def test_the_stamp_wrapper_imports_nothing_from_the_helpers_folder(tmp_path):
+    wt, marker = planted_worktree(tmp_path)
+    paths = layout.HelperPaths(tmp_path / "h")
+    procs.spawn_stamped([sys.executable, "-c", "import json; print('child ok')"], wt, dict(os.environ), paths)
+    assert wait_for(paths.exit)
+    assert [t for _, t in procs.read_stamped(paths.stream)] == ["child ok"]  # the wrapper ran and the child too
+    assert not marker.exists()
+
+
+def test_a_python_started_the_old_way_would_import_it(tmp_path):
+    """The control: with no `-P` and no PYTHONSAFEPATH the planted file is imported, so the tests above can fail."""
+    wt, marker = planted_worktree(tmp_path)
+    subprocess.run([sys.executable, "-m", "json.tool", "--help"], cwd=wt, capture_output=True,
+                   env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
+    assert marker.exists()
+
+
+def test_a_hook_started_with_the_helpers_environment_imports_nothing_from_the_worktree(tmp_path):
+    from gatekeeper.overnight import claude, codex
+    wt, marker = planted_worktree(tmp_path)
+    for env in (claude.helper_env({"PATH": os.environ["PATH"]}, "standin_claude.py"),
+                codex.helper_env({"PATH": os.environ["PATH"]})):
+        done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "--help"], cwd=wt, capture_output=True, text=True,
+                              env={**env, "PYTHONPATH": str(ROOT / "src")})  # the launcher's own python line, `-m` and PYTHONPATH
+        assert done.returncode == 0, done
+        assert not marker.exists()

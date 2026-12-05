@@ -116,6 +116,7 @@ def helper_env(environ: dict) -> dict:
     (`safety.scrub_logins`). Returns a new dict."""
     env = safety.scrub_logins({k: v for k, v in dict(environ).items() if k not in DROPPED_ENV})
     env.update(EXTRA_ENV)
+    env["PYTHONSAFEPATH"] = "1"  # the hooks Codex starts load no module from the worktree
     return env
 
 

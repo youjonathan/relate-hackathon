@@ -303,17 +303,27 @@ def test_file_writes_are_held_to_the_worktree(token, tmp_path):
 def test_the_logins_on_disk_cannot_be_read_by_the_helper(token):
     deny_read = settings_of(claude.build_argv("claude", "p", "s", "m"))["sandbox"]["filesystem"]["denyRead"]
     assert deny_read == ["~/.ssh", "~/.npmrc", "~/.netrc", "~/.config/gh", "~/.codex", "~/.aws",
-                         "~/.config/gcloud", "~/.docker/config.json", "~/Library/Keychains"]
+                         "~/.config/gcloud", "~/.docker/config.json", "~/Library/Keychains", "~/.yarnrc.yml", "~/.pypirc",
+                         "~/.bunfig.toml", "~/.cargo/credentials.toml", "~/.gem/credentials"]
 
 
-def test_a_long_socket_path_allows_the_link_the_client_makes(token):
-    short = settings_of(claude.build_argv("claude", "p", "s", "m", "/c/gatekeeper.sock"))["sandbox"]
-    assert short["filesystem"]["allowWrite"] == [] and short["network"]["allowUnixSockets"] == ["/c/gatekeeper.sock"]
+def test_only_the_real_socket_path_is_allowed_not_literal_tmp_links(token):
     long_path = "/c/" + "d" * 100 + "/gatekeeper.sock"
-    box = settings_of(claude.build_argv("claude", "p", "s", "m", long_path))["sandbox"]
-    assert box["filesystem"]["allowWrite"] == ["/tmp/gk-*", "/private/tmp/gk-*"]
-    assert long_path in box["network"]["allowUnixSockets"]
-    assert "/tmp/gk-*/gatekeeper.sock" in box["network"]["allowUnixSockets"]
+    for path in ("/c/gatekeeper.sock", long_path):
+        box = settings_of(claude.build_argv("claude", "p", "s", "m", path))["sandbox"]
+        assert box["filesystem"]["allowWrite"] == [] and box["network"]["allowUnixSockets"] == [path]
+
+
+def test_helper_env_makes_claude_code_scrub_its_children_and_loads_nothing_from_the_worktree(token):
+    for cmd in ("claude", STANDIN):
+        env = claude.helper_env({"PATH": "/bin", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "0", "CLAUDE_CODE_X": "y"}, cmd)
+        assert env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1" and env["PYTHONSAFEPATH"] == "1"
+        assert "CLAUDE_CODE_X" not in env
+
+
+def test_the_new_publish_commands_are_denied():
+    for rule in ("Bash(yarn npm publish:*)", "Bash(bun publish:*)", "Bash(gem push:*)", "Bash(npm pub:*)"):
+        assert rule in claude.DENIED_TOOLS
 
 
 def test_helper_env_has_no_registry_login(token):
@@ -378,3 +388,12 @@ def test_the_stamp_wrapper_hides_a_token_it_holds_in_both_streams(tmp_path):
                     str(tmp_path / "e2"), "--exit", str(tmp_path / "x2"), "--", sys.executable, "-c",
                     "print('a short short one')"], env=short, check=True, timeout=60)
     assert "short short" in (tmp_path / "o2").read_text()
+
+
+def test_the_claim_imports_nothing_from_the_worktree(world, ups, tmp_path):
+    up, repo, wt = make_world_project(world, ups)
+    marker = tmp_path / "marker"
+    (wt / "json.py").write_text(f"open({str(marker)!r}, 'a').write('imported')\n")
+    ok, line = claude.claim(context_for(world, wt, tmp_path / "run"), "55555555-aaaa-bbbb-cccc-666666555555")
+    assert ok, line
+    assert not marker.exists()
