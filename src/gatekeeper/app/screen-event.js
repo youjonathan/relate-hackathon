@@ -97,7 +97,7 @@
     h += '<div class="ev-dl">' + esc(clock.line || 'No deadline is set.') + '</div>';
     if (e.deadline_words) h += '<div class="s12 t2 ev-note">The page says: \u201c' + esc(e.deadline_words) + '\u201d' +
       (e.deadline ? ' (' + esc(e.deadline) + ', which is ' + esc(mine(e.deadline)) + ')' : '') + '.</div>';
-    h += '<div class="s12 t3 ev-note">Confirmed by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(mine(e.at)) : '') + '.</div>';
+    h += '<div class="s12 t3 ev-note">Made by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(mine(e.at)) : '') + '.</div>';
     h += '<div class="ev-sec">Where the rules came from</div>';
     (e.sources || []).forEach(function (s) {
       h += '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' +

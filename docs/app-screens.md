@@ -69,6 +69,7 @@ A screen registered with `built: false` shows the frame, its top bar and one lin
 - `helperLetter(helper)` is the capital first letter of the helper's `person`, else its `name`.
 - A version's number is its place in its idea's line of versions, counted along `replaces` (1 for a first version); `versionNumber` gives null for a version not in the list.
 - Times of day (`HH:MM`) are in the browser's own time zone; durations come from `dur`.
+- Plain words: what a person reads says "confirm" and "made" ("Maya made this change", "Confirm as Maya", "not confirmed yet"), never "sign", "signed" or "signature", and never shows a version's id in a sentence (a version is "v2" or its own sentence); the code keeps its names (`signer`, `sign`, the `/sign` routes, the `version-` ids in queries). `tests/test_plain_words.py` checks every screen's text on the saved example.
 
 ### What the frame reads
 On every screen the frame asks, and asks again, whatever the screen:

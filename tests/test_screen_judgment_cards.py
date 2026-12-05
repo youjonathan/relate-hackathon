@@ -165,7 +165,7 @@ def test_after_a_signed_no_the_card_offers_open_in_new_change_once_the_server_re
     s = out["steps"][-1]["screen"]
     assert "Open in New change" in s and 'data-go="#/new/judgment/judgment-laptop-abc"' in s
     pending = go(before, [pick("l-use", "no"), words("l-use", "Nobody would."), confirm("l-use")], extra=drafted(answer="no", w="Nobody would."), files=[stub])
-    assert "Open in New change" not in pending["steps"][-1]["screen"] and "Signed. This page reads it back" in text(pending["steps"][-1]["screen"])
+    assert "Open in New change" not in pending["steps"][-1]["screen"] and "Confirmed. This page reads it back" in text(pending["steps"][-1]["screen"])
 
 
 def test_an_answered_card_can_be_changed_and_one_answered_this_visit_keeps_the_section(stub):
@@ -209,7 +209,7 @@ def new(a, steps, files=()):
 def test_before_the_cut_shows_the_cards_when_the_draft_drops_a_part_and_one_waits():
     out = new(new_answers([USE, CRE, FN]), drop_steps())
     s = out["screen"]
-    assert "You are about to sign" in s and "Before the cut" in text(s) and s.count('class="jc-card"') == 2
+    assert "You are about to confirm" in s and "Before the cut" in text(s) and s.count('class="jc-card"') == 2
     assert "Would volunteers use this?" in text(s) and 'data-nw="sign"' in s   # signing is not blocked
 
 

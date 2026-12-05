@@ -54,13 +54,13 @@ def test_the_review_lists_the_cited_notes_titles(tmp_path):
                "posts": posts}, tmp_path)
     assert drafts_posts(out)[0]["body"]["based_on"] == ["note-a", "note-b"]
     s = out["screen"]
-    assert "You are about to sign" in s and "Based on" in s and "First note" in s and "Second note" in s
+    assert "You are about to confirm" in s and "Based on" in s and "First note" in s and "Second note" in s
 
 
 def test_the_review_without_based_on_has_no_section(tmp_path):
     text, posts = drafted(statement())
     out = run({"answers": with_research(), "steps": FILL + [click("review")], "posts": posts}, tmp_path)
-    assert "You are about to sign" in out["screen"] and "Based on" not in out["screen"]
+    assert "You are about to confirm" in out["screen"] and "Based on" not in out["screen"]
 
 
 def test_note_text_is_escaped(tmp_path):
@@ -85,4 +85,4 @@ def test_switched_off_there_is_no_picker_and_the_draft_request_has_no_based_on(t
 def test_switched_off_the_review_still_lists_nothing_it_was_not_given(tmp_path):
     text, posts = drafted(statement())
     out = run({"answers": with_research(on=False), "steps": FILL + [click("review")], "posts": posts}, tmp_path)
-    assert "You are about to sign" in out["screen"] and "Based on" not in out["screen"]
+    assert "You are about to confirm" in out["screen"] and "Based on" not in out["screen"]

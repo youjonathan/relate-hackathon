@@ -59,11 +59,11 @@ def test_the_newest_reports_marks_show_unsigned_each_ticked_with_its_why():
     out = go()
     s = out["screen"]
     t = text(s)
-    assert "Marks drafted by the crew’s judge" in t and "Unsigned" in t and "Nothing here is signed" in t
+    assert "Marks drafted by the crew’s judge" in t and "Not confirmed yet" in t and "Nothing here is confirmed" in t
     assert "“Shift tables” answers or shows “Creativity”" in t and "Shift tables are the fresh part." in t
     assert "“See the shift tables” answers or shows “A link to the repository.”" in t and "The step shows the repository." in t
     assert s.count('role="checkbox"') == 4 and s.count('aria-checked="true"') == 3   # the left-out mark has no tick; the duplicate is shown once
-    assert "Already in the signed list." in t and "no longer there, so this mark is left out" in t
+    assert "Already in the confirmed list." in t and "no longer there, so this mark is left out" in t
     assert "Confirm 2 marks" in t and "A second time." not in t
     assert out["fetched"].count("/api/research") >= 1
 
@@ -74,7 +74,7 @@ def test_confirm_drafts_the_ticked_marks_merged_with_the_current_list_and_signs_
     out = go([click("cm-confirm"), {"eval": "window.signCalls"}], extra={"/api/answers/drafts": {"$status": 201, "$body": body}}, files=[stub])
     assert [(p["path"], json.loads(p["body"])) for p in out["posted"]] == [("/api/answers/drafts", {"marks": merged, "idea": "idea-1"})]
     assert out["values"][-1] == [["answers-laptop-1", body["statement"]]]
-    assert "Signed. The ticked marks are now in the answers list." in text(out["steps"][-2]["screen"])
+    assert "Confirmed. The ticked marks are now in the answers list." in text(out["steps"][-2]["screen"])
 
 
 def test_an_unticked_mark_is_left_out_and_no_mark_goes_twice(stub):
@@ -137,8 +137,8 @@ def test_a_person_without_a_passkey_is_told_so(stub):
     extra = {"/api/answers/drafts": {"$status": 201, "$body": drafted_body(merged)}}
     out = go([{"eval": "window.signAnswer = { ok: false, passkey: true, reason: 'person slip missing' }"}, click("cm-confirm")], extra=extra, files=[stub])
     assert "You have no admitted passkey on this page" in text(out["steps"][-1]["screen"])
-    out = go([{"eval": "window.signAnswer = { ok: false, reason: 'Not signed: the passkey was not used.' }"}, click("cm-confirm")], extra=extra, files=[stub])
-    assert "Not signed: the passkey was not used." in text(out["steps"][-1]["screen"])
+    out = go([{"eval": "window.signAnswer = { ok: false, reason: 'Not confirmed: the passkey was not used.' }"}, click("cm-confirm")], extra=extra, files=[stub])
+    assert "Not confirmed: the passkey was not used." in text(out["steps"][-1]["screen"])
 
 
 def test_everything_from_the_server_is_escaped():

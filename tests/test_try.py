@@ -86,8 +86,8 @@ def test_try_prints_the_event_section_after_the_demo_section():
     assert "Scoring lines (5):" in event and "Required items (11):" in event
     assert "    30 points, Relate and connected context: Shift tables" in event
     assert "    25 points, Functionality and completeness: Dashboard, Texts" in event
-    assert ("    20 points, Usefulness: Texts\n      does not count: Google sign-in: it was cut by maya "
-            "at 2026-11-28T11:02:00Z (version version-maya-2 drops it)") in event
+    assert ("    20 points, Usefulness: Texts\n      does not count: Google sign-in: Maya cut it "
+            "at 2026-11-28T11:02:00Z") in event
     assert "    15 points, Documentation and reproducibility: Groundwork" in event
     assert "    10 points, Creativity: Texts" in event
     shown = [l for l in event.splitlines() if "step '" in l]

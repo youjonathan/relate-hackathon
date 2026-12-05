@@ -13,8 +13,8 @@ from test_pageserver import run_app
 
 SCREEN = "screen-demo.js"
 UNDER = []
-WORKED_NO_PROJECT = "no new work and no file touched for the first time under this step, and, in the change log since the run, no signed change that drops a part under it, adds a part under its parts or adds a need from a part under it (this laptop's files were not compared)"
-WORKED_PROJECT = "no new work and no file touched for the first time under this step, and, in the change log since the run, no signed change that drops a part under it, adds a part under its parts or adds a need from a part under it; and no recorded file under it newer than the run in the project's working folders on this laptop (in a linked working folder, newer than that folder's own creation too)"
+WORKED_NO_PROJECT = "no new work and no file touched for the first time under this step, and, in the change log since the run, no change that drops a part under it, adds a part under its parts or adds a need from a part under it (this laptop's files were not compared)"
+WORKED_PROJECT = "no new work and no file touched for the first time under this step, and, in the change log since the run, no change that drops a part under it, adds a part under its parts or adds a need from a part under it; and no recorded file under it newer than the run in the project's working folders on this laptop (in a linked working folder, newer than that folder's own creation too)"
 LOG = "the change log"
 FILE_TIME = "on this laptop, by the file's modification time"
 CANNOT = ["Edits to recorded files made on other laptops.", "Whether the demo really still works."]
@@ -156,7 +156,7 @@ def test_a_broken_step_says_which_part_which_cut_part_who_cut_it_and_when():
     row = text(step_rows(out["screen"])[0])
     assert "Broken by a cut" in row
     assert ("The step shows “Drag-to-swap”, inside its part “Calendar view”. “Calendar view” was cut, "
-            "and “Drag-to-swap” is nested under it, by Theo at 28 Nov, 11:30 in a signed change.") in row
+            "and “Drag-to-swap” is nested under it, by Theo at 28 Nov, 11:30 in a change.") in row
     assert "I ran it and it worked" not in row   # a broken step cannot be run
 
 
@@ -179,13 +179,13 @@ def test_the_version_that_cut_a_part_links_to_its_page_when_the_page_knows_it():
 
 def test_a_never_run_step_says_nobody_signed_it_and_can_be_run():
     row = step_rows(run()["screen"])[3]
-    assert "Never run" in text(row) and "Nobody has signed that this step ran and worked." in text(row)
+    assert "Never run" in text(row) and "Nobody has confirmed that this step ran and worked." in text(row)
     assert 'data-dm="ran" data-id="s4"' in row
 
 
 def test_a_worked_step_says_who_when_and_what_worked_means_without_a_project_folder():
     row = text(step_rows(run()["screen"])[1])
-    assert "Signed as worked by Maya at 28 Nov, 11:20." in row
+    assert "Confirmed as worked by Maya at 28 Nov, 11:20." in row
     assert "Worked means: " + WORKED_NO_PROJECT + "." in row
 
 
@@ -204,7 +204,7 @@ def test_the_not_compared_line_is_shown_once_when_no_project_folder_was_given():
 
 def test_a_run_it_again_step_lists_each_change_with_its_source_said_plainly():
     row = text(step_rows(run()["screen"])[2])
-    assert "Last signed as worked by Maya at 28 Nov, 11:20. Since then:" in row
+    assert "Last confirmed as worked by Maya at 28 Nov, 11:20. Since then:" in row
     assert "New work “Shift tables API” on “Shift tables”, taken by priya-claude at 28 Nov, 11:25. (from the change log)" in row
     assert "A file touched for the first time, src/shifts.py, in work “Shift tables API”, by priya-claude at 28 Nov, 11:26. (from the change log)" in row
     assert ("The file src/match.py was changed on this laptop in /work/app-wt at 28 Nov, 11:27, after the run at 28 Nov, 11:20. "
@@ -221,7 +221,7 @@ def test_the_signed_changes_under_a_step_are_told_with_who_and_which_part():
                {"kind": "no record", "source": LOG, "at": "2026-11-28T11:20:00Z",
                 "what": "the run's own record is not in this copy's change log, so what changed since cannot be told"}]
     row = text(step_rows(run(answer(steps=[step(1, "s1", "x", "run it again", run=RUN1, changes=changes)]))["screen"])[0])
-    assert "Theo dropped “Drag-to-swap” (nested under “Calendar view”, which was dropped) in a signed change at 28 Nov, 11:30." in row
+    assert "Theo dropped “Drag-to-swap” (nested under “Calendar view”, which was dropped) in a change at 28 Nov, 11:30." in row
     assert "Theo added “Slot” under “Calendar view”" in row and "Theo made “Shift tables” need “Auth”" in row
     assert "so what changed since cannot be told (28 Nov, 11:20)" in row
 
@@ -336,10 +336,10 @@ def test_pressing_i_ran_it_makes_the_run_draft_and_shows_the_exact_statement(stu
     out = run_signing(s, stub)
     assert [p for p in out["posted"] if p["path"] == "/api/demo/runs"] == [{"path": "/api/demo/runs", "body": '{"step":"s4"}'}]
     panel = out["screen"]
-    assert "Your passkey will sign exactly this text." in text(panel)
+    assert "Your passkey will confirm exactly this text." in text(panel)
     assert "Maya says: “Open the reports” was run and it worked." in text(panel)
     assert text(re.search(r'<div class="dm-code">(.*?)</div>', panel, re.S).group(1)) == s["answers"]["/api/demo/runs"]["$body"]["statement"]
-    assert 'data-dm="run-sign"' in panel and "Sign as Maya" in text(panel)
+    assert 'data-dm="run-sign"' in panel and "Confirm as Maya" in text(panel)
 
 
 def test_signing_the_run_calls_app_sign_draft_with_the_draft_and_the_shown_statement_then_waits_for_the_next_read(stub):
@@ -348,7 +348,7 @@ def test_signing_the_run_calls_app_sign_draft_with_the_draft_and_the_shown_state
     out = run_signing(s, stub)
     statement = s["answers"]["/api/demo/runs"]["$body"]["statement"]
     assert out["values"][-1] == [["run-laptop-r9", statement]]
-    assert "Signed. This step shows Worked after the next read" in text(out["screen"])
+    assert "Confirmed. This step shows Worked after the next read" in text(out["screen"])
     assert out["fetched"].count("/api/demo") >= 2   # it reads the answer again at once
 
 
@@ -361,15 +361,15 @@ def test_the_signed_line_goes_when_the_next_read_shows_the_step_as_worked(stub):
     out = run_signing(s, stub)
     rows = step_rows(out["screen"])
     assert "Worked" in text(rows[-1]) and "Open the reports" in text(rows[-1])
-    assert "Signed. This step shows Worked" not in text(out["screen"])
+    assert "Confirmed. This step shows Worked" not in text(out["screen"])
 
 
 def test_a_signing_that_fails_shows_the_plain_reason_and_keeps_the_statement(stub):
     s = runs_spec(passkey=ADMITTED)
-    s["steps"] = [{"eval": "window.signAnswer = { ok: false, reason: 'Not signed: the passkey was not used.', passkey: false }"},
+    s["steps"] = [{"eval": "window.signAnswer = { ok: false, reason: 'Not confirmed: the passkey was not used.', passkey: false }"},
                   click("ran", id="s4"), click("run-sign")]
     out = run_signing(s, stub)
-    assert "Not signed: the passkey was not used." in text(out["screen"]) and 'data-dm="run-sign"' in out["screen"]
+    assert "Not confirmed: the passkey was not used." in text(out["screen"]) and 'data-dm="run-sign"' in out["screen"]
 
 
 def test_a_person_with_no_admitted_passkey_is_sent_to_new_change_with_one_line_and_nothing_is_drafted(stub):
@@ -378,13 +378,13 @@ def test_a_person_with_no_admitted_passkey_is_sent_to_new_change_with_one_line_a
         s["steps"] = [click("ran", id="s4")]
         out = run_signing(s, stub)
         assert not [p for p in out["posted"] if p["path"] == "/api/demo/runs"]
-        assert "You have no admitted passkey on this page, so nothing can be signed yet. Make one in New change; this step stays as it is." in text(out["screen"])
+        assert "You have no admitted passkey on this page, so nothing can be confirmed yet. Make one in New change; this step stays as it is." in text(out["screen"])
         assert 'data-go="#/new">Open New change' in out["screen"]
     nobody = runs_spec(passkey=ADMITTED, person=None, ans=answer(person=None))
     nobody["steps"] = [click("ran", id="s4")]
     gone = run_signing(nobody, stub)
     assert not [p for p in gone["posted"] if p["path"] == "/api/demo/runs"]
-    assert "No one is set to sign on this laptop" in text(gone["screen"]) and "You have no admitted passkey on this page" in text(gone["screen"])
+    assert "No one is set to confirm changes on this laptop" in text(gone["screen"]) and "You have no admitted passkey on this page" in text(gone["screen"])
 
 
 def test_a_challenge_refused_for_the_persons_slip_sends_them_to_new_change_too(stub):
@@ -574,12 +574,12 @@ def review_spec(statement=STATEMENT, sign_answer=None):
 def test_reviewing_shows_the_statement_read_back_and_the_exact_text(stub):
     out = run_signing(review_spec(), stub)
     t = text(out["screen"])
-    assert "You are about to sign" in t and "Maya signs these demo steps, in this order:" in t
+    assert "You are about to confirm" in t and "Maya confirms these demo steps, in this order:" in t
     assert "Open the calendar Same step, keeps its runs" in t
     assert "Pick a | bar, then go New step, starts as Never run" in t and "Shift tables" in t and "Auth" in t   # the words may hold a bar
     assert "Deadline: 6 Dec, 10:00 (2026-12-06T10:00:00Z)." in t
     assert text(re.search(r'<div class="dm-code">(.*?)</div>', out["screen"], re.S).group(1)) == STATEMENT
-    assert "Sign as Maya" in t
+    assert "Confirm as Maya" in t
 
 
 def test_signing_the_steps_calls_app_sign_draft_then_goes_back_to_the_read_view(stub):
@@ -595,7 +595,7 @@ def test_a_refused_signing_of_the_steps_keeps_the_review_and_says_why(stub):
     s = review_spec()
     s["steps"] = s["steps"][:2] + [{"eval": "window.signAnswer = { ok: false, reason: 'the steps name a part that is not live', passkey: false }"}, click("ed-sign")]
     out = run_signing(s, stub)
-    assert "You are about to sign" in out["screen"] and "the steps name a part that is not live" in text(out["screen"])
+    assert "You are about to confirm" in out["screen"] and "the steps name a part that is not live" in text(out["screen"])
     s["steps"][2] = {"eval": "window.signAnswer = { ok: false, reason: 'no person slip', passkey: true }"}
     out = run_signing(s, stub)
     assert "You have no admitted passkey on this page" in text(out["screen"]) and 'data-go="#/new"' in out["screen"]
@@ -605,7 +605,7 @@ def test_a_statement_this_page_cannot_read_is_shown_but_never_signed(stub):
     s = review_spec(statement="not json")
     s["steps"] += [click("ed-sign"), {"eval": "window.signCalls"}]
     out = run_signing(s, stub)
-    assert "This page could not read the statement, so nothing can be signed." in text(out["screen"])
+    assert "This page could not read the statement, so nothing can be confirmed." in text(out["screen"])
     assert out["values"][-1] == [] and text(re.search(r'<div class="dm-code">(.*?)</div>', out["screen"], re.S).group(1)) == "not json"
 
 
