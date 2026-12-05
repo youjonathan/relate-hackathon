@@ -134,7 +134,7 @@
     if (a === 'toggle') {
       if (Q.open) close(); else { Q.open = true; Q.filter = null; Q.heading = ''; App.redraw(); }
     } else if (a === 'close') close();
-    else if (a === 'go') { Q.open = false; Q.filter = null; Q.heading = ''; }
+    else if (a === 'go') { Q.open = false; Q.filter = null; Q.heading = ''; App.redraw(); }
     else if (a === 'leave') send({ dismiss: n.getAttribute('data-id') });
   }
   document.addEventListener('click', onClick);

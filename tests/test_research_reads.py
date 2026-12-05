@@ -468,7 +468,7 @@ def test_the_switch_file_has_research_off_and_the_page_server_serves_it_read_onl
     monkeypatch.delenv(pageserver.SWITCHES_ENV, raising=False)
     assert pageserver.switches() == {"research": False, "queue": False}
     monkeypatch.setenv(pageserver.SWITCHES_ENV, "research, other,")   # names turn on without editing the file
-    assert pageserver.switches() == {"research": True, "other": True}
+    assert pageserver.switches() == {"research": True, "queue": False, "other": True}
     monkeypatch.setattr(pageserver, "SWITCHES_FILE", tmp_path / "missing.json")   # no file: nothing on but the named
     assert pageserver.switches() == {"research": True, "other": True}
     monkeypatch.delenv(pageserver.SWITCHES_ENV)

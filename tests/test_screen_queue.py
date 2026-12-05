@@ -181,7 +181,7 @@ def test_the_cut_moment_is_once_per_draft_and_not_without_a_drop_or_with_the_swi
                                                                   "replaces": VER, "goes": [], "stays": ["c1"], "adds": []})
         return run_app({"hash": "#/new", "person": "maya", "answers": a, "steps": steps or drop_steps(goes)}, "queue.js", "screen-new.js")
     assert new(goes=False)["els"]["qp"] == "" and posted(new(goes=False)) == [{}]
-    assert new(on=False)["els"]["qp"] == "" and new(on=False)["posted"] == []
+    assert new(on=False)["els"]["qp"] == "" and posted(new(on=False)) == []
     kept = new(q=queue(items=[JUD, SUG], acted=dict(ACTED, cut=["draft-1"])))
     assert kept["els"]["qp"] == "" and {"moment": "cut", "key": "draft-1"} not in posted(kept)
     again = new(steps=drop_steps() + [{"click": {"attrs": {"data-nw": "back"}}}, {"click": {"attrs": {"data-nw": "review"}}}])
