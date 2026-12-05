@@ -291,12 +291,11 @@ def main(argv=None) -> int:
                     if stops_for(block):
                         stopped = True
                     m = SAY_BACK_AT.search(block)
-                    if m and v and v.group(1) not in said:
+                    if m and v and stops_for(block) and v.group(1) not in said:
                         said.add(v.group(1))
-                        line = ("This change drops my part, so I have stopped writing its files." if stops_for(block)
-                                else "This change leaves my part in, so I am carrying on.")
+                        line = "This change drops my part, so I have stopped writing its files."
                         cmd = re.sub(r'"one line"\s*$', f'"{line}"', m.group(1).strip())
-                        s.say("A hook told me about a signed change; I will record my reading of it.")
+                        s.say("A hook told me my part was dropped; I will record my reading of it.")
                         s.tool_call("Bash", {"command": cmd, "description": "Record my reading of the change"}, pause)
             s.pending = []
             if stopped or s.blocked:
