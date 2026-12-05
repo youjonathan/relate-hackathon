@@ -1,0 +1,4 @@
+#!/bin/bash
+export CODEX_HOME=/private/tmp/claude-501/cc.MWAi/t5/home OPENAI_API_KEY=dummy
+cd /private/tmp/claude-501/cc.MWAi/t5/proj
+exec codex -c 'model="gpt-5.5"' -c 'model_provider="standin"' -c 'model_providers.standin={name="standin",base_url="http://127.0.0.1:18801/v1",wire_api="responses",env_key="OPENAI_API_KEY",requires_openai_auth=false}' --no-daemon
