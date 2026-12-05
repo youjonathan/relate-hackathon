@@ -675,7 +675,79 @@
     });
   }
 
+  // ---- Overturn: a person's own words against a helper's decided line or said-back line ----
+  // One small box shared by the Product, AI helpers and change screens. `o.redraw()` draws the screen again;
+  // `o.refresh()` asks for its data again. A press on Overturn opens the box (1 to 300 characters); Confirm posts
+  // the draft and confirms it through signDraft, like the judgment cards. Typed text is shown only through esc.
+  var OVERTURN_MAX = 300;
+  function overturns(o) {
+    var st = { open: {}, words: {}, busy: {}, foot: {}, done: {} };
+    function ready(t) { var w = oneLine(st.words[t]).trim(); return w !== '' && w.length <= OVERTURN_MAX; }
+    function doneHtml(j) {
+      var by = j.by ? personName(j.by) : '', at = j.at ? clockTime(j.at) : '';
+      return '<div class="ovt-done s12 t2">Overturned' + (by ? ' by ' + esc(by) : '') + (at ? ' at ' + esc(at) : '') +
+        ': <span class="ovt-w">“' + esc(j.words) + '”</span></div>';
+    }
+    function box(target, overturned) {
+      if (!target) return '';
+      if (overturned && typeof overturned === 'object' && typeof overturned.words === 'string') return doneHtml(overturned);
+      if (st.done[target] != null) return doneHtml({ words: st.done[target] });
+      var id = esc(target);
+      if (!st.open[target]) {
+        return '<div class="ovt"><span class="btn sm ghost" data-ov="open" data-target="' + id + '">Overturn</span></div>';
+      }
+      var busy = !!st.busy[target];
+      return '<div class="ovt"><textarea class="ovt-in" rows="2" maxlength="' + OVERTURN_MAX + '" data-jf="ov:' + id +
+        '" placeholder="What you want instead, in your own words" aria-label="What you want instead">' + esc(st.words[target] || '') + '</textarea>' +
+        (st.foot[target] ? '<div class="note ovt-foot">' + esc(st.foot[target]) + '</div>' : '') +
+        '<div class="acts ovt-act"><span class="btn sm pri' + (busy || !ready(target) ? ' off' : '') + '" data-ov="confirm" data-target="' + id +
+        '">Confirm</span><span class="btn sm ghost' + (busy ? ' off' : '') + '" data-ov="cancel" data-target="' + id + '">Cancel</span></div></div>';
+    }
+    function confirm(target) {
+      if (st.busy[target] || !ready(target)) return;
+      var words = oneLine(st.words[target]).trim();
+      st.busy[target] = true; st.foot[target] = null;
+      o.redraw();
+      function fail(t) { st.foot[target] = t; }
+      post('/api/overturns/drafts', { target: target, words: words }).then(function (r) {
+        if (!(r.status === 201 && r.body && r.body.id && typeof r.body.statement === 'string')) { fail(refusal(r)); return null; }
+        var s = null;
+        try { s = JSON.parse(r.body.statement); } catch (e) { s = null; }
+        if (!s || s.what !== 'overturn' || s.target !== target || s.words !== words) {
+          fail('Not confirmed: the server’s draft is not what you wrote.'); return null;
+        }
+        return window.App.signDraft(r.body.id, r.body.statement).then(function (res) {
+          if (res.ok) {
+            st.done[target] = words; delete st.open[target]; delete st.words[target];
+            if (o.refresh) o.refresh();
+          } else if (res.passkey) fail(signWords().none);
+          else fail(res.reason);
+        });
+      }, function () { fail('The server could not be reached.'); }).then(function () { st.busy[target] = false; o.redraw(); });
+    }
+    return {
+      st: st, box: box,
+      click: function (e) {   // true when the press was one of the box's controls
+        var n = e.target && e.target.closest ? e.target.closest('[data-ov]') : null;
+        if (!n) return false;
+        var a = n.getAttribute('data-ov'), t = n.getAttribute('data-target');
+        if (a === 'open') { st.open[t] = true; st.foot[t] = null; o.redraw(); }
+        else if (a === 'cancel') { if (!st.busy[t]) { delete st.open[t]; delete st.words[t]; st.foot[t] = null; o.redraw(); } }
+        else if (a === 'confirm') confirm(t);
+        return true;
+      },
+      input: function (e) {   // true when the typing was in an Overturn box
+        var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-jf') : null;
+        if (f == null || f.indexOf('ov:') !== 0) return false;
+        st.words[f.slice(3)] = oneLine(t.value).slice(0, OVERTURN_MAX); st.foot[f.slice(3)] = null;
+        o.redraw();
+        return true;
+      }
+    };
+  }
+
   window.App = {
+    overturns: overturns,
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,

@@ -14,6 +14,8 @@
 
   var DESC_LIMIT = 46;        // a part's description is cut at this many characters, at a word
   var OLDER_EVERY_MS = 10000; // an older version's graph is read once; this is the slow rate it is asked again
+  var DECIDED_EVERY_MS = 5000; // the helpers' decided lines (GET /api/decided), only while the `decided` switch is on
+  var LOOKED_KEY = 'relate.decided.looked';
   var SORT_EVERY_MS = 2000;   // the current version's sorting
   var EVENT_EVERY_MS = 5000;  // the event's hours left and scoring lines (GET /api/event)
 
@@ -361,6 +363,83 @@
     });
   }
 
+
+  // ---- the AI decided feed (docs/decided.md, docs/app-screens.md), only while the `decided` switch is on ----
+  var lookedMemory = null;   // the time the person last left this screen, when the browser keeps nothing
+  function readLooked() {
+    try { var v = window.localStorage && window.localStorage.getItem(LOOKED_KEY); if (v) return v; } catch (e) { /* no storage */ }
+    return lookedMemory;
+  }
+  function writeLooked(iso) {
+    lookedMemory = iso;
+    try { if (window.localStorage) window.localStorage.setItem(LOOKED_KEY, iso); } catch (e) { /* no storage */ }
+  }
+
+  function decidedOn() { return App.switchOn('decided'); }
+
+  function decidedLine(d, ov) {
+    var left = d.type === 'left out';
+    var what = left ? 'Left out: ' + d.chose + '.' : 'Chose ' + d.chose + '.';
+    var why = d.why ? ' Why: ' + d.why + '.' : '';
+    var over = d.over ? (left ? ' Asked for: ' : ' Over: ') + d.over + '.' : '';
+    var meta = [];
+    if (d.helper && d.helper.name) meta.push(d.helper.name);
+    meta.push(d.task && d.task.title ? d.task.title : 'no task');
+    if (d.at && clockTime(d.at)) meta.push(clockTime(d.at));
+    return '<div class="pr-dl' + (left ? ' pr-dleft' : '') + '"><div class="pr-dt">' +
+      (left ? '<span class="tag">Left out</span> ' : '') + esc(what + why + over) + '</div>' +
+      '<div class="s12 t3 pr-dm">' + esc(meta.join(' · ')) + '</div>' + ov.box(d.id, d.overturned) + '</div>';
+  }
+
+  function decidedHtml() {
+    if (!decidedOn() || !watched || !watched.ov) return '';
+    var j = watched.decided;
+    if (!j || typeof j !== 'object') return '';   // not asked yet, or not readable just now: nothing, quietly
+    if (j.no_code) {
+      return '<div class="pr-dec"><div class="pr-dech">AI decided</div>' +
+        '<div class="s12 t2">The helpers’ choice log comes with the next build.</div></div>';
+    }
+    var list = j.decided || [], quiet = j.no_choices_logged || [];
+    var base = watched.looked == null ? null : ms(watched.looked), fresh = 0;
+    list.forEach(function (d) { var t = ms(d.at); if (base == null || (t != null && t > base)) fresh++; });
+    var h = '<div class="pr-dec"><div class="pr-dech">AI decided, ' + fresh + ' since you last looked</div>';
+    if (!list.length && !quiet.length) h += '<div class="s12 t3">No choices have been logged yet.</div>';
+    list.forEach(function (d) { h += decidedLine(d, watched.ov); });
+    if (quiet.length) {
+      h += '<div class="pr-dq s12 t3"><div>No choices logged</div>';
+      quiet.forEach(function (w) {
+        var bits = [w.title || w.work];
+        if (w.helper && w.helper.name) bits.push(w.helper.name);
+        if (w.files != null) bits.push(plural(w.files, 'file', 'files'));
+        if (w.at && clockTime(w.at)) bits.push(clockTime(w.at));
+        h += '<div>' + esc(bits.join(' · ')) + '</div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function onClick(e) { if (watched && watched.ov) watched.ov.click(e); }
+  function onInput(e) { if (watched && watched.ov) watched.ov.input(e); }
+  var listeners = null;
+
+  function keepDecided() {   // started and stopped by the switch
+    if (!watched) return;
+    if (decidedOn() && !watched.decidedWatch) {
+      var w = watched;
+      w.looked = readLooked();
+      w.ov = App.overturns({ redraw: App.redraw, refresh: function () { if (watched === w) pollDecided(w); } });
+      w.decidedWatch = App.watch('/api/decided', DECIDED_EVERY_MS, function (json) { if (watched === w) w.decided = json; });
+      w.decided = w.decidedWatch.last();
+    } else if (!decidedOn() && watched.decidedWatch) {
+      watched.decidedWatch.stop();
+      watched.decidedWatch = null; watched.decided = null; watched.ov = null;
+    }
+  }
+  function pollDecided(w) {   // one more read at once, after an Overturn
+    App.get('/api/decided').then(function (json) { if (watched === w) { w.decided = json; App.redraw(); } }, function () {});
+  }
+
   // ---- the empty state ----
   function emptyHtml() {
     return '<div class="pr-empty"><div class="emptyst"><span class="ic">' + ico('<path d="M2.5 4.5h8l-2-2M11.5 9.5h-8l2 2"/>') +
@@ -383,6 +462,7 @@
   function keepWatches(ctx) {
     if (!watched) return;
     keepEvent(ctx);
+    keepDecided();
     var ver = ctx.ver;
     if (!ver) return;
     if (watched.sortId !== ver.id) {
@@ -403,10 +483,10 @@
     var ver = ctx.ver;
     if (!ver) {
       var loaded = ctx.versions.length > 0 || (watched && watched.loadWatch && watched.loadWatch.last());
-      return loaded ? '<div class="pr-noev">' + eventHtml() + emptyHtml() + '</div>' : '';
+      return loaded ? '<div class="pr-noev">' + eventHtml() + decidedHtml() + emptyHtml() + '</div>' : '';
     }
     var tag = U.versionNumber(ctx.versions, ver.id);
-    var left = eventHtml() + '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>';
+    var left = eventHtml() + '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>' + decidedHtml();
     var right = '';
     if (ctx.graph) {
       var graph = ctx.graph, parts = graph.parts || {}, after = replacesOther(ver);
@@ -435,20 +515,25 @@
     mount: function () {
       watched = { older: {}, sortId: null, sort: null, sortWatch: null, event: null, eventTimer: null, eventIdea: null };
       watched.loadWatch = App.watch('/api/changes', 5000);   // tells "no version yet" from "not loaded yet"
+      listeners = [['click', onClick], ['input', onInput]];
+      listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
       keepWatches(ctx);
       var h = html(ctx);
       if (el._html === h) return;
       var kept = SCROLLERS.map(function (sel) { var n = el.querySelector(sel); return n ? n.scrollTop : 0; });
-      U.setHtml(el, h);
+      App.keepJudgeFocus(el, function () { U.setHtml(el, h); });
       SCROLLERS.forEach(function (sel, i) {   // a redraw keeps the scrolled list and panel where they were
         var n = el.querySelector(sel);
         if (n && kept[i]) n.scrollTop = kept[i];
       });
     },
     unmount: function () {
+      (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+      listeners = null;
       if (watched) {
+        if (watched.decidedWatch) { watched.decidedWatch.stop(); writeLooked(new Date().toISOString()); }
         if (watched.sortWatch) watched.sortWatch.stop();
         if (watched.loadWatch) watched.loadWatch.stop();
         if (watched.eventTimer) clearTimeout(watched.eventTimer);

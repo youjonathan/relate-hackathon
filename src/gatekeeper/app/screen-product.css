@@ -36,3 +36,19 @@
 .pr-evn{flex:none;width:200px;color:var(--text)}
 .pr-evn .n{margin-left:8px}
 .pr-evp{flex:1;min-width:0;color:var(--text2);overflow-wrap:anywhere}
+/* the AI decided feed (only while its switch is on) and the Overturn box every screen shares (ovt- names) */
+.pr-dec{margin-top:20px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pr-dech{font:590 13px/20px Inter,system-ui,sans-serif;color:var(--text);margin-bottom:4px}
+.pr-dl{border-top:1px solid var(--line);padding:8px 0;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pr-dt{overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
+.pr-dm{overflow-wrap:anywhere}
+.pr-dq{margin-top:12px;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.ovt{margin-top:4px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ovt>.btn{align-self:flex-start;margin-left:-8px}
+.ovt-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px Inter,system-ui,sans-serif;outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere}
+.ovt-in:focus{border-color:var(--accent)}
+.ovt-in::placeholder{color:var(--text3)}
+.ovt-act{gap:8px}
+.ovt-foot{color:var(--attn)}
+.ovt-done{margin-top:4px;overflow-wrap:anywhere;text-wrap:pretty}
+.ovt-w{color:var(--text)}

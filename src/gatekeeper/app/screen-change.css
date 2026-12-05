@@ -27,3 +27,4 @@
 .ch-nf .dot{margin-top:3px;flex:none}
 .ch-linked{margin-top:24px;display:flex;flex-direction:column;min-width:0;font-size:12px;line-height:16px}
 .ch-lk{cursor:pointer;display:flex;gap:8px;padding:4px 0;min-width:0;overflow-wrap:anywhere}
+.ch-ov{padding:0 12px 8px 30px}
