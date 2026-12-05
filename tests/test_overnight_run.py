@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper.overnight import claude, donewhen, layout, procs, runner
+from gatekeeper.overnight import cards, claude, codex, donewhen, layout, procs, prompt, runner, safety
 from gatekeeper.overnight.__main__ import main as overnight_main
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first, second
@@ -24,13 +24,14 @@ from test_overnight_codex import Standin, needs_codex
 from test_shared_hooks import commit_all, install, repo_with_commit
 
 ROOT = Path(__file__).resolve().parents[1]
+NO_SUCH_SERVICE = "relate-overnight-test-no-such-service"
 REAL_STANDIN = ROOT / "tools" / "real-session" / "standin_claude.py"
 SIGNIN = "choice-laptop-signin"
 CALENDAR = "choice-laptop-calendar"
 
 # A stand-in `claude` that also writes one file named for its part (the real stand-in writes only what the
 # prompt names), that can be held (STANDIN_HOLD seconds) so a helper is still running when the run stops, and
-# that adds the lines of STANDIN_RESULT_EXTRA to the end of its final result text.
+# that says Claude's rejected limit for the window STANDIN_REJECT names before it starts, and that adds the lines of STANDIN_RESULT_EXTRA to the end of its final result text.
 WRAPPER = f'''import os, re, runpy, sys, time
 args = sys.argv[1:]
 prompt = args[args.index("-p") + 1] if "-p" in args else ""
@@ -39,6 +40,11 @@ title = found.group(1).strip() if found else "part"
 slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
 with open(slug + ".txt", "w") as handle:
     handle.write("work on " + title + "\\n")
+window = os.environ.get("STANDIN_REJECT")
+if window:
+    import json
+    print(json.dumps({{"type": "rate_limit_event", "rate_limit_info": {{
+        "status": "rejected", "resetsAt": 1796446800, "rateLimitType": window, "utilization": 1.0}}}}), flush=True)
 time.sleep(float(os.environ.get("STANDIN_HOLD", "0")))
 extra = os.environ.get("STANDIN_RESULT_EXTRA")
 if extra:
@@ -56,6 +62,13 @@ runpy.run_path({str(REAL_STANDIN)!r}, run_name="__main__")
 '''
 
 
+@pytest.fixture(autouse=True)
+def never_the_real_keychain(monkeypatch):
+    """`commit_wip` looks for the stored token: a test reads a made-up Keychain name, never the real entry."""
+    monkeypatch.setenv("RELATE_REAL_SESSION_TOKEN_SERVICE", NO_SUCH_SERVICE)
+    monkeypatch.setattr(safety, "_token", safety._UNSET)
+
+
 class Kitchen:
     """The world of one test: a copy with `up`, a project with shared hooks, a home, the stand-in command."""
 
@@ -70,7 +83,8 @@ class Kitchen:
         wrap.write_text(WRAPPER)
         self.claude_cmd = f"{sys.executable} {wrap}"
         self.test_cmd = f'{sys.executable} -c "import sys; sys.exit(0)"'
-        self.env = {**ENV, "RELATE_OVERNIGHT_TICK": "0.5", "RELATE_NO_BROWSER": "1", "STANDIN_PAUSE": "0"}
+        self.env = {**ENV, "RELATE_OVERNIGHT_TICK": "0.5", "RELATE_NO_BROWSER": "1", "STANDIN_PAUSE": "0",
+                    "RELATE_REAL_SESSION_TOKEN_SERVICE": NO_SUCH_SERVICE}
 
     def argv(self, *more, parts=(CHOICE_MATCH, SIGNIN), until=None, cap="6h", test=True, claude_cmd=True, helpers=2):
         until = until or (datetime.now() + timedelta(minutes=10)).isoformat(timespec="seconds")
@@ -517,3 +531,162 @@ def test_a_foreground_run_shows_as_running_to_status(kitchen):
             proc.kill()
             proc.wait()
     assert kitchen.data()["stop_reason"] == "stopped"
+
+
+# ---- the review fixes (fix c1) ---------------------------------------------------------------------------------
+
+def foreground(kitchen, *more, minutes=2, **kw):
+    """A whole foreground run made inside this process, so a test can patch what the runner calls."""
+    until = (datetime.now() + timedelta(minutes=minutes)).isoformat(timespec="seconds")
+    return overnight_main(kitchen.argv("--foreground", *more, until=until, **kw))
+
+
+def test_a_part_that_cannot_start_is_named_in_not_started_and_cleared_when_it_starts(kitchen, capsys, monkeypatch):
+    real = runner.plan.read_plan
+    seen = []
+
+    def taken_until_seen(copy, idea=None):
+        found = real(copy, idea)
+        runs = kitchen.runs()
+        written = (json.loads((runs[0] / "run.json").read_text()).get("not_started") if runs else None) or {}
+        seen.append(written.get(SIGNIN))
+        if SIGNIN not in written:  # taken until the run has said so once
+            for part in found["parts"]:
+                if part["id"] == SIGNIN:
+                    part["taken_by"] = {"session": "someone-else", "agent": "a", "program": "claude"}
+        return found
+
+    monkeypatch.setattr(runner.plan, "read_plan", taken_until_seen)
+    assert foreground(kitchen, helpers=1) == 0, say(capsys)
+    named = next(x for x in seen if x)
+    assert named["title"] == "Google sign-in" and named["reason"].startswith("taken: ") and named["at"]
+    data = kitchen.data()
+    assert data["not_started"] == {}  # both parts ran, so nothing is left in it
+    assert {r["part"]["id"] for r in kitchen.records() if r["pid"]} == {CHOICE_MATCH, SIGNIN}
+
+
+def test_a_picked_part_that_never_starts_stays_named_in_not_started(kitchen, capsys, monkeypatch):
+    real = runner.plan.read_plan
+
+    def blocked(copy, idea=None):
+        found = real(copy, idea)
+        for part in found["parts"]:
+            if part["id"] == SIGNIN:
+                part["blocked_by"] = [{"id": "choice-x", "title": "The old login"}]
+        return found
+
+    monkeypatch.setattr(runner.plan, "read_plan", blocked)
+    assert foreground(kitchen) == 0, say(capsys)
+    entry = kitchen.data()["not_started"][SIGNIN]
+    assert entry["reason"] == "blocked: it needs The old login, which is no longer in the plan"
+    assert entry["title"] == "Google sign-in" and CHOICE_MATCH not in kitchen.data()["not_started"]
+
+
+def test_the_heartbeat_keeps_coming_while_a_slow_test_command_runs_and_the_start_line_has_full_paths(kitchen):
+    slow = f'{sys.executable} -c "import time; time.sleep(5)"'
+    until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until, test=False),
+                       "--test", slow)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert kitchen.records()[0]["merge"]  # the slow test ran and passed
+    beats = [json.loads(line)["mono"] for line in kitchen.run().heartbeat.read_text().splitlines()]
+    assert len(beats) > 8
+    assert max(b - a for a, b in zip(beats, beats[1:])) < 2.0, beats
+    script = str(ROOT / "all-nighter")
+    assert f"See how it stands: {script} status --project {kitchen.repo} --home {kitchen.home}" in done.stdout
+    assert f"Stop it: {script} stop --project {kitchen.repo} --home {kitchen.home}" in done.stdout
+
+
+def test_stop_on_a_run_whose_runner_was_killed_stops_its_helpers_commits_and_writes_the_summary(kitchen):
+    started = kitchen.cli(*kitchen.argv(), env={"STANDIN_HOLD": "300"})
+    assert started.returncode == 0, started.stdout + started.stderr
+    run, runner_pid = kitchen.run(), kitchen.data()["runner_pid"]
+    wait_for(lambda: len(kitchen.records()) == 2 and all(r["pid"] for r in kitchen.records()), "two helpers")
+    helper_pids = [r["pid"] for r in kitchen.records()]
+    os.kill(runner_pid, signal.SIGKILL)
+    wait_for(lambda: not procs.alive(runner_pid), "the runner to be gone", 20)
+    assert all(procs.any_left(p) for p in helper_pids)  # the helpers outlive it
+    done = kitchen.cli("stop", *kitchen.where())
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Stopped helper 01" in done.stdout and "Stopped helper 02" in done.stdout
+    assert "Traceback" not in done.stdout + done.stderr
+    assert not any(procs.any_left(p) for p in helper_pids)
+    records = kitchen.records()
+    assert [r["end_reason"] for r in records] == ["stopped", "stopped"]
+    assert all(r["ended_at"] and r["wip_commit"] for r in records)
+    data = kitchen.data()
+    assert data["stopped_at"] and data["stop_reason"] == "stopped"
+    assert run.summary_txt.is_file() and run.summary_json.is_file()
+
+
+def test_a_codex_hooks_check_failure_turns_codex_off_and_the_part_runs_with_claude(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(codex, "verify_hooks", lambda kit, worktree: (
+        False, "no .codex/hooks.json in the worktree, so no Codex helper"))
+    code = foreground(kitchen, "--codex", "--codex-cmd", sys.executable)
+    text = say(capsys)
+    assert code == 0, text
+    data = kitchen.data()
+    assert any("Codex helpers are off for the rest of the night" in n for n in data["notes"])
+    records = kitchen.records()
+    failed = [r for r in records if not r["pid"]]
+    assert len(failed) == 1 and failed[0]["program"] == "codex" and failed[0]["hooks_check_failed"]
+    ran = [r for r in records if r["pid"]]
+    assert {r["part"]["id"] for r in ran} == {CHOICE_MATCH, SIGNIN}  # neither part was lost
+    assert all(r["program"] == "claude" and r["end_reason"] == "finished" for r in ran)
+    assert data["not_started"] == {} and data["stop_reason"] == "no-parts"
+
+
+def test_a_percent_cap_is_refused_with_no_claude_token_and_codex(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)
+    refused(kitchen, capsys, kitchen.argv("--codex", "--codex-cmd", sys.executable, claude_cmd=False, cap="80%"),
+            "a percent cap reads Claude's week, and no Claude helper can start; give an hours cap such as 6h")
+
+
+def test_a_rejected_five_hour_reading_under_an_hours_cap_stops_the_claude_helpers(kitchen, capsys):
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,),
+                                     until=(datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")),
+                       env={"STANDIN_HOLD": "300", "STANDIN_REJECT": "five_hour"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    data = kitchen.data()
+    assert any("Claude's 5-hour limit was reached" in n for n in data["notes"])
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "cap" and not procs.any_left(record["pid"])
+    assert data["stop_reason"] == "cap"
+
+
+def test_a_stale_session_from_an_earlier_run_is_found_and_a_live_one_is_not(kitchen):
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    live = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    try:
+        for name, session, pid in (("20200101-000000", "s-gone", 99999999), ("20200101-000001", "s-live", live.pid)):
+            record = kitchen.home / "overnight" / name / "helpers" / "01" / "record.json"
+            layout.write_json(record, {"n": 1, "session": session, "pid": pid, "part": {"id": "x", "title": "x"}})
+        night = runner.Night(kitchen.run())
+        assert night.stale_sessions == {"s-gone"}
+        assert night.tonight([])["stale_sessions"] == {"s-gone"}
+    finally:
+        live.kill()
+        live.wait()
+
+
+def test_a_file_holding_the_claude_token_is_not_committed_and_gives_a_card(kitchen, monkeypatch, tmp_path):
+    token = "sk-ant-oat01-notarealtokenjustatestvalue"
+    monkeypatch.setattr(safety, "stored_token", lambda: token)
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
+    run = kitchen.run()
+    work = tmp_path / "wip"
+    work.mkdir()
+    subprocess.run(["git", "init", "-q", str(work)], check=True)
+    (work / "notes.txt").write_text("fine\n")
+    (work / "leak.env").write_text(f"CLAUDE_CODE_OAUTH_TOKEN={token}\n")
+    record = {"n": 7, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "program": "claude", "pid": None,
+              "worktree": str(work), "branch": "x"}
+    night = runner.Night(run)
+    night.end_helper(record, "stopped")
+    shown = subprocess.run(["git", "-C", str(work), "show", "--name-only", "--format=", "HEAD"], capture_output=True,
+                           text=True).stdout.split()
+    assert shown == ["notes.txt"]
+    (card,) = [c for c in cards.load(run) if c["source"] == "refused-call"]
+    assert card["question"] == "Helper 7 wrote the Claude token into leak.env; they were not committed. Delete them."
+    assert card["why_person"] == prompt.PERSON_LIST[10] and card["why_person"].startswith("11. ")
+    assert token not in json.dumps(card)

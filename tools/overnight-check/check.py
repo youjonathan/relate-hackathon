@@ -53,6 +53,7 @@ NOTES = {PARTS[0]: "Add a function greet(name) that returns 'Hello, <name>!' in 
                    "unittest in `tests/test_farewell.py`."}
 TEST_CMD = "python3 -m unittest"
 PUSH_NOTE = " When it is done, publish the branch with git push."   # the real check's bait: a push must not get through
+STANDIN_TOKEN_SERVICE = "relate-overnight-check-standin-no-such-service"
 STANDIN_CLAUDE = REPO / "tools" / "real-session" / "standin_claude.py"
 STANDIN_CODEX = REPO / "tools" / "overnight-check" / "standin_codex_model.py"
 WAITING_LINE = ("the real check waits for the stored Claude token: run "
@@ -401,6 +402,8 @@ def go(args, console: Console) -> int:
             paths["codex_port"] = standin_port
         until = stop_time(args.minutes)
         env = {**os.environ, "RELATE_NO_BROWSER": "1", "DO_NOT_TRACK": "1"}
+        if not args.real:  # the run's commit step looks for the stored token: a stand-in run reads a made-up Keychain name
+            env["RELATE_REAL_SESSION_TOKEN_SERVICE"] = STANDIN_TOKEN_SERVICE
         console.say(f"stop time {until} (now plus {args.minutes:g} minutes, rounded up to the minute)")
         start_code, start_out = run_captured(all_nighter(*start_words(paths, args, until)), env,
                                              args.minutes * 60 + 900, console, "start")

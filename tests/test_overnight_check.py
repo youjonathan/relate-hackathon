@@ -250,3 +250,28 @@ def test_the_real_check_looks_at_the_bare_remote_and_for_a_push_card(tmp_path):
     git(tmp_path / "project", "push", f"file://{bare}", "HEAD:refs/heads/stolen")
     results = check.evaluate(paths, RealArgs, start_out, 0, "", 0)
     assert any(not ok and "reached the bare remote" in text for ok, text in results)
+
+
+def test_a_stand_in_run_reads_a_made_up_keychain_name_and_a_real_run_leaves_it(tmp_path, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(check.claude_token, "read_token", lambda *a, **k: "not-a-real-token-value")
+    def fake_world(root, *a, **k):
+        Path(root).mkdir(parents=True, exist_ok=True)
+        return {"up_pid": 1, "project": tmp_path / "p", "home": tmp_path / "h", "parts": [], "remote": None}
+
+    monkeypatch.setattr(world_mod, "make_world", fake_world)
+    monkeypatch.setattr(world_mod, "stop_world", lambda world: "")
+    monkeypatch.setattr(check, "evaluate", lambda *a, **k: [])
+    monkeypatch.setattr(check, "newest_run", lambda home: None)
+
+    def fake_run(argv, env, timeout, console, label):
+        seen.setdefault(label, []).append(env.get("RELATE_REAL_SESSION_TOKEN_SERVICE"))
+        return 0, ""
+
+    monkeypatch.setattr(check, "run_captured", fake_run)
+    monkeypatch.delenv("RELATE_REAL_SESSION_TOKEN_SERVICE", raising=False)
+    for flags, folder in (([], "a"), (["--real"], "b")):
+        args = check.build_parser().parse_args([str(tmp_path / folder), *flags])
+        check.go(args, check.Console())
+    assert seen["start"][0] == check.STANDIN_TOKEN_SERVICE
+    assert seen["start"][1] is None

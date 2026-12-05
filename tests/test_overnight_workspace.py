@@ -151,3 +151,18 @@ def test_remove_worktree_keeps_a_dirty_one_and_removes_a_clean_one_keeping_the_b
     branches = git("branch", "--list", "overnight/*", cwd=kit.project)
     assert clean["branch"] in branches and dirty["branch"] in branches
     assert str(clean["worktree"]) not in git("worktree", "list", cwd=kit.project)
+
+
+def test_remove_worktree_leaves_the_records_of_the_person_s_other_worktrees(tmp_path):
+    """`git worktree prune` would drop the record of a worktree whose folder is missing (an unplugged drive)."""
+    kit, run = make_project(tmp_path)
+    away = tmp_path / "away"
+    git("worktree", "add", "-q", "-b", "elsewhere", str(away), "main", cwd=kit.project)
+    (away / "marker").write_text("x\n")
+    (away / "marker").unlink()
+    away.rename(tmp_path / "away-unplugged")  # the folder is missing; git still has its record
+    clean = workspace.make_helper_worktree(kit, run, RUN_ID, "main", 1, {"title": "Clean"})
+    removed, line = workspace.remove_worktree(kit, clean["worktree"])
+    assert removed, line
+    listed = git("worktree", "list", "--porcelain", cwd=kit.project)
+    assert str(away) in listed or str(away.resolve()) in listed

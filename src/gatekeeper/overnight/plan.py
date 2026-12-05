@@ -194,7 +194,8 @@ def why_not(plan: dict, part: dict, tonight: dict, picked: list[dict] | None = N
         if pid in tonight.get(key, ()):
             return line
     taken = part.get("taken_by")
-    if taken and taken["session"] not in tonight.get("sessions", ()):
+    if taken and taken["session"] not in tonight.get("sessions", ()) \
+            and taken["session"] not in tonight.get("stale_sessions", ()):
         return "taken: a session that is still running works on it"
     if part["blocked_by"]:
         gone = [b["title"] for b in part["blocked_by"]]
@@ -222,7 +223,9 @@ def why_not(plan: dict, part: dict, tonight: dict, picked: list[dict] | None = N
 def next_parts(plan: dict, picked: list[dict], tonight: dict) -> list[dict]:
     """The picked parts that can start now, in order. `tonight` is {"running": set, "finished": set,
     "merged": set, "skipped": set} of part ids, and may carry "sessions": set of the run's own session
-    ids (a missing key is empty). Blocked and taken parts are left out. Agrees with `why_not`."""
+    ids (a missing key is empty), and "stale_sessions": set of session ids of helpers from earlier runs
+    that are gone without an Ended record (a part taken by one of them is not taken). Blocked and taken
+    parts are left out. Agrees with `why_not`."""
     return [p for p in picked if why_not(plan, p, tonight, picked) is None]
 
 
