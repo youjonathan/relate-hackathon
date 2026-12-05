@@ -144,6 +144,18 @@ def _checksum(body: str) -> str:
     return hashlib.sha256(body.encode("ascii")).hexdigest()[:4]
 
 
+def script_line(home: Path | None = None) -> str:
+    """The `join` script as the line for the other machine shows it: `~/Relate/join` when the repo is under
+    the owner's home (the path is the owner's, so a teammate's own folder is what they type instead), else
+    the full path."""
+    home = Path.home() if home is None else home
+    try:
+        rel = JOIN_SCRIPT.relative_to(home)
+    except ValueError:
+        return shlex.quote(str(JOIN_SCRIPT))
+    return "~/" + shlex.quote(str(rel)) if str(rel) != "." else shlex.quote(str(JOIN_SCRIPT))
+
+
 def make_code(owner_public: Ed25519PublicKey, kinds_sha256: str, copy_name: str, invite: str) -> str:
     """`rj1.<owner public key, base64url>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`:
     plain text, nothing secret. The last four characters catch a mistyped or cut code."""
@@ -443,6 +455,21 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     return text.encode("utf-8"), user
 
 
+def pending_person_request(home: JoinHome, copy: Copy, name: str, invite: str, kinds_sha256: str):
+    """The request in `joins/` when it is a good one for this invite that asks for a GitHub person whose slip
+    this copy does not hold yet; else None."""
+    try:
+        raw = read_small(home.requests / f"{name}.json")
+        if raw is None:
+            return None
+        data, _key = request_problem(raw, name, invite, kinds_sha256)
+    except JoinError:
+        return None
+    if "github" not in data or person_slip_matches(copy, name, data):
+        return None
+    return data
+
+
 def cmd_invite(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
     home, saved, key_path = owner_home(args)
@@ -459,13 +486,16 @@ def cmd_invite(args) -> int:
     sharing = sync.SlipSharing()
 
     exchange(copy, home.shared, sharing)
+    person_only = False
     if entry is not None and (entry.get("admitted") or helper_slip_in(copy, helper)):
-        if not entry.get("admitted"):
-            entry.update(admitted=True, admitted_at=now_utc())
-            write_json(home.join, state)
-        say(f"{name} is already admitted (its helper slip is in this copy and in the shared folder). "
-            "Nothing new was admitted.")
-        return 0
+        if pending_person_request(home, copy, name, entry["invite"], kinds_sha) is None:
+            if not entry.get("admitted"):
+                entry.update(admitted=True, admitted_at=now_utc())
+                write_json(home.join, state)
+            say(f"{name} is already admitted (its helper slip is in this copy and in the shared folder). "
+                "Nothing new was admitted.")
+            return 0
+        person_only = True   # the machine joined earlier; its request now asks for a GitHub person too
     if entry is None:
         entry = state["invites"][name] = {"invite": secrets.token_hex(8), "kinds_sha256": kinds_sha,
                                           "created_at": now_utc(), "admitted": False}
@@ -474,17 +504,20 @@ def cmd_invite(args) -> int:
     invite = entry["invite"]
     code = make_code(copy.owner_public_key, kinds_sha, name, invite)
 
-    say(f"To add the machine {name}, run this on that machine, in the project's folder (its code must be at "
-        "the same commit as this machine's):")
-    say("")
-    say(f"  {shlex.quote(str(JOIN_SCRIPT))} {code}")
-    say("")
-    say("The code holds nothing secret: this machine's public key, the kinds file's fingerprint, the new "
-        "name and an invite number. Give it to the other machine yourself, straight from you (a chat message "
-        "or typed in). Whoever controls the code chooses which owner the new machine trusts, so a code that "
-        "came from anywhere else must not be used.")
-    say(f"Everything else travels through the shared folder ({home.shared}), by the bridge or any synced folder.")
-    say(f"Waiting for {name}'s request. Press Ctrl-C to stop; `join invite --name {name}` carries on.")
+    if person_only:
+        say(f"{name} is already admitted as a machine; its request now also asks to admit a person.")
+    else:
+        say(f"To add the machine {name}, run this on that machine, in the project's folder (its code must be at "
+            "the same commit as this machine's):")
+        say("")
+        say(f"  {script_line()} {code}")
+        say("")
+        say("The code holds nothing secret: this machine's public key, the kinds file's fingerprint, the new "
+            "name and an invite number. Give it to the other machine yourself, straight from you (a chat message "
+            "or typed in). Whoever controls the code chooses which owner the new machine trusts, so a code that "
+            "came from anywhere else must not be used.")
+        say(f"Everything else travels through the shared folder ({home.shared}), by the bridge or any synced folder.")
+        say(f"Waiting for {name}'s request. Press Ctrl-C to stop; `join invite --name {name}` carries on.")
 
     raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds)
     key_id = data["key_id"]   # worked out again by `request_problem` from the request's own fields
@@ -506,9 +539,11 @@ def cmd_invite(args) -> int:
     if again != raw:
         raise JoinError(f"The request from {name} changed while you were answering, so nothing was admitted. Run "
                         f"`join invite --name {name}` again and compare the key id it shows.")
-    text = start.helper_slip_text(helper, data["key"], name, hooks.SLIP_LINES)
-    slips.parse_slip(text, kinds=copy.kinds)   # an unusable slip is found before the passphrase is asked
-    jobs = [(helper, text)]   # the person's slip, when there is one, goes first: the helper's slip is the mark of "admitted"
+    jobs = []   # the person's slip, when there is one, goes first: the helper's slip is the mark of "admitted"
+    if not person_only:
+        text = start.helper_slip_text(helper, data["key"], name, hooks.SLIP_LINES)
+        slips.parse_slip(text, kinds=copy.kinds)   # an unusable slip is found before the passphrase is asked
+        jobs.append((helper, text))
     if person_text is not None:
         jobs.insert(0, (data["person"], person_text))
     sigs = sign_slips_with_owner_key(key_path, copy, name, [t for _n, t in jobs])
@@ -522,7 +557,10 @@ def cmd_invite(args) -> int:
     if "github" in data:
         entry.update(person=data["person"], github=data["github"])
     write_json(home.join, state)
-    if person_text is not None:
+    if person_only:
+        say(f"Signed and installed the slip for {data['person']} (GitHub account {github_user.login}), and put it "
+            f"in {home.slips}.")
+    elif person_text is not None:
         say(f"Signed and installed the slips for {helper} and for {data['person']} (GitHub account "
             f"{github_user.login}), and put them in {home.slips}.")
     else:
@@ -638,8 +676,16 @@ def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, 
             time.sleep(POLL)
     except KeyboardInterrupt:
         pass
-    raise StartError("Stopped waiting for the owner's slip. Nothing is running yet and nothing is half done. "
-                     f"Run the same command again to carry on: {again}")
+    lacking = []
+    if not own_slip_state_quiet(copy, helper, helper_b64):
+        lacking.append(f"the machine's helper {helper}")
+    if github is not None and not own_slip_state_quiet(copy, helper, helper_b64, github) and not lacking:
+        lacking.append(f"the person {github['person']}")
+    running = start.up_pid(home.copy) is not None
+    raise StartError(f"Stopped waiting for the owner's slip for {' and '.join(lacking) or 'this machine'}. "
+                     + ("This machine's `up` is still running as it was; nothing is half done. " if running else
+                        "Nothing is running yet and nothing is half done. ")
+                     + f"Run the same command again to carry on: {again}")
 
 
 def say_back_words(project: Path) -> list[str]:
@@ -826,7 +872,8 @@ def join_parser() -> argparse.ArgumentParser:
     p.add_argument("code", nargs="?", help="the code from the owner (rj1.…)")
     p.add_argument("--home", metavar="DIR", help="where this machine's copy, shared folder and logs live "
                    "(default under ~/.local/share/%s)" % start.PRODUCT_NAME)
-    p.add_argument("--person", metavar="NAME", help="your name for the hooks (default: the name before -m in the copy name)")
+    p.add_argument("--person", metavar="NAME", help="your name for the hooks (default: the name before -m in the copy name); "
+                   "required with --github, as a name nobody on the team has")
     p.add_argument("--github", metavar="LOGIN", help="also be admitted as a person who signs with this GitHub "
                    "login in the desktop app (the owner reads its key's fingerprint to you; docs/join.md)")
     p.add_argument("--mode", choices=hooks.MODES, help=f"what the hooks do (default {start.DEFAULT_MODE}; kept)")
