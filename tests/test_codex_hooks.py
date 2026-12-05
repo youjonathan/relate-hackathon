@@ -602,6 +602,17 @@ def test_the_hook_does_note_and_note_link_under_the_codex_agent_and_reads_a_text
     assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+def test_a_codex_note_with_about_people_stays_on_this_laptop_and_is_not_a_record(world, ups):
+    up, _ = begin(world, ups)
+    base = f"{sys.executable} -m gatekeeper.hooks"
+    cmd = (f"{base} note --copy {world.laptop} --session {CS} --title \"What the judge said\" "
+           f"--summary \"about a named judge\" --address https://example.org/j --supports {CHOICE_DRAG} --about-people")
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(cmd))[0])
+    assert rc == 0 and "Kept on this laptop only" in text, text
+    assert rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id") == []
+    assert len(list((world.laptop / "local-notes").glob("*.json"))) == 1
+
+
 def test_a_command_for_another_session_or_copy_is_refused_and_other_shell_calls_are_left_alone(world, ups):
     up, _ = begin(world, ups, claim=None)
     for mode in ("record", "tell", "stop"):
