@@ -15,8 +15,8 @@
 <p id="who" hidden></p>
 <p>This app shows your team&rsquo;s page, but it finds no team copy on this Mac. In Terminal, stand in your team&rsquo;s project folder (the folder your AI helpers work in; type <code>cd </code> and drag the folder onto the window) and paste one of these:</p>
 <ul>
-  <li>if you are the one who started the project: <code>~/Relate/start --github <span class="login">LOGIN</span></code></li>
-  <li>if you use your own Mac and the owner sent you a <code>join</code> line: <code>~/Relate/join CODE --github <span class="login">LOGIN</span> --person NAME</code>, with the owner&rsquo;s code in place of <code>CODE</code> and the name the owner chose for you in place of <code>NAME</code></li>
+  <li>if you are the one who started the project: <code id="owner">~/Relate/start</code></li>
+  <li>if you use your own Mac: <code id="teammate">~/Relate/join CODE</code>. Take <code>CODE</code> from the <code>join</code> line the owner sends you (the line the owner&rsquo;s <code>join invite</code> prints; the path in front of it is the owner&rsquo;s own and does not exist on your Mac)<span id="nameword" hidden>, and for <code>NAME</code> use a short name for yourself (letters and digits, the one your team knows you by)</span>.</li>
 </ul>
 <p id="fpnote" hidden>The owner&rsquo;s Terminal then shows a key fingerprint. <strong>It is read to you, or you read the one above to the owner, by voice, video or in person</strong>, never in a chat or email message: someone else&rsquo;s helper could send its own.</p>
 <p>This page looks again every few seconds and moves on by itself once the copy is there.</p>
@@ -32,8 +32,9 @@
     const b = document.createElement('span'); b.id = 'fp'; b.textContent = id.fingerprint || '';
     who.append(a, b); who.hidden = false;
     document.getElementById('fpnote').hidden = false;
-    for (const el of document.querySelectorAll('.login')) el.textContent = id.login;
+    document.getElementById('nameword').hidden = false;
   });
+  api.commands().then((c) => { if (!c) return; document.getElementById('owner').textContent = c.owner; document.getElementById('teammate').textContent = c.teammate; });
   async function look() { try { if (await api.hasCopy()) return api.recheck(); } catch (e) {} setTimeout(look, 4000); }
   document.getElementById('check').onclick = () => api.recheck();
   setTimeout(look, 4000);
