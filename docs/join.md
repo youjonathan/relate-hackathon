@@ -43,6 +43,13 @@ This is how a teammate who signs with GitHub joins, on her own Mac (for example 
 
 **Then, in the desktop app on her Mac:** the app finds the person slip in its copy whose `github_key` is its own key, signs her in as NAME, and each change she signs is one click on Confirm in the app's own Confirm window. Until the owner's slip arrives, the app shows the admit instructions.
 
+## Git mode
+
+When the owner started with `start --share git` (`docs/start.md`, "Git mode"), the team's plan travels on `relate/<copy>` branches of the project's own repo, and nothing else changes in the steps above:
+- **Owner:** `join invite` prints a code that also carries the transport and the repo address (the line it prints says so), and checks first that its bridge is running (if not, one line: run `start` again, which starts it). It reads the joiner's request as ever from `<shared>/joins/<copy>.json`; the bridge puts it there from the joiner's branch. For a GitHub person it applies the collaborator rule before reading any key: refused unless `gh api repos/OWNER/REPO/collaborators/LOGIN` answers 204 (with no `gh` logged in, one line and only a typed `yes` carries on; off github.com no check, said once). The key-id and fingerprint questions are the same.
+- **Teammate:** in a clone of the same repo (the project's `origin` must name the code's repo, else one plain line and nothing is made), `~/Relate/join CODE`. It fetches first and refuses a copy name another home already uses on the remote, makes the copy and the request, **starts the bridge before it waits for its slips**, and then installs the owner's slips as they arrive by the owner's branch. `join --stop` stops `up` and the bridge by the stop rule. A second `join` changes nothing.
+- The costs (GitHub reachable, a few seconds more to hear, push events, what the branches show) are in `docs/sync.md`, "Git mode".
+
 ## The code
 
 `rj1.<owner public key>.<sha256 of kinds.toml>.<new copy name>.<invite id>.<check>`: plain copy-pasteable text with dots between six parts, and nothing else in it.
@@ -54,6 +61,7 @@ This is how a teammate who signs with GitHub joins, on her own Mac (for example 
 | kinds SHA-256 | the fingerprint of the copy's `kinds.toml`, so the joining repo can check it is at the same commit |
 | copy name | the new copy's name |
 | invite id | 16 random hex characters, so a request answers this invite |
+| `rj2` | git mode: the same six parts, and the invite part reads `<invite id>:git:<repo address in base64url>`. A reader that knows only `rj1` refuses it as "a different version of join"; this code still reads `rj1` codes, which folder mode keeps making |
 | check | the first four hex characters of the SHA-256 of everything before it; it catches a cut or mistyped code, and is no protection against a forged one |
 
 ## What travels, and how

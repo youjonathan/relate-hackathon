@@ -22,7 +22,8 @@ It works from any folder. Inside a git repo, "the project" is the repo's main wo
 | `--github LOGIN` | admit your own person by your GitHub login instead of a passkey: reads LOGIN's `Relate ` keys from GitHub (made when you sign in with GitHub in the desktop app), shows the newest one's fingerprint (made in the last 30 minutes) and asks you to check it matches the one your own desktop app shows (`yes` or `y` only), then signs the GitHub-form slip and the helper slip under one passphrase. No passkey is made or waited for. A second run changes nothing and does not call GitHub. On a person who already has a passkey it offers to switch (below) |
 | `--key-fingerprint FP` | with `--github`: pick the `Relate ` key with this fingerprint (any spacing or case, `1a2b 3c4d 5e6f 7a8b`) when the newest is older than 30 minutes or there are several; without it the newest key made in the last 30 minutes is proposed |
 | `--wait-seconds N` | how long to wait for your passkey (default 1200, twenty minutes); a number above 0, anything else (`nan`, 0, a negative) stops with one line before anything starts |
-| `--stop` | stop this project's page server and `up`, and nothing else |
+| `--share folder\|git` | how copies swap records: `folder` (the default, as above: a shared folder, filled by the folder bridge or a synced folder) or `git` (the team's plan travels on branches of the project's own repo; "Git mode" below); kept, and a later run with the other one stops with one line |
+| `--stop` | stop this project's page server, `up` and (in git mode) the bridge, and nothing else |
 
 ## What it does, step by step
 1. **Checks first, makes nothing.** Your name against the rules a slip holds, the owner key, the copy if there already is one (and whether the repo's kinds file is in force in it, or only adds to it), the port (and, if the copy already has your passkey slip, that the slip is for this page's address: one made on another port stops the run with one line, since it could never sign here). Any of these can stop the run with one plain line before anything is made.
@@ -68,6 +69,7 @@ Outside the project, in the home, which is `~/.local/share/relate-hackathon/<pro
 | `logs/up.log`, `logs/pageserver.log` | what `up` and the page server print |
 | `start.json` | the project's path, your name, the copy and helper names, the port, the owner key's path, the hook mode, `say_back_sentence` and `say_back_sentence_agents` (`added`, `declined` or `present`) and `codex_hooks` (`yes` or `no`). No secret |
 | `pageserver.json` | the page server's process id, port and whether it is up |
+| `bridge.json`, `plan.git/`, `logs/bridge.log` | git mode only: the bridge's process id and whether it is up; the bridge's bare repository (no working folder); what the bridge logs |
 
 Every later run reads `start.json`, so you never retype an option. A run that is given a different name, key or port than `start.json` holds stops with one line.
 
@@ -76,11 +78,20 @@ Run `start --github maya-gh` instead of making a passkey. It reads `maya-gh`'s s
 
 A person who already has a passkey gets an offer to switch: the next version of the slip, with the same `key` and `copy` and the passkey lines swapped for the GitHub ones. It warns, and takes only `yes` or `y`: **switch only after every copy shows your last passkey change**, since one still travelling when the new slip is installed is refused for good on a copy that had not read it; and every copy must run the code that knows GitHub slips first. `start` with `--github` for a person already admitted with that login does nothing; with another login it stops with one line. `start` without `--github` is as before, and for a GitHub person it keeps the slip as it is.
 
+## Git mode (`--share git`)
+Hackathon teams already build on one repo. In the project's folder run `~/Relate/start --share git` (the first time; later runs keep it). The team's plan then travels on branches named `relate/<copy>` of that same repo, and a teammate needs no shared folder, rsync or ssh: they run the join line the owner reads to them (`docs/join.md`, "Git mode"). What `start` does differently:
+- **Reads the project folder's `origin` once**, shows it to you and keeps it in `start.json` (`share: git`, `git_url`, and a random `home_id` that names this home on every commit the bridge pushes). An address that holds a login or password (`https://user:token@...`) stops the run, as does a project with no `origin`: one plain line, nothing made.
+- **Fetches first** (`git ls-remote`, with your own git login). An unreachable remote at the first run is one plain line and nothing is made. If `relate/<your copy>` is already on the remote and its last commit names another home, it refuses to make a second home with that copy name (use another `--person`, or stop whoever uses it), again before anything is made.
+- **Starts the bridge** (`tools/shared-bridge/bridge.py` in git mode, with the kit's `.venv` Python) after `up`, keeping its process id in `bridge.json`. A second `start` changes nothing when the bridge is running, and starts it again when it died. `start --stop` stops it by the stop rule (the file says up and `ps` shows `bridge.py` with this home's `plan.git`), with the page server and `up`.
+- **The collaborator rule:** `start --github LOGIN` admits a login only when `gh api repos/OWNER/REPO/collaborators/LOGIN` answers 204 for the project's repo on github.com (being added to the repo is joining the team); a 404 refuses with one line. With no `gh` logged in (or no answer) it says the check could not be made and carries on only for a typed `yes`. A repo not on github.com gets no check, said once.
+
+Costs, in short: syncing needs the repo's host reachable (work and signing stay local offline), hearing across laptops takes the git interval on top of today's, and every push is a push event on the repo. All of it, and what a helper with a person's GitHub login can and cannot do, is in `docs/sync.md`, "Git mode". The plan branches are visible to everyone who can read the repo.
+
 ## Running it twice
 A second run with everything in place asks nothing, starts nothing, changes no file that exists (the same process ids, slips and settings file bytes) and prints the same closing words (but for the closing words, which follow whether a Version has been signed since). After a restart of the laptop (nothing running), the same command starts `up` and the page server again, on the same port, and asks nothing. The signed versions are still there: they are in the copy.
 
 ## Stopping
-`start --stop` (with `--home DIR` if you used one). For the page server and for `up` separately, it reads the process id from its file, stops it only if the file says it is up and `ps -p PID -o command=` shows that program with this copy folder, and then sends `kill PID` (SIGTERM; `up` closes cleanly). If a check fails it stops that one not at all and says so. It never stops anything by name or pattern.
+`start --stop` (with `--home DIR` if you used one). For the page server, for `up` and, in git mode, for the bridge, separately, it reads the process id from its file, stops it only if the file says it is up and `ps -p PID -o command=` shows that program with this copy folder, and then sends `kill PID` (SIGTERM; `up` closes cleanly). If a check fails it stops that one not at all and says so. It never stops anything by name or pattern.
 
 ## What a helper does next
 A helper's work is recorded only after it has taken a task. In its working folder it runs the line the closing words print (the real paths are in it):
