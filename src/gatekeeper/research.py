@@ -96,7 +96,9 @@ def _command(copy_dir, sub: str, rest: str, session: str) -> str:
 
 
 def note_command(copy_dir, session: str = "SESSION_ID") -> str:
-    return _command(copy_dir, "note", '--title "title" --summary "one-line summary" --address ADDRESS '
+    """The command as a helper is shown it: pasted text first (saved to a file and passed with --text-file);
+    a web page's address goes in --address URL in place of --text-file."""
+    return _command(copy_dir, "note", '--title "title" --summary "one-line summary" --text-file FILE '
                     "--supports ID", session)
 
 
@@ -114,6 +116,17 @@ def _line(text, what: str, limit: int, required: bool = True) -> str:
         raise ResearchError(f"the {what} is {len(cleaned)} characters, longer than the {limit} allowed, "
                             "so no note was recorded")
     return cleaned
+
+
+_ID_SHAPE = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+){2,}")  # <kind>-<copy>-<letters and digits>
+
+
+def _check_address(address: str) -> None:
+    """An address is where a note was read (a web address or a label), never the id of an item of the graph."""
+    if _ID_SHAPE.fullmatch(address):
+        raise ResearchError(f"the address {address} looks like the id of an item, not where the note was read; "
+                            "pass a web address with --address, or save the text to a file and pass --text-file, "
+                            "so no note was recorded")
 
 
 def _links(supports, contradicts, concerns, required: bool = False) -> list[tuple[str, str]]:
@@ -327,6 +340,7 @@ def note(copy_dir, *, title, summary, address="", text_file=None, read=None, sup
     title = _line(title, "title", TITLE_MAX)
     summary = _line(summary, "summary", SUMMARY_MAX)
     address = _line(address, "address", ADDRESS_MAX, required=False)
+    _check_address(address)
     if not address and text_file is None:
         raise ResearchError("a note needs the address it was read at or a text file, so no note was recorded")
     when = _read_date(read)
@@ -340,9 +354,13 @@ def note(copy_dir, *, title, summary, address="", text_file=None, read=None, sup
         return _keep_local(ctx, note_id, title=title, summary=summary, address=address, text=text, sha=sha, when=when,
                            links=links, replaces=replaces, run=run)
     ctx.check_up()
-    found = read_items(ctx.copy, [ctx.adder, *(i for _, i in links), *([replaces] if replaces else []),
+    found = read_items(ctx.copy, [ctx.adder, *([address] if ITEM_ID.fullmatch(address) else []), *(i for _, i in links), *([replaces] if replaces else []),
                                   *([run] if run else [])])
     ctx.check_adder(found)
+    if address in found:
+        raise ResearchError(f"the address {address} is the id of an item in the graph, not where the note was read; "
+                            "pass a web address with --address, or save the text to a file and pass --text-file, "
+                            "so no note was recorded")
     _check_targets(links, found)
     if replaces and found.get(replaces, ("",))[0] != "ResearchNote":
         raise ResearchError(f"{replaces} is not a research note, so nothing was recorded")

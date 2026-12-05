@@ -560,7 +560,9 @@ def intro_text(copy_dir, live: list, work: dict | None, session: str | None = No
 
 NOTE_STATEMENT = ("Something read for this project (a page, a thread, a talk, another team's entry) is saved "
                   "for the whole team as a research note, with what it supports, contradicts or concerns, "
-                  "by running: ")
+                  "by running the command below. Pasted or copied text is saved to a file first and the file passed "
+                  "with --text-file FILE; for a web page, its web address goes in --address URL instead of "
+                  "--text-file. An --address is a web address or a short label, never an id: ")
 
 
 def with_note_statement(intro: str, copy_dir, session: str) -> str:

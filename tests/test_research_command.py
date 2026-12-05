@@ -163,6 +163,22 @@ def test_refusals_record_nothing(world, ups, args, words):
     assert notes(world) == [] and links(world, "NOTED") == []
 
 
+@pytest.mark.parametrize("address", [CHOICE_MATCH, "choice-laptop-a137dec7", "agent-laptop-664d263fe77e8abf", "version-x-1"])
+def test_an_address_that_is_the_id_of_an_item_is_refused_in_one_line_and_records_nothing(world, ups, address):
+    ready(world, ups)
+    err = refused(note(world, "--title", "T", "--summary", "S", "--address", address, "--supports", LN1),
+                  "looks like the id of an item")
+    assert len(err.strip().splitlines()) == 1
+    assert notes(world) == [] and links(world, "NOTED") == []
+
+
+def test_a_web_address_a_crew_label_and_a_label_with_spaces_stay_allowed(world, ups):
+    ready(world, ups)
+    for n, address in enumerate(["https://example.org/a-b-c", "http://example.org/x", "crew:rules", "Saturday crew talk"]):
+        assert note(world, "--title", f"T{n}", "--summary", "S", "--address", address).returncode == 0
+    assert len(notes(world)) == 4
+
+
 def test_a_support_that_is_the_wrong_kind_is_refused(world, ups):
     ready(world, ups)
     refused(note(world, "--title", "T", "--summary", "S", "--address", "a", "--supports", agent_id(world)),
@@ -228,7 +244,7 @@ def test_running_it_again_finishes_a_half_recorded_note_and_a_whole_one_changes_
 def test_the_command_text_runs_as_written_and_names_the_hooks_module(world, ups):
     text = research.note_command(world.laptop, SESSION)
     assert " -m gatekeeper.hooks note --copy " in text and f"--session {SESSION}" in text
-    for placeholder in ('"title"', '"one-line summary"', "ADDRESS", "--supports ID"):
+    for placeholder in ('"title"', '"one-line summary"', "--text-file FILE", "--supports ID"):
         assert placeholder in text
     link = research.note_link_command(world.laptop)
     assert " -m gatekeeper.hooks note-link --copy " in link and "--note ID --supports ID" in link and "SESSION_ID" in link
