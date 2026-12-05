@@ -7,9 +7,10 @@
 - The real Claude Code check of the hooks ran a Haiku-model helper (`tools/hooks-real-check/`, 2026-11-28).
 
 ## Reused code
-- None. All code here was written on or after 2026-11-26 (the first commit in this repository is dated 2026-11-26).
+- One package is copied into the repository: `@relate/relate-wasm` 1.3.0, Neo4j's Relate compiled to WebAssembly, in `web/vendor/relate-wasm/` (11 files, copied as published and unmodified, plus the Apache-2.0 `LICENSE` text from Relate's own repository). The judges' no-install page runs it in the browser. It is licensed Apache-2.0. `web/vendor/relate-wasm/SOURCE.md` names the package, its npm integrity and the sha256 of each file, and says how to fetch it again (`npm pack @relate/relate-wasm@1.3.0 --ignore-scripts`).
+- Apart from that package, none. All other code here was written on or after 2026-11-26 (the first commit in this repository is dated 2026-11-26).
 - The author's earlier June 2026 project, "AI Shared Brain", was checked on 2026-11-26: it was design notes only and has no code. A few of its ideas are used here (record who wrote each fact; replace rather than delete; "what changed since a point in time"; stop notes echoing between copies). Details: `checks/d_ai_shared_brain.md`.
 
 ## Libraries and programs used (not reused code)
 - Anthropic's API and Cloudflare Workers are services, not code in this repository. The relay has no packages.
-- The Python packages pinned in `requirements.txt` are installed from PyPI by `./setup`, and the `relate` 1.3.0 program is downloaded from its GitHub release. Neither is copied into this repository.
+- The Python packages pinned in `requirements.txt` are installed from PyPI by `./setup`, and the `relate` 1.3.0 program is downloaded from its GitHub release. Neither is copied into this repository (the one copied package is under "Reused code").
