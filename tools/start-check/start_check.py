@@ -11,13 +11,15 @@ passkey on the page with Chromium's virtual authenticator, compares the fingerpr
 in New change, runs `start` again, runs `start --stop`, saves the transcript and three pictures into --out,
 prints one line per check and stops what it started by process id. Exit 0 only when every check passes.
 """
-import argparse, glob, hashlib, http.client, json, os, pty, re, select, shlex, shutil, signal, subprocess, sys, tempfile, time
+import argparse, glob, hashlib, http.client, json, os, pty, re, select, shlex, shutil, signal, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 REPO = Path(os.getcwd())
 SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
                      "command they name, what the change means for your task.")
 START = REPO / "start"
+FORBIDDEN_PORT = 8770   # Jonathan's own copy runs there: this check never binds, connects to or names it
+FIRST_PORT = 8790
 PASSPHRASE = "pelican walnut 4417 lantern"   # a made-up test passphrase; it must not appear in anything saved
 PERSON = "maya"
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
@@ -112,6 +114,28 @@ class Run:
             except OSError:
                 pass
             self.pid = None
+
+
+def pick_port():
+    """The first free port from FIRST_PORT up, never FORBIDDEN_PORT."""
+    for port in range(FIRST_PORT, FIRST_PORT + 200):
+        if port == FORBIDDEN_PORT:
+            continue
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    raise SystemExit("start_check: no free port from %d" % FIRST_PORT)
+
+
+def refuse_forbidden(argv):
+    """Every argument list this check passes to `start` goes through here first."""
+    if any(str(FORBIDDEN_PORT) == a or a.endswith(":%d" % FORBIDDEN_PORT) for a in argv):
+        print("start_check: this check never uses port %d" % FORBIDDEN_PORT, file=sys.stderr)
+        sys.exit(1)
+    return argv
 
 
 def call(port, method, path):
@@ -210,6 +234,7 @@ def main():
     runs, errors, transcript, decoy = [], [], [], None
     try:
         # ---- 1. the project: a git repo with one commit and a second worktree ----
+        wanted = pick_port()
         project, second, fake_home, key = base / "project", base / "project-second", base / "fakehome", base / "owner" / "owner.key"
         project.mkdir()
         fake_home.mkdir()
@@ -221,7 +246,8 @@ def main():
         git("commit", "-q", "-m", "first")
         git("worktree", "add", "-q", str(second), "-b", "second")
         check(second.is_dir() and len(git("worktree", "list").stdout.splitlines()) == 2, "the project is a git repo with one commit and a second working folder")
-        argv = ["--person", PERSON, "--key", str(key), "--home", str(home), "--no-open"]
+        argv = ["--person", PERSON, "--key", str(key), "--home", str(home), "--no-open", "--port", str(wanted)]
+        refuse_forbidden(argv)
 
         # ---- 2. the real command, first run ----
         r = Run(argv, project, fake_home)
@@ -234,6 +260,7 @@ def main():
         address = re.search(r"Open (http://localhost:(\d+)/#/new) in your browser", r.seen)
         check(address, "the terminal gave the app's address: %s" % (address.group(1) if address else "none"))
         url, port = address.group(1), int(address.group(2))
+        check(port == wanted != FORBIDDEN_PORT, "the page is on the port asked for (%d), never %d" % (port, FORBIDDEN_PORT))
 
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -341,7 +368,7 @@ def main():
         check(Path(stop_argv[0]) == START and stop_argv[-1] == "--stop", "the closing words give the stop command: %s" % line.split("): ", 1)[1].strip())
         decoy = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
         started.append(("decoy", decoy))
-        r3 = Run(stop_argv[1:], project, fake_home)
+        r3 = Run(refuse_forbidden(stop_argv[1:]), project, fake_home)
         runs.append(r3)
         code, stopped = r3.finish(timeout=120)
         transcript.append("=== stop: start " + " ".join(stop_argv[1:]) + " ===\n" + stopped)
