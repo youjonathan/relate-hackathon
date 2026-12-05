@@ -718,12 +718,17 @@ def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, 
 
 def say_back_words(project: Path) -> list[str]:
     path = project / "CLAUDE.md"
+    flat = ""
     with contextlib.suppress(OSError, UnicodeDecodeError):
-        if path.exists() and start.SAY_BACK_SENTENCE in " ".join(path.read_text(encoding="utf-8").split()):
-            return [f"{path} already holds the standing sentence that makes helpers say a signed change back."]
-    return ["For helpers to say a signed change back, add this sentence to the project's CLAUDE.md yourself "
+        if path.exists():
+            flat = " ".join(path.read_text(encoding="utf-8").split())
+    missing = [x for x in (start.SAY_BACK_SENTENCE, start.DECIDED_SENTENCE) if x not in flat]
+    if not missing:
+        return [f"{path} already holds the standing sentences that make helpers say a signed change back and log their choices."]
+    return ["For helpers to say a signed change back and log their choices, add "
+            f"{'these sentences' if len(missing) > 1 else 'this sentence'} to the project's CLAUDE.md yourself "
             f"({path}, as its own paragraph); this command never writes that file:",
-            f"  {start.SAY_BACK_SENTENCE}"]
+            *[f"  {x}" for x in missing]]
 
 
 def cmd_join(args) -> int:

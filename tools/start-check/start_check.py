@@ -17,6 +17,8 @@ from pathlib import Path
 REPO = Path(os.getcwd())
 SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
                      "command they name, what the change means for your task.")
+DECIDED_SENTENCE = ("When you make a choice or leave out part of what was asked, record it in one line, with the "
+                    "decide command the hooks name: what you chose, why, and what over.")
 START = REPO / "start"
 FORBIDDEN_PORT = 8770   # Jonathan's own copy runs there: this check never binds, connects to or names it
 FIRST_PORT = 8790
@@ -308,9 +310,10 @@ def main():
             check(code == 0, "the command ended with exit 0 after its closing words (got %s)" % code)
             transcript.append("=== first run: start " + " ".join(argv) + " ===\n" + first_out)
             first_words = closing(first_out)
-            check((project / "CLAUDE.md").read_bytes() == (SAY_BACK_SENTENCE + "\n").encode(),
-                  "yes created the project's CLAUDE.md with just the standing say-back sentence")
-            check(json.loads((home / "start.json").read_text()).get("say_back_sentence") == "added",
+            check((project / "CLAUDE.md").read_bytes() == (SAY_BACK_SENTENCE + " " + DECIDED_SENTENCE + "\n").encode(),
+                  "yes created the project's CLAUDE.md with just the two standing sentences")
+            check(json.loads((home / "start.json").read_text()).get("say_back_sentence") == "added"
+                  and json.loads((home / "start.json").read_text()).get("decided_sentence") == "added",
                   "start.json remembers the answer")
             pids = recorded_pids(home)
             check(set(pids) == {"page", "up"}, "page server and up are running: %s" % pids)

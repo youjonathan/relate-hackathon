@@ -385,7 +385,7 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     code_, out = jn.finish()
     assert code_ == 0, out
     flat = " ".join(out.split())
-    assert start.SAY_BACK_SENTENCE in flat and not (world.joiner_project / "CLAUDE.md").exists()
+    assert start.SAY_BACK_SENTENCE in flat and start.DECIDED_SENTENCE in flat and not (world.joiner_project / "CLAUDE.md").exists()
     assert str(world.jh.copy) in out and "in tell mode" in out and "--stop" in out
     up_pid = start.up_pid(world.jh.copy)
     assert up_pid is not None and f"process id {up_pid}" in out
