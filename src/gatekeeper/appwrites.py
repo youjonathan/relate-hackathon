@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import (actions, assistant, changes, client, demo, demostate, event, eventstate, eventtext, passkeys,
-               slips, sorting)
+               researchstate, slips, sorting)
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
 from .pagedata import PageData, PageDataError
@@ -28,16 +28,17 @@ from .schema import ITEM_ID
 from .store import Store
 
 FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add", "add_under",
-          "product", "part_notes", "drop_reasons", "needs"}
+          "product", "part_notes", "drop_reasons", "needs", "based_on"}
 # a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
 # event, an answers list), not a change of mind: it is signed on the `person_statement` operation
 # and is not counted in New change's "N of M"
-PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-")
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
-EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items"}
+EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items", "line_kinds"}
+JUDGMENT_DRAFT_FIELDS = {"line", "answer", "words", "evidence", "replaces", "card"}
 EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
-EVENT_LINE_FIELDS = {"id", "source", "name", "points", "words"}
+EVENT_LINE_FIELDS = {"id", "source", "name", "points", "words", "kind"}
 EVENT_ITEM_FIELDS = {"id", "source", "words"}
 SOURCE_KEY = re.compile(r"[a-z0-9]{1,20}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -142,14 +143,14 @@ class AppWrites:
                 self._copy = Copy.open(self.root)
             except CopyError as e:
                 raise WriteError(503, f"this folder is not a full copy, so nothing can be drafted "
-                                      f"or signed: {e}") from None
+                                      f"or confirmed: {e}") from None
         return self._copy
 
     # ---- helpers -------------------------------------------------------------------------
 
     def _need_person(self) -> str:
         if self.person is None:
-            raise WriteError(503, "this page server was started without --person, so it signs "
+            raise WriteError(503, "this page server was started without --person, so it confirms "
                                   "for nobody")
         return self.person
 
@@ -158,7 +159,7 @@ class AppWrites:
             return client.call(self.root, request, timeout=timeout)
         except GatekeeperDown:
             raise WriteError(503, "no gatekeeper (up) is running on this copy, so nothing can "
-                                  "be previewed or signed; start it and try again") from None
+                                  "be previewed or confirmed; start it and try again") from None
         except NoAnswer as e:
             raise WriteError(504, f"the gatekeeper gave no answer ({e}); it may have applied "
                                   "the request, so look at the changes before trying again") from None
@@ -268,6 +269,7 @@ class AppWrites:
                                "[part id or title, reason] or [part id or title, reason, words]")
         needs = _tuples(body.get("needs", []), "needs", 2, 2,
                         "[part id or title, part id or title it needs] pairs")
+        based_on = _strings(body.get("based_on", []), "based_on")
         if replaces and idea_title:
             raise WriteError(400, "an idea's first version replaces nothing: give idea_title "
                                   "or replaces, not both")
@@ -307,7 +309,7 @@ class AppWrites:
                     adds, idea_title or None, product,
                     [(i, n[1]) for i, n in zip(note_ids, part_notes)],
                     [(i, d[1], d[2] if len(d) == 3 else "") for i, d in zip(drop_ids, drop_reasons)],
-                    list(zip(need_ids[0::2], need_ids[1::2])))
+                    list(zip(need_ids[0::2], need_ids[1::2])), sorted(based_on))
                 st = changes.parse_statement(text)
                 changes.require_fields(st, self.copy.kinds)
                 changes.check_facts(st, store.change_facts(st), name)
@@ -381,12 +383,12 @@ class AppWrites:
         named = draft.statement.person
         if named != person:
             raise WriteError(409, f"this draft names {named}, not {person}, "
-                                  "who is the person signing on this laptop")
+                                  "who is the person confirming on this laptop")
         book, _ = load_slipbook(self.copy)
         slip = book.current(person)
         if slip is None or not slip.is_person:
-            raise WriteError(409, f"{person} has no owner-signed person slip on this copy yet "
-                                  "(a passkey or a GitHub account), so nothing can be signed")
+            raise WriteError(409, f"{person} has no passkey or GitHub account added by the owner on this copy yet, "
+                                  "so nothing can be confirmed")
         return slip
 
     def _check_demo(self, draft: DemoDraft) -> None:
@@ -409,7 +411,7 @@ class AppWrites:
                                  "desktop app"}
         if slip.origin != self.origin:
             raise WriteError(409, f"the passkey in {slip.helper}'s slip is for {slip.origin}, "
-                                  f"but this page is {self.origin}, so it cannot sign here")
+                                  f"but this page is {self.origin}, so it cannot confirm here")
         challenge = passkeys.challenge_for(draft.text.encode("utf-8"))
         return 200, {"ok": True, "id": draft.id, "statement": draft.text,
                      "challenge": passkeys.b64u_encode(challenge),
@@ -429,18 +431,18 @@ class AppWrites:
         if github:
             if assertion is not None or "credential" in body:
                 raise WriteError(409, f"{slip.helper} confirms changes with GitHub in the desktop "
-                                      "app, not with a passkey; nothing was signed")
+                                      "app, not with a passkey; nothing was confirmed")
             if not isinstance(sig, str):
                 raise WriteError(400, "give the github_sig (text) the desktop app made")
         else:
             if sig is not None:
-                raise WriteError(409, f"{slip.helper} signs with a passkey, not with GitHub; "
-                                      "nothing was signed")
+                raise WriteError(409, f"{slip.helper} confirms with a passkey, not with GitHub; "
+                                      "nothing was confirmed")
             if not isinstance(assertion, dict):
                 raise WriteError(400, "give the passkey's assertion (an object)")
         if statement.encode("utf-8", "surrogatepass") != draft.text.encode("utf-8"):
             raise WriteError(409, "the text is not the saved draft, byte for byte; nothing was "
-                                  "signed. Ask for the draft again.")
+                                  "confirmed. Ask for the draft again.")
         op = "person_statement" if isinstance(draft, DemoDraft) else "change"
         if github:
             request = {"op": op, "person": self.person, "statement": draft.text,
@@ -721,6 +723,14 @@ class AppWrites:
         raw_sources = rows("sources", EVENT_SOURCE_FIELDS, 1, event.MAX_SOURCES)
         raw_lines = rows("lines", EVENT_LINE_FIELDS, 0, eventtext.LINES_MAX)
         raw_items = rows("items", EVENT_ITEM_FIELDS, 0, eventtext.ITEMS_MAX)
+        by_id = body.get("line_kinds", {})
+        if not isinstance(by_id, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                  for k, v in by_id.items()):
+            raise WriteError(400, "line_kinds must be an object of line id to tag, each text")
+        for tag in (*by_id.values(), *(e["kind"] for e in raw_lines if "kind" in e)):
+            if tag not in event.LINE_KIND_VALUES:
+                raise WriteError(422, f"a line's tag is one of {', '.join(event.LINE_KIND_VALUES)}, "
+                                      f"not {self._shown(str(tag))!r}")
 
         pastes: dict[str, str] = {}   # source key -> the page
         sources = []
@@ -771,7 +781,10 @@ class AppWrites:
                 raise WriteError(422, f"{what}: its name is not inside its words: {self._shown(lname)}")
             if not re.fullmatch(r"[1-9]\d{0,3}", points) or int(points) not in eventtext.points_in(lwords):
                 raise WriteError(422, f"{what}: its points ({self._shown(points)}) are not a number in its words")
-            lines.append([e.get("id"), source, points, lname, lwords])
+            tag, given = e.get("kind"), e.get("id")
+            if given is not None and given in by_id and tag is not None and by_id[given] != tag:
+                raise WriteError(400, f"{what} is tagged {tag} in its row and {by_id[given]} in line_kinds")
+            lines.append([given, source, points, lname, lwords, tag if tag is not None else by_id.get(given)])
         items = []
         for n, e in enumerate(raw_items, 1):
             what = f"required item {n}"
@@ -791,7 +804,9 @@ class AppWrites:
             held_lines = {l["id"]: l for l in (now["lines"] if now else [])}
             held_items = {i["id"]: i for i in (now["items"] if now else [])}
             out_lines, out_items = [], []
-            for n, (lid, source, points, lname, lwords) in enumerate(lines, 1):
+            tags = {}
+            held_tags = researchstate.read_line_kinds(reader, None, current)   # a tag a person gave stays
+            for n, (lid, source, points, lname, lwords, tag) in enumerate(lines, 1):
                 if lid is None:
                     lid = actions.new_item_id("Line", copy_name)
                 else:
@@ -801,7 +816,14 @@ class AppWrites:
                                               "leave its id out")
                     if (h["source"], str(h["points"]), h["name"], h["words"]) != (source, points, lname, lwords):
                         lid = actions.new_item_id("Line", copy_name)
+                    elif tag is None and lid in held_tags:
+                        tag = held_tags[lid]   # a reused line the request does not tag keeps its tag
                 out_lines.append((lid, source, points, lname, lwords))
+                if tag is not None:
+                    tags[lid] = tag
+            unused = sorted(set(by_id) - {e[0] for e in lines})
+            if unused:
+                raise WriteError(422, f"line_kinds names {unused[0]}, which is not one of the lines given")
             for n, (iid, source, iwords) in enumerate(items, 1):
                 if iid is None:
                     iid = actions.new_item_id("Item", copy_name)
@@ -816,7 +838,7 @@ class AppWrites:
             try:
                 return event.build_event(person, copy_name, actions.new_item_id("Event", copy_name), name,
                                          sources, out_lines, out_items, replaces=current or "",
-                                         deadline=deadline, deadline_words=words)
+                                         deadline=deadline, deadline_words=words, line_kinds=tags)
             except changes.ChangeError as e:  # a DemoError is one
                 raise WriteError(422, str(e)) from None
         text = self._read_with(build)
@@ -856,7 +878,7 @@ class AppWrites:
                 raise WriteError(409, "this copy has no idea yet, so nothing can be marked")
             current = demo.pick_current(reader(event.CURRENT_EVENTS))
             if current is None:
-                raise WriteError(409, "no event is signed yet, so there is nothing to mark; set the event first")
+                raise WriteError(409, "no event has been confirmed yet, so there is nothing to mark; set the event first")
             replaces = demo.pick_current(reader(event.CURRENT_ANSWERS, {"i": idea})) or ""
             try:
                 return event.build_answers(person, copy_name, actions.new_item_id("Answers", copy_name),
@@ -868,6 +890,35 @@ class AppWrites:
         self._check_text(text)
         self._save_demo_draft(text, st.answers)
         return 201, {"ok": True, "id": st.answers, "statement": text,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
+
+    def make_judgment_draft(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/judgments/drafts`: a person's judgment on one scoring line, saved unsigned as `judgment-...`."""
+        person = self._need_person()
+        unknown = sorted(set(body) - JUDGMENT_DRAFT_FIELDS)
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are "
+                                  + ", ".join(sorted(JUDGMENT_DRAFT_FIELDS)))
+        for need in ("line", "answer", "words", "evidence"):
+            if need not in body:
+                raise WriteError(400, f"give {need}")
+        line, answer, words = _text(body, "line"), _text(body, "answer"), _text(body, "words")
+        replaces = _text(body, "replaces", "")
+        card = body.get("card")
+        if card is not None and not isinstance(card, str):
+            raise WriteError(400, "card must be a card's id as text")
+        evidence = _strings(body["evidence"], "evidence")
+        copy_name = self.copy.name
+        try:
+            text = event.build_judgment(person, copy_name, actions.new_item_id("Judgment", copy_name), line,
+                                        answer, words, evidence, replaces, card)
+        except changes.ChangeError as e:  # a DemoError is one
+            raise WriteError(422, str(e)) from None
+        st = event.parse_judgment(text)
+        self._check_text(text)
+        self._save_demo_draft(text, st.judgment)
+        return 201, {"ok": True, "id": st.judgment, "statement": text,
                      "note": "a draft is not a team record; it is saved unsigned in the copy's "
                              "drafts folder"}
 

@@ -1054,51 +1054,85 @@ def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -
 SAY_BACK_SENTENCE = ("When the hooks tell you about a signed change, record in one line, with the say-back "
                      "command they name, what the change means for your task.")
 
+NOTE_SENTENCE = ("When you read something for this project that the team should keep (a page, a thread, a talk, "
+                 "another team's entry), save it as a research note with the note command the hooks name, saying "
+                 "what it supports, contradicts or concerns.")
 
-def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.md",
-                            key: str = "say_back_sentence") -> bool:
-    """Once per project (answer kept in `state[key]`: "added", "declined" or "present"):
-    show the standing sentence and ask to put it in the project's `filename` (`CLAUDE.md`, or Codex's `AGENTS.md`). Only yes or y adds it, as its
-    own paragraph, touching nothing else. True when `state` changed. Needs a terminal to ask; without one it
-    asks nothing and keeps nothing."""
-    if state.get(key):
+# each standing sentence: its key in `start.json`, the words, the line before it is shown, and what it makes helpers do
+SENTENCES = (
+    ("say_back_sentence", SAY_BACK_SENTENCE, "say-back sentence",
+     "A helper records its own one-line reading of a signed change only when the project's instructions "
+     "ask it to. This is the sentence:",
+     "to make helpers record what a signed change means for them"),
+    ("note_sentence", NOTE_SENTENCE, "note sentence",
+     "A helper saves what it read as a research note for the team only when the project's instructions "
+     "ask it to. This is the sentence:",
+     "to make helpers save what they read as research notes"))
+
+
+def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str = "CLAUDE.md", suffix: str = "") -> bool:
+    """Once per project and sentence (each answer kept in `state` under its key: "added", "declined" or
+    "present"): show the standing sentences not yet answered and ask once to put them in the project's
+    `filename` (`CLAUDE.md`, or Codex's `AGENTS.md` with `suffix` "_agents" on the keys). Only yes or y adds them, each as its own paragraph, touching nothing else. True when
+    `state` changed. Needs a terminal to ask; without one it asks nothing and keeps nothing."""
+    todo = [item for item in which if not state.get(item[0] + suffix)]
+    if not todo:
         return False
     path = project / filename
     try:
         text = path.read_bytes().decode("utf-8") if path.exists() else None
     except (OSError, UnicodeDecodeError):
-        say(f"Could not read {path}, so the say-back sentence was not offered; add it by hand: {SAY_BACK_SENTENCE}")
+        for _key, sentence, label, _intro, _why in todo:
+            say(f"Could not read {path}, so the {label} was not offered; add it by hand: {sentence}")
         return False
-    if text is not None and SAY_BACK_SENTENCE in " ".join(text.split()):   # wrapped or spaced differently by hand
-        state[key] = "present"
-        return True
+    flat = " ".join(text.split()) if text is not None else ""
+    changed = False
+    for key, sentence, *_ in list(todo):
+        if text is not None and sentence in flat:   # wrapped or spaced differently by hand
+            state[key + suffix] = "present"
+            changed = True
+    todo = [item for item in todo if not state.get(item[0] + suffix)]
+    if not todo:
+        return changed
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        say(f"Not asked (no terminal): to make helpers record what a signed change means for them, add this "
-            f"sentence to {path}: {SAY_BACK_SENTENCE}")
-        return False
-    say("A helper records its own one-line reading of a signed change only when the project's instructions "
-        "ask it to. This is the sentence:")
-    say(f"  {SAY_BACK_SENTENCE}")
-    verb = "Add this sentence to" if text is not None else "Create the file and add this sentence to"
+        for _key, sentence, _label, _intro, why in todo:
+            say(f"Not asked (no terminal): {why}, add this sentence to {path}: {sentence}")
+        return changed
+    many = len(todo) > 1
+    for _key, sentence, _label, intro, _why in todo:
+        say(intro)
+        say(f"  {sentence}")
+    what = "these sentences" if many else "this sentence"
+    verb = f"Add {what} to" if text is not None else f"Create the file and add {what} to"
     if ask(f"{verb} {path}? (yes/no) ").lower() not in ("yes", "y"):
-        state[key] = "declined"
-        say(f"Nothing was added. To add it by hand later, put that sentence in {path} as its own paragraph.")
+        for key, *_ in todo:
+            state[key + suffix] = "declined"
+        say(f"Nothing was added. To add {'them' if many else 'it'} by hand later, put "
+            f"{'those sentences' if many else 'that sentence'} in {path} as {'their own paragraphs' if many else 'its own paragraph'}.")
         return True
     crlf = (text or "").count("\r\n")
     eol = "\r\n" if crlf > (text or "").count("\n") - crlf else "\n"   # the file's own line ending
+    words = (eol * 2).join(item[1] for item in todo) + eol
     if not text:
-        new = SAY_BACK_SENTENCE + eol
+        new = words
     else:
         ends = text[len(text.rstrip("\r\n")):].count("\n")   # blank lines are kept, never removed
-        new = text + ("" if ends >= 2 else eol if ends == 1 else eol * 2) + SAY_BACK_SENTENCE + eol
+        new = text + ("" if ends >= 2 else eol if ends == 1 else eol * 2) + words
     try:
         path.write_bytes(new.encode("utf-8"))
     except OSError as e:
-        raise StartError(f"could not write {path}: {e}; the sentence was not added") from None
-    state[key] = "added"
-    say(f"Added the sentence to {path}. That changed a file in your repo: helpers in other worktrees see it only "
-        "once it is committed and in their checkout, and you commit it yourself.")
+        raise StartError(f"could not write {path}: {e}; the {'sentences were' if many else 'sentence was'} not added") from None
+    for key, *_ in todo:
+        state[key + suffix] = "added"
+    say(f"Added {'the sentences' if many else 'the sentence'} to {path}. That changed a file in your repo: helpers in "
+        "other worktrees see it only once it is committed and in their checkout, and you commit it yourself.")
     return True
+
+
+def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.md",
+                            key: str = "say_back_sentence") -> bool:
+    """`offer_sentences` for the say-back sentence alone (`key` is its state key, with "_agents" for `AGENTS.md`)."""
+    return offer_sentences(project, state, SENTENCES[:1], filename, key[len("say_back_sentence"):])
 
 
 # ---- the closing words ---------------------------------------------------------------------------------
@@ -1321,9 +1355,12 @@ def run(args) -> int:
     state = {"version": 1, "project": str(project), "person": person, "copy": copy_name, "helper": helper,
              "port": port, "key": str(key_path), "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared)}
-    for kept in ("say_back_sentence", "say_back_sentence_agents", "codex_hooks"):
-        if saved and saved.get(kept):
-            state[kept] = saved[kept]
+    for key, *_ in SENTENCES:
+        for kept in (key, key + "_agents"):
+            if saved and saved.get(kept):
+                state[kept] = saved[kept]
+    if saved and saved.get("codex_hooks"):
+        state["codex_hooks"] = saved["codex_hooks"]
     if not copy_exists:
         make_copy(home, copy_name, pub_path)
     elif upgrade is not None:
@@ -1398,9 +1435,9 @@ def run(args) -> int:
     # -- hooks --
     rows = hooks_step(project, home, state, person, mode)
 
-    changed = offer_say_back_sentence(project, state)
+    changed = offer_sentences(project, state)
     if state.get("codex_hooks") == "yes":
-        changed = offer_say_back_sentence(project, state, "AGENTS.md", "say_back_sentence_agents") or changed
+        changed = offer_sentences(project, state, SENTENCES, "AGENTS.md", "_agents") or changed
     if changed:
         write_json(home.state, state)
 

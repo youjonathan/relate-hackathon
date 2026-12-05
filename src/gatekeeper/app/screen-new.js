@@ -20,13 +20,17 @@
       preview: null,       // the preview's answer (null for an idea's first version)
       breaks: null,        // the preview's read of the demo steps a cut breaks (null: no demo steps yet, or see breaksNote)
       breaksNote: '',      // one plain line beside it: why the cut could not be read, or that all current versions were read
+      based: {}, research: null,   // step 1: the research notes ticked in the Based on picker (by id), and GET /api/research's last answer
       needs: [], needOpen: {},   // step 1: [{ from, to }] (refs 'p:<part id>' | 'n:<added part's key>'), and the open pickers
       pk: null,            // the passkey panel: { open, working, result, error }
       pass: null,          // what GET /api/passkey last said: { person, state, fingerprint, slip_origin }
       admittedNow: false,  // the state turned to admitted while this screen was open
       ctx: null, changes: null,
       key: null,           // the route's own parameters, so a new suggestion starts the screen afresh
-      sg: null             // suggested mode: { id, data, status, acc, sugOf, filled, again }
+      sg: null,            // suggested mode: { id, data, status, acc, sugOf, filled, again }
+      jd: null,            // judgment mode (#/new/judgment/<judgment id>): { judgment, filled, missing }
+      jc: null,            // the judgment cards of "Before the cut" (App.judgeCards), made when first needed
+      cr: null             // crew mode (#/new/crew/<report id>/<n>): { report, index, filled, missing, left }
     };
   }
 
@@ -181,9 +185,130 @@
     if (notes.length) out.part_notes = notes;
     var needs = needPairs(m).map(function (n) { return [refSent(m, n.from), refSent(m, n.to)]; });
     if (needs.length) out.needs = needs;
+    var based = basedIds();
+    if (based.length) out.based_on = based;
     var product = S.product != null ? S.product : (m.ver && m.ver.product) || '';
     if (nonEmpty(product)) out.product = product.trim();
     return out;
+  }
+
+  // ---- step 1: the "Based on" picker (the research notes, GET /api/research) ----
+  function researchNotes() {   // the notes the picker offers: none when the switch is off, the kinds have no notes, the request failed or there are none
+    var r = S && S.research;
+    return App.switchOn('research') && r && r.kinds !== false && Array.isArray(r.notes) ? r.notes.filter(function (n) { return n && n.id; }) : [];
+  }
+  function basedIds() {        // the ticked notes that are still listed, sorted
+    var have = {};
+    researchNotes().forEach(function (n) { have[n.id] = true; });
+    return Object.keys(S.based).filter(function (id) { return S.based[id] && have[id]; }).sort();
+  }
+  function basedPicker() {
+    var notes = researchNotes();
+    if (!notes.length) return '';
+    var h = '<div class="hd" style="height:28px">Based on<span class="n">' + basedIds().length + '</span></div>' +
+      '<div class="note nw-bnote">Tick the research notes this change rests on. The change cites them.</div>';
+    notes.forEach(function (n) {
+      var on = !!S.based[n.id];
+      h += '<div class="srow nw-based" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" data-nw="based" data-id="' + esc(n.id) + '">' +
+        '<span class="nw-tick' + (on ? ' on' : '') + '"></span><span class="nw-bt2"><span class="nm">' + esc(n.title) + '</span>' +
+        '<span class="q">' + esc(n.summary) + '</span></span></div>';
+    });
+    return h;
+  }
+  // ---- step 1 written from one of the crew's suggested changes (#/new/crew/<report id>/<n>) ----
+  function crewSuggestion() {   // the suggestion the route names, from the last GET /api/research answer, or null
+    var r = S.research, c = S.cr;
+    if (!r || !c) return null;
+    var found = null;
+    (r.runs || []).forEach(function (run) {
+      if (run && run.report && run.report.id === c.report && Array.isArray(run.report.suggestions)) found = run.report.suggestions[c.index] || null;
+    });
+    return found;
+  }
+  function crewActive() { return !!(S.cr && App.switchOn('research')); }
+  function crewFill(ctx) {   // once: the sentence, the why, the parts to drop and the notes ticked; every field stays the person's to edit
+    var c = S.cr;
+    if (!c || c.filled || c.missing || !App.switchOn('research') || !S.research) return;
+    var m = model(ctx), sug = crewSuggestion();
+    if (!m.ready) return;
+    if (!sug || m.first) { c.missing = true; return; }
+    c.filled = true;
+    S.sentence = oneLine(sug.sentence); S.reason = oneLine(sug.reason);
+    (sug.goes || []).forEach(function (g) {
+      if (g && m.top.indexOf(g.id) >= 0) S.drops[g.id] = true;
+      else c.left.push({ id: g && g.id, title: String((g && (g.title || g.id)) || ''), parent: g && m.parent && m.parent[g.id] ? m.nameOf(m.parent[g.id]) : '' });
+    });
+    (sug.based_on || []).forEach(function (n) { if (n && n.id) S.based[n.id] = true; });
+  }
+  function crewLines() {   // one plain line saying where the form came from, and one for a part it could not keep
+    var c = S.cr;
+    if (!crewActive()) return '';
+    if (c.missing) return '<div class="note nw-warn nw-bnote">That suggestion is not in the crew\u2019s report any more. Write the change yourself.</div>';
+    if (!c.filled) return '';
+    var h = '<div class="note nw-bnote">Drafted from the crew\u2019s report. Check each line, change what you like, then review and confirm it yourself.</div>';
+    var gone = c.left.filter(function (x) { return !x.parent; }), nested = c.left.filter(function (x) { return x.parent; });
+    if (gone.length) {
+      var gt = gone.map(function (x) { return x.title; });
+      h += '<div class="note nw-warn nw-bnote">' + esc(list(gt)) + (gt.length === 1 ? ' is' : ' are') +
+        ' no longer a live part of the product, so ' + (gt.length === 1 ? 'it is' : 'they are') + ' left out of this change.</div>';
+    }
+    nested.forEach(function (x) {   // a change drops only top-level parts; a nested one goes with its parent
+      h += '<div class="note nw-warn nw-bnote">' + esc(x.title) + ' is part of ' + esc(x.parent) + ' and is dropped with it, not on its own.</div>';
+    });
+    return h;
+  }
+
+  // ---- step 1 written from a signed "no" (#/new/judgment/<judgment id>): the reason is their words, Based on is the evidence ----
+  function judgmentLine() {   // { line, judgment } for the route's judgment, from the last GET /api/research answer, or null
+    var r = S.research, d = S.jd, sc = r && r.scorecard, found = null;
+    if (!d || !sc || !Array.isArray(sc.lines)) return null;
+    sc.lines.forEach(function (l) { if (l && l.judgment && l.judgment.id === d.judgment && l.judgment.answer === 'no') found = l; });
+    return found;
+  }
+  function judgmentActive() { return !!(S.jd && App.switchOn('research')); }
+  function judgmentFill(ctx) {   // once: the reason and the notes ticked; the sentence and every field stay the person's to write
+    var d = S.jd;
+    if (!d || d.filled || d.missing || !App.switchOn('research') || !S.research) return;
+    var m = model(ctx);
+    if (!m.ready) return;
+    var l = judgmentLine();
+    if (!l) { d.missing = true; return; }
+    d.filled = true; d.line = l.name;
+    S.reason = oneLine(l.judgment.words);
+    (l.judgment.evidence || []).forEach(function (n) { if (n && n.id) S.based[n.id] = true; });
+  }
+  function judgmentLines() {
+    var d = S.jd;
+    if (!judgmentActive()) return '';
+    if (d.missing) return '<div class="note nw-warn nw-bnote">That answer is not in the research record any more. Write the change yourself.</div>';
+    if (!d.filled) return '';
+    return '<div class="note nw-bnote">Started from your \u201cno\u201d on ' + esc(d.line) + '. The reason is your own words and the notes you weighed are ticked under Based on. Say the change, then review and confirm it yourself.</div>';
+  }
+
+  // ---- step 2: "Before the cut" (the judgment cards; they never block signing) ----
+  function cards() {
+    if (!S.jc) S.jc = App.judgeCards({ lines: function () { var sc = S && S.research && S.research.scorecard; return sc && Array.isArray(sc.lines) ? sc.lines : []; },
+      redraw: render, refresh: function () { App.get('/api/research').then(function (j) { if (S) { S.research = j; render(); } }, function () { /* the watch asks again */ }); } });
+    return S.jc;
+  }
+  function cutCards(st) {
+    var sc = S.research && S.research.scorecard;
+    if (!App.switchOn('research') || !st || !(st.goes || []).length || !sc || !Array.isArray(sc.lines)) return '';
+    var jc = cards(), asked = U.askedLines(sc);
+    if (!asked.some(function (l) { return l.waiting || jc.st.done[l.id]; })) return '';
+    return '<div class="gapv"></div><div class="jc-sec" id="nw-cut"><div class="hd nw-quiet">Before the cut<span class="n">' +
+      jc.waiting(asked).length + '</span></div>' +
+      '<div class="note">This change drops a part. Your answers on the scoring lines are yours; none of this stops you confirming.</div>' + jc.cards(asked) + '</div>';
+  }
+
+  function basedReview(st) {   // step 2: the titles of the notes the statement cites
+    var ids = st && Array.isArray(st.based_on) ? st.based_on : [];
+    if (!ids.length) return '';
+    var title = {};
+    ((S.research && S.research.notes) || []).forEach(function (n) { if (n && n.id) title[n.id] = n.title; });
+    var h = '<div class="gapv"></div><div class="hd nw-quiet">Based on<span class="n">' + ids.length + '</span></div><div class="nw-notes">';
+    ids.forEach(function (id) { h += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(title[id] || id) + '</span></div>'; });
+    return h + '</div>';
   }
 
   function counts(m) {
@@ -229,7 +354,7 @@
   }
   function signingAs(ctx) {
     if (!ctx.person) return '';
-    return '<span class="s12 t3" style="display:flex;align-items:center;gap:6px">Signing as ' + U.avatar(U.first(U.personName(ctx.person))) +
+    return '<span class="s12 t3" style="display:flex;align-items:center;gap:6px">Confirming as ' + U.avatar(U.first(U.personName(ctx.person))) +
       '<span class="t2">' + esc(U.personName(ctx.person)) + '</span></span>';
   }
   function footText(plain) {
@@ -256,7 +381,7 @@
     if (!m.ready) return '<div class="nw-wrap"></div>';
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
-    h += passkeyFirst(ctx);
+    h += passkeyFirst(ctx) + crewLines() + judgmentLines();
     if (m.first) {
       h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
@@ -274,9 +399,10 @@
       if (kept.length) h += '<div class="srow"><span class="mk stays"><i></i></span><span class="t2">Kept: ' + esc(kept.join(', ')) + '</span></div>';
     }
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div>';
+    h += basedPicker();
     h += '<div class="gapv"></div></div></div>';
     h += '<div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
-      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
+      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
 
@@ -399,7 +525,7 @@
       '<span class="btn sm ghost" data-nw="sg-self">Write the sentence myself</span>';
   }
   function offFoot(ctx) {
-    return '<span class="grow"></span>' + signingAs(ctx) + '<span class="btn pri off">Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
+    return '<span class="grow"></span>' + signingAs(ctx) + '<span class="btn pri off">Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span>';
   }
 
   function suggested(ctx) {
@@ -423,7 +549,7 @@
     if (m.first || m.ver.id !== d.version) {
       var idea = m.first ? '' : m.ver.idea;
       return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('This suggestion is out of date.', 'It was written for an earlier version' +
-        (idea ? ' of ' + idea : '') + '. A newer one has been signed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
+        (idea ? ' of ' + idea : '') + '. A newer one has been confirmed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
     }
     var X = numbering(m, lines), t = sgTotals(m);
     var h = sgHead() + passkeyFirst(ctx) + fieldBlocks(m, m.ver.idea);
@@ -432,8 +558,8 @@
     m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
     h += sgAddRows(m, X);
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div><div class="gapv"></div>';
-    var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Signing accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
-      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
+    var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Confirming accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
+      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span>';
     return sgShell(pasteHtml(lines, X), h, foot);
   }
 
@@ -481,6 +607,10 @@
     if (params[0] === 'suggested' && params[1]) {
       S.sg = { id: params[1], data: null, acc: {}, sugOf: {}, filled: false, missing: false, again: null };
       pollSuggestion(params[1]);
+    } else if (params[0] === 'crew' && params[1] && /^\d+$/.test(params[2] || '')) {
+      S.cr = { report: params[1], index: Number(params[2]), filled: false, missing: false, left: [] };
+    } else if (params[0] === 'judgment' && params[1]) {
+      S.jd = { judgment: params[1], filled: false, missing: false, line: '' };
     }
   }
 
@@ -523,7 +653,7 @@
     var kinds = [['stop', 'stop', 'Will stop'], ['warned', 'warning', 'Will be warned'], ['go', 'carry on', 'Will carry on']];
     var agents = (S.preview && S.preview.agents) || [], helpers = (ctx.helpers && ctx.helpers.helpers) || [];
     function rec(a) { return helpers.filter(function (x) { return x.id === a.id; })[0] || null; }
-    var h = '<div class="gapv"></div><div class="hd">On signing<span class="n"></span></div><div style="height:4px"></div>' +
+    var h = '<div class="gapv"></div><div class="hd">On confirming<span class="n"></span></div><div style="height:4px"></div>' +
       '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px">';
     var stopped = [];
     kinds.forEach(function (k) {
@@ -630,7 +760,7 @@
       }).join(' ');
     }
 
-    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to sign</div>';
+    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to confirm</div>';
     h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + '</div>';
     if (st.idea_title) h += '<div class="s12 t2" style="margin-bottom:6px"><span class="t3">Name</span> ' + esc(st.idea_title) + '</div>';
     if (nonEmpty(st.reason)) h += '<div class="s12 t2" style="margin-bottom:10px"><span class="t3">Why</span> ' + esc(st.reason) + '</div>';
@@ -663,15 +793,17 @@
       rows += '<div class="acts" style="gap:8px"><span class="tag">Needs</span><span class="s12 t2">' + esc(nameOf(p[0]) + ' needs ' + nameOf(p[1])) + '</span></div>';
     });
     if (rows) h += '<div class="gapv"></div><div class="nw-notes">' + rows + '</div>';
+    h += basedReview(st);
+    h += cutCards(st);
     h += '<div style="margin-top:16px"><span class="btn sm ghost">' + U.ico(U.ICON.graph) + 'See what it reaches</span></div>';
     if (S.pk && S.pk.open) h += passkeyPanel();
     h += '</div></div>';
     var name = U.personName(ctx.person || st.person);
     var blocked = githubInBrowser();
-    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : { text: 'Signed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
+    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : { text: 'Confirmed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
       (ctx.person && !(S.pass && S.pass.state === 'github') ? '<span class="btn sm ghost" data-nw="pk-open">Make a passkey for this laptop</span>' : '') +
       '<span class="btn ghost" data-nw="back">Back<kbd>Esc</kbd></span>' +
-      '<span class="btn pri' + (S.working || blocked ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Sign as ' + esc(name) +
+      '<span class="btn pri' + (S.working || blocked ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Confirm as ' + esc(name) +
       '<kbd>⌘</kbd><kbd>⇧</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
@@ -688,12 +820,12 @@
       return App.inDesktop() ? '' : '<div class="note nw-warn">' + esc(App.signWords().none) + '</div>';
     }
     if (a.state === 'admitted') {
-      return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and sign it.</span></div>' : '';
+      return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and confirm it.</span></div>' : '';
     }
     var p = S.pk || {}, h = '<div class="box nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
     // with a fingerprint to show, the why sits under the compare line and is the same size as it (s12)
     var withFp = a.state === 'waiting' && p.mine && p.mine.fingerprint;
-    var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
+    var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are confirmed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
     if (!withFp) h += intro;   // with a fingerprint to show, that comes first
     if (a.state === 'waiting') {
       var mine = p.mine ? p.mine.fingerprint : '', who = esc(U.personName(ctx.person));
@@ -711,14 +843,14 @@
         if (p.result && p.result.owner_commands) {
           h += '<details class="nw-team"' + (S.teamOpen ? ' open' : '') + '><summary data-nw="team-toggle">On a team, the owner admits you with three commands.</summary>';
           p.result.owner_commands.forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div></details>';
+          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm.</div></details>';
         }
       } else {
         h += '<div class="note nw-warn">This page cannot show which key is yours: it did not make one in this visit (for example, it was reloaded), and a fingerprint from the server could belong to anyone’s request. Make a passkey again here, and compare the fingerprint this page then shows.</div>';
         h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
       }
     } else {
-      if (a.slip_origin) h += '<div class="s12 t2">Your admitted passkey is for ' + esc(a.slip_origin) + ', not this page, so it cannot sign here. Make one on this page.</div>';
+      if (a.slip_origin) h += '<div class="s12 t2">Your admitted passkey is for ' + esc(a.slip_origin) + ', not this page, so it cannot confirm here. Make one on this page.</div>';
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
     if (p.error) h += '<div class="note nw-warn">' + esc(p.error) + '</div>';
@@ -744,7 +876,7 @@
     if (p.result) {
       h += '<div class="s12 t2">Fingerprint: <b>' + esc(p.mine ? p.mine.fingerprint : '') + '</b></div>';
       (p.result.owner_commands || []).forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-      h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div>';
+      h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm.</div>';
     } else {
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
@@ -829,10 +961,10 @@
         return null;
       }
       got = r.body;
-      if (got.statement !== text) { S.foot = { text: 'Not signed: the server’s statement is not the one shown.' }; return null; }
+      if (got.statement !== text) { S.foot = { text: 'Not confirmed: the server’s statement is not the one shown.' }; return null; }
       return digest(text).then(function (hash) {
-        if (b64u(hash) !== got.challenge) { S.foot = { text: 'Not signed: the statement does not match its fingerprint.' }; return null; }
-        if (typeof navigator === 'undefined' || !navigator.credentials) { S.foot = { text: 'Not signed: this browser cannot use a passkey here.' }; return null; }
+        if (b64u(hash) !== got.challenge) { S.foot = { text: 'Not confirmed: the statement does not match its fingerprint.' }; return null; }
+        if (typeof navigator === 'undefined' || !navigator.credentials) { S.foot = { text: 'Not confirmed: this browser cannot use a passkey here.' }; return null; }
         return navigator.credentials.get({ publicKey: {
           rpId: 'localhost', challenge: hash, userVerification: 'required',
           allowCredentials: [{ type: 'public-key', id: unb64u(got.credential) }]
@@ -843,7 +975,7 @@
           } });
         }, function (e) {
           if (!S) return null;
-          S.foot = { text: e && e.name === 'NotAllowedError' ? 'Not signed: the passkey was not used.' : 'Not signed: ' + (e && e.message ? e.message : 'the passkey was not used.') };
+          S.foot = { text: e && e.name === 'NotAllowedError' ? 'Not confirmed: the passkey was not used.' : 'Not confirmed: ' + (e && e.message ? e.message : 'the passkey was not used.') };
           return null;
         });
       });
@@ -852,7 +984,7 @@
       if (r.status === 200 && r.body && r.body.ok) { App.go('#/graph'); return; }
       refuse(r);
     }, function (e) {
-      if (S) S.foot = { text: 'Not signed: ' + (e && e.message ? e.message : 'the server could not be reached.') };
+      if (S) S.foot = { text: 'Not confirmed: ' + (e && e.message ? e.message : 'the server could not be reached.') };
     }).then(function () { if (S) { S.working = false; render(); } });
   }
 
@@ -896,11 +1028,13 @@
     if (n && S && n.getAttribute('data-nw') === 'discard') discard();
   }
   function onClick(e) {
+    if (S && S.jc && S.jc.click(e)) return;
     var n = closestOf(e.target, '[data-nw]');
     if (!n || !S) return;
     var a = n.getAttribute('data-nw'), id = n.getAttribute('data-id');
     if (a === 'keep') { delete S.drops[id]; render(); }
     else if (a === 'drop') { S.drops[id] = true; render(); }
+    else if (a === 'based') { S.based[id] = !S.based[id]; render(); }
     else if (a === 'need-open') { S.needOpen[id] = !S.needOpen[id]; render(); }
     else if (a === 'need') { toggleNeed(id, n.getAttribute('data-to')); render(); }
     else if (a === 'add') { S.adds.push({ key: S.nextKey++, title: '', desc: '' }); render(); }
@@ -923,6 +1057,7 @@
     else if (a === 'pk-make') { S.pk = S.pk || { open: false, working: false, result: null, error: null }; makePasskey(); }
   }
   function onInput(e) {
+    if (S && S.jc && S.jc.input(e)) return;
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
     if (f == null || !S) return;
     var v = oneLine(t.value);
@@ -973,6 +1108,10 @@
       S.ctx = ctx;
       var w = App.watch('/api/changes', 2000, function (j) { S.changes = j; });
       S.changes = w.last();
+      if (!(ctx.params && ctx.params[0] === 'suggested')) {   // the plain form only: no answer (an older server) means no picker
+        var rw = App.watch('/api/research', 5000, function (j) { if (S) S.research = j; });
+        S.research = rw.last();
+      }
       watchPasskey(ctx);
       if (!el._nw) {   // the container outlives the screen: listen once, the handlers check the state
         el._nw = true;
@@ -987,12 +1126,14 @@
       S.ctx = ctx;
       watchPasskey(ctx);
       syncRoute(ctx);
+      crewFill(ctx);
+      judgmentFill(ctx);
       var html = S.step === 1 ? (S.sg ? suggested(ctx) : step1(ctx)) : step2(ctx);
       if (el._html === html) return;
       var box = el.querySelector ? el.querySelector('.nw-r') : null, scroll = box ? box.scrollTop : 0;
       var a = document.activeElement, key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
-      U.setHtml(el, html);
+      App.keepJudgeFocus(el, function () { U.setHtml(el, html); });
       var again = el.querySelector ? el.querySelector('.nw-r') : null;
       if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
       if (key != null && el.querySelector) {

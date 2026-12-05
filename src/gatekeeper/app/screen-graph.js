@@ -82,7 +82,7 @@
       esc(ver.sentence) + '</div>';
     if (ver.signer) {
       var signer = U.personName(ver.signer);
-      h += '<div class="pr"><span class="k">Signed by</span><span class="v">' + avatar(U.first(signer)) +
+      h += '<div class="pr"><span class="k">Made by</span><span class="v">' + avatar(U.first(signer)) +
         esc(signer) + (ver.at ? ' at ' + clockTime(ver.at) : '') + '</span></div>';
     }
     h += '<div class="pr"><span class="k">Reaches</span><span class="v">' + esc(reaches) + '</span></div>';
@@ -183,7 +183,7 @@
     if (work.elapsed == null || work.elapsed >= work.lateAfterS) return '';
     var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length;
     if (!total || heard >= total) return '';
-    return '<div class="toast"><span class="dot acc"></span><b>Signed.</b><span class="t2">Each AI helper hears at its next step: ' +
+    return '<div class="toast"><span class="dot acc"></span><b>' + (ver.signer ? esc(U.personName(ver.signer)) + ' made this change.' : 'Change confirmed.') + '</b><span class="t2">Each AI hears it at its next step: ' +
       heard + ' of ' + total + ' so far</span><span class="bar"><i style="width:' +
       Math.round(100 * heard / total) + '%"></i></span></div>';
   }
@@ -266,7 +266,7 @@
     var pick = work ? choose(work) : { focus: null, card: false };
     var html;
     if (!ver || !work) {
-      html = ver ? '' : '<div class="note" style="margin-top:10px">No change signed yet.</div>';
+      html = ver ? '' : '<div class="note" style="margin-top:10px">No change confirmed yet.</div>';
     } else if (pick.focus) {
       var row = work.rows.filter(function (r) { return r.path.helper === pick.focus; })[0];
       html = helperPanel(ctx, ver, graph, row);

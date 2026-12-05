@@ -344,7 +344,7 @@ def main():
             def play():
                 at = lambda: int(page.input_value("#rp-slider"))
                 # real time inside the 30 s before to 60 s after a signed change of mind
-                set_slider(page, 0)
+                set_slider(page, max(0, win_starts[0] + 5))
                 page.click("#rp-play")
                 assert page.inner_text("#rp-play") == "Pause"
                 v0 = at()
@@ -375,7 +375,7 @@ def main():
                 page.click("#rp-queries-btn")
                 assert page.is_visible("#rp-drawer")
                 n = page.eval_on_selector_all("#rp-d-list [data-q]", "bs => bs.length")
-                assert n == 5, "%d queries listed, expected the five of docs/look-at-the-graph.md" % n
+                assert n == 6, "%d queries listed, expected the six of docs/look-at-the-graph.md" % n
                 shown = page.inner_text("#rp-d-id")
                 m = re.search(r"version-[\w-]+", shown)
                 assert m, "no version id shown: %r" % shown
@@ -391,12 +391,12 @@ def main():
                     return d.helpers.filter(h => h.answer === 'stop').map(h => h.id).sort();
                 }""")
                 assert stopped, "the change page names no stopped helper"
-                assert sorted(r[0] for r in rows) == stopped, "rows %r, the change page says %r stop" % (rows, stopped)
+                assert sorted({r[0] for r in rows}) == stopped, "rows %r, the change page says %r stop" % (rows, stopped)
                 shot(page, out, "drawer-query.png")
-                for i in (0, 2, 3, 4):
+                for i in (0, 2, 3, 4, 5):
                     cols, rows, err = run_query(page, button=i)
                     assert not err and cols and rows, "query %d: %s" % (i + 1, err or "no rows")
-            check("drawer: the five queries from the docs, the version id shown, one click runs one, a plain table", need(drawer))
+            check("drawer: the six queries from the docs, the version id shown, one click runs one, a plain table", need(drawer))
 
             def typed():
                 cols, rows, err = run_query(page, text="MATCH (a:Agent) RETURN count(a) AS agents")

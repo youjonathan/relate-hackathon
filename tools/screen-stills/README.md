@@ -1,6 +1,6 @@
 # Screen stills
 
-One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server.
+One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server. The four research stills run with the `research` switch on (`RELATE_SWITCHES_ON=research` for their page server; `src/gatekeeper/app/switches.json` is never changed); the others run with every switch at its file value, off.
 
 ## Run
 From the repo root:
@@ -25,24 +25,29 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `new.png` | `#/new`, step 1 ("Review the change"), once its Keep/Drop list is drawn; nothing is typed or sent |
 | `product-before.png` | `#/product` with only version 1 |
 | `demo.png` | `#/demo`, the Demo screen at the end of the example (every record played; the page server reads the demo against the example's clock, 11:30:00 UTC, so the deadline line is the same on every run) |
-| `event.png` | `#/event`, the Event screen's read view at the end of the example (the event Maya signs at 11:27 and her marks of 11:28; same play and clock as `demo.png`) |
+| `event.png` | `#/event`, the Event screen's read view at the end of the example (the event Maya signs at 10:58, before version 1, and her marks of 11:28; same play and clock as `demo.png`) |
 | `product-event.png` | `#/product` at the end of the example, with the event's hours-left line, name and scoring lines (each with what answers it) at the top of the left column; same play as `demo.png` |
 | `newchange-breaks.png` | `#/new`, step 2 ("Review and sign" pressed, never signed) with a drafted cut of Dashboard, showing "This cut breaks"; the same play as `demo.png` |
+| `research.png` | `#/research` at the end of the example, research switch on: the scorecard at the top with the checkable lines' checks, Maya's answer on Usefulness and the waiting cards, the crew panel with its report, the notes |
+| `research-card.png` | `#/research`, one waiting judgment card in full (its line, evidence, question and answer box), scrolled to the middle of the picture; nothing typed or sent |
+| `change-based-on.png` | `#/change/<version 2's id>`, research switch on, with its "Based on" section in view |
+| `event-write-up.png` | `#/event`, research switch on, with its "Before the write-up" cards in view |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.
 
 ## What it does
-1. plays the example into a new folder under `$TMPDIR` at the pace `instant until 11:01:30, 1x until 11:02:48, 0.0001x` (all times UTC): the records to 11:01:30 are written at once, the signing at 11:02:00 and the four hearings at 11:02:07 in real time, then so slowly that the 11:08:00 hearing does not arrive while the pictures are taken;
+1. plays the example into a new folder under `$TMPDIR` at the pace `instant until 11:01:30, 1x until 11:02:48, 0.0001x` (all times UTC): the records to 11:01:30 are written at once, the signing at 11:02:00 and the four hearings at 11:02:07 in real time, then so slowly that neither the 11:04:00 work of theo-codex-1 nor its 11:08:00 hearing arrives while the pictures are taken;
 2. serves the played copy with the page server (`--person maya`) and opens headless Chromium;
 3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
 5. stops that page server and play, plays every record at once (`instant`), serves it with the demo read against 11:30:00 on the example's clock (a one-line stand-in for `demostate.utcnow` in the tool's own command, not in the repo), and takes `demo.png`, `event.png` and `product-event.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
-6. prints the page's console errors, stops everything it started and removes its temporary folders.
+6. serves the same played copy with another page server started with `RELATE_SWITCHES_ON=research` and takes `research.png`, `research-card.png`, `change-based-on.png` and `event-write-up.png`;
+7. prints the page's console errors, stops everything it started and removes its temporary folders.
 
-The exit code is 0 only when all twelve pictures were taken and the page console had no error.
+The exit code is 0 only when all sixteen pictures were taken and the page console had no error.
 
 ## What it starts and stops
-Three plays and three page servers, one pair after the other: each page server and play is stopped, by its printed process id, before the next pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
+Three plays and four page servers (the fourth, with the research switch on, serves the third play's copy after the third page server is stopped), one after the other: each page server and play is stopped, by its printed process id, before the next pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
 
 ## What it does not prove
 - The pictures are of the saved example, not of a real session.

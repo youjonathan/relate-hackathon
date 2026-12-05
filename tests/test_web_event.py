@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import demo, demostate, event, eventstate, pagedata, session
+from gatekeeper import demo, demostate, event, eventstate, pagedata, researchstate, session
 from test_webreplay import require_fresh
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,8 +65,8 @@ def _moments(replay: dict) -> dict[str, str]:
         out["after_runs"] = runs[-1]["at"]
     if event_step and before(event_step):
         out["before_event"] = before(event_step)
-    if event_step and answers_step and event_step["at"] < answers_step["at"]:
-        out["event_only"] = event_step["at"]
+    if event_step and answers_step and before(answers_step) and event_step["at"] <= before(answers_step):
+        out["event_only"] = before(answers_step)   # the event is signed and no answers list yet
     out["last"] = replay["last_at"]
     return out
 
@@ -98,8 +98,10 @@ def _page_answers(copy_dir: Path, now: str, ideas: list) -> list[dict]:
             if state["event"]:
                 for src in state["event"]["sources"]:
                     src["saved"] = pd._source_saved(src["sha256"])
+            tags = (researchstate.read_line_kinds(demostate.Reader(pd.conn), pd.kinds, state["event"]["id"])
+                    if state["event"] else {})
             same_time = {"ok": True, "idea": state["idea"], "person": None,
-                         **{k: v for k, v in state.items() if k != "idea"}}
+                         **{k: v for k, v in state.items() if k != "idea"}, **({"line_kinds": tags} if tags else {})}
             out.append({"answer": real, "same_time": same_time})
     return out
 
@@ -216,7 +218,7 @@ def test_no_demo_yet(results):
     if "before_demo" not in moments:
         pytest.skip("the session has no moment before the demo steps are signed")
     answer = by[(moments["before_demo"], idea)]["answer"]
-    assert answer["steps"] == [] and answer["clock"]["source"] is None
+    assert answer["steps"] == [] and answer["clock"]["source"] == ("event" if answer["event"] else None)
 
 
 def test_an_event_and_no_answers_list_yet(results):
@@ -263,7 +265,7 @@ def test_the_copied_cypher_texts_are_the_python_constants(results):
         "NEEDS_OUT": demostate.NEEDS_OUT, "UP_STEP": demostate.UP_STEP, "DROPPED_BY": demostate.DROPPED_BY,
         "EVENT_DEADLINE": demostate.EVENT_DEADLINE, "PART_TITLES": demostate.PART_TITLES,
         "FILE_PATHS": demostate.FILE_PATHS, "WORK_TITLES": demostate.WORK_TITLES,
-        "AGENT_NAMES": demostate.AGENT_NAMES,
+        "AGENT_NAMES": demostate.AGENT_NAMES, "LINE_TAGS": researchstate._LINE_TAGS,
     }
     assert texts == python
     queries = json.loads((ROOT / "web" / "queries.json").read_text(encoding="utf-8"))

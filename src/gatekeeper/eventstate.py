@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import demo, demostate, event
 from .demostate import DemoStateError, Reader
+from .hooks import person_name
 
 NOTHING_ANSWERS = "nothing answers it"
 NOTHING_SHOWS = "nothing in the record shows it yet"
@@ -102,7 +103,7 @@ OTHER_SOURCES = ("the pasted pages named in the event's sources are not read: th
 
 CANNOT_SEE = (
     "Whether a part really answers a line, or a step really shows an item: a mark says what the "
-    "person who signed it thinks.",
+    "person who made it thinks.",
     "Whether the words of a line or an item are on the event's page: that is checked when the draft "
     "is made, against the paste the laptop saved.",
     "A part that is live under the idea but has no mark: it answers nothing, whatever it is for.",
@@ -188,14 +189,14 @@ def read_event(reader, event_id: str) -> dict:
 def _why(part: str, cuts: list[dict]) -> str:
     """Why a marked part does not count, in one plain line, from who cut it if the graph says."""
     if not cuts:
-        return "it is not under any current version of the idea, and no version of the idea drops it"
+        return "it is not in any current version of the idea"
     c = min(cuts, key=lambda r: (r["distance"], r["at"] or "", r["version"]))
-    who = f" by {c['signer']}" if c["signer"] else ""
     when = f" at {c['at']}" if c["at"] else ""
+    cut = f"{person_name(c['signer'])} cut" if c["signer"] else None
     if c["cut_part"] == part:
-        return f"it was cut{who}{when} (version {c['version']} drops it)"
-    return (f"the part it is nested under, {c['cut_title'] or c['cut_part']}, was cut{who}{when} "
-            f"(version {c['version']} drops it)")
+        return f"{cut} it{when}" if cut else f"it was cut{when}"
+    title = c["cut_title"] or c["cut_part"]
+    return f"{cut} {title}{when}, the part it is nested under" if cut else f"{title} was cut{when}, the part it is nested under"
 
 
 def event_state(conn, changes_path, idea: str | None = None, now=None, project=None) -> dict:

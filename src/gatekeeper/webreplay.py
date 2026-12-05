@@ -25,7 +25,7 @@ from pathlib import Path
 
 import relate
 
-from . import eventstate, pagedata, records, session, sorting
+from . import eventstate, pagedata, records, researchstate, session, sorting
 from .copy import kinds_in_force
 from .gatekeeper import Gatekeeper
 
@@ -265,9 +265,9 @@ def dumps(data) -> str:
 
 
 def queries() -> dict:
-    """Every module-level Cypher string of pagedata, sorting and eventstate, by module and name."""
+    """Every module-level Cypher string of pagedata, sorting, eventstate and researchstate, by module and name."""
     out = {}
-    for module in (pagedata, sorting, eventstate):
+    for module in (pagedata, sorting, eventstate, researchstate):
         found = {name: value for name, value in vars(module).items()
                  if not name.startswith("_") and isinstance(value, str) and value.startswith(_CYPHER_START)}
         out[module.__name__.rsplit(".", 1)[-1]] = dict(sorted(found.items()))

@@ -15,7 +15,7 @@
   var HELPER_NAME = /^[a-z][a-z0-9-]{0,63}$/;
   var CHANGE_WHAT = 'change of mind';
   var BASE_KEYS = ['what', 'person', 'copy', 'version', 'idea', 'sentence', 'reason', 'replaces', 'stays', 'goes', 'adds'];
-  var OPTIONAL_KEYS = ['idea_title', 'product', 'part_notes', 'drop_reasons', 'needs'];
+  var OPTIONAL_KEYS = ['idea_title', 'product', 'part_notes', 'drop_reasons', 'needs', 'based_on'];
 
   // labels.LabelError
   function LabelError(message) {

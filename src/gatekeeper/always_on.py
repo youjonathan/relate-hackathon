@@ -414,13 +414,17 @@ class AlwaysOn:
             return _error('"since" is a change number or nothing')
         from . import hooks  # the one place the answer's shape is made, shared with the hook's old path
 
-        say_back = hooks.may_say_back(self.gk.copy.kinds, self.gk._book.current(self.helper))
+        from . import research
+
+        slip = self.gk._book.current(self.helper)
+        say_back = hooks.may_say_back(self.gk.copy.kinds, slip)
+        notes = research.may_note(self.gk.copy.kinds, slip)
 
         def read(conn, last):
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back}
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:

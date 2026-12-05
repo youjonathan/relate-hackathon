@@ -37,6 +37,7 @@
   })();
   A.NotFound = NotFound;
 
+  var CREW_TOOL = 'crew';   // research.CREW_TOOL
   function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
 
   // ---- saidback.py ----
@@ -310,7 +311,7 @@
       });
       h.built_before_heard = h.built.filter(function (b) { return b.label === L.BEFORE_HEARD; }).length;
     });
-    if (got === null) return 'no pieces of work labelled: the change log holds no signing record for this version';
+    if (got === null) return 'no pieces of work labelled: the change log has no record of this change';
     return got.coverage() + ' labelled';
   }
 
@@ -327,7 +328,7 @@
     var names = Sorting().sortedIds(new Set(taken.map(function (r) { return r.copy; })));
     var words = plural(names.length, 'laptop') + ' found in ' + plural(taken.length, 'log record') + ' read';
     if (!signing.length) {
-      return [[], 'no laptops listed: the change log holds no signing record for ' + versionId + ' (' + words + ')'];
+      return [[], 'no laptops listed: the change log has no record of this change (' + words + ')'];
     }
     var sign = signing.reduce(function (m, r) { return (L.cmp(r.copy, m.copy) || (r.seq - m.seq)) < 0 ? r : m; });
     var out = names.map(function (name) {
@@ -343,6 +344,114 @@
     return [out, words];
   }
 
+  // ---- researchstate.py: the notes a change cites (the page's change answer carries them) ----
+
+  var STANCES = ['supports', 'contradicts', 'concerns'];
+  var KIND_ORDER = ['ScoringLine', 'Choice', 'Version', 'Idea'];
+
+  // researchstate.kinds_have_notes
+  function kindsHaveNotes(kinds) {
+    function pair(link, a, b) {
+      return has(kinds.links, link) && kinds.links[link].some(function (p) { return p[0] === a && p[1] === b; });
+    }
+    return has(kinds.fields, 'ResearchNote') && pair('NOTED', 'Agent', 'ResearchNote') &&
+      ['SUPPORTS', 'CONTRADICTS', 'CONCERNS'].every(function (s) { return pair(s, 'ResearchNote', 'Choice'); }) &&
+      pair('REPLACES', 'ResearchNote', 'ResearchNote') && pair('BASED_ON', 'Version', 'ResearchNote');
+  }
+
+  function researchRows(ctx, name, params) { return ctx.rows(ctx.queries.researchstate[name], params || {}); }
+
+  function addedBy(r) {
+    if (r.adder === null) return null;
+    if (r.adder_kind === 'Person') return { kind: 'person', id: r.adder, name: r.adder_name, tool: null, person: null };
+    return { kind: 'helper', id: r.adder, name: r.adder_name, tool: r.tool, person: r.person };
+  }
+
+  function droppedWords(name, cut, partId) {
+    if (cut === null) return name + ', which this note supports, is no longer part of the idea.';
+    var who = cut.signer ? ' by ' + cut.signer : '';
+    var nested = cut.cut_part === partId ? '' : ' with ' + (cut.cut_title || cut.cut_part);
+    return name + ', which this note supports, was dropped' + nested + who + '.';
+  }
+
+  // researchstate.read_notes: the notes newest first, each as GET /api/research gives it (without `saved`)
+  function readNotes(ctx) {
+    var L = Labels(), S = Sorting();
+    if (!kindsHaveNotes(ctx.kinds)) return [];
+    var byId = new Map();
+    researchRows(ctx, 'NOTES').forEach(function (r) { if (!byId.has(r.id)) byId.set(r.id, r); });
+    var links = new Map();
+    researchRows(ctx, 'LINKS').forEach(function (r) {
+      if (!links.has(r.note)) links.set(r.note, []);
+      links.get(r.note).push({ id: r.id, kind: r.kind, name: r.name, stance: r.stance.toLowerCase(), dropped: false });
+    });
+    var all = [];
+    links.forEach(function (ls) { ls.forEach(function (l) { all.push(l); }); });
+    var parts = S.sortedIds(new Set(all.filter(function (l) { return l.kind === 'Choice'; }).map(function (l) { return l.id; })));
+    var cuts = new Map();
+    if (parts.length) {
+      var live = new Set(S.liveChoices(ctx).map(function (c) { return c.id; }));
+      var gone = parts.filter(function (p) { return !live.has(p); });
+      all.forEach(function (l) { if (l.kind === 'Choice') l.dropped = gone.indexOf(l.id) >= 0; });
+      (gone.length ? researchRows(ctx, 'CUT_OF', { ids: gone }) : []).forEach(function (c) {
+        if (!cuts.has(c.part)) cuts.set(c.part, []);
+        cuts.get(c.part).push(c);
+      });
+    }
+    var cited = new Map();
+    researchRows(ctx, 'CITED_BY').forEach(function (r) {
+      if (!cited.has(r.note)) cited.set(r.note, []);
+      cited.get(r.note).push({ version: r.version, signer: r.signer, at: r.at, sentence: r.sentence });
+    });
+    var olderOf = new Map(), newerOf = new Map();
+    researchRows(ctx, 'REPLACED').forEach(function (r) {
+      if (!olderOf.has(r.newer)) olderOf.set(r.newer, r.older);
+      newerOf.set(r.older, { id: r.newer, title: r.title, read: r.read });
+    });
+    var notes = [];
+    byId.forEach(function (n) {
+      var mine = (links.get(n.id) || []).slice().sort(function (a, b) {
+        var ka = KIND_ORDER.indexOf(a.kind), kb = KIND_ORDER.indexOf(b.kind);
+        return (STANCES.indexOf(a.stance) - STANCES.indexOf(b.stance)) || ((ka < 0 ? 9 : ka) - (kb < 0 ? 9 : kb)) || L.cmp(a.id, b.id);
+      });
+      var flags = [];
+      mine.forEach(function (l) {
+        if (l.dropped && l.stance === 'supports') {
+          var found = cuts.get(l.id) || [];
+          var cut = found.length ? found.slice().sort(function (a, b) {
+            return (a.distance - b.distance) || L.cmp(a.at || '', b.at || '') || L.cmp(a.version, b.version);
+          })[0] : null;
+          flags.push({ kind: 'part-dropped', words: droppedWords(l.name, cut, l.id), at: cut && cut.at ? cut.at : null });
+        }
+      });
+      var newer = newerOf.has(n.id) ? newerOf.get(n.id) : null;
+      if (newer) flags.push({ kind: 'source-replaced', words: 'Read again on ' + newer.read + ': replaced by "' + newer.title + '".', at: null });
+      notes.push({ id: n.id, title: n.title, summary: n.summary, address: n.address, sha256: n.sha256, read: n.read, at: n.at,
+                   added_by: addedBy(n), links: mine, cited_by: cited.get(n.id) || [],
+                   replaces: olderOf.has(n.id) ? olderOf.get(n.id) : null, replaced_by: newer, flags: flags });
+    });
+    return notes.sort(function (a, b) { return L.cmp(b.at || '', a.at || '') || L.cmp(b.id, a.id); });
+  }
+
+  // researchstate.based_on
+  function basedOn(notes, versionId) {
+    return notes.filter(function (n) { return n.cited_by.some(function (c) { return c.version === versionId; }); })
+      .map(function (n) { return { id: n.id, title: n.title, summary: n.summary, address: n.address, read: n.read, flags: n.flags }; });
+  }
+
+  // researchstate.linked_by_helpers
+  function linkedByHelpers(notes, versionId) {
+    var out = [];
+    notes.forEach(function (n) {
+      n.links.forEach(function (l) {
+        if (l.kind === 'Version' && l.id === versionId) {
+          out.push({ id: n.id, title: n.title, added_by: n.added_by ? n.added_by.name : null, stance: l.stance });
+        }
+      });
+    });
+    return out;
+  }
+
   // PageData.change (and _change)
   function change(ctx, versionId) {
     var found = changeSorted(ctx, versionId);
@@ -353,6 +462,9 @@
     var lap = laptopsOf(taken, versionId, mine.length ? mine[0].at : null);
     found.laptops = lap[0];
     var builtNote = addBuilt(found, entries, versionId);
+    var notes = readNotes(ctx);
+    found.based_on = basedOn(notes, versionId);
+    found.linked_by_helpers = linkedByHelpers(notes, versionId);
     if (entries.length) found.coverage += '; ' + lap[1] + '; ' + builtNote; // an empty log has nothing to cover
     return found;
   }
@@ -460,6 +572,10 @@
     var linkNames = S.sortedIds(Object.keys(kinds.links).filter(function (k) { return NOT_DRAWN_LINKS.indexOf(k) < 0; }));
     var itemRows = rows(ctx, 'GRAPH_ITEMS', { kinds: kindNames });
     var linkRows = rows(ctx, 'GRAPH_LINKS', { links: linkNames, kinds: kindNames });
+    // the crew's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them
+    itemRows = itemRows.filter(function (r) {
+      return !(r.labels.indexOf('Agent') >= 0 && r.props && r.props.tool === CREW_TOOL);
+    });
     var known = new Set(itemRows.map(function (r) { return r.id; }));
     var items = itemRows.map(function (r) {
       return { id: r.id, kind: r.labels.filter(function (l) { return has(kinds.fields, l); })[0], name: display(r.props, r.id) };

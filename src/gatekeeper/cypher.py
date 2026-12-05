@@ -8,7 +8,7 @@ Nothing here talks to Relate.
 from . import actions
 from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField, Facts,
                        InvalidAction, RemoveItem, RemoveLink)
-from .changes import Statement, stored_drop_reasons, stored_part_notes
+from .changes import BASED_ON_NO_KINDS, Statement, stored_drop_reasons, stored_part_notes
 from . import event as event_mod
 from .demo import DemoRun, DemoSteps, order_text
 from .kinds import Kinds
@@ -102,10 +102,12 @@ def statement_for(action: Action, helper: str, facts: Facts, kinds: Kinds = SHOP
 
 
 def statements_for_change(st: Statement, person: str, person_id: str, at: str,
-                          kinds: Kinds) -> list[tuple[str, dict, int]]:
+                          kinds: Kinds, notes: set[str] | None = None) -> list[tuple[str, dict, int]]:
     """The statements that write one change of mind, in order, each as `(statement,
     parameters, items and links it must create)`. The caller runs them in one transaction.
-    Names go in backticks after the kinds file's own check; every value is a parameter."""
+    Names go in backticks after the kinds file's own check; every value is a parameter. `notes` are
+    the cited research notes this copy holds (all of them when None); BASED_ON is written to those
+    only, since a note this copy refused is not there to link."""
     kind = {k: _kind(k, kinds) for k in ("Idea", "Version", "Choice", "Person")}
     out: list[tuple[str, dict, int]] = []
 
@@ -150,6 +152,17 @@ def statements_for_change(st: Statement, person: str, person_id: str, at: str,
         out.append((f"MATCH (a:{kind['Choice']} {{id: $from_id}}), (b:{kind['Choice']} {{id: $to_id}}) "
                     f"MERGE (a)-[r:{_link('NEEDS', kinds)}]->(b)",
                     {"from_id": n.part, "to_id": n.needs}, 0))
+    if st.based_on:
+        if "ResearchNote" not in kinds.fields or ("Version", "ResearchNote") not in kinds.links.get(
+                "BASED_ON", frozenset()):
+            raise InvalidAction(BASED_ON_NO_KINDS)
+        note_kind = _kind("ResearchNote", kinds)
+        for note in sorted(st.based_on):
+            if notes is not None and note not in notes:
+                continue
+            out.append((f"MATCH (a:{kind['Version']} {{id: $from_id}}), (b:{note_kind} {{id: $to_id}}) "
+                        f"CREATE (a)-[r:{_link('BASED_ON', kinds)}]->(b)",
+                        {"from_id": st.version, "to_id": note}, 1))
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": person}, 0))
     link("SIGNED_BY", "Version", st.version, "Person", person_id)
@@ -232,7 +245,8 @@ def statements_for_event(st: "event_mod.EventStatement", new_lines: set[str],
     and `new_items` are the listed ones that do not exist yet; a reused one is only linked."""
     out: list[tuple[str, dict, int]] = []
     kind, item, link = _writer(
-        kinds, ("Event", "ScoringLine", "RequiredItem", "Person"), st.person, out)
+        kinds, ("Event", "ScoringLine", "RequiredItem", "Person", "LineKinds") if st.line_kinds
+        else ("Event", "ScoringLine", "RequiredItem", "Person"), st.person, out)
     item("Event", st.event, {
         "at": at, "name": st.name, "deadline": st.deadline, "deadline_words": st.deadline_words,
         "sources": event_mod.sources_text(st), "line_order": event_mod.line_order_text(st),
@@ -251,6 +265,10 @@ def statements_for_event(st: "event_mod.EventStatement", new_lines: set[str],
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": st.person}, 0))
     link("RECORDED_BY", "Event", st.event, "Person", person_id)
+    if st.line_kinds:
+        tags = event_mod.line_kinds_id(st.event)
+        item("LineKinds", tags, {"at": at, "line_kinds": event_mod.line_kinds_text(st)})
+        link("TAGS", "LineKinds", tags, "Event", st.event)
     return out
 
 
@@ -279,4 +297,30 @@ def statements_for_answers(st: "event_mod.AnswersStatement", things: dict[str, s
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": st.person}, 0))
     link("RECORDED_BY", "Answers", st.answers, "Person", person_id)
+    return out
+
+
+def statements_for_judgment(st: "event_mod.JudgmentStatement", person_id: str, at: str,
+                            kinds: Kinds, absent: frozenset[str] = frozenset()
+                            ) -> list[tuple[str, dict, int]]:
+    """The statements that write one judgment: the Judgment, JUDGES the scoring line, WEIGHED each
+    note of its evidence, ANSWERS the card it answers, SUPERSEDES the replaced judgment, the
+    Person and RECORDED_BY. `absent` are the named notes and card this copy refused on arrival: a
+    judgment never waits on them, and no link is written to what is not there."""
+    out: list[tuple[str, dict, int]] = []
+    names = ("Judgment", "ScoringLine", "ResearchNote", "Person") \
+        + (("Card",) if st.card and st.card not in absent else ())
+    kind, item, link = _writer(kinds, names, st.person, out)
+    item("Judgment", st.judgment, {"at": at, "answer": st.answer, "words": st.words})
+    link("JUDGES", "Judgment", st.judgment, "ScoringLine", st.line)
+    for note in st.evidence:
+        if note not in absent:
+            link("WEIGHED", "Judgment", st.judgment, "ResearchNote", note)
+    if st.card and st.card not in absent:
+        link("ANSWERS", "Judgment", st.judgment, "Card", st.card)
+    if st.replaces:
+        link("SUPERSEDES", "Judgment", st.judgment, "Judgment", st.replaces)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": st.person}, 0))
+    link("RECORDED_BY", "Judgment", st.judgment, "Person", person_id)
     return out

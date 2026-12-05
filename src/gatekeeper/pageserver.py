@@ -12,7 +12,9 @@ prints one line per request and shuts the Relate server down on Ctrl-C and on ex
 """
 
 import argparse
+import html
 import json
+import os
 import signal
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -20,7 +22,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import slips
+from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
+from .crewwrites import CrewWrites
 from .eventstate import EventStateError
 from .pagedata import NotFound, PageData, PageDataError
 
@@ -28,13 +32,15 @@ DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>"]
+             "/api/event/suggest/<id>", "/api/research", "/api/switches"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share"]
 APP_DIR = Path(__file__).resolve().parent / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event")
+SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
+SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript",
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
@@ -42,6 +48,20 @@ APP_FILES = {"index.html": "text/html", "look.css": "text/css",
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                "font-src https://fonts.gstatic.com; connect-src 'self'; img-src 'self' data:; "
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def switches() -> dict:
+    """`GET /api/switches`: each screen's switch, from `switches.json` with the names in `RELATE_SWITCHES_ON`
+    turned on. A file that cannot be read or is not a name-to-true/false object switches nothing on."""
+    try:
+        found = json.loads(SWITCHES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = {}
+    out = {k: v is True for k, v in found.items()} if isinstance(found, dict) else {}
+    for name in os.environ.get(SWITCHES_ENV, "").split(","):
+        if name.strip():
+            out[name.strip()] = True
+    return out
 
 
 def log(text: str) -> None:
@@ -83,6 +103,8 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             self._json(404, {"ok": False, "reason": "not found"})
             return
+        if name == "index.html":   # the display name comes from name.py, the one place it lives
+            body = body.replace(b"{{DISPLAY_NAME}}", html.escape(DISPLAY_NAME).encode("utf-8"))
         self._send(200, body, kind, extra={"Content-Security-Policy": PAGE_POLICY})
 
     def _json(self, code: int, obj, extra: dict | None = None) -> None:
@@ -134,6 +156,14 @@ class Handler(BaseHTTPRequestHandler):
             return ("event_draft", None)
         if path == "/api/answers/drafts":
             return ("answers_draft", None)
+        if path == "/api/judgments/drafts":
+            return ("judgment_draft", None)
+        if path == "/api/research/crew":
+            return ("crew_start", None)
+        if path == "/api/research/crew/stop":
+            return ("crew_stop", None)
+        if path == "/api/research/share":
+            return ("research_share", None)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
@@ -195,6 +225,9 @@ class Handler(BaseHTTPRequestHandler):
                  "demo_draft": lambda: w.make_demo_draft(body), "demo_run": lambda: w.make_demo_run(body),
                  "event_suggest": lambda: w.make_event_suggestion(body),
                  "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
+                 "judgment_draft": lambda: w.make_judgment_draft(body),
+                 "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
+                 "research_share": lambda: self.server.crew.share(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])
@@ -229,6 +262,10 @@ class Handler(BaseHTTPRequestHandler):
                 ideas = parse_qs(url.query).get("idea")
                 self._json(200, data.event(ideas[0] if ideas else None, self.server.person,
                                            self.server.writes.project))
+            elif path == "/api/research":
+                self._json(200, data.research(self.server.person))
+            elif path == "/api/switches":
+                self._json(200, switches())
             elif path.startswith("/api/event/suggest/"):
                 self._answer(lambda: self.server.writes.get_event_suggestion(path[len("/api/event/suggest/"):]))
             elif path == "/api/passkey":
@@ -276,6 +313,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
         data.close()
         raise
     server.data = data
+    server.crew = CrewWrites(copy_dir, person, project)
     server.person = person
     return server
 

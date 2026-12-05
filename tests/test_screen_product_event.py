@@ -69,7 +69,7 @@ def test_a_passed_deadline_and_no_deadline_say_the_servers_words():
 def test_with_no_event_one_line_and_a_link_to_set_it():
     out = product(event_answer(event=None, clock={"line": "No deadline is set.", "source": None}))
     t = text(top(out["screen"]))
-    assert "No deadline is set." in t and "No event is signed yet." in t
+    assert "No deadline is set." in t and "No event is confirmed yet." in t
     assert '<span class="lk" data-go="#/event">Set the event</span>' in out["screen"]
     assert "See the event" not in out["screen"] and "points" not in t
 
@@ -109,7 +109,7 @@ def test_with_an_event_and_no_version_the_event_shows_above_no_changes_yet():
 def test_with_no_event_and_no_version_it_says_so_above_no_changes_yet():
     out = no_version(event_answer(event=None, clock={"line": "No deadline is set.", "source": None}))
     t = text(out["screen"])
-    assert t.startswith("No deadline is set.") and "No event is signed yet." in t and t.index("No event is signed yet.") < t.index("No changes yet")
+    assert t.startswith("No deadline is set.") and "No event is confirmed yet." in t and t.index("No event is confirmed yet.") < t.index("No changes yet")
 
 
 def test_nothing_is_drawn_before_the_first_answer_with_no_version():
@@ -134,7 +134,7 @@ def test_with_no_version_the_event_is_asked_with_no_idea():
 
 # ---- a cut's time is shown as the page shows times ----
 def test_a_cuts_time_is_local_not_raw_utc():
-    cut = line("l3", "Documentation", 20, cut=[("c3", "Calendar view", "it was cut by maya at 2026-11-28T11:02:00Z (version version-maya-2 drops it)")])
+    cut = line("l3", "Documentation", 20, cut=[("c3", "Calendar view", "Maya cut it at 2026-11-28T11:02:00Z")])
     t = text(top(product(event_answer(lines=[cut]))["screen"]))
-    assert "Calendar view does not count: it was cut by maya at 11:02 (version version-maya-2 drops it)" in t
+    assert "Calendar view does not count: Maya cut it at 11:02" in t
     assert "2026-11-28T11:02:00Z" not in t

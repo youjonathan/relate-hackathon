@@ -469,6 +469,10 @@ def run_scene(root, kind: str, say=print) -> dict:
     (root / "logs").mkdir()
     v1_text, v2_text = _example_statements()
     v1, v2 = changes.parse_statement(v1_text), changes.parse_statement(v2_text)
+    if v2.based_on:  # the scene has no research notes, so version 2 is signed without the example's citation
+        import dataclasses
+        v2 = dataclasses.replace(v2, based_on=())
+        v2_text = passkeys.canonical_statement(changes._dict(v2)).decode("utf-8")
     choice = {c.title: c.id for c in v1.adds}
     v2_drops = [c.title for c in v1.adds if c.id in v2.goes]
     passkey = passkeys.SoftwarePasskey()

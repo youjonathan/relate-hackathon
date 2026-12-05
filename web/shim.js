@@ -16,8 +16,8 @@
 (function () {
   'use strict';
 
-  var NO_WRITE = 'This page shows a saved session; signing and writing need the app on your laptop (./try).';
-  var NO_PERSON = 'this page server was started without --person, so it signs for nobody';   // appwrites._need_person
+  var NO_WRITE = 'This page shows a saved session; confirming and writing need the app on your laptop (./try).';
+  var NO_PERSON = 'this page server was started without --person, so it confirms for nobody';   // appwrites._need_person
   var realFetch = window.fetch.bind(window);
 
   var contextFn = null;   // gives a fresh context once the replay is ready

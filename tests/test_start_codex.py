@@ -286,7 +286,7 @@ def test_the_whole_command_yes_installs_both_files_offers_agents_md_and_a_second
     r = run_to_codex_question(world, passkeys.SoftwarePasskey())
     r.send("yes")
     r.expect("trust each Relate hook")
-    r.expect("Create the file and add this sentence to")
+    r.expect("Create the file and add these sentences to")
     r.send("y")
     code, out = r.finish()
     assert code == 0, out
@@ -295,9 +295,9 @@ def test_the_whole_command_yes_installs_both_files_offers_agents_md_and_a_second
     for folder in (world.project, world.second):
         assert "--program codex" in (folder / CODEX).read_text()
         assert "gatekeeper.hooks run" in (folder / CLAUDE).read_text()
-    assert (world.project / "AGENTS.md").read_text() == SAY_BACK + "\n"
+    assert (world.project / "AGENTS.md").read_text() == SAY_BACK + "\n\n" + start.NOTE_SENTENCE + "\n"
     state = json.loads((world.home / "start.json").read_text())
-    assert state["codex_hooks"] == "yes" and state["say_back_sentence_agents"] == "added"
+    assert state["codex_hooks"] == "yes" and state["say_back_sentence_agents"] == "added" and state["note_sentence_agents"] == "added"
     watched = [world.home / "start.json", world.project / "AGENTS.md", world.project / CODEX, world.second / CODEX,
                world.project / CLAUDE, world.second / CLAUDE]
     before = {str(p): p.read_bytes() for p in watched}

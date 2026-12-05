@@ -99,7 +99,7 @@ def test_a_key_shows_the_box_the_notice_and_a_disabled_send():
     p = panel(run_notes(notes_answers("key")))
     assert "What you paste is sent to Anthropic’s Claude to write a suggestion." in p
     assert "through Jonathan" not in p
-    assert "A suggestion can be wrong: you check every line before you sign." in p
+    assert "A suggestion can be wrong: you check every line before you confirm." in p
     assert 'placeholder="Paste or say anything: a transcript, a chat, rough notes"' in p
     assert re.search(r'<span class="btn sm off" data-nt="send">Send<kbd>⌘</kbd><kbd>↵</kbd></span>', p)
     assert "not connected" not in p
@@ -108,7 +108,7 @@ def test_a_key_shows_the_box_the_notice_and_a_disabled_send():
 def test_a_relay_says_so_in_the_notice_before_anything_is_sent():
     p = panel(run_notes(notes_answers("relay")))
     assert "What you paste is sent to Anthropic’s Claude, through Jonathan’s relay, to write a suggestion." in p
-    assert "A suggestion can be wrong: you check every line before you sign." in p
+    assert "A suggestion can be wrong: you check every line before you confirm." in p
     assert p.index("sent to Anthropic") < p.index('data-nt="send"')   # the notice is above Send
 
 
@@ -183,7 +183,7 @@ def test_writing_shows_the_paste_and_grey_shapes_and_polls_every_second():
     first = run_app(a, "screen-new.js")["screen"]
     assert "Reading what the team said…" in first and 'class="sk"' in first and "What you gave it" in first
     assert first.count('<div class="say">') == 3 and "Nobody installs an app." in first
-    assert "Accept all" not in first and re.search(r'btn pri off">Review and sign', first)
+    assert "Accept all" not in first and re.search(r'btn pri off">Review and confirm', first)
     assert "Accept all" in s0   # the third answer is the ready one
 
 
@@ -228,8 +228,8 @@ def test_ready_draws_the_two_columns_with_the_numbers_and_the_highlights():
     assert PARTS[0][1] in right and "Calendar view" in right
     assert "What should change<span class=\"n\">5</span>" in right    # four parts and one new part
     assert 'data-nw="sg-all"' in right and "Accept all" in right
-    assert "0 of 5 accepted. Signing accepts the rest." in s
-    assert "Signing as" in s and "Review and sign<kbd>⌘</kbd><kbd>↵</kbd>" in s
+    assert "0 of 5 accepted. Confirming accepts the rest." in s
+    assert "Confirming as" in s and "Review and confirm<kbd>⌘</kbd><kbd>↵</kbd>" in s
 
 
 def test_ready_fills_every_field_and_shows_the_suggested_look_until_accepted():
@@ -253,7 +253,7 @@ def test_accepting_one_row_accept_all_and_the_count():
     assert 'class="on" data-nw="sg-stays" data-id="choice-goog"' in mid     # no longer the suggested look
     out = run_new(saved("ready"), steps=[nw("sg-all")])
     s = out["screen"]
-    assert "5 of 5 accepted. Signing accepts the rest." in s and s.count("Accepted</span>") == 5 and " sug" not in s.split("What should change")[1].split("Add a part")[0]
+    assert "5 of 5 accepted. Confirming accepts the rest." in s and s.count("Accepted</span>") == 5 and " sug" not in s.split("What should change")[1].split("Add a part")[0]
 
 
 def test_changing_a_suggested_row_accepts_it_with_the_new_value():
@@ -296,7 +296,7 @@ def test_a_stale_suggestion_says_so_and_offers_only_to_write_the_sentence_myself
     s = out["screen"]
     assert "This suggestion is out of date." in s and "earlier version of Shift Match" in s
     assert 'data-nw="sg-self">Write the sentence myself' in s
-    assert "Accept all" not in s and 'data-nw="review"' not in s and "Review and sign" in s and "btn pri off" in s
+    assert "Accept all" not in s and 'data-nw="review"' not in s and "Review and confirm" in s and "btn pri off" in s
 
 
 def test_a_suggestion_that_is_not_on_this_laptop_is_said_plainly():
@@ -315,8 +315,8 @@ def test_a_new_id_inside_the_screen_starts_afresh():
 
 def test_the_suggestion_files_make_no_other_calls():
     out = run_new(saved("ready"))
-    assert set(out["fetched"]) <= {"/api/changes", "/api/graph?version=" + VER, "/api/helpers", "/api/copies", "/api/passkey", SUG_URL}
-    assert out["posted"] == []   # nothing is sent until Review and sign
+    assert set(out["fetched"]) <= {"/api/changes", "/api/graph?version=" + VER, "/api/helpers", "/api/copies", "/api/passkey", "/api/switches", SUG_URL}
+    assert out["posted"] == []   # nothing is sent until Review and confirm
 
 
 # ---- the fix round ----
@@ -380,10 +380,10 @@ def test_the_switches_read_keep_and_drop_and_no_line_repeats_the_kept_parts():
 def test_notes_top_line_follows_whether_an_assistant_is_connected():
     for src in ("key", "relay"):
         s = run_notes(notes_answers(src))["screen"]
-        assert "Notes shows what has been signed. The assistant suggests changes; it writes nothing here." in s
+        assert "Notes shows what has been confirmed. The assistant suggests changes; it writes nothing here." in s
         assert "Nothing else writes here yet." not in s
     for a in (notes_answers("none"), notes_answers(None)):
-        assert "Notes shows what has been signed. Nothing else writes here yet." in run_notes(a)["screen"]
+        assert "Notes shows what has been confirmed. Nothing else writes here yet." in run_notes(a)["screen"]
 
 
 def test_typing_in_the_paste_box_does_not_redraw_the_box():

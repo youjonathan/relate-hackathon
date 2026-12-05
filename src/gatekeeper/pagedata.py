@@ -9,7 +9,6 @@ read only. Every answer says how much it covers.
 import asyncio
 import json
 import os
-import re
 import shutil
 import threading
 import tomllib
@@ -18,7 +17,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import demostate, eventstate, eventtext, saidback
+from . import demostate, eventstate, researchstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -41,15 +40,15 @@ CHANGES = (
 PART_NAMES = "MATCH (c:Choice) WHERE c.id IN $ids RETURN c.id AS id, c.title AS title"
 
 AGENTS = (
-    "MATCH (a:Agent) OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
+    f"MATCH (a:Agent) WHERE {sorting.NOT_CREW} OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
     "RETURN a.id AS id, a.name AS name, a.tool AS tool, p.name AS person ORDER BY id")
 
-WORK_TIMES = "MATCH (a:Agent)-[:TOOK]->(w:Work) RETURN a.id AS agent, w.id AS work, w.at AS at ORDER BY agent, work"
+WORK_TIMES = f"MATCH (a:Agent)-[:TOOK]->(w:Work) WHERE {sorting.NOT_CREW} RETURN a.id AS agent, w.id AS work, w.at AS at ORDER BY agent, work"
 
-HEARD_TIMES = "MATCH (a:Agent)-[:HEARD]->(h:Heard) RETURN a.id AS agent, h.at AS at ORDER BY agent"
+HEARD_TIMES = f"MATCH (a:Agent)-[:HEARD]->(h:Heard) WHERE {sorting.NOT_CREW} RETURN a.id AS agent, h.at AS at ORDER BY agent"
 
 SAID_BACK = (
-    "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) "
+    f"MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) WHERE {sorting.NOT_CREW} "
     "RETURN a.id AS agent, v.id AS version, s.line AS line, s.at AS at ORDER BY agent, version, at")
 
 GRAPH_ITEMS = (
@@ -250,7 +249,7 @@ def _laptops_of(taken: list[dict], version_id: str, at: str | None) -> tuple[lis
     names = sorted({rec["copy"] for rec in taken})
     words = f"{_plural(len(names), 'laptop')} found in {_plural(len(taken), 'log record')} read"
     if not signing:
-        return [], f"no laptops listed: the change log holds no signing record for {version_id} ({words})"
+        return [], f"no laptops listed: the change log has no record of this change ({words})"
     sign = min(signing, key=lambda r: (r["copy"], r["seq"]))
     out = []
     for name in names:
@@ -344,19 +343,40 @@ class PageData:
             if state["event"]:  # `saved`: this laptop holds the page (`sources/` is never synced)
                 for src in state["event"]["sources"]:
                     src["saved"] = self._source_saved(src["sha256"])
+            reader = demostate.Reader(self.conn)
+            tags = researchstate.read_line_kinds(reader, self.kinds, state["event"]["id"]) if state["event"] else {}
             return {"ok": True, "idea": state["idea"], "person": person, **{
-                k: v for k, v in state.items() if k != "idea"}}
+                k: v for k, v in state.items() if k != "idea"}, **({"line_kinds": tags} if tags else {})}
         return self._read(ask)
 
     def _source_saved(self, sha: str) -> bool:
         """True when `sources/<sha>.txt` is in this copy folder and is the page that hash names."""
-        if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
-            return False
-        try:
-            text = (self.root / "sources" / f"{sha}.txt").read_text(encoding="utf-8")
-        except (OSError, ValueError):
-            return False
-        return eventtext.sha256_text(text) == sha
+        return researchstate.page_saved(self.root, sha)
+
+    def research(self, person: str | None = None) -> dict:
+        """`GET /api/research`: the research notes (`researchstate.read_notes`, docs/research.md), each
+        with `saved` (this laptop holds the page, as for the event's sources), `kinds`, `command` (the
+        note command for this copy, with placeholders) and `queries`; and the crew (docs/crew.md):
+        `crew` (whether a run can start here, with the defaults) and `runs` (the stored runs with this
+        laptop's own state file over each one it started). `person` is the page server's `--person`. A
+        copy whose kinds have no ResearchNote answers `kinds: false`, an empty list and no run."""
+        def ask():
+            from . import crewwrites
+            from . import research as research_mod
+            reader = demostate.Reader(self.conn)
+            state = researchstate.read_notes(reader, self.kinds)
+            for n in state["notes"]:
+                n["saved"] = self._source_saved(n["sha256"])
+            runs = crewwrites.runs_view(self.root, researchstate.read_runs(reader, self.kinds, state["notes"]))
+            scorecard = researchstate.read_scorecard(reader, self.kinds, state["notes"]) if state["kinds"] else {
+                "event": None, "lines": [], "total": None}
+            notes = sorted([*state["notes"], *(research_mod.local_notes(self.root) if state["kinds"] else [])],
+                           key=lambda n: (n["at"] or "", n["id"]), reverse=True)
+            return {"kinds": state["kinds"], "command": research_mod.note_command(self.root),
+                    "notes": notes, "queries": [dict(q) for q in researchstate.QUERIES],
+                    "crew": crewwrites.crew_state(self.root, self.kinds, reader, person, runs), "runs": runs,
+                    "scorecard": scorecard}
+        return self._read(ask)
 
     def close(self) -> None:
         self._closed = True
@@ -492,6 +512,9 @@ class PageData:
         taken = [e["record"] for e in entries if e.get("kind") in ("own", "received")]
         found["laptops"], laptops_note = _laptops_of(taken, version_id, mine[0]["at"] if mine else None)
         built_note = self._add_built(found, entries, version_id)
+        notes = researchstate.read_notes(demostate.Reader(self.conn), self.kinds)["notes"]
+        found["based_on"] = researchstate.based_on(notes, version_id)
+        found["linked_by_helpers"] = researchstate.linked_by_helpers(notes, version_id)
         if entries:  # an empty log has nothing to cover
             found["coverage"] += f"; {laptops_note}; {built_note}"
         return found
@@ -510,7 +533,7 @@ class PageData:
                           for w in (got.labels if got else ()) if w.agent == h["id"]]
             h["built_before_heard"] = sum(1 for b in h["built"] if b["label"] == labels_mod.BEFORE_HEARD)
         if got is None:
-            return "no pieces of work labelled: the change log holds no signing record for this version"
+            return "no pieces of work labelled: the change log has no record of this change"
         return f"{got.coverage()} labelled"
 
     def _change_sorted(self, version_id: str) -> dict:
@@ -632,6 +655,10 @@ class PageData:
         links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS)
         item_rows = self._rows(GRAPH_ITEMS, {"kinds": kinds})
         link_rows = self._rows(GRAPH_LINKS, {"links": links, "kinds": kinds})
+        from . import research as research_mod
+        # the crew's Agents are no helpers (docs/crew.md): the Graph leaves them out, with every link to them
+        item_rows = [r for r in item_rows
+                     if not ("Agent" in r["labels"] and (r["props"] or {}).get("tool") == research_mod.CREW_TOOL)]
         known = {r["id"] for r in item_rows}
         items = [{"id": r["id"], "kind": next(l for l in r["labels"] if l in self.kinds.fields),
                   "name": _display(r["props"], r["id"])} for r in item_rows]

@@ -58,7 +58,7 @@ function setStatus(text, bad, kind) {
 }
 function refreshStatus() {   // the one line of what is going on
   if (statusLocked || document.body.dataset.rpState !== 'ready') return;
-  setStatus('Relate is running in this page: the saved session’s signed records were replayed into it. ' +
+  setStatus('Relate is running in this page: the saved session’s records were replayed into it. ' +
     (playing ? 'Play is running; pause it, drag the slider or step at any time.' : 'Drag the slider or press Play.'));
 }
 function fail(text) {
@@ -259,8 +259,8 @@ function findVersion() {
 }
 function drawQueryList() {
   $('rp-d-id').innerHTML = versionId
-    ? `Queries use the newest signed version that replaces another: <b>${esc(versionId)}</b>.`
-    : 'This session has no signed version yet, so the queries run as the docs write them.';
+    ? `Queries use the newest change that replaces another.`
+    : 'This session has no change yet that replaces another, so the queries run as the docs write them.';
   $('rp-d-list').innerHTML = docQueries.map((q, i) =>
     `<button class="rp-q" type="button" data-q="${i}"><span class="rp-qn">${i + 1}</span>${esc(q.label)}</button>`).join('');
 }
@@ -275,7 +275,7 @@ function cell(v) {
 function beforeNote(text, out) {   // no rows because the clock stands before the change the query names
   if (out.error || out.rows.length || !versionId || !text.includes(versionId)) return '';
   const r = replayer.run(`MATCH (v:Version {id: '${versionId.replace(/['\\]/g, '')}'}) RETURN v.id AS id`);
-  return !r.error && !r.rows.length ? ' The slider stands before this change is signed.' : '';
+  return !r.error && !r.rows.length ? ' The slider stands before this change is confirmed.' : '';
 }
 function showResult(text, out) {
   const el = $('rp-d-out');

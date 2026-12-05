@@ -25,11 +25,11 @@ This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the em
 In the example (the team is in "Use case"), Maya signs a change of mind, and `./try` reports what it means for each of five AI helpers.
 
 1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: a helper that heard 30 seconds or more after the signing. In the example `theo-codex-1` heard six minutes late; the other four heard seven seconds after ([docs/example.md](docs/example.md)).
-2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example five of the six pieces were written before Maya signed, so they read "built before the change"; the sixth, "Dashboard filters" (taken by priya-claude-2 at 11:26, after it heard), reads "built after it heard". "Built before it heard" is checked in `tests/test_labels.py`.
+2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example five of the seven pieces were written before Maya signed, so they read "built before the change"; "Google sign-in button" (taken by theo-codex-1 at 11:04, after Maya signed and before it heard) reads "built before it heard"; "Dashboard filters" (taken by priya-claude-2 at 11:26, after it heard) reads "built after it heard".
 3. **Each helper's own reading of the change.** A Claude Code or Codex helper that has heard a version can record one line saying what it means for its task, and the app shows it as `Said back` ([docs/hooks.md](docs/hooks.md), "Saying it back"). The example's lines are written by its script (`demo/sessions/make_example.py`); in the real check, real helpers wrote one only when the project's `CLAUDE.md` asked (0 of 4 without, 4 of 4 with), files under `tools/hooks-real-check/output/`.
 4. **A line of light that stays dark.** In the Graph a line of light runs from the change to each helper that has heard it. One helper can be made to miss a change on purpose: its line stays dark while it is down and lights when it comes back and hears ([docs/darkline.md](docs/darkline.md)).
 5. **Can we demo right now?** `./try` also prints a DEMO section: each of the example's demo steps as worked, which to run again, and each step as broken by a cut, run it again, never run or worked, with the reason and the queries ([docs/demo-check.md](docs/demo-check.md)). The app has a Demo screen ("Can we demo right now?", `#/demo`) where a person signs "I ran it and it worked" with their passkey; in the example the demo steps and their runs are written by the example's script (`demo/sessions/make_example.py`), not by a person.
-6. **The contest this entry is for.** `./try` ends with an EVENT section for the saved example's own event, "Relate by Neo4j Hackathon": its deadline in the page's words, each of its five scoring lines with the parts that answer it (three lines have nothing answering them, the 30, 20 and 10 point lines, and the 20 point line is marked only by a part Maya cut), and each of its eleven required items with the demo step that shows it or "nothing in the record shows it yet". `python -m gatekeeper event DIR` reads the same from any copy ([docs/event-check.md](docs/event-check.md), [docs/example.md](docs/example.md)).
+6. **The contest this entry is for.** `./try` ends with an EVENT section for the saved example's own event, "Relate by Neo4j Hackathon": its deadline in the page's words, each of its five scoring lines with the parts that answer it (every line has a live part marked by Maya; the 20 point line also keeps a mark on a part Maya cut), and each of its eleven required items with the demo step that shows it or "nothing in the record shows it yet". `python -m gatekeeper event DIR` reads the same from any copy ([docs/event-check.md](docs/event-check.md), [docs/example.md](docs/example.md)).
 
 ## Use case
 
@@ -73,7 +73,7 @@ Judges need nothing beyond the browser way above.
 
 ## Where the data lives
 
-`demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, this runs on it (the other four queries, and a copy of your own: [docs/look-at-the-graph.md](docs/look-at-the-graph.md)):
+`demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, this runs on it (the other queries, one of them on the research notes, and a copy of your own: [docs/look-at-the-graph.md](docs/look-at-the-graph.md)):
 
 ```
 export DO_NOT_TRACK=1
@@ -89,7 +89,26 @@ export DO_NOT_TRACK=1
 +------------------------------------------------------+------------------+
 ```
 
-That is one link followed, from Maya's signed version to the parts it drops (a third dropped part, "Drag-to-swap", sits under "Calendar view" and is dropped through `PART_OF`). On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)). The browser page replays the same session from `web/sessions/`, one file of Cypher statements per saved session, into an in-memory database.
+That is one link followed, from Maya's signed version to the parts it drops (a third dropped part, "Drag-to-swap", sits under "Calendar view" and is dropped through `PART_OF`).
+
+The research notes are in the same store. This query lists the notes a signed change cites and the notes that back a part some version dropped:
+
+```
+.tools/relate --database demo/store/graph --read-only --mode table "MATCH (n:ResearchNote) OPTIONAL MATCH (v:Version)-[:BASED_ON]->(n) OPTIONAL MATCH (n)-[:SUPPORTS]->(c:Choice)<-[:DROPS]-(d:Version) WITH n, v, c, d WHERE v IS NOT NULL OR c IS NOT NULL RETURN n.title AS note, v.id AS cited_by, c.title AS backs_dropped_part, d.id AS dropped_by ORDER BY note"
+```
+
+```
++-----------------------------------------------------------+------------------+--------------------+------------------+
+| note                                                      | cited_by         | backs_dropped_part | dropped_by       |
++-----------------------------------------------------------+------------------+--------------------+------------------+
+| "Google sign-in cut forgotten passwords at one food bank" | <null>           | "Google sign-in"   | "version-maya-2" |
+| "One thing working end to end beat many half-done parts"  | "version-maya-2" | <null>             | <null>           |
++-----------------------------------------------------------+------------------+--------------------+------------------+
+```
+
+The same store holds one scripted research crew run with its checks and questions, Maya's signed answer to one question, and twelve notes about this repository's own entry, each titled "This entry:" and kept apart from the made-up team (what is scripted, made up and real is in [docs/example.md](docs/example.md)).
+
+On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)). The browser page replays the same session from `web/sessions/`, one file of Cypher statements per saved session, into an in-memory database.
 
 ## Try it
 

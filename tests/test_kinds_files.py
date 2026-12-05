@@ -109,12 +109,19 @@ TEAM_KINDS = {
     "RequiredItem": ["words", "source"],
     "Answers": ["at"],
     "Mark": ["at"],
+    "ResearchNote": ["title", "summary", "address", "sha256", "read", "at"],
+    "ResearchRun": ["at", "rules", "jobs"],
+    "ResearchReport": ["at", "stopped_by", "text", "suggestions", "marks"],
+    "LineKinds": ["at", "line_kinds"],
+    "Check": ["at", "found", "proof", "given"],
+    "Card": ["at", "question"],
+    "Judgment": ["at", "answer", "words"],
 }
 
 TEAM_LINKS = {
     "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
            ("Run", "DemoStep")},
-    "REPLACES": {("Version", "Version"), ("Demo", "Demo")},
+    "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
     "DROPS": {("Version", "Choice")},
     "NEEDS": {("Choice", "Choice")},
@@ -127,14 +134,30 @@ TEAM_LINKS = {
     "SHOWS": {("DemoStep", "Choice")},
     "SIGNED_BY": {("Version", "Person"), ("Demo", "Person"), ("Run", "Person")},
     "WORKS_FOR": {("Agent", "Person")},
-    "SUPERSEDES": {("Event", "Event"), ("Answers", "Answers")},
-    "RECORDED_BY": {("Event", "Person"), ("Answers", "Person")},
+    "SUPERSEDES": {("Event", "Event"), ("Answers", "Answers"), ("Judgment", "Judgment")},
+    "RECORDED_BY": {("Event", "Person"), ("Answers", "Person"), ("Judgment", "Person")},
     "LISTED_IN": {("ScoringLine", "Event"), ("RequiredItem", "Event")},
     "ANSWERS_IDEA": {("Answers", "Idea")},
     "ANSWERS_EVENT": {("Answers", "Event")},
     "MARK_IN": {("Mark", "Answers")},
     "MARK_THING": {("Mark", "Choice"), ("Mark", "DemoStep")},
     "MARK_TARGET": {("Mark", "ScoringLine"), ("Mark", "RequiredItem")},
+    "NOTED": {("Agent", "ResearchNote"), ("Person", "ResearchNote")},
+    **{stance: {("ResearchNote", t) for t in ("ScoringLine", "Choice", "Version", "Idea")}
+       for stance in ("SUPPORTS", "CONTRADICTS", "CONCERNS")},
+    "BASED_ON": {("Version", "ResearchNote")},
+    "RUN_OF": {("ResearchRun", "Idea"), ("ResearchRun", "Version")},
+    "STARTED_BY": {("ResearchRun", "Person")},
+    "FOUND_IN": {("ResearchNote", "ResearchRun")},
+    "REPORTS_ON": {("ResearchReport", "ResearchRun")},
+    "TAGS": {("LineKinds", "Event")},
+    "CHECKS": {("Check", "ScoringLine")},
+    "CHECKED_IN": {("Check", "ResearchRun")},
+    "ASKS_ABOUT": {("Card", "ScoringLine")},
+    "CARD_IN": {("Card", "ResearchRun")},
+    "JUDGES": {("Judgment", "ScoringLine")},
+    "WEIGHED": {("Judgment", "ResearchNote")},
+    "ANSWERS": {("Judgment", "Card")},
 }
 
 
@@ -147,11 +170,11 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 17 and len(data["links"]) == 22
+    assert len(data["kinds"]) == 24 and len(data["links"]) == 39
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
-                     "RequiredItem", "Answers", "Mark"}
+                     "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment"}
 TEAM_SIGNED_LINKS = {
     ("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
     ("PART_OF", "Choice", "Version"), ("PART_OF", "Choice", "Choice"),
@@ -165,7 +188,10 @@ TEAM_SIGNED_LINKS = {
     ("ANSWERS_IDEA", "Answers", "Idea"), ("ANSWERS_EVENT", "Answers", "Event"),
     ("MARK_IN", "Mark", "Answers"), ("MARK_THING", "Mark", "Choice"),
     ("MARK_THING", "Mark", "DemoStep"), ("MARK_TARGET", "Mark", "ScoringLine"),
-    ("MARK_TARGET", "Mark", "RequiredItem"),
+    ("MARK_TARGET", "Mark", "RequiredItem"), ("BASED_ON", "Version", "ResearchNote"),
+    ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
+    ("TAGS", "LineKinds", "Event"), ("JUDGES", "Judgment", "ScoringLine"),
+    ("WEIGHED", "Judgment", "ResearchNote"), ("ANSWERS", "Judgment", "Card"),
 }
 
 

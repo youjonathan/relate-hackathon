@@ -52,9 +52,9 @@
     return out == null ? id : out;
   }
   function isLive(id) { return liveParts().some(function (p) { return p.id === id; }); }
-  function versionLink(version) {   // "v2" as a link to the change's page, else "a signed change"
+  function versionLink(version) {   // "v2" as a link to the change's page, else "a change"
     var n = version && S && S.ctx ? U.versionNumber(S.ctx.versions, version) : null;
-    return n == null ? 'a signed change' : '<span class="lk dm-link" data-go="#/change/' + encodeURIComponent(version) + '">v' + n + '</span>';
+    return n == null ? 'a change' : '<span class="lk dm-link" data-go="#/change/' + encodeURIComponent(version) + '">v' + n + '</span>';
   }
 
   // ---- the answer, in words ----
@@ -127,14 +127,14 @@
     if (st.state === 'broken by a cut') {
       (st.reasons || []).forEach(function (r) { h += '<div class="dm-det">' + reasonLine(r) + '</div>'; });
     } else if (st.state === 'never run') {
-      h += '<div class="dm-det">Nobody has signed that this step ran and worked.</div>';
+      h += '<div class="dm-det">Nobody has confirmed that this step ran and worked.</div>';
     } else if (st.state === 'worked') {
       var run = st.run || {};
-      h += '<div class="dm-det">Signed as worked by <b>' + esc(personName(run.who) || 'someone') + '</b>' + (run.at ? ' at ' + esc(when(run.at)) : '') + '.</div>';
+      h += '<div class="dm-det">Confirmed as worked by <b>' + esc(personName(run.who) || 'someone') + '</b>' + (run.at ? ' at ' + esc(when(run.at)) : '') + '.</div>';
       if (st.worked_means) h += '<div class="dm-det t3">Worked means: ' + esc(st.worked_means) + '.</div>';
     } else if (st.state === 'run it again') {
       var r = st.run || {};
-      h += '<div class="dm-det">Last signed as worked by <b>' + esc(personName(r.who) || 'someone') + '</b>' + (r.at ? ' at ' + esc(when(r.at)) : '') +
+      h += '<div class="dm-det">Last confirmed as worked by <b>' + esc(personName(r.who) || 'someone') + '</b>' + (r.at ? ' at ' + esc(when(r.at)) : '') +
         '. Since then:</div><div class="dm-chs">';
       (st.changes || []).forEach(function (c) {
         h += '<div class="dm-li"><span class="tk"><i></i></span><span class="dm-lt">' + changeLine(c) +
@@ -157,7 +157,7 @@
       h += '<div class="s12 t2">' + esc(w.none) + (w.desktop || w.github ? ' This step stays as it is.' : ' Make one in New change; this step stays as it is.') + '</div>' +
         '<div class="acts">' + (w.desktop || w.github ? '' : '<span class="btn sm" data-go="#/new">Open New change</span>') + '<span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
     } else if (r.done) {
-      h += '<div class="acts"><span class="dot go"></span><span class="s12 t2">Signed. This step shows Worked after the next read, in a few seconds.</span>' +
+      h += '<div class="acts"><span class="dot go"></span><span class="s12 t2">Confirmed. This step shows Worked after the next read, in a few seconds.</span>' +
         '<span class="grow"></span><span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
     } else if (r.draft) {
       var p = parseRun(r.draft.statement, st);
@@ -169,7 +169,7 @@
       if (r.error) h += '<div class="note dm-warn">' + esc(r.error) + '</div>';
       if (!p.ok) h += '<div class="note dm-warn">' + esc(p.why) + '</div>';
       h += '<div class="acts"><span class="btn sm pri' + (r.working || !p.ok ? ' off' : '') + '" data-dm="run-sign">' + (r.working ? SPIN : '') +
-        'Sign as ' + esc(personName(p.ok ? p.person : signer() || '')) + '</span>' +
+        'Confirm as ' + esc(personName(p.ok ? p.person : signer() || '')) + '</span>' +
         '<span class="btn sm ghost' + (r.working ? ' off' : '') + '" data-dm="run-cancel">Cancel</span></div>';
     } else {
       h += '<div class="acts">' + (r.error ? '' : '<span class="s12 t2">' + SPIN + ' Making the statement…</span>') + '</div>';
@@ -204,9 +204,9 @@
     h += '<div class="s12 t2 dm-sum">' + esc(summary(steps)) + '</div>';
     if (d.files && d.files.line) h += '<div class="s12 t3 dm-files">' + esc(d.files.line) + '</div>';
     if (d.demo && d.demo.signer) {
-      h += '<div class="s12 t3 dm-by">Steps signed by ' + esc(personName(d.demo.signer)) + (d.demo.at ? ' at ' + esc(when(d.demo.at)) : '') + '.</div>';
+      h += '<div class="s12 t3 dm-by">Steps confirmed by ' + esc(personName(d.demo.signer)) + (d.demo.at ? ' at ' + esc(when(d.demo.at)) : '') + '.</div>';
     }
-    if (!signer()) h += '<div class="note dm-warn dm-nosigner">No one is set to sign on this laptop, so nothing here can be signed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
+    if (!signer()) h += '<div class="note dm-warn dm-nosigner">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk dm-link" data-go="#/new">Open New change</span></div>';
     h += '<div class="dm-list">' + steps.map(stepHtml).join('') + '</div>';
     h += '<details class="dm-see"' + (S.seeOpen ? ' open' : '') + '><summary data-dm="see-toggle">What this cannot see</summary><div class="dm-seeb">';
     (d.cannot_see || []).forEach(function (t) { h += '<div class="dm-li"><span class="tk"><i></i></span><span class="dm-lt">' + esc(t) + '</span></div>'; });
@@ -218,7 +218,7 @@
     return '<div class="dm-wrap"><div class="dm-col">' + (deadline() ? '<div class="dm-dl">' + deadlineLine(deadline()) + '</div>' : '') + '<div class="dm-empty"><div class="emptyst"><span class="ic">' + ico(ICON.demo) + '</span>' +
       '<b style="color:var(--text)">No demo steps yet</b>' +
       '<span class="s12">Demo steps are the few things a person does, in order, to show the product, each tied to the parts it shows. ' +
-      'Once they are signed, this page says for each step whether it worked, needs running again or is broken by a cut.</span>' +
+      'Once they are confirmed, this page says for each step whether it worked, needs running again or is broken by a cut.</span>' +
       '<div class="acts" style="gap:8px"><span class="btn pri" data-dm="start-write">Write the demo steps</span></div></div></div></div></div>';
   }
 
@@ -382,7 +382,7 @@
     ed.steps.forEach(function (st, i) {
       var changed = changedStep(st);
       h += '<div class="dm-step dm-ed"><span class="dm-n">' + (i + 1) + '</span><div class="dm-b">' +
-        '<textarea class="dm-in" rows="1" data-f="text:' + st.key + '" placeholder="What a person does, for example: Open the calendar and sign up for a shift" maxlength="' + MAX_TEXT + '">' + esc(st.text) + '</textarea>';
+        '<textarea class="dm-in" rows="1" data-f="text:' + st.key + '" placeholder="What a person does, for example: Open the calendar and book a shift" maxlength="' + MAX_TEXT + '">' + esc(st.text) + '</textarea>';
       h += '<div class="dm-parts">';
       st.parts.forEach(function (id) {
         var t = titleOf(id), live = isLive(id);
@@ -419,18 +419,18 @@
         '<span class="btn sm ghost' + (ed.deadline === '' ? ' off' : '') + '" data-dm="ed-deadline-clear">No deadline</span></div>';
     }
     if (ed.foot) h += '<div class="note dm-warn dm-foot">' + esc(ed.foot) + '</div>';
-    h += '<div class="acts dm-bar"><span class="btn pri' + (ed.busy ? ' off' : '') + '" data-dm="ed-review">' + (ed.busy ? SPIN : '') + 'Review and sign</span>' +
+    h += '<div class="acts dm-bar"><span class="btn pri' + (ed.busy ? ' off' : '') + '" data-dm="ed-review">' + (ed.busy ? SPIN : '') + 'Review and confirm</span>' +
       '<span class="btn ghost" data-dm="ed-cancel">Cancel<kbd>Esc</kbd></span></div>';
     return h + '</div></div>';
   }
 
   function reviewHtml() {
     var ed = S.ed, st = ed.draft.statement, p = parseSteps(st);
-    var h = '<div class="dm-wrap"><div class="dm-col" id="dm-col"><div class="dm-name">You are about to sign <span class="tag">Draft</span></div>';
+    var h = '<div class="dm-wrap"><div class="dm-col" id="dm-col"><div class="dm-name">You are about to confirm <span class="tag">Draft</span></div>';
     var known = {};
     (demo() ? demo().steps : []).forEach(function (s) { known[s.id] = true; });
     if (p) {
-      h += '<div class="s12 t2 dm-sum"><b>' + esc(personName(p.person)) + '</b> signs these demo steps, in this order:</div><div class="dm-list">';
+      h += '<div class="s12 t2 dm-sum"><b>' + esc(personName(p.person)) + '</b> confirms these demo steps, in this order:</div><div class="dm-list">';
       p.steps.forEach(function (s, i) {
         h += '<div class="dm-step"><span class="dm-n">' + (i + 1) + '</span><div class="dm-b"><div class="dm-top"><span class="dm-text">' + esc(s.text) + '</span>' +
           (known[s.id] ? '<span class="tag">Same step, keeps its runs</span>' : '<span class="tag">New step, starts as Never run</span>') + '</div>' +
@@ -438,7 +438,7 @@
       });
       h += '</div><div class="dm-dl">' + (p.deadline === '' ? (eventDeadline() ? 'The deadline is the event\'s.' : 'No deadline is set.') : 'Deadline: ' + esc(when(p.deadline)) + ' (' + esc(p.deadline) + ').') + '</div>';
     } else {
-      h += '<div class="note dm-warn">This page could not read the statement, so nothing can be signed. The exact text is below.</div>';
+      h += '<div class="note dm-warn">This page could not read the statement, so nothing can be confirmed. The exact text is below.</div>';
     }
     var w = App.signWords();
     h += '<div class="s12 t2 dm-sum">' + esc(w.will) + ':</div><div class="dm-code">' + esc(st) + '</div>';
@@ -448,7 +448,7 @@
     }
     if (ed.foot) h += '<div class="note dm-warn dm-foot">' + esc(ed.foot) + '</div>';
     h += '<div class="acts dm-bar"><span class="btn pri' + (ed.busy || !p ? ' off' : '') + '" data-dm="ed-sign">' + (ed.busy ? SPIN : '') +
-      'Sign as ' + esc(personName(p ? p.person : signer() || '')) + '</span><span class="btn ghost' + (ed.busy ? ' off' : '') + '" data-dm="ed-back">Back<kbd>Esc</kbd></span></div>';
+      'Confirm as ' + esc(personName(p ? p.person : signer() || '')) + '</span><span class="btn ghost' + (ed.busy ? ' off' : '') + '" data-dm="ed-back">Back<kbd>Esc</kbd></span></div>';
     return h + '</div></div>';
   }
 
@@ -459,7 +459,7 @@
   function takeAnswer(j) {
     if (!S) return;
     S.ans = j; S.loaded = true;
-    var r = S.run, d = j && j.demo;   // the read that shows the run ends the "Signed" line: this step's run, or a step that now says Worked
+    var r = S.run, d = j && j.demo;   // the read that shows the run ends the "Confirmed" line: this step's run, or a step that now says Worked
     if (r && r.done && d) d.steps.forEach(function (st) {
       if (st.id === r.step && ((st.run && st.run.id === r.signed) || (st.state === 'worked' && r.before !== 'worked'))) S.run = null;
     });

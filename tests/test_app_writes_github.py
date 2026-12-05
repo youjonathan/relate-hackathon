@@ -115,7 +115,7 @@ def test_a_github_signature_for_a_passkey_person_is_a_409(gworld, ups):  # noqa:
         shown = answer["statement"]
         status, answer = page.post(f"/api/drafts/{draft_id}/sign", {
             "statement": shown, "github_sig": gworld.gsign(shown)})
-        assert status == 409 and "signs with a passkey, not with GitHub" in answer["reason"]
+        assert status == 409 and "confirms with a passkey, not with GitHub" in answer["reason"]
         assert draft_id not in a.change_ids()
     finally:
         page.stop()

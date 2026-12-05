@@ -288,9 +288,9 @@ def test_review_shows_the_exact_statement_and_signing_goes_through_sign_draft(st
     sent = json.loads(out["posted"][0]["body"])
     assert out["posted"][0]["path"] == "/api/event/drafts" and sent["lines"][0]["points"] == "20" and sent["items"][0]["words"] == "A short video."
     review = out["steps"][11]["screen"]
-    assert "You are about to sign" in review and "Your passkey will sign exactly this text:" in review
+    assert "You are about to confirm" in review and "Your passkey will confirm exactly this text:" in review
     assert re.search(r'<div class="ev-code">(.*?)</div>', review, re.S).group(1).replace("&quot;", '"').replace("&#39;", "'").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">") == text_
-    assert "or 12 Dec 2026, 02:00 (UTC+0) in your time zone" in text(review) and "Sign as Maya" in text(review)
+    assert "or 12 Dec 2026, 02:00 (UTC+0) in your time zone" in text(review) and "Confirm as Maya" in text(review)
     assert out["values"][-2] == [["event-laptop-1", text_]]
     assert out["values"][-1] == "read"   # signed: back to the read view
 
@@ -328,7 +328,7 @@ def test_ticking_changes_the_marks_and_review_posts_exactly_the_ticked_pairs(stu
     assert out["values"][0] == [["c-match", "line-2"], ["s1", "item-1"]]
     assert out["posted"][0]["path"] == "/api/answers/drafts" and json.loads(out["posted"][0]["body"]) == {"marks": [["c-match", "line-2"], ["s1", "item-1"]], "idea": "idea-1"}
     review = text(out["steps"][4]["screen"])
-    assert "signs 1 mark, replacing the list now signed" in review and "“Shift tables” answers or shows “Creativity”" in review
+    assert "confirms 1 mark, replacing the list now confirmed" in review and "“Shift tables” answers or shows “Creativity”" in review
     assert out["values"][1] == [["answers-laptop-1", body["statement"]]]
 
 
