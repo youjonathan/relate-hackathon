@@ -100,6 +100,29 @@ def test_slip_install_while_up_holds_the_copy_says_no_restart(two, home, tmp_pat
         proc.wait()
 
 
+def test_up_holds_the_copy_whatever_way_the_path_is_spelled(two, tmp_path, monkeypatch):
+    copy_root = two / "laptop"
+    link = tmp_path / "link-to-laptop"
+    link.symlink_to(copy_root)
+    # `up` was started with the copy named through a link; the check is by real path
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                             "gatekeeper", "up", str(link), "--shared", str(two / "shared")])
+    try:
+        (copy_root / "state.json").write_text(json.dumps({"up": True, "pid": proc.pid}))
+        monkeypatch.chdir(copy_root.parent)
+        assert cli._up_holds(Path(copy_root.name))           # a relative path
+        assert cli._up_holds(copy_root)
+        assert cli._up_holds(link)
+        assert not cli._up_holds(two / "cloud")              # another copy
+        (copy_root / "state.json").write_text(json.dumps({"up": False, "pid": proc.pid}))
+        assert not cli._up_holds(copy_root)                  # the stop rule's checks still apply
+        (copy_root / "state.json").write_text(json.dumps({"up": True, "pid": 1}))
+        assert not cli._up_holds(copy_root)                  # another process
+    finally:
+        proc.kill()
+        proc.wait()
+
+
 # ---- 2. who-may names a remover only if the real check would allow it ----------------------
 
 def book_with(tmp_path, owner, **slips):
