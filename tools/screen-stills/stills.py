@@ -7,8 +7,8 @@ It plays demo/sessions/example into a new folder under $TMPDIR, serves the playe
 page server (--person maya) and takes 1440 x 900 pictures in headless Chromium (time zone UTC) of
 Product, Product with a part pressed, a change's page, AI helpers, Graph and Notes, 48 seconds after
 Maya signed version 2 (theo-codex-1 not yet heard). A second play that holds only version 1 gives
-Product before the change. A third play holds every record (the demo story, 11:20 to 11:26, and the event
-with its marks, 11:27 and 11:28) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
+Product before the change. A third play holds every record (the event, signed at 10:58, the research from 11:01,
+the demo story, 11:20 to 11:26, the marks, 11:28, and Maya's judgment, 11:29) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
 Product with the event's lines at its top (product-event.png) and New change's review of a drafted cut that
 breaks a demo step (newchange-breaks.png); its page server reads the demo and the event against the example's
 clock, 11:30:00, so the deadline line is the same on every run. It writes stills.log beside the pictures. Everything it starts is stopped

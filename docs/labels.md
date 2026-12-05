@@ -30,10 +30,11 @@ work-priya-dashboard (agent-priya-claude2): built before the change
 work-priya-dashboardfilters (agent-priya-claude2): built after it heard
 work-priya-dragtoswap (agent-priya-claude1): built before the change
 work-theo-googlesignin (agent-theo-codex1): built before the change
+work-theo-googlesigninbutton (agent-theo-codex1): built before it heard
 work-theo-shiftmatching (agent-theo-codex2): built before the change
-labels for version-maya-2 from maya-replay's change log: all 6 pieces of work
+labels for version-maya-2 from maya-replay's change log: all 7 pieces of work
 ```
 
-Five were recorded before Maya signed version 2, and her copy had read each work record, so each is "built before the change", including Theo's work for Google sign-in, which version 2 drops. The sixth, "Dashboard filters", was taken by priya-claude-2 at 11:26, after that helper heard version 2 (11:02:07), so it is "built after it heard". It is the demo story's last step (`docs/demo-check.md`).
+Five were recorded before Maya signed version 2, and her copy had read each work record, so each is "built before the change", including Theo's work for Google sign-in, which version 2 drops. "Google sign-in button" was taken by theo-codex-1 at 11:04:00, two minutes after Maya signed and four before that helper hears (11:08:00). Theo's copy had read version 2 but held no Heard record for that helper and version 2 yet, so it is "built before it heard". "Dashboard filters" was taken by priya-claude-2 at 11:26, after that helper heard version 2 (11:02:07), so it is "built after it heard". It is the demo story's last step (`docs/demo-check.md`).
 
-The other two labels need work written after the signing. If Priya's phone had read version 2 and then her helper took a new piece of work, it would be "built before it heard" (the phone had no Heard record for her helper and version 2 yet). Once her helper's Heard item, its `OF` link to version 2 and its `HEARD` link are in the phone's records, work written after them is "built after it heard". Work written before them stays "built before it heard", and so does work written after a Heard record the phone had read only in part (the item and its `OF` link, but not the `HEARD` link). `tests/test_labels.py` has each case.
+The saved example shows all three labels. Work written after a copy has read the helper's whole Heard record (the Heard item, its `OF` link to the version and its `HEARD` link) is "built after it heard". Work written before that stays "built before it heard", and so does work written after a Heard record the copy had read only in part (the item and its `OF` link, but not the `HEARD` link). `tests/test_labels.py` has each case.

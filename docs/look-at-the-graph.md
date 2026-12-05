@@ -34,12 +34,13 @@ That is one link followed: from Maya's signed version to the parts it drops. (A 
 ```
 
 ```
-+-----------------------+------------------+
-| helper                | work             |
-+-----------------------+------------------+
-| "agent-priya-claude1" | "Drag-to-swap"   |
-| "agent-theo-codex1"   | "Google sign-in" |
-+-----------------------+------------------+
++-----------------------+-------------------------+
+| helper                | work                    |
++-----------------------+-------------------------+
+| "agent-priya-claude1" | "Drag-to-swap"          |
+| "agent-theo-codex1"   | "Google sign-in button" |
+| "agent-theo-codex1"   | "Google sign-in"        |
++-----------------------+-------------------------+
 ```
 
 **Who is warned:** helpers whose work serves a part that needs a dropped part (`NEEDS`).
@@ -108,6 +109,6 @@ The two lines are written by the example's script, not by a real helper.
 +-----------------------------------------------------------+------------------+--------------------+------------------+
 ```
 
-The thread note is cited by Maya's version 2 and backs a part that stays; the Google sign-in post backs a part version 2 drops, and no signed change cites it. (The notes are made up for the example; the other nine notes link to scoring lines and are not listed here. `./try` prints all eleven.) When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
+The thread note is cited by Maya's version 2 and backs a part that stays; the Google sign-in post backs a part version 2 drops, and no signed change cites it. (The example holds 28 notes in all: this entry's own research, the contest's, and the made-up team's. The other 26 are neither cited by a signed change nor linked to a dropped part, so they are not listed here; `./try` prints all 28.) When you are done, remove the folder that `KEEP=1` kept: `rm -rf "<folder>"`.
 
 The same queries run on the committed `demo/store/graph` without `KEEP=1` (set `COPY` aside and use `--database demo/store/graph`). The commands as written above, and the first query of "Where the data lives", run on `demo/store/graph` at commit `c737674`, with their output: [checks/output/look-at-the-graph-store-2026-12-03.txt](../checks/output/look-at-the-graph-store-2026-12-03.txt). The research query on the committed store, with its output: [checks/output/look-at-the-graph-research-2026-12-05.txt](../checks/output/look-at-the-graph-research-2026-12-05.txt). The five commands run on a `KEEP=1` copy, as run at commit `da05e1a`: [checks/output/look-at-the-graph-2026-12-03.txt](../checks/output/look-at-the-graph-2026-12-03.txt).

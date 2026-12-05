@@ -770,7 +770,7 @@ def build(work: Path, target: Path) -> Path:
                 s.do("theo", {"action": "add_link", "link": "CHANGED", "from_id": work_id, "to_id": file_id})
             s.swap()
             # 11:08:00 Theo's first helper comes back and hears version 2, six minutes after it was
-            # signed; it does no work in between (the time is made for the example)
+            # signed; its one piece of work in between is the 11:04:00 one above (the time is made for the example)
             s.at("11:08:00")
             heard = s.do("theo", {"action": "add_item", "kind": "Heard", "fields": {},
                                   "item_id": "heard-theo-codex1v2"})
