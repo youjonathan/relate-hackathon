@@ -1,0 +1,133 @@
+// The page's stand-in for the page server (docs/web-page.md). A classic script, loaded before app.js.
+// It replaces window.fetch for addresses that start with /api/ and answers them from the replayed
+// database; every other address goes to the real fetch untouched. Responses are real Response
+// objects with JSON bodies, so the app's get/post work unchanged.
+//
+// The contract of web/answers/*.js (labels.js, sorting.js, pagedata.js, event.js): each is a classic
+// script that adds functions to window.RelateAnswers (creating it if absent). Each function takes
+// the context `ctx` from replay.context(queries) (its `now` is the page's clock) plus the route's
+// argument, returns the JSON object the page server returns for that route, and throws an error
+// with a numeric `status` (404 for an unknown id) when the page server would answer with that
+// status. The functions are copies(ctx), changes(ctx), change(ctx, id), helpers(ctx),
+// graph(ctx, versionId) and event(ctx, idea).
+//
+// page.js calls RelateShim.ready(fn) with a function that gives a fresh context, or
+// RelateShim.fail(reason) when the replay could not load. Calls made before either wait.
+(function () {
+  'use strict';
+
+  var NO_WRITE = 'This page shows a saved session; confirming and writing need the app on your laptop (./try).';
+  var NO_PERSON = 'this page server was started without --person, so it confirms for nobody';   // appwrites._need_person
+  var realFetch = window.fetch.bind(window);
+
+  var contextFn = null;   // gives a fresh context once the replay is ready
+  var failure = null;     // the reason the replay could not load
+  var waiting = [];
+  var hook = null;        // page.js: called with a route name and 'before' just ahead of each answer
+
+  function settle() {
+    var list = waiting;
+    waiting = [];
+    list.forEach(function (f) { f(); });
+  }
+  function ready() {
+    if (contextFn || failure) return Promise.resolve();
+    return new Promise(function (resolve) { waiting.push(resolve); });
+  }
+
+  function reply(status, body) {
+    return new Response(JSON.stringify(body), { status: status, headers: { 'Content-Type': 'application/json' } });
+  }
+  function refuse(status, reason) { return reply(status, { ok: false, reason: reason }); }
+
+  // The page server reads an address as urlsplit(path).path.rstrip("/") and takes the first value of a
+  // query name, ignoring blank ones (parse_qs); a name with no value is the same as no name.
+  function firstValue(params, name) {
+    var list = params.getAll(name).filter(function (v) { return v !== ''; });
+    return list.length ? list[0] : null;
+  }
+
+  // route name -> [function name, how to call it from the parsed address]
+  function route(path, params) {
+    if (path === '/api/copies') return ['copies', function (ctx, f) { return f(ctx); }];
+    if (path === '/api/changes') return ['changes', function (ctx, f) { return f(ctx); }];
+    if (path === '/api/helpers') return ['helpers', function (ctx, f) { return f(ctx); }];
+    if (path === '/api/graph') return ['graph', function (ctx, f) { return f(ctx, firstValue(params, 'version')); }];
+    if (path === '/api/event') return ['event', function (ctx, f) { return f(ctx, firstValue(params, 'idea')); }];
+    if (path.indexOf('/api/changes/') === 0) {   // the rest of the address is the id, as the page server reads it
+      var id = path.slice('/api/changes/'.length);
+      return ['change', function (ctx, f) { return f(ctx, id); }];
+    }
+    return null;
+  }
+
+  // What the page waits for after a jump of the clock: the answers the app asks for, given for the new
+  // clock. page.js calls RelateShim.expect(names, done); done runs once every name has been answered
+  // for the new clock (the graph only after the changes answer that comes before it in the app's poll).
+  var want = null;
+  function noted(name, body) {
+    if (!want) return;
+    if (name === 'graph' && !want.got.changes) return;   // an answer asked before the jump's changes answer
+    want.got[name] = true;
+    if (name === 'changes' && body && body.changes && !body.changes.length) delete want.need.graph;   // no version, no graph to ask for
+    var left = Object.keys(want.need).filter(function (n) { return !want.got[n]; });
+    if (!left.length) {
+      var done = want.done;
+      want = null;
+      done();
+    }
+  }
+
+  function answer(raw, method) {
+    var u = new URL(raw, 'http://page.invalid');
+    var path = u.pathname.replace(/\/+$/, '') || '/';
+    // the page server answers 405 to every method but GET (and the POSTs of its write routes)
+    if (method !== 'GET' && method !== 'POST') {
+      return Promise.resolve(new Response(JSON.stringify({ ok: false, reason: 'this address answers only GET' }),
+        { status: 405, headers: { 'Content-Type': 'application/json', Allow: 'GET' } }));
+    }
+    if (path === '/api/passkey' && method === 'GET') return Promise.resolve(refuse(503, NO_PERSON));
+    var r = method === 'GET' ? route(path, u.searchParams) : null;
+    if (!r) return Promise.resolve(refuse(501, NO_WRITE));
+    // the answer is for the clock at the moment of the request (once the replay is there)
+    function respond() {
+      if (failure) return refuse(503, failure);
+      var fns = window.RelateAnswers;
+      var f = fns && fns[r[0]];
+      if (typeof f !== 'function') return refuse(503, 'This page\u2019s answer for ' + path + ' is not loaded.');
+      var res;
+      try {
+        if (hook) hook(r[0], 'before');
+        var body = r[1](contextFn(), f.bind(fns));
+        if (r[0] === 'copies') body = Object.assign({}, body, { person: null });   // the page server adds the person; a visitor has none
+        res = reply(200, body);
+        noted(r[0], body);
+      } catch (e) {
+        var status = e && typeof e.status === 'number' ? e.status : (e && e.name === 'NotFound' ? 404 : 500);
+        res = refuse(status, e && e.message ? e.message : 'The page could not work out this answer.');
+      }
+      return res;
+    }
+    if (contextFn || failure) return Promise.resolve(respond());
+    return ready().then(respond);
+  }
+
+  window.fetch = function (input, init) {
+    var raw = typeof input === 'string' ? input : (input && input.url) || String(input);
+    if (raw.indexOf('/api/') !== 0) return realFetch(input, init);
+    var method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    return answer(raw, method);
+  };
+
+  window.RelateShim = {
+    ready: function (fn) { contextFn = fn; settle(); },
+    fail: function (reason) { failure = String(reason); settle(); },
+    expect: function (need, done) {
+      var n = {};
+      need.forEach(function (name) { n[name] = true; });
+      want = { need: n, got: {}, done: done };
+    },
+    cancel: function () { want = null; },
+    onAnswer: function (fn) { hook = fn; }
+  };
+})();

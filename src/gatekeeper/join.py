@@ -731,6 +731,16 @@ def say_back_words(project: Path) -> list[str]:
             *[f"  {x}" for x in missing]]
 
 
+def note_words(project: Path) -> list[str]:
+    path = project / "CLAUDE.md"
+    with contextlib.suppress(OSError, UnicodeDecodeError):
+        if path.exists() and start.NOTE_SENTENCE in " ".join(path.read_text(encoding="utf-8").split()):
+            return [f"{path} already holds the standing sentence that makes helpers save what they read as research notes."]
+    return ["For helpers to save what they read as research notes, add this sentence to the project's CLAUDE.md "
+            f"yourself ({path}, as its own paragraph); this command never writes that file:",
+            f"  {start.NOTE_SENTENCE}"]
+
+
 def cmd_join(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
     code = parse_code(args.code)
@@ -825,7 +835,7 @@ def cmd_join(args) -> int:
     join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)
 
-    for line in say_back_words(project):
+    for line in [*say_back_words(project), *note_words(project)]:
         say(line)
     have = sum(1 for r in rows if r["installed"])
     stop = f"{shlex.quote(str(JOIN_SCRIPT))} --stop --home {shlex.quote(str(home.root))}"

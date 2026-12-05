@@ -214,8 +214,8 @@
     var signer = ver.signer ? personName(ver.signer) : '';
     var at = ver.at ? clockTime(ver.at) : '';
     var atPart = at ? ' at ' + at : '';
-    var how = after ? 'the change' + (signer ? ' ' + signer : '') + ' signed' + atPart
-      : (signer ? 'the first version, which ' + signer + ' signed' + atPart : 'the first version, signed' + atPart);
+    var how = after ? 'the change' + (signer ? ' ' + signer : '') + (signer ? ' made' : ' confirmed') + atPart
+      : (signer ? 'the first version, which ' + signer + ' made' + atPart : 'the first version, confirmed' + atPart);
     var to = '#/change/' + enc(ver.id);
     var h = '<div class="ov-name">' + esc(ver.idea || '') + '</div>';
     if (ver.product != null && ver.product !== '') h += '<div class="ov-st">' + esc(ver.product) + '</div>';
@@ -304,7 +304,7 @@
       var tag = U.versionNumber(ctx.versions, v.id);
       var signer = v.signer ? personName(v.signer) : '';
       h += '<div class="och"><div class="cmeta">' + (signer ? avatar(U.first(signer)) : '') + '<span>' +
-        (signer ? '<b style="color:var(--text2)">' + esc(signer) + '</b> signed' : 'Signed') +
+        (signer ? '<b style="color:var(--text2)">' + esc(signer) + '</b> made this' : 'Confirmed') +
         (v.at ? ' at ' + clockTime(v.at) : '') + '</span>' + (tag != null ? '<span class="tag">v' + tag + '</span>' : '') + '</div>';
       h += '<div class="s">' + esc(v.sentence) + '</div>';
       if (g) {
@@ -336,7 +336,7 @@
     var j = st.json, h = '<div class="pr-ev">';
     h += '<div class="pr-evdl">' + esc((j.clock && j.clock.line) || 'No deadline is set.') + '</div>';
     if (!j.event) {
-      return h + '<div class="s12 t2">No event is signed yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
+      return h + '<div class="s12 t2">No event is confirmed yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
     }
     h += '<div class="o1h pr-evh"><span class="c1">' + esc(j.event.name || 'The event') + '</span></div>';
     (j.lines || []).forEach(function (l) {

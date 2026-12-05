@@ -64,6 +64,7 @@ QUICK_MODULES = {
     "test_name.py", "test_passkeys.py", "test_permissions.py", "test_permissions_fixes.py",
     "test_records.py", "test_refusal_graph.py", "test_schema.py", "test_slips.py", "test_store.py",
     "test_slip_sharing.py", "test_sync.py", "test_team_records.py",
+    "test_webreplay.py", "test_web_answers.py", "test_web_event.py",
 }
 
 

@@ -35,6 +35,7 @@
     plus: '<path d="M7 3v8M3 7h8"/>',
     laptop: '<path d="M2.5 4h9M4.2 7h5.6M5.8 10h2.4"/>',
     demo: '<rect x="2.5" y="3" width="9" height="8" rx="1.5"/><path d="M6 5.6v2.8l2.4-1.4z"/>',
+    research: '<path d="M3 3.5h8M3 7h8M3 10.5h5"/><circle cx="10.5" cy="10.5" r="1.6"/>',
     event: '<path d="M4 12V2.5"/><path d="M4 3h6.2l-1.4 2.3 1.4 2.3H4"/>',
     copy: '<rect x="5" y="5" width="6.5" height="6.5" rx="1.2"/>' +
       '<path d="M9 5V3.7a1.2 1.2 0 0 0-1.2-1.2H3.7a1.2 1.2 0 0 0-1.2 1.2v4.1A1.2 1.2 0 0 0 3.7 9H5"/>'
@@ -111,8 +112,21 @@
     changes: null,
     graph: null,
     helpers: null,
-    copies: null, copiesAt: 0    // performance.now() when the copies answer arrived
+    copies: null, copiesAt: 0,   // performance.now() when the copies answer arrived
+    switches: {}                 // GET /api/switches: a screen's name -> true when it is switched on; {} (all off) until it answers
   };
+
+  // A screen the person has not looked at yet stays out of the side bar until its switch is on (docs/app-screens.md).
+  function switchOn(name) { return state.switches[name] === true; }
+  // A flag's words (GET /api/research, GET /api/changes/<id>): `at`, the UTC time they refer to, shown as the
+  // person's own time of day before the closing full stop; any other UTC time inside the words is shown the same way.
+  function flagWords(f) {
+    var w = String((f && f.words) || '');
+    w = w.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, function (m) { return clockTime(m) || m; });
+    var when = f && f.at ? clockTime(f.at) : '';
+    if (!when) return w;
+    return /\.$/.test(w) ? w.slice(0, -1) + ' at ' + when + '.' : w + ' at ' + when;
+  }
 
   function versionList() { return (state.changes && state.changes.changes) || []; }
 
@@ -186,7 +200,7 @@
   // ---- screens and routes ----
   var screens = {};
   var current = { name: null, watches: [] };
-  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1 };
+  var ROUTE_NAMES = { product: 1, change: 1, helpers: 1, 'new': 1, notes: 1, graph: 1, demo: 1, event: 1, research: 1 };
 
   function screen(name, def) { screens[name] = def || {}; }
   function screenDef(name) {   // the registered definition, so a screen's plain functions can hang on it and tests reach them
@@ -271,7 +285,7 @@
     return typeof window !== 'undefined' && !!window.relateDesktop && typeof window.relateDesktop.confirm === 'function';
   }
   function notePasskeyState(a) { passState = a && a.state ? String(a.state) : null; }
-  var BROWSER_GITHUB = 'Not signed: this person confirms changes in the desktop app, not in a browser.';
+  var BROWSER_GITHUB = 'Not confirmed: this person confirms changes in the desktop app, not in a browser.';
   // The words the signing screens use (one place): `will` is the line over the text to be signed, `none` says
   // there is nothing to sign with, `desktop` is true in the app. The page asks /api/passkey once, on first use,
   // to know a browser's GitHub person, and draws again when it answers.
@@ -287,10 +301,10 @@
     }
     if (passState === 'github') {
       return { desktop: false, github: true, will: 'You confirm changes in the desktop app, not in this browser. The app will show exactly this text',
-        none: 'You confirm changes in the desktop app, so nothing can be signed in this browser.' };
+        none: 'You confirm changes in the desktop app, so nothing can be confirmed in this browser.' };
     }
-    return { desktop: false, will: 'Your passkey will sign exactly this text',
-      none: 'You have no admitted passkey on this page, so nothing can be signed yet.' };
+    return { desktop: false, will: 'Your passkey will confirm exactly this text',
+      none: 'You have no admitted passkey on this page, so nothing can be confirmed yet.' };
   }
   // The same steps as New change's own signing: ask for the challenge, check that the statement is the
   // one the person was shown (when `shown` is given) and that the challenge is its SHA-256, ask the
@@ -307,10 +321,10 @@
       try { asked = Promise.resolve(window.relateDesktop.confirm(id, shown)); } catch (e) { asked = Promise.reject(e); }
       return asked.then(function (r) {
         if (r && r.ok) return { ok: true, outcome: r.outcome };
-        var why = r && r.reason ? String(r.reason) : 'Not signed: the app did not confirm the change.';
+        var why = r && r.reason ? String(r.reason) : 'Not confirmed: the app did not confirm the change.';
         return fail(why, /person slip/i.test(why));
       }).then(null, function (e) {
-        return fail('Not signed: ' + (e && e.message ? e.message : 'the app did not confirm the change.'));
+        return fail('Not confirmed: ' + (e && e.message ? e.message : 'the app did not confirm the change.'));
       });
     }
     return get('/api/passkey').then(function (a) { notePasskeyState(a); return a; }, function () { return null; }).then(function (a) {
@@ -323,13 +337,13 @@
         return fail(why, /person slip/i.test(why));
       }
       got = r.body; text = got.statement;
-      if (shown != null && text !== shown) return fail('Not signed: the server’s statement is not the one shown.');
+      if (shown != null && text !== shown) return fail('Not confirmed: the server’s statement is not the one shown.');
       if (typeof crypto === 'undefined' || !crypto.subtle || typeof TextEncoder === 'undefined') {
-        return fail('Not signed: this browser cannot work out the statement’s fingerprint here.');
+        return fail('Not confirmed: this browser cannot work out the statement’s fingerprint here.');
       }
       return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (hash) {
-        if (b64u(hash) !== got.challenge) return fail('Not signed: the statement does not match its fingerprint.');
-        if (typeof navigator === 'undefined' || !navigator.credentials) return fail('Not signed: this browser cannot use a passkey here.');
+        if (b64u(hash) !== got.challenge) return fail('Not confirmed: the statement does not match its fingerprint.');
+        if (typeof navigator === 'undefined' || !navigator.credentials) return fail('Not confirmed: this browser cannot use a passkey here.');
         return navigator.credentials.get({ publicKey: {
           rpId: 'localhost', challenge: hash, userVerification: 'required',
           allowCredentials: [{ type: 'public-key', id: unb64u(got.credential) }]
@@ -341,13 +355,169 @@
             return s.status === 200 && s.body && s.body.ok ? { ok: true, outcome: s.body } : fail(refusal(s));
           });
         }, function (e) {
-          return fail(e && e.name === 'NotAllowedError' ? 'Not signed: the passkey was not used.' :
-            'Not signed: ' + (e && e.message ? e.message : 'the passkey was not used.'));
+          return fail(e && e.name === 'NotAllowedError' ? 'Not confirmed: the passkey was not used.' :
+            'Not confirmed: ' + (e && e.message ? e.message : 'the passkey was not used.'));
         });
       });
     }).then(null, function (e) {
-      return fail('Not signed: ' + (e && e.message ? e.message : 'the server could not be reached.'));
+      return fail('Not confirmed: ' + (e && e.message ? e.message : 'the server could not be reached.'));
     });
+  }
+
+  // ---- the judgment cards (shared: Research, New change's review, the Event screen; docs/app-screens.md) ----
+  // One card asks a person one question about one scoring line the AI may not score: the line in the contest's own
+  // words, the evidence, Yes / No / Unsure, their own words, and Confirm, which drafts the judgment and signs it by the
+  // person's own signing path (App.signDraft). `lines` is `scorecard.lines` of GET /api/research; `refresh` reads that
+  // answer again; `redraw` draws the screen. Every text from the server is set as text. A screen makes one set with
+  // judgeCards(...) when it mounts, draws with .card / .cards, and passes its clicks and typing to .click / .input.
+  var ANSWER_WORD = { yes: 'Yes', no: 'No', unsure: 'Unsure' };
+  var ANSWER_MARK = { yes: '✓', no: '✗', unsure: '?' };
+  var KIND_WORD = { checkable: 'Checkable', judgment: 'Judgment', mixed: 'Mixed' };
+  var EVIDENCE_GROUPS = [['for', 'For'], ['against', 'Against'], ['about', 'About'], ['rivals', 'Rival entries']];
+  var WORDS_MAX = 2000, EVIDENCE_MAX = 20;
+  function oneLine(t) { return String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, ' '); }
+  function judgeKind(l) { return l && KIND_WORD[l.kind] ? l.kind : 'judgment'; }   // a line with no tag counts as a judgment line
+  function askedLines(sc) {   // the lines a person judges: judgment and mixed
+    return ((sc && sc.lines) || []).filter(function (l) { return l && l.id && judgeKind(l) !== 'checkable'; });
+  }
+  function evidenceIds(l) {   // every note id on the card, sorted, none twice, at most 20
+    var seen = {}, out = [];
+    EVIDENCE_GROUPS.forEach(function (g) {
+      (((l.evidence || {})[g[0]]) || []).forEach(function (n) { if (n && n.id && !seen[n.id]) { seen[n.id] = 1; out.push(String(n.id)); } });
+    });
+    return out.sort().slice(0, EVIDENCE_MAX);
+  }
+  function answerLine(j) {   // "✓ Yes" and who and when, as words
+    return '<span class="jc-ans"><span aria-hidden="true">' + esc(ANSWER_MARK[j.answer] || '') + '</span> ' + esc(ANSWER_WORD[j.answer] || j.answer) + '</span>';
+  }
+  function judgeCards(o) {
+    var st = { pick: {}, words: {}, busy: {}, foot: {}, done: {}, reopen: {} };
+    function lineOf(id) {
+      var f = null;
+      ((o.lines() || [])).forEach(function (l) { if (l && l.id === id) f = l; });
+      return f;
+    }
+    function ready(l) { return !!st.pick[l.id] && oneLine(st.words[l.id]).trim() !== ''; }
+    function question(l) { var q = l.question || (l.card && l.card.question); return q ? String(q) : 'Is this actually ' + String(l.name || 'good').toLowerCase() + '?'; }
+    function evidenceHtml(l) {
+      var h = '';
+      EVIDENCE_GROUPS.forEach(function (g) {
+        var list = ((l.evidence || {})[g[0]]) || [];
+        if (!list.length) return;
+        h += '<div class="jc-eg"><span class="jc-egn">' + g[1] + '</span><span class="jc-egl">';
+        list.forEach(function (n) {
+          h += '<span class="jc-ev" role="link" tabindex="0" data-go="#/research/' + esc(encodeURIComponent(n.id)) + '"><span class="jc-et">' + esc(n.title || n.id) + '</span>' +
+            (n.summary ? '<span class="jc-es t2">' + esc(n.summary) + '</span>' : '') + '</span>';
+        });
+        h += '</span></div>';
+      });
+      return h || '<div class="jc-eg t3">No notes yet on this line.</div>';
+    }
+    function head(l) {
+      return '<div class="jc-h"><span class="jc-n">' + esc(l.name) + '</span><span class="tag">' + esc(l.points) + ' points</span><span class="tag">' + esc(KIND_WORD[judgeKind(l)]) + '</span></div>';
+    }
+    function foldedHtml(l, j, pending) {
+      var by = j.by ? personName(j.by) : '', at = j.at ? clockTime(j.at) : '';
+      var h = '<div class="jc-card jc-done" data-line="' + esc(l.id) + '">' + head(l) + '<div class="jc-a">' + answerLine(j) + '</div>' +
+        '<div class="jc-w">' + esc(j.words) + '</div><div class="s12 t3">' + (pending ? 'Confirmed. This page reads it back in a moment.' :
+        (by ? 'By ' + esc(by) : '') + (at ? (by ? ' at ' : 'At ') + esc(at) : '') + '.') + '</div><div class="acts jc-act">' +
+        '<span class="btn sm ghost" data-jc="reopen" data-line="' + esc(l.id) + '">Change my answer</span>';
+      if (!pending && j.answer === 'no' && j.id) {
+        h += '<span class="btn sm" data-go="#/new/judgment/' + esc(encodeURIComponent(j.id)) + '">Open in New change</span>';
+      }
+      return h + '</div></div>';
+    }
+    function openHtml(l) {
+      var id = l.id, pick = st.pick[id], busy = !!st.busy[id], j = l.judgment;
+      var h = '<div class="jc-card" data-line="' + esc(id) + '">' + head(l) + '<div class="jc-words">' + esc(l.words) + '</div>' + evidenceHtml(l) +
+        '<div class="jc-q">' + esc(question(l)) + '</div>' +
+        '<div class="jc-picks" role="radiogroup" aria-label="Your answer">';
+      ['yes', 'no', 'unsure'].forEach(function (a) {
+        var on = pick === a;
+        h += '<span class="btn sm jc-pick' + (on ? ' on' : '') + '" role="radio" aria-checked="' + (on ? 'true' : 'false') + '" data-jc="pick" data-line="' + esc(id) + '" data-answer="' + a + '">' +
+          (on ? '<span aria-hidden="true">' + ANSWER_MARK[a] + '</span>' : '') + ANSWER_WORD[a] + '</span>';
+      });
+      h += '</div><textarea class="jc-in" rows="2" maxlength="' + WORDS_MAX + '" data-jf="' + esc(id) + '" placeholder="In your own words" aria-label="Your own words">' + esc(st.words[id] || '') + '</textarea>';
+      if (j && l.waiting) h += '<div class="s12 t3">Your last answer, ' + esc(ANSWER_WORD[j.answer] || j.answer) + ', is older than the newest evidence. Confirm replaces it.</div>';
+      if (st.foot[id]) h += '<div class="note jc-foot">' + esc(st.foot[id]) + '</div>';
+      else if (!ready(l)) h += '<div class="s12 t3 jc-hint">Pick Yes, No or Unsure and write your own words, then Confirm.</div>';
+      h += '<div class="acts jc-act"><span class="btn pri' + (busy || !ready(l) ? ' off' : '') + '" data-jc="confirm" data-line="' + esc(id) + '">Confirm</span></div></div>';
+      return h;
+    }
+    function card(l) {
+      var local = st.done[l.id];
+      if (local && !st.reopen[l.id]) {
+        var j = l.judgment && !l.waiting ? l.judgment : null;
+        if (j) return foldedHtml(l, j, false);   // read back: the server's own answer (the entry stays, so the section stays for this visit)
+        return foldedHtml(l, { answer: local.answer, words: local.words }, true);
+      }
+      if (l.judgment && !l.waiting && !st.reopen[l.id]) return foldedHtml(l, l.judgment, false);
+      return openHtml(l);
+    }
+    function confirm(id) {
+      var l = lineOf(id);
+      if (!l || st.busy[id] || !ready(l)) return;
+      var answer = st.pick[id], words = oneLine(st.words[id]).trim();
+      var body = { line: id, answer: answer, words: words, evidence: evidenceIds(l) };
+      if (l.judgment && l.judgment.id) body.replaces = l.judgment.id;
+      if (l.card && l.card.id) body.card = l.card.id;
+      st.busy[id] = true; st.foot[id] = null;
+      o.redraw();
+      function fail(t) { st.foot[id] = t; }
+      post('/api/judgments/drafts', body).then(function (r) {
+        if (!(r.status === 201 && r.body && r.body.id && typeof r.body.statement === 'string')) { fail(refusal(r)); return null; }
+        var s = null;
+        try { s = JSON.parse(r.body.statement); } catch (e) { s = null; }
+        if (!s || s.what !== 'judgment' || s.line !== id || s.answer !== answer || s.words !== words ||
+            JSON.stringify(s.evidence || []) !== JSON.stringify(body.evidence) || (s.replaces || '') !== (body.replaces || '')) {
+          fail('Not confirmed: the server’s draft is not the answer shown.'); return null;
+        }
+        return window.App.signDraft(r.body.id, r.body.statement).then(function (res) {
+          if (res.ok) {
+            st.done[id] = { answer: answer, words: words }; delete st.reopen[id]; delete st.pick[id]; delete st.words[id];
+            if (o.refresh) o.refresh();
+          } else if (res.passkey) fail(signWords().none);
+          else fail(res.reason);
+        });
+      }, function () { fail('The server could not be reached.'); }).then(function () { st.busy[id] = false; o.redraw(); });
+    }
+    return {
+      st: st, card: card, askedLines: askedLines, evidenceIds: evidenceIds,
+      waiting: function (lines) { return lines.filter(function (l) { return l.waiting && !st.done[l.id]; }); },
+      cards: function (lines) { return lines.map(card).join(''); },
+      click: function (e) {   // true when the press was one of the cards' controls
+        var n = e.target && e.target.closest ? e.target.closest('[data-jc]') : null;
+        if (!n) return false;
+        var a = n.getAttribute('data-jc'), id = n.getAttribute('data-line');
+        if (a === 'pick') { st.pick[id] = n.getAttribute('data-answer'); st.foot[id] = null; o.redraw(); }
+        else if (a === 'confirm') confirm(id);
+        else if (a === 'reopen') {
+          var l = lineOf(id);
+          st.reopen[id] = true; delete st.done[id];
+          if (l && l.judgment) { st.pick[id] = l.judgment.answer; st.words[id] = l.judgment.words; }
+          o.redraw();
+        }
+        return true;
+      },
+      input: function (e) {   // true when the typing was in a card's box
+        var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-jf') : null;
+        if (f == null) return false;
+        st.words[f] = oneLine(t.value).slice(0, WORDS_MAX); st.foot[f] = null;
+        o.redraw();
+        return true;
+      }
+    };
+  }
+  // A redraw replaces the screen's HTML; this keeps the focus (and the caret) in a card's box across it.
+  function keepJudgeFocus(el, draw) {
+    var act = typeof document !== 'undefined' ? document.activeElement : null;
+    var key = act && act.getAttribute ? act.getAttribute('data-jf') : null, s0, s1;
+    if (key != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
+    draw();
+    if (key != null && el.querySelector) {
+      var n = el.querySelector('[data-jf="' + key + '"]');
+      if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e) { /* not a text field */ } }
+    }
   }
 
   function watch(path, everyMs, onAnswer) {
@@ -381,6 +551,11 @@
       '<span class="cnt">' + count + '</span></div>';
   }
 
+  function displayName() {   // the product's name as the page server wrote it into the page (name.py's DISPLAY_NAME)
+    var m = document.querySelector && document.querySelector('meta[name="display-name"]');
+    return m && m.getAttribute('content') || '';
+  }
+
   function sidebarHtml(ctx, nav) {
     var ver = ctx.ver;
     var idea = ver && ver.idea ? ver.idea : '';
@@ -394,6 +569,7 @@
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
     h += navItem('demo', ICON.demo, 'Demo', '', nav === 'demo');
     h += navItem('notes', ICON.notes, 'Notes', '', nav === 'notes');
+    if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
     h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
     h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
     var laptops = [];
@@ -415,7 +591,7 @@
         '<span class="st">you</span></div>';
     }
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
-      '</span><span>Relate</span></div>';
+      '</span><span>' + esc(displayName()) + '</span></div>';
     h += '<div class="foot inert"><span>Show me around</span></div>';
     h += '<div class="foot inert"><span>Command menu</span><kbd>⌘</kbd><kbd>K</kbd></div>';
     return h;
@@ -485,6 +661,8 @@
 
   function pollSlow() {
     Promise.all([
+      get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
+        function () { state.switches = {}; }),   // a failed request switches every screen off
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
@@ -494,12 +672,12 @@
   }
 
   window.App = {
-    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
-      topRight: topRight
+      topRight: topRight, flagWords: flagWords, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }
   };
 

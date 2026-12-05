@@ -12,8 +12,9 @@ import relate
 from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, ChangeOfMind,
                       EditField, Facts, InvalidAction, PersonStatement, RemoveItem, RemoveLink,
                       named_item_id, validate, validate_with_facts)
-from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named
+from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on
 from .cypher import (statement_for, statements_for_answers, statements_for_change,
+                     statements_for_judgment,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
 from . import demo, event
 from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
@@ -343,7 +344,13 @@ class Store:
         if st.replaces and (st.part_notes or st.drop_reasons or st.needs):
             kept = frozenset(self._nested(st.stays)) - set(st.goes)
             dropped = frozenset(self._nested(st.goes)) - kept
-        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped)
+        refused: frozenset[str] = frozenset()
+        absent = [n for n in st.based_on if kind_of.get(n) is None]
+        if absent:  # a cited note this copy does not hold, but refused when it arrived
+            refused = frozenset(r["id"] for r in self._conn.execute(
+                "MATCH (r:Refusal) WHERE r.target_id IN $ids RETURN DISTINCT r.target_id AS id",
+                {"ids": absent}).fetchall())
+        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped, refused)
 
     def event_facts(self, st: event.Statement) -> event.EventFacts:
         """What the graph says about the items an event or answers statement names, for
@@ -380,6 +387,31 @@ class Store:
                     {"i": e.id}).fetchall())
                 items[e.id] = event.ItemFact(r["source"], r["words"], listed)
             return event.EventFacts(kind_of, lines=lines, items=items)
+        if isinstance(st, event.JudgmentStatement):
+            in_current = bool(conn.execute(
+                "MATCH (:ScoringLine {id: $l})-[:LISTED_IN]->(:Event) RETURN 1 AS x",
+                {"l": st.line}).fetchall())
+            replaced = None
+            if st.replaces:
+                rows = conn.execute(
+                    "MATCH (:Judgment {id: $j})-[:JUDGES]->(l:ScoringLine) RETURN l.id AS id",
+                    {"j": st.replaces}).fetchall()
+                replaced = rows[0]["id"] if len(rows) == 1 else None
+            card = None
+            if st.card:
+                rows = conn.execute(
+                    "MATCH (:Card {id: $c})-[:ASKS_ABOUT]->(l:ScoringLine) RETURN l.id AS id",
+                    {"c": st.card}).fetchall()
+                card = rows[0]["id"] if len(rows) == 1 else None
+            absent = [n for n in (*st.evidence, *([st.card] if st.card else []))
+                      if kind_of.get(n) is None]
+            refused: frozenset[str] = frozenset()
+            if absent:  # a named note or card this copy does not hold, but refused when it arrived
+                refused = frozenset(r["id"] for r in conn.execute(
+                    "MATCH (r:Refusal) WHERE r.target_id IN $ids RETURN DISTINCT r.target_id AS id",
+                    {"ids": absent}).fetchall())
+            return event.EventFacts(kind_of, line_in_current=in_current, replaced_line=replaced,
+                                    card_line=card, refused=refused)
         idea = None
         if st.replaces:
             rows = conn.execute(
@@ -538,12 +570,14 @@ class Store:
         the Person and SIGNED_BY. All or nothing. The statement's signature is checked by the
         caller, never here."""
         try:
+            require_based_on(st, self.kinds)  # before the graph is asked, so the line names the kinds
             facts = self.change_facts(st)
             check_facts(st, facts, origin)
             person_id = named_item_id("Person", {"name": st.person}, self.kinds)
             if self._kind(person_id) not in (None, "Person"):
                 raise ChangeError(f"id {person_id} is already taken by something else")
-            steps = statements_for_change(st, st.person, person_id, at, self.kinds)
+            steps = statements_for_change(st, st.person, person_id, at, self.kinds,
+                                          notes={n for n in st.based_on if facts.kind_of.get(n) == "ResearchNote"})
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
         if (failed := self._write_batch(steps, "the change")) is not None:
@@ -566,6 +600,10 @@ class Store:
                     st, {e.id for e in st.lines if facts.kind_of[e.id] is None},
                     {e.id for e in st.items if facts.kind_of[e.id] is None}, person_id, at,
                     self.kinds)
+            elif isinstance(st, event.JudgmentStatement):
+                steps = statements_for_judgment(
+                    st, person_id, at, self.kinds,
+                    absent=frozenset(n for n in (*st.evidence, st.card) if n and facts.kind_of.get(n) is None))
             elif isinstance(st, event.AnswersStatement):
                 steps = statements_for_answers(
                     st, {t: facts.kind_of[t] for t, _ in st.marks},
@@ -581,6 +619,9 @@ class Store:
             return failed
         if isinstance(st, event.EventStatement):
             return ApplyResult("applied", f"{st.person} signed the event {st.event}")
+        if isinstance(st, event.JudgmentStatement):
+            return ApplyResult("applied", f"{st.person} signed the judgment {st.judgment} on "
+                                          f"scoring line {st.line}")
         if isinstance(st, event.AnswersStatement):
             return ApplyResult("applied", f"{st.person} signed the answers {st.answers} of idea "
                                           f"{st.idea} for event {st.event}")

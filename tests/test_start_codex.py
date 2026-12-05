@@ -303,9 +303,10 @@ def test_the_whole_command_yes_installs_both_files_offers_agents_md_and_a_second
     assert json.dumps(hooks.SHARED_CODEX_COMMAND)[1:-1] in (world.project / CODEX).read_text()
     assert json.dumps(hooks.SHARED_CLAUDE_COMMAND)[1:-1] in (world.project / CLAUDE).read_text()
     assert not (world.second / CODEX).exists() and "not covered yet" in out
-    assert (world.project / "AGENTS.md").read_text() == SAY_BACK + "\n"
+    assert (world.project / "AGENTS.md").read_text() == SAY_BACK + "\n\n" + start.NOTE_SENTENCE + "\n\n" + start.DECIDED_SENTENCE + "\n"
     state = json.loads((world.home / "start.json").read_text())
     assert state["codex_hooks"] == "yes" and state["say_back_sentence_agents"] == "added"
+    assert state["note_sentence_agents"] == "added" and state["decided_sentence_agents"] == "added"
     watched = [world.home / "start.json", world.project / "AGENTS.md", world.project / CODEX, world.project / LAUNCHER,
                world.project / CLAUDE, hooks.common_dir(world.project) / launcher.KIT_NAME]
     before = {str(p): p.read_bytes() for p in watched}

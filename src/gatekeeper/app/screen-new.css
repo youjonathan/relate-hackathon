@@ -64,3 +64,11 @@
 .nw-quiet+.nw-bk .nw-bt,.nw-quiet~.nw-bk .nw-bt{color:var(--text2)}
 .nw-bn{padding:8px 0}
 .nw-loud{color:var(--text2)}
+/* the Based on picker on step 1 */
+.nw-bnote{padding:0 0 6px}
+.nw-based{cursor:pointer;align-items:flex-start;padding:6px 0;min-width:0}
+.nw-tick{flex:none;width:14px;height:14px;margin-top:2px;border:1px solid var(--line2);border-radius:4px;background:var(--bg)}
+.nw-tick.on{background:var(--accent);border-color:var(--accent)}
+.nw-bt2{display:flex;flex-direction:column;min-width:0;flex:1}
+.nw-bt2 .nm{white-space:normal}
+.nw-bt2 .q{white-space:normal;overflow-wrap:anywhere}

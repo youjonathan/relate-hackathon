@@ -341,7 +341,7 @@ def test_the_stop_mode_guard_passes_the_strict_form_and_refuses_a_near_miss(worl
                 or "hook settings or the copy folder" in out["hookSpecificOutput"]["permissionDecisionReason"])
     near = strict_command(world, text='--chose "it costs $5" --why "x"')
     out, _, _ = hook(world, "PreToolUse", "stop", extra={"tool_name": "Bash", "tool_input": {"command": near}})
-    assert "claim, say-back or decide command" in out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert "claim, say-back, decide, note or note-link command" in out["hookSpecificOutput"]["permissionDecisionReason"]
     assert not hooks.DECIDE_FORM.match(near) and not hooks.DECIDE_FORM.match("python " * 700)
 
 
@@ -558,6 +558,6 @@ def test_a_project_that_has_the_say_back_sentence_is_offered_only_the_decided_on
     state = {}
     assert start_mod.offer_say_back_sentence(other, state)
     assert len(asked) == 1 and "these sentences" in asked[0]
-    assert (other / "CLAUDE.md").read_text() == start_mod.SAY_BACK_SENTENCE + " " + start_mod.DECIDED_SENTENCE + "\n"
+    assert (other / "CLAUDE.md").read_text() == start_mod.SAY_BACK_SENTENCE + "\n\n" + start_mod.DECIDED_SENTENCE + "\n"
     assert state == {"say_back_sentence": "added", "decided_sentence": "added"}
     assert "decide command" in start_mod.DECIDED_SENTENCE

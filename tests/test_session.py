@@ -97,10 +97,11 @@ def play_lines(folder, root, **kw):
 
 def test_play_takes_every_saved_record(tmp_path):
     summary, lines = play_lines(EXAMPLE, tmp_path / "root")
-    assert summary.total == len(lines) == 89 and summary.ok
-    assert summary.count("received") == 89
-    assert summary.lines()[0].startswith("Played 89 of 89 saved records into maya-replay: 89 accepted, 0 refused, 0 stopped")
-    assert lines[0].startswith("11:00:00  maya") and "signs version-maya-1" in lines[0]
+    assert summary.total == len(lines) == 230 and summary.ok
+    assert summary.count("received") == 230
+    assert summary.lines()[0].startswith("Played 230 of 230 saved records into maya-replay: 230 accepted, 0 refused, 0 stopped")
+    assert lines[0].startswith("10:58:00  maya") and "signs the event" in lines[0]  # the event is signed first
+    assert lines[1].startswith("11:00:00  maya") and "signs version-maya-1" in lines[1]
     assert [l[:8] for l in lines] == sorted(l[:8] for l in lines)
 
 
@@ -140,14 +141,14 @@ def test_two_plays_agree_step_for_step(tmp_path):
     def logged(path):
         return [(e["kind"], e["record"]["copy"], e["record"]["seq"]) for e in
                 (json.loads(l) for l in (path / "changes.jsonl").read_text().splitlines())]
-    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 89
+    assert logged(s1.path) == logged(s2.path) and len(logged(s1.path)) == 230
 
 
 def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"maya": 20, "priya": 43, "theo": 26}
+        assert gk.positions() == {"maya": 88, "priya": 77, "theo": 65}
     finally:
         gk.close()
 
@@ -173,11 +174,11 @@ def test_a_changed_byte_stops_that_record_and_the_summary_says_so(tmp_path):
     assert "bad signature" in first and " theo " in first
     text = "\n".join(summary.lines())
     assert "stopped" in text and "was not taken" in text and "Not every record was taken" in text
-    assert summary.count("received") < 89
+    assert summary.count("received") < 230
     # nothing of the changed line reached the graph; the other copies' records still arrived
     # (a record whose writer had read the changed one waits for it: it is not refused)
     assert (summary.count("received") + summary.count("stopped") + summary.count("refused")
-            + summary.count("waiting")) == 89
+            + summary.count("waiting")) == 230
 
 
 def test_the_command_exits_1_when_a_record_is_not_taken(tmp_path, capsys):
@@ -234,10 +235,10 @@ def test_play_keeps_to_its_pace_on_a_fake_clock(tmp_path):
     summary = play(EXAMPLE, tmp_path / "root", pace=spec, sleep=sleep, clock=lambda: now[0],
                    out=lambda line: stamps.append((now[0], line[:8])))
     assert summary.ok
-    first = t("11:00:00")
+    first = t("10:58:00")  # the event, signed first, is the first record
     for at, stamp in stamps:
         assert at == pytest.approx(pace.wall(first, t(stamp)), abs=1e-6)
-    assert now[0] == pytest.approx(93.5)  # 90/20 + 10 + 1580/20 = 4.5 + 10 + 79 (the last record is at 11:28:00)
+    assert now[0] == pytest.approx(102.5)  # 210/20 + 10 + 1640/20 = 10.5 + 10 + 82 (the last record is at 11:29:00)
 
 
 @pytest.mark.realtime  # measures the real clock: run with `pytest -m realtime`
@@ -292,7 +293,7 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
     assert session.load_session(out).clap == ("11:02:00", "14:31:05")
     assert session.load_session(out).camera_offset().total_seconds() == 3 * 3600 + 29 * 60 + 5
     summary, lines = play_lines(out, tmp_path / "root")
-    assert lines[0].startswith("11:00:00 (camera 14:29:05)")
+    assert lines[0].startswith("10:58:00 (camera 14:27:05)")
     for bad in ("nonsense", "11:02:00", "11:02:00=2026-11-28T14:31:05Z", "25:99:00=14:31:05"):
         with pytest.raises(SessionError):
             save(live, tmp_path / "bad", clap=bad)
@@ -302,7 +303,7 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
 def test_save_command(made, tmp_path, capsys):
     live = [str(made[0] / "live" / c) for c in ("maya", "theo", "priya")]
     assert session.main(["save", *live, "--to", str(tmp_path / "s"), "--name", "n"]) == 0
-    assert "89 records from 3 of 3 copies" in capsys.readouterr().out
+    assert "230 records from 3 of 3 copies" in capsys.readouterr().out
     assert session.main(["save", *live, "--to", str(tmp_path / "s")]) == 1
 
 
@@ -438,13 +439,13 @@ def test_reset_then_play_repeats_through_the_commands(tmp_path, capsys):
         assert session.main(["play", str(EXAMPLE), "--into", root]) == 0
         assert json.loads((Path(root) / session.MARKER).read_text())["copies"] == ["maya"]
     assert session.main(["play", str(EXAMPLE), "--into", root]) == 1  # already played: reset first
-    assert "Played 89 of 89" in capsys.readouterr().out
+    assert "Played 230 of 230" in capsys.readouterr().out
 
 
 def test_an_until_outside_the_session_is_refused_in_utc(tmp_path):
-    for spec in ("20x until 19:01:30, 1x", "20x until 10:59:00, 1x", "20x until 11:29:00, 1x",
+    for spec in ("20x until 19:01:30, 1x", "20x until 10:57:00, 1x", "20x until 11:30:00, 1x",
                  "20x until 2026-11-29T11:01:00Z, 1x"):
-        with pytest.raises(SessionError, match=r"2026-11-28 11:00:00Z to 2026-11-28 11:28:00Z.*UTC"):
+        with pytest.raises(SessionError, match=r"2026-11-28 10:58:00Z to 2026-11-28 11:29:00Z.*UTC"):
             play(EXAMPLE, tmp_path / "root", pace=spec)
     assert not (tmp_path / "root").exists()
     assert session.main(["play", str(EXAMPLE), "--into", str(tmp_path / "r2"), "--pace", "20x until 19:01:30, 1x"]) == 1
@@ -552,8 +553,9 @@ def test_a_paced_play_shows_the_late_hearing_then_the_demo_story_all_accepted(tm
     assert summary.ok
     late = [l for l in lines if l.startswith("11:08:00")]
     assert len(late) == 3 and all(l.startswith("11:08:00  theo") and "accepted" in l for l in late)
-    story = lines[lines.index(late[-1]) + 1:]  # the demo story follows: Maya's steps and two runs, 5 task records, then the event and the marks
-    assert len(story) == 10 and story[0].startswith("11:20:00  maya") and story[-1].startswith("11:28:00  maya")
+    story = lines[lines.index(late[-1]) + 1:]  # the research notes follow (the made-up and real notes, the notes about this entry and the crew run: 136 records with the demo story), then the demo story: Maya's steps and two runs, 5 task records, the marks and Maya's judgment
+    assert len(story) == 136 and story[0].startswith("11:09:00  priya") and story[-1].startswith("11:29:00  maya")
+    assert len([l for l in story if l[:8] >= "11:20:00"]) == 10
     assert all("accepted" in l for l in story)
 
 

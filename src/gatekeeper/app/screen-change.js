@@ -143,6 +143,40 @@
       (said ? '<div class="ch-sayline" title="' + esc(said) + '">' + esc(said) + '</div>' : '');
   }
 
+  // The research notes the signed change cites (`based_on`) and, apart and smaller, the ones helpers linked to it
+  // (`supported_by`). A missing or empty list leaves its section out.
+  function hostOf(address) {   // "example.com" of an http or https address, else ''
+    var m = /^https?:\/\/([^\/?#:\s]+)/i.exec(String(address == null ? '' : address).trim());
+    return m ? m[1] : '';
+  }
+  function researchLink(id) { return '#/research/' + encodeURIComponent(id); }
+  function basedOnHtml(list) {
+    if (!Array.isArray(list) || !list.length) return '';
+    var h = '<div class="ch-based"><div class="hd">Based on<span class="n">' + list.length + '</span></div>';
+    list.forEach(function (n) {
+      var host = hostOf(n.address);
+      h += '<div class="ch-note" data-go="' + esc(researchLink(n.id)) + '"><div class="ch-nt">' + esc(n.title) + '</div>' +
+        (n.summary ? '<div class="ch-ns t2">' + esc(n.summary) + '</div>' : '') +
+        (host || n.read ? '<div class="ch-nm2 t3">' + esc([host, n.read ? 'read on ' + n.read : ''].filter(Boolean).join(', ')) + '</div>' : '') +
+        (n.flags || []).map(function (f) {
+          return '<div class="ch-nf"><span class="dot hollow attn"></span><span>' + esc(U.flagWords(f)) + '</span></div>';
+        }).join('') + '</div>';
+    });
+    return h + '</div>';
+  }
+  var STANCE_WORD = { supports: 'supports', contradicts: 'contradicts', concerns: 'is about' };
+  function addedName(a) { return a && typeof a === 'object' ? a.name : a; }
+  function linkedHtml(list) {
+    if (!Array.isArray(list) || !list.length) return '';
+    var h = '<div class="ch-linked"><div class="hd">Linked by helpers<span class="n">' + list.length + '</span></div>';
+    list.forEach(function (n) {
+      h += '<div class="ch-lk" data-go="' + esc(researchLink(n.id)) + '"><span class="lk">' + esc(n.title) + '</span>' +
+        (addedName(n.added_by) ? '<span class="t3">' + esc(addedName(n.added_by)) + '</span>' : '') +
+        (STANCE_WORD[n.stance] ? '<span class="t3">' + STANCE_WORD[n.stance] + '</span>' : '') + '</div>';
+    });
+    return h + '</div>';
+  }
+
   function tableHtml(ctx, helpers, at, f) {
     if (!helpers.length) return '';
     function sorted(list) { return list.slice().sort(function (a, b) { return natural(a.name, b.name); }); }
@@ -160,7 +194,7 @@
     var out = '<div class="hd">Laptops that have it<span class="n"></span></div>';
     (a.laptops || []).forEach(function (l) {
       var v;
-      if (l.signed_here) v = 'signed here';
+      if (l.signed_here) v = 'made here';
       else {
         var t = ms(l.has_it_at);
         v = t != null && at != null ? '<span class="secs">' + esc(U.dur((t - at) / 1000)) + '</span>' : '';
@@ -182,7 +216,7 @@
     if (before) {
       out += '<div class="pr"><span class="k">Replaces</span><span class="v">' + linkTag(ctx, before.id) +
         (before.signer ? '<span class="t2">by ' + esc(U.personName(before.signer)) + '</span>' : '') + '</span></div>' +
-        '<div class="ch-was">' + esc(before.sentence) + (before.at ? ' Signed at ' + esc(U.clockTime(before.at)) + '.' : '') + '</div>';
+        '<div class="ch-was">' + esc(before.sentence) + (before.at ? ' Confirmed at ' + esc(U.clockTime(before.at)) + '.' : '') + '</div>';
     }
     var after = (ctx.versions || []).filter(function (v) { return (v.replaces || []).indexOf(ver.id) >= 0; })[0];
     out += '<div class="pr"><span class="k">Replaced by</span>' + (after ?
@@ -215,18 +249,20 @@
       '<span class="grow"></span><span class="ib inert">' + U.ico(DOTS) + '</span></div>';
     h += '<h1 class="d-title">' + esc(ver.sentence) + '</h1>';
     h += '<div class="d-meta">' + (signer ? U.avatar(U.first(signer)) : '') + '<span>' +
-      (signer ? '<b class="ch-who">' + esc(signer) + '</b> signed' : 'Signed') + ' this' +
+      (signer ? '<b class="ch-who">' + esc(signer) + '</b> made' : 'Confirmed') + ' this' +
       (at != null ? ' at ' + esc(U.clockTime(ver.at)) : '') + (elapsed != null ? ', <span class="ch-tick" id="ch-ago"></span> ago' : '') +
       (before && linkTag(ctx, before.id) ? ', replacing' : '') + '</span>' + (before ? linkTag(ctx, before.id) : '') + '</div>';
     if (ver.reason) h += '<div class="ch-said">' + (signer ? esc(signer) + ': ' : '') + '“' + esc(ver.reason) + '”</div>';
     h += summaryHtml(st.graph, a, !!before);
     h += becameHtml(ver, before);
+    h += basedOnHtml(a.based_on);
     if (!replaced) {
       var parts = st.graph && st.graph.parts ? Object.keys(st.graph.parts).length : null;
       h += '<div class="tabs"><span class="tab act">AI helpers<span class="n">' + helpers.length + '</span></span>' +
         '<span class="tab inert">Parts' + (parts ? '<span class="n">' + parts + '</span>' : '') + '</span></div>';
       h += tableHtml(ctx, helpers, at, f);
     }
+    if (App.switchOn('research')) h += linkedHtml(a.linked_by_helpers);   // a helper's claim, not a signed fact: shown with the research switch on
     h += '</div></section>' + sideHtml(ctx, ver, a, at, notHeard);
     if (late) f.ticks.push(['ch-late', U.dur(elapsed)]);
     return { html: '<div class="split">' + h + '</div>', ticks: f.ticks };

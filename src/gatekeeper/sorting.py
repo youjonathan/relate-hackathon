@@ -14,6 +14,11 @@ SHORT = 40
 DRAFT_ID = "draft-version"
 MAX_NEEDS_STEPS = 10_000  # a safety stop; the spread ends by itself when nothing new is found
 
+# a crew job's Agent (docs/crew.md) is not a helper that hears or works: every read of Agents skips it.
+# The same word as research.CREW_TOOL (tests/test_research_reads.py checks they agree).
+CREW_TOOL = "crew"
+NOT_CREW = f"(a.tool IS NULL OR a.tool <> '{CREW_TOOL}')"
+
 # a version is current when no version replaces it
 _CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(%s) }"
 
@@ -57,17 +62,17 @@ REPLACES_STEP = (
     "RETURN DISTINCT o.id AS id, o.id AS title, n.id AS parent ORDER BY id, parent")
 
 WORKS = (
-    "MATCH (a:Agent) OPTIONAL MATCH (a)-[:TOOK]->(w:Work) "
+    f"MATCH (a:Agent) WHERE {NOT_CREW} OPTIONAL MATCH (a)-[:TOOK]->(w:Work) "
     "OPTIONAL MATCH (w)-[:SERVES]->(c:Choice) "
     "RETURN a.id AS agent, a.name AS agent_name, a.tool AS tool, w.id AS work, w.title AS work_title, "
     "c.id AS choice, c.title AS choice_title ORDER BY agent, work, choice")
 
 STOPS = (
-    "MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE NOT c.id IN $live "
+    f"MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE NOT c.id IN $live AND {NOT_CREW} "
     "RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice")
 
 CARRY_ON = (
-    "MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE c.id IN $live "
+    f"MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE c.id IN $live AND {NOT_CREW} "
     "RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice")
 
 # warning (a), in two reads and no path search: the files that work for a choice that is not live
@@ -78,7 +83,7 @@ FILES_OF_NON_LIVE = (
     "RETURN f.id AS file_id, collect(DISTINCT [dc.id, dw.id, dw.title]) AS dropped ORDER BY file_id")
 
 FILES_OF_LIVE = (
-    "MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice) WHERE lc.id IN $live "
+    f"MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice) WHERE lc.id IN $live AND {NOT_CREW} "
     "MATCH (w)-[:CHANGED]->(f:File) "
     "RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.id AS file_id, f.path AS file "
     "ORDER BY agent, work, file_id")
@@ -89,7 +94,7 @@ NEEDS_STEP = (
     "RETURN DISTINCT x.id AS id, x.title AS title, y.id AS parent ORDER BY id, parent")
 
 HEARD = (
-    "MATCH (a:Agent) "
+    f"MATCH (a:Agent) WHERE {NOT_CREW} "
     "OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v}) "
     "RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at ORDER BY agent")
 

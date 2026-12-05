@@ -492,8 +492,14 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
                               env={**ENV, "PYTHONPATH": str(pythonpath)}, timeout=120)
         assert done.returncode == 0, done.stderr
         out = done.stdout.replace(session, "SESSION").replace(str(pythonpath), "SRC")
-        import re  # the one statement added since (the decide command, docs/hooks.md, "Logging a choice") is not "as before"
-        return re.sub(r'\\nThis helper\'s own choices, one line each.*?what it chose over\\"', "", out)
+        if not out.strip():
+            return out
+        # the statements added since (the note command, the decide command) are not "as before"; the rest is
+        spec = json.loads(out).get("hookSpecificOutput", {})
+        if "additionalContext" in spec:
+            spec["additionalContext"] = "\n".join(l for l in spec["additionalContext"].split("\n")
+                                                  if not l.startswith((hooks.NOTE_STATEMENT, "This helper's own choices, one line each")))
+        return json.dumps(json.loads(out) if not spec else {**json.loads(out), "hookSpecificOutput": spec}) + "\n"
 
     mine, theirs = "55555555-aaaa-0000-0000-000000000001", "55555555-bbbb-0000-0000-000000000002"
     steps = [("SessionStart", {"source": "startup"}), ("UserPromptSubmit", {"prompt": "x"}),
@@ -564,6 +570,48 @@ def test_the_hook_does_say_back_for_a_version_the_helper_heard(world, ups):
     # a version it has not heard
     text, rc = printed(chook(world, "PreToolUse", extra=bash(line.replace("version-laptop-v2", "version-laptop-v9")))[0])
     assert rc == 1 and "has not heard" in text
+
+
+def test_the_hook_does_note_and_note_link_under_the_codex_agent_and_reads_a_text_file_only_inside_the_folder(world, ups):
+    up, _ = begin(world, ups)
+    base = f"{sys.executable} -m gatekeeper.hooks"
+    line = (f"{base} note --copy {world.laptop} --session {CS} --title \"Beat the pile\" "
+            f"--summary \"one thing working beat many\" --address https://example.org/t --supports {CHOICE_DRAG}")
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(line))[0])
+    assert rc == 0 and "Recorded note" in text and "Beat the pile" in text, text
+    note = rows(world, "MATCH (:Agent {id: $a})-[:NOTED]->(n:ResearchNote) RETURN n.id AS id", a=agent())
+    assert len(note) == 1
+    more = f"{base} note-link --copy {world.laptop} --note {note[0]['id']} --concerns {CHOICE_MATCH}"
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(more))[0])
+    assert rc == 0 and "Linked note" in text, text
+    # a text file inside the working folder is read by the hook; one outside it is not
+    inside = world.tmp / "proj" / "page.txt"
+    inside.parent.mkdir(parents=True, exist_ok=True)
+    inside.write_text("the pasted page")
+    outside = world.tmp / "elsewhere.txt"
+    outside.write_text("not in the folder")
+    for path, ok in ((inside, True), (outside, False)):
+        cmd = (f"{base} note --copy {world.laptop} --session {CS} --title \"From file {ok}\" --summary \"s\" "
+               f"--text-file {path}")
+        text, rc = printed(chook(world, "PreToolUse", extra=bash(cmd))[0])
+        assert (rc == 0) == ok, text
+    assert "outside this working folder" in text
+    # --person is not run for a Codex helper, and another session is refused as for claim
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(line + " --person maya"))[0])
+    assert rc == 1 and "--person" in text
+    out, _, _ = chook(world, "PreToolUse", extra=bash(line.replace(CS, "somebody-else")))
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_codex_note_with_about_people_stays_on_this_laptop_and_is_not_a_record(world, ups):
+    up, _ = begin(world, ups)
+    base = f"{sys.executable} -m gatekeeper.hooks"
+    cmd = (f"{base} note --copy {world.laptop} --session {CS} --title \"What the judge said\" "
+           f"--summary \"about a named judge\" --address https://example.org/j --supports {CHOICE_DRAG} --about-people")
+    text, rc = printed(chook(world, "PreToolUse", extra=bash(cmd))[0])
+    assert rc == 0 and "Kept on this laptop only" in text, text
+    assert rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id") == []
+    assert len(list((world.laptop / "local-notes").glob("*.json"))) == 1
 
 
 def test_a_command_for_another_session_or_copy_is_refused_and_other_shell_calls_are_left_alone(world, ups):

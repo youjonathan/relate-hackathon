@@ -265,8 +265,12 @@ class Bridge:
             push, pull = self.plan(loc, far)
             lsz = {n: v[0] for n, v in loc["files"].items()}
             rsz = {n: v[0] for n, v in far["files"].items()}
-            nbytes = self.transfer(self.local, self.far, push, lsz)
-            nbytes += self.transfer(self.far, self.local, pull, rsz)
+            # slips go first, both ways, so a copy has a newer slip before the records written under it
+            is_slip = lambda n: n.startswith("slips/")
+            nbytes = self.transfer(self.local, self.far, [n for n in push if is_slip(n)], lsz)
+            nbytes += self.transfer(self.far, self.local, [n for n in pull if is_slip(n)], rsz)
+            nbytes += self.transfer(self.local, self.far, [n for n in push if not is_slip(n)], lsz)
+            nbytes += self.transfer(self.far, self.local, [n for n in pull if not is_slip(n)], rsz)
             self.log.line(event="round", pulled=len(pull), pushed=len(push), bytes=nbytes,
                           seconds=round(time.time() - t0, 3))
             return True

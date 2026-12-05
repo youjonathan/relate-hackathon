@@ -77,8 +77,9 @@ WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd")
 
 
-# the slip lines the laptop's helper needs for everything the hooks record
-SLIP_LINES = (
+# the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
+# these followed by `research.SLIP_LINES` (worked out on first use: `research` imports this module)
+_HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
@@ -86,6 +87,14 @@ SLIP_LINES = (
     "add Session (session, reach, folder)", "link Agent REGISTERED Session",
     "add Ended (at)", "link Agent ENDED Ended",
     "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work")
+
+
+def __getattr__(name):
+    if name == "SLIP_LINES":
+        from . import research
+        lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES
+        return lines
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def kinds_allow_say_back(kinds) -> bool:
@@ -700,6 +709,21 @@ def intro_text(copy_dir, live: list, work: dict | None, session: str | None = No
     return "\n".join(lines)
 
 
+NOTE_STATEMENT = ("Something read for this project (a page, a thread, a talk, another team's entry) is saved "
+                  "for the whole team as a research note, with what it supports, contradicts or concerns, "
+                  "by running the command below. Pasted or copied text is saved to a file first and the file passed "
+                  "with --text-file FILE; for a web page, its web address goes in --address URL instead of "
+                  "--text-file. An --address is a web address or a short label, never an id: ")
+
+
+def with_note_statement(intro: str, copy_dir, session: str) -> str:
+    """The session-start text with the statement of the note command after its first line (the one
+    about how a task is recorded)."""
+    from . import research
+    first, _, rest = intro.partition("\n")
+    return "\n".join([first, NOTE_STATEMENT + research.note_command(copy_dir, session), *([rest] if rest else [])])
+
+
 # ---- one hook run --------------------------------------------------------------------------
 
 class Run:
@@ -875,7 +899,8 @@ class Run:
         if not isinstance(view, dict):
             return None
         view.update(last_change=answer.get("last_change"), all=all_versions,
-                    say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None)
+                    say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
+                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)
         ag["view"] = view
         return view
 
@@ -890,7 +915,7 @@ class Run:
             view = read_view(self.copy, self.agent_id, self.person_id, all_versions)
         except Exception:
             return None
-        view.update(last_change=status["status"].get("last_change"), all=all_versions, say_back=None)
+        view.update(last_change=status["status"].get("last_change"), all=all_versions, say_back=None, notes=None)
         ag["view"] = view
         return view
 
@@ -917,6 +942,19 @@ class Run:
         if self.inner or not self.decided_flag:
             return False
         return not (self.mode == "stop" and self.stopped() is not None)
+
+    def may_note(self, view: dict) -> bool:
+        """Whether the statement of the note command is true here: the running gatekeeper's answer
+        when it sends one, else the copy's kinds file (no statement when that cannot be read). An
+        inner helper is told it too: its notes record under the session's own Agent."""
+        flag = view.get("notes")
+        if isinstance(flag, bool):
+            return flag
+        try:
+            from . import research
+            return research.kinds_allow_notes(_kinds(self.copy))
+        except Exception:
+            return False
 
     def pending(self, view: dict) -> list[dict]:
         told = set(self.st.agent(self.key).setdefault("told", []))
@@ -946,11 +984,13 @@ class Run:
         parts = [intro_text(self.copy, view["live"], self.st.data.get("work"),
                             self.session if self.codex else None, self.decides() if intro else False,
                             self.session)] if intro else []
-        used = len(parts[0]) if parts else 0
-        told = []
         # a helper that any current version stops is refused every call in stop mode, so it cannot
         # run a command and is told none, whichever version the facts are about
         stop_mode_stopped = self.mode == "stop" and self.stopped() is not None
+        if parts and not stop_mode_stopped and self.may_note(view):
+            parts[0] = with_note_statement(parts[0], self.copy, self.session)
+        used = len(parts[0]) if parts else 0
+        told = []
         for e in entries:
             tell_command = self.says_back(view) and not stop_mode_stopped
             facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex)
@@ -1169,10 +1209,15 @@ SAY_BACK_FORM = re.compile(_START + rf"say-back(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z"
 # one decide command and nothing else on the line
 DECIDE_FORM = re.compile(_START + rf"decide(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
 
+# one note or note-link command and nothing else on the line
+NOTE_FORM = re.compile(_START + rf"note(?:-link)?(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z")
+
 
 def helper_form(cmd: str) -> bool:
-    """Whether the command is exactly one `claim`, `say-back` or `decide` command and nothing else."""
-    return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd))
+    """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command
+    and nothing else."""
+    return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
+                or NOTE_FORM.match(cmd))
 
 
 # a longer command never matches the forms: the check stays quick at any length, and a hook that
@@ -1180,8 +1225,8 @@ def helper_form(cmd: str) -> bool:
 FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
-NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide)\b")
-NEAR_MISS_WHY = ("this looks like a claim, say-back or decide command but is not one the hooks pass: it must be "
+NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
+NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note or note-link command but is not one the hooks pass: it must be "
                  "that one command alone, at most 4000 characters, with each argument a plain word, "
                  "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
                  "string with no ' inside, and nothing after it; say the line again in such a string "
@@ -1194,12 +1239,17 @@ class CommandParser(argparse.ArgumentParser):
 
 
 def parse_helper_command(cmd: str):
-    """The sub command (`claim`, `say-back` or `decide`) and its arguments from one command line that
-    passed `helper_form`; None when it cannot be read."""
+    """The sub command (`claim`, `say-back`, `decide`, `note` or `note-link`) and its arguments from one
+    command line that passed `helper_form`; None when it cannot be read."""
     try:
         words = shlex.split(cmd)
         i = next(n for n, w in enumerate(words[:-2]) if w == "-m" and words[n + 1] == MODULE)
         sub, rest = words[i + 2], words[i + 3:]
+        if sub in ("note", "note-link"):
+            from . import research
+            top = CommandParser(prog="hooks", add_help=False)
+            research.add_arguments(top.add_subparsers(dest="cmd", required=True))
+            return sub, top.parse_args([sub, *rest])
         p = CommandParser(prog=sub, add_help=False)
         p.add_argument("--copy", required=True)
         p.add_argument("--session")
@@ -1223,8 +1273,8 @@ def parse_helper_command(cmd: str):
 
 
 def helper_command(run: Run) -> bool:
-    """Whether this call is exactly one `claim`, `say-back` or `decide` command of a Codex helper (not an inner
-    helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
+    """Whether this call is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command of a
+    Codex helper (not an inner helper): Codex's sandbox keeps the helper's own shell from the state folder and the socket, so the
     hook, which runs outside it, does the work."""
     if not run.codex or run.inner or run.data.get("tool_name") != "Bash":
         return False
@@ -1237,8 +1287,33 @@ def pre_tool(reason: str) -> dict:
                                    "permissionDecisionReason": reason}}
 
 
+def perform_note(run: Run, sub: str, ns) -> list[str]:
+    """A Codex helper's `note` or `note-link`, done here under this session's own Agent. The text
+    file the helper names is read by the hook, outside the sandbox, so only a file inside the
+    helper's working folder is read."""
+    from . import research
+    if ns.person:
+        raise HooksError("a Codex helper's notes are recorded under its own helper, so --person was not run")
+    common = dict(supports=ns.supports, contradicts=ns.contradicts, concerns=ns.concerns,
+                  session=run.session, folder=run.folder)
+    try:
+        if sub == "note-link":
+            return research.note_link(run.copy, note_id=ns.note, **common)
+        if ns.text_file is not None:
+            where = os.path.realpath(os.path.expanduser(ns.text_file))
+            home = os.path.realpath(run.folder)
+            if where != home and not where.startswith(home + os.sep):
+                raise HooksError("the text file is outside this working folder, so no note was recorded; "
+                                 "save the text inside the folder and name it there")
+        return research.note(run.copy, title=ns.title, summary=ns.summary, address=ns.address,
+                             text_file=ns.text_file, read=ns.read, replaces=ns.replaces, run=ns.run,
+                             about_people=ns.about_people, **common)
+    except research.ResearchError as e:
+        raise HooksError(str(e)) from None
+
+
 def perform_helper_command(run: Run) -> dict | None:
-    """Do the helper's `claim`, `say-back` or `decide` here, and answer allow with the command rewritten to
+    """Do the helper's `claim`, `say-back`, `decide`, `note` or `note-link` here, and answer allow with the command rewritten to
     print what really happened (`updatedInput`; Codex 0.172.0 runs the rewritten command)."""
     parsed = parse_helper_command(str(run.data["tool_input"]["command"]))
     if parsed is None:
@@ -1253,7 +1328,9 @@ def perform_helper_command(run: Run) -> dict | None:
         return pre_tool(f"this {sub} command names a working folder other than the one the hooks run in, so it was not run")
     code = 0
     try:
-        if sub == "claim":
+        if sub in ("note", "note-link"):
+            lines = perform_note(run, sub, ns)
+        elif sub == "claim":
             name = client.copy_name(run.copy)
             if name is None:
                 raise HooksError(f"{run.copy} is not a copy folder")
@@ -2197,6 +2274,8 @@ def main(argv=None) -> int:
     d.add_argument("--left-out", action="store_true", help="the choice is something made smaller than what was asked")
     d.add_argument("--session")
     d.add_argument("--folder")
+    from . import research
+    research.add_arguments(sub)
     i = sub.add_parser("install", help="write the hook entries into each working folder of the repo")
     i.add_argument("folder")
     i.add_argument("--copy", required=True)
@@ -2220,6 +2299,8 @@ def main(argv=None) -> int:
         except BaseException as e:  # a hook never fails the work, whatever happens
             print(f"hooks: {type(e).__name__}", file=sys.stderr)
         return 0
+    if args.cmd in ("note", "note-link"):
+        return research.run_command(args)
     try:
         if args.cmd == "claim":
             for line in claim(args.copy, args.choice, args.title, args.folder, args.session):

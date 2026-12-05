@@ -175,7 +175,7 @@ def test_statement_after_a_change():
     s = run(answers_after())["screen"]
     assert '<div class="ov-name">Shift Match</div>' in s
     assert PRODUCT_V2 in s
-    assert re.search(r'As of <span class="lk" data-go="#/change/version-maya-2">the change Maya signed at 11:02</span>'
+    assert re.search(r'As of <span class="lk" data-go="#/change/version-maya-2">the change Maya made at 11:02</span>'
                      r'<span class="tag pr-tag" data-go="#/change/version-maya-2">v2</span>', s)
     assert re.search(r'The full write-up is in <span class="lk" data-go="#/notes">Notes</span>', s)
     assert "See how it came to this version" in s
@@ -188,7 +188,7 @@ def test_statement_for_a_first_version():
     s = run(answers_first())["screen"]
     assert '<div class="ov-name">Shift Match</div>' in s
     assert PRODUCT_V1 in s
-    assert re.search(r'As of <span class="lk" data-go="#/change/version-maya-1">the first version, which Maya signed at 11:00</span>'
+    assert re.search(r'As of <span class="lk" data-go="#/change/version-maya-1">the first version, which Maya made at 11:00</span>'
                      r'<span class="tag pr-tag" data-go="#/change/version-maya-1">v1</span>', s)
     assert "See how it came to this version" not in s
 
@@ -392,12 +392,12 @@ def test_how_it_got_here_for_two_versions():
     assert '<div class="hd" style="margin-top:20px">How it got here<span class="n">2</span></div>' in s
     side = s[s.index('<aside'):]
     first, second = side.split('<div class="och">')[1:]
-    assert "<b" in first and "Maya</b> signed at 11:02" in first and '<span class="tag">v2</span>' in first
+    assert "<b" in first and "Maya</b> made this at 11:02" in first and '<span class="tag">v2</span>' in first
     assert "Volunteers sign up by text message, not in an app." in first
     assert "Dropped Calendar view, Drag-to-swap and Google sign-in. New: Texts. 4 kept." in first
     assert "Maya: “most of their volunteers are over 60 and will not install an app; they answer text messages”" in first
     assert 'data-go="#/change/version-maya-2">Open this change' in first
-    assert "Maya</b> signed at 11:00" in second and '<span class="tag">v1</span>' in second
+    assert "Maya</b> made this at 11:00" in second and '<span class="tag">v1</span>' in second
     assert "The first version: 7 parts." in second
     assert "“" not in second                                          # no signed reason, no quote line
     assert 'data-go="#/change/version-maya-1">Open this change' in second
@@ -414,7 +414,7 @@ def test_the_older_graph_is_asked_again_only_at_the_slow_rate():
 def test_how_it_got_here_for_a_first_version():
     s = run(answers_first())["screen"]
     assert '<span class="n">1</span></div><div class="och">' in s
-    assert "The first version: 7 parts." in s and "Maya</b> signed at 11:00" in s
+    assert "The first version: 7 parts." in s and "Maya</b> made this at 11:00" in s
 
 
 # ---- the two heading constants ----

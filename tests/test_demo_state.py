@@ -472,10 +472,10 @@ def test_a_change_signed_before_the_run_does_not_mark_the_step(world, clock):
 # ---- this laptop's files ------------------------------------------------------------------------
 
 WORKED_NO_PROJECT = (
-    "no new work and no file touched for the first time under this step, and, in the change log since the run, no signed change that drops a part under it, adds a part under its parts or adds a need from a part under it"
+    "no new work and no file touched for the first time under this step, and, in the change log since the run, no change that drops a part under it, adds a part under its parts or adds a need from a part under it"
     " (this laptop's files were not compared)")
 WORKED_PROJECT = (
-    "no new work and no file touched for the first time under this step, and, in the change log since the run, no signed change that drops a part under it, adds a part under its parts or adds a need from a part under it"
+    "no new work and no file touched for the first time under this step, and, in the change log since the run, no change that drops a part under it, adds a part under its parts or adds a need from a part under it"
     "; and no recorded file under it newer than the run in the project's working folders on this laptop (in a linked working folder, newer than that folder's own creation too)")
 
 
@@ -812,7 +812,7 @@ def test_the_command_refuses_in_one_plain_line(world, clock, today, capsys):
     assert world.submit(laptop, v1_text()).outcome == "accepted"
     world.close_all()
     code, out, err = run_cli(capsys, world.laptop)  # an idea with no demo yet
-    assert (code, out) == (1, "") and err == f"error: idea {IDEA} has no demo: no demo steps have been signed for it\n"
+    assert (code, out) == (1, "") and err == f"error: idea {IDEA} has no demo: no demo steps have been confirmed for it\n"
 
 
 def test_the_command_refuses_a_part_it_does_not_know_an_unknown_idea_and_a_project_that_is_no_folder(world, clock, today, capsys):
@@ -838,7 +838,7 @@ def test_the_command_refuses_more_than_one_idea_without_idea_and_reads_each_with
     code, out, _ = run_cli(capsys, world.laptop, "--idea", IDEA)
     assert code == 0 and "1. Open the calendar  [worked]" in out
     code, _, err = run_cli(capsys, world.laptop, "--idea", "idea-laptop-i2")
-    assert code == 1 and err == "error: idea idea-laptop-i2 has no demo: no demo steps have been signed for it\n"
+    assert code == 1 and err == "error: idea idea-laptop-i2 has no demo: no demo steps have been confirmed for it\n"
 
 
 def test_the_command_refuses_a_copy_that_is_not_a_team_copy(tmp_path, capsys):
@@ -867,7 +867,7 @@ def test_a_cut_of_a_nested_part_is_refused_naming_its_parent(world, clock):
     with pytest.raises(demostate.DemoStateError) as e:
         cut(laptop, DRAG)
     assert str(e.value) == ("'Drag-to-swap' is nested under 'Calendar view': cut 'Calendar view', "
-                            "the part a signed change can drop")
+                            "the part a change can drop")
     with pytest.raises(demostate.DemoStateError, match="'Slot' is nested under 'Drag-to-swap'"):
         cut(laptop, "slot")  # a title is held to the same rule as an id
 
@@ -877,7 +877,7 @@ def test_the_command_refuses_a_nested_part_in_one_plain_line(world, clock, today
     world.close_all()
     code, out, err = run_cli(capsys, world.laptop, "--cut", "Widget")
     assert (code, out) == (1, "") and err == ("error: 'Widget' is nested under 'Reports': cut 'Reports', "
-                                              "the part a signed change can drop\n")
+                                              "the part a change can drop\n")
 
 
 def test_a_cut_lists_separately_the_steps_it_would_only_send_to_run_it_again(world, clock):

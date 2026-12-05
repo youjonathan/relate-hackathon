@@ -1,8 +1,12 @@
-# relate-hackathon
+# All-Nighter
 
-When a person signs a change, every AI helper on every laptop hears at its next step what it means for its own task, and the graph shows who has heard, who has not, and which work was built before each helper heard, even after a crash.
+All-Nighter is a hackathon setup for people who work with AI agents. The agents do the research, practice the judging, build, and draft the demo, so you can keep iterating on the idea the whole time.
 
-It's for anyone at a hackathon who works with AI agents, which I think is most people now. Agents do the research, check the idea against how it'll be judged, help make the demo video and slides, and build, and the plan keeps changing the whole time. When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
+Iterating has a catch: agents keep working on the old plan. When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
+
+With All-Nighter, each change you make reaches every agent on every laptop at its next step, with what it means for that agent's own task, and you can see which ones haven't caught up. Calls that need a person, like whether the idea is actually useful, come back to you. When you go to sleep, the agents keep going (being built now).
+
+The plan lives in Relate, the embedded graph database, on every laptop, with nothing to host. Each change is linked to the parts it drops, the work on those parts, the agents doing that work, and when each one heard.
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper (defined just below), is the only thing that writes to it.
 
@@ -21,11 +25,11 @@ This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the em
 In the example (the team is in "Use case"), Maya signs a change of mind, and `./try` reports what it means for each of five AI helpers.
 
 1. **Who has heard, and who heard late.** `./try` has a HEARD LATE section: a helper that heard 30 seconds or more after the signing. In the example `theo-codex-1` heard six minutes late; the other four heard seven seconds after ([docs/example.md](docs/example.md)).
-2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example five of the six pieces were written before Maya signed, so they read "built before the change"; the sixth, "Dashboard filters" (taken by priya-claude-2 at 11:26, after it heard), reads "built after it heard". "Built before it heard" is checked in `tests/test_labels.py`.
+2. **Which work was built before its helper heard.** Each piece of work is labelled built before the change, built before the helper heard, or built after it heard, worked out from the signed log ([docs/labels.md](docs/labels.md)). In the saved example five of the seven pieces were written before Maya signed, so they read "built before the change"; "Google sign-in button" (taken by theo-codex-1 at 11:04, after Maya signed and before it heard) reads "built before it heard"; "Dashboard filters" (taken by priya-claude-2 at 11:26, after it heard) reads "built after it heard".
 3. **Each helper's own reading of the change.** A Claude Code or Codex helper that has heard a version can record one line saying what it means for its task, and the app shows it as `Said back` ([docs/hooks.md](docs/hooks.md), "Saying it back"). The example's lines are written by its script (`demo/sessions/make_example.py`); in the real check, real helpers wrote one only when the project's `CLAUDE.md` asked (0 of 4 without, 4 of 4 with), files under `tools/hooks-real-check/output/`.
 4. **A line of light that stays dark.** In the Graph a line of light runs from the change to each helper that has heard it. One helper can be made to miss a change on purpose: its line stays dark while it is down and lights when it comes back and hears ([docs/darkline.md](docs/darkline.md)).
 5. **Can we demo right now?** `./try` also prints a DEMO section: each of the example's demo steps as worked, which to run again, and each step as broken by a cut, run it again, never run or worked, with the reason and the queries ([docs/demo-check.md](docs/demo-check.md)). The app has a Demo screen ("Can we demo right now?", `#/demo`) where a person signs "I ran it and it worked" with their passkey; in the example the demo steps and their runs are written by the example's script (`demo/sessions/make_example.py`), not by a person.
-6. **The contest this entry is for.** `./try` ends with an EVENT section for the saved example's own event, "Relate by Neo4j Hackathon": its deadline in the page's words, each of its five scoring lines with the parts that answer it (three lines have nothing answering them, the 30, 20 and 10 point lines, and the 20 point line is marked only by a part Maya cut), and each of its eleven required items with the demo step that shows it or "nothing in the record shows it yet". `python -m gatekeeper event DIR` reads the same from any copy ([docs/event-check.md](docs/event-check.md), [docs/example.md](docs/example.md)).
+6. **The contest this entry is for.** `./try` ends with an EVENT section for the saved example's own event, "Relate by Neo4j Hackathon": its deadline in the page's words, each of its five scoring lines with the parts that answer it (every line has a live part marked by Maya; the 20 point line also keeps a mark on a part Maya cut), and each of its eleven required items with the demo step that shows it or "nothing in the record shows it yet". `python -m gatekeeper event DIR` reads the same from any copy ([docs/event-check.md](docs/event-check.md), [docs/example.md](docs/example.md)).
 
 ## Use case
 
@@ -39,6 +43,7 @@ The relationships that carry the answer: a signed version drops parts; a part si
 - Why this mode:
   - One program, the gatekeeper, is the only thing that writes the store (`src/gatekeeper/store.py`); everything else only reads it.
   - A reader can open a directory store while its writer holds it, and a single-file `.rl` store refuses a reader while a writer holds it: [docs/relate-notes.md](docs/relate-notes.md), "Opening a directory store" (the directory half checked in [checks/output/a_writer_and_readers.txt](checks/output/a_writer_and_readers.txt)), and Relate's page [choose a store layout](https://relatedb.ai/docs/guides/storage/choose-a-store-layout), which says "a `--read-only` open of a directory works beside its writer, and a `.rl` file refuses it". Following a store live (`--read-only=live`) is the command-line program's option; the app's page uses it ([docs/relate-notes.md](docs/relate-notes.md), [checks/output/c_mcp_follows_writer.txt](checks/output/c_mcp_follows_writer.txt)).
+- The page for judges ([docs/web-page.md](docs/web-page.md)) uses Relate's WebAssembly build in memory, filled by replaying the signed records of a saved session.
 - What the graph models: the team's ideas and each signed version of one (who signed it and what it replaces); the parts (`Choice`) a version is made of, which part sits under or needs which, and which parts a version drops; the work a helper (`Agent`) took, which part it serves and which files it changed; and each helper's `Heard` record and `SaidBack` line for a version; and an event a person signs (its deadline, its scoring lines with their points and its required submission items, each in its page's own words) with the marks that say which part answers which scoring line and which demo step shows which required item. The links are `OF`, `REPLACES`, `SIGNED_BY`, `PART_OF`, `DROPS`, `NEEDS`, `SERVES`, `TOOK`, `CHANGED`, `HEARD`, `SAID`, `WORKS_FOR`, `STEP_OF`, `SHOWS`, `SUPERSEDES`, `RECORDED_BY`, `LISTED_IN`, `ANSWERS_IDEA`, `ANSWERS_EVENT`, `MARK_IN`, `MARK_THING` and `MARK_TARGET` (`kinds/team.toml`). The gatekeeper adds its own items for permissions, refusals and clashes (`src/gatekeeper/schema.py`).
 
 ## Setup and run
@@ -68,7 +73,7 @@ Judges need nothing beyond the browser way above.
 
 ## Where the data lives
 
-`demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, this runs on it (the other four queries, and a copy of your own: [docs/look-at-the-graph.md](docs/look-at-the-graph.md)):
+`demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, this runs on it (the other queries, one of them on the research notes, and a copy of your own: [docs/look-at-the-graph.md](docs/look-at-the-graph.md)):
 
 ```
 export DO_NOT_TRACK=1
@@ -84,9 +89,34 @@ export DO_NOT_TRACK=1
 +------------------------------------------------------+------------------+
 ```
 
-That is one link followed, from Maya's signed version to the parts it drops (a third dropped part, "Drag-to-swap", sits under "Calendar view" and is dropped through `PART_OF`). On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
+That is one link followed, from Maya's signed version to the parts it drops (a third dropped part, "Drag-to-swap", sits under "Calendar view" and is dropped through `PART_OF`).
+
+The research notes are in the same store. This query lists the notes a signed change cites and the notes that back a part some version dropped:
+
+```
+.tools/relate --database demo/store/graph --read-only --mode table "MATCH (n:ResearchNote) OPTIONAL MATCH (v:Version)-[:BASED_ON]->(n) OPTIONAL MATCH (n)-[:SUPPORTS]->(c:Choice)<-[:DROPS]-(d:Version) WITH n, v, c, d WHERE v IS NOT NULL OR c IS NOT NULL RETURN n.title AS note, v.id AS cited_by, c.title AS backs_dropped_part, d.id AS dropped_by ORDER BY note"
+```
+
+```
++-----------------------------------------------------------+------------------+--------------------+------------------+
+| note                                                      | cited_by         | backs_dropped_part | dropped_by       |
++-----------------------------------------------------------+------------------+--------------------+------------------+
+| "Google sign-in cut forgotten passwords at one food bank" | <null>           | "Google sign-in"   | "version-maya-2" |
+| "One thing working end to end beat many half-done parts"  | "version-maya-2" | <null>             | <null>           |
++-----------------------------------------------------------+------------------+--------------------+------------------+
+```
+
+The same store holds one scripted research crew run with its checks and questions, Maya's signed answer to one question, and twelve notes about this repository's own entry, each titled "This entry:" and kept apart from the made-up team (what is scripted, made up and real is in [docs/example.md](docs/example.md)).
+
+On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)). The browser page replays the same session from `web/sessions/`, one file of Cypher statements per saved session, into an in-memory database.
 
 ## Try it
+
+### Open it in your browser, nothing to install
+
+[https://youjonathan.github.io/relate-hackathon/web/](https://youjonathan.github.io/relate-hackathon/web/) opens once the repo is public and GitHub Pages is switched on. It replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
+
+### In the terminal
 
 `./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, prints what Maya's signed change means for each helper, and removes the copy. It took 0.66 seconds on a Mac with the files cached and 2.4 seconds in a fresh clone, at commit `318e520` ([checks/output/try-timing-2026-12-03.txt](checks/output/try-timing-2026-12-03.txt)). The start of its output:
 
@@ -181,9 +211,9 @@ On a hackathon team some people write code and some do not, and each person's AI
 - **Tests:** quick set `.venv/bin/python -m pytest -m quick` (1007 tests, 118.07 seconds at commit `17733e8`, [checks/output/quick-2026-12-03.txt](checks/output/quick-2026-12-03.txt)); every test `.venv/bin/python -m pytest`, or on Modal `modal run checks/modal_tests.py` (1612 passed, 245 skipped (they need `node`; they run on the Mac), 0 failed, 118 seconds at commit `e94b852`, [checks/output/full-suite-modal-2026-12-03-171632Z.txt](checks/output/full-suite-modal-2026-12-03-171632Z.txt)).
 - **Every claim and its evidence:** [docs/evidence.md](docs/evidence.md). Limits: [docs/limits.md](docs/limits.md).
 - **One document for each part:** [gatekeeper](docs/gatekeeper.md), [slips](docs/slips.md), [permissions](docs/permissions.md), [sync](docs/sync.md), [refusals](docs/refusals.md), [clashes](docs/clashes.md), [changes](docs/changes.md), [passkeys](docs/passkeys.md), [hooks](docs/hooks.md), [always on](docs/always-on.md), [labels](docs/labels.md), [dark line](docs/darkline.md), [replay](docs/replay.md), [app screens](docs/app-screens.md), [the Graph's drawing](docs/bloom.md), [app writes](docs/app-writes.md).
-- **Outside tools:** Relate (the graph database, run on each laptop), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (switched off: not deployed and not used by the app). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).
-- **Licence:** MIT ([LICENSE](LICENSE)).
-- **AI use and reused code:** Claude Code (Anthropic) was used to plan, build and review this project; the app also calls Anthropic's Claude at run time, only for the Notes assistant's suggestions. Details, and what was and was not reused: [DISCLOSURES.md](DISCLOSURES.md).
+- **Outside tools:** Relate (the graph database, run on each laptop, and its WebAssembly build `@relate/relate-wasm` 1.3.0, copied unmodified into `web/vendor/relate-wasm/` for the browser page), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (switched off: not deployed and not used by the app). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).
+- **Licence:** MIT ([LICENSE](LICENSE)). `web/vendor/relate-wasm/` is Apache-2.0 ([LICENSE](web/vendor/relate-wasm/LICENSE)).
+- **AI use and reused code:** Claude Code (Anthropic) was used to plan, build and review this project; the app also calls Anthropic's Claude at run time, only for the Notes assistant's suggestions. Details, and what was and was not reused (one vendored package, Apache-2.0): [DISCLOSURES.md](DISCLOSURES.md).
 
 
 ## 5. Creativity

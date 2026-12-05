@@ -1,0 +1,12 @@
+Look at the graph, the research query, on the committed store demo/store/graph, 2026-12-05 13:43 UTC
+commit 89a9aff
+The command is as README.md and docs/look-at-the-graph.md write it; export DO_NOT_TRACK=1
+
+$ .tools/relate --database demo/store/graph --read-only --mode table "MATCH (n:ResearchNote) OPTIONAL MATCH (v:Version)-[:BASED_ON]->(n) OPTIONAL MATCH (n)-[:SUPPORTS]->(c:Choice)<-[:DROPS]-(d:Version) WITH n, v, c, d WHERE v IS NOT NULL OR c IS NOT NULL RETURN n.title AS note, v.id AS cited_by, c.title AS backs_dropped_part, d.id AS dropped_by ORDER BY note"
++-----------------------------------------------------------+------------------+--------------------+------------------+
+| note                                                      | cited_by         | backs_dropped_part | dropped_by       |
++-----------------------------------------------------------+------------------+--------------------+------------------+
+| "Google sign-in cut forgotten passwords at one food bank" | <null>           | "Google sign-in"   | "version-maya-2" |
+| "One thing working end to end beat many half-done parts"  | "version-maya-2" | <null>             | <null>           |
++-----------------------------------------------------------+------------------+--------------------+------------------+
+exit 0

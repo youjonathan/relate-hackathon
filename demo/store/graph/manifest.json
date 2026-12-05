@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 181,
-  "next_rel_id": 300,
-  "checkpoint_lsn": 113,
-  "commit_ts": 113,
+  "next_node_id": 350,
+  "next_rel_id": 754,
+  "checkpoint_lsn": 260,
+  "commit_ts": 260,
   "node_parts": [
     {
-      "path": "nodes/0-262144-f7c331887f511c0c969cead6a82ef7e4.parquet",
+      "path": "nodes/0-262144-a355ca893adee691021b421ca7799143.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 181,
-      "bytes": 10046
+      "rows": 350,
+      "bytes": 24675
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-52161fe0a7d54c2611aca68d8cbb61b4.parquet",
+      "path": "relationships/0-262144-1a92f7fbc656708b8b6c9f0d3bad2aac.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 300,
-      "bytes": 4881
+      "rows": 754,
+      "bytes": 9884
     }
   ],
-  "bytes_per_node": 55.50276243093923,
-  "bytes_per_rel": 16.27,
+  "bytes_per_node": 70.5,
+  "bytes_per_rel": 13.108753315649867,
   "codec": "parquet",
   "indexes": [
     {
@@ -34,6 +34,16 @@
     {
       "name": "item_id_Answers",
       "label": "Answers",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Card",
+      "label": "Card",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Check",
+      "label": "Check",
       "property": "id"
     },
     {
@@ -92,8 +102,18 @@
       "property": "id"
     },
     {
+      "name": "item_id_Judgment",
+      "label": "Judgment",
+      "property": "id"
+    },
+    {
       "name": "item_id_Kind",
       "label": "Kind",
+      "property": "id"
+    },
+    {
+      "name": "item_id_LineKinds",
+      "label": "LineKinds",
       "property": "id"
     },
     {
@@ -114,6 +134,21 @@
     {
       "name": "item_id_RequiredItem",
       "label": "RequiredItem",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ResearchNote",
+      "label": "ResearchNote",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ResearchReport",
+      "label": "ResearchReport",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ResearchRun",
+      "label": "ResearchRun",
       "property": "id"
     },
     {
@@ -185,6 +220,28 @@
         "relationship": false,
         "labels": [
           "Answers"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Card": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Card"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Check": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Check"
         ],
         "properties": [
           "id"
@@ -312,11 +369,33 @@
         ],
         "with_properties": []
       },
+      "item_id_Judgment": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Judgment"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Kind": {
         "kind": "Range",
         "relationship": false,
         "labels": [
           "Kind"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_LineKinds": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "LineKinds"
         ],
         "properties": [
           "id"
@@ -361,6 +440,39 @@
         "relationship": false,
         "labels": [
           "RequiredItem"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ResearchNote": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ResearchNote"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ResearchReport": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ResearchReport"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ResearchRun": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ResearchRun"
         ],
         "properties": [
           "id"
@@ -448,6 +560,8 @@
     "index_options": {
       "item_id_Agent": {},
       "item_id_Answers": {},
+      "item_id_Card": {},
+      "item_id_Check": {},
       "item_id_Choice": {},
       "item_id_Clash": {},
       "item_id_ClashValue": {},
@@ -459,11 +573,16 @@
       "item_id_Heard": {},
       "item_id_Helper": {},
       "item_id_Idea": {},
+      "item_id_Judgment": {},
       "item_id_Kind": {},
+      "item_id_LineKinds": {},
       "item_id_Mark": {},
       "item_id_Person": {},
       "item_id_Refusal": {},
       "item_id_RequiredItem": {},
+      "item_id_ResearchNote": {},
+      "item_id_ResearchReport": {},
+      "item_id_ResearchRun": {},
       "item_id_Run": {},
       "item_id_SaidBack": {},
       "item_id_ScoringLine": {},
