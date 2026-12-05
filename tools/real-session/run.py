@@ -4,7 +4,7 @@ tools/real-session/PROTOCOL.md says, saved into RUN_DIR as the protocol's "What 
 scored with score.py.
 
   run.py RUN_DIR --mode record|tell --signer stand-in|person --other local:/abs/folder|ssh:user@host:/abs/base
-         [--model MODEL] [--claude CMD] [--rehearsal] [--port N] [--time-scale F] [--save-session FOLDER] [--dry]
+         [--ssh-option Key=Value ...] [--model MODEL] [--claude CMD] [--rehearsal] [--port N] [--time-scale F] [--save-session FOLDER] [--dry]
 
 Run it with the repo's `.venv` python (`--dry` and the refusals need only a plain python3). It starts no browser and
 no page server with `--signer stand-in`; with `--signer person` the person runs `start` and `join invite` in their own
@@ -125,6 +125,13 @@ def check_args(args):
         return str(e)
     if kind == "local":
         wanted.append(("--other", base))
+        if args.ssh_option:
+            return "--ssh-option is for an ssh: other machine; local: has no ssh."
+    for opt in args.ssh_option:
+        if "=" not in opt or opt.startswith("-") or opt.startswith("="):
+            return f"--ssh-option takes Key=Value (as `Port=2222`), not {opt!r}."
+        if any(c.isspace() for c in opt):
+            return f"--ssh-option {opt!r} has whitespace; ssh needs quotes for it. Use a path without spaces."
     if args.save_session:
         wanted.append(("--save-session", args.save_session))
     for what, path in wanted:
@@ -314,7 +321,7 @@ class Runner:
         if kind == "local":
             self.other = LocalMachine("other", base, REPO)
         else:
-            self.other = SshMachine("other", target, base, self.run_dir.name)   # BASE/repo is kept; BASE/runs/NAME is this run's
+            self.other = SshMachine("other", target, base, self.run_dir.name, ssh_options=args.ssh_option)   # BASE/repo is kept; BASE/runs/NAME is this run's
         self.machines = {"mac": self.mac, "other": self.other}
         self.fake_homes = {"mac": self.run_dir / "mac" / "fakehome",
                            "other": (Path(base) / "fakehome") if kind == "local" else None}
@@ -510,6 +517,8 @@ class Runner:
         log = self.run_dir / "bridge.log"
         argv = [sys.executable, str(REPO / "tools" / "shared-bridge" / "bridge.py"), str(self.mac.shared), other_shared,
                 "--mine", self.copy_name, "--every", "2", "--log", str(log)]
+        for opt in self.args.ssh_option:
+            argv += ["--ssh-option", opt]
         self.bridge = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=open(self.run_dir / "bridge.out", "ab"),
                                        stderr=subprocess.STDOUT, start_new_session=True)
         say(f"Started the bridge (process id {self.bridge.pid}).")
@@ -1206,6 +1215,10 @@ def build_parser():
     p.add_argument("--mode", choices=("record", "tell"), required=True)
     p.add_argument("--signer", choices=("stand-in", "person"), required=True)
     p.add_argument("--other", required=True, metavar="local:/abs/folder|ssh:user@host:/abs/base")
+    p.add_argument("--ssh-option", action="append", default=[], metavar="Key=Value",
+                   help="an ssh option for the other machine, repeatable; passed to every ssh, every rsync -e and the bridge "
+                   "(a Modal tunnel: Port=N, IdentityFile=PATH, IdentitiesOnly=yes, UserKnownHostsFile=PATH, "
+                   "StrictHostKeyChecking=accept-new; `tools/real-session/modal_machine.py up` prints them)")
     p.add_argument("--model", default="haiku")
     p.add_argument("--claude", default="claude", metavar="CMD", help="the command that stands for `claude` on the Mac")
     p.add_argument("--claude-other", metavar="CMD", help="the same for the other machine (default: --claude; with the plain "

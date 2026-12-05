@@ -17,6 +17,13 @@ REPO = Path(__file__).resolve().parents[2]
 SSH_BASE = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
 
 
+def ssh_base(options=()) -> list:
+    """The ssh command with its fixed options and the run's own `Key=Value` options (a port, an identity file, a known_hosts
+    file: what a Modal tunnel needs, `tools/real-session/modal_machine.py`). Every ssh call, every rsync `-e` and the
+    bridge (`--ssh-option`) take their options from here, so they are the same."""
+    return [*SSH_BASE, *(a for o in options for a in ("-o", o))]
+
+
 class MachineError(Exception):
     """A plain reason a command on a machine could not be done."""
 
@@ -158,20 +165,23 @@ class LocalMachine(Machine):
 
 
 class SshMachine(Machine):
-    """The other machine over ssh. Never tried against a real host on the Mac that wrote it (macOS refuses ssh to
-    itself); `tests/test_real_session_run.py` runs it through a stand-in `ssh` that runs the command here."""
+    """The other machine over ssh. macOS refuses ssh to itself, so `tests/test_real_session_run.py` runs it through a
+    stand-in `ssh` that runs the command here; it has also been run over real ssh to a Modal sandbox
+    (`modal_machine.py`, `tools/real-session/README.md`)."""
 
     kind = "ssh"
 
-    def __init__(self, name, target, root, run_name="run", local_repo=REPO):
+    def __init__(self, name, target, root, run_name="run", local_repo=REPO, ssh_options=()):
         """`root` holds `repo/` (copied once and reused by every run) and `runs/<run_name>/` (this run's own folder,
         which must not exist yet)."""
         super().__init__(name, Path(root) / "runs" / run_name, Path(root) / "repo")
         self.root, self.target, self.local_repo = Path(root), target, Path(local_repo)
+        self.ssh_options = list(ssh_options)
+        self.ssh_argv = ssh_base(self.ssh_options)
 
     def ssh(self, command: str, timeout=300, check=True, input=None):
         try:
-            out = subprocess.run([*SSH_BASE, self.target, command], capture_output=True, text=True,
+            out = subprocess.run([*self.ssh_argv, self.target, command], capture_output=True, text=True,
                                  timeout=timeout, input=input)
         except subprocess.TimeoutExpired:
             raise MachineError(f"{self.name}: ssh `{command[:200]}` took more than {timeout} s") from None
@@ -245,7 +255,7 @@ class SshMachine(Machine):
         if is_dir:
             dest.mkdir(parents=True, exist_ok=True)
         src = f"{self.target}:{remote}" + ("/" if is_dir else "")
-        out = subprocess.run(["rsync", "-a", *[f"--exclude={e}" for e in exclude], "-e", " ".join(SSH_BASE), src, f"{dest}/" if is_dir else str(dest)],
+        out = subprocess.run(["rsync", "-a", *[f"--exclude={e}" for e in exclude], "-e", shlex.join(self.ssh_argv), src, f"{dest}/" if is_dir else str(dest)],
                              capture_output=True, text=True, timeout=600)
         if out.returncode != 0:
             raise MachineError(f"{self.name}: rsync of {remote} failed: {(out.stderr or out.stdout).strip()[-400:]}")
@@ -262,7 +272,7 @@ class SshMachine(Machine):
         fresh = self.root / "repo.new"
         self.ssh(f"rm -rf {shlex.quote(str(fresh))}; mkdir -p {shlex.quote(str(fresh))}")
         archive = subprocess.Popen(["git", "archive", commit], cwd=str(self.local_repo), stdout=subprocess.PIPE)
-        untar = subprocess.run([*SSH_BASE, self.target, f"tar -x -C {shlex.quote(str(fresh))}"],
+        untar = subprocess.run([*self.ssh_argv, self.target, f"tar -x -C {shlex.quote(str(fresh))}"],
                                stdin=archive.stdout, capture_output=True, timeout=900)
         archive.stdout.close()
         archive.wait()
