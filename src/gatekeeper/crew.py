@@ -730,8 +730,8 @@ class Runner:
     def write_run(self) -> None:
         ctx, plan = self.ctx, self.plan
         self.run_id = actions.new_item_id("ResearchRun", plan["name"])
-        jobs_json, _ = fit_json([{"job": j.name, "checklist": [c["item"] for c in j.checklist]} for j in self.jobs])
-        if len(jobs_json) > MAX_TEXT or jobs_json == "[]":
+        jobs_json, lost = fit_json([{"job": j.name, "checklist": [c["item"] for c in j.checklist]} for j in self.jobs])
+        if lost:  # too long with the checklists: the job names alone
             jobs_json, _ = fit_json([{"job": j.name} for j in self.jobs])
         rules_json = json.dumps({**self.rules, "stop_rules": rules_words(self.rules)}, ensure_ascii=False, separators=(",", ":"))
         if len(rules_json) > MAX_TEXT:
@@ -813,7 +813,7 @@ class Runner:
             j.status = "failed" if j.fails >= FAILS_MAX else "waiting"
         else:
             j.fails = 0
-            j.done = done_items(j.checklist, said.get("done", []), said.get("left", []))
+            j.done = [was or now for was, now in zip(j.done, done_items(j.checklist, said.get("done", []), said.get("left", [])))]
             if j.name == "judge" and isinstance(said.get("marks"), list):
                 j.marks = said["marks"]
             j.status = "done" if all(j.done) else "waiting"

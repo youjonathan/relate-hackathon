@@ -143,7 +143,7 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     found = rows(world, "MATCH (n:ResearchNote)-[:FOUND_IN]->(:ResearchRun {id: $r}) MATCH (a:Agent)-[:NOTED]->(n) "
                         "MATCH (a)-[:WORKS_FOR]->(p:Person) RETURN n.title AS title, n.address AS address, n.sha256 AS sha, a.id AS agent, "
                         "p.name AS person", r=run["id"])
-    assert len(found) == 7 and {f["person"] for f in found} == {"maya"}
+    assert len(found) == 8 and {f["person"] for f in found} == {"maya"}
     assert len({f["agent"] for f in found}) == 6
     st = state(world)
     for name, j in st["jobs"].items():
