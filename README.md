@@ -2,7 +2,7 @@
 
 When a person signs a change, every AI helper on every laptop hears at its next step what it means for its own task, and the graph shows who has heard, who has not, and which work was built before each helper heard, even after a crash.
 
-It is for a hackathon team of three or four people who each run their own AI coding helpers, and for one person running many. Such a team can change its mind in a minute, and then loses an hour carrying the change to every helper by hand while some of them keep building the old plan.
+It's for anyone at a hackathon who works with AI agents, which I think is most people now. Agents do the research, check the idea against how it'll be judged, help make the demo video and slides, and build, and the plan keeps changing the whole time. When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper (defined just below), is the only thing that writes to it.
 
