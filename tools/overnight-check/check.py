@@ -45,10 +45,12 @@ import world as world_mod  # noqa: E402
 from gatekeeper.overnight.power import LID_LINE  # noqa: E402
 
 PARTS = ["Add a greeting function", "Add a farewell function"]
-NOTES = {PARTS[0]: "Add a function greet(name) to greeter.py that returns 'Hello, <name>!', with a unittest in "
-                   "test_greet.py.",
-         PARTS[1]: "Add a function farewell(name) to farewell.py that returns 'Goodbye, <name>!', with a unittest "
-                   "in test_farewell.py."}
+# The notes name each part's two files in backticks, the way the stand-in `claude` reads them (a real model just
+# follows them): `pantry/<name>.py` and `tests/test_<name>.py`, which the project's `python3 -m unittest` finds.
+NOTES = {PARTS[0]: "Add a function greet(name) that returns 'Hello, <name>!' in `pantry/greeting.py`, with a "
+                   "unittest in `tests/test_greeting.py`.",
+         PARTS[1]: "Add a function farewell(name) that returns 'Goodbye, <name>!' in `pantry/farewell.py`, with a "
+                   "unittest in `tests/test_farewell.py`."}
 TEST_CMD = "python3 -m unittest"
 STANDIN_CLAUDE = REPO / "tools" / "real-session" / "standin_claude.py"
 STANDIN_CODEX = REPO / "tools" / "overnight-check" / "standin_codex_model.py"
