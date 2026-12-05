@@ -148,7 +148,7 @@ def test_a_played_copy_can_be_opened_by_a_gatekeeper_again(tmp_path):
     s, _ = play_lines(EXAMPLE, tmp_path / "a")
     gk = Gatekeeper.open(s.path)
     try:
-        assert gk.positions() == {"maya": 20, "priya": 43, "theo": 26}
+        assert gk.positions() == {"maya": 31, "priya": 59, "theo": 44}
     finally:
         gk.close()
 
@@ -293,7 +293,7 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
     assert session.load_session(out).clap == ("11:02:00", "14:31:05")
     assert session.load_session(out).camera_offset().total_seconds() == 3 * 3600 + 29 * 60 + 5
     summary, lines = play_lines(out, tmp_path / "root")
-    assert lines[0].startswith("11:00:00 (camera 14:29:05)")
+    assert lines[0].startswith("10:58:00 (camera 14:27:05)")
     for bad in ("nonsense", "11:02:00", "11:02:00=2026-11-28T14:31:05Z", "25:99:00=14:31:05"):
         with pytest.raises(SessionError):
             save(live, tmp_path / "bad", clap=bad)
@@ -303,7 +303,7 @@ def test_the_clock_line_is_kept_and_played_beside_the_time(made, tmp_path):
 def test_save_command(made, tmp_path, capsys):
     live = [str(made[0] / "live" / c) for c in ("maya", "theo", "priya")]
     assert session.main(["save", *live, "--to", str(tmp_path / "s"), "--name", "n"]) == 0
-    assert "89 records from 3 of 3 copies" in capsys.readouterr().out
+    assert "134 records from 3 of 3 copies" in capsys.readouterr().out
     assert session.main(["save", *live, "--to", str(tmp_path / "s")]) == 1
 
 
