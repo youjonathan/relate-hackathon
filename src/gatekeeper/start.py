@@ -682,7 +682,11 @@ def project_repo(project: Path) -> str | None:
                               capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return None
-    return githubkeys.repo_of_remote(done.stdout) if done.returncode == 0 else None
+    if done.returncode != 0:
+        return None
+    m = re.fullmatch(r"(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
+                     r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?", done.stdout.strip())
+    return f"{m[1]}/{m[2]}" if m else None
 
 
 def warn_repo_access(login: str, project: Path) -> None:
