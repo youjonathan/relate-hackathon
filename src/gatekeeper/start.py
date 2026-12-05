@@ -908,6 +908,42 @@ def kit_python() -> Path:
     return py if py.exists() else Path(sys.executable)
 
 
+def describe_git_config(items: list[str]) -> list[str]:
+    """The project's git settings in plain words, for showing once. The values of `credential.*` and `http.*`
+    (they can hold a token or a header) are never printed: only that they are set."""
+    lines = []
+    for item in items:
+        key, _eq, value = item.partition("=")
+        if key == "core.sshcommand":
+            lines.append(f"  ssh command: {value}")
+        elif key.startswith("url.") and key.endswith(("insteadof", "pushinsteadof")):
+            base = key[len("url."):key.rindex(".")]
+            lines.append(f"  address rewrite{' (push)' if key.endswith('pushinsteadof') else ''}: {base} replaces {value}")
+        else:
+            lines.append(f"  {key}: set")
+    return lines
+
+
+def git_settings_step(project: Path, saved: dict | None) -> list[str]:
+    """The project's own git settings for reaching its remote, read ONCE (the first `start` or `join`), shown in
+    plain words and kept in `start.json` / `join.json` beside `origin`. A later run uses the kept ones and only
+    notes, without printing any value, when the project's settings are no longer the same."""
+    now = project_git_config(project)
+    if saved is not None and isinstance(saved.get("git_config"), list):
+        kept = [str(x) for x in saved["git_config"]]
+        if sorted(now) != sorted(kept):
+            changed = sorted({x.partition("=")[0] for x in set(now) ^ set(kept)})
+            say("Note: the project's own git settings for reaching its remote changed since the first run "
+                f"({', '.join(changed)}); this kit keeps using the ones it kept then.")
+        return kept
+    if now:
+        say("The project's own git settings for reaching its remote, kept for the bridge (the values of credential "
+            "and http settings are never printed):")
+        for line in describe_git_config(now):
+            say(line)
+    return now
+
+
 def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config: list[str] = ()) -> int:
     """Start the bridge in git mode (`tools/shared-bridge/bridge.py`, with the kit's `.venv` Python) for this
     home's copy; its process id is kept at once in `bridge.json`. An earlier bridge of this home that is
@@ -1631,6 +1667,7 @@ def run(args) -> int:
                 say(f"Note: the project's origin is now {now}; this kit keeps sharing through {git_url}.")
         else:
             git_url, home_id = project_origin(project), new_home_id()
+        git_config = git_settings_step(project, saved)
         if saved is None:   # only the run that makes the copy; a rerun is not stopped by anything on the remote
             check_copy_name_free(git_url, copy_name, home_id,
                                  "If it is not yours, stop here and start again with another name (--person NAME).")
@@ -1661,7 +1698,7 @@ def run(args) -> int:
              "port": port, "key": str(key_path), "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared)}
     if git:
-        state.update(share="git", home_id=home_id, git_url=git_url, git_store=str(home.plan))
+        state.update(share="git", home_id=home_id, git_url=git_url, git_config=git_config, git_store=str(home.plan))
     for kept in ("say_back_sentence", "say_back_sentence_agents", "codex_hooks"):
         if saved and saved.get(kept):
             state[kept] = saved[kept]
@@ -1742,7 +1779,7 @@ def run(args) -> int:
     if git:
         bridge = bridge_pid(home)
         if bridge is None:
-            bridge = start_bridge(home, copy_name, home_id, git_url, project_git_config(project))
+            bridge = start_bridge(home, copy_name, home_id, git_url, git_config)
             say(f"Started the bridge to {git_url} (process id {bridge}).")
 
     # -- hooks --

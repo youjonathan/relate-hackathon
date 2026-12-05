@@ -779,6 +779,7 @@ def cmd_join(args) -> int:
     if git:   # fetch first: a copy name another home already uses on the remote is refused, before anything is made
         home_id = (saved or {}).get("home_id") or start.new_home_id()
         git_url = (saved or {}).get("git_url") or git_url   # a rerun keeps the address it first used
+        git_config = start.git_settings_step(project, saved)   # read once, shown, kept; later runs keep them
         if saved is None:   # only the run that makes the copy
             start.check_copy_name_free(git_url, name, home_id,
                                        "If it is not yours, stop here and ask the owner for a new code with another --name.")
@@ -831,7 +832,7 @@ def cmd_join(args) -> int:
     if login is not None:
         state["github"] = login
     if git:
-        state.update(share="git", home_id=home_id, git_url=git_url, git_store=str(home.plan))
+        state.update(share="git", home_id=home_id, git_url=git_url, git_config=git_config, git_store=str(home.plan))
     if saved != state:
         write_json(home.join, state)
     say(f"Tell the owner this machine's key id: {group4(key_id)}")
@@ -846,7 +847,7 @@ def cmd_join(args) -> int:
     if git:
         bridge = start.bridge_pid(home)
         if bridge is None:
-            bridge = start.start_bridge(home, name, home_id, git_url, start.project_git_config(project))
+            bridge = start.start_bridge(home, name, home_id, git_url, git_config)
             say(f"Started the bridge to {git_url} (process id {bridge}).")
 
     # -- the owner's slip for this machine's helper --

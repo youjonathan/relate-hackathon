@@ -318,8 +318,12 @@ def tree(root: Path, skip=()) -> dict:
 
 def test_start_share_git_makes_the_kit_and_the_bridge_a_second_run_changes_nothing_and_stop_stops_the_bridge(world):
     passkey = passkeys.SoftwarePasskey()
+    git("config", "core.sshCommand", "ssh -o StrictHostKeyChecking=yes", cwd=world.project)   # the project's own settings
+    git("config", "http.extraHeader", "X-Token: s3cr3t-value", cwd=world.project)
     out = world.first_run(passkey)
     flat = " ".join(out.split())
+    assert "ssh command: ssh -o StrictHostKeyChecking=yes" in out and "http.extraheader: set" in out
+    assert "s3cr3t-value" not in out   # a credential or http value is never printed
     assert f"Git mode: the team's plan will travel on branches named relate/<copy> of the project's own repository, {world.url}" in flat
     assert "Started the bridge" in out and "Bridge (git):" in out
 
@@ -328,6 +332,7 @@ def test_start_share_git_makes_the_kit_and_the_bridge_a_second_run_changes_nothi
     assert state["share"] == "git" and state["git_url"] == world.url
     assert re.fullmatch(r"[0-9a-f]{24}", state["home_id"]) and state["git_store"] == str(world.home / "plan.git")
     assert PASSPHRASE not in json.dumps(state)
+    assert sorted(state["git_config"]) == ["core.sshcommand=ssh -o StrictHostKeyChecking=yes", "http.extraheader=X-Token: s3cr3t-value"]
 
     # the bridge: the kit's own Python, git mode, this copy, the owner's public key; its process id is kept
     home = start.Home(world.home)
@@ -361,8 +366,12 @@ def test_start_share_git_makes_the_kit_and_the_bridge_a_second_run_changes_nothi
     wait_for(lambda: start.pid_gone(pid), "the bridge to be gone", timeout=30)
     assert start.bridge_pid(home) is None
     world.plant_branch(OWNER_COPY, "relate-home someotherhome1234")   # one junk commit must not stop a rerun
+    git("config", "http.extraHeader", "X-Token: changed-later", cwd=world.project)   # the project's settings move on
     code, again = world.run().finish(timeout=120)   # nobody types: a prompt would hang here
     assert code == 0 and "Started the bridge" in again and "claimed" not in again, again
+    assert "git settings for reaching its remote changed since the first run (http.extraheader)" in " ".join(again.split())
+    assert "changed-later" not in again and "s3cr3t-value" not in again   # no value is printed
+    assert "changed-later" not in start.command_of(start.bridge_pid(home))   # the kept settings are used, not the new ones
     new = start.bridge_pid(home)
     assert new is not None and new != pid and start.page_pid(home) == page_pid and start.up_pid(home.copy) == up_pid
     assert json.loads((world.home / "start.json").read_text()) == state
@@ -603,3 +612,31 @@ def test_two_addresses_are_the_same_repo_by_owner_and_name_and_differing_hosts_a
     assert r(https, "https://github.com/team/other-repo.git") == r(https, "git@github.com:other/pantry-weekend.git") == "different"
     assert r(https, "not an address") == r("", https) == "different"
     assert r("file:///a/b/remote.git", "/a/b/remote") == "same"   # local paths: by the folder
+
+
+def test_the_git_settings_are_shown_in_plain_words_once_and_credentials_and_http_values_never(capsys):
+    items = ["core.sshcommand=ssh -i /k/key", "url.file:///v/.insteadof=alias:", "url.file:///w/.pushinsteadof=push:",
+             "credential.helper=store-secret", "http.extraheader=X-Token: s3cr3t"]
+    shown = "\n".join(start.describe_git_config(items))
+    assert "ssh command: ssh -i /k/key" in shown and "address rewrite: file:///v/ replaces alias:" in shown
+    assert "address rewrite (push): file:///w/ replaces push:" in shown
+    assert "credential.helper: set" in shown and "http.extraheader: set" in shown
+    assert "store-secret" not in shown and "s3cr3t" not in shown
+
+
+def test_a_later_run_keeps_the_first_runs_settings_and_notes_a_change_without_printing_values(tmp_path, capsys):
+    project = tmp_path / "p"
+    project.mkdir()
+    git("init", "-q", "-b", "main", cwd=project)
+    git("config", "http.extraHeader", "X-Token: first", cwd=project)
+    kept = start.git_settings_step(project, None)   # the first run reads, shows and returns them to be kept
+    assert kept == ["http.extraheader=X-Token: first"]
+    out = capsys.readouterr().out
+    assert "http.extraheader: set" in out and "first" not in out.replace("the first run", "")
+    assert start.git_settings_step(project, {"git_config": kept}) == kept and capsys.readouterr().out == ""   # unchanged: silent
+    git("config", "http.extraHeader", "X-Token: second", cwd=project)
+    git("config", "core.sshCommand", "ssh -x", cwd=project)
+    assert start.git_settings_step(project, {"git_config": kept}) == kept   # the kept ones, not the new
+    out = " ".join(capsys.readouterr().out.split())
+    assert "changed since the first run (core.sshcommand, http.extraheader)" in out and "second" not in out and "ssh -x" not in out
+    assert start.git_settings_step(project, {}) == ["core.sshcommand=ssh -x", "http.extraheader=X-Token: second"]   # an older kit with none kept reads them now

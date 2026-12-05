@@ -136,6 +136,9 @@ def test_start_share_git_then_a_teammates_join_both_slips_travel_by_the_branches
     assert joiner_bridge is not None and f"--mine {NEW_COPY}" in start.command_of(joiner_bridge)
     assert f"git:{world.joiner_url}" in start.command_of(joiner_bridge)   # not the owner's form of the address
     assert f"--git-config url.file://{world.base}/via/.insteadof=alias:" in start.command_of(joiner_bridge)
+    pair = f"url.file://{world.base}/via/.insteadof=alias:"
+    assert joiner_state["git_config"] == [pair]   # read once at the first join, kept beside the address
+    assert f"address rewrite: file://{world.base}/via/ replaces alias:" in jn.seen
 
     # the owner reads the request through the bridge (no stand-in), compares the key id and says yes
     inv.expect("Does it? (yes/no)", timeout=240)
