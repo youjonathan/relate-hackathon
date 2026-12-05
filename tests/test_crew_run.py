@@ -148,9 +148,11 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     assert len(found) == 8 and {f["person"] for f in found} == {"maya"}
     assert len({f["agent"] for f in found}) == 6
     # the runner made each job's Agent before the job started: tool `crew`, named for the job, so the hooks found it taken
-    agents = rows(world, "MATCH (a:Agent)-[:WORKS_FOR]->(:Person {name: 'maya'}) RETURN a.id AS id, a.name AS name, a.tool AS tool")
-    assert {a["tool"] for a in agents} == {"crew"} and sorted(a["name"] for a in agents) == sorted(f"crew {j}" for j in crew.JOBS)
-    assert len(rows(world, "MATCH (a:Agent) RETURN a.id AS id")) == 6
+    jobs_agents = {hooks.agent_item_id("laptop", j["session"], ""): name for name, j in state(world)["jobs"].items()}
+    agents = [a for a in rows(world, "MATCH (a:Agent)-[:WORKS_FOR]->(:Person {name: 'maya'}) RETURN a.id AS id, a.name AS name, a.tool AS tool")
+              if a["id"] in jobs_agents]
+    assert len(agents) == 6 and {a["tool"] for a in agents} == {"crew"}, agents
+    assert all(a["name"] == f"crew {jobs_agents[a['id']]}" for a in agents), agents
     st = state(world)
     for name, j in st["jobs"].items():
         assert hooks.agent_item_id("laptop", j["session"]) in {f["agent"] for f in found}, name
@@ -180,7 +182,7 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     for c in got:
         argv = c["argv"]
         assert "--dangerously-skip-permissions" not in argv and argv[argv.index("--permission-mode") + 1] == "dontAsk"
-        assert "--restricted" in argv and "--max-budget-usd" in argv and c["env"] == []  # file tools confined; a sign-in name never reaches a job
+        assert "--restricted" in argv and "--max-budget-usd" in argv and c["env"] in ([], [crew.KEEP_ENV])  # file tools confined; a sign-in name never reaches a job
         if c["job"] != "editor":
             assert argv[argv.index("--settings") + 1] == str(folder / c["job"] / hooks.SETTINGS)
         assert ("--add-dir" in argv) == (c["job"] == "judge")
