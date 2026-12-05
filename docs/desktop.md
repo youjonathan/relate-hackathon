@@ -1,0 +1,94 @@
+# The desktop app: install guide
+
+This installs the Relate desktop app on a Mac. It is optional: the browser way in the README ("Setup and run", then `./start`) does everything the app does today. The app is built on your own Mac from this project's files, so macOS shows no "unidentified developer" warning.
+
+You need: a Mac (macOS 13 or newer, and macOS 13.5 or newer if the Mac has no Node.js 22.12 or newer of its own, because the Node.js the script downloads needs it; it was run on macOS 26.6.2 only), an internet connection, and about 2 GB of free space. You do not need to know how to code. No password is asked.
+
+## Install, step by step
+
+1. **Open Terminal.** Press the Command key and the space bar together, type `Terminal`, and press Return. A window with a line of text and a blinking cursor opens. This is where you type; it is safe.
+2. **Paste this one line and press Return:**
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
+   ```
+
+   (To paste: Command and V together. This line only works once the project's page on GitHub is public. Until then, whoever sent you this guide gives you the project's folder: in Terminal type `bash ` (with a space after it), drag the folder's `install.sh` file into the Terminal window, and press Return. The script then uses that folder as it is, so nothing is downloaded from GitHub and no GitHub password is asked.)
+3. **Watch the lines scroll by.** The script prints "Step 1 of 9" and so on, each with a plain sentence of what it is doing and how many seconds have passed. You do not type anything. In steps 3 to 8 no window and no password appears.
+4. **A window from macOS may appear, only if your Mac does not have git yet** (git is a tool that downloads the project's files). It says it needs the command line developer tools. Click **Install**, then **Agree**, and wait: it takes several minutes. The Terminal window waits for it (up to 30 minutes) and carries on by itself. Most Macs that have been used for anything else already have it, and then no window appears.
+5. **Wait.** The slow parts are the downloads and the build. Nothing needs a click. If the Terminal window looks stuck for a minute or two during "Building the app", it is working.
+6. **Read the last lines.** They say "The app is at ..." with the place. If a line starts with "Stopped:", it says what went wrong and what to do (usually: check the internet and paste the same line again).
+7. **Open the app.** Open the Applications folder (in Finder: Go, then Applications; or press Command and space and type the app's name). The app is named after the project (today `relate-hackathon`). Double-click it. macOS shows no warning, because the app was made on this Mac and not downloaded.
+
+If the Applications folder is not writable for your user (a Mac set up as a "standard" user), the app goes into a folder called Applications inside your home folder instead, and the last line says where.
+
+### How long it takes
+
+Measured on one Mac with a fast connection and git already there, on a fresh home folder: 36 seconds in all (the project 1 s, uv 2 s, Python and `./setup` 10 s, Node.js 5 s, the building blocks and the build 18 s, the copy under 1 s). Run a second time it took 13 seconds and replaced the app. If the developer tools window (step 4) appears, add several minutes (an estimate, not measured). A slow connection adds more.
+
+### Prompts you may see
+
+- The macOS developer tools window (step 4): only if git is missing. Click Install, then Agree.
+- No password prompt. The script never uses `sudo` and writes nothing outside the places listed under "Remove" below.
+- No window and no password appears in steps 3 to 8 (the project, uv, Python, Node.js, the build, the copy).
+
+## After installing
+
+The app shows the team's page for a project that is already running on this Mac. To start one, open Terminal. `./start` and `join` run inside your own project's folder (the folder your AI helpers work in), by the path of the script in `~/Relate`. First get Terminal into your project folder: type `cd ` (with a space after it), drag your project folder from Finder onto the Terminal window (it types the folder's path), and press Return.
+
+- **The owner of the project** (the person who started it) then pastes this and presses Return. It opens the team's page in your browser and keeps it running:
+
+  ```
+  ~/Relate/start
+  ```
+- **A teammate** does the same `cd ` and drag into their own copy of the project's folder, then pastes the `join` line the owner sent. It has the form `~/Relate/join CODE`, with the owner's code in place of `CODE` (paste exactly what was sent). The app then also opens the copy `join` made; it is read-only there for now.
+
+(If you installed from a folder you were given instead of `~/Relate`, type that folder's path in place of `~/Relate`.)
+
+To sign a change, use the browser page that `./start` opened. Your passkey (the fingerprint or the Mac's lock sign-in) is tied to that page's address, so signing does not work inside the app yet; signing in with GitHub inside the app comes later. The app's own how-to, for people who code, is `desktop/README.md`.
+
+## Update
+
+Paste the same line again. It updates the project in `~/Relate`, rebuilds the app and replaces the old one; nothing else changes. Quit the app first if it is open. If you changed files in `~/Relate` yourself, the script stops and says so rather than overwrite them. If you installed from a folder you were given, update that folder yourself (`git pull` in it), then run `bash install.sh` from it again.
+
+## Remove
+
+1. Quit the app, then drag it from Applications to the Trash.
+2. Drag the folder `Relate` in your home folder to the Trash (or the folder you installed from). That removes the project, its Python packages, the Node.js copy the script downloaded, and the build's caches (npm, Electron and uv's, all under its `.tools` folder).
+3. Your team's data is kept outside both (under `~/.local/share/relate-hackathon`, made by `./start`), so removing the app does not touch it.
+4. The script also put a few things outside the project and outside Applications. To remove exactly those, paste this in Terminal:
+
+   ```
+   rm -f ~/.local/bin/uv ~/.local/bin/uvx ~/.local/bin/python3.12
+   rm -rf ~/.local/share/uv/python ~/.config/uv/uv-receipt.json
+   ```
+
+   Do this only if the script installed uv for you (the step 4 line said "Installing uv"). If it said "uv is already there", uv was yours and these lines would remove things that are not the script's; skip this step. Nothing of Electron or the npm cache is outside the project folder.
+
+## For people who code: what `install.sh` does
+
+It refuses, with one line, a folder that is a git worktree or whose `.venv` or `.tools` is a link. Run it with `curl ... | bash` or from a clone with `bash install.sh [--dry] [--stop-after N]`. Run as a file from inside a git checkout of this project with `RELATE_DIR` not set, it uses that checkout as `RELATE_DIR`: step 3 downloads nothing, fetches nothing and moves nothing (so a private repository asks no password), and a checkout with local changes is built as it is, with a line saying so. `--dry` prints every step and does nothing. `--stop-after N` stops after step N (for trying the first steps without the build). It never uses `sudo`.
+
+1. Checks this is macOS 13 or newer on arm64 or x86_64; on macOS 13.0 to 13.4 with no Node 22.12 or newer on the PATH it stops, because Node 24 needs macOS 13.5.
+2. git: if `xcode-select -p` or `git --version` fails, runs `xcode-select --install` and checks every 10 seconds, for up to 30 minutes.
+3. The project: in a local checkout (above) uses it as it is. Otherwise clones into `RELATE_DIR` if absent. If present and its `origin` is `RELATE_REPO_URL`, fetches and fast-forwards to `RELATE_REF`, refusing if tracked files have local changes (untracked files such as build output do not count). If present and not this repo, stops.
+4. uv: if none is on the PATH or in `~/.local/bin`, installs Astral's with its official installer (`UV_NO_MODIFY_PATH=1`, so your shell files are left alone).
+5. `uv python install 3.12` (uv's output goes to `RELATE_DIR/.tools/uv.log`, named if it fails), then `./setup` in `RELATE_DIR`. `./setup` uses `--no-python-downloads`, and finds uv's own Python 3.12 because uv looks in its own folder first.
+6. Node: uses `node` on the PATH if it is 22.12 or newer (with `npm`; Electron 45 and its packager need `node >= 22.12.0`). Otherwise downloads the pinned Node.js release (v24.23.0, the 24 LTS line) for this Mac from nodejs.org, checks it against that release's `SHASUMS256.txt`, and unpacks it into `RELATE_DIR/.tools/node/`, for the build only. A mismatch deletes the download and leaves nothing unpacked.
+7. Build, with `npm_config_cache` and `electron_config_cache` set to folders under `RELATE_DIR/.tools/` (and `UV_CACHE_DIR` to `RELATE_DIR/.tools/uv-cache` for steps 4 and 5): `npm --prefix desktop ci`, then `npm --prefix desktop run build`, expecting exactly one `*.app` in `desktop/out/`. It deletes the old `desktop/out/` first. If the checked-out version has no `desktop/`, it stops.
+8. Copies the app into `RELATE_APPS_DIR` with `ditto` (to a temporary name, then renames it). An app of the same name is replaced only if its bundle id (`local.<name>.desktop`) is the built app's; otherwise it stops.
+9. Prints where the app is and the total time.
+
+It writes only in `RELATE_DIR` (including `.tools/` with Node, the npm, Electron and uv caches and `uv.log`), `RELATE_APPS_DIR`, `~/.local/bin` (uv, and the `python3.12` link `uv python install` makes there), and uv's own folders (`~/.local/share/uv/python`, `~/.config/uv/uv-receipt.json`). The build's npm, Electron and uv caches are in `RELATE_DIR/.tools/`; nothing of Electron is outside.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `RELATE_REPO_URL` | `https://github.com/youjonathan/relate-hackathon.git` | where the project comes from |
+| `RELATE_REF` | `main` | branch, tag or commit to build |
+| `RELATE_DIR` | `$HOME/Relate` | where the project goes |
+| `RELATE_APPS_DIR` | `/Applications` if writable, else `$HOME/Applications` | where the app goes |
+| `RELATE_NODE_DIST` | `https://nodejs.org/dist` | where Node's releases are read from (tests) |
+| `RELATE_NODE_VERSION` | `v24.23.0` | the Node release to download (tests) |
+| `RELATE_CLT_POLL` | `10` | seconds between looks for git (tests) |
+
+Tests: `.venv/bin/python -m pytest -m quick tests/test_install_sh.py`. They run in a temporary `HOME` and download nothing.
