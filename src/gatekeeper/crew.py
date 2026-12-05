@@ -47,6 +47,8 @@ CHECK_FOUND_MAX = 300   # a Check's `found` and `proof`, and a Card's question, 
 CHECK_PROOF_MAX = 500
 CARD_QUESTION_MAX = 300
 EDITOR_SECONDS = 300.0  # the editor's own time limit: after it the editor is stopped by its process id
+EDITOR_RESERVE_SHARE = 0.1  # a tenth of the cap is kept for the editor from the start, and never handed to the jobs
+EDITOR_RESERVE_MIN_USD = 0.10  # ...but at least this much
 MIN_CALL_USD = 0.01  # the least a call is given; a round that cannot give every active job this does not start
 MIN_ROUND_SECONDS = 10.0  # a round with less of the time box left than this does not start
 
@@ -475,6 +477,11 @@ def render_prompt(job: str, round_no: int, rounds: int, ctx: dict, pages: dict, 
     return f"Job: {job}\nRound: {round_no} of {rounds}\n\n{body}"
 
 
+def editor_reserve(cap_usd: float) -> float:
+    """What the editor keeps of the cap from the start: a tenth, at least ten cents, never more than the cap."""
+    return round(min(cap_usd, max(cap_usd * EDITOR_RESERVE_SHARE, EDITOR_RESERVE_MIN_USD)), 4)
+
+
 def split_budget(left: float, calls: int) -> float:
     """What each of `calls` calls may spend of `left` dollars: an equal share rounded down to the cent, so the
     shares never add up to more than `left`. 0.0 when a share would be under MIN_CALL_USD."""
@@ -865,6 +872,11 @@ class Runner:
                 d["ended_at"] = now_iso()
         self.state.update(fill)
 
+    @property
+    def jobs_cap(self) -> float:
+        """The part of the cap the jobs may spend: the cap less the editor's reserve."""
+        return max(self.rules["cap_usd"] - editor_reserve(self.rules["cap_usd"]), 0.0)
+
     # -- one call of one job
     def count_cost(self, j: Job, call: Call, stopped: bool = False) -> None:
         """A call with a real `total_cost_usd` counts that figure; a call stopped by the time box, the cap or a person
@@ -874,7 +886,7 @@ class Runner:
             cost = j.budget if stopped else self.rules["cap_usd"] / 20
         j.cost += cost
         self.cost += cost
-        if self.cost >= self.rules["cap_usd"]:
+        if self.cost >= self.jobs_cap:
             self.set_reason(USAGE_CAP)
 
     def start_call(self, j: Job, budget: float) -> None:
@@ -923,7 +935,7 @@ class Runner:
 
     def run_round(self) -> None:
         active = [j for j in self.jobs if not j.sits_out]
-        budget = split_budget(self.rules["cap_usd"] - self.cost, len(active))  # in total never more than what is left
+        budget = split_budget(self.jobs_cap - self.cost, len(active))  # in total never more than what is left for the jobs
         for j in active:
             self.start_call(j, budget)
         self.publish()
@@ -974,7 +986,7 @@ class Runner:
         elif self.t0 + self.rules["minutes"] * 60 - time.monotonic() < min(MIN_ROUND_SECONDS, self.rules["minutes"] * 30):
             # less than MIN_ROUND_SECONDS (or half a time box shorter than that) left: the box would end the round at once
             self.set_reason(TIME_BOX)
-        elif split_budget(self.rules["cap_usd"] - self.cost, active) == 0.0:
+        elif split_budget(self.jobs_cap - self.cost, active) == 0.0:
             self.set_reason(USAGE_CAP)
 
     # -- what the judge checked and asks
@@ -1071,7 +1083,7 @@ class Runner:
         prompt = (PROMPTS / "editor.md").read_text(encoding="utf-8").replace("{{STOPPED}}", str(self.reason)).replace(
             "{{INPUT_FILE}}", str(input_path))
         prompt = f"Job: editor\nRound: 1 of 1\n\n{prompt}"
-        left = round(self.rules["cap_usd"] - self.cost, 4)
+        left = round(editor_reserve(self.rules["cap_usd"]) + max(self.jobs_cap - self.cost, 0.0), 4)  # the reserve plus what the jobs left
         capped = left < MIN_CALL_USD  # nothing (or under a cent) is left: the runner writes the report itself
         argv = tools_argv(self.opts["claude"], prompt, model=self.rules["model"], session="", resume=False, budget=left, read_only=True)
         call = Call(argv, input_path.parent, input_path.parent / "transcript.jsonl", input_path.parent / "stderr")

@@ -20,7 +20,10 @@ from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, con
 
 SESSION_B = "33333333-aaaa-bbbb-cccc-444444444444"
 STATEMENT = ("Something read for this project (a page, a thread, a talk, another team's entry) is saved for "
-             "the whole team as a research note, with what it supports, contradicts or concerns, by running: ")
+             "the whole team as a research note, with what it supports, contradicts or concerns, by running the "
+             "command below. Pasted or copied text is saved to a file first and the file passed with --text-file FILE; "
+             "for a web page, its web address goes in --address URL instead of --text-file. An --address is a web "
+             "address or a short label, never an id: ")
 
 
 def notes(world):
@@ -131,7 +134,7 @@ def test_the_statement_is_given_at_session_start_only_and_the_command_runs_as_wr
     out, _, _ = hook(world, "SessionStart", "tell", session=SESSION_B, extra={"source": "startup"})
     line = statement_lines(context(out))[0]
     command = line[len(STATEMENT):].replace('"title"', '"From the context"').replace('"one-line summary"', '"read"') \
-        .replace("ADDRESS", "https://example.org/x").replace("--supports ID", f"--supports {CHOICE_MATCH}")
+        .replace("--text-file FILE", "--address https://example.org/x").replace("--supports ID", f"--supports {CHOICE_MATCH}")
     done = subprocess.run(command, shell=True, capture_output=True, text=True, cwd=folder_of(world), env=ENV, timeout=120)
     assert done.returncode == 0, done.stderr
     [row] = notes(world)
@@ -155,7 +158,7 @@ def test_an_inner_helper_is_given_the_statement_and_its_note_records_under_the_s
     assert f"--session {SESSION} " in line
     done = subprocess.run(
         line[len(STATEMENT):].replace('"title"', '"By an inner helper"').replace('"one-line summary"', '"s"')
-        .replace("ADDRESS", "x").replace("--supports ID", f"--supports {CHOICE_MATCH}"),
+        .replace("--text-file FILE", "--address x").replace("--supports ID", f"--supports {CHOICE_MATCH}"),
         shell=True, capture_output=True, text=True, cwd=folder_of(world), env=ENV, timeout=120)
     assert done.returncode == 0, done.stderr
     assert rows(world, "MATCH (a:Agent {id: $a})-[:NOTED]->(:ResearchNote) RETURN a.id AS id",
@@ -330,3 +333,10 @@ def test_in_stop_mode_a_helper_that_carries_on_may_run_the_stated_command(world,
     # the sentence, run for real from the guard's own answer, records the note
     done = note_cmd(world, "note", "--title", "T", "--summary", "S", "--address", "a")
     assert done.returncode == 0, done.stderr
+
+
+def test_the_statement_shows_the_pasted_text_form_first_and_the_web_address_form(world, ups):
+    _, out = started(world, ups, "tell")[:2]
+    [line] = statement_lines(context(out))
+    assert line.index("--text-file FILE") < line.index("--address URL")
+    assert "never an id" in line and line.endswith("--text-file FILE --supports ID")

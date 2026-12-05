@@ -468,7 +468,7 @@ def test_no_round_starts_that_the_cap_or_the_time_box_would_end_at_once():
     r = bare_runner(cap=0.5, cost=0.49)  # two jobs need at least 0.02
     r.decide()
     assert r.reason == crew.USAGE_CAP
-    r = bare_runner(cap=0.5, cost=0.4)
+    r = bare_runner(cap=0.5, cost=0.3)
     r.decide()
     assert r.reason is None
     r = bare_runner(cap=10, minutes=1.0, spent=55.0)  # 5 seconds of a minute left, under the ten a round needs
