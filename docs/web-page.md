@@ -1,0 +1,55 @@
+# The page judges open in a browser
+
+A web page, `web/index.html`, that shows the saved example (and any other saved session listed for it) with nothing to install. Relate runs inside the page: Relate 1.3.0's WebAssembly build, the same version as the pinned `relate` program, vendored in `web/vendor/relate-wasm/` (`SOURCE.md` there names the package, its npm integrity and the sha256 of each file). The app's own screens (Product, the page for one change, AI helpers, the Graph) read their answers from that database, and a time control moves through the session.
+
+## Why it replays statements
+
+The browser build opens only an in-memory store or one kept by the browser. It cannot open `demo/store/graph`, a `.rl` file or a web address, and the `relate` program cannot write a store out as statements. So `src/gatekeeper/webreplay.py` plays a saved session the way `demo/store/make_store.py` does and records every write the gatekeeper commits to one copy's store, as Cypher statements, in order. The page runs those statements, in that order, into an empty in-memory database. Nothing is fetched from anywhere but the page's own folder; the app's typeface link to Google Fonts is the one exception, as in the app.
+
+## How it works, with the example
+
+1. A judge opens the page. It loads Relate's WebAssembly build and `web/sessions/example/replay.json`: the example's steps (each signed record as the `maya` copy took it in, with the statements the gatekeeper ran for it, the copy's log line, and the time).
+2. The page stands a few seconds before the newest signed change, Maya's version 2, with the database filled by every step up to there.
+3. It then plays through the change by itself. The Graph's light runs out from Maya's change; each helper's line lights as that helper hears; `theo-codex-1` turns amber after 30 seconds and lights when it hears six minutes later (played fast, as quiet stretches run about 40 times faster than real time, and the stretch from 30 seconds before to 60 seconds after a signed change runs at real time). The opening play starts once the tab is visible, so a tab opened in the background does not play to the end unseen. The page stops at the end.
+4. Each screen the judge visits asks the same routes the app asks (`/api/changes`, `/api/helpers`, `/api/graph` and the rest). `web/shim.js` answers them in the page instead of a server, from `web/answers/`, which are ports of `pagedata.py`, `sorting.py`, `labels.py` and `eventstate.py` that read the in-browser database. The change page sorts the helpers into Stopped, Warned and Carried on, and says "built before it heard" where the records say so.
+5. The control bar shows the session's title and note, a session switch, a time slider with step back, step forward and Play. Moving the slider forward runs the steps between; moving it back resets the database and runs the steps from the start. After a jump the slider shows a veil for up to about 2 seconds while the app's screens catch up with the new state.
+6. The Queries drawer runs the five queries of [look-at-the-graph.md](look-at-the-graph.md), on the shown session's newest change, with one click each, and any Cypher typed in its box, with the results as a table. Reset replays the session from the start, which undoes anything a judge wrote there.
+
+`web/queries.json` holds the Cypher texts the answers run, exported from the Python modules (`pagedata`, `sorting`, `eventstate` and `researchstate`), so Python and the page share one source. The page for one change carries the research notes it cites (`based_on`) and the notes helpers linked to it, read from the same database by a port of `researchstate.py`.
+
+## What it does not do
+
+It shows a saved session. Signing and writing are not in it: New change, Notes, Demo and Event are not shown, and a write the page is asked for answers that the app on your laptop is needed (`./try`, `./start`). Nothing the page does reaches a store on disk or another copy. In the saved example the helpers are scripted records, as everywhere else ([evidence.md](evidence.md)).
+
+## Open it
+
+Once the repo is public and GitHub Pages is switched on (Pages serves the repo's top folder from `main`; `.nojekyll` makes it serve every file as it is): `https://youjonathan.github.io/relate-hackathon/web/`.
+
+On your own machine, from the repo's top folder:
+
+```
+python3 -m http.server 8000
+```
+
+then open `http://localhost:8000/web/`. Any free port works. Browsers refuse WebAssembly from a `file://` page, so the folder has to be served. Stop the server with Ctrl-C.
+
+## Add or remake a session
+
+The page lists the sessions in `web/sessions/index.json` and opens its `default` (or the one in the address, `?session=<name>`). To add a saved session, for example the real one in `demo/sessions/real/`:
+
+```
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.webreplay add --session demo/sessions/real --copy <the Mac's copy name> --title "<title>" --default
+```
+
+`--name` sets the page's name for it (the session folder's name otherwise), `--default` makes it the one the page opens. Then commit `web/sessions/`.
+
+- `make` remakes every listed session and `web/queries.json`.
+- `check` writes nothing and says which of those files are stale.
+
+Whenever `demo/sessions/example/` (or another listed session) changes, run `make` and commit `web/sessions/`, as for the committed store; `tests/test_webreplay.py` fails until you do. Running the exporter twice gives byte-identical files. No private key appears in a replay.
+
+## How it is checked
+
+- The replay rebuilds exactly the played copy's graph (`demo/store/make_store.py`'s dump), with the Python client and with the vendored WebAssembly build in `node`; for the example, also the committed `demo/store/graph`. `tests/test_webreplay.py`.
+- The page's answers equal the Python page server's, at the end of the session and at a point between the signing of version 2 and the last helper hearing it: `tests/test_web_answers.py` (the screens' answers) and `tests/test_web_event.py` (the event). These run in `node` and skip where there is none, as on Modal, so run them on the Mac. A change to `pagedata.py`, `sorting.py`, `labels.py`, `eventstate.py` or `demostate.py` has to be mirrored in `web/answers/`.
+- The page itself, in a headless browser: `/opt/miniconda3/bin/python tools/web-check/check.py OUT_DIR` loads it from a static server, visits each screen, moves the slider, runs each query, switches sessions, checks the shim's answers and counts any console error as a failure (`tools/web-check/README.md`).

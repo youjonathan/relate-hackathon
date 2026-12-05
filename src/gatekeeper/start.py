@@ -20,6 +20,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -967,18 +968,85 @@ def hook_rows(project: Path):
     return [hooks.status_of(f) for f in hooks.worktrees(project)]
 
 
-def hooks_in_place(rows, copy_root: Path, person: str, mode: str) -> bool:
-    return all(r["installed"] and r.get("copy") == str(copy_root) and r.get("person") == person
-               and r.get("mode") == mode for r in rows)
+def hooks_in_place(rows, copy_root: Path, person: str, mode: str, codex: bool = False) -> bool:
+    """Every working folder holds our Claude Code entries as asked; with `codex`, our Codex entries too."""
+    def fits(r) -> bool:
+        return bool(r["installed"] and r.get("copy") == str(copy_root) and r.get("person") == person
+                    and r.get("mode") == mode)
+    return all(fits(r) and (not codex or fits(r.get("codex") or {})) for r in rows)
 
 
-def install_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
+def install_hooks(project: Path, copy_root: Path, person: str, mode: str, codex: bool = False) -> None:
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = hooks.main(["install", str(project), "--copy", str(copy_root), "--person", person,
-                           "--mode", mode])
+                           "--mode", mode, *(["--codex"] if codex else [])])
     if code != 0:
         raise StartError(f"the hooks were not installed: {err.getvalue().strip() or out.getvalue().strip()}")
+    for line in out.getvalue().splitlines():   # the routine lines are summed up by the run; a warning is passed on
+        if line.strip() and "hooks installed (" not in line and not line.startswith("installed in ") \
+                and line != hooks.CODEX_APPROVE:
+            say(line)
+
+
+CODEX_PROGRAM = "codex"
+CODEX_COMMAND = re.compile(r"(?:\A|[/\s])codex(?:\.(?:js|mjs|cjs|ts))?(?:\s|\Z)")
+
+
+def codex_found(project: Path) -> str | None:
+    """A short reason when Codex is found in the project, else None: a `.codex` folder in a working
+    folder, our Codex hooks already installed in one, or a Codex process working in one (best effort and
+    read-only, as the helper check is)."""
+    folders = hooks.worktrees(project)
+    for r in hook_rows(project):
+        if (r.get("codex") or {}).get("installed"):
+            return f"the Codex hooks are already installed in {r['folder']}"
+    for f in folders:
+        if (f / hooks.CODEX_SETTINGS.parent).is_dir():
+            return f"a .codex folder in {f}"
+    if shutil.which(CODEX_PROGRAM) is None:   # no codex program here: no process to look for, and no scan
+        return None
+    mine = {os.getpid(), os.getppid()}
+    for pid, name, cmd in processes_in(folders) or []:
+        if pid not in mine and looks_like_helper(cmd, name) and (
+                name == CODEX_PROGRAM or CODEX_COMMAND.search(cmd.split(" -", 1)[0])):
+            return f"a Codex process, id {pid}, is working in this project"
+    return None
+
+
+def codex_hooks_wanted(project: Path, home: Home, state: dict, person: str, mode: str) -> bool:
+    """Whether the Codex hooks are wanted: the answer kept in `state["codex_hooks"]` ("yes" or "no"), asked
+    once when Codex is found in the project and there is none yet. Without a terminal it asks nothing and
+    keeps nothing, and prints the command to do it by hand."""
+    if state.get("codex_hooks"):
+        return state["codex_hooks"] == "yes"
+    why = codex_found(project)
+    if why is None:
+        return False
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        say(f"Not asked (no terminal): Codex was found in this project ({why}). To install the hooks for "
+            f"Codex too, run: python -m gatekeeper.hooks install {shlex.quote(str(project))} --copy "
+            f"{shlex.quote(str(home.copy))} --person {shlex.quote(person)} --mode {mode} --codex")
+        return False
+    answer = ask(f"Codex was found in this project ({why}). Install the hooks for Codex too, so Codex helpers "
+                 "hear a signed change at their next step? (yes/no) ")
+    state["codex_hooks"] = "yes" if answer.lower() in ("yes", "y") else "no"
+    write_json(home.state, state)
+    return state["codex_hooks"] == "yes"
+
+
+def hooks_step(project: Path, home: Home, state: dict, person: str, mode: str) -> list:
+    """The run's hooks step: Claude Code's entries (and Codex's when wanted) installed where they are
+    not in place. The rows are returned."""
+    codex = codex_hooks_wanted(project, home, state, person, mode)
+    rows = hook_rows(project)
+    if not hooks_in_place(rows, home.copy, person, mode, codex):
+        install_hooks(project, home.copy, person, mode, codex)
+        rows = hook_rows(project)
+        say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
+        if codex:
+            say(hooks.CODEX_APPROVE)
+    return rows
 
 
 # ---- the standing sentence that makes a helper say a signed change back ---------------------------------------
@@ -1002,15 +1070,15 @@ SENTENCES = (
      "to make helpers save what they read as research notes"))
 
 
-def offer_sentences(project: Path, state: dict, which=SENTENCES) -> bool:
+def offer_sentences(project: Path, state: dict, which=SENTENCES, filename: str = "CLAUDE.md", suffix: str = "") -> bool:
     """Once per project and sentence (each answer kept in `state` under its key: "added", "declined" or
     "present"): show the standing sentences not yet answered and ask once to put them in the project's
-    `CLAUDE.md`. Only yes or y adds them, each as its own paragraph, touching nothing else. True when
+    `filename` (`CLAUDE.md`, or Codex's `AGENTS.md` with `suffix` "_agents" on the keys). Only yes or y adds them, each as its own paragraph, touching nothing else. True when
     `state` changed. Needs a terminal to ask; without one it asks nothing and keeps nothing."""
-    todo = [item for item in which if not state.get(item[0])]
+    todo = [item for item in which if not state.get(item[0] + suffix)]
     if not todo:
         return False
-    path = project / "CLAUDE.md"
+    path = project / filename
     try:
         text = path.read_bytes().decode("utf-8") if path.exists() else None
     except (OSError, UnicodeDecodeError):
@@ -1021,9 +1089,9 @@ def offer_sentences(project: Path, state: dict, which=SENTENCES) -> bool:
     changed = False
     for key, sentence, *_ in list(todo):
         if text is not None and sentence in flat:   # wrapped or spaced differently by hand
-            state[key] = "present"
+            state[key + suffix] = "present"
             changed = True
-    todo = [item for item in todo if not state.get(item[0])]
+    todo = [item for item in todo if not state.get(item[0] + suffix)]
     if not todo:
         return changed
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -1038,7 +1106,7 @@ def offer_sentences(project: Path, state: dict, which=SENTENCES) -> bool:
     verb = f"Add {what} to" if text is not None else f"Create the file and add {what} to"
     if ask(f"{verb} {path}? (yes/no) ").lower() not in ("yes", "y"):
         for key, *_ in todo:
-            state[key] = "declined"
+            state[key + suffix] = "declined"
         say(f"Nothing was added. To add {'them' if many else 'it'} by hand later, put "
             f"{'those sentences' if many else 'that sentence'} in {path} as {'their own paragraphs' if many else 'its own paragraph'}.")
         return True
@@ -1055,15 +1123,16 @@ def offer_sentences(project: Path, state: dict, which=SENTENCES) -> bool:
     except OSError as e:
         raise StartError(f"could not write {path}: {e}; the {'sentences were' if many else 'sentence was'} not added") from None
     for key, *_ in todo:
-        state[key] = "added"
+        state[key + suffix] = "added"
     say(f"Added {'the sentences' if many else 'the sentence'} to {path}. That changed a file in your repo: helpers in "
         "other worktrees see it only once it is committed and in their checkout, and you commit it yourself.")
     return True
 
 
-def offer_say_back_sentence(project: Path, state: dict) -> bool:
-    """`offer_sentences` for the say-back sentence alone."""
-    return offer_sentences(project, state, SENTENCES[:1])
+def offer_say_back_sentence(project: Path, state: dict, filename: str = "CLAUDE.md",
+                            key: str = "say_back_sentence") -> bool:
+    """`offer_sentences` for the say-back sentence alone (`key` is its state key, with "_agents" for `AGENTS.md`)."""
+    return offer_sentences(project, state, SENTENCES[:1], filename, key[len("say_back_sentence"):])
 
 
 # ---- the closing words ---------------------------------------------------------------------------------
@@ -1125,6 +1194,9 @@ def closing_words(home: Home, state: dict, up: int, page: int, rows, github: str
         f"  Page server:     running, process id {page}",
         f"  The copy folder: {copy_root}",
         f"  Hooks:           {have} of {len(rows)} working folders of {state['project']}, in {state['mode']} mode",
+        *([f"  Codex hooks:     {sum(1 for r in rows if (r.get('codex') or {}).get('installed'))} of {len(rows)} "
+           "working folders; Codex runs them only after the person approves them in /hooks"]
+          if state.get("codex_hooks") == "yes" else []),
         f"  Logs:            {home.logs}",
         "",
         next_step_line(has_version(copy_root)),
@@ -1284,8 +1356,11 @@ def run(args) -> int:
              "port": port, "key": str(key_path), "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared)}
     for key, *_ in SENTENCES:
-        if saved and saved.get(key):
-            state[key] = saved[key]
+        for kept in (key, key + "_agents"):
+            if saved and saved.get(kept):
+                state[kept] = saved[kept]
+    if saved and saved.get("codex_hooks"):
+        state["codex_hooks"] = saved["codex_hooks"]
     if not copy_exists:
         make_copy(home, copy_name, pub_path)
     elif upgrade is not None:
@@ -1358,13 +1433,12 @@ def run(args) -> int:
         say(f"Started up for {helper} (process id {up}).")
 
     # -- hooks --
-    rows = hook_rows(project)
-    if not hooks_in_place(rows, home.copy, person, mode):
-        install_hooks(project, home.copy, person, mode)
-        rows = hook_rows(project)
-        say(f"Installed the hooks in {sum(1 for r in rows if r['installed'])} working folder(s).")
+    rows = hooks_step(project, home, state, person, mode)
 
-    if offer_sentences(project, state):
+    changed = offer_sentences(project, state)
+    if state.get("codex_hooks") == "yes":
+        changed = offer_sentences(project, state, SENTENCES, "AGENTS.md", "_agents") or changed
+    if changed:
         write_json(home.state, state)
 
     now = copy_mod.load_slipbook(copy)[0].current(person)

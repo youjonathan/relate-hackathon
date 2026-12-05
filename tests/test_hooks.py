@@ -476,7 +476,7 @@ def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(
     assert gone.returncode == 0, gone.stderr
     assert (repo / ".claude" / "settings.local.json").read_text() == text
     assert json.loads((other / ".claude" / "settings.local.json").read_text()) == {}  # never deleted
-    assert "0 of 2 working folders have the hooks" in cli("status", str(repo), cwd=repo).stdout
+    assert "\n0 of 2 working folders have the hooks" in "\n" + cli("status", str(repo), cwd=repo).stdout
 
 
 def test_install_refuses_a_settings_file_it_cannot_read_and_changes_nothing(world):
