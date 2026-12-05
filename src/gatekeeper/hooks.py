@@ -8,7 +8,8 @@ only when the copy's last change number has moved since it last looked. When no 
 would have recorded (`client.note`) and tells nothing. A hook that fails lets the call through.
 
 The other commands: `claim` (take a task), `install`, `uninstall` and `status` (the hook entries
-in each working folder's `.claude/settings.local.json`).
+in each working folder's `.claude/settings.local.json`, and with `--codex` its `.codex/hooks.json`).
+`run --program codex` is the same program for Codex's hooks (docs/hooks.md).
 """
 
 import argparse
@@ -34,11 +35,22 @@ MODES = ("record", "tell", "stop")
 MODULE = "gatekeeper.hooks"
 RUN_MARK = f"-m {MODULE} run"  # what marks a hook command as this program's own
 TOOL = "claude-code"
+CODEX_TOOL = "codex"
+PROGRAMS = (TOOL, CODEX_TOOL)
 CALL_WAIT = 5.0  # seconds to wait for the gatekeeper's answer
 HOOK_TIMEOUT = 30  # seconds Claude Code lets a hook run
 STATE_DIR = Path(".claude") / "relate-hooks"
 SETTINGS = Path(".claude") / "settings.local.json"
 EXCLUDES = ("/.claude/settings.local.json", "/.claude/relate-hooks/")
+CODEX_STATE_DIR = Path(".codex") / "relate-hooks"
+CODEX_SETTINGS = Path(".codex") / "hooks.json"
+CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
+CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
+PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
+PATCH_PATH = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
+CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
+                 "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
+                 "the mode, copy or person needs approving again.")
 SESSION_ENV = "RELATE_HOOKS_SESSION"
 NAME_MAX = 40  # a choice, file or task name shown to a helper is cut here
 SENTENCE_MAX = 1500  # a signed sentence longer than this is cut, and says so
@@ -145,21 +157,25 @@ def named_id(copy_dir, kind: str, value: str) -> str:
     return actions.named_item_id(kind, {field: value}, _kinds(copy_dir))
 
 
-def hook_command(copy_dir, mode: str, person: str) -> str:
-    """The shell line Claude Code runs for every hook moment."""
+def hook_command(copy_dir, mode: str, person: str, program: str = TOOL) -> str:
+    """The shell line Claude Code (or Codex, with `program`) runs for every hook moment."""
     src = Path(__file__).resolve().parents[1]
     env = [f"PYTHONPATH={shlex.quote(str(src))}", "DO_NOT_TRACK=1"]
     with contextlib.suppress(Exception):
         from .pagedata import relate_program
         env.append(f"RELATE_PROGRAM={shlex.quote(relate_program())}")
     return (" ".join(env) + f" {shlex.quote(sys.executable)} {RUN_MARK} --copy "
-            f"{shlex.quote(str(copy_dir))} --mode {mode} --person {shlex.quote(person)}")
+            f"{shlex.quote(str(copy_dir))} --mode {mode} --person {shlex.quote(person)}"
+            + (f" --program {program}" if program != TOOL else ""))
 
 
-def claim_command(copy_dir) -> str:
+def claim_command(copy_dir, session: str | None = None) -> str:
+    """The command that takes a task; with `session` (Codex has no shell variable to carry it) the
+    command names the session it records under."""
     src = Path(__file__).resolve().parents[1]
+    named = f"--session {shlex.quote(session)} " if session else ""
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} claim "
-            f"--copy {shlex.quote(str(copy_dir))} --choice PART_ID \"task title\"")
+            f"--copy {shlex.quote(str(copy_dir))} {named}--choice PART_ID \"task title\"")
 
 
 def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "SESSION_ID") -> str:
@@ -172,21 +188,47 @@ def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "S
 # ---- the state each session keeps in its working folder -------------------------------------
 
 def find_folder(start) -> Path | None:
-    """The working folder that holds `.claude/relate-hooks`, looking upward from `start`."""
+    """The working folder that holds `.claude/relate-hooks` (or `.codex/relate-hooks`), looking
+    upward from `start`."""
     p = Path(start).resolve()
     for d in (p, *p.parents):
-        if (d / STATE_DIR).is_dir():
+        if (d / STATE_DIR).is_dir() or (d / CODEX_STATE_DIR).is_dir():
             return d
     return None
+
+
+def git_top(start) -> Path:
+    """The top of the git working tree that holds `start`: the first folder upward holding a `.git`
+    file or folder (no subprocess), else `start` itself."""
+    p = Path(start).resolve()
+    for d in (p, *p.parents):
+        if (d / ".git").exists():
+            return d
+    return p
+
+
+def session_files(folder) -> list[Path]:
+    """Every session state file in the folder, in both state folders (`install.json` is not one)."""
+    return [f for d in (STATE_DIR, CODEX_STATE_DIR) for f in (Path(folder) / d).glob("*.json")
+            if f.name != "install.json"]
+
+
+def program_of(folder, session: str) -> str:
+    """Which program a session in this folder belongs to, by where its state file is; a session
+    with none yet is Claude Code's (as `claim` has always treated it)."""
+    name = f"{sha16(session)}.json"
+    if not (Path(folder) / STATE_DIR / name).exists() and (Path(folder) / CODEX_STATE_DIR / name).exists():
+        return CODEX_TOOL
+    return TOOL
 
 
 class State:
     """One session's file in the working folder: its Agents, current Work, files recorded and
     what it was told. A lock file keeps two hooks of one session from writing it at once."""
 
-    def __init__(self, folder, session_id: str):
+    def __init__(self, folder, session_id: str, state_dir: Path = STATE_DIR):
         self.folder = Path(folder)
-        self.dir = self.folder / STATE_DIR
+        self.dir = self.folder / state_dir
         self.id = sha16(session_id)
         self.path = self.dir / f"{self.id}.json"
         self.data: dict = {}
@@ -220,7 +262,7 @@ class State:
 
 
 def newest_session(folder) -> Path | None:
-    files = sorted((Path(folder) / STATE_DIR).glob("*.json"), key=lambda p: p.stat().st_mtime)
+    files = sorted(session_files(folder), key=lambda p: p.stat().st_mtime)
     return files[-1] if files else None
 
 
@@ -465,9 +507,9 @@ def deny_reason(entry: dict) -> str:
             f"For this helper: {meaning(entry)}")
 
 
-def intro_text(copy_dir, live: list, work: dict | None) -> str:
+def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None) -> str:
     lines = ["Work in this folder is recorded with a gatekeeper that keeps a shared record for the team. "
-             f"A task is recorded by running: {claim_command(copy_dir)}"]
+             f"A task is recorded by running: {claim_command(copy_dir, session)}"]
     if work:
         lines.append(f"This session's current task is {quoted(work.get('title'))}, serving the part "
                      f"{quoted(work.get('choice_title') or work.get('choice'))}.")
@@ -485,13 +527,22 @@ def intro_text(copy_dir, live: list, work: dict | None) -> str:
 class Run:
     """One hook call: its input, the copy, the mode and this session's state."""
 
-    def __init__(self, copy_dir, mode: str, person: str, data: dict):
+    def __init__(self, copy_dir, mode: str, person: str, data: dict, program: str = TOOL):
         self.copy = Path(copy_dir)
         self.mode, self.person, self.data = mode, person, data
+        self.program = program
+        self.codex = program == CODEX_TOOL
+        self.tool = CODEX_TOOL if self.codex else TOOL
+        self.state_dir = CODEX_STATE_DIR if self.codex else STATE_DIR
         self.event = data.get("hook_event_name")
         self.session = str(data.get("session_id") or "")
         self.inner = str(data.get("agent_id") or "")
-        self.folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()).resolve()
+        if self.codex:  # no CLAUDE_PROJECT_DIR: the top of the git tree that holds the session's cwd
+            self.cwd = Path(data.get("cwd") or os.getcwd()).resolve()
+            self.folder = git_top(self.cwd)
+        else:
+            self.folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()).resolve()
+            self.cwd = self.folder
         self.gate = Gate(self.copy)
         self.copy_name = client.copy_name(self.copy) or "copy"
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
@@ -509,7 +560,7 @@ class Run:
         ag.setdefault("id", self.agent_id)
         if not ag.get("registered"):
             request = {"action": "add_item", "kind": "Agent", "item_id": self.agent_id,
-                       "fields": {"name": self.agent_name, "tool": TOOL}}
+                       "fields": {"name": self.agent_name, "tool": self.tool}}
             outcome = self.gate.submit(request, note=False)
             if settled(outcome) or (outcome and "taken" in outcome.get("reason", "")):
                 ag["registered"] = True
@@ -613,7 +664,8 @@ class Run:
         if self.mode == "record":
             return None
         entries = sorted(self.pending(view), key=lambda e: (e["at"] or "", e["id"]), reverse=True)  # newest first
-        parts = [intro_text(self.copy, view["live"], self.st.data.get("work"))] if intro else []
+        parts = [intro_text(self.copy, view["live"], self.st.data.get("work"),
+                            self.session if self.codex else None)] if intro else []
         used = len(parts[0]) if parts else 0
         told = []
         # a helper that any current version stops is refused every call in stop mode, so it cannot
@@ -639,7 +691,9 @@ class Run:
     def changed_paths(self) -> list[str]:
         tool, tin = self.data.get("tool_name"), self.data.get("tool_input") or {}
         raw: list[str] = []
-        if tool in WRITE_TOOLS:
+        if self.codex:  # an apply_patch call: the paths in its patch text; a shell call records none
+            raw = patch_paths(tool, tin)
+        elif tool in WRITE_TOOLS:
             raw = [p for p in (tin.get("file_path"), tin.get("notebook_path")) if isinstance(p, str)]
         elif tool == "Bash":
             diff = (self.data.get("tool_response") or {}).get("bashEditDiff") if isinstance(
@@ -648,12 +702,12 @@ class Run:
                 raw = [p for p in diff["changedFiles"] if isinstance(p, str)]
         out = []
         for p in raw:
-            path = Path(p) if os.path.isabs(p) else self.folder / p
+            path = Path(p) if os.path.isabs(p) else self.cwd / p
             try:
                 rel = os.path.relpath(os.path.realpath(path), os.path.realpath(self.folder))
             except ValueError:
                 continue
-            if rel.startswith("..") or rel == "." or len(rel) > 1000 or rel.startswith(str(STATE_DIR)):
+            if rel.startswith("..") or rel == "." or len(rel) > 1000 or rel.startswith(str(self.state_dir)):
                 continue  # outside the working folder (or our own state): not part of the work
             if rel not in out:
                 out.append(rel)
@@ -681,6 +735,53 @@ class Run:
             if e["answer"] == "stop":
                 return e
         return None
+
+
+def patch_paths(tool, tin) -> list[str]:
+    """The paths a Codex file edit (an apply_patch call) names, from its patch text
+    (`*** Add File: P`, `*** Update File: P`, `*** Delete File: P`, `*** Move to: P`), and a
+    `file_path` if one is given. Any other tool names none."""
+    if tool not in PATCH_TOOLS or not isinstance(tin, dict):
+        return []
+    out = []
+    for key in ("command", "input", "patch"):
+        if isinstance(tin.get(key), str):
+            out += [m.strip() for m in PATCH_PATH.findall(tin[key])]
+    if isinstance(tin.get("file_path"), str):
+        out.append(tin["file_path"])
+    return list(dict.fromkeys(p for p in out if p))
+
+
+def codex_guard_reason(run: Run) -> str | None:
+    """`guard_reason` for Codex: a patch of `.codex/hooks.json`, `.codex/config.toml`, anything under
+    `.codex/relate-hooks/` or the copy folder, and a shell command that names the copy folder, those
+    files, `relate-hooks`, `hooks install`, `hooks uninstall` or `dangerously-bypass-hook-trust`.
+    One exact `claim` or `say-back` command passes."""
+    tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
+    copy_real = os.path.realpath(run.copy)
+    why = ("this call would change the gatekeeper's hook settings or the copy folder, "
+           "which the hooks refuse while the switch is on stop")
+    if tool in PATCH_TOOLS:
+        for p in patch_paths(tool, tin):
+            path = os.path.realpath(p if os.path.isabs(p) else run.cwd / p)
+            parts = Path(path).parts
+            if path == copy_real or path.startswith(copy_real + os.sep):
+                return why
+            if Path(path).parent.name == ".codex" and Path(path).name in ("hooks.json", "config.toml"):
+                return why
+            if ".codex" in parts and "relate-hooks" in parts:
+                return why
+    elif tool == "Bash":
+        cmd = str(tin.get("command") or "")
+        if len(cmd) <= FORM_MAX and (CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd)):
+            return None
+        if NEAR_MISS.match(cmd):
+            return NEAR_MISS_WHY
+        names = (str(run.copy), copy_real, ".codex/hooks.json", ".codex/config.toml", "relate-hooks",
+                 "hooks install", "hooks uninstall", "dangerously-bypass-hook-trust")
+        if any(n in cmd for n in names):
+            return why
+    return None
 
 
 def guard_reason(run: Run) -> str | None:
@@ -756,7 +857,7 @@ def handle(run: Run) -> dict | None:
     if ev == "PreToolUse":
         if run.mode != "stop":
             return None
-        reason = guard_reason(run)
+        reason = codex_guard_reason(run) if run.codex else guard_reason(run)
         if reason is None:
             e = run.stopped()
             reason = deny_reason(e) if e else None
@@ -767,7 +868,7 @@ def handle(run: Run) -> dict | None:
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
-    if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
+    if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse") and not (ev == "Stop" and run.codex):
         return None
     with contextlib.suppress(Abandon):
         run.register()
@@ -775,7 +876,9 @@ def handle(run: Run) -> dict | None:
         with contextlib.suppress(Abandon):
             run.record_files()
     text = run.hear(intro=(ev == "SessionStart"))
-    if ev == "SessionStart":
+    if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on
+        return {"decision": "block", "reason": text} if text else None
+    if ev == "SessionStart" and not run.codex:
         env_file = os.environ.get("CLAUDE_ENV_FILE")
         if env_file:
             with contextlib.suppress(OSError), open(env_file, "a") as f:
@@ -785,13 +888,13 @@ def handle(run: Run) -> dict | None:
     return {"hookSpecificOutput": {"hookEventName": ev, "additionalContext": text}}
 
 
-def run_hook(copy_dir, mode: str, person: str, stdin_text: str) -> dict | None:
+def run_hook(copy_dir, mode: str, person: str, stdin_text: str, program: str = TOOL) -> dict | None:
     try:
         data = json.loads(stdin_text)
         if not isinstance(data, dict) or not data.get("session_id"):
             return None
-        run = Run(copy_dir, mode, person, data)
-        with State(run.folder, run.session) as st:
+        run = Run(copy_dir, mode, person, data, program)
+        with State(run.folder, run.session, run.state_dir) as st:
             run.st = st
             st.data.setdefault("person", person)
             st.data["copy"] = str(copy_dir)
@@ -816,7 +919,7 @@ def find_session(folder, session: str | None, what: str, strict: bool = False) -
     session = session or os.environ.get(SESSION_ENV)
     if not session:
         if strict:
-            count = len(list((base / STATE_DIR).glob("*.json")))
+            count = len(session_files(base))
             if count > 1:
                 raise HooksError(f"this working folder has {count} sessions and the command was not told which one is "
                                  f"speaking (no --session and no {SESSION_ENV}), so no line was recorded.")
@@ -839,9 +942,10 @@ def claim(copy_dir, choice: str, title: str, folder=None, session: str | None = 
     if name is None:
         raise HooksError(f"{copy} is not a copy folder")
     gate = Gate(copy)
-    with State(base, session) as st:
+    program = program_of(base, session)
+    with State(base, session, CODEX_STATE_DIR if program == CODEX_TOOL else STATE_DIR) as st:
         person = st.data.get("person") or ""
-        run = Run(copy, "record", person, {"session_id": session, "hook_event_name": "claim"})
+        run = Run(copy, "record", person, {"session_id": session, "hook_event_name": "claim"}, program)
         run.folder, run.st = base, st
         run.agent_name = plain(f"{base.name} {session[:8]}", 100)
         run.gate = gate
@@ -1062,23 +1166,61 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
             group = {"hooks": group["hooks"]}
         hooks.setdefault(event, []).append(group)
     write_settings(path, data, text)
+    add_excludes(folder, EXCLUDES)
+    return f"{folder}: hooks installed ({mode} mode)"
+
+
+def add_excludes(folder: Path, lines) -> None:
     ex = exclude_file(folder)
     if ex is not None:
         ex.parent.mkdir(parents=True, exist_ok=True)
         have = ex.read_text(encoding="utf-8").splitlines() if ex.exists() else []
-        add = [line for line in EXCLUDES if line not in have]
+        add = [line for line in lines if line not in have]
         if add:
             with open(ex, "a", encoding="utf-8") as f:
                 if have and not ex.read_text(encoding="utf-8").endswith("\n"):
                     f.write("\n")
                 f.write("\n".join(add) + "\n")
-    return f"{folder}: hooks installed ({mode} mode)"
 
 
-def uninstall_one(folder: Path) -> str:
+def tracked(folder: Path, rel: Path) -> bool:
+    """Whether git tracks this file in this working folder."""
+    try:
+        return subprocess.run(["git", "-C", str(folder), "ls-files", "--error-unmatch", str(rel)],
+                              capture_output=True, text=True).returncode == 0
+    except OSError:
+        return False
+
+
+def install_codex_one(folder: Path, copy_dir, person: str, mode: str) -> list[str]:
+    """Our entries in `FOLDER/.codex/hooks.json`, merged the way the Claude Code settings are: no
+    matcher on any group (Codex runs them for every call), PreToolUse only in stop mode."""
+    path = folder / CODEX_SETTINGS
+    data, text = read_settings(path)
+    marker = folder / CODEX_STATE_DIR / "install.json"
+    if not marker.exists():
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps({"had_hooks_entry": "hooks" in data}), encoding="utf-8")
+    hooks = data.setdefault("hooks", {})
+    strip_ours(hooks)
+    command = hook_command(copy_dir, mode, person, CODEX_TOOL)
+    for event in CODEX_EVENTS:
+        if event == "PreToolUse" and mode != "stop":
+            continue
+        hooks.setdefault(event, []).append(
+            {"hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]})
+    write_settings(path, data, text)
+    add_excludes(folder, CODEX_EXCLUDES)
+    lines = [f"{folder}: Codex hooks installed ({mode} mode)"]
+    if tracked(folder, CODEX_SETTINGS):
+        lines.append(f"{folder}: {CODEX_SETTINGS} is tracked by git here, so our entries will show in `git status` there")
+    return lines
+
+
+def uninstall_one(folder: Path, settings: Path = SETTINGS, state_dir: Path = STATE_DIR) -> str:
     """Take out our entries and nothing else. The file is never deleted, an entry or an empty list
     that is not ours is never touched, and the file keeps its own indentation."""
-    path = folder / SETTINGS
+    path = folder / settings
     if not path.exists():
         return f"{folder}: no settings file; nothing to remove"
     data, text = read_settings(path)
@@ -1087,11 +1229,11 @@ def uninstall_one(folder: Path) -> str:
     if removed:
         had = True
         with contextlib.suppress(OSError, ValueError):
-            had = json.loads((folder / STATE_DIR / "install.json").read_text(encoding="utf-8"))["had_hooks_entry"]
+            had = json.loads((folder / state_dir / "install.json").read_text(encoding="utf-8"))["had_hooks_entry"]
         if not hooks and not had:
             del data["hooks"]  # we made the entry, so it goes with our last handler
         write_settings(path, data, text)
-        (folder / STATE_DIR / "install.json").unlink(missing_ok=True)
+        (folder / state_dir / "install.json").unlink(missing_ok=True)
     return f"{folder}: removed {removed} hook entries" if removed else f"{folder}: no hook entries of ours"
 
 
@@ -1108,10 +1250,9 @@ def parse_entry(handler: dict) -> dict:
     return out
 
 
-def status_of(folder: Path) -> dict:
-    path = folder / SETTINGS
+def status_in(folder: Path, settings: Path) -> dict:
     try:
-        data, _ = read_settings(path)
+        data, _ = read_settings(folder / settings)
     except HooksError:
         return {"folder": str(folder), "installed": False, "problem": "its settings file cannot be read"}
     found = [h for groups in data.get("hooks", {}).values() if isinstance(groups, list)
@@ -1119,6 +1260,14 @@ def status_of(folder: Path) -> dict:
     if not found:
         return {"folder": str(folder), "installed": False}
     return {"folder": str(folder), "installed": True, **parse_entry(found[0]), "entries": len(found)}
+
+
+def status_of(folder: Path) -> dict:
+    """The Claude Code entries' status (the keys it has always had) and, under `codex`, the same
+    for `.codex/hooks.json`."""
+    row = status_in(folder, SETTINGS)
+    row["codex"] = {k: v for k, v in status_in(folder, CODEX_SETTINGS).items() if k != "folder"}
+    return row
 
 
 # ---- the command line ----------------------------------------------------------------------
@@ -1130,6 +1279,7 @@ def main(argv=None) -> int:
     r.add_argument("--copy", required=True)
     r.add_argument("--mode", choices=MODES, required=True)
     r.add_argument("--person", default="")
+    r.add_argument("--program", choices=PROGRAMS, default=TOOL)
     c = sub.add_parser("claim", help="take a task: a Work that serves a part")
     c.add_argument("--copy", required=True)
     c.add_argument("--choice", required=True)
@@ -1147,6 +1297,7 @@ def main(argv=None) -> int:
     i.add_argument("--copy", required=True)
     i.add_argument("--person", required=True)
     i.add_argument("--mode", choices=MODES, required=True)
+    i.add_argument("--codex", action="store_true", help="also write the entries into .codex/hooks.json")
     u = sub.add_parser("uninstall", help="remove this program's entries only")
     u.add_argument("folder")
     s = sub.add_parser("status", help="which working folders of the repo have the hooks")
@@ -1154,7 +1305,7 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     if args.cmd == "run":
         try:
-            out = run_hook(args.copy, args.mode, args.person, sys.stdin.read())
+            out = run_hook(args.copy, args.mode, args.person, sys.stdin.read(), args.program)
             if out:
                 print(json.dumps(out))
         except BaseException as e:  # a hook never fails the work, whatever happens
@@ -1175,14 +1326,24 @@ def main(argv=None) -> int:
                 raise HooksError(f"{args.copy} is not a copy folder")
             for f in folders:
                 read_settings(f / SETTINGS)  # refuse before changing anything
+                if args.codex:
+                    read_settings(f / CODEX_SETTINGS)
             for f in folders:
                 print(install_one(f, Path(args.copy).resolve(), args.person, args.mode))
+                if args.codex:
+                    for line in install_codex_one(f, Path(args.copy).resolve(), args.person, args.mode):
+                        print(line)
             print(f"installed in {len(folders)} of {len(folders)} working folders")
+            if args.codex:
+                print(CODEX_APPROVE)
         elif args.cmd == "uninstall":
             for f in folders:
                 read_settings(f / SETTINGS)
+                read_settings(f / CODEX_SETTINGS)
             for f in folders:
                 print(uninstall_one(f))
+                if (f / CODEX_SETTINGS).exists():
+                    print("Codex " + uninstall_one(f, CODEX_SETTINGS, CODEX_STATE_DIR))
             print(f"checked {len(folders)} of {len(folders)} working folders")
         else:
             rows = [status_of(f) for f in folders]
@@ -1192,7 +1353,13 @@ def main(argv=None) -> int:
                           f"person {row.get('person')}, {row['entries']} entries)")
                 else:
                     print(f"{row['folder']}: no hooks" + (f" ({row['problem']})" if row.get("problem") else ""))
+            for row in rows:
+                cx = row["codex"]
+                if cx["installed"]:
+                    print(f"{row['folder']}: Codex hooks installed ({cx.get('mode')} mode, copy {cx.get('copy')}, "
+                          f"person {cx.get('person')}, {cx['entries']} entries)")
             print(f"{sum(1 for r_ in rows if r_['installed'])} of {len(rows)} working folders have the hooks")
+            print(f"Codex: {sum(1 for r_ in rows if r_['codex']['installed'])} of {len(rows)} working folders have the hooks")
         return 0
     except HooksError as e:
         print(f"error: {e}", file=sys.stderr)
