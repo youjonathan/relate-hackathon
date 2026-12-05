@@ -105,16 +105,22 @@ def covered(worktree: Path, program: str) -> bool:
 def ensure_hooks(kit: Kit, worktree: Path, program: str) -> tuple[bool, str]:
     """Checks that the hooks cover the worktree for `program` ("claude" or "codex"), as `start`
     installs them. A covered worktree is left alone; else the per-folder install runs for this folder
-    (with the kit's own python and `src`) and the check is made again. Returns (ok, one plain line)."""
+    (with the kit's own python and `src`) and the check is made again. Returns (ok, one plain line).
+
+    A Claude helper needs none: the run gives Claude Code the hooks in its `--settings` and loads no
+    settings file from the worktree (`claude.start`), so "claude" returns at once."""
     worktree = Path(worktree)
+    if program == "claude":
+        return True, "a Claude helper gets its hooks from the run, not from a file in the working folder"
     if (worktree / LAUNCHER_PATH).exists() and not launcher_is_ours(worktree):
         return False, ".relate-hook in this working folder is not the launcher's own text, so no helper starts here"
     if covered(worktree, program):
         return True, "the hooks already cover this working folder"
     codex = program == "codex"
-    env = {**safety.scrub_logins(os.environ), "PYTHONPATH": kit.src, "DO_NOT_TRACK": "1"}
+    env = {**safety.scrub_logins(os.environ), "PYTHONPATH": kit.src, "PYTHONSAFEPATH": "1",
+           "DO_NOT_TRACK": "1"}
     try:
-        done = subprocess.run([kit.python, "-c", INSTALL_ONE, str(worktree), str(kit.copy), kit.person, kit.mode,
+        done = subprocess.run([kit.python, "-P", "-c", INSTALL_ONE, str(worktree), str(kit.copy), kit.person, kit.mode,
                                "1" if codex else "0"], capture_output=True, text=True, env=env, cwd=worktree,
                               timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:

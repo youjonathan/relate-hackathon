@@ -3,6 +3,7 @@ check, claim and start. Temporary folders only; the Keychain is never read; no m
 `claude` and a small fake one stand in). `claim` and `start` run against a real `up`, stopped by its process id."""
 import json
 import os
+import shlex
 import stat
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import sessions
+from gatekeeper import hooks, sessions
 from gatekeeper.overnight import claude, layout, procs
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first
@@ -73,7 +74,7 @@ def test_build_argv_holds_the_deny_list_and_no_token(token):
         assert flag in argv
     assert argv[argv.index("--model") + 1] == "claude-sonnet-5-5"
     assert argv[argv.index("--session-id") + 1] == "sess-1"
-    assert argv[argv.index("--setting-sources") + 1] == "local,project"
+    assert argv[argv.index("--setting-sources") + 1] == "local"  # no user, no project settings file: the hooks come in `--settings`
     assert argv[argv.index("--max-turns") + 1] == "200"
     assert "--bare" not in argv and "--dangerously-skip-permissions" not in argv
     denied = argv[argv.index("--disallowedTools") + 1].split(",")
@@ -290,12 +291,12 @@ def test_file_writes_are_held_to_the_worktree(token, tmp_path):
     assert not {"Write", "Edit", "MultiEdit"} & set(argv[argv.index("--allowedTools") + 1].split(","))
     assert not {"Write", "Edit", "MultiEdit"} & set(settings["permissions"]["allow"])
     deny = settings["permissions"]["deny"]
-    for rel in (".relate-hook", ".claude/settings.json", ".claude/settings.local.json", ".codex/**"):
+    for rel in (".relate-hook", ".claude/settings.json", ".claude/settings.local.json", ".codex/**", ".git"):
         assert f"Edit(/{root}/{rel})" in deny, rel
     assert not any("relate-hooks" in rule for rule in deny)  # the helper's own `decide` and `say-back` write there
     fs = settings["sandbox"]["filesystem"]
     assert fs["denyWrite"] == [f"{root}/.relate-hook", f"{root}/.claude/settings.json",
-                               f"{root}/.claude/settings.local.json", f"{root}/.codex"]
+                               f"{root}/.claude/settings.local.json", f"{root}/.codex", f"{root}/.git"]
     assert not any("relate-hooks" in path for path in fs["denyWrite"])
     assert TOKEN not in " ".join(argv)
 
@@ -303,17 +304,34 @@ def test_file_writes_are_held_to_the_worktree(token, tmp_path):
 def test_the_logins_on_disk_cannot_be_read_by_the_helper(token):
     deny_read = settings_of(claude.build_argv("claude", "p", "s", "m"))["sandbox"]["filesystem"]["denyRead"]
     assert deny_read == ["~/.ssh", "~/.npmrc", "~/.netrc", "~/.config/gh", "~/.codex", "~/.aws",
-                         "~/.config/gcloud", "~/.docker/config.json", "~/Library/Keychains"]
+                         "~/.config/gcloud", "~/.docker/config.json", "~/Library/Keychains", "~/.yarnrc.yml", "~/.pypirc",
+                         "~/.bunfig.toml", "~/.cargo/credentials.toml", "~/.gem/credentials"]
 
 
-def test_a_long_socket_path_allows_the_link_the_client_makes(token):
-    short = settings_of(claude.build_argv("claude", "p", "s", "m", "/c/gatekeeper.sock"))["sandbox"]
-    assert short["filesystem"]["allowWrite"] == [] and short["network"]["allowUnixSockets"] == ["/c/gatekeeper.sock"]
+def test_only_the_real_socket_path_is_allowed_not_literal_tmp_links(token):
     long_path = "/c/" + "d" * 100 + "/gatekeeper.sock"
-    box = settings_of(claude.build_argv("claude", "p", "s", "m", long_path))["sandbox"]
-    assert box["filesystem"]["allowWrite"] == ["/tmp/gk-*", "/private/tmp/gk-*"]
-    assert long_path in box["network"]["allowUnixSockets"]
-    assert "/tmp/gk-*/gatekeeper.sock" in box["network"]["allowUnixSockets"]
+    for path in ("/c/gatekeeper.sock", long_path):
+        box = settings_of(claude.build_argv("claude", "p", "s", "m", path))["sandbox"]
+        assert box["filesystem"]["allowWrite"] == [] and box["network"]["allowUnixSockets"] == [path]
+
+
+def test_helper_env_makes_claude_code_scrub_its_children_and_loads_nothing_from_the_worktree(token):
+    for cmd in ("claude", STANDIN):
+        env = claude.helper_env({"PATH": "/bin", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "0", "CLAUDE_CODE_X": "y"}, cmd)
+        assert env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
+        assert "CLAUDE_CODE_X" not in env
+
+
+def test_helper_env_carries_neither_pythonsafepath_nor_the_runs_pythonpath(token):
+    """A helper's own tests import its own folder's code (an editable install, a top-level package)."""
+    for cmd in ("claude", STANDIN):
+        env = claude.helper_env({"PATH": "/bin", "PYTHONSAFEPATH": "1", "PYTHONPATH": "/runs/src"}, cmd)
+        assert "PYTHONSAFEPATH" not in env and "PYTHONPATH" not in env
+
+
+def test_the_new_publish_commands_are_denied():
+    for rule in ("Bash(yarn npm publish:*)", "Bash(bun publish:*)", "Bash(gem push:*)", "Bash(npm pub:*)"):
+        assert rule in claude.DENIED_TOOLS
 
 
 def test_helper_env_has_no_registry_login(token):
@@ -378,3 +396,77 @@ def test_the_stamp_wrapper_hides_a_token_it_holds_in_both_streams(tmp_path):
                     str(tmp_path / "e2"), "--exit", str(tmp_path / "x2"), "--", sys.executable, "-c",
                     "print('a short short one')"], env=short, check=True, timeout=60)
     assert "short short" in (tmp_path / "o2").read_text()
+
+
+def test_the_claim_imports_nothing_from_the_worktree(world, ups, tmp_path):
+    up, repo, wt = make_world_project(world, ups)
+    marker = tmp_path / "marker"
+    (wt / "json.py").write_text(f"open({str(marker)!r}, 'a').write('imported')\n")
+    ok, line = claude.claim(context_for(world, wt, tmp_path / "run"), "55555555-aaaa-bbbb-cccc-666666555555")
+    assert ok, line
+    assert not marker.exists()
+
+
+# ---- the hooks come from the run, in `--settings` -------------------------------------------
+
+def plain_kit(tmp_path, mode="tell"):
+    return layout.Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "copy", mode=mode, person=MAYA,
+                      python=sys.executable, src=str(ROOT / "src"), relate=None)
+
+
+@pytest.mark.parametrize("mode", ["tell", "stop"])
+def test_the_hook_entries_are_the_per_folder_installs_with_dash_p_after_the_python(tmp_path, mode):
+    folder = tmp_path / "f"
+    folder.mkdir()
+    git("init", "-q", cwd=folder)
+    kit = plain_kit(tmp_path, mode)
+    hooks.install_one(folder, kit.copy, kit.person, kit.mode)
+    written = json.loads((folder / ".claude" / "settings.local.json").read_text())["hooks"]
+    made = claude.hook_entries(kit)
+    assert set(made) == set(written)
+    for event, groups in made.items():
+        for group in groups:
+            for handler in group["hooks"]:
+                assert f"{shlex.quote(sys.executable)} -P -m gatekeeper.hooks run" in handler["command"]
+                handler["command"] = handler["command"].replace(" -P -m", " -m")
+    assert made == written
+
+
+def test_the_settings_carry_the_hooks_and_no_settings_file_is_loaded(token, tmp_path):
+    kit = plain_kit(tmp_path)
+    groups = claude.hook_entries(kit)
+    argv = claude.build_argv("claude", "p", "s", "m", "/copy/gatekeeper.sock", tmp_path, groups)
+    assert argv[argv.index("--setting-sources") + 1] == "local"
+    assert settings_of(argv)["hooks"] == groups
+    assert "hooks" not in settings_of(claude.build_argv("claude", "p", "s", "m"))
+
+
+def test_a_local_settings_file_in_the_worktree_means_no_real_helper_starts(world, ups, tmp_path, token):
+    up, repo, wt = make_world_project(world, ups)  # the install there wrote .claude/settings.local.json
+    assert (wt / ".claude" / "settings.local.json").exists()
+    ctx = context_for(world, wt, tmp_path / "run", claude_cmd="claude")
+    record = claude.start(ctx)
+    assert record["pid"] is None and record["end_reason"] == "error"
+    assert "settings.local.json" in record["claim_line"]
+    assert not ctx.run.helper(1).stream.exists()
+    assert work_serving(world, "none") == []  # nothing was claimed
+
+
+def test_the_stand_in_records_its_agent_task_and_files_from_the_hooks_the_run_gives_it(world, ups, tmp_path):
+    """The stand-in reads hooks only from `.claude/settings.local.json`: `start` writes the run's entries there for it."""
+    up, repo, wt = make_world_project(world, ups)
+    (wt / ".claude" / "settings.local.json").unlink()  # no per-folder install: the run alone supplies the hooks
+    ctx = context_for(world, wt, tmp_path / "run")
+    record = claude.start(ctx)
+    paths = ctx.run.helper(1)
+    try:
+        wait_for(lambda: paths.exit.exists(), "the stand-in to end")
+    finally:
+        procs.stop_group(record["pid"], "gatekeeper.overnight.stamp", grace=2)
+    written = json.loads((wt / ".claude" / "settings.local.json").read_text())["hooks"]
+    assert written == claude.hook_entries(ctx.kit) and " -P -m gatekeeper.hooks run" in json.dumps(written)
+    assert work_serving(world, record["session"]) == [{"title": "Shift tables", "choice": CHOICE_MATCH}]
+    mine = [s for s in sessions.show(world.laptop)["sessions"] if record["session"] in json.dumps(s)]
+    assert mine and "Shift tables" in json.dumps(mine), mine
+    kinds = [json.loads(text).get("subtype") for _, text in procs.read_stamped(paths.stream)]
+    assert "hook_started" in kinds, kinds  # the stream shows the run's hooks fired

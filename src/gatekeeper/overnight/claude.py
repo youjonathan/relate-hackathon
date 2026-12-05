@@ -9,7 +9,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from gatekeeper import client
+from gatekeeper import hooks
 
 from . import procs, prompt, safety
 from .layout import HelperContext, OvernightError, read_json, utc_now, write_json
@@ -68,6 +68,10 @@ DENIED = (
     ("Bash(npm publish:*)", "publishing a package is public"),
     ("Bash(pnpm publish:*)", "publishing a package is public"),
     ("Bash(yarn publish:*)", "publishing a package is public"),
+    ("Bash(yarn npm publish:*)", "publishing a package is public"),
+    ("Bash(bun publish:*)", "publishing a package is public"),
+    ("Bash(gem push:*)", "publishing a package is public"),
+    ("Bash(npm pub:*)", "publishing a package is public"),
     ("Bash(twine:*)", "publishing a package is public"),
     ("Bash(cargo publish:*)", "publishing a package is public"),
     ("Bash(mail:*)", "sending mail goes to people"),
@@ -92,21 +96,40 @@ DENIED_TOOLS = tuple(rule for rule, _ in DENIED)
 # (v2.1.314 and later) and one `Edit(//<worktree>/**)` allow rule (Edit rules cover Write and MultiEdit too).
 # The hooks' own files in the worktree are denied to both.
 REGISTRIES = ("registry.npmjs.org", "pypi.org", "files.pythonhosted.org")
-HOOK_PATHS = (".relate-hook", ".claude/settings.json", ".claude/settings.local.json", ".codex")  # not `.claude/relate-hooks/`
-SOCKET_LINK_FOLDERS = ("/tmp", "/private/tmp")  # where `client.socket_address` makes its link (`gk-<hex>`) for a long path
+HOOK_PATHS = (".relate-hook", ".claude/settings.json", ".claude/settings.local.json", ".codex",
+              ".git")  # not `.claude/relate-hooks/`; `.git` is the worktree's pointer to its git folder
+LOCAL_SETTINGS = Path(".claude") / "settings.local.json"
+SETTING_SOURCES = "local"  # the only source read from disk: the worktree's `.claude/settings.local.json`, which must not exist
+LOCAL_SETTINGS_EXIST = (".claude/settings.local.json is in this working folder, so no Claude helper starts here "
+                        "(its hooks come from the run, not from a file the helper could have written)")
 
 
-def sandbox_settings(socket: str | None, worktree: Path | None = None) -> dict:
+def hook_entries(kit) -> dict:
+    """The `hooks` object of the kit's per-folder install (`hooks.install_one` builds it the same way: the
+    same moments, groups and limits, the same command line), each command with `-P` after the python path,
+    so a module the helper writes in its worktree is never imported by a hook."""
+    command = hooks.hook_command(kit.copy, kit.mode, kit.person)
+    plain = f"{shlex.quote(sys.executable)} {hooks.RUN_MARK}"
+    if plain not in command:
+        raise OvernightError("the hook command has a form this run does not know, so no Claude helper starts")
+    command = command.replace(plain, f"{shlex.quote(sys.executable)} -P {hooks.RUN_MARK}", 1)
+    out: dict = {}
+    for event in hooks.EVENTS:
+        if event == "PreToolUse" and kit.mode != "stop":
+            continue
+        group = {"matcher": "*", "hooks": [{"type": "command", "command": command,
+                                            "timeout": hooks.event_timeout(event)}]}
+        if event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
+            group = {"hooks": group["hooks"]}
+        out.setdefault(event, []).append(group)
+    return out
+
+
+def sandbox_settings(socket: str | None, worktree: Path | None = None, hook_groups: dict | None = None) -> dict:
     """The `--settings` object: the sandbox and the permission limits, with the gatekeeper's socket and the
-    helper's `worktree` when given. Holds no token."""
+    helper's `worktree` when given, and the hooks (`hook_entries`) when given. Holds no token."""
     unix = [socket] if socket else []
     allow_write: list[str] = []
-    if socket and len(str(socket).encode()) > client._SHORT_PATH:
-        # a long socket path is reached through a short-lived link `/tmp/gk-<hex>` the client makes and removes
-        name = Path(socket).name
-        for folder in SOCKET_LINK_FOLDERS:
-            allow_write.append(f"{folder}/gk-*")
-            unix.append(f"{folder}/gk-*/{name}")
     box: dict = {
         "enabled": True,
         "autoAllowBashIfSandboxed": True,
@@ -117,6 +140,8 @@ def sandbox_settings(socket: str | None, worktree: Path | None = None) -> dict:
                        "denyWrite": []},
     }
     settings: dict = {"sandbox": box, "permissions": {"blockWritesOutsideWorkingDirectories": True}}
+    if hook_groups:
+        settings["hooks"] = hook_groups
     if worktree is not None:
         root = str(Path(worktree).resolve())
         guarded = [f"{root}/{rel}" for rel in HOOK_PATHS]
@@ -149,6 +174,9 @@ def helper_env(environ: dict, claude_cmd: str) -> dict:
     env = safety.scrub_logins(helper.child_env(dict(environ), scrub_auth=True))
     env["DO_NOT_TRACK"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    for name in ("PYTHONSAFEPATH", "PYTHONPATH"):  # the run's own, never the helper's: its tests import its own code
+        env.pop(name, None)
+    env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"  # Claude Code takes the token out of its commands' and hooks' environment
     env["RELATE_NO_BROWSER"] = "1"
     if is_standin(claude_cmd):
         return env
@@ -196,7 +224,7 @@ def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:
     kit = ctx.kit
     part = ctx.part
     title = str(part.get("title") or part.get("id") or "")[:200]
-    argv = [kit.python or sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(kit.copy),
+    argv = [kit.python or sys.executable, "-P", "-m", "gatekeeper.hooks", "claim", "--copy", str(kit.copy),
             "--choice", str(part["id"]), "--session", session, "--folder", str(ctx.worktree), title]
     env = dict(ctx.environ)
     if kit.src:
@@ -204,6 +232,7 @@ def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:
     if kit.relate:
         env["RELATE_PROGRAM"] = kit.relate
     env["DO_NOT_TRACK"] = "1"
+    env["PYTHONSAFEPATH"] = "1"
     try:
         done = subprocess.run(argv, capture_output=True, text=True, cwd=str(ctx.worktree), env=env, timeout=120)
     except (OSError, subprocess.SubprocessError) as error:
@@ -216,14 +245,15 @@ def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:
 
 
 def build_argv(claude_cmd: str, prompt: str, session: str, model: str, socket: str | None = None,
-               worktree: Path | None = None) -> list[str]:
+               worktree: Path | None = None, hook_groups: dict | None = None) -> list[str]:
     """The helper's command line (stream-json output, hook events, the session id, the model, the
-    deny-list, the sandbox with the gatekeeper's `socket`, file writes held to `worktree`). Holds no token."""
+    deny-list, the sandbox with the gatekeeper's `socket`, file writes held to `worktree`, the hooks the run
+    gives it in `--settings` and no settings file loaded but the worktree's `local` one). Holds no token."""
     return [*shlex.split(claude_cmd), "-p", prompt, "--model", model, "--session-id", session,
             "--output-format", "stream-json", "--verbose", "--include-hook-events",
-            "--setting-sources", "local,project", "--disable-slash-commands", "--max-turns", str(MAX_TURNS),
+            "--setting-sources", SETTING_SOURCES, "--disable-slash-commands", "--max-turns", str(MAX_TURNS),
             "--allowedTools", ",".join(ALLOWED_TOOLS), "--disallowedTools", ",".join(DENIED_TOOLS),
-            "--settings", json.dumps(sandbox_settings(socket, worktree), separators=(",", ":"))]
+            "--settings", json.dumps(sandbox_settings(socket, worktree, hook_groups), separators=(",", ":"))]
 
 
 def start(ctx: HelperContext) -> dict:
@@ -245,6 +275,21 @@ def start(ctx: HelperContext) -> dict:
         record.update(ended_at=utc_now(), end_reason="error", claim_line=str(error))
         write_json(paths.record, record)
         return record
+    standin = is_standin(claude_cmd)
+    try:
+        groups = hook_entries(ctx.kit)
+    except OvernightError as error:
+        record.update(ended_at=utc_now(), end_reason="error", claim_line=str(error))
+        write_json(paths.record, record)
+        return record
+    local = Path(ctx.worktree) / LOCAL_SETTINGS
+    if standin:  # the stand-in reads no `--settings`, only this file: it gets the same entries there
+        local.parent.mkdir(parents=True, exist_ok=True)
+        write_json(local, {"hooks": groups})
+    elif local.exists() or local.is_symlink():
+        record.update(ended_at=utc_now(), end_reason="error", claim_line=LOCAL_SETTINGS_EXIST)
+        write_json(paths.record, record)
+        return record
     ok, line = claim(ctx, session)
     if not ok:
         record.update(ended_at=utc_now(), end_reason="claim-missing", claim_line=line)
@@ -252,7 +297,8 @@ def start(ctx: HelperContext) -> dict:
         return record
     text = prompt.helper_prompt(ctx.part, ctx.version, "claude", None, settings.get("test"))
     paths.prompt.write_text(text, encoding="utf-8")
-    argv = build_argv(claude_cmd, text, session, model, str(ctx.kit.copy / "gatekeeper.sock"), ctx.worktree)
+    argv = build_argv(claude_cmd, text, session, model, str(ctx.kit.copy / "gatekeeper.sock"), ctx.worktree,
+                      groups)
     record["pid"] = procs.spawn_stamped(argv, ctx.worktree, env, paths)
     record["argv"] = argv
     write_json(paths.record, record)
