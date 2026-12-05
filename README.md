@@ -39,6 +39,7 @@ The relationships that carry the answer: a signed version drops parts; a part si
 - Why this mode:
   - One program, the gatekeeper, is the only thing that writes the store (`src/gatekeeper/store.py`); everything else only reads it.
   - A reader can open a directory store while its writer holds it, and a single-file `.rl` store refuses a reader while a writer holds it: [docs/relate-notes.md](docs/relate-notes.md), "Opening a directory store" (the directory half checked in [checks/output/a_writer_and_readers.txt](checks/output/a_writer_and_readers.txt)), and Relate's page [choose a store layout](https://relatedb.ai/docs/guides/storage/choose-a-store-layout), which says "a `--read-only` open of a directory works beside its writer, and a `.rl` file refuses it". Following a store live (`--read-only=live`) is the command-line program's option; the app's page uses it ([docs/relate-notes.md](docs/relate-notes.md), [checks/output/c_mcp_follows_writer.txt](checks/output/c_mcp_follows_writer.txt)).
+- The page for judges ([docs/web-page.md](docs/web-page.md)) uses Relate's WebAssembly build in memory, filled by replaying the signed records of a saved session.
 - What the graph models: the team's ideas and each signed version of one (who signed it and what it replaces); the parts (`Choice`) a version is made of, which part sits under or needs which, and which parts a version drops; the work a helper (`Agent`) took, which part it serves and which files it changed; and each helper's `Heard` record and `SaidBack` line for a version; and an event a person signs (its deadline, its scoring lines with their points and its required submission items, each in its page's own words) with the marks that say which part answers which scoring line and which demo step shows which required item. The links are `OF`, `REPLACES`, `SIGNED_BY`, `PART_OF`, `DROPS`, `NEEDS`, `SERVES`, `TOOK`, `CHANGED`, `HEARD`, `SAID`, `WORKS_FOR`, `STEP_OF`, `SHOWS`, `SUPERSEDES`, `RECORDED_BY`, `LISTED_IN`, `ANSWERS_IDEA`, `ANSWERS_EVENT`, `MARK_IN`, `MARK_THING` and `MARK_TARGET` (`kinds/team.toml`). The gatekeeper adds its own items for permissions, refusals and clashes (`src/gatekeeper/schema.py`).
 
 ## Setup and run
@@ -84,9 +85,15 @@ export DO_NOT_TRACK=1
 +------------------------------------------------------+------------------+
 ```
 
-That is one link followed, from Maya's signed version to the parts it drops (a third dropped part, "Drag-to-swap", sits under "Calendar view" and is dropped through `PART_OF`). On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
+That is one link followed, from Maya's signed version to the parts it drops (a third dropped part, "Drag-to-swap", sits under "Calendar view" and is dropped through `PART_OF`). On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)). The browser page replays the same session from `web/sessions/`, one file of Cypher statements per saved session, into an in-memory database.
 
 ## Try it
+
+### Open it in your browser, nothing to install
+
+`https://youjonathan.github.io/relate-hackathon/web/` replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
+
+### In the terminal
 
 `./try` plays a saved example session (Maya, Theo and Priya's weekend) into a fresh temporary copy, prints what Maya's signed change means for each helper, and removes the copy. It took 0.66 seconds on a Mac with the files cached and 2.4 seconds in a fresh clone, at commit `318e520` ([checks/output/try-timing-2026-12-03.txt](checks/output/try-timing-2026-12-03.txt)). The start of its output:
 
