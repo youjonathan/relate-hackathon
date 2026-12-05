@@ -1,0 +1,35 @@
+helper = "theo-helper"
+version = 1
+key = "zMAHPUD2d00dOwB0TxZJD1Ek0pE7LI4yrOkOiP61qx8="
+copy = "theo"
+allow = [
+  "add Work (title)",
+  "add File (path)",
+  "add Heard (at)",
+  "add Agent (name, tool)",
+  "link Work SERVES Choice",
+  "link Work CHANGED File",
+  "link Heard OF Version",
+  "link Agent HEARD Heard",
+  "link Agent TOOK Work",
+  "link Choice NEEDS Choice",
+  "add SaidBack (line, at)",
+  "link Agent SAID SaidBack",
+  "link SaidBack OF Version",
+  "add ResearchNote (title, summary, address, sha256, read, at)",
+  "link Agent NOTED ResearchNote",
+  "link Person NOTED ResearchNote",
+  "link ResearchNote SUPPORTS ScoringLine",
+  "link ResearchNote SUPPORTS Choice",
+  "link ResearchNote SUPPORTS Version",
+  "link ResearchNote SUPPORTS Idea",
+  "link ResearchNote CONTRADICTS ScoringLine",
+  "link ResearchNote CONTRADICTS Choice",
+  "link ResearchNote CONTRADICTS Version",
+  "link ResearchNote CONTRADICTS Idea",
+  "link ResearchNote CONCERNS ScoringLine",
+  "link ResearchNote CONCERNS Choice",
+  "link ResearchNote CONCERNS Version",
+  "link ResearchNote CONCERNS Idea",
+  "link ResearchNote REPLACES ResearchNote",
+]

@@ -1,0 +1,4 @@
+Entry: SwapShift
+A calendar app where volunteers drag a shift onto a colleague to trade it.
+Sign-in is with a Google account. There is no text-message path and no dashboard
+for the organizer; the page says an organizer view is planned.

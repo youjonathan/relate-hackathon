@@ -30,7 +30,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import actions, changes, demo, event, eventtext, hooks, gatekeeper as gk_module, keys, passkeys, session, slips, team_example as ex
+from gatekeeper import actions, changes, demo, event, eventtext, hooks, gatekeeper as gk_module, keys, passkeys, research, saidback, session, slips, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -51,6 +51,7 @@ HELPER_ALLOW = [
     "link Work SERVES Choice", "link Work CHANGED File", "link Heard OF Version",
     "link Agent HEARD Heard", "link Agent TOOK Work", "link Choice NEEDS Choice",
     "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
+    *research.SLIP_LINES,
 ]
 IDEA_TITLE = ex.IDEA_TITLE
 V1_SENTENCE = "Volunteers pick food-bank shifts on a calendar, in an app."  # the design's words
@@ -114,13 +115,18 @@ DEMO_STEPS = [
     ("demostep-maya-s4", ("groundwork",), "Start the app on a fresh laptop with the setup steps."),
 ]
 DEMO_RUNS = [("11:22:30", "run-maya-r1", "demostep-maya-s1"), ("11:24:10", "run-maya-r2", "demostep-maya-s2")]
+# 11:04:00 theo-codex-1 (whose first task serves Google sign-in) takes a new piece of work and changes
+# signin.py, after Maya signed version 2 at 11:02 and before it hears at 11:08: "built before it heard"
+BEFORE_HEARD_AT = "11:04:00"
+BEFORE_HEARD_WORK = ("work-theo-googlesigninbutton", "Google sign-in button", "theo-codex-1", "google-sign-in",
+                     ["signin.py"])
 NEW_TASK_AT = "11:26:00"
 NEW_TASK = ("work-priya-dashboardfilters", "Dashboard filters", "priya-claude-2", "dashboard", ["filters.py"])
-# The event (docs/event.md): at 11:27:00 Maya signs the contest the example's team is entering, read from
+# The event (docs/event.md): at 10:58:00 Maya signs the contest the example's team is entering, read from
 # the two saved pages in demo/event/ (never retyped: each kept string is taken from its page and checked
-# with eventtext.found), and at 11:28:00 the marks saying what answers each scoring line and which demo
+# with eventtext.found), and at 11:28:00 (once the parts exist) the marks saying what answers each scoring line and which demo
 # step shows each required item. Her marks are written here, for the example.
-EVENT_AT = "11:27:00"
+EVENT_AT = "10:58:00"  # the event is signed first, before version 1
 ANSWERS_AT = "11:28:00"
 EVENT_DIR = REPO / "demo" / "event"
 EVENT_ID, ANSWERS_ID = "event-maya-e1", "answers-maya-a1"
@@ -138,14 +144,94 @@ EVENT_SOURCES = [
 EVENT_LINES = [("Relate and connected context", 30), ("Functionality and completeness", 25),
                ("Usefulness", 20), ("Documentation and reproducibility", 15), ("Creativity", 10)]
 # Maya's marks. A scoring line is answered by a part: Functionality by two live parts, Documentation by
-# Groundwork; Usefulness only by Google sign-in, which version 2 cut at 11:02 (shown as not counting);
-# Relate and connected context and Creativity by nothing (the example's made-up shift app does not use
-# Relate). A required item is shown by a demo step: the demo item of each page by step 1 (it worked) and
-# the setup-instructions item by step 4 (never run); the other items by nothing.
+# Groundwork; Usefulness by Texts and by Google sign-in, which version 2 cut at 11:02 (shown as not
+# counting); Relate and connected context by Shift tables (where shifts and sign-ups are kept, and which
+# are linked); Creativity by Texts (signing up by replying to a text). A required item is shown by a demo
+# step: the demo item of each page by step 1 (it worked) and the setup-instructions item by step 4 (never
+# run); the other items by nothing.
 LINE_MARKS = [("texts", "Functionality and completeness"), ("dashboard", "Functionality and completeness"),
-              ("google-sign-in", "Usefulness"), ("groundwork", "Documentation and reproducibility")]
+              ("google-sign-in", "Usefulness"), ("groundwork", "Documentation and reproducibility"),
+              ("shift-matching", "Relate and connected context"), ("texts", "Usefulness"),
+              ("texts", "Creativity")]
 ITEM_MARKS = [("demostep-maya-s1", "rules", "A demo: "), ("demostep-maya-s1", "overview", "Demo video"),
               ("demostep-maya-s4", "rules", "Setup instructions")]
+# The research notes (docs/example.md, "The research notes in the example"). Each is recorded as the
+# `note` command records one (docs/research.md): a ResearchNote item, the NOTED link from its adder, one
+# link for each stance, and REPLACES. They are written by the example's script, not by a real helper.
+# A link target is a part key of team_example.CHOICES, "line:<scoring line's name>", or a note's key.
+RESEARCH_DIR = REPO / "demo" / "research"
+RAW = "https://example.org"
+GALLERY = "https://relate.devpost.com/project-gallery"
+# the made-up notes (pages written for the example in demo/research/): (key, adder, time, title, summary,
+# address, page file, date read, [(stance, target)], key of the note it replaces)
+MADE_UP_NOTES = [
+    ("thread", "theo-codex-2", "11:01:10", "One thing working end to end beat many half-done parts",
+     "A thread about three small-team weekend projects: the teams that did best showed one path that worked "
+     "from start to finish, and the team with nine half-done parts spent its demo explaining what they would do later.",
+     f"{RAW}/threads/one-thing-working-end-to-end", "thread-one-thing-working.txt", "2026-11-28",
+     [("SUPPORTS", "shift-matching")], None),
+    ("signin", "theo-codex-1", "11:01:20", "Google sign-in cut forgotten passwords at one food bank",
+     "A post from a food bank in another city: volunteers who signed in with Google forgot fewer passwords and the "
+     "sign-in screen was one button; the volunteers it lost were the ones with no Google account.",
+     f"{RAW}/posts/google-sign-in-for-volunteers", "post-google-sign-in.txt", "2026-11-28",
+     [("SUPPORTS", "google-sign-in")], None),
+    ("rival1", "priya-claude-2", "11:01:30", "SwapShift: a calendar where volunteers drag shifts to trade",
+     "A rival entry as first read: a calendar app with Google sign-in, no text-message path and no organizer "
+     "dashboard (its page says one is planned).",
+     f"{RAW}/entries/swapshift", "rival-swapshift-first-read.txt", "2026-11-28",
+     [("CONCERNS", "calendar-view")], None),
+    ("reviewer", "maya-opencode", "11:12:00", "Reviewer: the Dashboard repeats what the spreadsheet already shows",
+     "A reviewer's argument: the organizer already keeps shifts in an open spreadsheet, so the Dashboard adds a second "
+     "place to look unless it shows something the spreadsheet cannot, such as who has not replied to a text.",
+     "", "reviewer-dashboard-argument.txt", "2026-11-28",
+     [("CONTRADICTS", "dashboard")], None),
+    ("rival2", "priya-claude-2", "11:15:00", "SwapShift, read again: now has text reminders and a dashboard",
+     "The same entry read again: it now adds a text-message reminder the day before a shift and an organizer "
+     "dashboard that lists who is coming, and still signs in with Google.",
+     f"{RAW}/entries/swapshift", "rival-swapshift-second-read.txt", "2026-11-28",
+     [("CONCERNS", "calendar-view")], "rival1"),
+]
+# Version 2's signed statement cites this note (based_on); it must be recorded and swapped before 11:02:00.
+CITED_NOTES = ["thread"]
+LINE1, LINE2, LINE3, LINE4, LINE5 = (f"line:{name}" for name, _ in EVENT_LINES)
+ALL_LINES = [LINE1, LINE2, LINE3, LINE4, LINE5]
+# the real notes, about the contest itself (docs/example.md): (key, adder, time, title, summary, address,
+# sha256 (the event's own page, else ""), date read, [(stance, target)]). Each summary says what its source
+# file says; the sources are the contest's pages and the entry author's research files (read only).
+REAL_NOTES = [
+    ("gallery", "priya-claude-2", "11:09:00", "Gallery check, 4 Dec: 194 entries, 42 new since 2 Dec",
+     "The contest's project gallery held 194 entries on 4 Dec (152 on 2 Dec), 42 of them new, and its home page showed "
+     "1,342 participants. No new entry is about a hackathon team; the nearest in theme is Oculet, where agents report "
+     "decisions to one Relate graph for a founder to review.",
+     GALLERY, "", "2026-12-04", [("CONCERNS", LINE5)]),
+    ("ideas", "priya-claude-2", "11:09:20", "The organizers' idea list: about 200 ideas in 17 groups",
+     "The organizers' public list of example project ideas, about 200 in 17 groups from Learn & Teach to Meta: Graphs "
+     "about Graphs. The Agent Infrastructure group has 15, among them Agent Handoff Object and Crew Org Chart.",
+     "https://github.com/jexp/relate-ideas", "", "2026-11-16", [("CONCERNS", LINE5)]),
+    ("untaken", "priya-claude-2", "11:09:40", "Which organizer ideas the gallery left untaken: 112 of 196 on 4 Dec",
+     "Matching the gallery's 194 entries to the organizers' 196 ideas: 29 ideas have a close entry, 55 only a loose "
+     "one and 112 none; 7 of the 17 groups have no close entry, and agent memory alone has 11. It is the writer's "
+     "reading of the entries' own pages, not a rule.",
+     GALLERY, "", "2026-12-04", [("CONCERNS", LINE5)]),
+    ("judges", "theo-codex-2", "11:10:00", "The eight judges all work at Neo4j: their public work",
+     "Hunger, Kollegger, Lyon, Hane, Lin, Smith, Reif and Chin. Their public work covers agent memory and context "
+     "graphs, GraphRAG and developer advocacy; nothing was found for Yaru Lin. Compiled from public sources.",
+     "https://neo4j.com/blog/news/meet-relate-by-neo4j-an-embedded-database-for-ai-agents/", "", "2026-11-16",
+     [("CONCERNS", line) for line in ALL_LINES]),
+    ("rules-setup", "maya", "11:10:20", "Rules: setup instructions, and where a judge enters an API key",
+     "Section 4 asks for setup instructions that let a judge install and run the project. A project that uses an LLM "
+     "or other paid service says which provider and model and where a judge enters a key, never commits real keys, "
+     "and shows key-needing features working in its demo.",
+     "https://relate.devpost.com/rules", "9d940c337f0a1eda5b18b553bfa25b08812347ebab6bb6d1dfee6a961dbbff13", "2026-11-27",
+     [("CONCERNS", LINE1), ("CONCERNS", LINE4)]),
+    ("readme-mode", "maya", "11:10:40", "README template: say which Relate mode you chose, and why",
+     "The overview page says a README must answer how the project uses Relate and why, naming the mode (in memory, "
+     "directory or single file) and the reason. Its template has the headings Use case, How it uses Relate, "
+     "Setup and run and Where the data lives.",
+     "https://relate.devpost.com/", "f27040b406cc6acea0bd58c11bbe373cc4cdfb2cea482db463bd34ee358cd45c", "2026-11-27",
+     [("CONCERNS", LINE1), ("CONCERNS", LINE4)]),
+]
+
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
                   "theo-codex-2": "theo", "maya-opencode": "maya"}
@@ -308,6 +394,50 @@ def _cid(choice: str, copy: str = "maya") -> str:
     return f"choice-{copy}-{choice.replace('-', '')}"
 
 
+def _line_id(name: str) -> str:
+    """The id of the event's scoring line with this name (`line-maya-l<n>`, in the rules page's order)."""
+    return f"line-maya-l{[n for n, _ in EVENT_LINES].index(name) + 1}"
+
+
+def _target_id(s: "Script", target: str, notes: dict) -> str:
+    if target.startswith("line:"):
+        return _line_id(target[5:])
+    return notes[target] if target in notes else _cid(target)
+
+
+def record_note(s: "Script", ids: dict, notes: dict, key: str, adder: str, hms: str, title: str, summary: str,
+                address: str, sha: str, read: str, links, replaces=None) -> str:
+    """Record one research note the way `research.note` does: the ResearchNote item, the NOTED link from its
+    adder (an Agent, or Maya as a Person), one link for each stance, and REPLACES. The adder's laptop's
+    helper writes each step. The title and summary are held to the command's limits."""
+    assert saidback.clean(title) == title and 1 <= len(title) <= research.TITLE_MAX, title
+    assert saidback.clean(summary) == summary and 1 <= len(summary) <= research.SUMMARY_MAX, (title, len(summary))
+    assert address or sha, title
+    copy = OWNER_OF_AGENT.get(adder, adder)
+    adder_id = ids[adder] if adder in OWNER_OF_AGENT else _person_id(s)
+    s.at(hms)
+    note_id = research.note_item_id(copy, adder_id, sha or address, title)
+    s.do(copy, {"action": "add_item", "kind": "ResearchNote", "item_id": note_id,
+                "fields": {"title": title, "summary": summary, "address": address, "sha256": sha, "read": read}})
+    s.do(copy, {"action": "add_link", "link": "NOTED", "from_id": adder_id, "to_id": note_id})
+    for stance, target in links:
+        s.do(copy, {"action": "add_link", "link": stance, "from_id": note_id, "to_id": _target_id(s, target, notes)})
+    if replaces:
+        s.do(copy, {"action": "add_link", "link": "REPLACES", "from_id": note_id, "to_id": notes[replaces]})
+    notes[key] = note_id
+    return note_id
+
+
+def _person_id(s: "Script") -> str:
+    return actions.named_item_id("Person", {s.kinds.named_by["Person"]: "maya"}, s.kinds)
+
+
+def _page(name: str) -> tuple[str, str]:
+    """(the made-up page's text, its fingerprint), from demo/research/."""
+    text = (RESEARCH_DIR / name).read_text(encoding="utf-8")
+    return text, eventtext.sha256_text(text)
+
+
 def build(work: Path, target: Path) -> Path:
     """Play the weekend on three copies in `work`, then save the three copies as `target`."""
     s = Script(work)
@@ -315,14 +445,22 @@ def build(work: Path, target: Path) -> Path:
     v1, v2, idea = "version-maya-1", "version-maya-2", "idea-maya-shiftapp"
     try:
         with mock.patch.object(gk_module, "_now", lambda: s.clock):
+            # 10:58:00 Maya signs the event first, read from the two saved pages (her marks come at 11:28,
+            # once the parts exist)
+            ev, answers = event_statements()
+            s.at(EVENT_AT)
+            s.sign_demo(ev)
+            s.swap()
+            ids = {}  # agent id -> item id; file path -> item id
+            notes = {}  # note key -> the ResearchNote's id
             # 11:00:00 Maya signs version 1 with her passkey
+            s.at("11:00:00")
             adds = [(_cid(c), v1, titles[c]) for c, p in ex.PART_OF if p == ex.VERSION_1]
             adds += [(_cid(c), _cid(p), titles[c]) for c, p in ex.PART_OF if p in titles]
             s.sign(changes.build_statement("maya", "maya", v1, idea, V1_SENTENCE, V1_REASON, "", (), (),
                                            adds, IDEA_TITLE, V1_PRODUCT,
                                            [(_cid(c), t) for c, t in V1_PART_NOTES.items()]))
             s.swap()
-            ids = {}  # agent id -> item id; file path -> item id
             for copy, start in (("theo", 5), ("priya", 6), ("maya", 7)):
                 seconds = iter(range(start, 59, 2))
 
@@ -354,6 +492,13 @@ def build(work: Path, target: Path) -> Path:
                     run({"action": "add_link", "link": "OF", "from_id": heard, "to_id": v1})
                     run({"action": "add_link", "link": "HEARD", "from_id": ids[aid], "to_id": heard})
             s.swap()
+            # 11:01:10 to 11:01:30 three helpers save the made-up notes that version 2 needs: the thread (which
+            # version 2 cites), the Google sign-in post (version 2 drops its part) and a rival entry as first read
+            for key, adder, hms, title, summary, address, page, read, links, replaces in MADE_UP_NOTES:
+                if hms < "11:02:00":
+                    text, sha = _page(page)
+                    record_note(s, ids, notes, key, adder, hms, title, summary, address, sha, read, links, replaces)
+            s.swap()
             # 11:02:00 Maya signs version 2: the choices the helpers' work serves are the same
             s.at("11:02:00")
             stays = [_cid(c) for c in ("shift-matching", "dashboard", "reminders", "groundwork")]
@@ -361,7 +506,8 @@ def build(work: Path, target: Path) -> Path:
             s.sign(changes.build_statement("maya", "maya", v2, idea, ex.VERSION_2_SENTENCE, V2_REASON, v1,
                                            stays, goes, [(_cid("texts"), v2, titles["texts"])], None, V2_PRODUCT,
                                            [(_cid(c), t) for c, t in V2_PART_NOTES.items()],
-                                           [(_cid(c), why, words) for c, why, words in V2_DROP_REASONS]))
+                                           [(_cid(c), why, words) for c, why, words in V2_DROP_REASONS],
+                                           (), [notes[k] for k in CITED_NOTES]))
             s.swap()
             # seven seconds later the helpers that hear version 2 do so (Theo's first one is away until 11:08:00)
             s.at("11:02:07")
@@ -381,6 +527,17 @@ def build(work: Path, target: Path) -> Path:
                 s.do("priya", {"action": "add_link", "link": "SAID", "from_id": ids[aid], "to_id": said})
                 s.do("priya", {"action": "add_link", "link": "OF", "from_id": said, "to_id": v2})
             s.swap()
+            # 11:04:00 Theo's first helper, whose task serves Google sign-in and has not heard version 2 yet, changes
+            # one Google sign-in file: a new piece of work written after Maya signed and before it hears
+            s.at(BEFORE_HEARD_AT)
+            wid, title, agent, choice, paths = BEFORE_HEARD_WORK
+            work_id = s.do("theo", {"action": "add_item", "kind": "Work", "item_id": wid, "fields": {"title": title}})
+            s.do("theo", {"action": "add_link", "link": "SERVES", "from_id": work_id, "to_id": _cid(choice)})
+            s.do("theo", {"action": "add_link", "link": "TOOK", "from_id": ids[agent], "to_id": work_id})
+            for path in paths:
+                file_id = s.do("theo", {"action": "add_if_absent", "kind": "File", "fields": {"path": path}})
+                s.do("theo", {"action": "add_link", "link": "CHANGED", "from_id": work_id, "to_id": file_id})
+            s.swap()
             # 11:08:00 Theo's first helper comes back and hears version 2, six minutes after it was
             # signed; it does no work in between (the time is made for the example)
             s.at("11:08:00")
@@ -388,6 +545,15 @@ def build(work: Path, target: Path) -> Path:
                                   "item_id": "heard-theo-codex1v2"})
             s.do("theo", {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})
             s.do("theo", {"action": "add_link", "link": "HEARD", "from_id": ids["theo-codex-1"], "to_id": heard})
+            s.swap()
+            # 11:09:00 to 11:15:00 the helpers and Maya save the research notes: the real ones about the contest
+            # itself, then the reviewer's argument and the second reading of the rival entry (which replaces the first)
+            for key, adder, hms, title, summary, address, sha, read, links in REAL_NOTES:
+                record_note(s, ids, notes, key, adder, hms, title, summary, address, sha, read, links)
+            for key, adder, hms, title, summary, address, page, read, links, replaces in MADE_UP_NOTES:
+                if hms > "11:02:00":
+                    text, sha = _page(page)
+                    record_note(s, ids, notes, key, adder, hms, title, summary, address, sha, read, links, replaces)
             s.swap()
             # 11:20:00 Maya signs the demo steps, with a deadline; 11:22:30 and 11:24:10 she runs steps 1
             # and 2 and signs "it worked" for each (the example's own software passkey, as for a version)
@@ -410,10 +576,7 @@ def build(work: Path, target: Path) -> Path:
                 file_id = s.do("priya", {"action": "add_if_absent", "kind": "File", "fields": {"path": path}})
                 s.do("priya", {"action": "add_link", "link": "CHANGED", "from_id": work_id, "to_id": file_id})
             s.swap()
-            # 11:27:00 Maya signs the event, read from the two saved pages; 11:28:00 she signs her marks
-            ev, answers = event_statements()
-            s.at(EVENT_AT)
-            s.sign_demo(ev)
+            # 11:28:00 Maya signs her marks (the event was signed first, at 10:58:00)
             s.at(ANSWERS_AT)
             s.sign_demo(answers)
             s.swap()
