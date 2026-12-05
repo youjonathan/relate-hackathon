@@ -1,0 +1,258 @@
+"""The queue: one list of everything a person must decide (docs/page-data.md `queue`, docs/app-writes.md).
+
+Reading: `build` turns what the page already reads (`GET /api/research`'s notes, runs and scorecard, and the event
+screen's answers list) into the person's items. An item is a call the team keeps for people: a judgment or mixed
+scoring line that waits for an answer, a crew report's suggested change not yet opened, a crew report's drafted marks
+not yet confirmed, a note kept on this laptop because it names people. Nothing here is written by a read.
+
+Writing: the little a person's own answers need is kept per person on this laptop in `DIR/queue/<person>.json`
+(never a record, never synced): when they last looked, which items were asked, which they dismissed or opened, and
+which moments already opened the panel. `QueueWrites.seen` is the one write (`POST /api/queue/seen`).
+"""
+
+import json
+import os
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+from .appwrites import WriteError
+
+STATE_DIR = "queue"
+KEY_MAX = 300             # characters in a moment's key or an item id
+LIST_MAX = 200            # the most keys kept for one list-kind moment
+ASKED_MAX = 2000          # the most item ids kept as asked
+MARK_MOMENTS = ("event", "report")   # moments that open once for each new event or report
+LIST_MOMENTS = ("cut", "writeup")    # moments that open once for each draft or each event
+SEEN_KEYS = {"seen", "dismiss", "opened", "moment", "key"}
+HELPER_WAITING = False    # the asks of a later brief set this per item; no ask exists today
+
+WHY_JUDGMENT = "Taste: whether it is {name} is the team's call"
+WHY_MIXED = "Judgment: the AI listed the facts; whether it is {name} is the team's call"
+WHY_SUGGESTION = "A change of plan is the team's"
+WHY_CUT = "A change of plan is the team's, and a cut is a call about making it smaller"
+WHY_MARKS = "What answers what is the team's say: the crew's judge only drafted these marks"
+WHY_LOCAL = "It names people: shared only if you say so"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _ts(text) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _newer(a, b) -> bool:
+    """True when time `a` is later than time `b` (both UTC text); false when either cannot be read."""
+    x, y = _ts(a), _ts(b)
+    return x is not None and y is not None and x > y
+
+
+def empty_state() -> dict:
+    return {"seen_at": None, "asked": [], "settled": {}, "acted": {"event": None, "report": None, "cut": [], "writeup": []}}
+
+
+def _state_path(root, person: str) -> Path:
+    return Path(root) / STATE_DIR / f"{person}.json"
+
+
+def read_state(root, person: str | None) -> dict:
+    """The person's kept answers, or the empty ones for no person, no file or a file that cannot be read."""
+    state = empty_state()
+    if person is None:
+        return state
+    try:
+        found = json.loads(_state_path(root, person).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return state
+    if not isinstance(found, dict):
+        return state
+    if isinstance(found.get("seen_at"), str):
+        state["seen_at"] = found["seen_at"]
+    if isinstance(found.get("asked"), list):
+        state["asked"] = [x for x in found["asked"] if isinstance(x, str)][-ASKED_MAX:]
+    if isinstance(found.get("settled"), dict):
+        state["settled"] = {k: v for k, v in found["settled"].items() if isinstance(k, str) and v in ("dismissed", "opened")}
+    acted = found.get("acted") if isinstance(found.get("acted"), dict) else {}
+    for name in MARK_MOMENTS:
+        if isinstance(acted.get(name), str):
+            state["acted"][name] = acted[name]
+    for name in LIST_MOMENTS:
+        if isinstance(acted.get(name), list):
+            state["acted"][name] = [x for x in acted[name] if isinstance(x, str)][-LIST_MAX:]
+    return state
+
+
+def write_state(root, person: str, state: dict) -> None:
+    folder = Path(root) / STATE_DIR
+    folder.mkdir(exist_ok=True)
+    tmp = folder / f".{person}.{secrets.token_hex(4)}.tmp"
+    try:
+        tmp.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, _state_path(root, person))
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _item(id_, kind, title, why, at, opens, parts=()) -> dict:
+    return {"id": id_, "kind": kind, "title": title, "why": why, "at": at, "opens": opens,
+            "parts": sorted(set(parts)), "helper_waiting": HELPER_WAITING}
+
+
+def _judgment_items(research: dict) -> list[dict]:
+    """A judgment or mixed line that waits for an answer. Its id names the newest evidence note on the line, so new
+    evidence asks again and nothing else does."""
+    sc = research.get("scorecard") or {}
+    by_id = {n.get("id"): n for n in research.get("notes") or []}
+    out = []
+    for line in sc.get("lines") or []:
+        if line.get("kind") not in ("judgment", "mixed") or not line.get("waiting"):
+            continue
+        evidence = [n for group in (line.get("evidence") or {}).values() for n in group if isinstance(n, dict)]
+        dated = sorted(((by_id.get(n.get("id")) or {}).get("at") or "", n.get("id") or "") for n in evidence)
+        at, newest = dated[-1] if dated else ("", "")
+        at = at or (line.get("card") or {}).get("at") or ""
+        name = str(line.get("name") or "good").lower()
+        why = (WHY_MIXED if line["kind"] == "mixed" else WHY_JUDGMENT).format(name=name)
+        out.append(_item(f"judgment:{line['id']}:{newest}", "judgment", line.get("question") or f"Is this actually {name}?",
+                         why, at, "#/research"))
+    return out
+
+
+def _newest_reports(research: dict) -> list[tuple[dict, dict]]:
+    """(run, report) for each idea's newest report, newest first."""
+    seen, out = set(), []
+    for run in research.get("runs") or []:
+        report = run.get("report")
+        if report and run.get("idea") not in seen:
+            seen.add(run.get("idea"))
+            out.append((run, report))
+    return sorted(out, key=lambda p: p[1].get("at") or "", reverse=True)
+
+
+def _suggestion_items(research: dict) -> list[dict]:
+    out = []
+    for run, report in _newest_reports(research):
+        for n, s in enumerate(report.get("suggestions") or []):
+            goes = [g.get("id") for g in s.get("goes") or [] if g.get("id")]
+            out.append(_item(f"suggestion:{report['id']}:{n}", "suggestion", s.get("sentence") or "A suggested change",
+                             WHY_CUT if goes else WHY_SUGGESTION, report.get("at") or "",
+                             f"#/new/crew/{quote(report['id'], safe='')}/{n}", goes))
+    return out
+
+
+def _mark_items(research: dict, answers_of) -> list[dict]:
+    """A report's drafted marks that still fit the idea's parts, steps, lines and items and are not in its current
+    answers list. `answers_of(idea)` is the event screen's answer for the idea, or None when it cannot be read."""
+    out = []
+    for run, report in _newest_reports(research):
+        marks = report.get("marks") or []
+        if not marks:
+            continue
+        ans = answers_of(run.get("idea"))
+        if not ans:
+            continue
+        ids = {k: {x.get("id") for x in ans.get(k) or []} for k in ("parts", "lines", "steps", "items")}
+        signed = {tuple(m) for m in ((ans.get("answers") or {}).get("marks") or [])}
+        left, parts = 0, []
+        for m in marks:
+            t, g = (m.get("thing") or {}).get("id"), (m.get("target") or {}).get("id")
+            if not t or not g:
+                continue
+            if (t in ids["parts"] and g in ids["lines"]) or (t in ids["steps"] and g in ids["items"]):
+                if (t, g) not in signed:
+                    left += 1
+                    if t in ids["parts"]:
+                        parts.append(t)
+        if left:
+            n = f"{left} mark" if left == 1 else f"{left} marks"
+            out.append(_item(f"marks:{report['id']}", "marks", f"Check the crew judge's {n}", WHY_MARKS, report.get("at") or "",
+                             "#/event", parts))
+    return out
+
+
+def _local_items(research: dict) -> list[dict]:
+    out = []
+    for n in research.get("notes") or []:
+        if n.get("local"):
+            out.append(_item(f"local-note:{n['id']}", "local-note", f"Share “{n.get('title') or n['id']}” with the team, or keep it here",
+                             WHY_LOCAL, n.get("at") or "", "#/research"))
+    return out
+
+
+def build(research: dict, answers_of, state: dict, person: str | None = None) -> dict:
+    """`GET /api/queue`: see docs/page-data.md. `research` is `PageData.research`'s answer, `answers_of` the event
+    screen's answer for an idea (or None), `state` the person's kept answers (`read_state`)."""
+    every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research)]
+    items = sorted((i for i in every if i["id"] not in state["settled"]), key=lambda i: (i["at"] or "", i["id"]))
+    current = {i["id"] for i in items}
+    since = [i["id"] for i in items if state["seen_at"] and _newer(i["at"], state["seen_at"])]
+    reports = _newest_reports(research)
+    newest = max(reports, key=lambda p: p[1].get("at") or "")[1]["id"] if reports else None
+    dismissed = {k for k, v in state["settled"].items() if v == "dismissed"}
+    asked = set(state["asked"]) | current | set(state["settled"])
+    return {"ok": True, "person": person, "items": items, "count": len(items),
+            "waiting": any(i["helper_waiting"] for i in items), "seen_at": state["seen_at"], "since": since,
+            "marks": {"event": (research.get("scorecard") or {}).get("event"), "report": newest},
+            "acted": state["acted"],
+            "counts": {"asked": len(asked), "answered": len(asked - current - dismissed), "dismissed": len(asked & dismissed)}}
+
+
+class QueueWrites:
+    """`POST /api/queue/seen`: the one route that writes the person's kept answers."""
+
+    def __init__(self, root, person: str | None, read):
+        self.root = Path(root)
+        self.person = person
+        self.read = read   # the queue's answer for the person: `PageData.queue`
+
+    def seen(self, body: dict) -> tuple[int, dict]:
+        """The body is any of: `{}` or `{"seen": true}` (they have looked now: the time and the items asked are kept),
+        `{"dismiss": id}` (leave the item for good), `{"opened": id}` (they opened where it is answered), or
+        `{"moment": name, "key": text}` (the moment opened the panel: `event` and `report` keep the newest event or
+        report id, `cut` and `writeup` add a draft or an event id). Answers 200 with the queue's new answer."""
+        if self.person is None:
+            raise WriteError(422, "this page server was started without --person, so the queue does not know whose "
+                                  "answers to keep; start the page server with --person NAME")
+        unknown = sorted(set(body) - SEEN_KEYS)
+        if unknown:
+            raise WriteError(400, "the only fields are seen, dismiss, opened, moment and key; not " + ", ".join(unknown))
+        state = read_state(self.root, self.person)
+        now = self.read(self.person)
+        current = {i["id"] for i in now["items"]}
+        for name in ("dismiss", "opened"):
+            if name in body:
+                id_ = body[name]
+                if not isinstance(id_, str) or len(id_) > KEY_MAX:
+                    raise WriteError(400, f"{name} must be an item's id")
+                if id_ not in current:
+                    raise WriteError(404, "that item is not in the queue (it was answered or left already)")
+                state["settled"][id_] = "dismissed" if name == "dismiss" else "opened"
+        if "moment" in body:
+            name, key = body["moment"], body.get("key")
+            if name not in (*MARK_MOMENTS, *LIST_MOMENTS):
+                raise WriteError(400, "moment must be event, report, cut or writeup")
+            if not isinstance(key, str) or not key or len(key) > KEY_MAX:
+                raise WriteError(400, "a moment needs a key: the event or report id, or the draft's id")
+            if name in MARK_MOMENTS:
+                state["acted"][name] = key
+            elif key not in state["acted"][name]:
+                state["acted"][name] = [*state["acted"][name], key][-LIST_MAX:]
+        elif "key" in body:
+            raise WriteError(400, "key goes with a moment")
+        ask = [*state["asked"], *(i for i in current if i not in state["asked"])]
+        state["asked"] = ask[-ASKED_MAX:]
+        if body.get("seen", not ({"dismiss", "opened", "moment"} & set(body))):
+            state["seen_at"] = _now()
+        try:
+            write_state(self.root, self.person, state)
+        except OSError as e:
+            raise WriteError(500, f"the queue's answers could not be kept ({e.strerror or e})") from None
+        return 200, self.read(self.person)

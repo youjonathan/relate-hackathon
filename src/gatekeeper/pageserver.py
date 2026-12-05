@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import slips
+from . import queuestate, slips
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
 from .crewwrites import CrewWrites
@@ -32,17 +32,18 @@ DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>", "/api/research", "/api/switches"]
+             "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/switches"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
+FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css"}   # the queue panel (docs/app-screens.md)
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
-             "app.js": "text/javascript", "bloom.js": "text/javascript",
+             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -164,6 +165,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("crew_stop", None)
         if path == "/api/research/share":
             return ("research_share", None)
+        if path == "/api/queue/seen":
+            return ("queue_seen", None)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
@@ -228,6 +231,7 @@ class Handler(BaseHTTPRequestHandler):
                  "judgment_draft": lambda: w.make_judgment_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "research_share": lambda: self.server.crew.share(body),
+                 "queue_seen": lambda: self.server.queue.seen(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])
@@ -264,6 +268,8 @@ class Handler(BaseHTTPRequestHandler):
                                            self.server.writes.project))
             elif path == "/api/research":
                 self._json(200, data.research(self.server.person))
+            elif path == "/api/queue":
+                self._json(200, data.queue(self.server.person))
             elif path == "/api/switches":
                 self._json(200, switches())
             elif path.startswith("/api/event/suggest/"):
@@ -314,6 +320,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
         raise
     server.data = data
     server.crew = CrewWrites(copy_dir, person, project)
+    server.queue = queuestate.QueueWrites(copy_dir, person, data.queue)
     server.person = person
     return server
 
