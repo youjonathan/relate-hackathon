@@ -105,8 +105,13 @@ def covered(worktree: Path, program: str) -> bool:
 def ensure_hooks(kit: Kit, worktree: Path, program: str) -> tuple[bool, str]:
     """Checks that the hooks cover the worktree for `program` ("claude" or "codex"), as `start`
     installs them. A covered worktree is left alone; else the per-folder install runs for this folder
-    (with the kit's own python and `src`) and the check is made again. Returns (ok, one plain line)."""
+    (with the kit's own python and `src`) and the check is made again. Returns (ok, one plain line).
+
+    A Claude helper needs none: the run gives Claude Code the hooks in its `--settings` and loads no
+    settings file from the worktree (`claude.start`), so "claude" returns at once."""
     worktree = Path(worktree)
+    if program == "claude":
+        return True, "a Claude helper gets its hooks from the run, not from a file in the working folder"
     if (worktree / LAUNCHER_PATH).exists() and not launcher_is_ours(worktree):
         return False, ".relate-hook in this working folder is not the launcher's own text, so no helper starts here"
     if covered(worktree, program):

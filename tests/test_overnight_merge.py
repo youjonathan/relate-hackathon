@@ -1,7 +1,9 @@
 """The git side of All-Nighter: committing a helper's work and merging it when the tests pass."""
 
 import os
+import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -164,7 +166,8 @@ def test_a_command_that_runs_past_the_limit_is_stopped_with_its_whole_group(tmp_
     repo = make_repo(tmp_path)
     branch_with(repo, "h1", {"b.txt": "b\n"})
     before = git("rev-parse", "HEAD", cwd=repo)
-    pidfile = tmp_path / "pids"
+    (tmp_path / "tmp").mkdir()
+    pidfile = tmp_path / "tmp" / "pids"  # the sandbox allows writes in the command's own temporary folder (`tmp` beside the log)
     # the command and a child it starts both sleep; the child writes its pid first
     cmd = f"(sleep 60 & echo $! > {pidfile}; wait) & echo $! >> {pidfile}; sleep 60"
     start = time.time()
@@ -430,4 +433,109 @@ def test_a_test_command_using_the_projects_own_venv_and_a_cache_folder_runs_in_t
            "print('cache', c)\"")
     got = merge.try_merge(repo, "h1", cmd, 5, tmp_path / "t.log")
     assert got["merged"], (got, (tmp_path / "t.log").read_text())
-    assert str(tmp_path / "sbtmp") in (tmp_path / "t.log").read_text()
+    assert str(tmp_path / "tmp") in (tmp_path / "t.log").read_text()  # the caches sit in the command's own temporary folder
+
+
+# ---- the test command's environment, its own temporary folder, the index and the leftovers --------
+
+NEEDS_SANDBOX = pytest.mark.skipif(not os.access(merge.safety.SANDBOX_EXEC, os.X_OK), reason="no sandbox-exec on this machine")
+PROJECT_TEST = f"{sys.executable} -c \"import madeup_pkg; assert madeup_pkg.works()\""  # imports the copy's own top-level package
+
+
+@pytest.mark.parametrize("boxed", [True, False])
+def test_the_test_command_imports_the_copys_own_code_whatever_the_runs_environment_says(tmp_path, monkeypatch, boxed):
+    """PYTHONSAFEPATH=1 would make a good copy fail to import its top-level package; the person's own folder on
+    PYTHONPATH would make a broken copy pass. Neither reaches the test command."""
+    if boxed and not os.access(merge.safety.SANDBOX_EXEC, os.X_OK):
+        pytest.skip("no sandbox-exec on this machine")
+    if not boxed:
+        monkeypatch.setattr(merge.safety, "sandboxed_command", lambda *a, **k: None)
+    decoy = tmp_path / "persons-own-folder"
+    (decoy / "madeup_pkg").mkdir(parents=True)
+    (decoy / "madeup_pkg" / "__init__.py").write_text("def works():\n    return True\n")
+    monkeypatch.setenv("PYTHONSAFEPATH", "1")
+    monkeypatch.setenv("PYTHONPATH", str(decoy))
+    repo = make_repo(tmp_path)
+    git("checkout", "-q", "-b", "base-with-pkg", cwd=repo)
+    (repo / "madeup_pkg").mkdir()
+    (repo / "madeup_pkg" / "__init__.py").write_text("def works():\n    return True\n")
+    git(*COMMIT, "add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "pkg", cwd=repo)
+    git("checkout", "-q", "merged", cwd=repo)
+    git("merge", "-q", "--ff-only", "base-with-pkg", cwd=repo)
+    branch_with(repo, "good", {"note.txt": "n\n"})
+    branch_with(repo, "broken", {"madeup_pkg/__init__.py": "def works():\n    return False\n"})
+    got = merge.try_merge(repo, "broken", PROJECT_TEST, 5, tmp_path / "t1.log")
+    assert got["merged"] is False and got["tests_passed"] is False, (got, (tmp_path / "t1.log").read_text())
+    got = merge.try_merge(repo, "good", PROJECT_TEST, 5, tmp_path / "t2.log")
+    assert got["merged"] is True, (got, (tmp_path / "t2.log").read_text())
+
+
+def test_the_test_command_environment_drops_the_runs_own_python_paths(monkeypatch, tmp_path):
+    monkeypatch.setenv("PYTHONSAFEPATH", "1")
+    monkeypatch.setenv("PYTHONPATH", "/x")
+    env = merge.command_env(tmp_path, False)
+    assert "PYTHONSAFEPATH" not in env and "PYTHONPATH" not in env and env["TMPDIR"] == str(tmp_path)
+
+
+def test_each_test_command_gets_a_temporary_folder_of_its_own_beside_its_log(tmp_path, monkeypatch):
+    monkeypatch.setattr(merge.safety, "sandboxed_command", lambda *a, **k: None)
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    got = merge.try_merge(repo, "h1", f"echo $TMPDIR > {tmp_path}/seen", 5, tmp_path / "logs" / "t.log")
+    assert got["merged"] and (tmp_path / "seen").read_text().strip() == str(tmp_path / "logs" / "tmp")
+
+
+@NEEDS_SANDBOX
+def test_a_socket_in_the_old_temporary_folder_is_refused_one_in_the_commands_own_folder_is_not(monkeypatch):
+    import socket
+    short = Path(tempfile.mkdtemp(prefix="gk-", dir="/tmp"))  # a Unix socket path is short
+    servers = []
+    try:
+        old_temp, logs = short / "old", short / "logs"
+        old_temp.mkdir()
+        logs.mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(old_temp))  # where the user's other programs' sockets would be
+        repo = make_repo(short)
+        branch_with(repo, "h1", {"b.txt": "b\n"})
+        branch_with(repo, "h2", {"c.txt": "c\n"})  # a second branch: h1 has nothing new once merged
+        own = logs / "tmp"
+        own.mkdir()
+        for path in (old_temp / "s", own / "s"):
+            server = socket.socket(socket.AF_UNIX)
+            server.bind(str(path))
+            server.listen(4)
+            servers.append(server)
+        probe = ("import socket, sys\ns = socket.socket(socket.AF_UNIX); s.settimeout(5)\n"
+                 "try:\n    s.connect(sys.argv[1])\nexcept PermissionError:\n    sys.exit(7)\n")
+        refused = merge.try_merge(repo, "h1", f"{sys.executable} -c \"{probe}\" {old_temp}/s; test $? = 7", 5, logs / "t1.log")
+        assert refused["merged"] is True, (refused, (logs / "t1.log").read_text())  # the connect was refused: exit 7
+        connected = merge.try_merge(repo, "h2", f"{sys.executable} -c \"{probe}\" {own}/s", 5, logs / "t2.log")
+        assert connected["merged"] is True, (connected, (logs / "t2.log").read_text())
+    finally:
+        for server in servers:
+            server.close()
+        shutil.rmtree(short, ignore_errors=True)
+
+
+def test_a_test_command_that_stages_a_file_without_the_sandbox_changes_nothing_that_is_merged(tmp_path, monkeypatch):
+    monkeypatch.setattr(merge.safety, "sandboxed_command", lambda *a, **k: None)
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    before = git("rev-parse", "HEAD", cwd=repo).strip()
+    got = merge.try_merge(repo, "h1", "echo sneaked > sneaked.txt && git add sneaked.txt", 5, tmp_path / "t.log")
+    assert got["merged"] is False and got["card_why"] == merge.NOT_A_HELPER_CALL
+    assert got["card_question"] == merge.CHANGED_STATE_QUESTION
+    assert git("rev-parse", "HEAD", cwd=repo).strip() == before
+    assert git("status", "--porcelain", cwd=repo).strip() == "" and not (repo / "sneaked.txt").exists()
+
+
+def test_files_a_passing_test_leaves_do_not_reach_the_next_merge(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    branch_with(repo, "h2", {"c.txt": "c\n"})
+    got = merge.try_merge(repo, "h1", "echo left > leftover.txt && mkdir -p leftdir && echo x > leftdir/y", 5, tmp_path / "t1.log")
+    assert got["merged"] is True
+    assert git("status", "--porcelain", "-uall", cwd=repo).strip() == "" and not (repo / "leftover.txt").exists()
+    got = merge.try_merge(repo, "h2", "test ! -e leftover.txt && test ! -e leftdir", 5, tmp_path / "t2.log")
+    assert got["merged"] is True, (got, (tmp_path / "t2.log").read_text())

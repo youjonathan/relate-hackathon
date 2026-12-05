@@ -350,7 +350,7 @@ def planted_worktree(tmp_path):
 def test_the_stamp_wrapper_imports_nothing_from_the_helpers_folder(tmp_path):
     wt, marker = planted_worktree(tmp_path)
     paths = layout.HelperPaths(tmp_path / "h")
-    procs.spawn_stamped([sys.executable, "-c", "import json; print('child ok')"], wt, dict(os.environ), paths)
+    procs.spawn_stamped([sys.executable, "-P", "-c", "import json; print('child ok')"], wt, dict(os.environ), paths)
     assert wait_for(paths.exit)
     assert [t for _, t in procs.read_stamped(paths.stream)] == ["child ok"]  # the wrapper ran and the child too
     assert not marker.exists()
@@ -364,12 +364,29 @@ def test_a_python_started_the_old_way_would_import_it(tmp_path):
     assert marker.exists()
 
 
-def test_a_hook_started_with_the_helpers_environment_imports_nothing_from_the_worktree(tmp_path):
-    from gatekeeper.overnight import claude, codex
+def test_a_claude_hook_command_imports_nothing_from_the_worktree(tmp_path):
+    """The hook commands the run gives Claude Code carry `-P` themselves: the helper's environment has no PYTHONSAFEPATH."""
+    from gatekeeper.overnight import claude
     wt, marker = planted_worktree(tmp_path)
-    for env in (claude.helper_env({"PATH": os.environ["PATH"]}, "standin_claude.py"),
-                codex.helper_env({"PATH": os.environ["PATH"]})):
-        done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "--help"], cwd=wt, capture_output=True, text=True,
-                              env={**env, "PYTHONPATH": str(ROOT / "src")})  # the launcher's own python line, `-m` and PYTHONPATH
-        assert done.returncode == 0, done
-        assert not marker.exists()
+    kit = layout.Kit(project=tmp_path, home=tmp_path, copy=tmp_path / "copy", mode="tell", person="p",
+                     python=sys.executable, src=str(ROOT / "src"), relate=None)
+    env = claude.helper_env({"PATH": os.environ["PATH"]}, "standin_claude.py")
+    assert "PYTHONSAFEPATH" not in env
+    command = claude.hook_entries(kit)["SessionStart"][0]["hooks"][0]["command"].split(" run ")[0] + " --help"
+    done = subprocess.run(command, shell=True, cwd=wt, capture_output=True, text=True, env=env)
+    assert done.returncode == 0, done
+    assert not marker.exists()
+
+
+def test_the_program_the_wrapper_starts_gets_the_environment_it_was_given(tmp_path):
+    paths = layout.HelperPaths(tmp_path / "h")
+    code = "import os; print(os.environ.get('PYTHONSAFEPATH'), os.environ.get('PYTHONPATH'), os.environ.get('KEEP'))"
+    procs.spawn_stamped([sys.executable, "-P", "-c", code], tmp_path, {**os.environ, "KEEP": "k", "PYTHONSAFEPATH": "1",
+                                                                       "PYTHONPATH": "/given"}, paths)
+    assert wait_for(paths.exit)
+    assert [t for _, t in procs.read_stamped(paths.stream)] == ["None /given k"]
+    paths = layout.HelperPaths(tmp_path / "h2")
+    procs.spawn_stamped([sys.executable, "-P", "-c", code], tmp_path,
+                        {k: v for k, v in os.environ.items() if k != "PYTHONPATH"} | {"KEEP": "k"}, paths)
+    assert wait_for(paths.exit)
+    assert [t for _, t in procs.read_stamped(paths.stream)] == ["None None k"]

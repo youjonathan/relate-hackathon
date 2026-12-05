@@ -418,4 +418,5 @@ def world_rows(world, statement, **params):
 
 
 def test_codex_helper_env_loads_no_module_from_the_worktree():
-    assert codex.helper_env({"PATH": "/bin"})["PYTHONSAFEPATH"] == "1"
+    env = codex.helper_env({"PATH": "/bin", "PYTHONSAFEPATH": "1", "PYTHONPATH": "/runs/src"})
+    assert "PYTHONSAFEPATH" not in env and "PYTHONPATH" not in env  # its own tests import its own code

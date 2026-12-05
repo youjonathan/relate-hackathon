@@ -30,7 +30,8 @@ SECRET_HOME_PATHS = (".ssh", ".npmrc", ".netrc", ".config/gh", ".codex", ".aws",
                      ".cargo/credentials.toml", ".gem/credentials")
 KEYCHAIN_SERVICE = "com.apple.SecurityServer"
 # Mach services the test command may not look up (the Keychain, LaunchServices) and programs it may not start
-DENIED_MACH_NAMES = ("com.apple.coreservices.launchservicesd", "com.apple.SecurityServer")
+DENIED_MACH_NAMES = ("com.apple.coreservices.launchservicesd", "com.apple.SecurityServer",
+                     "com.apple.coreservices.appleevents")
 DENIED_MACH_PREFIXES = ("com.apple.lsd.", "com.apple.securityd")
 DENIED_EXEC = ("/bin/launchctl", "/usr/bin/open", "/usr/bin/osascript")
 CACHE_FOLDER_NAME = "all-nighter-caches"
@@ -135,8 +136,9 @@ def _quoted(path) -> str:
 def sandbox_profile(worktree: Path, home: Path | None = None, temp: Path | None = None, extra_write=()) -> str:
     """The `sandbox-exec` profile for the test command: everything allowed except what follows. The
     network is closed apart from this computer's own address and Unix sockets under `worktree` and `temp`
-    (so not Docker's); the person's logins on disk (`SECRET_HOME_PATHS` under `home`) cannot be read; the
-    Keychain, LaunchServices and the security daemon cannot be looked up; `launchctl`, `open`, `osascript`
+    (the run gives each test command a temporary folder of its own, so no other program's socket is there); the person's logins on disk (`SECRET_HOME_PATHS` under `home`) cannot be read; the
+    Keychain, LaunchServices, Apple events and the security daemon cannot be looked up and no launchd job
+    can be made; `launchctl`, `open`, `osascript`
     and `docker` cannot be started; writes go only to `worktree`'s files, `$TMPDIR` (`temp`) and the devices
     a program needs (`extra_write` adds folders), never to the git folder (`worktree/.git`, or the git
     folder a linked worktree points to), so the test command cannot move the integration branch."""
@@ -156,6 +158,7 @@ def sandbox_profile(worktree: Path, home: Path | None = None, temp: Path | None 
         lines.append(f"(deny mach-lookup (global-name {_quoted(name)}))")
     for prefix in DENIED_MACH_PREFIXES:
         lines.append(f"(deny mach-lookup (global-name-prefix {_quoted(prefix)}))")
+    lines.append("(deny job-creation)")  # no launchd job: nothing the test command starts outlives it
     execs = " ".join(f"(literal {_quoted(p)})" for p in DENIED_EXEC)
     lines.append(f'(deny process-exec {execs} (regex #"/docker[^/]*$"))')
     for rel in SECRET_HOME_PATHS:

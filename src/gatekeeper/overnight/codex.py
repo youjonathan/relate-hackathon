@@ -57,7 +57,7 @@ def _kit_copy_same(a, b) -> bool:
 
 def verify_hooks(kit: Kit, worktree: Path) -> tuple[bool, str]:
     """True only when the worktree's `.codex/hooks.json` holds exactly the kit's entries and
-    `.relate-hook` exactly the launcher's text. Returns (ok, one plain line).
+    `.relate-hook` exactly the launcher's text, and `.git` neither a link nor anything but a git folder or a `gitdir:` pointer file. Returns (ok, one plain line).
 
     Two forms are accepted. Shared: the six entries `install --shared --codex` writes, `.relate-hook`
     byte for byte the launcher's text, and a kit file for this clone naming this kit's copy. Local: the
@@ -65,6 +65,13 @@ def verify_hooks(kit: Kit, worktree: Path) -> tuple[bool, str]:
     Anything else in the file, a changed entry, a missing one, or a project Codex config of its own
     means no Codex helper: the hook-trust bypass would run it too."""
     worktree = Path(worktree)
+    pointer = worktree / ".git"  # a linked worktree's `.git` is a file naming its git folder; a link could name any
+    try:
+        sound = (pointer.is_dir() or pointer.read_text(encoding="utf-8").startswith("gitdir: ")) and not pointer.is_symlink()
+    except (OSError, ValueError):
+        sound = False
+    if not sound:
+        return False, ".git in the worktree is a link or not a git pointer, so no Codex helper"
     path = worktree / hooks.CODEX_SETTINGS
     if not path.is_file():
         return False, "no .codex/hooks.json in the worktree, so no Codex helper"
@@ -116,7 +123,8 @@ def helper_env(environ: dict) -> dict:
     (`safety.scrub_logins`). Returns a new dict."""
     env = safety.scrub_logins({k: v for k, v in dict(environ).items() if k not in DROPPED_ENV})
     env.update(EXTRA_ENV)
-    env["PYTHONSAFEPATH"] = "1"  # the hooks Codex starts load no module from the worktree
+    for name in ("PYTHONSAFEPATH", "PYTHONPATH"):  # the run's own, never the helper's: its tests import its own code
+        env.pop(name, None)
     return env
 
 

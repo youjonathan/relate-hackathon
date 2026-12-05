@@ -398,3 +398,12 @@ def test_a_test_command_using_the_projects_own_virtual_environment_by_full_path_
     cache = safety.cache_env(temp)["UV_CACHE_DIR"]
     wrote = run_boxed(f"mkdir -p {cache}/x && echo ok > {cache}/x/y", wt, home, temp)
     assert wrote.returncode == 0, wrote
+
+
+@needs_sandbox
+def test_the_profile_compiles_with_the_apple_events_and_job_creation_denials(boxed):
+    home, wt, temp = boxed
+    profile = safety.sandbox_profile(wt, home=home, temp=temp)
+    assert '(deny mach-lookup (global-name "com.apple.coreservices.appleevents"))' in profile
+    assert "(deny job-creation)" in profile
+    assert run_boxed("echo compiled", wt, home, temp).stdout.strip() == "compiled"
