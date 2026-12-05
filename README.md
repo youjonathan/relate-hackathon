@@ -114,7 +114,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.session play demo/s
 PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/maya" --person maya
 ```
 
-`ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. No real call to the model has been made yet; the pictures marked "stand-in" in [docs/screens/README.md](docs/screens/README.md) come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
+`ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. One real call to the model was made on 2026-12-05 with the author's own key and recorded for the demo video; the pictures marked "stand-in" in [docs/screens/README.md](docs/screens/README.md) are older and come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
 
 ### Use it on your own project
 
@@ -163,7 +163,7 @@ These are the app's own screens on the saved example, 48 seconds after Maya sign
 
 The full table, with where each item is stated: [docs/evidence.md](docs/evidence.md).
 
-- A real model call: the Notes assistant has only answered through a stand-in; the relay is not deployed.
+- The relay is not deployed. (The Notes assistant itself made one real call on 2026-12-05, recorded for the demo video; the README's pictures marked "stand-in" predate it.)
 - Windows; an Intel Mac and Linux on real hardware were not run.
 - Two real laptops: the tests and scenes run several copies on one Mac.
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.
