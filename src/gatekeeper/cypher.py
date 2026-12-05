@@ -9,6 +9,7 @@ from . import actions
 from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField, Facts,
                        InvalidAction, RemoveItem, RemoveLink)
 from .changes import Statement, stored_drop_reasons, stored_part_notes
+from . import event as event_mod
 from .demo import DemoRun, DemoSteps, order_text
 from .kinds import Kinds
 from .schema import IDENTIFIER, SHOP
@@ -204,3 +205,78 @@ def statements_for_demo_run(st: DemoRun, person_id: str, at: str,
          f"CREATE (a)-[r:{_link('SIGNED_BY', kinds)}]->(b)",
          {"from_id": st.run, "to_id": person_id}, 1),
     ]
+
+
+def _writer(kinds: Kinds, names: tuple[str, ...], person: str, out: list):
+    """The two helpers every statement's writer uses: `item(kind, id, fields)` and
+    `link(name, kind, id, kind, id)`, which append to `out`."""
+    kind = {k: _kind(k, kinds) for k in names}
+
+    def item(k: str, item_id: str, fields: dict) -> None:
+        out.append((f"CREATE (n:{kind[k]} {{id: $id, created_by: $by}}) SET n += $fields",
+                    {"id": item_id, "by": person, "fields": fields}, 1))
+
+    def link(name: str, a: str, a_id: str, b: str, b_id: str) -> None:
+        out.append((f"MATCH (a:{kind[a]} {{id: $from_id}}), (b:{kind[b]} {{id: $to_id}}) "
+                    f"CREATE (a)-[r:{_link(name, kinds)}]->(b)",
+                    {"from_id": a_id, "to_id": b_id}, 1))
+    return kind, item, link
+
+
+def statements_for_event(st: "event_mod.EventStatement", new_lines: set[str],
+                         new_items: set[str], person_id: str, at: str,
+                         kinds: Kinds) -> list[tuple[str, dict, int]]:
+    """The statements that write one event, as `statements_for_change` gives them: the Event, each
+    new ScoringLine and RequiredItem, a LISTED_IN link from every listed line and item (new and
+    reused) to the Event, SUPERSEDES the replaced Event, the Person and RECORDED_BY. `new_lines`
+    and `new_items` are the listed ones that do not exist yet; a reused one is only linked."""
+    out: list[tuple[str, dict, int]] = []
+    kind, item, link = _writer(
+        kinds, ("Event", "ScoringLine", "RequiredItem", "Person"), st.person, out)
+    item("Event", st.event, {
+        "at": at, "name": st.name, "deadline": st.deadline, "deadline_words": st.deadline_words,
+        "sources": event_mod.sources_text(st), "line_order": event_mod.line_order_text(st),
+        "item_order": event_mod.item_order_text(st)})
+    if st.replaces:
+        link("SUPERSEDES", "Event", st.event, "Event", st.replaces)
+    for e in st.lines:
+        if e.id in new_lines:
+            item("ScoringLine", e.id, {"name": e.name, "points": e.points, "words": e.words,
+                                       "source": e.source})
+        link("LISTED_IN", "ScoringLine", e.id, "Event", st.event)
+    for e in st.items:
+        if e.id in new_items:
+            item("RequiredItem", e.id, {"words": e.words, "source": e.source})
+        link("LISTED_IN", "RequiredItem", e.id, "Event", st.event)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": st.person}, 0))
+    link("RECORDED_BY", "Event", st.event, "Person", person_id)
+    return out
+
+
+def statements_for_answers(st: "event_mod.AnswersStatement", things: dict[str, str],
+                           targets: dict[str, str], person_id: str, at: str,
+                           kinds: Kinds) -> list[tuple[str, dict, int]]:
+    """The statements that write one answers list: the Answers, ANSWERS_IDEA and ANSWERS_EVENT,
+    SUPERSEDES the replaced list, one Mark per mark (an id every copy derives the same way) linked
+    MARK_IN the list, MARK_THING to its part or step and MARK_TARGET to its line or item, the
+    Person and RECORDED_BY. `things` and `targets` give the kind of each id a mark names."""
+    out: list[tuple[str, dict, int]] = []
+    kind, item, link = _writer(
+        kinds, ("Idea", "Event", "Answers", "Mark", "Person", "Choice", "DemoStep",
+                "ScoringLine", "RequiredItem"), st.person, out)
+    item("Answers", st.answers, {"at": at})
+    link("ANSWERS_IDEA", "Answers", st.answers, "Idea", st.idea)
+    link("ANSWERS_EVENT", "Answers", st.answers, "Event", st.event)
+    if st.replaces:
+        link("SUPERSEDES", "Answers", st.answers, "Answers", st.replaces)
+    for thing, target in st.marks:
+        mark = event_mod.mark_id(st.answers, thing, target)
+        item("Mark", mark, {"at": at})
+        link("MARK_IN", "Mark", mark, "Answers", st.answers)
+        link("MARK_THING", "Mark", mark, things[thing], thing)
+        link("MARK_TARGET", "Mark", mark, targets[target], target)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": st.person}, 0))
+    link("RECORDED_BY", "Answers", st.answers, "Person", person_id)
+    return out

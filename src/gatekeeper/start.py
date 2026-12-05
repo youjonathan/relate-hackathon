@@ -27,8 +27,8 @@ import time
 import tomllib
 from pathlib import Path
 
-from . import copy as copy_mod, hooks, keys, passkeys, slips
-from .cli import CliError, _ask_passphrase, _make_owner_key, _new_passphrase, default_key_path
+from . import copy as copy_mod, hooks, keys, kindsupgrade, passkeys, slips
+from .cli import CliError, _ask_passphrase, _make_owner_key, _new_passphrase, default_key_path, new_key_example
 from .copy import Copy, CopyError
 from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
@@ -244,10 +244,13 @@ def check_person(name: str) -> str:
     return name
 
 
-def check_owner_key(key_path: Path) -> bool:
+def check_owner_key(key_path: Path, person: str | None = None) -> bool:
     """True when the key is there and encrypted (to use); False when there is none (to make).
-    An existing key is never changed: one with no passphrase is refused."""
+    An existing key is never changed: one with no passphrase is refused. `person` (when known)
+    names the folder in the example path the refusals give for a new key."""
     pub_path = key_path.parent / "owner.pub"
+    own_folder = ("A new owner key needs a folder of its own, because its public key is always saved as "
+                  f"owner.pub beside it. For example: --key {new_key_example(key_path, person)}.")
     if key_path.exists():
         try:
             encrypted = keys.is_encrypted(key_path)
@@ -256,33 +259,31 @@ def check_owner_key(key_path: Path) -> bool:
         if not encrypted:
             raise StartError(
                 f"The owner key at {key_path} has no passphrase, and this command never uses a key like that. "
-                "Either give --key a new path (a key with a passphrase is made there), or move the old key "
-                "aside yourself and run again. Nothing was made or changed.")
+                "Either give --key a path in a new folder (a key with a passphrase is made there), or move the "
+                f"old key aside yourself and run again. {own_folder} Nothing was made or changed.")
         if not pub_path.exists():
             raise StartError(f"{pub_path} is missing next to the owner key; nothing was changed. "
-                             "Put the public key back, or give --key a new path")
+                             f"Put the public key back, or give --key a path in a new folder. {own_folder}")
         return True
     if pub_path.exists():
-        raise StartError(f"{pub_path} is there but the key is not; not overwriting. Give --key a new path")
+        raise StartError(f"{pub_path} is there but the key is not; not overwriting. {own_folder} "
+                         "Nothing was made or changed.")
     return False
 
 
 def check_copy(home: Home, copy_name: str, pub_path: Path | None) -> bool:
     """True when the copy is already made and fits; False when it still has to be made.
-    A copy made with another kinds file, another name or another owner is never touched."""
+    A copy made with another kinds file, another name or another owner is never touched. A copy
+    whose kinds in force are not the repo's `kinds/team.toml` fits when the repo's file only adds
+    to them (`pending_upgrade` says so); a file that does more than add stops the run, with why."""
     toml_path = home.copy / "copy.toml"
     if not toml_path.exists():
         return False
     try:
-        wanted = hashlib.sha256(TEAM_KINDS.read_bytes()).hexdigest()
         data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise StartError(f"{toml_path} cannot be read; nothing was changed") from None
-    if data.get("kinds_sha256") != wanted:
-        raise StartError(
-            f"The copy at {home.copy} was made with an older kinds file than this repo's kinds/team.toml, "
-            "so the newer pieces would not work in it. Nothing was changed. To start a new copy, stop this "
-            f"one ({shlex.quote(str(START_SCRIPT))} --stop), then run again with a new --home.")
+    pending_upgrade(home)
     if data.get("name") != copy_name:
         raise StartError(f"the copy at {home.copy} is named {data.get('name')!r}, not {copy_name!r}; "
                          "nothing was changed")
@@ -300,13 +301,13 @@ def check_copy(home: Home, copy_name: str, pub_path: Path | None) -> bool:
 
 # ---- the owner key: loaded only to sign, dropped straight after ----------------------------
 
-def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
-    """Ask the passphrase on the terminal, sign each text, and let the key go. The passphrase and
-    the loaded key live only inside this function."""
+def with_owner_key(key_path: Path, prompt: str, use):
+    """Ask the passphrase on the terminal, call `use(private key)` and let the key go; the result
+    of `use` is returned. The passphrase and the loaded key live only inside this function."""
     need_terminal("ask the owner key's passphrase")
     for attempt in range(PASSPHRASE_TRIES):
         try:
-            passphrase = _ask_passphrase("Owner key passphrase (signs this laptop's slips): ")
+            passphrase = _ask_passphrase(prompt)
         except CliError as e:
             raise StartError(str(e)) from None
         if not passphrase:
@@ -322,10 +323,72 @@ def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
         finally:
             passphrase = None
         try:
-            return [keys.sign(private, data) for data in jobs]
+            return use(private)
         finally:
             private = None
     raise StartError("the passphrase was wrong three times; nothing was signed. Run the same command again")
+
+
+def sign_with_owner_key(key_path: Path, jobs: list[bytes]) -> list[str]:
+    """Sign each text with the owner key, asking its passphrase once."""
+    return with_owner_key(key_path, "Owner key passphrase (signs this laptop's slips): ",
+                          lambda private: [keys.sign(private, data) for data in jobs])
+
+
+def pending_upgrade(home: Home):
+    """None when the copy in the home already has the repo's `kinds/team.toml` in force (or once did),
+    or its kinds in force already hold everything the file has; otherwise `(copy, newer kinds, the file's bytes)` when that file only adds to the copy's kinds in
+    force. A StartError, with the reason (which kind, link or field), when it does more than add."""
+    try:
+        data = TEAM_KINDS.read_bytes()
+        copy = Copy.open(home.copy)
+        new = kindsupgrade.read(data, str(TEAM_KINDS))
+    except (OSError, CopyError, kindsupgrade.UpgradeError) as e:
+        raise StartError(f"{e}; nothing was changed") from None
+    if new.sha256 == copy.kinds.sha256 or new.sha256 in copy.kinds_history:
+        return None
+    if wrong := kindsupgrade.problems(copy.kinds, new):
+        if kindsupgrade.held(copy.kinds, new):
+            return None   # the kinds in force hold everything this file has: nothing to offer
+        raise StartError(
+            f"The copy at {home.copy} was made with an older kinds file than this repo's kinds/team.toml, "
+            "so the newer pieces would not work in it, and the newer file cannot be taken as an upgrade "
+            f"because it does more than add: {'; '.join(wrong)}. Nothing was changed. To start a new copy, "
+            f"stop this one ({shlex.quote(str(START_SCRIPT))} --stop), then run again with a new --home.")
+    return copy, new, data
+
+
+def offer_upgrade(home: Home, key_path: Path, upgrade) -> None:
+    """Say what the newer kinds file adds, ask once (only a typed yes or y goes on), stop this
+    project's page server and `up` (the copy lock is theirs), ask the owner key's passphrase and put
+    the newer kinds in force with a signed record in the change log. The run then starts both again."""
+    from .gatekeeper import Gatekeeper, GatekeeperError
+    copy, new, data = upgrade
+    need_terminal("ask whether to upgrade the copy's kinds")
+    say(f"The copy at {home.copy} has older kinds than this repo's kinds/team.toml. The newer file only adds:")
+    for line in kindsupgrade.additions(copy.kinds, new):
+        say(f"  {line}")
+    say("Nothing is removed or changed in what you already have; your signed changes and slips stay valid and "
+        "no new passkey is needed. The owner signs the upgrade into the change log.")
+    if ask("Put these kinds in force in this copy? (yes/no) ").lower() not in ("yes", "y"):
+        raise StartError("the kinds were not upgraded; nothing was changed. Run again and answer yes to upgrade, "
+                         "or start a new copy with a new --home")
+    if stop_everything(home) != 0:
+        raise StartError("the page server or `up` could not be stopped, so the copy's kinds were not upgraded; "
+                         "nothing was changed by the upgrade")
+
+    def put_in_force(private) -> object:
+        try:
+            gk = Gatekeeper.open(home.copy, lock_attempts=8, lock_wait=0.25)
+        except GatekeeperError as e:
+            raise StartError(f"the copy could not be opened to upgrade it: {e}") from None
+        with gk:
+            return gk.upgrade_kinds(data, private)
+
+    out = with_owner_key(key_path, "Owner key passphrase (puts the newer kinds in force): ", put_in_force)
+    if out.outcome != "accepted":
+        raise StartError(f"the kinds were not upgraded: {out.headline}: {out.reason}")
+    say(f"Upgraded the copy's kinds: signed with the owner key as record {out.seq} in the change log.")
 
 
 def make_owner_key(key_path: Path) -> None:
@@ -751,10 +814,49 @@ def carrier_public_b64(copy: Copy, name: str) -> str:
                          "step. Put the key file back from a backup, or start a new copy with a new --home") from None
 
 
-def helper_slip_text(name: str, key_b64: str, copy_name: str, lines) -> bytes:
+def installed_key_b64(copy: Copy, helper: str, current) -> str:
+    """The key the installed slip names, if this copy's key file for `helper` still is that key.
+    A missing or other key file stops the run: a new key would fail every older record by this helper."""
+    try:
+        private = copy_mod.load_helper_key(copy, helper)
+    except (CopyError, OSError) as e:
+        raise StartError(f"{e}. It is this copy's own key for {helper}; nothing was signed or changed. Put "
+                         "the key file back from a backup, or start a new copy with a new --home") from None
+    if current.key is None or current.copy is None:
+        raise StartError(f"the installed slip for {helper} names no key or copy, so a next version cannot "
+                         "follow it; nothing was signed or changed")
+    wanted = keys.public_key_b64(current.key)
+    if private is None or keys.public_key_b64(private.public_key()) != wanted:
+        raise StartError(
+            f"this copy's key file for {helper} ({copy.keys_dir / (helper + '.key')}) is "
+            f"{'missing' if private is None else 'not the key the installed slip names'}, so a newer slip for it "
+            "cannot be made: a new key would make every older record by this helper fail its check. Nothing "
+            "was signed or changed. Put the key file back from a backup, or start a new copy with a new --home")
+    return wanted
+
+
+def helper_slip_text(name: str, key_b64: str, copy_name: str, lines, version: int = 1) -> bytes:
     allow = "".join(f'  "{line}",\n' for line in lines)
-    return (f'helper = "{name}"\nversion = 1\nkey = "{key_b64}"\ncopy = "{copy_name}"\n'
+    return (f'helper = "{name}"\nversion = {version}\nkey = "{key_b64}"\ncopy = "{copy_name}"\n'
             f"allow = [\n{allow}]\n").encode("utf-8")
+
+
+def helper_slip_job(copy: Copy, helper: str, current) -> bytes | None:
+    """The helper slip to sign now, or None when the installed one already lists this code's lines:
+    version 1 when the copy has none, else the next version of the same slip: the key and copy of
+    the installed slip (`hooks.SLIP_LINES` read against the kinds in force), and only if the
+    helper's key file here is that key, else a StartError and nothing is made. An unusable slip is
+    found here, before the passphrase is asked."""
+    if current is not None and {g.line() for g in current.grants} == canonical_lines(hooks.SLIP_LINES, copy.kinds):
+        return None
+    if current is None:
+        key_b64, copy_name = carrier_public_b64(copy, helper), copy.name
+    else:
+        key_b64, copy_name = installed_key_b64(copy, helper, current), current.copy
+    text = helper_slip_text(helper, key_b64, copy_name, hooks.SLIP_LINES,
+                            1 if current is None else current.version + 1)
+    slips.parse_slip(text, kinds=copy.kinds)
+    return text
 
 
 def canonical_lines(lines, kinds) -> set[str]:
@@ -945,6 +1047,25 @@ def stop_everything(home: Home) -> int:
     return 1 if problems else 0
 
 
+def stop_up(home: Home) -> None:
+    """Stop this copy's `up` by the stop rule in CLAUDE.md (`up_pid`, then SIGTERM, then wait for
+    it to exit); a StartError, with how to carry on, if it cannot be."""
+    pid = up_pid(home.copy)
+    how = f"stop it ({command_line(home, '--stop')}) and run the start command again"
+    if pid is None:
+        raise StartError(f"`up` is not the program its file says; its new slip is not in force until you {how}")
+    try:
+        os.kill(pid, 15)
+    except ProcessLookupError:
+        return
+    except OSError as e:
+        raise StartError(f"could not stop `up` (process id {pid}: {e.strerror or e}); its new slip is not "
+                         f"in force until you {how}") from None
+    if not wait_until(lambda: pid_gone(pid), 90):
+        raise StartError(f"`up` (process id {pid}) is still running after a stop; its new slip is not in "
+                         f"force until you {how}")
+
+
 # ---- the run -----------------------------------------------------------------------------------------
 
 def run(args) -> int:
@@ -994,9 +1115,10 @@ def run(args) -> int:
             f"the owner key whose public key file is {home.copy / 'owner.pub'}{made_with}, "
             "and this command will not make a new key for an existing copy, so nothing was changed. Put the key file "
             "back at the saved path above, or start a new copy with a new --home.")
-    key_present = check_owner_key(key_path)
+    key_present = check_owner_key(key_path, person)
     pub_path = key_path.parent / "owner.pub"
     copy_exists = check_copy(home, copy_name, pub_path if key_present else None)
+    upgrade = pending_upgrade(home) if copy_exists else None
     page_running = page_pid(home)
     if saved:
         port = saved["port"]
@@ -1024,6 +1146,9 @@ def run(args) -> int:
         state["say_back_sentence"] = saved["say_back_sentence"]
     if not copy_exists:
         make_copy(home, copy_name, pub_path)
+    elif upgrade is not None:
+        offer_upgrade(home, key_path, upgrade)
+        page_running = page_pid(home)   # stopped for the upgrade: started again below
     copy = Copy.open(home.copy)
     make_graph_once(copy)
     origin = f"http://localhost:{port}"
@@ -1058,14 +1183,11 @@ def run(args) -> int:
         jobs.append((person, text.encode("utf-8")))
     elif started_page and not args.no_open:
         open_in_browser(f"{origin}/#/new")
-    wanted = canonical_lines(hooks.SLIP_LINES, copy.kinds)
-    if helper_slip is None:
-        text = helper_slip_text(helper, carrier_public_b64(copy, helper), copy.name, hooks.SLIP_LINES)
-        slips.parse_slip(text, kinds=copy.kinds)   # an unusable slip is found before the passphrase is asked
+    if (text := helper_slip_job(copy, helper, helper_slip)) is not None:
+        if helper_slip is not None:
+            say(f"The helper's slip in this copy (version {helper_slip.version}) lists other lines than this "
+                f"code's list; version {helper_slip.version + 1} will be signed.")
         jobs.append((helper, text))
-    elif {g.line() for g in helper_slip.grants} != wanted:
-        say(f"Note: the helper's slip in this copy is older than this code's list of lines, so some of what "
-            f"the hooks record may be refused. Start a new copy with a new --home to get the new list.")
     if jobs:
         sigs = sign_with_owner_key(key_path, [data for _name, data in jobs])
         for (name, data), sig in zip(jobs, sigs):
@@ -1077,6 +1199,10 @@ def run(args) -> int:
 
     # -- up, after both slips are in --
     up = up_pid(home.copy)
+    if up is not None and jobs:
+        say(f"Restarting up (process id {up}) so the new slip is in force.")
+        stop_up(home)
+        up = None
     if up is None:
         up = start_up(home, copy, helper)
         say(f"Started up for {helper} (process id {up}).")

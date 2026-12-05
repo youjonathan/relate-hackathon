@@ -350,7 +350,9 @@ class Helper:
 def _example_statements() -> list[str]:
     """The two signed statements of the saved example session, word for word."""
     texts = []
-    for line in EXAMPLE_RECORDS.read_text(encoding="utf-8").splitlines():
+    for line in EXAMPLE_RECORDS.read_text(encoding="utf-8").split("\n"):
+        if not line:
+            continue
         act = json.loads(line)["action"]
         if act.get("action") == "change_of_mind":
             texts.append(act["statement"])

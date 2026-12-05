@@ -15,13 +15,16 @@ import http.client
 import json
 import os
 import re
+import secrets
+import threading
 import unicodedata
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import sorting
+from . import eventtext, sorting
 
 RELAY_URL = ""  # the relay's address, empty until it is deployed; RELATE_RELAY_URL overrides it
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"  # RELATE_ANTHROPIC_URL overrides it (tests only)
@@ -224,11 +227,16 @@ def _plain_line(text, limit: int = 300) -> str:
 
 def ask_anthropic(state: dict, pasted: str) -> dict:
     """The model's suggestion, not yet validated. Raises SuggestionError."""
+    return _anthropic_answer(anthropic_body(state, pasted))
+
+
+def _anthropic_answer(request: dict) -> dict:
+    """POST one request body to Anthropic with the person's key; the answer's JSON, not yet validated."""
     url = os.environ.get("RELATE_ANTHROPIC_URL") or ANTHROPIC_URL
     headers = {"x-api-key": _key(), "anthropic-version": CONTRACT["anthropic_version"],
                "content-type": "application/json"}
     try:
-        status, raw = _post(url, headers, anthropic_body(state, pasted))
+        status, raw = _post(url, headers, request)
     except (OSError, ValueError, http.client.HTTPException):
         raise SuggestionError("Anthropic could not be reached or did not answer in time. "
                               "Try again in a minute.") from None
@@ -404,3 +412,223 @@ def validate(suggestion, state: dict, pasted: str) -> dict:
                               "statement is the same")
     return {"fits": True, "why_not": why, "sentence": sentence, "reason": reason, "product": product,
             "parts": parts, "new_parts": new}
+
+
+# ---- the event suggestion ---------------------------------------------------------------------
+# One pasted hackathon page in; the event's name, the deadline's words, the scoring lines and the
+# required items out, each only if it is a span of the paste (eventtext.found). Own key only: the relay
+# does not carry this call. Nothing here is signed; a person checks every line before it is kept.
+
+EVENT = CONTRACT["event"]
+EVENT_AT_ONCE = 3  # event suggestions being written at the same time in this process
+NEEDS_KEY = ("The event suggestion needs your own ANTHROPIC_API_KEY: start the page server from a terminal "
+             "where it is set. The relay does not do this one.")
+_event_lock = threading.Lock()
+_event_writing: set[str] = set()
+
+
+class EventBusy(SuggestionError):
+    """Three event suggestions are already being written (the page server answers 429)."""
+
+
+def event_body(pasted: str) -> dict:
+    """The request to Anthropic for one page: the contract's prompt and shape, the model the contract names."""
+    message = re.sub(r"\{\{pasted\}\}", lambda m: pasted, EVENT["user_template"])
+    return {"model": CONTRACT["model"], "max_tokens": CONTRACT["max_tokens"], "system": EVENT["system"],
+            "messages": [{"role": "user", "content": message}],
+            "output_config": {"format": {"type": "json_schema", "schema": EVENT["answer_shape"]}}}
+
+
+def _words(value, cap: int):
+    """(clean words, None) for text of one line within the cap, else (None, the reason)."""
+    if not isinstance(value, str):
+        return None, "it is not text"
+    value = eventtext.normal(value)
+    if not value:
+        return None, "it is empty"
+    if len(value) > cap:
+        return None, f"it is longer than {cap} characters"
+    return value, None
+
+
+def validate_event(raw, pasted: str) -> dict:
+    """What the model offered, cut down to what the paste itself says.
+
+    {"name", "deadline": {"words", "utc"} or None, "scoring": [{"sentence", "name", "points"}],
+    "items": [{"words"}], "left_out": [{"what", "words", "reason"}]}. A string that is not a span of the paste is
+    left out and named, never repaired. A wrong shape raises SuggestionError."""
+    if not isinstance(raw, dict) or set(raw) != set(EVENT["answer_shape"]["properties"]):
+        raise SuggestionError("the answer does not have the event's fields")
+    if not isinstance(raw["scoring"], list) or not isinstance(raw["items"], list):
+        raise SuggestionError("scoring and items must be lists")
+    if not isinstance(raw["name"], str) or not isinstance(raw["deadline_words"], str):
+        raise SuggestionError("the name and the deadline's words must be text")
+    left: list[dict] = []
+
+    def out(what: str, words, reason: str) -> None:
+        left.append({"what": what, "words": words if isinstance(words, str) else "", "reason": reason})
+
+    name = ""
+    if raw["name"].strip():
+        w, why = _words(raw["name"], eventtext.NAME_MAX)
+        if why is None and not eventtext.name_ok(raw["name"].strip()):
+            why = "a name is one line with no | in it"
+        if why is None and not eventtext.found(pasted, w):
+            why = "it is not in the pasted page"
+        name = w if why is None else ""
+        if why:
+            out("the event's name", raw["name"], why)
+    deadline = None
+    if raw["deadline_words"].strip():
+        w, why = _words(raw["deadline_words"], eventtext.WORDS_MAX)
+        if why is None and not eventtext.found(pasted, w):
+            why = "it is not in the pasted page"
+        if why is None:
+            deadline = {"words": w, "utc": eventtext.deadline_utc(w)}
+        else:
+            out("the deadline", raw["deadline_words"], why)
+
+    scoring, seen = [], set()
+    for i, item in enumerate(raw["scoring"], 1):
+        label = f"scoring line {i}"
+        if not isinstance(item, dict) or set(item) != {"sentence", "name", "points"}:
+            raise SuggestionError(f"{label} does not have the fields sentence, name and points")
+        if len(scoring) >= eventtext.LINES_MAX:
+            out(label, item["sentence"], f"more than {eventtext.LINES_MAX} scoring lines")
+            continue
+        sentence, why = _words(item["sentence"], eventtext.WORDS_MAX)
+        if why is None and not eventtext.found(pasted, sentence):
+            why = "the sentence is not in the pasted page"
+        if why is None and sentence in seen:
+            why = "the sentence is listed twice"
+        points = item["points"]
+        if why is None and not (isinstance(points, str) and re.fullmatch(r"0|[1-9][0-9]{0,5}", points)):
+            why = "the points are not digits"
+        if why is None and int(points) not in eventtext.points_in(sentence):
+            why = "the points are not a number in its sentence"
+        title = ""
+        if why is None:
+            title, why = _words(item["name"], eventtext.NAME_MAX)
+            if why is None and not eventtext.name_ok(item["name"].strip()):
+                why = "a name is one line with no | in it"
+            if why is None and not eventtext.found(sentence, title):
+                why = "the name is not inside its sentence"
+            if why in ("it is not text", "it is empty") or (why or "").startswith("it is longer"):
+                why = "the name: " + why
+        if why:
+            out(label, item["sentence"], why)
+            continue
+        seen.add(sentence)
+        scoring.append({"sentence": sentence, "name": title, "points": points})
+
+    items, seen_items = [], set()
+    for i, item in enumerate(raw["items"], 1):
+        label = f"required item {i}"
+        if not isinstance(item, dict) or set(item) != {"words"}:
+            raise SuggestionError(f"{label} does not have the field words")
+        if len(items) >= eventtext.ITEMS_MAX:
+            out(label, item["words"], f"more than {eventtext.ITEMS_MAX} required items")
+            continue
+        w, why = _words(eventtext.clean_item(item["words"]) if isinstance(item["words"], str) else item["words"],
+                        eventtext.WORDS_MAX)
+        if why is None and not eventtext.found(pasted, w):
+            why = "it is not in the pasted page"
+        if why is None and w in seen_items:
+            why = "it is listed twice"
+        if why:
+            out(label, item["words"], why)
+            continue
+        seen_items.add(w)
+        items.append({"words": w})
+    return {"name": name, "deadline": deadline, "scoring": scoring, "items": items, "left_out": left}
+
+
+def _save_event(folder: Path, record: dict) -> None:
+    folder.mkdir(exist_ok=True)
+    tmp = folder / f".{record['id']}.{secrets.token_hex(4)}.tmp"
+    try:
+        tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp, folder / f"{record['id']}.json")
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def event_running(sid: str) -> bool:
+    """True while an event suggestion's call is running in this process."""
+    with _event_lock:
+        return sid in _event_writing
+
+
+def begin_event(copy_dir, pasted: str, person: str = "") -> dict:
+    """The checks and the first save of an event suggestion: returns the record, `status` "writing", and
+    counts it among those being written until `finish_event` ends. Raises SuggestionError (one plain line)
+    for no own key, a paste that is empty, broken or over 60,000 characters, or EventBusy when three are
+    already being written. Nothing is asked of the model here."""
+    if _key() == "":
+        raise SuggestionError(NEEDS_KEY if source() == "relay" else "No assistant is connected: this "
+                              "page server has no ANTHROPIC_API_KEY.")
+    if not isinstance(pasted, str) or _broken(pasted):
+        raise SuggestionError("The pasted text holds a broken character.")
+    pasted = pasted.strip()
+    if not pasted:
+        raise SuggestionError("There is nothing pasted to read.")
+    if len(pasted) > eventtext.PASTE_MAX:
+        raise SuggestionError(f"The pasted page is longer than {eventtext.PASTE_MAX:,} characters.")
+    folder = Path(copy_dir) / "suggestions"
+    with _event_lock:
+        if len(_event_writing) >= EVENT_AT_ONCE:
+            raise EventBusy("Event suggestions are already being written; wait for one to finish and try again.")
+        now = datetime.now(timezone.utc)
+        sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
+        record = {"id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": person,
+                  "kind": "event", "source": "key", "pasted": pasted,
+                  "pasted_sha256": eventtext.sha256_text(pasted), "status": "writing"}
+        try:
+            _save_event(folder, record)
+        except OSError:
+            raise SuggestionError("The suggestion could not be written to the suggestions folder.") from None
+        _event_writing.add(sid)
+    return record
+
+
+def finish_event(copy_dir, record: dict) -> dict:
+    """The model's call for a record `begin_event` made: asks, validates, saves the end state (`ready` with
+    `suggestion`, or `failed` with `reason`) and returns it. Always ends the record's "being written"."""
+    folder = Path(copy_dir) / "suggestions"
+    sid, pasted = record["id"], record["pasted"]
+    try:
+        try:
+            raw = _anthropic_answer(event_body(pasted))
+            try:
+                kept = validate_event(raw, pasted)
+            except SuggestionError as e:
+                raise SuggestionError(f"The assistant's answer could not be used: {e}.") from None
+            done = {**record, "status": "ready", "suggestion": kept}
+        except SuggestionError as e:
+            done = {**record, "status": "failed", "reason": str(e)}
+        except Exception as e:  # never leave it "writing"; the message may not be safe
+            print(f"event suggestion {sid} failed: {type(e).__name__}", flush=True)
+            done = {**record, "status": "failed",
+                    "reason": "Something went wrong while writing the suggestion. Try again."}
+        if _key() in json.dumps(done):
+            done = {**record, "status": "failed",
+                    "reason": "Something went wrong while writing the suggestion. Try again."}
+        try:
+            _save_event(folder, done)
+        except OSError:
+            raise SuggestionError("The suggestion could not be saved.") from None
+        return done
+    finally:
+        with _event_lock:
+            _event_writing.discard(sid)
+
+
+def suggest_event(copy_dir, pasted: str, person: str = "") -> dict:
+    """Read ONE pasted page and save what it says, in `copy_dir/suggestions/`; returns the saved record.
+
+    Needs no idea, version or part. Runs on the person's own key only, on the caller's thread (the page
+    server uses `begin_event` and `finish_event` instead, the second on a thread of its own). Refused
+    before anything is saved as `begin_event` says. Otherwise the record's `status` is `ready`
+    (`suggestion` holds what validate_event kept) or `failed` (`reason`)."""
+    return finish_event(copy_dir, begin_event(copy_dir, pasted, person))

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import relate
 
-from . import demostate, saidback, session, sorting
+from . import demostate, eventstate, saidback, session, sorting
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -128,13 +128,13 @@ def _heard(a: dict, label: str) -> str:
     return f"heard {label} at {a['heard_at']}" if a["heard"] else f"has not heard {label}"
 
 
-_PARAMS = {"$d": "the demo's id", "$steps": "the ids of the demo's steps", "$live": "the ids of the live parts", "$frontier": "the parts just found",
+_PARAMS = {"$a": "the idea's current answers list", "$i": "the idea's id", "$d": "the demo's id", "$steps": "the ids of the demo's steps", "$live": "the ids of the live parts", "$frontier": "the parts just found",
            "$ids": "the parts asked about", "$versions": "the versions back from the current ones"}
 
 
 def _query(text: str, version_id: str, after: str = "") -> list[str]:
     given = ([f"$v = {version_id!r}"] if "$v" in text else []) + [
-        f"{n} = {what}" for n, what in _PARAMS.items() if n in text]
+        f"{n} = {what}" for n, what in _PARAMS.items() if re.search(re.escape(n) + r"\b", text)]
     note = " (with " + ", ".join(given) + ")" if given else ""
     return [f"  The query{note}:"] + [f"    {line}" for line in _clauses(text)] + ([f"  {after}"] if after else [])
 
@@ -257,6 +257,38 @@ def demo_section(conn, changes_path) -> list[str]:
     return out
 
 
+def event_section(conn, changes_path) -> list[str]:
+    """EVENT: the example's event (docs/event-check.md): where its rules came from, each scoring line
+    with what answers it, each required item with the steps that show it, and the queries that read
+    the lines and the items. A copy with no event (an older saved session) prints one line saying so."""
+    try:
+        state = eventstate.event_state(conn, changes_path, now=DEMO_NOW)
+    except demostate.DemoStateError as e:
+        return ["", f"EVENT: none ({e})"]
+    ev = state["event"]
+    if ev is None:
+        return ["", "EVENT: none (no event is signed)"]
+    sources = ", ".join(f"{s['address']} (read {s['read']})" for s in ev["sources"])
+    out = ["", f"EVENT ({ev['name']}): what answers each scoring line, and what shows each required item. "
+               f"Signed by {ev['signed_by']} at {ev['at'][11:19]}; its rules came from {sources}.",
+           f"  {state['clock']['line']}", f"  Scoring lines ({len(state['lines'])}):"]
+    for ln in state["lines"]:
+        by = ", ".join(p["title"] for p in ln["answered_by"])
+        out.append(f"    {ln['points']} points, {ln['name']}: " + (by or eventstate.NOTHING_ANSWERS))
+        out += [f"      does not count: {n['title']}: {n['why']}" for n in ln["not_counting"]]
+    out.append(f"  Required items ({len(state['items'])}):")
+    for it in state["items"]:
+        by = ", ".join(f"step {s['title']!r} [{s['state'] or 'no demo state'}]" for s in it["shown_by"])
+        out.append(f"    {it['words']}: " + (by or eventstate.NOTHING_SHOWS))
+        out += [f"      does not count: step {n['title']!r}: {n['why']}" for n in it["not_counting"]]
+    asked = {q["cypher"]: q for q in state["queries"]}
+    for cypher in (eventstate.LINE_WALK, eventstate.ITEM_WALK):
+        if cypher in asked:   # an event with no answers list never ran the two walks
+            out += _query(cypher, "")
+    out.append("  A mark says what its signer thinks answers a line or shows an item; nothing here judges whether it does.")
+    return out
+
+
 def _parse(argv: list[str]) -> tuple[bool, list[str], str | None, str]:
     """(whatif, drops, sentence, pace); raises BadArgument."""
     pace = "instant"
@@ -357,7 +389,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
     vid = current[0]["id"]
     if not whatif:
         lines = report(sorting.sort_version(conn, vid), _said_back(conn, vid))
-        return lines + demo_section(conn, changes_path) if changes_path else lines
+        return lines + demo_section(conn, changes_path) + event_section(conn, changes_path) if changes_path else lines
     choices = sorting.live_choices(conn)
     if sentence is None:
         lines = [f"Parts of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]
