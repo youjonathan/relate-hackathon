@@ -5,7 +5,11 @@ const path = require('node:path');
 const FIRST_PORT = 8800;
 const LAST_PORT = 8999;
 const NEVER_PORT = 8770; // the live copy's page server
-const REFUSED_SWITCHES = ['--remote-debugging-port', '--remote-debugging-pipe', '--inspect', '--inspect-brk', '--inspect-port'];
+const PAGE_WIDTH = 1440; // the page (src/gatekeeper/app/look.css) is fixed at 1440 x 900, 16:10
+const PAGE_HEIGHT = 900;
+const MIN_WIDTH = 720;
+const MIN_HEIGHT = 450;
+const TITLE_BAR = 32; // room kept for the window's title bar when sizing from a screen's work area
 
 // The first port from 8800 up that `isFree` (async, port -> boolean) accepts; never 8770.
 async function firstFreePort(isFree, first = FIRST_PORT, last = LAST_PORT) {
@@ -16,13 +20,29 @@ async function firstFreePort(isFree, first = FIRST_PORT, last = LAST_PORT) {
   throw new Error(`no free port from ${first} to ${last}`);
 }
 
-// The refused switch found in the command line, or null. `--inspect=9229` counts as `--inspect`.
-function refusedSwitch(argv) {
-  for (const arg of argv) {
-    const name = String(arg).split('=')[0];
-    if (REFUSED_SWITCHES.includes(name)) return name;
+// The first argument on the command line that is not allowed, or null. Every argument after the
+// program itself is refused (Chromium on macOS reads single-dash switches such as
+// -remote-debugging-port=9222 too), except macOS's own `-psn_...`. `defaultApp` is
+// process.defaultApp: an unpackaged `electron <app path>` run, whose app path is skipped as well.
+function refusedArgument(argv, defaultApp = false) {
+  for (const arg of argv.slice(defaultApp ? 2 : 1)) {
+    if (!/^-psn_\d+(_\d+)?$/.test(String(arg))) return String(arg);
   }
   return null;
+}
+
+// The window's content size for a screen work area {width, height}: the page's 16:10 shape, as big
+// as fits (the title bar's room is kept), never below the minimum.
+function contentSizeFor(workArea) {
+  const availableHeight = workArea.height - TITLE_BAR;
+  let width = Math.min(workArea.width, Math.floor(availableHeight * PAGE_WIDTH / PAGE_HEIGHT));
+  width = Math.max(width, MIN_WIDTH);
+  return { width, height: Math.max(Math.round(width * PAGE_HEIGHT / PAGE_WIDTH), MIN_HEIGHT) };
+}
+
+// The zoom that shows the whole 1440 x 900 page in a content area of this size.
+function zoomFor(width, height) {
+  return Math.min(width / PAGE_WIDTH, height / PAGE_HEIGHT);
 }
 
 // The repo's stop rule: the pid of a leftover page server, or null. `record` is what the app
@@ -80,5 +100,5 @@ function productNameFrom(text) {
   return m[1];
 }
 
-module.exports = { FIRST_PORT, NEVER_PORT, REFUSED_SWITCHES, firstFreePort, refusedSwitch, leftoverPid,
+module.exports = { FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, windowTitle, dataDir, productNameFrom };

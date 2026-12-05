@@ -2,9 +2,12 @@
 
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.desktop homes
 
-prints one JSON list: each home under the folder `start` keeps its homes in (`start.default_home`'s
-parent) that has a `start.json`, as {project, person, copy_dir, home, port}, ordered by home name.
-A home whose `start.json` cannot be read is left out.
+prints one JSON list, ordered by home name, of each home under the folder `start` keeps its homes in
+(`start.default_home`'s parent), as {kind, project, person, copy_dir, home, port}:
+  "start": the home has a `start.json` (the owner's machine, which `start` made); it has a person and a port.
+  "join": no `start.json` but a `join.json` whose role is "joiner" (a machine that ran `join CODE`); it has
+          no person (the page server starts without --person) and no port.
+A home whose file cannot be read is left out.
 """
 
 import json
@@ -30,13 +33,17 @@ def homes() -> list[dict]:
         home = Home(folder)
         try:
             state = read_json(home.state)
+            joined = None if state else read_json(home.root / "join.json")
         except (StartError, OSError):
             continue
-        if not state:
-            continue
-        person = state.get("person")
-        found.append({"project": state.get("project"), "person": person if isinstance(person, str) and person else None,
-                      "copy_dir": str(home.copy), "home": str(home.root), "port": state.get("port")})
+        if state:
+            person = state.get("person")
+            found.append({"kind": "start", "project": state.get("project"),
+                          "person": person if isinstance(person, str) and person else None,
+                          "copy_dir": str(home.copy), "home": str(home.root), "port": state.get("port")})
+        elif joined and joined.get("role") == "joiner":
+            found.append({"kind": "join", "project": joined.get("project"), "person": None,
+                          "copy_dir": str(home.copy), "home": str(home.root), "port": None})
     return found
 
 

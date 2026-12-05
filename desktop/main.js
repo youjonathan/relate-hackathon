@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, shell, session } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, screen } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -9,9 +9,9 @@ const path = require('node:path');
 const lib = require('./lib.js');
 
 // ---- the command line: refused before anything else -------------------------------------
-const refused = lib.refusedSwitch(process.argv);
+const refused = lib.refusedArgument(process.argv, process.defaultApp);
 if (refused) {
-  process.stderr.write(`refused: ${refused} is not allowed here\n`);
+  process.stderr.write(`refused: the argument ${refused} is not allowed here\n`);
   process.exit(2);
 }
 
@@ -36,6 +36,11 @@ let server = null;        // {child, pid, port, copy}
 let homes = [];
 let quitting = false;
 let selfTestPath = process.env.RELATE_DESKTOP_SELFTEST || null;
+// The self-test is hidden: no dock icon, no visible window, nothing takes focus from the person at the screen.
+if (selfTestPath) {
+  app.setActivationPolicy('accessory');
+  if (app.dock) app.dock.hide();
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
@@ -124,12 +129,28 @@ async function startServer(home) {
 }
 
 // ---- the window --------------------------------------------------------------------------
+// The whole 1440 x 900 page is always visible: the zoom follows the content area.
+function applyZoom() {
+  if (!win) return;
+  const onPage = server && win.webContents.getURL().startsWith(`http://localhost:${server.port}/`);
+  if (!onPage) return win.webContents.setZoomFactor(1);
+  const [width, height] = win.getContentSize();
+  win.webContents.setZoomFactor(lib.zoomFor(width, height));
+}
+
 function makeWindow() {
+  let size = lib.contentSizeFor(screen.getPrimaryDisplay().workArea);
+  const forced = /^(\d+)x(\d+)$/.exec(process.env.RELATE_DESKTOP_SELFTEST_SIZE || '');
+  if (selfTestPath && forced) size = { width: Number(forced[1]), height: Number(forced[2]) };
   win = new BrowserWindow({
-    width: 1200, height: 820, title: PRODUCT, show: true,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false,
+    width: size.width, height: size.height, useContentSize: true, minWidth: lib.MIN_WIDTH, minHeight: lib.MIN_HEIGHT,
+    title: PRODUCT, show: false,
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: Boolean(selfTestPath),
       preload: path.join(__dirname, 'preload.js'), additionalArguments: [`--relate-desktop-version=${info.version}`] },
   });
+  if (!selfTestPath) win.once('ready-to-show', () => win && win.show());
+  win.on('resize', applyZoom);
+  win.webContents.on('did-finish-load', applyZoom);
   win.on('page-title-updated', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (lib.classifyNavigation(url, null) === 'external') shell.openExternal(url);
@@ -185,6 +206,8 @@ async function selfTest() {
   await sleep(2000);
   const image = await win.webContents.capturePage();
   fs.writeFileSync(selfTestPath, image.toPNG());
+  const [cw, ch] = win.getContentSize();
+  process.stderr.write(`selftest window isVisible() = ${win.isVisible()}, content ${cw}x${ch}, zoom ${win.webContents.getZoomFactor().toFixed(4)}, picture ${image.getSize().width}x${image.getSize().height}\n`);
   process.stdout.write(`selftest port=${server ? server.port : 'none'} pid=${server ? server.pid : 'none'}\n`);
   app.quit();
 }
@@ -193,7 +216,7 @@ async function selfTest() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', () => { if (win && !selfTestPath) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', (e) => {
     if (quitting) return;

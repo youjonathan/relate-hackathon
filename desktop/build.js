@@ -4,9 +4,18 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { packager } = require('@electron/packager');
-const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 const lib = require('./lib.js');
+
+// The tools need Node 22.12 or newer (their `engines`); one of them is an ES module, so they load by import().
+const MIN_NODE = [22, 12];
+function checkNode(version) {
+  const [major, minor] = version.replace(/^v/, '').split('.').map(Number);
+  if (major < MIN_NODE[0] || (major === MIN_NODE[0] && minor < MIN_NODE[1])) {
+    console.error(`The desktop app needs Node ${MIN_NODE.join('.')} or newer to build; this is Node ${version.replace(/^v/, '')}.`);
+    process.exit(1);
+  }
+}
+checkNode(process.version);
 
 const HERE = __dirname;
 const REPO = fs.realpathSync(path.join(HERE, '..'));
@@ -14,6 +23,8 @@ const OUT = path.join(HERE, 'out');
 const HARDENED = true; // hardened runtime on the ad-hoc signature (README.md says what was tried)
 
 async function main() {
+  const { packager } = await import('@electron/packager');
+  const { flipFuses, FuseVersion, FuseV1Options } = await import('@electron/fuses');
   if (process.platform !== 'darwin') throw new Error('the desktop app is built on a Mac');
   const name = lib.productNameFrom(fs.readFileSync(path.join(REPO, 'src', 'gatekeeper', 'name.py'), 'utf8'));
   const commit = execFileSync('git', ['-C', REPO, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();

@@ -25,13 +25,30 @@ test('stop rule needs the pid, the copy and the port in the command', () => {
   assert.equal(lib.leftoverPid(null, () => cmd), null);
 });
 
-test('refused command-line switches', () => {
-  for (const s of ['--remote-debugging-port=9222', '--remote-debugging-port', '--remote-debugging-pipe',
-    '--inspect', '--inspect=9229', '--inspect-brk', '--inspect-brk=1', '--inspect-port=5']) {
-    assert.ok(lib.refusedSwitch(['app', s]), s);
+test('every argument after the program is refused, except -psn_', () => {
+  const run = (...rest) => lib.refusedArgument(['/x/app/Contents/MacOS/app', ...rest]);
+  assert.equal(run(), null);
+  assert.equal(run('-psn_0_12345'), null);
+  assert.equal(run('-psn_0_12345', '--inspect'), '--inspect');
+  for (const s of ['--remote-debugging-port=9222', '-remote-debugging-port=9222', '-remote-debugging-pipe',
+    '--inspect=9229', '--no-sandbox', '--user-data-dir=/x', 'file.txt', '-psn_x', '-psn_']) {
+    assert.equal(run(s), s);
   }
-  assert.equal(lib.refusedSwitch(['app', '--inspector-not', '--no-sandbox-x']), null);
-  assert.equal(lib.refusedSwitch([]), null);
+  // an unpackaged run skips Electron's own leading arguments: the program and the app path
+  assert.equal(lib.refusedArgument(['electron', '/r/desktop'], true), null);
+  assert.equal(lib.refusedArgument(['electron', '.', '-remote-debugging-port=1'], true), '-remote-debugging-port=1');
+  assert.equal(lib.refusedArgument(['electron', '.', '--inspect'], false), '.');
+  assert.equal(lib.refusedArgument([], true), null);
+});
+
+test('window content size keeps the page shape and the zoom shows the whole page', () => {
+  assert.deepEqual(lib.contentSizeFor({ width: 1512, height: 944 }), { width: 1459, height: 912 });
+  assert.deepEqual(lib.contentSizeFor({ width: 1280, height: 1000 }), { width: 1280, height: 800 });
+  assert.deepEqual(lib.contentSizeFor({ width: 300, height: 300 }), { width: lib.MIN_WIDTH, height: lib.MIN_HEIGHT });
+  assert.equal(lib.zoomFor(1440, 900), 1);
+  assert.equal(lib.zoomFor(720, 450), 0.5);
+  assert.equal(lib.zoomFor(1440, 450), 0.5);   // the smaller side decides
+  assert.equal(lib.zoomFor(720, 900), 0.5);
 });
 
 test('navigation rule', () => {

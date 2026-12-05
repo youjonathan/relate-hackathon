@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Builds the desktop app (see README.md). The app's own name is read from ../src/gatekeeper/name.py at build time.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "build": "node build.js",
     "test": "node --test test/*.test.js"
