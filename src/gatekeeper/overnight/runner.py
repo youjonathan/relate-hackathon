@@ -477,9 +477,11 @@ class Night:
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
         digest = self.hooks_digest(worktree) if program == "codex" else None
+        git_digest = self.git_file_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)
         if digest and not record.get("end_reason"):
             record["hooks_json_sha256"] = digest
+            record["git_file_sha256"] = git_digest
             write_json(self.run.helper(n).record, record)
         if record.get("end_reason"):
             line = record.get("claim_line") or record["end_reason"]
@@ -587,10 +589,19 @@ class Night:
         except OSError:
             return None
 
+    @staticmethod
+    def git_file_digest(worktree: Path) -> str | None:
+        """The hash of the worktree's `.git` file (a pointer to its git folder): a helper could point it at a
+        folder of its own, and the launcher would then be read from another kit file."""
+        try:
+            return hashlib.sha256((Path(worktree) / ".git").read_bytes()).hexdigest()
+        except OSError:
+            return None
+
     def hook_tampered(self, record: dict) -> bool:
         """True for a Codex helper whose worktree's `.relate-hook` (when it has one) is no longer the launcher's
-        own text, or whose `.codex/hooks.json` no longer matches the hash saved at its start. Codex runs hooks
-        outside its sandbox, so a launcher the helper wrote would run at the next hook event."""
+        own text, or whose `.codex/hooks.json` or `.git` file no longer matches the hash saved at its start.
+        Codex runs hooks outside its sandbox, so a launcher the helper wrote would run at the next hook event."""
         if record.get("program") != "codex":
             return False
         worktree = Path(record["worktree"])
@@ -602,13 +613,16 @@ class Night:
             except OSError:
                 return True
         saved = record.get("hooks_json_sha256")
-        return bool(saved) and self.hooks_digest(worktree) != saved
+        if saved and self.hooks_digest(worktree) != saved:
+            return True
+        saved_git = record.get("git_file_sha256")
+        return bool(saved_git) and self.git_file_digest(worktree) != saved_git
 
     def tampered_card(self, record: dict) -> None:
         n, part = int(record["n"]), record.get("part") or {}
         text = f"Helper {n} changed the hook launcher in its folder, so it was stopped; its branch is not merged."
         log(self.run, f"helper {n:02d} ({part.get('title', '')}): {text}")
-        cards.save(self.run, [cards._card(part, n, text, "`.relate-hook` or `.codex/hooks.json` in the helper's "
+        cards.save(self.run, [cards._card(part, n, text, "`.relate-hook`, `.codex/hooks.json` or `.git` in the helper's "
                                           f"folder changed: {record.get('worktree')}", cards.NOT_ALLOWED,
                                           "refused-call", None)])
 
