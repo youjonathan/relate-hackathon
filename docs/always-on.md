@@ -77,11 +77,16 @@ last_sync    null before the first sync; {"at", "exported", "brought": {outcome:
 last_change  the number of the last log entry
 own_records  how many records this copy has signed
 positions    the highest record read from each other copy
+slips_held   how many slip pairs the copy's `slips/` folder held at the last sync round
+slips_refused the slip files the last rounds refused: [{"file", "in": "shared folder" or "copy", "reason"}]; each is named once and kept until the file is gone or changed (`docs/sync.md`, "Slips")
 waiting      the records the last sync left waiting: [{"copy", "seq", "waits_for": {copy: record number}}] (`docs/sync.md`, the waiting rule); empty when none
 notes        counts of notes taken in, refused and unreadable since start, rising as each note is taken in
 taking_notes true while a pending file is being taken in (the counts above are rising), false otherwise
 ```
 A state file with `"up": true` whose process is gone belongs to a run that was killed; check the process id.
+
+## New slips without a restart
+Each sync round begins with the slip exchange (`docs/sync.md`, "Slips"): it publishes the copy's slips to `SHARED/slips/`, installs the ones other copies published (only through `copy.install_slip`'s checks), and, when the copy's `slips/` folder holds a pair the gatekeeper has not read (from the exchange, or put there by `slip-install`, `join` or `add-person` while `up` runs), reloads the slips on the writer thread and remakes the copy's permission layer. The pull follows in the same round, so a record from a just-admitted helper or person, or one stopped earlier for want of its slip, is taken in with no restart. A new slip therefore takes effect within one sync round (5 seconds by default). A slip file that is refused is named once in `up`'s log and in `state.json` (`slips_refused`).
 
 ## A crash loses nothing
 Every accepted request is in the change log (written and flushed to disk) before its answer is sent. The graph is only checkpointed when it is closed, so a `SIGKILL` can leave it behind or ahead of the log. A marker file `.gatekeeper.running` is written when a gatekeeper has started and removed when it closes cleanly. At the next start, if the marker is there and the graph does not match the log, the graph is rebuilt from the log (the old graph is set aside as `graph.before-rebuild-<UTC time>/`, never deleted), `up` says so in one line and carries on. The log is the truth, and every entry's signature is checked as on any start. Who has heard is a signed Heard record in the change log, so it comes back when the log is replayed; it is never held only in memory. A last log line the kill left unfinished is cut off and kept in `changes.torn-<UTC time>.txt`. With the marker there and `graph/` missing (a kill between the two renames of a rebuild), the start rebuilds from the log too; nothing is deleted, so the half-made `graph.rebuilding-<UTC time>/` and the old `graph.before-rebuild-<UTC time>/` stay. Any command that opens the gatekeeper (`serve`, `sync`, `slip-install`, `settle` and the rest) prints the same one or two lines on stderr when its start recovered from a killed run. Without the marker a difference still refuses the start: someone wrote to the graph behind the gatekeeper's back.

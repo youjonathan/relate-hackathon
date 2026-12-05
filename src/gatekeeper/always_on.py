@@ -78,6 +78,7 @@ class AlwaysOn:
         self._threads: list[threading.Thread] = []
         self._started_at = _now()
         self._last_sync: dict | None = None
+        self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
         self._notes = {"taken": 0, "refused": 0, "unreadable": 0}
         self._taking_notes = False  # True while a pending file is being taken in
@@ -101,7 +102,8 @@ class AlwaysOn:
                 "shared": str(self.shared), "every": self.every,
                 "last_sync": self._last_sync, "last_change": self._info["last_change"],
                 "own_records": self._info["own_records"], "positions": self._info["positions"],
-                "waiting": list(self._waiting), "notes": dict(self._notes),
+                "waiting": list(self._waiting), "slips_held": self._slips.held,
+                "slips_refused": self._slips.refused_list(), "notes": dict(self._notes),
                 "taking_notes": self._taking_notes}
 
     def write_state(self, up: bool = True) -> None:
@@ -198,11 +200,13 @@ class AlwaysOn:
     # -- one sync round --
 
     def sync_round(self) -> dict:
-        """Take in any notes, then export and pull as `sync.sync` does. Returns what it
+        """Take in any notes, then exchange slips, export and pull as `sync.sync` does (a new
+        slip is read before the pull, so a record from a just-admitted helper is taken in this
+        round). Returns what it
         brought. One round at a time."""
         with self._sync_lock:
             self.take_in_notes()
-            outs = sync_mod.sync(self.gk, self.shared)
+            outs = sync_mod.sync(self.gk, self.shared, slip_state=self._slips)
             counts: dict[str, int] = {}
             arrivals = []
             for o in outs:

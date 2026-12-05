@@ -75,10 +75,52 @@ def test_slip_install_while_a_gatekeeper_holds_the_copy_says_so(two, home, tmp_p
         assert r.returncode == 0, r.stderr
         lines = [ln for ln in r.stdout.splitlines() if "gatekeeper" in ln]
         assert lines == ["a gatekeeper is running on this copy: it reads slips only when it starts, "
-                         "so restart it for the new slip to take effect and show in the graph"]
+                         "so restart it for the new slip to count and show in the graph"]
         gk.reload_slips()
     assert "cloud-helper (slip version 2) may:" in run(home, "may", two / "laptop",
                                                         "cloud-helper").stdout
+
+
+def test_slip_install_while_up_holds_the_copy_says_no_restart(two, home, tmp_path):
+    f = v2_cloud_slip(two, tmp_path, home)
+    copy_root = two / "laptop"
+    # a stand-in process whose command line reads `gatekeeper up <copy> --shared ...`
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                             "gatekeeper", "up", str(copy_root), "--shared", str(two / "shared")])
+    try:
+        (copy_root / "state.json").write_text(json.dumps({"up": True, "pid": proc.pid}))
+        with Gatekeeper.open(copy_root, lock_attempts=2, lock_wait=0.05):
+            r = run(home, "slip-install", copy_root, f)
+        assert r.returncode == 0, r.stderr
+        lines = [ln for ln in r.stdout.splitlines() if "gatekeeper" in ln]
+        assert lines == ["a gatekeeper is running on this copy: it takes the new slip in, and shows "
+                         "it in the graph, within one sync round (no restart)"]
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_up_holds_the_copy_whatever_way_the_path_is_spelled(two, tmp_path, monkeypatch):
+    copy_root = two / "laptop"
+    link = tmp_path / "link-to-laptop"
+    link.symlink_to(copy_root)
+    # `up` was started with the copy named through a link; the check is by real path
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                             "gatekeeper", "up", str(link), "--shared", str(two / "shared")])
+    try:
+        (copy_root / "state.json").write_text(json.dumps({"up": True, "pid": proc.pid}))
+        monkeypatch.chdir(copy_root.parent)
+        assert cli._up_holds(Path(copy_root.name))           # a relative path
+        assert cli._up_holds(copy_root)
+        assert cli._up_holds(link)
+        assert not cli._up_holds(two / "cloud")              # another copy
+        (copy_root / "state.json").write_text(json.dumps({"up": False, "pid": proc.pid}))
+        assert not cli._up_holds(copy_root)                  # the stop rule's checks still apply
+        (copy_root / "state.json").write_text(json.dumps({"up": True, "pid": 1}))
+        assert not cli._up_holds(copy_root)                  # another process
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 # ---- 2. who-may names a remover only if the real check would allow it ----------------------
