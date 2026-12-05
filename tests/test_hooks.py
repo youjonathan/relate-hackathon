@@ -457,7 +457,7 @@ def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(
     assert post[0] == existing["hooks"]["PostToolUse"][0]  # theirs, untouched and first
     ours = [h for g in post[1:] for h in g["hooks"]]
     assert len(ours) == 1 and "-m gatekeeper.hooks run --copy" in ours[0]["command"] and "--mode tell" in ours[0]["command"]
-    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit"}  # no PreToolUse in tell
+    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "SessionEnd"}  # no PreToolUse in tell
     # the second working folder of the same repo is covered
     assert (other / ".claude" / "settings.local.json").exists()
     # the file is not tracked and git does not list it
@@ -602,7 +602,7 @@ def test_ten_steps_while_down_note_the_agent_once(world, ups):
     hook(world, "UserPromptSubmit", session=new, extra={"prompt": "x"})
     lines = [json.loads(l)["request"]["request"] for l in (world.laptop / "pending.jsonl").read_text().splitlines()]
     mine = [r for r in lines if r.get("kind") == "Agent" and r["item_id"] == agent_id(world, new)]
-    assert len(mine) == 1 and len(lines) == 1, lines
+    assert len(mine) == 1 and len(lines) == 3, lines  # the Agent, its Session item and the REGISTERED link
     up2 = start(world, ups)
     wait_for(lambda: up2.call({"op": "status"})["status"]["notes"]["taken"] >= 1, "the note")
     assert up2.call({"op": "status"})["status"]["notes"]["refused"] == 0

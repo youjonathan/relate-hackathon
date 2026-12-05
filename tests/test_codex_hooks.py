@@ -380,9 +380,9 @@ def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_exclu
     assert merged["hooks"]["PostToolUse"][0] == existing["hooks"]["PostToolUse"][0]  # theirs, first
     assert merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]
     # PreToolUse in every mode: the hook does the helper's claim and say-back there
-    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "PreToolUse"}
+    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "PreToolUse", "SessionEnd"}
     ours = [g for event in merged["hooks"].values() for g in event if hooks.is_ours(g["hooks"][0])]
-    assert len(ours) == 5 and all("matcher" not in g for g in ours)
+    assert len(ours) == 6 and all("matcher" not in g for g in ours)
     handler = ours[0]["hooks"][0]
     assert handler["type"] == "command" and handler["timeout"] == 30
     assert handler["command"].startswith("PYTHONPATH=") and "DO_NOT_TRACK=1" in handler["command"]
@@ -413,8 +413,8 @@ def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_file
     assert "Codex: 2 of 2 working folders have the hooks" in status.stdout
     assert "\n2 of 2 working folders have the hooks" in "\n" + status.stdout and "(stop mode" in status.stdout
     row = hooks.status_of(repo)
-    assert row["installed"] and row["mode"] == "stop" and row["entries"] == 4  # today's keys, unchanged
-    assert row["codex"] == {"installed": True, "mode": "stop", "copy": str(world.laptop.resolve()), "person": MAYA, "entries": 5}
+    assert row["installed"] and row["mode"] == "stop" and row["entries"] == 5  # today's keys, unchanged
+    assert row["codex"] == {"installed": True, "mode": "stop", "copy": str(world.laptop.resolve()), "person": MAYA, "entries": 6}
     gone = cli("uninstall", str(repo), cwd=repo)
     assert gone.returncode == 0, gone.stderr
     assert json.loads((repo / ".codex" / "hooks.json").read_text()) == keep  # never deleted, theirs as it was
