@@ -23,8 +23,6 @@ from test_research_hooks import STATEMENT, notes, statement_lines
 from test_start import NOTE, SAY_BACK, PASSPHRASE, claude_md, first_run, run_to_sentence_question, world as start_world  # noqa: F401
 from test_research_notes import helper_slip_text
 
-OLD_KINDS_COMMIT = "1f7e2bf"
-
 
 # ---- the sentence ------------------------------------------------------------------------------
 
@@ -199,9 +197,7 @@ def test_join_prints_the_note_sentence_beside_the_say_back_one_and_never_writes_
 def old_world(tmp_path, monkeypatch):
     """A laptop and a cloud copy on the team's kinds file of commit 1f7e2bf (no research notes), with a
     helper slip of the hooks' own lines as they were then."""
-    old = tmp_path / "old-team.toml"
-    old.write_bytes(subprocess.run(["git", "show", f"{OLD_KINDS_COMMIT}:kinds/team.toml"], cwd=REPO, capture_output=True,
-                                   check=True).stdout)
+    old = REPO / "tests" / "fixtures" / "team-before-research-notes.toml"   # the kinds file at commit 1f7e2bf
     assert b"ResearchNote" not in old.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", old)
     w = World(tmp_path)
