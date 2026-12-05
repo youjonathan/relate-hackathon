@@ -1,0 +1,185 @@
+"""The git side of All-Nighter: committing a helper's work and merging it when the tests pass."""
+
+import os
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+
+from gatekeeper.overnight import merge
+
+COMMIT = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+
+
+def git(*args, cwd, check=True):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=check).stdout
+
+
+def make_repo(tmp):
+    repo = tmp / "integration"
+    repo.mkdir()
+    git("init", "-q", "-b", "merged", cwd=repo)
+    (repo / "a.txt").write_text("one\n")
+    git(*COMMIT, "add", ".", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "one", cwd=repo)
+    return repo
+
+
+def branch_with(repo, name, files, base="merged"):
+    """A branch from `base` holding the files, left with the repo back on its own branch."""
+    head = git("rev-parse", "--abbrev-ref", "HEAD", cwd=repo).strip()
+    git("checkout", "-q", "-b", name, base, cwd=repo)
+    for rel, text in files.items():
+        (repo / rel).write_text(text)
+    git(*COMMIT, "add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", name, cwd=repo)
+    git("checkout", "-q", head, cwd=repo)
+
+
+def test_commit_wip_commits_changes_and_untracked_files_and_returns_the_id(tmp_path):
+    repo = make_repo(tmp_path)
+    git("config", "user.name", "Maya", cwd=repo)
+    git("config", "user.email", "maya@example.com", cwd=repo)
+    (repo / "ignored.log").write_text("x\n")
+    (repo / ".gitignore").write_text("*.log\n")
+    (repo / "new.txt").write_text("n\n")
+    (repo / "a.txt").write_text("two\n")
+    commit = merge.commit_wip(repo, "wip")
+    assert commit == git("rev-parse", "HEAD", cwd=repo).strip()
+    assert git("status", "--porcelain", cwd=repo).strip() == ""
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
+    assert "ignored.log" not in git("show", "--stat", "--format=", "HEAD", cwd=repo)
+
+
+def test_commit_wip_with_nothing_changed_returns_none(tmp_path):
+    repo = make_repo(tmp_path)
+    before = git("rev-parse", "HEAD", cwd=repo)
+    assert merge.commit_wip(repo, "wip") is None
+    assert git("rev-parse", "HEAD", cwd=repo) == before
+
+
+def test_commit_wip_with_no_identity_configured_uses_all_nighter(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    empty = tmp_path / "empty-config"
+    empty.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
+        monkeypatch.delenv(key, raising=False)
+    (repo / "b.txt").write_text("b\n")
+    commit = merge.commit_wip(repo, "wip")
+    assert commit
+    assert git("log", "-1", "--format=%an <%ae> %cn", cwd=repo).strip() == "All-Nighter <all-nighter@localhost> All-Nighter"
+    assert git("config", "--local", "--get", "user.name", cwd=repo, check=False).strip() == ""  # not stored
+
+
+def test_branch_state_counts_changed_and_untracked_files(tmp_path):
+    repo = make_repo(tmp_path)
+    state = merge.branch_state(repo)
+    assert state["last_commit"] == git("rev-parse", "HEAD", cwd=repo).strip()
+    assert state["uncommitted"] == 0
+    assert state["last_commit_at"].endswith("Z") and len(state["last_commit_at"]) == 20
+    (repo / "a.txt").write_text("two\n")
+    (repo / "d").mkdir()
+    (repo / "d" / "x.txt").write_text("x\n")
+    (repo / "d" / "y.txt").write_text("y\n")
+    assert merge.branch_state(repo)["uncommitted"] == 3
+
+
+def test_no_test_command_means_nothing_merges(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    before = git("rev-parse", "HEAD", cwd=repo)
+    for cmd in (None, "", "  "):
+        got = merge.try_merge(repo, "h1", cmd, 5, tmp_path / "t.log")
+        assert got == {"merged": False, "commit": None, "tests_passed": None,
+                       "reason": "no test command was given, so nothing merges"}
+    assert git("rev-parse", "HEAD", cwd=repo) == before
+    assert git("status", "--porcelain", cwd=repo).strip() == ""
+
+
+def test_a_passing_command_commits_a_no_ff_merge_that_can_be_reverted(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    before = git("rev-parse", "HEAD", cwd=repo).strip()
+    log = tmp_path / "logs" / "t.log"
+    got = merge.try_merge(repo, "h1", "test -f b.txt && echo ran-here", 5, log)
+    assert got["merged"] and got["tests_passed"] is True and got["commit"] == git("rev-parse", "HEAD", cwd=repo).strip()
+    assert git("log", "-1", "--format=%s", cwd=repo).strip() == "All-Nighter: merge h1 (tests passed)"
+    parents = git("log", "-1", "--format=%P", cwd=repo).split()
+    assert len(parents) == 2 and parents[0] == before
+    assert "ran-here" in log.read_text()
+    assert git("status", "--porcelain", cwd=repo).strip() == ""
+    git(*COMMIT, "revert", "-m", "1", "--no-edit", got["commit"], cwd=repo)
+    assert not (repo / "b.txt").exists()
+
+
+def test_a_failing_command_leaves_the_integration_branch_as_it_was(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    before = git("rev-parse", "HEAD", cwd=repo)
+    log = tmp_path / "t.log"
+    got = merge.try_merge(repo, "h1", "echo broken; exit 3", 5, log)
+    assert got == {"merged": False, "commit": None, "tests_passed": False, "reason": "the tests failed"}
+    assert git("rev-parse", "HEAD", cwd=repo) == before
+    assert git("status", "--porcelain", cwd=repo).strip() == ""
+    assert not (repo / "b.txt").exists()
+    assert "broken" in log.read_text()
+    assert git("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=repo, check=False).strip() == ""
+
+
+def test_a_conflict_is_aborted_with_one_plain_reason(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"a.txt": "from h1\n"})
+    (repo / "a.txt").write_text("from main line\n")
+    git(*COMMIT, "commit", "-qam", "other", cwd=repo)
+    before = git("rev-parse", "HEAD", cwd=repo)
+    got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")
+    assert got == {"merged": False, "commit": None, "tests_passed": None,
+                   "reason": "it conflicts with work merged earlier tonight"}
+    assert git("rev-parse", "HEAD", cwd=repo) == before
+    assert git("status", "--porcelain", cwd=repo).strip() == ""
+    assert (repo / "a.txt").read_text() == "from main line\n"
+
+
+def test_a_branch_with_nothing_new_does_not_merge(tmp_path):
+    repo = make_repo(tmp_path)
+    git("branch", "same", cwd=repo)
+    got = merge.try_merge(repo, "same", "true", 5, tmp_path / "t.log")
+    assert got["merged"] is False and "nothing new" in got["reason"]
+
+
+def alive(pid):
+    try:
+        os.killpg(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def test_a_command_that_runs_past_the_limit_is_stopped_with_its_whole_group(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    before = git("rev-parse", "HEAD", cwd=repo)
+    pidfile = tmp_path / "pids"
+    # the command and a child it starts both sleep; the child writes its pid first
+    cmd = f"(sleep 60 & echo $! > {pidfile}; wait) & echo $! >> {pidfile}; sleep 60"
+    start = time.time()
+    got = merge.try_merge(repo, "h1", cmd, 0.03, tmp_path / "t.log")
+    assert time.time() - start < 30
+    assert got == {"merged": False, "commit": None, "tests_passed": None, "reason": "the tests ran past 0.03 minutes"}
+    assert git("rev-parse", "HEAD", cwd=repo) == before
+    assert git("status", "--porcelain", cwd=repo).strip() == ""
+    time.sleep(0.3)
+    pids = [int(p) for p in pidfile.read_text().split()]
+    assert pids
+    for pid in pids:
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+
+
+def test_the_undo_line():
+    assert merge.undo_line("overnight/20261205-230000/merged", "abc123") == \
+        "undo this part: git revert -m 1 abc123 on overnight/20261205-230000/merged"
