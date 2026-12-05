@@ -101,25 +101,40 @@ class Run:
         while not self.eof and time.monotonic() < end:
             self._read(0.2)
         assert self.eof, f"the command did not end; saw:\n{self.seen[self.mark:]}"
-        _, status = os.waitpid(self.pid, 0)
+        end = time.monotonic() + 30
+        while True:
+            done, status = os.waitpid(self.pid, os.WNOHANG)
+            if done:
+                break
+            assert time.monotonic() < end, "the command closed its output but did not exit"
+            time.sleep(0.1)
         self.code = os.waitstatus_to_exitcode(status)
         os.close(self.fd)
         self.pid = None
         return self.code, self.seen
 
     def abandon(self):
-        if self.pid is not None:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
+        """Stop the run by its process id and reap it, with an upper bound on every step. The terminal's
+        master side is closed first: on macOS a child whose output nobody reads cannot finish exiting (it
+        sits in the exit, not even SIGKILL ends it) until the master side is read or closed."""
+        if self.pid is None:
+            return
+        with __import__("contextlib").suppress(OSError):
+            os.close(self.fd)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            with __import__("contextlib").suppress(ProcessLookupError, OSError):
+                os.kill(self.pid, sig)
+            end = time.monotonic() + 10
+            while time.monotonic() < end:
                 try:
-                    os.kill(self.pid, sig)
-                except ProcessLookupError:
-                    break
-                time.sleep(0.3)
-            with __import__("contextlib").suppress(ChildProcessError, OSError):
-                os.waitpid(self.pid, 0)
-            with __import__("contextlib").suppress(OSError):
-                os.close(self.fd)
-            self.pid = None
+                    done, _status = os.waitpid(self.pid, os.WNOHANG)
+                except ChildProcessError:
+                    done = self.pid
+                if done:
+                    self.pid = None
+                    return
+                time.sleep(0.1)
+        self.pid = None
 
 
 TEST_FOLDERS = []   # every World's folder of this run, for the check at the end of the module
