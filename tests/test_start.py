@@ -469,10 +469,10 @@ def test_the_files_own_line_ending_is_kept(tmp_path, monkeypatch):
     path = tmp_path / "CLAUDE.md"
     path.write_bytes(b"# Notes\r\n\r\nSome notes.\r\n")
     offer_on(monkeypatch, tmp_path)
-    assert path.read_bytes() == b"# Notes\r\n\r\nSome notes.\r\n\r\n" + PAIR.encode() + b"\r\n"
+    assert path.read_bytes() == b"# Notes\r\n\r\nSome notes.\r\n\r\n" + PAIR.replace("\n", "\r\n").encode() + b"\r\n"
     path.write_bytes(b"x\r\ny")   # no final newline, Windows endings
     offer_on(monkeypatch, tmp_path)
-    assert path.read_bytes() == b"x\r\ny\r\n\r\n" + PAIR.encode() + b"\r\n"
+    assert path.read_bytes() == b"x\r\ny\r\n\r\n" + PAIR.replace("\n", "\r\n").encode() + b"\r\n"
 
 
 def test_blank_lines_in_the_file_are_kept_and_the_sentence_goes_after_them(tmp_path, monkeypatch):
@@ -482,7 +482,7 @@ def test_blank_lines_in_the_file_are_kept_and_the_sentence_goes_after_them(tmp_p
     assert path.read_bytes() == b"\n\n\n" + PAIR.encode() + b"\n"
     path.write_bytes(b"\r\n\r\n")
     offer_on(monkeypatch, tmp_path)
-    assert path.read_bytes() == b"\r\n\r\n" + PAIR.encode() + b"\r\n"
+    assert path.read_bytes() == b"\r\n\r\n" + PAIR.replace("\n", "\r\n").encode() + b"\r\n"
     path.write_bytes(b"text\n\n\n")   # already ends in blank lines: nothing is added before the sentence
     offer_on(monkeypatch, tmp_path)
     assert path.read_bytes() == b"text\n\n\n" + PAIR.encode() + b"\n"

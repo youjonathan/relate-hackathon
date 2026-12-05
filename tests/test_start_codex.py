@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import hooks, launcher, passkeys, start
-from test_start import PASSPHRASE, SAY_BACK, World
+from test_start import PAIR, PASSPHRASE, SAY_BACK, World
 
 NO_BROWSER = {"RELATE_NO_BROWSER": "1"}
 CODEX = hooks.CODEX_SETTINGS   # the shared files, in the main working folder only
@@ -253,12 +253,12 @@ def test_the_agents_offer_adds_the_sentence_as_its_own_paragraph_and_claude_md_i
     terminal(monkeypatch, ["yes"])
     state = {}
     assert start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
-    assert agents.read_bytes() == b"# Agents\n\nNotes.\n\n" + SAY_BACK.encode() + b"\n"
+    assert agents.read_bytes() == b"# Agents\n\nNotes.\n\n" + PAIR.encode() + b"\n"
     assert state == {"say_back_sentence_agents": "added", "decided_sentence_agents": "added"} and claude.read_bytes() == b"# Claude\n"
     assert not start.offer_say_back_sentence(tmp_path, state, "AGENTS.md", "say_back_sentence_agents")
     terminal(monkeypatch, ["yes"])   # the CLAUDE.md offer, with its own key, asks and adds as before
     assert start.offer_say_back_sentence(tmp_path, state)
-    assert claude.read_bytes() == b"# Claude\n\n" + SAY_BACK.encode() + b"\n"
+    assert claude.read_bytes() == b"# Claude\n\n" + PAIR.encode() + b"\n"
     assert state == {"say_back_sentence_agents": "added", "decided_sentence_agents": "added", "say_back_sentence": "added", "decided_sentence": "added"}
 
 
