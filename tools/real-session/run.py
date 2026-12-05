@@ -434,6 +434,10 @@ class Runner:
             data = {}
         return data if isinstance(data, dict) else {}
 
+    def evidence(self, m, *argv, **kw):
+        return m.run([str(m.python), str(m.tools / "evidence.py"), *map(str, argv)],
+                     env={**m.py_env(), **kw.pop("env", {})}, **kw)
+
     # -- before anything is made -----------------------------------------------------------------------------------
     def is_standin(self, m):
         return "standin_claude" in self.claude_cmds[m.name]
