@@ -52,6 +52,16 @@ Needs `curl`, and either `uv` or a Python from 3.11 to 3.13. No sudo.
 
 `./setup` makes a `.venv` folder and a `.tools/` folder inside the clone, installs the pinned Python packages and downloads the `relate` 1.3.0 program, checking it against the release's `SHA256SUMS`. Machines it was run on and the steps: [docs/install.md](docs/install.md). `./try` prints the report of what Maya's signed change means for each helper: its first section is `STOP: 2 of 5 helpers`, and its coverage line reads `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`, after which the DEMO section (see "Can we demo right now?") follows. More under "Try it".
 
+### The desktop app (optional)
+
+A Mac app that shows the team's page in its own window, built on your own Mac from this repo (so macOS shows no warning); paste this in Terminal, and [docs/desktop.md](docs/desktop.md) says what you will see, step by step:
+
+```
+curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/install.sh | bash
+```
+
+Judges need nothing beyond the browser way above.
+
 ## Where the data lives
 
 `demo/store/graph` is the played example's Relate store, committed in this repo. `demo/store/make_store.py` makes it again, and a test keeps it in step with the saved example. After `./setup`, this runs on it (the other four queries, and a copy of your own: [docs/look-at-the-graph.md](docs/look-at-the-graph.md)):
