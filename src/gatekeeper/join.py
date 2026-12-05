@@ -119,6 +119,17 @@ def public_from_b64(text) -> Ed25519PublicKey:
     return key
 
 
+def request_id(helper_b64: str, github: dict | None) -> str:
+    """The id the joining machine reads out and the owner is asked about. Without `--github` it is the helper
+    key's id, as ever. For a GitHub request it covers the helper key, the person, her carrier key and her
+    login together (16 hex characters of the SHA-256 of their canonical join), so a request whose person key
+    was swapped shows another id."""
+    if github is None:
+        return keys.key_id(public_from_b64(helper_b64))
+    body = "\n".join(["relate-join-request-v1", helper_b64, *(github[f] for f in GITHUB_FIELDS)])
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
 def check_name(name) -> str:
     if not isinstance(name, str) or not COPY_NAME.fullmatch(name) or len(name) > NAME_MAX:
         raise JoinError(f"{name!r} is not a name this can use for the new copy: lowercase letters, digits and "
@@ -288,9 +299,11 @@ def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str) -> tu
         raise JoinError(f"the join request for {name} was made with another kinds file than this copy's: the "
                         "other machine must run the same commit as this one. It is ignored")
     key = public_from_b64(data["key"])
-    if data["key_id"] != keys.key_id(key):
-        raise JoinError(f"the join request for {name} states a key id that is not its key's; it is ignored")
     github_problem(data, name)
+    github = {f: data[f] for f in GITHUB_FIELDS} if "github" in data else None
+    if data["key_id"] != request_id(data["key"], github):
+        raise JoinError(f"the join request for {name} states a key id that is not what its fields give; it is "
+                        "ignored")
     return data, key
 
 
@@ -316,6 +329,8 @@ def github_problem(data: dict, name: str) -> None:
                         "copy or its helper; it is ignored")
     try:
         public_from_b64(data["person_key"])
+        if data["person_key"] == data["key"]:
+            raise JoinError("it is the machine's helper key")
     except JoinError as e:
         raise JoinError(f"the join request for {name} has a person_key that is not usable ({e}); it is "
                         "ignored") from None
@@ -401,6 +416,9 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
             raise JoinError(f"the name {person} is already used by a person, copy or helper here, so nothing was "
                             f"signed. Ask the joiner to run join again with another --person NAME (and delete "
                             f"{home.requests / (name + '.json')}), then `join invite --name {name}`.")
+    if held:   # an earlier run signed her slip and stopped before the helper's: nothing new is signed for her
+        say(f"The slip for {person} is already installed in this copy; nothing new is signed for {person}.")
+        return None, None
     need_terminal("check the key's fingerprint")
     try:
         user = githubkeys.read_user(data["github"])
@@ -416,8 +434,6 @@ def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data:
     if ask(githubadmit.FINGERPRINT_QUESTION.format(name=person)).lower() not in ("yes", "y"):
         raise JoinError("Not confirmed. Nothing was admitted.")
     start.warn_repo_access(user.login, start.project_of(Path.cwd()))
-    if held:
-        return None, user
     try:
         text = slips.github_slip_text(person, data["person_key"], name, user.login, user.id, chosen.key, 1,
                                       copy.kinds)
@@ -471,9 +487,14 @@ def cmd_invite(args) -> int:
     say(f"Waiting for {name}'s request. Press Ctrl-C to stop; `join invite --name {name}` carries on.")
 
     raw, data, key = wait_for_request(home, name, invite, kinds_sha, args.wait_seconds)
-    key_id = keys.key_id(key)
+    key_id = data["key_id"]   # worked out again by `request_problem` from the request's own fields
+    if "github" in data:
+        start.check_helpers(start.project_of(Path.cwd()), {p for p in (start.up_pid(copy.root),) if p})
+        who = f", for the person {data['person']} with the GitHub account {data['github']},"
+    else:
+        who = ""
     need_terminal("answer the key id question")
-    answer = ask(f"The machine {name} should show the key id {group4(key_id)}. Does it? (yes/no) ")
+    answer = ask(f"The machine {name}{who} should show the key id {group4(key_id)}. Does it? (yes/no) ")
     if answer.lower() not in ("yes", "y"):
         raise JoinError(f"Nothing was admitted. {name} is not admitted; if its key id differs, something else "
                         f"wrote that request: delete {home.requests / (name + '.json')} and run the machine's "
@@ -498,8 +519,8 @@ def cmd_invite(args) -> int:
             raise JoinError(f"the slip for {who} was not installed: {e}") from None
     exchange(copy, home.shared, sharing)
     entry.update(admitted=True, admitted_at=now_utc(), key_id=key_id)
-    if person_text is not None:
-        entry.update(person=data["person"], github=github_user.login)
+    if "github" in data:
+        entry.update(person=data["person"], github=data["github"])
     write_json(home.join, state)
     if person_text is not None:
         say(f"Signed and installed the slips for {helper} and for {data['person']} (GitHub account "
@@ -560,7 +581,7 @@ def request_bytes(code: dict, helper_b64: str, key_id: str, old: bytes | None, g
 
 
 def person_for(args, saved: dict | None, copy_name: str) -> str:
-    if saved and args.person and args.person != saved["person"]:
+    if saved and args.person and args.person != saved["person"] and not args.github:
         raise JoinError(f"this machine joined as {saved['person']!r}, so {args.person!r} cannot be used with it; "
                         "nothing was changed")
     person = args.person or (saved or {}).get("person")
@@ -634,6 +655,9 @@ def say_back_words(project: Path) -> list[str]:
 def cmd_join(args) -> int:
     start.check_wait_seconds(args.wait_seconds)
     code = parse_code(args.code)
+    if args.github is not None and not args.person:
+        raise JoinError("--github needs --person NAME, the name the team will know you by (a name nobody on the "
+                        "team has, such as noor); nothing was made")
     ours = hashlib.sha256(TEAM_KINDS.read_bytes()).hexdigest()
     if ours != code["kinds_sha256"]:
         raise JoinError("This repo's kinds/team.toml is not the owner machine's: run the same commit as the owner's "
@@ -680,10 +704,10 @@ def cmd_join(args) -> int:
             f"(key id {group4(keys.key_id(code['owner_public']))}).")
     copy = Copy.open(home.copy)
     helper_b64 = start.carrier_public_b64(copy, helper)
-    key_id = keys.key_id(public_from_b64(helper_b64))
     github = None
     if login is not None:   # the person's own carrier key lives here, in this copy's `keys/`
         github = {"person": person, "person_key": start.carrier_public_b64(copy, person), "github": login}
+    key_id = request_id(helper_b64, github)
     request_path = home.requests / f"{name}.json"
     old = read_small(request_path)
     wanted = request_bytes(code, helper_b64, key_id, old, github)
@@ -699,6 +723,8 @@ def cmd_join(args) -> int:
         write_json(home.join, state)
     say(f"Tell the owner this machine's key id: {group4(key_id)}")
     if github is not None:
+        say(f"(This id covers the machine's key, the name {person}, your GitHub login {login} and your key, so "
+            "the owner can tell if any of them was changed on the way.)")
         say(f"Open the desktop app on this Mac and sign in with GitHub as {login}. The owner will read your key's "
             "fingerprint to you by voice, video or in person; check it matches the one the app shows.")
 
