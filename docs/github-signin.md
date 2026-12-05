@@ -59,6 +59,9 @@ Only `person-slip --github` calls GitHub (`githubkeys.py`; no other module does)
 
 Admission needs GitHub reachable. Signing does not.
 
+## One admission path
+`githubadmit.py` is the only code that writes a GitHub-form slip, so every admission command gets the cut-off and the wrong-copy refusal alike. `choose_relate_key(login, found, fingerprint=None)` picks the `Relate ` key; `FINGERPRINT_QUESTION` is the question text; `carrier_rule(copy, name)` gives the carrier key, version and cut-off (and refuses a person whose carrier key is not in that copy); `plan_github_slip(copy, name, login, github_id, github_key)` returns the slip text and what to keep; `write_github_slip(copy, name, plan, out)` keeps a new carrier key and writes the file; `admit_github_slip(...)` does both; `switch_notice(name, plan)` is the sentence to print after a switch. Errors are `AdmitError`.
+
 ## Rules for running it
 - **Every copy runs the new code before the first GitHub slip is signed.** A copy on old code refuses a GitHub slip ("slip keys wrong") and cannot read a `github_sig` record.
 - **Build and update the app while no helper runs**, from a commit a person checked. An app rebuilt or changed by a helper can reach the key it keeps (see below).

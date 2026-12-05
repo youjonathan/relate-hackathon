@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import cli, githubkeys, keys, passkeys, slips
+from gatekeeper import cli, githubadmit, githubkeys, keys, passkeys, slips
 from gatekeeper.copy import Copy, init_copy, install_slip, load_slipbook, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -629,3 +629,48 @@ def test_slip_sign_prints_the_login_and_fingerprint_of_a_github_slip(cli_world, 
     out = capsys.readouterr().out
     assert "ann-gh" in out and githubkeys.key_fingerprint(w.ann_text) in out
     assert "passkey fingerprint" not in out and "None" not in out
+
+
+# ---- the one admission path (githubadmit.py) ---------------------------------------------------
+
+def test_githubadmit_plans_a_new_person_a_switch_and_a_wrong_copy(cli_world, tmp_path):
+    w = cli_world
+    laptop = Copy.open(w.laptop)
+    _, key_text = new_ssh_key()
+    # a new person: version 1, a new carrier key to keep, no cut-off
+    plan = githubadmit.plan_github_slip(laptop, "zed", "Zed-GH", "31", key_text)
+    assert (plan.version, plan.switching, plan.github_from) == (1, False, None)
+    assert plan.new_carrier_private is not None and not (laptop.keys_dir / "zed.key").exists()
+    assert parse(plan.text).github_from is None
+    githubadmit.write_github_slip(laptop, "zed", plan, tmp_path / "zed.toml")
+    assert (laptop.keys_dir / "zed.key").exists() and (tmp_path / "zed.toml").read_text() == plan.text
+    with pytest.raises(FileExistsError):
+        githubadmit.write_github_slip(laptop, "yan", githubadmit.plan_github_slip(
+            laptop, "yan", "Yan-GH", "32", key_text), tmp_path / "zed.toml")
+    assert not (laptop.keys_dir / "yan.key").exists()  # the key made for it is taken back
+    # a switch of Maya, who has a carrier key here: the next version, the cut-off from the log
+    gk = w.open(w.laptop)
+    assert w.submit(gk, first()).outcome == "accepted"
+    gk.close()
+    switch = githubadmit.admit_github_slip(laptop, MAYA, "Maya-GH", "9001", key_text,
+                                           tmp_path / "maya2.toml")
+    slip = parse(switch.text)
+    assert (switch.version, switch.switching, slip.github_from) == (2, True, 2)
+    assert slip.key_id == keys.key_id(w.carrier.public_key()) and slip.copy == "laptop"
+    assert "Sign nothing between" in githubadmit.switch_notice(MAYA, switch)
+    assert githubadmit.switch_notice("zed", plan) is None
+    # the wrong copy: the cloud copy holds Maya's slips, not her carrier key
+    with pytest.raises(githubadmit.AdmitError, match="own copy"):
+        githubadmit.plan_github_slip(Copy.open(w.cloud), MAYA, "Maya-GH", "9001", key_text)
+
+
+def test_the_old_private_names_in_cli_still_work_and_raise_clierror(cli_world):
+    w = cli_world
+    assert cli.FINGERPRINT_QUESTION == githubadmit.FINGERPRINT_QUESTION
+    key, copy_name, version, switching, cut = cli._github_carrier(Copy.open(w.laptop), MAYA)
+    assert (version, switching, cut, copy_name) == (2, True, 1, "laptop") and key
+    with pytest.raises(cli.CliError, match="own copy"):
+        cli._github_carrier(Copy.open(w.cloud), MAYA)
+    with pytest.raises(cli.CliError, match="16 hex"):
+        cli._chosen_relate_key("x", [], "zz")
+    assert cli._last_own_seq(Copy.open(w.laptop)) == 0
