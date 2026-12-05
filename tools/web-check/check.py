@@ -247,6 +247,7 @@ def main():
         sub_port, _ = serve(tmp)
         top_port, _ = serve(REPO)
         base = "http://127.0.0.1:%d/relate-hackathon/web/" % sub_port
+        ex = base + "?session=%s" % SESSION    # every check that reads the example's facts opens it by name, whichever session is the default
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=pick_browser(pw, args.browser), headless=True)
             page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
@@ -255,10 +256,10 @@ def main():
             watches.append(watch)
             if args.answers_stub:
                 page.route("**/web/answers/labels.js", lambda r: r.fulfill(path=args.answers_stub, content_type="text/javascript"))
-            say("Page at %s" % base)
+            say("Page at %s" % ex)
 
             def load():
-                page.goto(base)
+                page.goto(ex)
                 wait_ready(page)
             check("load: the page opens at a sub-path and the replay is ready", load)
             ready = page.get_attribute("body", "data-rp-state") == "ready"
@@ -498,13 +499,144 @@ def main():
                 try:
                     p2 = ctx.new_page()
                     p2.route("**/relate_bg.wasm", lambda r: r.abort())
-                    p2.goto(base)
+                    p2.goto(ex)
                     p2.wait_for_selector("body[data-rp-state=failed]", timeout=30000)
                     line = p2.inner_text("#rp-status")
                     assert "WebAssembly" in line and "http.server" in line, "the line is %r" % line
                 finally:
                     ctx.close()
             check("a build that will not load: one line says what failed and the command to run locally", failure)
+
+            # ---- the page's own behaviour ----
+            def default_session():
+                # with no ?session= the page opens whichever session web/sessions/index.json names as default
+                ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
+                try:
+                    p2 = ctx.new_page()
+                    watches.append(Watch(p2, args.only_page))
+                    p2.goto(base)
+                    wait_ready(p2)
+                    want = [x for x in index["sessions"] if x["name"] == index["default"]][0]
+                    assert p2.inner_text("#rp-title") == want["title"], "opened %r, the default is %r" % (p2.inner_text("#rp-title"), want["title"])
+                    assert p2.inner_text("#rp-switch a.on") == index["default"], "the switch does not mark the default"
+                finally:
+                    ctx.close()
+            check("the page with no ?session= opens the session index.json names as default", default_session)
+
+            def narrow():
+                # the slider keeps at least 240 px wherever the window is 800 px or wider
+                for (w, h) in [(1366, 768), (1024, 700), (800, 600)]:
+                    ctx = browser.new_context(viewport={"width": w, "height": h})
+                    try:
+                        p2 = ctx.new_page()
+                        watches.append(Watch(p2, args.only_page))
+                        p2.goto(ex)
+                        wait_ready(p2)
+                        wait_veil_off(p2)
+                        width = p2.evaluate("document.getElementById('rp-slider').getBoundingClientRect().width")
+                        assert width >= 240, "the slider's track is %d px wide at %dx%d" % (width, w, h)
+                        assert p2.is_visible("#rp-slider") and p2.is_visible("#rp-step") and p2.is_visible("#rp-time"), "a control is hidden at %dx%d" % (w, h)
+                        shot(p2, out, "control-bar-%dx%d.png" % (w, h), clip={"x": 0, "y": 0, "width": w, "height": 100})
+                    finally:
+                        ctx.close()
+            check("the control bar keeps a time slider of at least 240 px at 1366x768, 1024x700 and 800x600", narrow)
+
+            def loading():
+                # while the WebAssembly file downloads the app is covered, so no empty Graph shows
+                ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
+                try:
+                    p2 = ctx.new_page()
+                    watches.append(Watch(p2, args.only_page))
+                    held = []
+                    p2.route("**/relate_bg.wasm", lambda r: held.append(r))
+                    p2.goto(ex, wait_until="commit")
+                    for _ in range(100):
+                        if held:
+                            break
+                        p2.wait_for_timeout(100)
+                    assert held, "the page never asked for the WebAssembly file"
+                    seen = []
+                    for _ in range(30):    # three seconds in tenths
+                        p2.wait_for_timeout(100)
+                        seen.append(p2.evaluate("""() => {
+                            const v = document.getElementById('rp-veil');
+                            const shown = !!v && !v.hidden && getComputedStyle(v).display !== 'none';
+                            const solid = shown && !/rgba\\(/.test(getComputedStyle(v).backgroundColor);
+                            const empty = document.getElementById('root').innerText.includes('No change signed yet');
+                            return {shown, solid, empty, line: shown ? v.innerText.trim() : ''};
+                        }"""))
+                    bad = [x for x in seen if x["empty"] and not (x["shown"] and x["solid"])]
+                    assert not bad, "'No change signed yet' shows while the WebAssembly file loads (%d of %d looks)" % (len(bad), len(seen))
+                    assert all(x["shown"] and x["line"] for x in seen), "the loading line is not showing all the while"
+                    shot(p2, out, "loading.png")
+                    held[0].continue_()
+                    wait_ready(p2)
+                    wait_veil_off(p2)
+                finally:
+                    ctx.close()
+            check("while the WebAssembly file loads the app is covered with the loading line (no empty Graph)", loading)
+
+            def background_tab():
+                # the opening play waits for the tab to be visible
+                ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
+                try:
+                    p2 = ctx.new_page()
+                    watches.append(Watch(p2, args.only_page))
+                    p2.add_init_script("window.__vis = 'hidden'; Object.defineProperty(document, 'visibilityState', {get: () => window.__vis});")
+                    p2.goto(ex)
+                    wait_ready(p2)
+                    wait_veil_off(p2)
+                    p2.wait_for_timeout(1500)
+                    assert p2.inner_text("#rp-play") == "Play", "the opening play started in a background tab"
+                    p2.evaluate("window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange'))")
+                    p2.wait_for_function("() => document.getElementById('rp-play').innerText.trim() === 'Pause'", timeout=5000)
+                finally:
+                    ctx.close()
+            check("the opening play starts only once the tab is visible", background_tab)
+
+            def back_leaves():
+                # opening sets #/graph without a history entry of its own: the first Back leaves the page
+                ctx = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT})
+                try:
+                    p2 = ctx.new_page()
+                    watches.append(Watch(p2, args.only_page))
+                    p2.goto(ex)
+                    wait_ready(p2)
+                    assert p2.evaluate("location.hash") == "#/graph"
+                    p2.go_back()
+                    assert "/web/" not in p2.url, "the first Back stays on the page (%s)" % p2.url
+                finally:
+                    ctx.close()
+            check("opening on the Graph adds no history entry", back_leaves)
+
+            def step_name_once():
+                same = [x for x in replay["steps"] if x["origin"] and x["at"] and x["what"].startswith(x["origin"] + " ")]
+                assert same, "the example has no step whose line starts with the person's name"
+                x = same[0]
+                set_slider(page, int(round(time_ms(x["at"]) / 1000)) - first)
+                line = page.inner_text("#rp-step")
+                assert line.startswith("Step %d of" % x["n"]), "the step line is %r" % line
+                assert x["origin"] + ": " + x["origin"] not in line, "the name is said twice: %r" % line
+            check("the step line says the person's name once", need(step_name_once))
+
+            def before_note():
+                # a query that names a change the clock has not reached says why it has no rows
+                set_slider(page, 0)
+                wait_veil_off(page)
+                if page.is_hidden("#rp-drawer"):
+                    page.click("#rp-queries-btn")
+                page.click('[data-q="0"]')
+                page.wait_for_function("() => /0 rows/.test(document.getElementById('rp-d-out').innerText)", timeout=10000)
+                text = page.inner_text("#rp-d-out")
+                assert "slider stands before this change is signed" in text, "the note is %r" % text
+                page.click("#rp-d-close")
+            check("a query with no rows because the slider stands before its change says so", need(before_note))
+
+            def person_null():
+                body = page.evaluate("async () => await (await fetch('/api/copies')).json()")
+                assert "person" in body and body["person"] is None, "/api/copies has person %r" % body.get("person", "(missing)")
+            if not args.only_page:
+                check("/api/copies carries \"person\": null as the page server does for a visitor", need(person_null))
 
             # ---- the screens (they need web/answers/*.js) ----
             if not args.only_page:
@@ -615,7 +747,7 @@ def main():
                         p2.add_init_script(INIT)
                         wf = Watch(p2, args.only_page)
                         watches.append(wf)
-                        p2.goto(base)
+                        p2.goto(ex)
                         wait_ready(p2)
                         wait_veil_off(p2)
                         jump_to(p2, last - first)
@@ -683,7 +815,7 @@ def main():
                 p3 = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
                 try:
                     w3 = Watch(p3, args.only_page)
-                    p3.goto("http://127.0.0.1:%d/web/" % top_port)
+                    p3.goto("http://127.0.0.1:%d/web/?session=%s" % (top_port, SESSION))
                     wait_ready(p3)
                     set_slider(p3, last - first)
                     cols, rows, err = run_query(p3, button=1)

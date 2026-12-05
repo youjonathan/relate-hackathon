@@ -99,6 +99,7 @@
       try {
         if (hook) hook(r[0], 'before');
         var body = r[1](contextFn(), f.bind(fns));
+        if (r[0] === 'copies') body = Object.assign({}, body, { person: null });   // the page server adds the person; a visitor has none
         res = reply(200, body);
         noted(r[0], body);
       } catch (e) {
