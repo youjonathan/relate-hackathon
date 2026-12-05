@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Pick a project</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 34em; margin: 10vh auto; padding: 0 1.5em; color: #222; }
+  a { display: block; padding: 0.8em 1em; margin: 0.6em 0; border: 1px solid #bbb; border-radius: 8px; color: inherit; text-decoration: none; }
+  a:hover { background: #8882; }
+  small { color: #777; display: block; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } }
+</style>
+<h1>Pick a project</h1>
+<p>This Mac has more than one team copy. The app remembers your pick.</p>
+<div id="list"></div>
+<script>
+  // The app puts the list in the address as ?homes=JSON; a click sets #pick=N, which the app reads.
+  const homes = JSON.parse(new URLSearchParams(location.search).get('homes') || '[]');
+  homes.forEach((h, i) => {
+    const a = document.createElement('a');
+    a.href = '#pick=' + i;
+    const name = (h.project || h.home).split('/').filter(Boolean).pop();
+    a.textContent = name + (h.person ? ' (' + h.person + ')' : '');
+    const s = document.createElement('small');
+    s.textContent = h.project || h.home;
+    a.appendChild(s);
+    document.getElementById('list').appendChild(a);
+  });
+</script>
