@@ -202,11 +202,12 @@ def test_a_tracked_codex_file_is_warned_about_and_the_routine_lines_are_not_prin
     (project / CODEX).write_text("{}\n")
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", "add", "-f", str(CODEX)], cwd=project, check=True)
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-q", "-m", "codex"], cwd=project, check=True)
-    start.install_hooks(project, fake_copy(tmp_path).copy, "maya", "tell", codex=True)
+    home = fake_copy(tmp_path)
+    start.install_hooks(project, home.copy, "maya", "tell", codex=True)
     out = capsys.readouterr().out
     assert f"{project}: .codex/hooks.json is tracked by git here, so our entries will show in `git status` there" in out
     assert "hooks installed" not in out and "installed in" not in out and hooks.CODEX_APPROVE not in out
-    start.install_hooks(second, fake_copy(tmp_path).copy, "maya", "tell")   # nothing tracked: nothing printed
+    start.install_hooks(second, home.copy, "maya", "tell")   # nothing tracked: nothing printed
     assert capsys.readouterr().out == ""
 
 
