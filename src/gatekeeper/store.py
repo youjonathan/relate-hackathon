@@ -12,7 +12,7 @@ import relate
 from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, ChangeOfMind,
                       EditField, Facts, InvalidAction, PersonStatement, RemoveItem, RemoveLink,
                       named_item_id, validate, validate_with_facts)
-from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named
+from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on
 from .cypher import (statement_for, statements_for_answers, statements_for_change,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
 from . import demo, event
@@ -538,6 +538,7 @@ class Store:
         the Person and SIGNED_BY. All or nothing. The statement's signature is checked by the
         caller, never here."""
         try:
+            require_based_on(st, self.kinds)  # before the graph is asked, so the line names the kinds
             facts = self.change_facts(st)
             check_facts(st, facts, origin)
             person_id = named_item_id("Person", {"name": st.person}, self.kinds)

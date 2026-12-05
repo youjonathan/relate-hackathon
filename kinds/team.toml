@@ -84,10 +84,19 @@ fields = ["at"]
 [kinds.Mark]
 fields = ["at"]
 
+# a note a teammate's AI saved from something the team read (a thread, a reel, a talk, a rival's
+# entry): a short title and summary, where it was read (`address`) and the fingerprint of the pasted
+# text (`sha256`, with the text itself kept on one laptop and never synced), at least one of the two;
+# `read` is the date it was read, `YYYY-MM-DD`. Helpers add notes and link what they back; a note
+# changes no plan until a person's signed change cites it (BASED_ON). A note's link to what it is
+# about says its stance: SUPPORTS, CONTRADICTS, or CONCERNS (about it, neither for nor against)
+[kinds.ResearchNote]
+fields = ["title", "summary", "address", "sha256", "read", "at"]
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
-REPLACES  = [["Version", "Version"], ["Demo", "Demo"]]
+REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"]]
 PART_OF   = [["Choice", "Version"], ["Choice", "Choice"]]
 DROPS     = [["Version", "Choice"]]
 NEEDS     = [["Choice", "Choice"]]
@@ -108,10 +117,19 @@ ANSWERS_EVENT = [["Answers", "Event"]]
 MARK_IN       = [["Mark", "Answers"]]
 MARK_THING    = [["Mark", "Choice"], ["Mark", "DemoStep"]]
 MARK_TARGET   = [["Mark", "ScoringLine"], ["Mark", "RequiredItem"]]
+NOTED         = [["Agent", "ResearchNote"], ["Person", "ResearchNote"]]
+SUPPORTS      = [["ResearchNote", "ScoringLine"], ["ResearchNote", "Choice"], ["ResearchNote", "Version"],
+                 ["ResearchNote", "Idea"]]
+CONTRADICTS   = [["ResearchNote", "ScoringLine"], ["ResearchNote", "Choice"], ["ResearchNote", "Version"],
+                 ["ResearchNote", "Idea"]]
+CONCERNS      = [["ResearchNote", "ScoringLine"], ["ResearchNote", "Choice"], ["ResearchNote", "Version"],
+                 ["ResearchNote", "Idea"]]
+BASED_ON      = [["Version", "ResearchNote"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
-# event's by a person's signed event and answers list)
+# event's by a person's signed event and answers list, and BASED_ON, a signed change's citation of
+# the research notes it rests on, by a person's signed change)
 [signed]
 kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
          "RequiredItem", "Answers", "Mark"]
@@ -142,4 +160,5 @@ links = [
   ["MARK_THING", "Mark", "DemoStep"],
   ["MARK_TARGET", "Mark", "ScoringLine"],
   ["MARK_TARGET", "Mark", "RequiredItem"],
+  ["BASED_ON", "Version", "ResearchNote"],
 ]

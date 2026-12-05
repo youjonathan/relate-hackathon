@@ -8,7 +8,7 @@ Nothing here talks to Relate.
 from . import actions
 from .actions import (AT_FIELD, Action, AddIfAbsent, AddItem, AddLink, EditField, Facts,
                        InvalidAction, RemoveItem, RemoveLink)
-from .changes import Statement, stored_drop_reasons, stored_part_notes
+from .changes import BASED_ON_NO_KINDS, Statement, stored_drop_reasons, stored_part_notes
 from . import event as event_mod
 from .demo import DemoRun, DemoSteps, order_text
 from .kinds import Kinds
@@ -150,6 +150,15 @@ def statements_for_change(st: Statement, person: str, person_id: str, at: str,
         out.append((f"MATCH (a:{kind['Choice']} {{id: $from_id}}), (b:{kind['Choice']} {{id: $to_id}}) "
                     f"MERGE (a)-[r:{_link('NEEDS', kinds)}]->(b)",
                     {"from_id": n.part, "to_id": n.needs}, 0))
+    if st.based_on:
+        if "ResearchNote" not in kinds.fields or ("Version", "ResearchNote") not in kinds.links.get(
+                "BASED_ON", frozenset()):
+            raise InvalidAction(BASED_ON_NO_KINDS)
+        note_kind = _kind("ResearchNote", kinds)
+        for note in sorted(st.based_on):
+            out.append((f"MATCH (a:{kind['Version']} {{id: $from_id}}), (b:{note_kind} {{id: $to_id}}) "
+                        f"CREATE (a)-[r:{_link('BASED_ON', kinds)}]->(b)",
+                        {"from_id": st.version, "to_id": note}, 1))
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": person}, 0))
     link("SIGNED_BY", "Version", st.version, "Person", person_id)
