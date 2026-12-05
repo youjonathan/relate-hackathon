@@ -1,6 +1,7 @@
 // The Research screen (docs/app-screens.md): the team's shared research notes, each with where it was read, who added
-// it, what it supports, the signed changes that cite it and what to watch for. It reads GET /api/research and writes
-// nothing. Every text from the server is set as text, never as markup; an address is a link only when it is http or
+// it, what it supports, the signed changes that cite it and what to watch for, and (with the research switch on) the
+// research crew's panel: start a run, watch it, stop it, and read its report. It reads GET /api/research and writes
+// only POST /api/research/crew and /api/research/crew/stop. Every text from the server is set as text, never as markup; an address is a link only when it is http or
 // https. A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -15,7 +16,10 @@
   var S = null;              // the shown screen's state; null when it is not shown
   var listeners = null;
 
-  function fresh() { return { ans: null, watch: null, seeOpen: false, scrolled: null }; }
+  function fresh() {
+    return { ans: null, watch: null, seeOpen: false, scrolled: null,
+      crew: { confirm: false, busy: false, foot: null, edit: {} } };   // the crew panel: the one confirmation, a call running, a plain line, rule overrides typed
+  }
 
   // ---- small helpers ----
   function safeLink(address) {   // the address when it is an http or https one with no white space, else null
@@ -109,10 +113,194 @@
       (a.command ? '<div class="rs-code">' + esc(a.command) + '</div>' : '') + '</div>';
   }
 
+
+  // ---- the crew panel (docs/app-screens.md): shown only with the research switch on ----
+  var JOB_WORD = { rules: 'Rules and judges', field: 'Rival entries', problem: 'First-hand accounts',
+    'review-1': 'Reviewer 1', 'review-2': 'Reviewer 2', judge: 'Stand-in judge' };
+  // a job's state is a word and a mark together, never a colour alone
+  var JOB_STATE = { running: ['◔', 'running'], done: ['✓', 'done'], 'sat out': ['–', 'sat out'],
+    stopped: ['■', 'stopped'], failed: ['✕', 'failed'] };
+  var RULE_FIELDS = [['minutes', 'Minutes', 'minutes'], ['cap_usd', 'Usage cap (dollars)', 'cap_usd'], ['rounds', 'Rounds at most', 'rounds'], ['model', 'Model', 'model']];
+
+  function jobLabel(name) { return JOB_WORD[name] || String(name); }
+  function money(n) { return '$' + (Math.round(Number(n) * 100) / 100); }
+  function rulesLine(r, edit) {   // the stop rules in plain words
+    r = r || {};
+    var cap = r.cap_usd != null ? money(r.cap_usd) : 'the usage cap';
+    return 'It stops at whichever comes first: ' + (r.minutes != null ? r.minutes + ' minutes' : 'the time box') + ', ' + cap +
+      ' of the cost Claude Code reports, ' + (r.rounds != null ? r.rounds : 'the most') + ' rounds, ' +
+      (r.saturation != null ? r.saturation : 'two') + ' rounds in a row that add no new link, or every job’s checklist done. A person can also stop it.';
+  }
+  function effective(defaults) {   // the rules the start would use: the person's typed values over the defaults
+    var out = {}, d = defaults || {};
+    Object.keys(d).forEach(function (k) { out[k] = d[k]; });
+    var e = S.crew.edit;
+    Object.keys(e).forEach(function (k) {
+      if (k === 'model') { if (String(e[k]).trim() !== '') out[k] = String(e[k]).trim(); }
+      else if (/^\d+(\.\d+)?$/.test(String(e[k]).trim())) out[k] = Number(e[k]);
+    });
+    return out;
+  }
+  function overrides(defaults) {   // the body of the start: only what the person changed; a plain line when a value is not usable
+    var d = defaults || {}, body = {}, e = S.crew.edit, bad = null;
+    RULE_FIELDS.forEach(function (f) {
+      var k = f[0];
+      if (!(k in e)) return;
+      var v = String(e[k]).trim();
+      if (k === 'model') { if (v !== '' && v !== String(d.model)) body.model = v; return; }
+      var n = Number(v);
+      var ok = v !== '' && isFinite(n) && n > 0 && (k === 'cap_usd' || Math.floor(n) === n);
+      if (!ok) { bad = f[1] + ' must be ' + (k === 'cap_usd' ? 'a number above zero.' : 'a whole number above zero.'); return; }
+      if (n !== Number(d[k])) body[k] = n;
+    });
+    return bad || body;
+  }
+
+  function jobHtml(j, here) {
+    var st = j.status ? JOB_STATE[j.status] || ['·', String(j.status)] : ['·', here ? 'waiting' : 'not known here'];
+    var h = '<div class="rs-job"><div class="rs-jh"><span class="rs-jm" aria-hidden="true">' + esc(st[0]) + '</span><span class="rs-jn">' + esc(jobLabel(j.name)) +
+      '</span><span class="rs-js t2">' + esc(st[1]) + '</span></div>';
+    var list = j.checklist || [];
+    if (list.length) {
+      h += '<div class="rs-jl">';
+      list.forEach(function (c) {
+        h += '<div class="rs-ck' + (c.done ? ' on' : '') + '"><span class="rs-cm" aria-hidden="true">' + (c.done ? '☑' : '☐') + '</span><span>' +
+          esc(c.item) + '</span><span class="rs-sr">' + (c.done ? ', done' : ', not done') + '</span></div>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function activeHtml(run) {   // the newest run, when it has no report: running here, started elsewhere, or ended without a report
+    var h = '<div class="rs-cp"><div class="rs-ct">';
+    var jobs = (run.jobs || []).map(function (j) { return jobHtml(j, run.here); }).join('');
+    var started = U.clockTime(run.at);
+    if (run.running && run.here !== false) {
+      h += 'The crew is researching</div><div class="rs-cs s12 t2">Started' + (run.started_by ? ' by ' + esc(U.personName(run.started_by)) : '') +
+        (started ? ' at ' + esc(started) : '') + '. ' + esc(U.plural(run.notes || 0, 'note', 'notes')) + ' saved so far.</div>';
+      h += '<div class="rs-cstats">' + (run.round != null ? '<span>Round ' + esc(run.round) + (run.rules && run.rules.rounds != null ? ' of ' + esc(run.rules.rounds) : '') + '</span>' : '') +
+        '<span>' + (run.cost_usd != null ? esc(money(run.cost_usd)) + (run.rules && run.rules.cap_usd != null ? ' of ' + esc(money(run.rules.cap_usd)) : '') + ' used so far' : 'Cost not read yet') + '</span></div>';
+      h += '<div class="rs-cs s12 t2">' + esc(rulesLine(run.rules)) + '</div><div class="rs-jobs">' + jobs + '</div>';
+      h += '<div class="acts rs-cb"><span class="btn' + (S.crew.busy ? ' off' : '') + '" data-rs="crew-stop">Stop the run</span></div>';
+    } else if (run.here === false) {
+      h += 'A run started on another laptop</div><div class="rs-cs s12 t2">' + (run.started_by ? esc(U.personName(run.started_by)) + ' started it' : 'It was started') +
+        (started ? ' at ' + esc(started) : '') + '. Its progress is kept on that laptop, so this one cannot show it or stop it. ' +
+        esc(U.plural(run.notes || 0, 'note', 'notes')) + ' saved from it so far.</div>';
+    } else {
+      h += 'The last run ended without a report</div><div class="rs-cs s12 t2">' + (started ? 'It started at ' + esc(started) + '. ' : '') +
+        esc(U.plural(run.notes || 0, 'note', 'notes')) + ' were saved from it.</div><div class="rs-jobs">' + jobs + '</div>';
+    }
+    return h + '</div>';
+  }
+
+  function reportHtml(run) {
+    var rep = run.report, h = '<div class="rs-cp"><div class="rs-ct">The crew’s report</div><div class="rs-cs s12 t2">';
+    var at = U.clockTime(rep.at);
+    h += 'Written' + (at ? ' at ' + esc(at) : '') + '. It stopped on: ' + esc(rep.stopped_by || 'unknown') + '. ' + esc(U.plural(run.notes || 0, 'note', 'notes')) + ' found.</div>';
+    h += '<div class="rs-rt">' + esc(rep.text) + '</div>';
+    var sug = rep.suggestions || [];
+    if (sug.length) {
+      h += '<div class="rs-cs t2">Suggested changes. A person checks each one and signs it.</div>';
+      sug.forEach(function (s, i) {
+        var goes = (s.goes || []).map(function (g) { return g.title || g.id; });
+        var based = (s.based_on || []).length;
+        h += '<div class="rs-sg"><div class="rs-sgs">' + esc(s.sentence) + '</div>' +
+          (s.reason ? '<div class="rs-sgr s12 t2">' + esc(s.reason) + '</div>' : '') +
+          (goes.length ? '<div class="rs-sgr s12 t2">Drops: ' + esc(goes.join(', ')) + '</div>' : '') +
+          (based ? '<div class="rs-sgr s12 t3">' + esc('Based on ' + U.plural(based, 'note', 'notes') + '.') + '</div>' : '') +
+          '<div class="acts"><span class="btn sm" data-go="#/new/crew/' + esc(encodeURIComponent(rep.id)) + '/' + i + '">Open in New change</span></div></div>';
+      });
+    } else {
+      h += '<div class="rs-cs s12 t2">The crew has no change to suggest.</div>';
+    }
+    var marks = rep.marks || [];
+    if (marks.length) {
+      h += '<div class="rs-cs t2">The stand-in judge drafted ' + esc(U.plural(marks.length, 'mark', 'marks')) + ' for which part answers which scoring line.</div>' +
+        '<div class="acts"><span class="btn sm" data-go="#/event">Review the drafted marks</span></div>';
+    }
+    return h + '</div>';
+  }
+
+  function startHtml(c, runs) {
+    var h = '<div class="rs-cp"><div class="rs-ct">Research and challenge this idea</div>';
+    h += '<div class="rs-cs s12 t2">A small crew of AI helpers researches the idea on its own and argues against it. Every finding is saved as a research note. ' +
+      'They stop at a set point and hand over a short report with suggested changes. Helpers draft; only people sign.</div>';
+    if (!c.can_start) {
+      return h + '<div class="note rs-cwarn">' + esc(c.why_not || 'The crew cannot start on this laptop.') + '</div></div>';
+    }
+    var d = c.defaults || {}, eff = effective(d), k = S.crew;
+    h += '<div class="rs-jobs rs-jobnames">' + (c.jobs || []).map(function (j) { return '<span class="tag">' + esc(jobLabel(j)) + '</span>'; }).join(' ') + '</div>';
+    h += '<div class="rs-rules">';
+    RULE_FIELDS.forEach(function (f) {
+      var v = f[0] in k.edit ? k.edit[f[0]] : (d[f[0]] != null ? d[f[0]] : '');
+      h += '<label class="s12 t2">' + esc(f[1]) + '<input class="rs-in" type="text" data-rf="' + f[0] + '" value="' + esc(v) + '"></label>';
+    });
+    h += '</div><div class="rs-cs s12 t2">' + esc(rulesLine(eff)) + '</div>';
+    if (k.confirm) {
+      h += '<div class="rs-ask"><b>Start the crew?</b> It runs on your own Claude Code login, on this laptop, and uses your Claude Code usage. ' +
+        esc(rulesLine(eff)) + ' The cost is the figure Claude Code reports; on a subscription it is a measure of use, not money charged.</div>' +
+        '<div class="acts rs-cb"><span class="btn pri' + (k.busy ? ' off' : '') + '" data-rs="crew-go">Start the run</span>' +
+        '<span class="btn ghost' + (k.busy ? ' off' : '') + '" data-rs="crew-cancel">Cancel</span></div>';
+    } else {
+      h += '<div class="acts rs-cb"><span class="btn pri" data-rs="crew-ask">' + (runs.length ? 'Research and challenge it again' : 'Research and challenge this idea') + '</span></div>';
+    }
+    return h + '</div>';
+  }
+
+  function crewHtml(a) {
+    if (!App.switchOn('research') || !a || !a.crew) return '';
+    var runs = a.runs || [], newest = runs[0] || null, h = '', running = !!(newest && newest.running && newest.here !== false);
+    if (newest && !newest.report) h += activeHtml(newest);
+    var reported = null;
+    runs.forEach(function (r) { if (!reported && r.report) reported = r; });
+    if (reported) h += reportHtml(reported);
+    if (!running) h += startHtml(a.crew, runs);
+    if (S.crew.foot) h += '<div class="note rs-cfoot' + (S.crew.foot.bad ? ' rs-cwarn' : '') + '">' + esc(S.crew.foot.text) + '</div>';
+    return h;
+  }
+
+  function why(r, fallback) {
+    var b = r && r.body;
+    return b && (b.reason || b.headline) ? String(b.reason || b.headline) : fallback + ' (the server answered ' + (r ? r.status : 'nothing') + ').';
+  }
+  function refreshNow() {
+    App.get('/api/research').then(function (j) { if (S) { S.ans = j; App.redraw(); } }, function () { /* the watch asks again */ });
+  }
+  function startRun() {
+    var c = S && S.crew, a = S && S.ans;
+    if (!c || c.busy || !a || !a.crew) return;
+    var body = overrides(a.crew.defaults);
+    if (typeof body === 'string') { c.foot = { text: body, bad: true }; c.confirm = false; return App.redraw(); }
+    c.busy = true; c.foot = null;
+    App.redraw();
+    App.post('/api/research/crew', body).then(function (r) {
+      if (!S) return;
+      if (r.status === 202) { c.confirm = false; c.edit = {}; c.foot = { text: 'The crew has started.' }; refreshNow(); }
+      else if (r.status === 409) c.foot = { text: why(r, 'A run is already running'), bad: true };
+      else if (r.status === 422) c.foot = { text: why(r, 'The crew cannot start'), bad: true };
+      else c.foot = { text: why(r, 'The crew did not start'), bad: true };
+    }, function () { if (S) c.foot = { text: 'The server could not be reached.', bad: true }; })
+      .then(function () { if (S) { c.busy = false; App.redraw(); } });
+  }
+  function stopRun() {
+    var c = S && S.crew;
+    if (!c || c.busy) return;
+    c.busy = true; c.foot = null;
+    App.redraw();
+    App.post('/api/research/crew/stop', {}).then(function (r) {
+      if (!S) return;
+      if (r.status === 200 && r.body && r.body.stopped) { c.foot = { text: 'The run is stopping. Its report follows.' }; refreshNow(); }
+      else if (r.status === 200) c.foot = { text: 'No run is running on this laptop, so there is nothing to stop.' };
+      else c.foot = { text: why(r, 'The run was not stopped'), bad: true };
+    }, function () { if (S) c.foot = { text: 'The server could not be reached.', bad: true }; })
+      .then(function () { if (S) { c.busy = false; App.redraw(); } });
+  }
+
   function html(ctx) {
     var a = S.ans;
     if (!a) return '<div class="rs-wrap"></div>';
-    var h = '<div class="rs-wrap" id="rs-wrap"><div class="rs-col"><div class="rs-name">Research</div><div id="rs-crew"></div>';
+    var h = '<div class="rs-wrap" id="rs-wrap"><div class="rs-col"><div class="rs-name">Research</div><div id="rs-crew">' + crewHtml(a) + '</div>';
     if (a.kinds === false) {
       h += '<div class="rs-plain">This copy\u2019s kinds have no research notes yet. Run ./start: it offers the newer kinds file.</div>';
       return h + '</div></div>';
@@ -138,7 +326,20 @@
 
   function onClick(e) {
     var n = e.target && e.target.closest ? e.target.closest('[data-rs]') : null;
-    if (n && S && n.getAttribute('data-rs') === 'see-toggle') S.seeOpen = !S.seeOpen;
+    if (!n || !S) return;
+    var a = n.getAttribute('data-rs');
+    if (a === 'see-toggle') S.seeOpen = !S.seeOpen;
+    else if (a === 'crew-ask') { S.crew.confirm = true; S.crew.foot = null; App.redraw(); }
+    else if (a === 'crew-cancel') { S.crew.confirm = false; App.redraw(); }
+    else if (a === 'crew-go') startRun();
+    else if (a === 'crew-stop') stopRun();
+  }
+  function onInput(e) {   // a stop rule typed over its default; only what differs from the default is sent
+    var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-rf') : null;
+    if (f == null || !S) return;
+    S.crew.edit[f] = String(t.value == null ? '' : t.value);
+    S.crew.foot = null;
+    App.redraw();
   }
 
   var def = {
@@ -149,7 +350,7 @@
       var mine = S;
       S.watch = App.watch('/api/research', EVERY_MS, function (json) { if (S === mine) S.ans = json; });
       S.ans = S.watch.last();
-      listeners = [['click', onClick]];
+      listeners = [['click', onClick], ['input', onInput]];
       listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
     },
     draw: function (el, ctx) {
@@ -157,9 +358,16 @@
       var out = html(ctx);
       if (el._html !== out) {
         var box = el.querySelector ? el.querySelector('.rs-wrap') : null, scroll = box ? box.scrollTop : 0;
+        var act = typeof document !== 'undefined' ? document.activeElement : null;
+        var key = act && act.getAttribute ? act.getAttribute('data-rf') : null, s0, s1;
+        if (key != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
         U.setHtml(el, out);
         var again = el.querySelector ? el.querySelector('.rs-wrap') : null;
         if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
+        if (key != null && el.querySelector) {
+          var inp = el.querySelector('[data-rf="' + key + '"]');
+          if (inp) { inp.focus(); try { inp.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
+        }
       }
       toNote(ctx);
     },

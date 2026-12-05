@@ -27,7 +27,8 @@
       admittedNow: false,  // the state turned to admitted while this screen was open
       ctx: null, changes: null,
       key: null,           // the route's own parameters, so a new suggestion starts the screen afresh
-      sg: null             // suggested mode: { id, data, status, acc, sugOf, filled, again }
+      sg: null,            // suggested mode: { id, data, status, acc, sugOf, filled, again }
+      cr: null             // crew mode (#/new/crew/<report id>/<n>): { report, index, filled, missing, left }
     };
   }
 
@@ -212,6 +213,44 @@
     });
     return h;
   }
+  // ---- step 1 written from one of the crew's suggested changes (#/new/crew/<report id>/<n>) ----
+  function crewSuggestion() {   // the suggestion the route names, from the last GET /api/research answer, or null
+    var r = S.research, c = S.cr;
+    if (!r || !c) return null;
+    var found = null;
+    (r.runs || []).forEach(function (run) {
+      if (run && run.report && run.report.id === c.report && Array.isArray(run.report.suggestions)) found = run.report.suggestions[c.index] || null;
+    });
+    return found;
+  }
+  function crewActive() { return !!(S.cr && App.switchOn('research')); }
+  function crewFill(ctx) {   // once: the sentence, the why, the parts to drop and the notes ticked; every field stays the person's to edit
+    var c = S.cr;
+    if (!c || c.filled || c.missing || !App.switchOn('research') || !S.research) return;
+    var m = model(ctx), sug = crewSuggestion();
+    if (!m.ready) return;
+    if (!sug || m.first) { c.missing = true; return; }
+    c.filled = true;
+    S.sentence = oneLine(sug.sentence); S.reason = oneLine(sug.reason);
+    (sug.goes || []).forEach(function (g) {
+      if (g && m.top.indexOf(g.id) >= 0) S.drops[g.id] = true;
+      else c.left.push(String((g && (g.title || g.id)) || ''));
+    });
+    (sug.based_on || []).forEach(function (n) { if (n && n.id) S.based[n.id] = true; });
+  }
+  function crewLines() {   // one plain line saying where the form came from, and one for a part it could not keep
+    var c = S.cr;
+    if (!crewActive()) return '';
+    if (c.missing) return '<div class="note nw-warn nw-bnote">That suggestion is not in the crew\u2019s report any more. Write the change yourself.</div>';
+    if (!c.filled) return '';
+    var h = '<div class="note nw-bnote">Drafted from the crew\u2019s report. Check each line, change what you like, then review and sign it yourself.</div>';
+    if (c.left.length) {
+      h += '<div class="note nw-warn nw-bnote">' + esc(list(c.left)) + (c.left.length === 1 ? ' is' : ' are') +
+        ' no longer a live part of the product, so ' + (c.left.length === 1 ? 'it is' : 'they are') + ' left out of this change.</div>';
+    }
+    return h;
+  }
+
   function basedReview(st) {   // step 2: the titles of the notes the statement cites
     var ids = st && Array.isArray(st.based_on) ? st.based_on : [];
     if (!ids.length) return '';
@@ -292,7 +331,7 @@
     if (!m.ready) return '<div class="nw-wrap"></div>';
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
-    h += passkeyFirst(ctx);
+    h += passkeyFirst(ctx) + crewLines();
     if (m.first) {
       h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
@@ -518,6 +557,8 @@
     if (params[0] === 'suggested' && params[1]) {
       S.sg = { id: params[1], data: null, acc: {}, sugOf: {}, filled: false, missing: false, again: null };
       pollSuggestion(params[1]);
+    } else if (params[0] === 'crew' && params[1] && /^\d+$/.test(params[2] || '')) {
+      S.cr = { report: params[1], index: Number(params[2]), filled: false, missing: false, left: [] };
     }
   }
 
@@ -1030,6 +1071,7 @@
       S.ctx = ctx;
       watchPasskey(ctx);
       syncRoute(ctx);
+      crewFill(ctx);
       var html = S.step === 1 ? (S.sg ? suggested(ctx) : step1(ctx)) : step2(ctx);
       if (el._html === html) return;
       var box = el.querySelector ? el.querySelector('.nw-r') : null, scroll = box ? box.scrollTop : 0;
