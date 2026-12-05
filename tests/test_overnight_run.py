@@ -1,0 +1,410 @@
+"""The All-Nighter's runner (`gatekeeper.overnight.runner`): `parts`, `start`, `status`, `stop` and the night's
+loop, against a real `up`, a temporary git project with the kit's shared hooks, a temporary home and the stand-in
+`claude` (and, when `codex` is on the PATH, the stand-in model server). No model is called and the Keychain is
+never read (the token read is replaced). Every process (`up`, runners, helpers, stand-ins, caffeinate) is stopped
+by its process or group id, which the run folder holds."""
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from gatekeeper.overnight import claude, layout, procs, runner
+from gatekeeper.overnight.__main__ import main as overnight_main
+from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
+from test_changes import MAYA, first, second
+from test_hooks import CHOICE_MATCH, git, sign, start, world  # noqa: F401
+from test_overnight_codex import Standin, needs_codex
+from test_shared_hooks import commit_all, install, repo_with_commit
+
+ROOT = Path(__file__).resolve().parents[1]
+REAL_STANDIN = ROOT / "tools" / "real-session" / "standin_claude.py"
+SIGNIN = "choice-laptop-signin"
+CALENDAR = "choice-laptop-calendar"
+
+# A stand-in `claude` that also writes one file named for its part (the real stand-in writes only what the
+# prompt names), and that can be held (STANDIN_HOLD seconds) so a helper is still running when the run stops.
+WRAPPER = f'''import os, re, runpy, sys, time
+args = sys.argv[1:]
+prompt = args[args.index("-p") + 1] if "-p" in args else ""
+found = re.search(r"Your part of the team's plan is: (.+)", prompt)
+title = found.group(1).strip() if found else "part"
+slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+with open(slug + ".txt", "w") as handle:
+    handle.write("work on " + title + "\\n")
+time.sleep(float(os.environ.get("STANDIN_HOLD", "0")))
+sys.argv = [{str(REAL_STANDIN)!r}] + args
+runpy.run_path({str(REAL_STANDIN)!r}, run_name="__main__")
+'''
+
+
+class Kitchen:
+    """The world of one test: a copy with `up`, a project with shared hooks, a home, the stand-in command."""
+
+    def __init__(self, world, up, tmp_path):
+        self.world, self.up = world, up
+        self.repo = repo_with_commit(world.tmp, "proj")
+        done = install(self.repo, world, "tell", "--shared", "--codex")
+        assert done.returncode == 0, done.stderr
+        commit_all(self.repo)
+        self.home = world.tmp / "home"
+        wrap = world.tmp / "standin_claude_wrap.py"
+        wrap.write_text(WRAPPER)
+        self.claude_cmd = f"{sys.executable} {wrap}"
+        self.test_cmd = f'{sys.executable} -c "import sys; sys.exit(0)"'
+        self.env = {**ENV, "RELATE_OVERNIGHT_TICK": "0.5", "RELATE_NO_BROWSER": "1", "STANDIN_PAUSE": "0"}
+
+    def argv(self, *more, parts=(CHOICE_MATCH, SIGNIN), until=None, cap="6h", test=True, claude_cmd=True, helpers=2):
+        until = until or (datetime.now() + timedelta(minutes=10)).isoformat(timespec="seconds")
+        out = ["--project", str(self.repo), "--home", str(self.home)]
+        argv = ["start", "--parts", *parts, "--until", until, "--cap", cap, "--helpers", str(helpers), *out]
+        if test:
+            argv += ["--test", self.test_cmd]
+        if claude_cmd:
+            argv += ["--claude", self.claude_cmd]
+        return argv + list(more)
+
+    def where(self):
+        return ["--project", str(self.repo), "--home", str(self.home)]
+
+    def cli(self, *args, env=None, timeout=180):
+        """`python -m gatekeeper.overnight ...` in its own process; returns the completed process."""
+        return subprocess.run([sys.executable, "-m", "gatekeeper.overnight", *args], capture_output=True, text=True,
+                              env={**self.env, **(env or {})}, timeout=timeout, cwd=self.repo)
+
+    def runs(self):
+        base = self.home / "overnight"
+        return sorted(p for p in base.iterdir() if (p / "run.json").is_file()) if base.is_dir() else []
+
+    def run(self) -> layout.RunPaths:
+        found = self.runs()
+        assert len(found) == 1, found
+        return layout.RunPaths(found[0])
+
+    def data(self):
+        return json.loads(self.run().run_json.read_text())
+
+    def records(self):
+        return [json.loads(p.read_text()) for p in sorted(self.run().helpers.glob("*/record.json"))]
+
+    def pids(self):
+        """Every process id the run folder names: the runner, caffeinate and each helper's group."""
+        found = []
+        for root in self.runs():
+            data = json.loads((root / "run.json").read_text())
+            found += [("runner", data.get("runner_pid")), ("caffeinate", data.get("caffeinate_pid"))]
+            for path in sorted((root / "helpers").glob("*/record.json")):
+                found.append(("helper", json.loads(path.read_text()).get("pid")))
+        return [(kind, pid) for kind, pid in found if isinstance(pid, int)]
+
+    def reap(self):
+        """Stops anything the test left running, by the ids the run folder holds and only when the command
+        line is the expected one."""
+        for kind, pid in self.pids():
+            command = procs.command_of(pid)
+            if kind == "helper" and procs.any_left(pid):
+                procs.stop_group(pid, "gatekeeper.overnight.stamp", grace=2)
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            elif kind == "runner" and pid != os.getpid() and "overnight" in command and "_run" in command:
+                os.kill(pid, signal.SIGTERM)
+                end = time.monotonic() + 30
+                while time.monotonic() < end and procs.alive(pid):
+                    time.sleep(0.2)
+            elif kind == "caffeinate" and "caffeinate" in command:
+                os.kill(pid, signal.SIGTERM)
+
+
+@pytest.fixture
+def kitchen(world, ups, tmp_path, monkeypatch):
+    up = start(world, ups)
+    sign(world, up, first())
+    k = Kitchen(world, up, tmp_path)
+    for name, value in k.env.items():
+        monkeypatch.setenv(name, value)
+    yield k
+    k.reap()
+    for kind, pid in k.pids():
+        if kind == "runner" and pid == os.getpid():
+            continue  # a run made inside this process (the Codex test) names the test process itself
+        assert not (procs.any_left(pid) if kind == "helper" else procs.alive(pid)), (kind, pid)
+
+
+def branch_log(repo, branch, *args):
+    return subprocess.run(["git", "-C", str(repo), "log", branch, *args], capture_output=True, text=True).stdout
+
+
+def merges_of(repo, branch):
+    return [line for line in branch_log(repo, branch, "--merges", "--format=%s").splitlines() if line]
+
+
+def say(capsys) -> str:
+    out = capsys.readouterr()
+    return out.out + out.err
+
+
+# ---- parts -----------------------------------------------------------------------------------------------
+
+def test_parts_lists_the_live_parts_and_what_is_gone(kitchen, capsys):
+    assert overnight_main(["parts", *kitchen.where()]) == 0
+    text = say(capsys)
+    assert "Shift tables: can start" in text and "Google sign-in: can start" in text
+    assert "No longer in the plan" not in text
+    sign(kitchen.world, kitchen.up, second())
+    assert overnight_main(["parts", *kitchen.where()]) == 0
+    text = say(capsys)
+    assert "Shift tables: can start" in text and "Texts: can start" in text
+    assert "No longer in the plan" in text and "Google sign-in" in text.split("No longer in the plan")[1]
+    assert overnight_main(["parts", *kitchen.where(), "--json"]) == 0
+    shown = json.loads(say(capsys))
+    assert {p["id"] for p in shown["parts"]} >= {CHOICE_MATCH, "choice-laptop-texts"}
+    assert all(p["can_start"] for p in shown["parts"]) and not shown["fork"]
+    assert not kitchen.home.exists()  # nothing is made by `parts`
+
+
+# ---- the checks that refuse before anything is made ----------------------------------------------------------------
+
+def refused(kitchen, capsys, argv, words):
+    assert overnight_main(argv) == 1
+    text = say(capsys)
+    assert text.startswith("error: ") and words in text and "\n" in text, text
+    assert not kitchen.home.exists() or not kitchen.runs(), "a run was made"
+    assert subprocess.run(["git", "-C", str(kitchen.repo), "branch", "--list", "overnight/*"], capture_output=True,
+                          text=True).stdout.strip() == ""
+    return text
+
+
+def test_start_refuses_a_dropped_part_and_names_it(kitchen, capsys):
+    sign(kitchen.world, kitchen.up, second())
+    refused(kitchen, capsys, kitchen.argv(parts=(SIGNIN,)), f"{SIGNIN} is not in the current plan")
+    refused(kitchen, capsys, kitchen.argv(parts=("Nothing like it",)), "no part matches")
+
+
+def test_start_refuses_modal_and_bad_settings(kitchen, capsys):
+    refused(kitchen, capsys, kitchen.argv("--modal"), "running helpers on a Modal machine is not built yet")
+    refused(kitchen, capsys, kitchen.argv(until="08:99"), "not a time of day")
+    past = (datetime.now() - timedelta(minutes=5)).isoformat(timespec="seconds")
+    refused(kitchen, capsys, kitchen.argv(until=past), "already past")
+    far = (datetime.now() + timedelta(hours=30)).isoformat(timespec="seconds")
+    refused(kitchen, capsys, kitchen.argv(until=far), "more than 24 hours away")
+    refused(kitchen, capsys, kitchen.argv(cap="lots"), "the cap is a percent")
+    refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
+
+
+def test_start_refuses_a_real_claude_with_no_token_and_no_codex(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)
+    refused(kitchen, capsys, kitchen.argv(claude_cmd=False), "no Claude token is stored")
+
+
+def test_start_refuses_when_the_gatekeeper_is_not_running(kitchen, capsys):
+    kitchen.up.stop()
+    refused(kitchen, capsys, kitchen.argv(), "the gatekeeper is not running for this project: run start first")
+
+
+def test_parts_can_have_a_fork_and_start_refuses_it(kitchen, capsys, monkeypatch):
+    """A fork is two current versions of the idea; the plan read says so (it is made in test_overnight_plan.py)
+    and the run starts nothing."""
+    real = runner.plan.read_plan
+
+    def forked(copy, idea=None):
+        return {**real(copy, idea), "fork": True, "parts": []}
+
+    monkeypatch.setattr(runner.plan, "read_plan", forked)
+    assert overnight_main(["parts", *kitchen.where()]) == 0
+    assert "a person must pick a version first" in say(capsys)
+    refused(kitchen, capsys, kitchen.argv(), "a person must pick a version first")
+
+
+# ---- a whole night ---------------------------------------------------------------------------------------------
+
+def test_two_parts_run_finish_merge_and_the_run_stops_with_no_parts(kitchen):
+    until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
+    done = kitchen.cli(*kitchen.argv("--foreground", until=until))
+    assert done.returncode == 0, done.stdout + done.stderr
+    out = done.stdout
+    assert out.startswith("All-Nighter starts now on 2 parts (Shift tables and Google sign-in). It stops at ")
+    assert "or when no parts are left." in out and "Closing the lid puts a Mac to sleep" in out
+    assert "all-nighter status" in out and "all-nighter stop" in out and "all-nighter summary" in out
+    run, data = kitchen.run(), kitchen.data()
+    assert data["stop_reason"] == "no-parts" and data["stopped_at"] and data["runner_pid"]
+    records = kitchen.records()
+    assert [r["part"]["title"] for r in records] == ["Shift tables", "Google sign-in"]
+    assert [r["end_reason"] for r in records] == ["finished", "finished"]
+    assert all(r["merge"] and r["merge"]["tests_passed"] and r["wip_commit"] for r in records)
+    assert len(merges_of(kitchen.repo, data["integration_branch"])) == 2
+    for record in records:
+        assert (run.helper(record["n"]).root / "tests.txt").is_file()
+        assert not Path(record["worktree"]).exists()  # a merged helper's clean worktree is removed
+        assert subprocess.run(["git", "-C", str(kitchen.repo), "rev-parse", "--verify", record["branch"]],
+                              capture_output=True).returncode == 0  # and its branch stays
+    assert not Path(data["integration_worktree"]).exists()
+    assert len(layout.read_jsonl(run.merges)) == 2 and all(m["merged"] for m in layout.read_jsonl(run.merges))
+    text = run.summary_txt.read_text()
+    assert "Shift tables" in text and "Google sign-in" in text
+    assert run.demo_start.is_file() and run.demo_end.is_file() and run.heartbeat.is_file()
+    # the person's own folder and branch are untouched
+    assert git("status", "--porcelain", cwd=kitchen.repo).strip() == ""
+    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=kitchen.repo).strip() == "main"
+    assert not procs.alive(data["runner_pid"])
+
+
+def test_one_helper_at_a_time_runs_the_parts_in_turn(kitchen):
+    done = kitchen.cli(*kitchen.argv("--foreground", helpers=1, until=(datetime.now() + timedelta(minutes=2)).isoformat(
+        timespec="seconds")))
+    assert done.returncode == 0, done.stdout + done.stderr
+    first_end, second_start = None, None
+    records = kitchen.records()
+    assert len(records) == 2
+    assert records[0]["ended_at"] <= records[1]["started_at"]
+
+
+def test_the_stop_time_stops_a_held_helper_commits_its_work_and_merges_nothing(kitchen):
+    until = (datetime.now() + timedelta(seconds=25)).isoformat(timespec="seconds")
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until),
+                       env={"STANDIN_HOLD": "300"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    data, run = kitchen.data(), kitchen.run()
+    assert data["stop_reason"] == "stop-time"
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "stop-time" and record["merge"] is None and record["wip_commit"]
+    assert not procs.any_left(record["pid"])
+    assert Path(record["worktree"]).is_dir()  # not merged: its folder stays
+    assert "shift-tables.txt" in branch_log(kitchen.repo, record["branch"], "--name-only", "--format=%s", "-1")
+    assert merges_of(kitchen.repo, data["integration_branch"]) == []
+    assert layout.read_jsonl(run.merges) == []
+    assert "stop-time" in (run.log.read_text()) and run.summary_txt.is_file()
+
+
+def test_the_hours_cap_stops_the_run(kitchen):
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), cap="0.0001h"),
+                       env={"STANDIN_HOLD": "300"})
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert kitchen.data()["stop_reason"] == "cap"
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "cap" and record["wip_commit"] and record["merge"] is None
+    assert not procs.any_left(record["pid"])
+    rows = layout.read_jsonl(kitchen.run().usage)
+    assert any(r["source"] == "hours" for r in rows)
+
+
+def test_without_a_test_command_nothing_merges_and_the_part_is_named(kitchen):
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    assert done.returncode == 0, done.stdout + done.stderr
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "finished" and record["merge"] is None
+    assert "no test command" in kitchen.run().summary_txt.read_text()
+
+
+def test_a_detached_run_shows_in_status_and_stop_ends_it_and_every_helper(kitchen):
+    started = kitchen.cli(*kitchen.argv(), env={"STANDIN_HOLD": "300"})
+    assert started.returncode == 0, started.stdout + started.stderr
+    run = kitchen.run()
+    data = kitchen.data()
+    runner_pid = data["runner_pid"]
+    assert procs.alive(runner_pid) and "_run" in procs.command_of(runner_pid)
+    wait_for(lambda: len(kitchen.records()) == 2 and all(r["pid"] for r in kitchen.records()), "two helpers")
+    done = kitchen.cli("status", "--json", *kitchen.where())
+    assert done.returncode == 0, done.stderr
+    state = json.loads(done.stdout)
+    assert state["running"] is True and state["run"]["id"] == data["id"]
+    assert {"run", "settings", "helpers", "cards", "usage", "running"} <= set(state)
+    assert [h["state"] for h in state["helpers"]] == ["running", "running"]
+    assert all("last_line_at" in h and h["record"]["program"] == "claude" for h in state["helpers"])
+    plain = kitchen.cli("status", *kitchen.where())
+    assert "running" in plain.stdout and "Shift tables" in plain.stdout and "Cards waiting for a person: 0" in plain.stdout
+    helper_pids = [h["record"]["pid"] for h in state["helpers"]]
+    assert all(procs.any_left(p) for p in helper_pids)
+    stopped = kitchen.cli("stop", *kitchen.where())
+    assert stopped.returncode == 0, stopped.stdout + stopped.stderr
+    assert "The run has stopped." in stopped.stdout and str(run.summary_txt) in stopped.stdout
+    after = kitchen.data()
+    assert after["stop_reason"] == "stopped" and after["stopped_at"]
+    wait_for(lambda: not procs.alive(runner_pid), "the runner to be gone", 20)
+    assert not any(procs.any_left(p) for p in helper_pids)
+    assert [r["end_reason"] for r in kitchen.records()] == ["stopped", "stopped"]
+    assert not procs.alive(after["caffeinate_pid"]) if after["caffeinate_pid"] else True
+    plain = kitchen.cli("status", *kitchen.where())
+    assert "ended" in plain.stdout and "stopped" in plain.stdout
+
+
+def test_stop_on_a_dead_run_writes_a_stop_request(kitchen):
+    run = layout.RunPaths(kitchen.home / "overnight" / "20261205-010101")
+    kitchen_data = {"id": "20261205-010101", "settings": {"until": "2026-12-05T10:00:00Z", "cap": {"kind": "hours", "value": 1}},
+                    "runner_pid": 99999999, "stopped_at": None, "notes": [], "started_at": "2026-12-05T01:01:01Z"}
+    layout.write_json(run.run_json, kitchen_data)
+    done = kitchen.cli("stop", *kitchen.where())
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "not running" in done.stdout and "summary" in done.stdout
+    assert json.loads(run.stop_request.read_text())["by"]
+    plain = kitchen.cli("status", *kitchen.where())
+    assert "not running" in plain.stdout
+
+
+def test_start_one_starts_a_helper_inside_a_run(kitchen):
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=(datetime.now() + timedelta(minutes=2)).isoformat(
+        timespec="seconds")))
+    # the run has ended; a helper cannot be added to it
+    kit = layout.find_kit(kitchen.repo, kitchen.home)
+    with pytest.raises(layout.OvernightError, match="has ended"):
+        runner.start_one(kit, kitchen.run(), SIGNIN, "claude")
+    # an open run: make one by hand from the ended one (run.json as `start` writes it)
+    data = kitchen.data()
+    data.update(stopped_at=None, stop_reason=None)
+    integration = subprocess.run(["git", "-C", str(kitchen.repo), "branch", "--list", data["integration_branch"]],
+                                 capture_output=True, text=True).stdout
+    assert integration.strip()
+    layout.write_json(kitchen.run().run_json, data)
+    work = Path(data["integration_worktree"])
+    git("worktree", "add", "-q", str(work), data["integration_branch"], cwd=kitchen.repo)
+    try:
+        record = runner.start_one(kit, kitchen.run(), SIGNIN, "claude")
+        assert record["program"] == "claude" and record["part"]["id"] == SIGNIN and record["pid"]
+        assert record["n"] == 2
+        wait_for(lambda: kitchen.run().helper(2).exit.is_file(), "the helper to end", 60)
+        with pytest.raises(layout.OvernightError, match="not in the current plan"):
+            runner.start_one(kit, kitchen.run(), "choice-laptop-nope", "claude")
+    finally:
+        procs.stop_group(record["pid"], "gatekeeper.overnight.stamp", grace=2) if record["pid"] else None
+
+
+# ---- Codex -----------------------------------------------------------------------------------------------------
+
+@needs_codex
+def test_a_codex_helper_runs_a_part_with_the_stand_in_model(kitchen, monkeypatch, capsys):
+    monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)  # no token: Codex alone
+    codex_home = kitchen.world.tmp / "codex-home"
+    codex_home.mkdir()
+    standin = Standin(kitchen.world.tmp)
+    real = shutil.which("codex")
+    wrap = kitchen.world.tmp / "codex_wrap.sh"
+    flags = " ".join(shlex_quote(f) for f in ["-m", "gpt-5.5", *standin.flags()])
+    wrap.write_text(f'#!/bin/sh\ncase "$1" in --version) exec {real} --version;; esac\n'
+                    f'sub="$1"; shift\nOPENAI_API_KEY=dummy CODEX_HOME={codex_home} exec {real} "$sub" {flags} "$@"\n')
+    wrap.chmod(0o755)
+    try:
+        code = overnight_main(kitchen.argv("--foreground", "--codex", "--codex-cmd", str(wrap), parts=(CHOICE_MATCH,),
+                                           claude_cmd=False, test=False,
+                                           until=(datetime.now() + timedelta(minutes=3)).isoformat(timespec="seconds")))
+        text = say(capsys)
+        assert code == 0, text
+        assert "only Codex helpers run tonight" in text
+        data = kitchen.data()
+        assert data["stop_reason"] == "no-parts", data
+        (record,) = kitchen.records()
+        assert record["program"] == "codex" and record["end_reason"] == "finished" and record["session"]
+        assert not procs.any_left(record["pid"])
+    finally:
+        standin.stop()
+
+
+def shlex_quote(text):
+    import shlex
+    return shlex.quote(text)
