@@ -269,3 +269,36 @@ def test_a_stand_in_stopped_by_max_turns_is_end_reason_max_turns_not_error(tmp_p
     info = json.loads((out / "helpers" / "H1-1.json").read_text())
     assert info["exit_code"] == 1 and info["end_reason"] == "max-turns"
     assert info["argv"][info["argv"].index("--max-turns") + 1] == "2"
+
+
+# ---- the helpers run under a token: --scrub-auth ----------------------------------------------------------------
+
+def test_scrub_auth_removes_every_other_way_in_and_keeps_the_token_and_the_rest():
+    helper = load("helper")
+    env = {"ANTHROPIC_API_KEY": "a", "ANTHROPIC_AUTH_TOKEN": "b", "ANTHROPIC_BASE_URL": "u", "CLAUDE_CODE_USE_BEDROCK": "1",
+           "CLAUDE_CODE_USE_VERTEX": "1", "CLAUDE_CODE_USE_FOUNDRY": "1", "CLAUDE_CODE_USE_SOMETHING_NEW": "1", "CLAUDECODE": "1",
+           "CLAUDE_CODE_ENTRYPOINT": "desktop", "CLAUDE_CODE_OAUTH_TOKEN": "tok", "PATH": "/bin"}
+    scrubbed = helper.child_env(env, True)
+    assert scrubbed == {"CLAUDE_CODE_OAUTH_TOKEN": "tok", "PATH": "/bin", "DO_NOT_TRACK": "1"}
+    assert helper.child_env(env, False)["ANTHROPIC_API_KEY"] == "a"
+    assert set(helper.dropped_names({})) >= {"CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE", "CLAUDECODE", "ANTHROPIC_BASE_URL"}
+
+
+def test_a_helper_started_with_scrub_auth_hands_its_claude_the_token_and_nothing_else_and_records_no_token(tmp_path):
+    _, trees = make_project(tmp_path, "H1")
+    probe = tmp_path / "claude"
+    probe.write_text(f'#!/bin/sh\necho "token=${{CLAUDE_CODE_OAUTH_TOKEN:-none}} key=${{ANTHROPIC_API_KEY:-none}} vertex=${{CLAUDE_CODE_USE_VERTEX:-none}} desktop=${{CLAUDECODE:-none}}" > "{tmp_path}/seen.txt"\n'
+                     'echo \'{"type":"result","subtype":"success","is_error":false}\'\n')
+    probe.chmod(0o755)
+    out = tmp_path / "side"
+    cmd = [sys.executable, str(RS / "helper.py"), "--name", "H1", "--n", "1", "--worktree", str(trees["H1"]), "--prompt-file",
+           str(RS / "prompts" / "H1-1.md"), "--claim", "echo c", "--session", "11111111-2222-3333-4444-555555555555",
+           "--model", "m", "--out", str(out), "--claude", str(probe), "--scrub-auth"]
+    done = subprocess.run(cmd, capture_output=True, text=True, timeout=60,
+                          env={**ENV, "CLAUDE_CODE_OAUTH_TOKEN": "FAKE-TOKEN-VALUE", "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_USE_VERTEX": "1", "CLAUDECODE": "1"})
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "seen.txt").read_text().strip() == "token=FAKE-TOKEN-VALUE key=none vertex=none desktop=none"
+    for f in out.rglob("*"):
+        if f.is_file():
+            assert b"FAKE-TOKEN-VALUE" not in f.read_bytes(), f
+    assert "--bare" not in json.loads((out / "helpers" / "H1-1.json").read_text())["argv"]
