@@ -92,7 +92,7 @@ A settlement is a signed change record (`records.py`) like any other, so the oth
 
 - `helper` is the reserved name `owner` (`slips.OWNER`; a slip naming a helper `owner` is rejected). It is signed with the owner's key, the same key that signs slips; the receiving copy verifies it against the owner public key it already holds. It carries `seen` like every record.
 - `action` is exactly `{"action": "settle_clash", "clash_id", "item_id", "field", "value", "winner_copy", "winner_seq", "loser_copy", "loser_seq", "loser_value", "base"}`: both sides of the clash as the settling copy saw them (the winner's value is `value`) and the clash's base vector (a sorted list of `[copy, seq]`), so a copy that has no such clash can check the id.
-- `parse_record` accepts a `settle_clash` only from `owner`, and `owner` only for a `settle_clash`. `records.is_settlement(record)` tells them apart. No helper's signature can make a settlement, whatever its slip says.
+- `parse_record` accepts a `settle_clash` only from `owner`, and `owner` only for a `settle_clash` or an `upgrade_kinds` (`docs/kinds.md`, "Taking a newer kinds file"). `records.is_settlement(record)` tells them apart. No helper's signature can make a settlement, whatever its slip says.
 
 ## Settling
 

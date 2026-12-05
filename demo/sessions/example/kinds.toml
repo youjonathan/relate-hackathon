@@ -58,6 +58,32 @@ fields = ["title"]
 [kinds.Run]
 fields = ["at"]
 
+# the team's hackathon event, as its page words it: signed by a person. An Event replaces the one
+# before it (the newest is the event). `deadline` is a UTC time as text, or empty, and
+# `deadline_words` the page's own words for it; `sources`, `line_order` and `item_order` are texts
+# holding JSON lists (the format has no list type): the pages read, and the ids of the scoring lines
+# and required items in the order shown
+[kinds.Event]
+fields = ["at", "name", "deadline", "deadline_words", "sources", "line_order", "item_order"]
+
+# one scoring line of an event: its name, its points as text, the whole sentence as on the page and
+# the key of the source page it was read from; a line stays across versions of the event
+[kinds.ScoringLine]
+fields = ["name", "points", "words", "source"]
+
+# one thing the event requires in a submission, in the page's words
+[kinds.RequiredItem]
+fields = ["words", "source"]
+
+# a person's list of marks for one idea against one event: which part answers which scoring line,
+# which demo step shows which required item; an Answers list replaces the one before it
+[kinds.Answers]
+fields = ["at"]
+
+# one mark of an Answers list: a part or demo step and the scoring line or required item it is for
+[kinds.Mark]
+fields = ["at"]
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
@@ -74,11 +100,21 @@ STEP_OF   = [["DemoStep", "Demo"]]
 SHOWS     = [["DemoStep", "Choice"]]
 SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]
 WORKS_FOR = [["Agent", "Person"]]
+SUPERSEDES    = [["Event", "Event"], ["Answers", "Answers"]]
+RECORDED_BY   = [["Event", "Person"], ["Answers", "Person"]]
+LISTED_IN     = [["ScoringLine", "Event"], ["RequiredItem", "Event"]]
+ANSWERS_IDEA  = [["Answers", "Idea"]]
+ANSWERS_EVENT = [["Answers", "Event"]]
+MARK_IN       = [["Mark", "Answers"]]
+MARK_THING    = [["Mark", "Choice"], ["Mark", "DemoStep"]]
+MARK_TARGET   = [["Mark", "ScoringLine"], ["Mark", "RequiredItem"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
-# demo's kinds and links are written only by a person's signed demo steps and demo run)
+# demo's kinds and links are written only by a person's signed demo steps and demo run, the
+# event's by a person's signed event and answers list)
 [signed]
-kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run"]
+kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
+         "RequiredItem", "Answers", "Mark"]
 links = [
   ["OF", "Version", "Idea"],
   ["REPLACES", "Version", "Version"],
@@ -93,4 +129,17 @@ links = [
   ["SHOWS", "DemoStep", "Choice"],
   ["SIGNED_BY", "Demo", "Person"],
   ["SIGNED_BY", "Run", "Person"],
+  ["SUPERSEDES", "Event", "Event"],
+  ["SUPERSEDES", "Answers", "Answers"],
+  ["RECORDED_BY", "Event", "Person"],
+  ["RECORDED_BY", "Answers", "Person"],
+  ["LISTED_IN", "ScoringLine", "Event"],
+  ["LISTED_IN", "RequiredItem", "Event"],
+  ["ANSWERS_IDEA", "Answers", "Idea"],
+  ["ANSWERS_EVENT", "Answers", "Event"],
+  ["MARK_IN", "Mark", "Answers"],
+  ["MARK_THING", "Mark", "Choice"],
+  ["MARK_THING", "Mark", "DemoStep"],
+  ["MARK_TARGET", "Mark", "ScoringLine"],
+  ["MARK_TARGET", "Mark", "RequiredItem"],
 ]
