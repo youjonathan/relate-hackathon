@@ -2,8 +2,9 @@
 
 The app is one page, served by the page server (`docs/page-data.md`). `src/gatekeeper/app/` holds it:
 
-- `index.html` loads Inter the way the design does, every `screen-*.css`, then `bloom.js`, `app.js` and every `screen-*.js`.
-- `look.css` holds every colour and the typeface: the design's whole style block plus a few lines for a live page. Screens do not edit it.
+- `index.html` loads Atkinson Hyperlegible Next from Google Fonts (variable weights 200 to 800), `look.css`, every `screen-*.css`, `sky.css`, then `bloom.js`, `sky.js`, `app.js` and every `screen-*.js`.
+- `look.css` holds every colour and the typeface: the design's whole style block plus a few lines for a live page. Screens do not edit it. The page has one typeface, behind two variables on `:root`: `--font-heading` (titles, set at weight 800 through `--weight-heading`) and `--font-text` (everything else, medium text at 600 and small headings at 700). Every rule, and the Graph's label measuring in `bloom.js`, reads them, so changing the face is a change to those two lines (and to the font link in `index.html`).
+- `sky.js` and `sky.css` are the night sky behind the app; see "The night sky" below.
 - `app.js` is the frame (the side bar, the top bar, the routes, the polling) and `window.App`; a classic script, no outside library.
 - `bloom.js` is the graph's drawing inside the drawing area.
 - `screen-graph.js` is the Graph screen (it has no `.css`). `screen-product.js`, `screen-change.js`, `screen-helpers.js`, `screen-new.js`, `screen-notes.js`, `screen-demo.js`, `screen-event.js` and `screen-research.js` are the other eight screens, each with a `.css` beside it (a screen's own lines, only class names that start with its prefix: `pr-`, `ch-`, `hp-`, `nw-`, `nt-`, `dm-`, `ev-`, `rs-`, or the design's own classes).
@@ -248,6 +249,17 @@ States: no version; first version and after a change (the same panel, about the 
 - One or more helpers late: the top bar shows an amber pill with the count and the longest wait; the panel is about the first late helper in path order: its name, the wait, its program (and laptop when known), its tasks, why the change reaches it (the path from the version to the helper, with "dropped" in red on dropped parts), and, from its last step, what to do.
 
 Pressing the change card or a helper's mark in the drawing switches the panel to that view; pressing anything else on the canvas, a part included (a part selects nothing), goes back to the automatic part; a press on the filter chips, the zoom box, the legend or the toast is ignored. The drawing marks a helper with a `data-helper` attribute holding the helper's id.
+
+## The night sky
+
+Behind the whole app is a deep-blue night sky; every panel is frosted glass over it. `sky.js` (a classic script, `window.Sky`, `module.exports` under node) draws it and sets CSS variables on the page; `sky.css` reads them. Three layers sit first inside `.screen`: `.sky-stars` (one drawn picture of 240 soft stars, 14 brighter ones and a faint Milky Way with a dark dust lane), `.sky-moon` and `.sky-fun` (the little things). The sky's colours are `--sky-gradient`, the moon is `--sky-moon`, the star layer's opacity is `--sky-star-opacity`, and the thicker tint round the moon on the main panel is `--sky-main-moon`.
+
+- **The moon** follows an arch measured from the window's bottom left: (0%, 25%), a level peak at (80%, 75%), (100%, 50%). Its place along the arch is the event's time: from the event's start to its deadline, or the last 30 hours before the deadline when the event has no start (`GET /api/event` gives the deadline in `clock.at` and the hours left in `clock.hours_left`; the page reads an `event.start` time if the server ever sends one). With no event, or an event with no deadline, the moon stays at its peak and the sky is plain night. The moon's drawing is one small function, `moonGradient(xPct, yPct)` in `sky.js`; a new drawing replaces that function.
+- **First light** is mixed into the night colours in OKLab by the hours left: none at 30 hours and more, .12 at 8, .22 at 6, .78 at 1. Stars thin as it comes.
+- **Glass:** a light blur so stars stay soft points, and navy tints: the window .22, the side bar .30 (.62 at its foot), the main panel .56 (.58 near the moon). A darker band runs round the window's edge. Graph labels (`.bl`, `.gtxt`, `.gtag`) sit on near-solid navy (`--label-back`). The Event page has a band with the moon where it is now.
+- **The switch** "Sky behind the app" is in the side bar's foot (until the command menu exists). It is on by default and is remembered in the browser (`localStorage`, key `relate.sky`). Off gives solid navy panels and no sky.
+- **The little things** are each tied to data, drawn once and never loop. A star joins a small constellation (side bar, left) for each finished part: the parts under a demo step whose state in `GET /api/demo` is `worked` (a confirmed "it worked" run), or the step itself when it has no parts; a star that is new since the page was opened fades in once. One shooting star crosses the top of the window when the last AI helper has heard the drawn version (every path of `GET /api/graph` lit), once per change; a change that everybody had already heard when the page first saw it gets none. There is no satellite.
+- **Text holds WCAG AA over the sky at every hour.** `tools/look-check/` measures it (`tools/look-check/README.md`).
 
 ## Drawn but does nothing yet
 
