@@ -1,0 +1,11 @@
+#!/bin/sh
+# A second machine joins the team's record (docs/join.md). On the owner's machine: `join invite`; on the other
+# machine, in your project's folder: `join CODE`. It does not cd: the folder you stand in is the project.
+self=$0
+while [ -L "$self" ]; do
+    target=$(readlink "$self")
+    case "$target" in /*) self=$target ;; *) self=$(dirname "$self")/$target ;; esac
+done
+REPO=$(cd "$(dirname "$self")" && pwd -P) || exit 1
+[ -x "$REPO/.venv/bin/python" ] || { echo "join stopped: no .venv in $REPO; run ./setup there first." >&2; exit 1; }
+PYTHONPATH="$REPO/src" DO_NOT_TRACK=1 exec "$REPO/.venv/bin/python" -m gatekeeper.join "$@"
