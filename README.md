@@ -99,7 +99,9 @@ The research notes are in the same store. This query lists the notes a signed ch
 | "Google sign-in cut forgotten passwords at one food bank" | <null>           | "Google sign-in"   | "version-maya-2" |
 | "One thing working end to end beat many half-done parts"  | "version-maya-2" | <null>             | <null>           |
 +-----------------------------------------------------------+------------------+--------------------+------------------+
-``` On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
+```
+
+On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)).
 
 ## Try it
 

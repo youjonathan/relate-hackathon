@@ -22,7 +22,7 @@ def test_try_prints_the_example_sorting():
     block = {}
     current = None
     for line in out.splitlines():
-        for title in ("STOP", "WARNING", "CARRY ON", "NOT HEARD", "HEARD LATE", "SAID BACK"):
+        for title in ("STOP", "WARNING", "CARRY ON", "NOT HEARD", "HEARD LATE", "SAID BACK", "RESEARCH"):
             if line.startswith(title):
                 current = title
                 block[current] = []
