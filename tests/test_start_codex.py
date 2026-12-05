@@ -263,7 +263,7 @@ def test_the_whole_command_yes_installs_both_files_offers_agents_md_and_a_second
     code, out = r.finish()
     assert code == 0, out
     flat = " ".join(out.split())
-    assert "Codex hooks:     2 of 2 working folders" in flat and "only after the person approves them in /hooks" in flat
+    assert "Codex hooks: 2 of 2 working folders" in flat and "only after the person approves them in /hooks" in flat
     for folder in (world.project, world.second):
         assert "--program codex" in (folder / CODEX).read_text()
         assert "gatekeeper.hooks run" in (folder / CLAUDE).read_text()
