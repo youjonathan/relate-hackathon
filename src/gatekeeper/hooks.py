@@ -21,6 +21,7 @@ import os
 import re
 import secrets
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
@@ -59,6 +60,8 @@ LIVE_SHOWN = 12
 SAID_MAX = saidback.SAID_MAX  # the most characters in a helper's own line about a change
 CONTEXT_MAX = 9000  # the most characters one hook adds to a helper's context
 SHELL_KEEP = 3600  # seconds a shell call's start time is kept in the session state
+SHELL_FILES_MAX = 50  # the most files recorded for one shell call
+SHARED_SHOWN = 5  # Codex: the most shared-file reasons shown for one version
 GIT_WAIT = 5.0  # seconds a `git status` for a shell call's changed files may take
 CODEX_CONTEXT_MAX = 6000  # Codex shows only about 2,500 tokens of one hook's text and cuts the rest
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
@@ -400,11 +403,15 @@ def read_view(copy_dir, agent_id: str, person_id: str | None, all_versions: bool
 
 # ---- what a helper is told -----------------------------------------------------------------
 
-def why_text(why: list) -> str:
+def why_text(why: list, shared_shown: int | None = None) -> str:
     """The sorting's reasons as one plain line. Every title and file path was written by a helper,
     so each is shown as a quoted name: one line, control characters gone, cut short."""
-    parts = []
+    parts, shared = [], 0
     for w in why:
+        if w.get("way") == "shared file" and shared_shown is not None:
+            shared += 1
+            if shared > shared_shown:
+                continue
         if w.get("way") == "dropped choice":
             parts.append(f"its work serves {quoted(w.get('choice_title'))}, which is no longer live")
         elif w.get("way") == "shared file":
@@ -413,17 +420,19 @@ def why_text(why: list) -> str:
         else:
             parts.append(f"{quoted(w.get('choice_title'))} needs {quoted(w.get('needed_title'))}, "
                          "which is no longer live")
+    if shared_shown is not None and shared > shared_shown:
+        parts.append(f"and {shared - shared_shown} more shared files")
     return "; ".join(dict.fromkeys(parts))
 
 
-def meaning(entry: dict) -> str:
+def meaning(entry: dict, shared_shown: int | None = None) -> str:
     """What one version means for this Agent's work, from the sorting's fields."""
     answer = entry["answer"]
     if answer is None:
         return "this helper has no recorded work under a part, so the sorting has no answer for it."
     if answer == "carry on":
         return "nothing changes for this helper's work: its work serves a part the change keeps."
-    return f"{answer}: {why_text(entry['why'])}."
+    return f"{answer}: {why_text(entry['why'], shared_shown)}."
 
 
 def dropped_text(entry: dict) -> str:
@@ -496,25 +505,33 @@ def sentence_text(sentence) -> str:
     return text
 
 
-def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID") -> str:
+def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID", codex: bool = False) -> str:
     signer = person_name(entry["signer"])
     lines = [opening_text(entry),
              f"A change is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
              f"Signed sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
              dropped_text(entry),
-             f"For this helper ({plain(agent_name, 60)}): {meaning(entry)}"]
+             f"For this helper ({plain(agent_name, 60)}): {meaning(entry, SHARED_SHOWN if codex else None)}"]
     if copy_dir is not None:  # a fact about the command that records the helper's own reading
         lines.append("This helper's own reading of this change, one line in its own words for the people "
                      f"on the team, is recorded by running: {say_back_command(copy_dir, str(entry['id']), session)}")
+    if codex:  # Codex cuts a hook's text past its cap: cut the middle facts, never the first, the sentence or the last
+        for drop in (3, 1):
+            if len("\n".join(lines)) > CODEX_CONTEXT_MAX:
+                lines.pop(drop)
+        over = len("\n".join(lines)) - CODEX_CONTEXT_MAX
+        if over > 0:  # still too long: the "what it means" line (just before the say-back statement) is cut short
+            at = -2 if copy_dir is not None else -1
+            lines[at] = plain(lines[at], max(60, len(lines[at]) - over))
     return "\n".join(lines)
 
 
-def deny_reason(entry: dict) -> str:
+def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
     signer = person_name(entry["signer"])
     return (f"{opening_text(entry)} The gatekeeper's sorting stops this helper. Version {plain(entry['id'], 64)} was signed by {signer} "
             f"at {entry['at'] or 'an unknown time'}. Signed sentence from {signer}, word for word: "
             f"\"{sentence_text(entry['sentence'])}\" {dropped_text(entry)} "
-            f"For this helper: {meaning(entry)}")
+            f"For this helper: {meaning(entry, shared_shown)}")
 
 
 def intro_text(copy_dir, live: list, work: dict | None, session: str | None = None) -> str:
@@ -685,7 +702,7 @@ class Run:
         stop_mode_stopped = self.mode == "stop" and self.stopped() is not None
         for e in entries:
             tell_command = self.says_back(view) and not stop_mode_stopped
-            facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session)
+            facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex)
             if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
@@ -722,7 +739,8 @@ class Run:
         if start is None:
             return []
         try:
-            out = subprocess.run(["git", "-C", str(self.folder), "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+            out = subprocess.run(["git", "--no-optional-locks", "-C", str(self.folder), "status", "--porcelain=v1", "-z",
+                                  "--untracked-files=all"],
                                  capture_output=True, timeout=GIT_WAIT).stdout.decode("utf-8", "surrogateescape")
         except (OSError, subprocess.SubprocessError):
             return []
@@ -733,12 +751,16 @@ class Run:
             code, path = entry[:2], entry[3:]
             if code[0] in "RC":
                 next(entries, None)  # a rename's or copy's old path follows
-            if "D" in code:
+            if "D" in code or path.startswith(str(self.state_dir) + "/"):
                 continue
             with contextlib.suppress(OSError):
-                if (self.folder / path).stat().st_mtime >= start - 1:
+                st = (self.folder / path).stat()  # a nested repo or folder shows as `nested/`: not a file
+                if stat.S_ISREG(st.st_mode) and st.st_mtime >= start - 1:
                     found.append(str(self.folder / path))
-        return found
+        if len(found) > SHELL_FILES_MAX:
+            print(f"hooks: {len(found) - SHELL_FILES_MAX} more files changed in this shell call than the "
+                  f"{SHELL_FILES_MAX} recorded; the rest were skipped", file=sys.stderr)
+        return found[:SHELL_FILES_MAX]
 
     def changed_paths(self) -> list[str]:
         tool, tin = self.data.get("tool_name"), self.data.get("tool_input") or {}
@@ -960,8 +982,10 @@ def perform_helper_command(run: Run) -> dict | None:
     if ns.session and ns.session != run.session:
         return pre_tool(f"this {sub} command names session {plain(ns.session, 60)}, but the hook runs for session "
                         f"{plain(run.session, 60)}, so it was not run")
-    if os.path.realpath(ns.copy) != os.path.realpath(run.copy):
+    if os.path.realpath(os.path.expanduser(ns.copy)) != os.path.realpath(run.copy):
         return pre_tool(f"this {sub} command names a copy other than the one the hooks are set up for, so it was not run")
+    if ns.folder and os.path.realpath(os.path.expanduser(ns.folder)) != os.path.realpath(run.folder):
+        return pre_tool(f"this {sub} command names a working folder other than the one the hooks run in, so it was not run")
     code = 0
     try:
         if sub == "claim":
@@ -992,7 +1016,7 @@ def handle(run: Run) -> dict | None:
             reason = codex_guard_reason(run) if run.codex else guard_reason(run)
             if reason is None:
                 e = run.stopped()
-                reason = deny_reason(e) if e else None
+                reason = deny_reason(e, SHARED_SHOWN if run.codex else None) if e else None
                 if e and e in run.pending(run.view() or {"versions": {}}):
                     with contextlib.suppress(Abandon):  # the refusal carried the sentence: it was heard
                         run.record_heard([e])
