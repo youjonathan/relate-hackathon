@@ -4,6 +4,9 @@ the owner admits it with one confirmation (docs/join.md).
 On the owner's machine, `join invite` prints a line to run on the other machine, waits for that
 machine's request in the shared folder, shows its key id for the owner to compare, and (on a yes)
 signs one slip for the machine's helper with the owner key, asking its passphrase on the terminal.
+With `--github` on the joining side, the request also names a person, her GitHub login and her carrier
+key, and the owner also reads the login's `Relate ` key from GitHub, checks its fingerprint with her, and
+signs her GitHub-form slip together with the helper's under one passphrase (docs/join.md).
 On the joining machine, `join CODE` makes a copy that trusts the owner's public key from the code,
 makes the machine's own helper key, asks to be admitted, installs the owner-signed slips that arrive
 in the shared folder, then starts `up` and the hooks. It never makes or reads an owner key, and
@@ -32,7 +35,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import copy as copy_mod, hooks, keys, slips, start, sync
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, slips, start, sync
 from .cli import CliError, _ask_passphrase
 from .copy import COPY_NAME, Copy, CopyError
 from .start import StartError, ask, need_terminal, read_json, say, write_json
@@ -45,6 +48,7 @@ NAME_MAX = 23                  # a copy name here: "<name>-helper" is then a nam
 HELPER_SUFFIX = start.HELPER_SUFFIX
 WAIT_SECONDS = 20 * 60         # how long either command waits for the other machine (--wait-seconds)
 POLL = 0.5
+GITHUB_FIELDS = ("person", "person_key", "github")   # the part of a request that asks for a GitHub person
 SMALL = 1 << 16                # the most bytes read of a request or a slip from the shared folder
 PASSPHRASE_TRIES = start.PASSPHRASE_TRIES
 PERSON_OF_COPY = re.compile(r"\A(?P<person>.+)-m[0-9]+\Z")
@@ -286,7 +290,35 @@ def request_problem(raw: bytes, name: str, invite: str, kinds_sha256: str) -> tu
     key = public_from_b64(data["key"])
     if data["key_id"] != keys.key_id(key):
         raise JoinError(f"the join request for {name} states a key id that is not its key's; it is ignored")
+    github_problem(data, name)
     return data, key
+
+
+def github_problem(data: dict, name: str) -> None:
+    """The checks on the GitHub part of a request (`person`, `person_key`, `github`): all three or none,
+    each exact; a request with none of them is today's request."""
+    present = [f for f in GITHUB_FIELDS if f in data]
+    if not present:
+        return
+    if len(present) != len(GITHUB_FIELDS) or any(not isinstance(data[f], str) for f in GITHUB_FIELDS):
+        raise JoinError(f"the join request for {name} has some of {', '.join(GITHUB_FIELDS)} but not all of them "
+                        "as text; it is ignored")
+    if not githubkeys.is_login(data["github"]):
+        raise JoinError(f"the join request for {name} names {data['github']!r}, which is not a GitHub login; "
+                        "it is ignored")
+    try:
+        start.check_person(data["person"])
+    except StartError:
+        raise JoinError(f"the join request for {name} names {data['person']!r}, which is not a name a person "
+                        "can have here; it is ignored") from None
+    if data["person"] in (name, name + HELPER_SUFFIX):
+        raise JoinError(f"the join request for {name} names the person {data['person']!r}, the same as the "
+                        "copy or its helper; it is ignored")
+    try:
+        public_from_b64(data["person_key"])
+    except JoinError as e:
+        raise JoinError(f"the join request for {name} has a person_key that is not usable ({e}); it is "
+                        "ignored") from None
 
 
 def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, seconds: float):
@@ -313,8 +345,8 @@ def wait_for_request(home: JoinHome, name: str, invite: str, kinds_sha256: str, 
         raise stopped from None
 
 
-def sign_slip_with_owner_key(key_path: Path, copy: Copy, name: str, data: bytes) -> str:
-    """Ask the passphrase on the terminal (three tries), sign the slip, and let the key go."""
+def sign_slips_with_owner_key(key_path: Path, copy: Copy, name: str, datas: list[bytes]) -> list[str]:
+    """Ask the passphrase on the terminal once (three tries), sign each slip, and let the key go."""
     need_terminal("ask the owner key's passphrase")
     for _attempt in range(PASSPHRASE_TRIES):
         try:
@@ -336,10 +368,63 @@ def sign_slip_with_owner_key(key_path: Path, copy: Copy, name: str, data: bytes)
         try:
             if keys.public_key_b64(private.public_key()) != keys.public_key_b64(copy.owner_public_key):
                 raise JoinError(f"the key at {key_path} is not the one this copy was made with; nothing was signed")
-            return keys.sign(private, data)
+            return [keys.sign(private, data) for data in datas]
         finally:
             private = None
     raise JoinError("the passphrase was wrong three times; nothing was signed. Run the same command again")
+
+
+def sign_slip_with_owner_key(key_path: Path, copy: Copy, name: str, data: bytes) -> str:
+    return sign_slips_with_owner_key(key_path, copy, name, [data])[0]
+
+
+def person_slip_matches(copy: Copy, name: str, data: dict) -> bool:
+    """True when the copy already holds the GitHub slip this request asks for (an earlier run signed it and
+    stopped before the helper's slip was in): the same person, key, copy and login."""
+    book, _errors = copy_mod.load_slipbook(copy)
+    slip = book.current(data["person"])
+    return (slip is not None and slip.form == "github" and slip.is_login(data["github"]) and slip.copy == name
+            and slip.key is not None and keys.public_key_b64(slip.key) == data["person_key"]
+            and len(book.history(data["person"])) == 1)
+
+
+def github_person_slip(copy: Copy, home: JoinHome, state: dict, name: str, data: dict, fingerprint: str | None = None):
+    """The owner's side of a request for a GitHub person: refuse a name in use, read the login's `Relate `
+    key from GitHub, show its fingerprint and ask the owner to compare it by voice, video or in person,
+    warn when the login cannot reach the project's repo. Returns the unsigned GitHub-form slip text (None
+    when the copy already holds that very slip) and the GitHub user. Every refusal is a JoinError."""
+    person = data["person"]
+    held = person_slip_matches(copy, name, data)
+    if not held:
+        book, _errors = copy_mod.load_slipbook(copy)
+        if book.history(person) or person in names_in_use(home, copy, state) - {name}:
+            raise JoinError(f"the name {person} is already used by a person, copy or helper here, so nothing was "
+                            f"signed. Ask the joiner to run join again with another --person NAME (and delete "
+                            f"{home.requests / (name + '.json')}), then `join invite --name {name}`.")
+    need_terminal("check the key's fingerprint")
+    try:
+        user = githubkeys.read_user(data["github"])
+        found = githubkeys.read_relate_keys(user.login)
+        if not found:
+            raise JoinError(f"{user.login} has no Relate key on GitHub; {person} signs in with GitHub in the "
+                            "desktop app first, then run `join invite` again. Nothing was admitted")
+        chosen = githubadmit.choose_relate_key(user.login, found, fingerprint)
+    except (githubkeys.GitHubError, githubadmit.AdmitError) as e:
+        raise JoinError(f"{e}. Nothing was admitted") from None
+    say(f"{user.login}'s key for {person}: {chosen.title}")
+    say(f"The key's fingerprint:  {chosen.fingerprint}")
+    if ask(githubadmit.FINGERPRINT_QUESTION.format(name=person)).lower() not in ("yes", "y"):
+        raise JoinError("Not confirmed. Nothing was admitted.")
+    start.warn_repo_access(user.login, start.project_of(Path.cwd()))
+    if held:
+        return None, user
+    try:
+        text = slips.github_slip_text(person, data["person_key"], name, user.login, user.id, chosen.key, 1,
+                                      copy.kinds)
+        slips.parse_slip(text.encode("utf-8"), kinds=copy.kinds)
+    except slips.SlipError as e:
+        raise JoinError(f"the slip for {person} cannot be made: {e}. Nothing was admitted") from None
+    return text.encode("utf-8"), user
 
 
 def cmd_invite(args) -> int:
@@ -393,21 +478,34 @@ def cmd_invite(args) -> int:
         raise JoinError(f"Nothing was admitted. {name} is not admitted; if its key id differs, something else "
                         f"wrote that request: delete {home.requests / (name + '.json')} and run the machine's "
                         f"join again, then `join invite --name {name}`.")
+    person_text, github_user = None, None
+    if "github" in data:
+        person_text, github_user = github_person_slip(copy, home, state, name, data, args.key_fingerprint)
     again = read_small(home.requests / f"{name}.json")
     if again != raw:
         raise JoinError(f"The request from {name} changed while you were answering, so nothing was admitted. Run "
                         f"`join invite --name {name}` again and compare the key id it shows.")
     text = start.helper_slip_text(helper, data["key"], name, hooks.SLIP_LINES)
     slips.parse_slip(text, kinds=copy.kinds)   # an unusable slip is found before the passphrase is asked
-    sig = sign_slip_with_owner_key(key_path, copy, name, text)
-    try:
-        copy_mod.install_slip(copy, text, sig)
-    except slips.SlipError as e:
-        raise JoinError(f"the slip for {helper} was not installed: {e}") from None
+    jobs = [(helper, text)]   # the person's slip, when there is one, goes first: the helper's slip is the mark of "admitted"
+    if person_text is not None:
+        jobs.insert(0, (data["person"], person_text))
+    sigs = sign_slips_with_owner_key(key_path, copy, name, [t for _n, t in jobs])
+    for (who, slip_text), sig in zip(jobs, sigs):
+        try:
+            copy_mod.install_slip(copy, slip_text, sig)
+        except slips.SlipError as e:
+            raise JoinError(f"the slip for {who} was not installed: {e}") from None
     exchange(copy, home.shared, sharing)
     entry.update(admitted=True, admitted_at=now_utc(), key_id=key_id)
+    if person_text is not None:
+        entry.update(person=data["person"], github=github_user.login)
     write_json(home.join, state)
-    say(f"Signed and installed the slip for {helper}, and put it in {home.slips}.")
+    if person_text is not None:
+        say(f"Signed and installed the slips for {helper} and for {data['person']} (GitHub account "
+            f"{github_user.login}), and put them in {home.slips}.")
+    else:
+        say(f"Signed and installed the slip for {helper}, and put it in {home.slips}.")
     say(f"A running `up` on this machine takes the new slip in by itself; nothing needs restarting. {name} "
         "installs it from the shared folder and starts when the bridge has carried it over.")
     return 0
@@ -447,15 +545,16 @@ def check_existing_copy(home: JoinHome, code: dict) -> bool:
     return True
 
 
-def request_bytes(code: dict, helper_b64: str, key_id: str, old: bytes | None) -> bytes:
+def request_bytes(code: dict, helper_b64: str, key_id: str, old: bytes | None, github: dict | None = None) -> bytes:
     """The join request's text: kept as it is when it already says the same thing (a second run changes
     nothing), else made fresh."""
     fields = {"copy": code["copy"], "helper": code["copy"] + HELPER_SUFFIX, "key": helper_b64, "key_id": key_id,
-              "kinds_sha256": code["kinds_sha256"], "invite": code["invite"]}
+              "kinds_sha256": code["kinds_sha256"], "invite": code["invite"], **(github or {})}
     if old is not None:
         with contextlib.suppress(ValueError, UnicodeDecodeError, AttributeError):
             current = json.loads(old.decode("utf-8"))
-            if all(current.get(k) == v for k, v in fields.items()) and isinstance(current.get("made_at"), str):
+            if (all(current.get(k) == v for k, v in fields.items()) and isinstance(current.get("made_at"), str)
+                    and (github is not None or not any(f in current for f in GITHUB_FIELDS))):
                 return old
     return (json.dumps({**fields, "made_at": now_utc()}, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
@@ -488,13 +587,30 @@ def own_slip_state(copy: Copy, helper: str, helper_b64: str) -> bool:
     return True
 
 
-def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, seconds: float, again: str) -> None:
+def person_slip_state(copy: Copy, github: dict) -> bool:
+    """True when the owner's GitHub slip for the person is installed and names this machine's carrier key,
+    this copy and this login; False when it has not arrived; a slip that names anything else is a stop."""
+    person = github["person"]
+    book, _errors = copy_mod.load_slipbook(copy)
+    slip = book.current(person)
+    if slip is None:
+        return False
+    if (slip.copy != copy.name or slip.key is None or keys.public_key_b64(slip.key) != github["person_key"]
+            or slip.form != "github" or not slip.is_login(github["github"])):
+        raise JoinError(f"the owner's slip for {person} names another key, copy or GitHub account than this "
+                        "machine's. Nothing was started. Tell the owner: the request they admitted is not this "
+                        "machine's")
+    return True
+
+
+def wait_for_own_slip(copy: Copy, home: JoinHome, helper: str, helper_b64: str, seconds: float, again: str,
+                      github: dict | None = None) -> None:
     sharing = sync.SlipSharing()
     end = time.monotonic() + seconds
     try:
         while True:
             exchange(copy, home.shared, sharing)
-            if own_slip_state(copy, helper, helper_b64):
+            if own_slip_state(copy, helper, helper_b64) and (github is None or person_slip_state(copy, github)):
                 return
             if time.monotonic() >= end:
                 break
@@ -532,6 +648,17 @@ def cmd_join(args) -> int:
     name, helper = code["copy"], code["copy"] + HELPER_SUFFIX
     copy_exists = check_existing_copy(home, code)
     person = person_for(args, saved, name)
+    login = args.github
+    if saved and saved.get("github") and login is not None and login.lower() != saved["github"].lower():
+        raise JoinError(f"this machine joined with the GitHub account {saved['github']}, so {login} cannot be "
+                        "used with it; nothing was changed")
+    login = login or (saved or {}).get("github")
+    if login is not None and not githubkeys.is_login(login):
+        raise JoinError(f"{login!r} is not a GitHub login (1 to 39 letters, digits and single hyphens); "
+                        "nothing was changed")
+    if login is not None and person in (name, helper):
+        raise JoinError(f"the person {person!r} would be the same as the copy or its helper: give --person NAME "
+                        "with the person's own name; nothing was changed")
     mode = args.mode or (saved or {}).get("mode") or start.DEFAULT_MODE
 
     # -- make: the copy, the helper's key, the request --
@@ -554,26 +681,36 @@ def cmd_join(args) -> int:
     copy = Copy.open(home.copy)
     helper_b64 = start.carrier_public_b64(copy, helper)
     key_id = keys.key_id(public_from_b64(helper_b64))
+    github = None
+    if login is not None:   # the person's own carrier key lives here, in this copy's `keys/`
+        github = {"person": person, "person_key": start.carrier_public_b64(copy, person), "github": login}
     request_path = home.requests / f"{name}.json"
     old = read_small(request_path)
-    wanted = request_bytes(code, helper_b64, key_id, old)
+    wanted = request_bytes(code, helper_b64, key_id, old, github)
     if wanted != old:
         atomic_write(request_path, wanted)
     state = {"version": 1, "role": "joiner", "project": str(project), "person": person, "copy": name,
              "helper": helper, "mode": mode, "home": str(home.root), "copy_dir": str(home.copy),
              "shared": str(home.shared), "invite": code["invite"],
              "owner_key_id": keys.key_id(code["owner_public"])}
+    if login is not None:
+        state["github"] = login
     if saved != state:
         write_json(home.join, state)
     say(f"Tell the owner this machine's key id: {group4(key_id)}")
+    if github is not None:
+        say(f"Open the desktop app on this Mac and sign in with GitHub as {login}. The owner will read your key's "
+            "fingerprint to you by voice, video or in person; check it matches the one the app shows.")
 
     # -- the owner's slip for this machine's helper --
     again = f"{shlex.quote(str(JOIN_SCRIPT))} {args.code.strip()}" + (f" --home {shlex.quote(str(home.root))}" if args.home else "")
-    if not own_slip_state_quiet(copy, helper, helper_b64):
+    if not own_slip_state_quiet(copy, helper, helper_b64, github):
         say(f"Waiting for the owner to admit {name}: the owner's machine shows the key id and asks; the slip "
             f"comes back through {home.shared}. Press Ctrl-C to stop; the same command carries on.")
-    wait_for_own_slip(copy, home, helper, helper_b64, args.wait_seconds, again)
+    wait_for_own_slip(copy, home, helper, helper_b64, args.wait_seconds, again, github)
     say(f"The owner's slip for {helper} is installed.")
+    if github is not None:
+        say(f"The owner's slip for {person} (GitHub account {login}) is installed.")
 
     # -- up, then the hooks --
     up = start.up_pid(home.copy)
@@ -600,9 +737,9 @@ def cmd_join(args) -> int:
     return 0
 
 
-def own_slip_state_quiet(copy: Copy, helper: str, helper_b64: str) -> bool:
+def own_slip_state_quiet(copy: Copy, helper: str, helper_b64: str, github: dict | None = None) -> bool:
     with contextlib.suppress(JoinError):
-        return own_slip_state(copy, helper, helper_b64)
+        return own_slip_state(copy, helper, helper_b64) and (github is None or person_slip_state(copy, github))
     return False
 
 
@@ -648,6 +785,8 @@ def invite_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", metavar="DIR", help="the owner's home (default: the one start made for this project)")
     p.add_argument("--key", metavar="PATH", help="the owner key (default: the one start used)")
     p.add_argument("--name", metavar="COPY", help=f"the new copy's name (default <person>-m2, -m3 ...; at most {NAME_MAX} characters)")
+    p.add_argument("--key-fingerprint", metavar="FP", help="for a GitHub person: the fingerprint of the `Relate ` key "
+                   "to admit, when the newest was not made in the last 30 minutes or there are several")
     p.add_argument("--wait-seconds", type=float, default=WAIT_SECONDS, metavar="N",
                    help=f"how long to wait for the other machine (default {WAIT_SECONDS})")
     return p
@@ -662,6 +801,8 @@ def join_parser() -> argparse.ArgumentParser:
     p.add_argument("--home", metavar="DIR", help="where this machine's copy, shared folder and logs live "
                    "(default under ~/.local/share/%s)" % start.PRODUCT_NAME)
     p.add_argument("--person", metavar="NAME", help="your name for the hooks (default: the name before -m in the copy name)")
+    p.add_argument("--github", metavar="LOGIN", help="also be admitted as a person who signs with this GitHub "
+                   "login in the desktop app (the owner reads its key's fingerprint to you; docs/join.md)")
     p.add_argument("--mode", choices=hooks.MODES, help=f"what the hooks do (default {start.DEFAULT_MODE}; kept)")
     p.add_argument("--wait-seconds", type=float, default=WAIT_SECONDS, metavar="N",
                    help=f"how long to wait for the owner's slip (default {WAIT_SECONDS})")
