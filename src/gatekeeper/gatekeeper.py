@@ -1198,6 +1198,8 @@ class Gatekeeper:
         if isinstance(action, actions.PersonStatement):
             if isinstance(st, (demo.DemoSteps, demo.DemoRun)):
                 noun, with_article = "demo step or run", "a demo step or run"
+            elif st.what == "judgment":
+                noun, with_article = "judgment", "a judgment"
             else:
                 noun, with_article = "event or answers", "an event or answers list"
         if slip is None or not slip.is_person:

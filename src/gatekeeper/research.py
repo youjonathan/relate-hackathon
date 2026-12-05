@@ -36,7 +36,9 @@ NOTE_FIELDS = ("title", "summary", "address", "sha256", "read", "at")
 CREW_SLIP_LINES = (
     "add ResearchRun (at, rules, jobs)", "link ResearchRun RUN_OF Idea", "link ResearchRun RUN_OF Version",
     "link ResearchRun STARTED_BY Person", "link ResearchNote FOUND_IN ResearchRun",
-    "add ResearchReport (at, stopped_by, text, suggestions, marks)", "link ResearchReport REPORTS_ON ResearchRun")
+    "add ResearchReport (at, stopped_by, text, suggestions, marks)", "link ResearchReport REPORTS_ON ResearchRun",
+    "add Check (at, found, proof, given)", "link Check CHECKS ScoringLine", "link Check CHECKED_IN ResearchRun",
+    "add Card (at, question)", "link Card ASKS_ABOUT ScoringLine", "link Card CARD_IN ResearchRun")
 
 # the slip lines the laptop's helper needs to record notes, then the crew's
 SLIP_LINES = (

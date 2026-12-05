@@ -1,7 +1,7 @@
 """The two statements a person signs for the team's event: the event itself (its deadline, its
 scoring lines with their points, its required submission items, each in the page's own words), and
 the marks saying which part answers which scoring line and which demo step shows which required
-item (`docs/event.md`).
+item (`docs/event.md`), and a person's own judgment on one scoring line (`docs/judgment.md`).
 
 Like the demo's statements (`demo.py`), each is one exact text signed with a passkey, carried by the
 record action `person_statement`. `build_event` and `build_answers` make the canonical text,
@@ -28,6 +28,11 @@ from .slips import HELPER_NAME
 
 WHAT_EVENT = "event"
 WHAT_ANSWERS = "answers"
+WHAT_JUDGMENT = "judgment"
+LINE_KIND_VALUES = ("checkable", "judgment", "mixed")
+ANSWER_VALUES = ("yes", "no", "unsure")
+MAX_EVIDENCE = 20
+WORDS_MAX = 2000
 MAX_SOURCES = 5
 MAX_MARKS = 100
 ADDRESS_MAX = 500
@@ -54,9 +59,27 @@ NEEDED_FIELDS = {
 }
 SIGNED_KINDS = ("Event", "ScoringLine", "RequiredItem", "Answers", "Mark")
 
+# what an event that carries `line_kinds` needs besides the event's own (a field cannot be added to an
+# existing kind by a kinds upgrade, so the tags are a kind of their own, linked to the Event)
+LINE_KINDS_KINDS = ("LineKinds",)
+LINE_KINDS_LINKS = (("TAGS", "LineKinds", "Event"),)
+LINE_KINDS_FIELDS = {"LineKinds": ("at", "line_kinds")}
+# what a judgment needs (a Card is only needed when it answers one)
+JUDGMENT_KINDS = ("Judgment", "ScoringLine", "Event", "Person", "ResearchNote")
+JUDGMENT_LINKS = (
+    ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
+    ("JUDGES", "Judgment", "ScoringLine"), ("WEIGHED", "Judgment", "ResearchNote"),
+    ("LISTED_IN", "ScoringLine", "Event"))
+JUDGMENT_FIELDS = {"Judgment": ("at", "answer", "words"), "Event": ("at",)}
+CARD_KINDS = ("Card",)
+CARD_LINKS = (("ANSWERS", "Judgment", "Card"), ("ASKS_ABOUT", "Card", "ScoringLine"))
+CARD_FIELDS = {"Card": ("at", "question")}
+
 _EVENT_KEYS = {"what", "person", "copy", "event", "replaces", "name", "deadline",
                "deadline_words", "sources", "lines", "items"}
 _ANSWERS_KEYS = {"what", "person", "copy", "answers", "idea", "event", "replaces", "marks"}
+_JUDGMENT_KEYS = {"what", "person", "copy", "judgment", "line", "answer", "words", "evidence",
+                  "replaces"}
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _DATE = re.compile(r"\d{4}-\d\d-\d\d")
 _KEY = re.compile(r"[a-z0-9]{1,20}")
@@ -105,6 +128,7 @@ class EventStatement:
     sources: tuple[SourceEntry, ...]
     lines: tuple[LineEntry, ...]  # in the order shown
     items: tuple[ItemEntry, ...]  # in the order shown
+    line_kinds: tuple[tuple[str, str], ...] = ()  # (line id, tag), sorted by id; () = none given
 
     what = WHAT_EVENT
 
@@ -139,7 +163,30 @@ class AnswersStatement:
         return self.replaces or self.event
 
 
-Statement = EventStatement | AnswersStatement
+@dataclass(frozen=True)
+class JudgmentStatement:
+    person: str
+    copy: str
+    judgment: str  # the new Judgment's id
+    line: str  # the ScoringLine it is about
+    answer: str  # yes, no or unsure
+    words: str  # the person's own words
+    evidence: tuple[str, ...]  # ResearchNote ids, sorted
+    replaces: str  # the Judgment this one replaces, or ""
+    card: str | None = None  # the Card this answers, when it answers one
+
+    what = WHAT_JUDGMENT
+
+    @property
+    def item_id(self) -> str:
+        return self.judgment
+
+    @property
+    def touches(self) -> str | None:
+        return self.replaces or self.line
+
+
+Statement = EventStatement | AnswersStatement | JudgmentStatement
 
 
 def sources_text(st: EventStatement) -> str:
@@ -157,6 +204,17 @@ def item_order_text(st: EventStatement) -> str:
     return json.dumps([e.id for e in st.items], separators=(",", ":"))
 
 
+def line_kinds_text(st: EventStatement) -> str:
+    """The tags as the LineKinds item keeps them: a text holding a JSON list of [line id, tag]."""
+    return json.dumps([[i, k] for i, k in st.line_kinds], separators=(",", ":"))
+
+
+def line_kinds_id(event: str) -> str:
+    """The id of the LineKinds item of one Event: from the event's id, so every copy derives the
+    same one."""
+    return f"linekinds-{hashlib.sha256(event.encode('utf-8')).hexdigest()[:32]}"
+
+
 def mark_id(answers: str, thing: str, target: str) -> str:
     """The id of one mark: the same on every copy, from what the mark says, so two copies holding
     the same records hold the same graph."""
@@ -165,16 +223,26 @@ def mark_id(answers: str, thing: str, target: str) -> str:
 
 
 def _dict(st: Statement) -> dict:
+    if isinstance(st, JudgmentStatement):
+        d = {"what": WHAT_JUDGMENT, "person": st.person, "copy": st.copy,
+             "judgment": st.judgment, "line": st.line, "answer": st.answer, "words": st.words,
+             "evidence": list(st.evidence), "replaces": st.replaces}
+        if st.card is not None:
+            d["card"] = st.card
+        return d
     if isinstance(st, AnswersStatement):
         return {"what": WHAT_ANSWERS, "person": st.person, "copy": st.copy,
                 "answers": st.answers, "idea": st.idea, "event": st.event,
                 "replaces": st.replaces, "marks": [f"{t}|{g}" for t, g in st.marks]}
-    return {"what": WHAT_EVENT, "person": st.person, "copy": st.copy, "event": st.event,
-            "replaces": st.replaces, "name": st.name, "deadline": st.deadline,
-            "deadline_words": st.deadline_words,
-            "sources": [f"{s.key}|{s.date}|{s.sha256}|{s.address}" for s in st.sources],
-            "lines": [f"{e.id}|{e.source}|{e.points}|{e.name}|{e.words}" for e in st.lines],
-            "items": [f"{e.id}|{e.source}|{e.words}" for e in st.items]}
+    d = {"what": WHAT_EVENT, "person": st.person, "copy": st.copy, "event": st.event,
+         "replaces": st.replaces, "name": st.name, "deadline": st.deadline,
+         "deadline_words": st.deadline_words,
+         "sources": [f"{s.key}|{s.date}|{s.sha256}|{s.address}" for s in st.sources],
+         "lines": [f"{e.id}|{e.source}|{e.points}|{e.name}|{e.words}" for e in st.lines],
+         "items": [f"{e.id}|{e.source}|{e.words}" for e in st.items]}
+    if st.line_kinds:  # a statement without tags is byte for byte as it always was
+        d["line_kinds"] = [f"{i}|{k}" for i, k in st.line_kinds]
+    return d
 
 
 def to_text(st: Statement) -> str:
@@ -189,16 +257,22 @@ def _built(st: Statement) -> str:
 
 
 def build_event(person: str, copy: str, event: str, name: str, sources, lines, items,
-                replaces: str = "", deadline: str = "", deadline_words: str = "") -> str:
+                replaces: str = "", deadline: str = "", deadline_words: str = "",
+                line_kinds=None) -> str:
     """The canonical text of an event. `sources` is a list of `(key, date, sha256, address)`,
     `lines` of `(id, source key, points, name, words)` and `items` of `(id, source key, words)`,
     each in the order shown (not sorted). Raises `DemoError` if the arguments are not a
-    well-formed statement."""
+    well-formed statement. `line_kinds` is `{line id: tag}` (or pairs), sorted here; none, or an empty
+    one, leaves the key out."""
+    try:
+        pairs = tuple(sorted((i, k) for i, k in dict(line_kinds or {}).items()))
+    except (TypeError, ValueError):
+        raise DemoError("line_kinds is a line id and a tag for each line tagged") from None
     try:
         st = EventStatement(
             person, copy, event, replaces, name, deadline, deadline_words,
             tuple(SourceEntry(*s) for s in sources), tuple(LineEntry(*l) for l in lines),
-            tuple(ItemEntry(*i) for i in items))
+            tuple(ItemEntry(*i) for i in items), pairs)
     except TypeError:
         raise DemoError("a source, line or item has the wrong number of parts") from None
     return _built(st)
@@ -212,6 +286,17 @@ def build_answers(person: str, copy: str, answers: str, idea: str, event: str, m
     except (TypeError, ValueError):
         raise DemoError("a mark is a pair of ids") from None
     return _built(AnswersStatement(person, copy, answers, idea, event, replaces, pairs))
+
+
+def build_judgment(person: str, copy: str, judgment: str, line: str, answer: str, words: str,
+                   evidence=(), replaces: str = "", card: str | None = None) -> str:
+    """The canonical text of a judgment. `evidence` is any list of ResearchNote ids (sorted here)."""
+    try:
+        notes = tuple(sorted(evidence))
+    except TypeError:
+        raise DemoError("evidence is a list of note ids") from None
+    return _built(JudgmentStatement(person, copy, judgment, line, answer, words, notes, replaces,
+                                    card))
 
 
 def _oneline(value, what: str, limit: int = MAX_TEXT, blank_ok: bool = False) -> str:
@@ -252,7 +337,9 @@ def parse(text) -> Statement:
         return _parse_event(d)
     if what == WHAT_ANSWERS:
         return _parse_answers(d)
-    raise DemoError("the statement is not an event or an answers list")
+    if what == WHAT_JUDGMENT:
+        return _parse_judgment(d)
+    raise DemoError("the statement is not an event, an answers list or a judgment")
 
 
 def parse_event(text) -> EventStatement:
@@ -266,6 +353,13 @@ def parse_answers(text) -> AnswersStatement:
     st = parse(text)
     if not isinstance(st, AnswersStatement):
         raise DemoError("the statement is not an answers list")
+    return st
+
+
+def parse_judgment(text) -> JudgmentStatement:
+    st = parse(text)
+    if not isinstance(st, JudgmentStatement):
+        raise DemoError("the statement is not a judgment")
     return st
 
 
@@ -294,9 +388,9 @@ def _who(d: dict) -> tuple[str, str]:
 
 
 def _parse_event(d: dict) -> EventStatement:
-    if d.keys() != _EVENT_KEYS:
+    if d.keys() != _EVENT_KEYS and d.keys() != _EVENT_KEYS | {"line_kinds"}:
         raise DemoError(f"an {WHAT_EVENT} statement needs exactly: "
-                        + ", ".join(sorted(_EVENT_KEYS)))
+                        + ", ".join(sorted(_EVENT_KEYS)) + ", and optionally line_kinds")
     person, copy = _who(d)
     event = _id(d["event"], "event id")
     replaces = _text(d["replaces"], "replaces")
@@ -372,10 +466,24 @@ def _parse_event(d: dict) -> EventStatement:
              *(e.id for e in items)]
     if len(set(named)) != len(named):
         raise DemoError("the statement uses one id for two things")
+    tags = []
+    if "line_kinds" in d:
+        line_ids = [e.id for e in lines]
+        for entry in _list(d, "line_kinds", 1, eventtext.LINES_MAX):
+            line_id, bar, tag = entry.partition("|")
+            if not bar or tag not in LINE_KIND_VALUES:
+                raise DemoError("each line_kinds entry is <line id>|checkable, judgment or mixed")
+            if line_id not in line_ids:
+                raise DemoError(f"line_kinds names {line_id}, which is not one of this "
+                                "statement's lines")
+            tags.append((line_id, tag))
+        if [i for i, _ in tags] != sorted(set(i for i, _ in tags)):
+            raise DemoError("line_kinds is sorted by line id with at most one entry for a line")
     st = EventStatement(person, copy, event, replaces, name, deadline, words, tuple(sources),
-                        tuple(lines), tuple(items))
+                        tuple(lines), tuple(items), tuple(tags))
     for what, value in (("the sources", sources_text(st)), ("the line ids", line_order_text(st)),
-                        ("the item ids", item_order_text(st))):
+                        ("the item ids", item_order_text(st)),
+                        ("the line kinds", line_kinds_text(st))):
         if not is_value(value):
             raise DemoError(f"{what} together are too long to keep (at most {MAX_TEXT} "
                             "characters as saved)")
@@ -406,34 +514,82 @@ def _parse_answers(d: dict) -> AnswersStatement:
     return AnswersStatement(person, copy, answers, idea, event, replaces, tuple(marks))
 
 
+def _parse_judgment(d: dict) -> JudgmentStatement:
+    if d.keys() != _JUDGMENT_KEYS and d.keys() != _JUDGMENT_KEYS | {"card"}:
+        raise DemoError(f"a {WHAT_JUDGMENT} statement needs exactly: "
+                        + ", ".join(sorted(_JUDGMENT_KEYS)) + ", and optionally card")
+    person, copy = _who(d)
+    judgment, line = _id(d["judgment"], "judgment id"), _id(d["line"], "line id")
+    answer = _text(d["answer"], "answer")
+    if answer not in ANSWER_VALUES:
+        raise DemoError("the answer is yes, no or unsure")
+    words = _oneline(d["words"], "the person's words", WORDS_MAX)
+    evidence = _list(d, "evidence", 0, MAX_EVIDENCE)
+    for note in evidence:
+        _id(note, "evidence note id")
+    if evidence != sorted(set(evidence)):
+        raise DemoError("evidence is sorted by note id, each note once")
+    replaces = _text(d["replaces"], "replaces")
+    if replaces:
+        _id(replaces, "replaced judgment id")
+    card = None
+    if "card" in d:
+        card = _id(d["card"], "card id")
+    named = [judgment, line, *evidence, *([replaces] if replaces else []),
+             *([card] if card else [])]
+    if len(set(named)) != len(named):
+        raise DemoError("the statement uses one id for two things")
+    return JudgmentStatement(person, copy, judgment, line, answer, words, tuple(evidence),
+                             replaces, card)
+
+
+def _noun(st: Statement) -> str:
+    if isinstance(st, JudgmentStatement):
+        return "a judgment"
+    return "an event" if isinstance(st, EventStatement) else "an answers list"
+
+
 def require_kinds(kinds: Kinds, st: Statement) -> None:
     """An event or answers statement is valid only on a copy whose kinds file has the `[signed]`
     table, the kinds and links both write, their fields, and lists each as signed. A copy made
     before the event's kinds existed is refused here, in one plain line, before anyone is asked for
     a passkey; it must be made again to take them (`docs/kinds.md`)."""
-    what = "an event" if isinstance(st, EventStatement) else "an answers list"
+    what = _noun(st)
+    signed = SIGNED_KINDS
+    needed_kinds, needed_links, needed_fields = NEEDED_KINDS, NEEDED_LINKS, dict(NEEDED_FIELDS)
+    if isinstance(st, JudgmentStatement):
+        needed_kinds, needed_links, needed_fields = JUDGMENT_KINDS, JUDGMENT_LINKS, JUDGMENT_FIELDS
+        signed = ("Judgment",)
+        if st.card is not None:
+            needed_kinds = needed_kinds + CARD_KINDS
+            needed_links = needed_links + CARD_LINKS
+            needed_fields = {**needed_fields, **CARD_FIELDS}
+    elif isinstance(st, EventStatement) and st.line_kinds:
+        needed_kinds = needed_kinds + LINE_KINDS_KINDS
+        needed_links = needed_links + LINE_KINDS_LINKS
+        needed_fields = {**needed_fields, **LINE_KINDS_FIELDS}
+        signed = SIGNED_KINDS + LINE_KINDS_KINDS
     if not kinds.signed_kinds:
         raise DemoError(f"this copy's kinds file has no [signed] table, so it cannot take {what}")
-    for k in NEEDED_KINDS:
+    for k in needed_kinds:
         if k not in kinds.fields:
             raise DemoError(f"this copy's kinds have no {k}, so it cannot take {what}; make the "
                             "copy again with the team's current kinds file (docs/kinds.md)")
-        for field in NEEDED_FIELDS.get(k, ()):
+        for field in needed_fields.get(k, ()):
             if field not in kinds.fields[k]:
                 raise DemoError(f"this copy's kinds have no {field} on a {k}, so it cannot take "
                                 f"{what}; make the copy again with the team's current kinds "
                                 "file (docs/kinds.md)")
-    for k in SIGNED_KINDS:
+    for k in signed:
         if k not in kinds.signed_kinds:
             raise DemoError(f"this copy's kinds do not list {k} as signed, so it cannot take "
                             f"{what}")
-    for link, a, b in NEEDED_LINKS:
+    for link, a, b in needed_links:
         if (a, b) not in kinds.links.get(link, frozenset()):
             raise DemoError(f"this copy's kinds allow no {link} from {a} to {b}, so it cannot "
                             f"take {what}; make the copy again with the team's current kinds "
                             "file (docs/kinds.md)")
-        if (a in SIGNED_KINDS or b in SIGNED_KINDS) \
-                and (link, a, b) not in kinds.signed_links:
+        if (a in signed or b in signed) and (link, a, b) not in kinds.signed_links:
             raise DemoError(f"this copy's kinds do not list {link} from {a} to {b} as signed, "
                             f"so it cannot take {what}")
 
@@ -469,6 +625,10 @@ class EventFacts:
     live_parts: frozenset[str] = frozenset()  # Choices live under some Version of the idea
     step_ideas: Mapping[str, frozenset[str]] | None = None  # a DemoStep -> ideas of its Demos
     in_event: frozenset[str] = frozenset()  # ScoringLines and RequiredItems LISTED_IN the event
+    # a judgment
+    line_in_current: bool = False  # the line is LISTED_IN some Event (any version)
+    replaced_line: str | None = None  # the ScoringLine the replaced Judgment JUDGES
+    card_line: str | None = None  # the ScoringLine the named Card ASKS_ABOUT
 
 
 CURRENT_EVENTS = (
@@ -496,7 +656,9 @@ def current_answers(conn, idea: str) -> str | None:
 
 def ids_named(st: Statement) -> list[str]:
     """Every id a statement names, once each."""
-    if isinstance(st, AnswersStatement):
+    if isinstance(st, JudgmentStatement):
+        out = [st.judgment, st.line, *st.evidence, *([st.card] if st.card else [])]
+    elif isinstance(st, AnswersStatement):
         out = [st.answers, st.idea, st.event, *(t for m in st.marks for t in m)]
     else:
         out = [st.event, *(e.id for e in st.lines), *(e.id for e in st.items)]
@@ -512,6 +674,8 @@ def check_facts(st: Statement, facts: EventFacts, copy_name: str) -> None:
         raise DemoError(f"the statement is for copy {st.copy}, not {copy_name}")
     if isinstance(st, AnswersStatement):
         return _check_answers(st, facts, copy_name)
+    if isinstance(st, JudgmentStatement):
+        return _check_judgment(st, facts, copy_name)
     _new_id("Event", st.event, copy_name, "the new event's id")
     if kind_of.get(st.event) is not None:
         raise DemoError(f"id {st.event} is already taken")
@@ -580,3 +744,27 @@ def _check_answers(st: AnswersStatement, facts: EventFacts, copy_name: str) -> N
             raise DemoError(f"{thing} is not a part or a demo step here")
         if target not in facts.in_event:
             raise DemoError(f"{target} is not listed in event {st.event}")
+
+
+def _check_judgment(st: JudgmentStatement, facts: EventFacts, copy_name: str) -> None:
+    kind_of = facts.kind_of
+    _new_id("Judgment", st.judgment, copy_name, "the new judgment's id")
+    if kind_of.get(st.judgment) is not None:
+        raise DemoError(f"id {st.judgment} is already taken")
+    if kind_of.get(st.line) != "ScoringLine":
+        raise DemoError(f"there is no scoring line {st.line} here")
+    if not facts.line_in_current:
+        raise DemoError(f"scoring line {st.line} is not listed in any event")
+    for note in st.evidence:
+        if kind_of.get(note) != "ResearchNote":
+            raise DemoError(f"there is no research note {note} here")
+    if st.replaces:
+        if kind_of.get(st.replaces) != "Judgment":
+            raise DemoError(f"there is no judgment {st.replaces} here to replace")
+        if facts.replaced_line != st.line:
+            raise DemoError(f"judgment {st.replaces} is not about scoring line {st.line}")
+    if st.card is not None:
+        if kind_of.get(st.card) != "Card":
+            raise DemoError(f"there is no card {st.card} here")
+        if facts.card_line != st.line:
+            raise DemoError(f"card {st.card} is not about scoring line {st.line}")

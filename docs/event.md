@@ -10,7 +10,7 @@ It works only on a copy whose kinds file has the event's kinds and links and lis
 Canonical text as for a change (`passkeys.canonical_statement`: keys sorted, no spaces, strings and lists of strings only), carried by the `person_statement` action. `event.build_event` and `event.build_answers` make it, `demo.parse_statement` (or `event.parse`) reads it back and raises `DemoError` for anything else.
 
 ### `event`
-Keys, exactly: `what` (`event`), `person`, `copy`, `event`, `replaces`, `name`, `deadline`, `deadline_words`, `sources`, `lines`, `items`.
+Keys, exactly: `what` (`event`), `person`, `copy`, `event`, `replaces`, `name`, `deadline`, `deadline_words`, `sources`, `lines`, `items`, and optionally `line_kinds`.
 
 - `event`: `event-<copy>-` and then letters and digits. `replaces`: `""`, or any Event in the graph.
 - `name`: the event's name; one line, 1 to 200 characters, no `|`.
@@ -18,6 +18,7 @@ Keys, exactly: `what` (`event`), `person`, `copy`, `event`, `replaces`, `name`, 
 - `sources`: 1 to 5 entries `"<key>|<date read YYYY-MM-DD>|<sha256 of the pasted page, 64 hex>|<address>"`. The key is 1 to 20 lowercase letters or digits, each key once; the address is what follows the third bar, one line, at most 500 characters (it may be empty).
 - `lines` (scoring lines, in the order shown): 0 to 30 entries `"<line id>|<source key>|<points>|<name>|<words>"`. `words` is what follows the fourth bar: the whole sentence as on the page, one line, not blank, at most 2,000 characters. `name` is 1 to 200 characters with no `|`, and once white space is folded (`eventtext.normal`) it occurs in the words. `points` is a whole number from 1 to 1000 in plain digits (no leading zero) that is one of the whole numbers in the words (`eventtext.points_in`). The source key is one of this statement's keys.
 - `items` (required submission items, in the order shown): 0 to 30 entries `"<item id>|<source key>|<words>"`, the words as above.
+- `line_kinds` (optional, how the person tagged the scoring lines): 1 to 30 entries `"<line id>|<tag>"`, the tag one of `checkable` (facts a helper can verify with proof), `judgment` (taste, the person decides) or `mixed` (a helper lists facts, the person judges). Each id is one of this statement's `lines`, each line at most once, the entries sorted by line id. A line with no entry counts as `judgment`: a helper never scores what nobody said it may. A statement without the key is byte for byte what it was before the key existed, and none is written for an empty set. The tags are kept as JSON text of `[[line id, tag], ...]` in the `line_kinds` field of a `LineKinds` item, one per Event that carries tags, with the id `linekinds-` and the first 32 hex characters of the sha256 of the Event's id and a `TAGS` link to the Event (a kinds upgrade cannot add a field to the existing Event kind, so the tags have a kind of their own; both are in `[signed]`). The tags together are at most 2,000 characters as saved. A copy whose kinds have no `LineKinds` refuses an event that carries tags in one plain line before any passkey, and still takes one that carries none.
 - A line or item id is **new** (`line-<copy>-` or `item-<copy>-` and then letters and digits, free in the graph) or **reused** (an existing ScoringLine or RequiredItem of some Event, listed unchanged: the same source key, points, name and words). No id is used twice in the statement.
 - The sources as saved (one JSON text), and the line ids and item ids as saved, are each at most 2,000 characters, the most one field holds; a statement that would not fit is refused when it is built ("too long to keep"). With 5 sources that carry long addresses this is the limit that bites first.
 
@@ -35,6 +36,8 @@ Keys, exactly: `what` (`answers`), `person`, `copy`, `answers`, `idea`, `event`,
 ```
 {"answers":"answers-laptop-a1","copy":"laptop","event":"event-laptop-e1","idea":"idea-laptop-i1","marks":["choice-laptop-calendar|line-laptop-l1","demostep-laptop-s1|item-laptop-i1"],"person":"maya","replaces":"","what":"answers"}
 ```
+
+A third statement, `judgment`, is carried by the same action and checked the same way; it has its own page (`docs/judgment.md`).
 
 ## Every check
 Exactly the demo statements' checks, in the same order and with the same outcomes (`docs/demo.md`, "Every check"; `Gatekeeper._change_problem` is the one function, and `_decide_person_record` locally and `_arrive_person_record` on arrival share their steps). On the laptop (`Gatekeeper.submit_person_statement`) and on arrival:
