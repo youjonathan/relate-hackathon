@@ -91,7 +91,7 @@ def _reason(root: Path, kinds, reader, person: str | None, running: bool) -> tup
     except (GatekeeperDown, NoAnswer):
         answer = None
     if not answer or not answer.get("ok"):
-        return ("The gatekeeper is not running for this copy, so no research run can start; start it first "
+        return ("The gatekeeper is not running for this copy, so no research run was started; start it first "
                 "(`./start`).", [])
     if not crew.kinds_allow_crew(kinds):
         return "this copy's kinds have no research runs, so the crew cannot run; take the newer kinds file", []
