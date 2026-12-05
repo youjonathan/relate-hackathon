@@ -172,7 +172,7 @@
     }
     return kindOk(k) ? k : '';
   }
-  function kindsPayload() {   // {line id: kind} for the lines with a choice that keep their id; null when there is none to send
+  function kindsPayload() {   // {line id: kind} for the chosen lines that keep their id; null when there is none to send
     var out = {}, n = 0;
     if (!App.switchOn('research')) return null;
     S.ed.lines.forEach(function (l) { if (kindOk(l.kind) && l.id && !lineChanged(l)) { out[l.id] = l.kind; n++; } });
@@ -286,6 +286,7 @@
       lines: ed.lines.map(function (l) {
         var o = { source: l.source, name: l.name.trim(), points: l.points.trim(), words: l.words.trim() };
         if (l.id && !lineChanged(l)) o.id = l.id;
+        if (App.switchOn('research') && kindOk(l.kind)) o.kind = l.kind;   // every chosen line carries its kind, new and changed ones too
         return o;
       }),
       items: ed.items.map(function (i) {
@@ -447,7 +448,7 @@
         '<textarea class="ev-in" rows="2" data-f="lwords:' + l.key + '" placeholder="The whole line, copied from the page" maxlength="' + WORDS_MAX + '">' + esc(l.words) + '</textarea>' +
         '<div class="ev-two"><input class="ev-in" type="text" data-f="lname:' + l.key + '" value="' + esc(l.name) + '" placeholder="Its name, a part of the words" maxlength="' + NAME_MAX + '">' +
         '<input class="ev-in ev-pt" type="text" data-f="lpoints:' + l.key + '" value="' + esc(l.points) + '" placeholder="Points"></div>' +
-        (tagging ? kindsHtml(l) + (l.kind && !(l.id && !changed) ? '<div class="s12 t3 ev-note">The tag of a new or changed line is kept once the line is signed: open Correct the event again then.</div>' : '') : '') +
+        (tagging ? kindsHtml(l) : '') +
         '<div class="ev-mini">' + sourceSelect(ed, 'lsource', l) + (why ? '<span class="s12 ev-warn">' + esc(why) + '</span>' :
           (l.id ? '<span class="s12 t3">' + (changed ? 'Changed: becomes a new line.' : 'Unchanged: keeps its marks.') + '</span>' : '')) +
         '<span class="grow"></span>' + btn('Move up', 'ln-up', ' data-key="' + l.key + '"', 'sm ghost' + (i === 0 ? ' off' : '')) +

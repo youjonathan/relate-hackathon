@@ -47,17 +47,23 @@ def test_a_choice_shows_a_mark_and_a_word_and_pressing_it_again_clears_it():
 
 def test_the_draft_request_carries_line_kinds_for_the_lines_with_a_choice_only():
     out = go([click("edit"), kind(1, "checkable"), kind(2, "judgment"), kind(2, "judgment"), click("ed-review")])
-    assert drafts(out)[0]["line_kinds"] == {"line-1": "checkable"}
+    body = drafts(out)[0]
+    assert body["line_kinds"] == {"line-1": "checkable"}
+    assert [l.get("kind") for l in body["lines"]] == ["checkable", None]   # the row carries its kind too; an unchosen row has no key
 
 
 def test_with_none_chosen_the_request_has_no_line_kinds_key():
     assert "line_kinds" not in drafts(go([click("edit"), click("ed-review")]))[0]
 
 
-def test_a_new_line_keeps_its_choice_on_screen_but_the_request_cannot_name_it():
-    out = go([click("edit"), click("ln-add"), kind(5, "mixed"), {"eval": "App.screenDef('event').payload()"}])
-    assert "line_kinds" not in out["steps"][-1]["value"]
-    assert "tag of a new or changed line is kept once the line is signed" in text(out["steps"][-2]["screen"])
+def test_a_new_and_a_changed_line_carry_their_kind_in_the_row():
+    out = go([click("edit"), click("ln-add"), kind(5, "mixed"), type_into("lwords:1", "Usefulness (20 points): How useful it is. Plus"), kind(1, "judgment"),
+              {"eval": "App.screenDef('event').payload()"}])
+    body = out["steps"][-1]["value"]
+    lines = body["lines"]
+    assert lines[0]["kind"] == "judgment" and "id" not in lines[0] and lines[2]["kind"] == "mixed" and "kind" not in lines[1]
+    assert "line_kinds" not in body
+    assert "kept once the line is signed" not in text(out["steps"][2]["screen"])
 
 
 def test_the_choice_is_prefilled_from_the_signed_events_line_kinds_else_none():
