@@ -55,6 +55,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_where(summary)
     summary.add_argument("--json", action="store_true")
 
+    done = commands.add_parser("done-when", help="the 'done when' list of a part: what must be true before it counts as finished")
+    done.add_argument("part", metavar="PART", help="the part, by id or exact title")
+    done.add_argument("--add", nargs="+", metavar="ITEM", help="write the list (accepted at once; it replaces an earlier one)")
+    done.add_argument("--accept", action="store_true", help="accept the list a helper drafted")
+    done.add_argument("--show", action="store_true", help="print the list and its status (the default)")
+    done.add_argument("--idea", metavar="ID")
+    add_where(done)
+
     inner = commands.add_parser("_run", help=argparse.SUPPRESS)
     inner.add_argument("run_dir", metavar="RUN_DIR")
     # a suppressed help still lists the name in some Python versions; drop its help line
@@ -66,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
-        from . import runner, summary
+        from . import donewhen, runner, summary
         if args.command == "parts":
             return runner.cmd_parts(args)
         if args.command == "start":
@@ -77,6 +85,8 @@ def main(argv: list[str] | None = None) -> int:
             return runner.cmd_stop(args)
         if args.command == "summary":
             return summary.cmd_summary(args)
+        if args.command == "done-when":
+            return donewhen.cmd_done_when(args)
         return runner.run_loop(Path(args.run_dir))
     except OvernightError as error:
         print(f"error: {error}", file=sys.stderr)

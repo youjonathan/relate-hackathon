@@ -221,6 +221,18 @@ def test_helper_prompt_both_programs():
         assert all(item in text for item in prompt.PERSON_LIST)
     assert "make test" in claude and "make test" not in codex
     assert "hooks claim" in codex and "hooks claim" not in claude
+    # no list: the helper may propose one
+    assert "DONE-WHEN DRAFT: <item>" in claude and "DONE-WHEN <k>: PASS" not in claude
+
+
+def test_helper_prompt_with_a_done_when_list():
+    items = ["the page loads", "its test passes"]
+    for text in (prompt.helper_prompt(PART, VERSION, "claude", None, None, items),
+                 prompt.helper_prompt({**PART, "done_when": items}, VERSION, "claude", None, None)):
+        assert "1. the page loads" in text and "2. its test passes" in text
+        assert "DONE-WHEN <k>: PASS - <proof>" in text and "DONE-WHEN <k>: FAIL - <what is missing>" in text
+        assert "DONE-WHEN DRAFT" not in text
+    assert "DONE-WHEN DRAFT" in prompt.helper_prompt({**PART, "done_when": []}, VERSION, "claude", None, None)
 
 
 def run_cli(*args):
@@ -231,7 +243,7 @@ def run_cli(*args):
 def test_parser():
     helped = run_cli("--help")
     assert helped.returncode == 0 and "All-Nighter" in helped.stdout and "_run" not in helped.stdout
-    for sub in ("parts", "start", "status", "stop", "summary"):
+    for sub in ("parts", "start", "status", "stop", "summary", "done-when"):
         assert sub in helped.stdout
     started = run_cli("start", "--help")
     assert started.returncode == 0 and "--cap" in started.stdout and "--foreground" in started.stdout
@@ -242,7 +254,7 @@ def test_parser():
 
 
 def test_parser_dispatch(monkeypatch):
-    from gatekeeper.overnight import __main__ as cli, runner, summary
+    from gatekeeper.overnight import __main__ as cli, donewhen, runner, summary
     seen = {}
     monkeypatch.setattr(runner, "cmd_start", lambda a: seen.setdefault("start", a) and 7)
     monkeypatch.setattr(runner, "run_loop", lambda p: seen.setdefault("loop", p) and 0)
@@ -252,6 +264,9 @@ def test_parser_dispatch(monkeypatch):
     assert (args.parts, args.test_timeout, args.helpers, args.model, args.claude, args.codex_cmd) == (
         ["a", "b"], 20, 2, "claude-sonnet-5-5", "claude", "codex")
     assert cli.main(["summary", "--json"]) == 4
+    monkeypatch.setattr(donewhen, "cmd_done_when", lambda a: seen.setdefault("done", a) and 5)
+    assert cli.main(["done-when", "Shifts", "--add", "a", "b", "--idea", "i1"]) == 5
+    assert (seen["done"].part, seen["done"].add, seen["done"].accept, seen["done"].idea) == ("Shifts", ["a", "b"], False, "i1")
     assert cli.main(["_run", "/some/dir"]) == 0 and str(seen["loop"]) == "/some/dir"
     monkeypatch.setattr(runner, "cmd_status", lambda a: (_ for _ in ()).throw(layout.OvernightError("bad")))
     assert cli.main(["status"]) == 1

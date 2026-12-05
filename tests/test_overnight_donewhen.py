@@ -1,0 +1,173 @@
+"""The "done when" checklist of All-Nighter (`gatekeeper.overnight.donewhen`): its storage, the reading of a
+helper's last message, and the `done-when` subcommand. Temporary folders and homes only; no model."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import session, trycmd
+from gatekeeper.launcher import KIT_NAME
+from gatekeeper.overnight import donewhen, layout
+from gatekeeper.overnight.__main__ import main as overnight_main
+from test_overnight_seam import ROOT, COMMIT, git
+
+PART = {"id": "choice-maya-shiftmatching", "title": "Shift tables"}
+
+
+# ---- storage ------------------------------------------------------------------------------------------------
+
+def test_a_persons_list_is_accepted_at_once_and_replaces_an_earlier_one(tmp_path):
+    assert donewhen.load(tmp_path, PART["id"]) is None and donewhen.accepted_items(tmp_path, PART["id"]) == []
+    data = donewhen.write_person(tmp_path, PART, ["it loads", "it saves"])
+    assert data["status"] == "accepted" and data["by"] == "person" and data["at"]
+    assert donewhen.path_of(tmp_path, PART["id"]) == tmp_path / "overnight" / "done-when" / "choice-maya-shiftmatching.json"
+    assert json.loads(donewhen.path_of(tmp_path, PART["id"]).read_text())["items"] == ["it loads", "it saves"]
+    donewhen.write_person(tmp_path, PART, ["only this"])
+    assert donewhen.accepted_items(tmp_path, PART["id"]) == ["only this"]
+
+
+def test_a_draft_is_not_enforced_and_never_replaces_an_accepted_list(tmp_path):
+    draft = donewhen.save_draft(tmp_path, PART, ["a", "b"])
+    assert draft["status"] == "draft" and draft["by"] == "ai"
+    assert donewhen.accepted_items(tmp_path, PART["id"]) == []
+    donewhen.save_draft(tmp_path, PART, ["c"])  # a draft may be replaced by a newer draft
+    assert donewhen.load(tmp_path, PART["id"])["items"] == ["c"]
+    donewhen.write_person(tmp_path, PART, ["mine"])
+    assert donewhen.save_draft(tmp_path, PART, ["theirs"]) is None
+    assert donewhen.load(tmp_path, PART["id"])["items"] == ["mine"] and donewhen.load(tmp_path, PART["id"])["by"] == "person"
+
+
+def test_accept_turns_a_draft_into_an_accepted_list_made_by_ai(tmp_path):
+    assert donewhen.accept(tmp_path, PART["id"]) is None
+    donewhen.save_draft(tmp_path, PART, ["a", "b"])
+    data = donewhen.accept(tmp_path, PART["id"])
+    assert data["status"] == "accepted" and data["by"] == "ai" and data["accepted_at"]
+    assert donewhen.accepted_items(tmp_path, PART["id"]) == ["a", "b"]
+    assert donewhen.accept(tmp_path, PART["id"]) is None  # nothing is left to accept
+
+
+def test_items_are_cleaned_cut_to_200_and_at_most_12(tmp_path):
+    long = "x" * 300
+    data = donewhen.write_person(tmp_path, PART, ["  spaced \n  out\t", "", "   ", long, "spaced out"])
+    assert data["items"] == ["spaced out", "x" * 200]
+    many = donewhen.write_person(tmp_path, PART, [f"item {i}" for i in range(20)])
+    assert len(many["items"]) == 12 and many["items"][-1] == "item 11"
+    assert donewhen.write_person(tmp_path, PART, ["", "  "]) is None
+    assert donewhen.load(tmp_path, PART["id"])["items"][0] == "item 0"  # an empty list changes nothing
+
+
+def test_a_part_id_cannot_leave_the_folder(tmp_path):
+    path = donewhen.path_of(tmp_path, "../../etc/passwd")
+    assert path.parent == tmp_path / "overnight" / "done-when"
+
+
+# ---- the helper's last message --------------------------------------------------------------------------------
+
+def test_report_lines_read_pass_and_fail_with_odd_spacing_and_dashes():
+    text = "\n".join([
+        "All done.",
+        "DONE-WHEN 1: PASS - ran `pytest`, 4 passed",
+        "  DONE-WHEN 2 :  FAIL   –  the file is missing",
+        "- DONE-WHEN 3: PASS: curl returned 200",
+        "**DONE-WHEN 4: fail — no test**",
+        "DONE-WHEN 5: PASS",
+        "DONE-WHEN 9: PASS - not an item",
+        "DONE-WHEN 0: PASS - not an item",
+        "DONE-WHEN x: PASS - not a number",
+    ])
+    found = donewhen.report_lines(text, 5)
+    assert sorted(found) == [1, 2, 3, 4, 5]
+    assert found[1] == {"passed": True, "proof": "ran `pytest`, 4 passed"}
+    assert found[2] == {"passed": False, "proof": "the file is missing"}
+    assert found[3] == {"passed": True, "proof": "curl returned 200"}
+    assert found[4]["passed"] is False and found[4]["proof"].startswith("no test")
+    assert found[5] == {"passed": True, "proof": ""}
+    assert donewhen.report_lines("", 3) == {} and donewhen.report_lines(None, 3) == {}
+    assert donewhen.report_lines("DONE-WHEN 1: PASS - a\nDONE-WHEN 1: FAIL - b", 1) == {1: {"passed": False, "proof": "b"}}
+
+
+def test_draft_lines_read_only_draft_lines():
+    text = "DONE-WHEN DRAFT: the page loads\nDONE-WHEN 1: PASS - x\n  - DONE-WHEN DRAFT:   it   saves \nDONE-WHEN DRAFT:"
+    assert donewhen.draft_lines(text) == ["the page loads", "it saves"]
+    assert donewhen.draft_lines("nothing here") == []
+    assert donewhen.report_lines("DONE-WHEN DRAFT: item", 3) == {}
+
+
+def test_verdict_all_pass_a_fail_and_a_missing_line():
+    items = ["one", "two", "three"]
+    ok = donewhen.verdict(items, donewhen.report_lines("DONE-WHEN 1: PASS - a\nDONE-WHEN 2: PASS - b\nDONE-WHEN 3: PASS - c", 3))
+    assert ok["all_passed"] is True and [i["passed"] for i in ok["items"]] == [True, True, True]
+    assert ok["items"][1] == {"k": 2, "item": "two", "passed": True, "proof": "b"}
+    bad = donewhen.verdict(items, donewhen.report_lines("DONE-WHEN 1: PASS - a\nDONE-WHEN 2: FAIL - gap\nDONE-WHEN 3: PASS - c", 3))
+    assert bad["all_passed"] is False and [i["passed"] for i in bad["items"]] == [True, False, True]
+    missing = donewhen.verdict(items, donewhen.report_lines("DONE-WHEN 1: PASS - a\nDONE-WHEN 3: PASS - c", 3))
+    assert missing["all_passed"] is False and missing["items"][1]["passed"] is None and missing["items"][1]["proof"] == ""
+    assert donewhen.verdict([], {})["all_passed"] is False
+
+
+# ---- the subcommand ----------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def where(tmp_path):
+    """A kit on a temporary git project whose copy is the saved example played into a temporary home."""
+    played = session.play(trycmd.EXAMPLE, tmp_path / "home", pace="instant")
+    assert played.ok
+    repo = tmp_path / "proj"
+    repo.mkdir()
+    git("init", "-q", "-b", "main", cwd=repo)
+    (repo / "a.txt").write_text("x\n")
+    git(*COMMIT, "add", ".", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "one", cwd=repo)
+    kit = {"RELATE_PY": sys.executable, "RELATE_SRC": str(ROOT / "src"), "RELATE_PROGRAM": "",
+           "RELATE_COPY": str(played.path), "RELATE_MODE": "tell", "RELATE_PERSON": "p1"}
+    (repo / ".git" / KIT_NAME).write_text("".join(f"{k}='{v}'\n" for k, v in kit.items()))
+    return ["--project", str(repo), "--home", str(played.path.parent)], played.path.parent
+
+
+def say(capsys):
+    out = capsys.readouterr()
+    return out.out + out.err
+
+
+def test_add_show_and_accept(where, capsys):
+    args, home = where
+    assert overnight_main(["done-when", PART["id"], *args]) == 0
+    assert "No 'done when' list for Shift tables" in say(capsys)
+    assert overnight_main(["done-when", PART["id"], "--add", "it loads", "it saves", *args]) == 0
+    text = say(capsys)
+    assert "Saved 2 items" in text and "1. it loads" in text and "2. it saves" in text
+    assert donewhen.accepted_items(home, PART["id"]) == ["it loads", "it saves"]
+    assert overnight_main(["done-when", "Shift Tables", "--show", *args]) == 0  # by title, any case
+    assert "accepted, written by a person" in say(capsys)
+    # --add replaces the earlier list
+    assert overnight_main(["done-when", PART["id"], "--add", "only one", *args]) == 0
+    assert donewhen.accepted_items(home, PART["id"]) == ["only one"]
+    say(capsys)
+    # a draft is shown with the command that accepts it, and --accept accepts it
+    donewhen.path_of(home, PART["id"]).unlink()
+    donewhen.save_draft(home, PART, ["drafted item"])
+    assert overnight_main(["done-when", PART["id"], *args]) == 0
+    text = say(capsys)
+    assert "a draft from a helper" in text and f"all-nighter done-when {PART['id']} --accept" in text
+    assert overnight_main(["done-when", PART["id"], "--accept", *args]) == 0
+    assert "accepted, drafted by a helper and accepted" in say(capsys)
+    assert donewhen.accepted_items(home, PART["id"]) == ["drafted item"]
+    assert overnight_main(["done-when", PART["id"], "--accept", *args]) == 0
+    assert "already accepted" in say(capsys)
+
+
+def test_an_unknown_part_and_bad_use_are_one_line_errors(where, capsys):
+    args, home = where
+    assert overnight_main(["done-when", "Nothing like it", *args]) == 1
+    text = say(capsys)
+    assert text.startswith("error: ") and "no part matches 'Nothing like it'" in text
+    assert overnight_main(["done-when", PART["id"], "--accept", *args]) == 1
+    assert "has no list to accept" in say(capsys)
+    assert overnight_main(["done-when", PART["id"], "--add", "x", "--accept", *args]) == 1
+    assert "not both" in say(capsys)
+    assert overnight_main(["done-when", PART["id"], "--add", " ", *args]) == 1
+    assert "empty" in say(capsys)
+    assert overnight_main(["done-when", PART["id"], "--add", *[f"i{n}" for n in range(13)], *args]) == 1
+    assert "at most 12" in say(capsys)
+    assert donewhen.load(home, PART["id"]) is None

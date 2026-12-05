@@ -1,0 +1,205 @@
+"""The "done when" checklist of a part: what must be true before a helper's work on it counts as finished.
+
+One file per part in the kit home, `<kit home>/overnight/done-when/<part id>.json`:
+    {"part": {"id","title"}, "items": [str], "status": "accepted"|"draft", "by": "person"|"ai", "at",
+     "accepted_at" (only on a draft that a person accepted)}
+A person writes a list with `all-nighter done-when PART --add ITEM ...` (accepted at once). A helper may
+propose one as `DONE-WHEN DRAFT: <item>` lines in its last message; a draft is never enforced until a person
+accepts it. A helper whose part has an accepted list ends its work with one line per item,
+`DONE-WHEN <k>: PASS - <proof>` or `DONE-WHEN <k>: FAIL - <what is missing>`; an item that fails or has no
+line means the part is not finished."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from gatekeeper import saidback
+
+from .layout import OvernightError, read_json, utc_now, write_json
+
+ITEM_MAX = 200
+ITEMS_MAX = 12
+PROOF_MAX = 400
+DRAFT_PREFIX = "DONE-WHEN DRAFT:"
+
+_REPORT = re.compile(r"^(\d+)\s*:\s*(PASS|FAIL)\b\s*(?:[-–—:]\s*)?(.*)$", re.IGNORECASE)
+_DRAFT = re.compile(r"^DONE-WHEN\s+DRAFT\s*:\s*(.*)$", re.IGNORECASE)
+_MARK = re.compile(r"^DONE-WHEN\s+", re.IGNORECASE)
+_LEAD = " \t-*>`#"
+
+
+# ---- storage -------------------------------------------------------------------------------
+
+def _folder(home) -> Path:
+    return Path(home) / "overnight" / "done-when"
+
+
+def path_of(home, part_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(part_id or "")).strip("._") or "part"
+    return _folder(home) / f"{safe}.json"
+
+
+def load(home, part_id: str) -> dict | None:
+    """The part's list file as written, None when there is none or it cannot be read."""
+    data = read_json(path_of(home, part_id))
+    if data is None or not isinstance(data.get("items"), list):
+        return None
+    return data
+
+
+def clean_items(items) -> list[str]:
+    """Each item cleaned and cut to 200 characters; empty ones left out; at most 12 kept."""
+    out = []
+    for item in items or []:
+        text = saidback.clean(item)[:ITEM_MAX].strip()
+        if text and text not in out:
+            out.append(text)
+    return out[:ITEMS_MAX]
+
+
+def _part_of(part) -> dict:
+    if isinstance(part, dict):
+        return {"id": part.get("id"), "title": part.get("title")}
+    return {"id": str(part), "title": str(part)}
+
+
+def _write(home, part, items, status: str, by: str) -> dict | None:
+    items = clean_items(items)
+    if not items:
+        return None
+    part = _part_of(part)
+    data = {"part": part, "items": items, "status": status, "by": by, "at": utc_now()}
+    write_json(path_of(home, part["id"]), data)
+    return data
+
+
+def write_person(home, part, items) -> dict | None:
+    """A person's list: accepted at once, replacing any earlier list. None when no item is left."""
+    return _write(home, part, items, "accepted", "person")
+
+
+def save_draft(home, part, items) -> dict | None:
+    """A helper's proposed list. It never replaces an accepted list. Returns what was saved, None when
+    nothing was saved."""
+    part = _part_of(part)
+    old = load(home, part["id"])
+    if old is not None and old.get("status") == "accepted":
+        return None
+    return _write(home, part, items, "draft", "ai")
+
+
+def accept(home, part_id: str) -> dict | None:
+    """A draft becomes accepted (`by` stays "ai"; `accepted_at` is added). None when there is no draft."""
+    data = load(home, part_id)
+    if data is None or data.get("status") != "draft":
+        return None
+    data["status"] = "accepted"
+    data["accepted_at"] = utc_now()
+    write_json(path_of(home, part_id), data)
+    return data
+
+
+def accepted_items(home, part_id: str) -> list[str]:
+    data = load(home, part_id)
+    if data is None or data.get("status") != "accepted":
+        return []
+    return [str(i) for i in data["items"]]
+
+
+# ---- the helper's last message -------------------------------------------------------------
+
+def _lines(text: str):
+    for raw in str(text or "").splitlines():
+        line = raw.strip(_LEAD)
+        if _MARK.match(line):
+            yield line
+
+
+def report_lines(text: str, n_items: int) -> dict:
+    """`{k: {"passed": bool, "proof": str}}` from the `DONE-WHEN <k>: PASS|FAIL - <proof>` lines of
+    `text`, for k from 1 to `n_items`. The last line for a k wins."""
+    out = {}
+    for line in _lines(text):
+        found = _REPORT.match(_MARK.sub("", line, count=1))
+        if not found:
+            continue
+        k = int(found.group(1))
+        if 1 <= k <= n_items:
+            out[k] = {"passed": found.group(2).upper() == "PASS", "proof": saidback.clean(found.group(3))[:PROOF_MAX]}
+    return out
+
+
+def draft_lines(text: str) -> list[str]:
+    """The items proposed in `text` by `DONE-WHEN DRAFT: <item>` lines, cleaned."""
+    out = []
+    for line in _lines(text):
+        found = _DRAFT.match(line)
+        if found:
+            out.append(found.group(1))
+    return clean_items(out)
+
+
+def verdict(items: list[str], report: dict) -> dict:
+    """`{"all_passed", "items": [{"k","item","passed","proof"}]}`: `passed` is None for an item the helper
+    gave no line for, and such an item counts as not passed."""
+    rows = []
+    for k, item in enumerate(items, 1):
+        found = report.get(k)
+        rows.append({"k": k, "item": item, "passed": None if found is None else bool(found["passed"]),
+                     "proof": "" if found is None else found.get("proof", "")})
+    return {"all_passed": bool(rows) and all(r["passed"] is True for r in rows), "items": rows}
+
+
+# ---- the command ---------------------------------------------------------------------------
+
+def _show(part: dict, data: dict | None) -> None:
+    label = f"{part['title']} ({part['id']})"
+    if data is None:
+        print(f"No 'done when' list for {label}.")
+        return
+    if data["status"] == "accepted":
+        who = "written by a person" if data.get("by") == "person" else "drafted by a helper and accepted"
+        print(f"'Done when' list for {label}: accepted, {who}. A helper must report each item before its work counts as finished.")
+    else:
+        print(f"'Done when' list for {label}: a draft from a helper, not used yet. "
+              f"Accept it with: all-nighter done-when {part['id']} --accept")
+    for k, item in enumerate(data["items"], 1):
+        print(f"  {k}. {item}")
+
+
+def cmd_done_when(args) -> int:
+    """`all-nighter done-when PART [--add ITEM ...] [--accept] [--show] [--project DIR] [--home DIR] [--idea ID]`."""
+    from . import plan
+    from .layout import find_kit
+    project = Path(args.project) if getattr(args, "project", None) else None
+    home = Path(args.home) if getattr(args, "home", None) else None
+    kit = find_kit(project, home)
+    the_plan = plan.read_plan(kit.copy, getattr(args, "idea", None))
+    picked, errors = plan.pick(the_plan, [args.part])
+    if errors:
+        raise OvernightError("; ".join(errors))
+    part = {"id": picked[0]["id"], "title": picked[0]["title"]}
+    add = getattr(args, "add", None)
+    if add and getattr(args, "accept", False):
+        raise OvernightError("give --add or --accept, not both")
+    if add:
+        if len(add) > ITEMS_MAX:
+            raise OvernightError(f"a list has at most {ITEMS_MAX} items; {len(add)} were given")
+        data = write_person(kit.home, part, add)
+        if data is None:
+            raise OvernightError("every item was empty")
+        print(f"Saved {len(data['items'])} item{'' if len(data['items']) == 1 else 's'} for {part['title']}. "
+              "A helper on this part must report each one.")
+        _show(part, data)
+        return 0
+    if getattr(args, "accept", False):
+        old = load(kit.home, part["id"])
+        if old is None:
+            raise OvernightError(f"{part['title']} has no list to accept")
+        if old.get("status") == "accepted":
+            print(f"The list for {part['title']} is already accepted.")
+            return 0
+        _show(part, accept(kit.home, part["id"]))
+        return 0
+    _show(part, load(kit.home, part["id"]))
+    return 0

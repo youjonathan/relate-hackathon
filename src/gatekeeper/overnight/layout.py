@@ -14,22 +14,32 @@ A run lives in `<kit home>/overnight/<run id>/` (the run id is the UTC start tim
     demo-start.json, demo-end.json   the read-only demo check at the start and the end
     stop-request.json   written by `all-nighter stop` for a run whose process is not answering
 
+The 'done when' lists are not in a run folder: `<kit home>/overnight/done-when/<part id>.json` (see `donewhen`).
+
 run.json:
     {"id", "display_name", "project", "home", "copy", "mode", "person",
      "settings": {"parts": [{"id","title"}], "until" (UTC ISO),
                   "cap": {"kind": "percent"|"hours", "value": number},
                   "test": str|null, "test_timeout_min": int, "codex": bool, "helpers": int,
-                  "model": str, "idea": str|null, "claude_cmd": str, "codex_cmd": str, "modal": bool},
+                  "model": str, "idea": str|null, "claude_cmd": str, "codex_cmd": str, "modal": bool,
+                  "claude": bool (Claude helpers may start: a stored token or a stand-in),
+                  "done_when": {part id: [item]} (the accepted 'done when' list of each picked part that has one)},
      "started_at", "runner_pid", "caffeinate_pid", "base_branch", "base_commit",
      "integration_branch", "integration_worktree", "stopped_at",
-     "stop_reason" (null|"stop-time"|"cap"|"no-parts"|"stopped"|"error"), "notes": [str]}
+     "stop_reason" (null|"stop-time"|"cap"|"no-parts"|"stopped"|"error"), "notes": [str],
+     "usage_line" (the newest cap reading, for `status`), "usage_at" (when it changed)}
 
 helpers/<nn>/record.json:
     {"n", "part": {"id","title"}, "program": "claude"|"codex", "session", "branch", "worktree",
      "pid", "started_at", "ended_at",
      "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"stop-time"
-                   |"dropped"|"claim-missing"),
-     "exit_code", "argv", "wip_commit", "merge": null|{"commit","at","tests_passed"}}
+                   |"dropped"|"claim-missing"|"checklist-failed"),
+     "exit_code", "argv", "wip_commit", "merge": null|{"commit","at","tests_passed"},
+     "done_when" (only when the part had an accepted list and the helper finished):
+         {"all_passed": bool, "items": [{"k", "item", "passed": true|false|null (no line), "proof"}]},
+     "drafted_done_when" (true when the helper's draft list was saved)}
+    "checklist-failed": the helper finished but an item of its part's 'done when' list failed or had no
+    line; the branch is not merged and the part is not tried again that night.
     `argv` never holds a token.
 
 helpers/<nn>/stream.txt: one line per stdout line of the helper: `<UTC with milliseconds>\\t<the raw line>`.

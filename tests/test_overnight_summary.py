@@ -125,8 +125,17 @@ def test_a_run_whose_process_is_gone_with_no_stop_record_says_its_last_heartbeat
 def test_a_live_runner_is_not_called_dead(tmp_path, stand_ins, monkeypatch):
     run = make_run(tmp_path, stopped=False, runner_pid=4242)
     monkeypatch.setattr(procs, "alive", lambda pid: True)
-    monkeypatch.setattr(procs, "command_of", lambda pid: "python -m gatekeeper.overnight _run /x")
+    monkeypatch.setattr(procs, "command_of", lambda pid: f"python -m gatekeeper.overnight _run {run.root}")
     assert summary.build(run)["ended"]["state"] == "running"
+    # a `--foreground` run has the start command's line, with no run folder on it
+    monkeypatch.setattr(procs, "command_of", lambda pid: "python -m gatekeeper.overnight start --parts a --until 08:00 --cap 6h --foreground")
+    assert summary.build(run)["ended"]["state"] == "running"
+    assert summary.runner_alive({"runner_pid": 4242, "id": RUN_ID, "home": "/h"}) is True
+    # this package's command, but another run's folder or no foreground flag: not this run's process
+    monkeypatch.setattr(procs, "command_of", lambda pid: "python -m gatekeeper.overnight _run /h/overnight/20200101-000000")
+    assert summary.build(run)["ended"]["state"] == "died"
+    monkeypatch.setattr(procs, "command_of", lambda pid: "python -m gatekeeper.overnight status --json")
+    assert summary.build(run)["ended"]["state"] == "died"
     # a reused process id that is some other program is not the runner
     monkeypatch.setattr(procs, "command_of", lambda pid: "/usr/bin/vim notes.txt")
     assert summary.build(run)["ended"]["state"] == "died"
@@ -364,3 +373,54 @@ def test_the_command_with_no_run_raises_the_plain_error(tmp_path, stand_ins):
     repo, home = make_repo(tmp_path)
     with pytest.raises(layout.OvernightError):
         summary.cmd_summary(Namespace(run=None, home=str(home), project=str(repo), json=False))
+
+
+# ---- the "done when" checklist ---------------------------------------------------------------------------------
+
+PART_A = {"id": "p-a", "title": "Sign-in"}
+
+
+def verdict(*passed, proof="ran it"):
+    items = [{"k": k, "item": f"item {k}", "passed": p, "proof": proof if p is not None else ""}
+             for k, p in enumerate(passed, 1)]
+    return {"all_passed": all(p is True for p in passed), "items": items}
+
+
+def test_a_failed_checklist_is_shown_with_each_item_and_its_proof_cut(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, PART_A, end="checklist-failed", done_when=verdict(True, False, None, proof="x" * 300))
+    s = summary.build(run)
+    (h,) = s["helpers"]
+    assert h["checklist"]["items"][0]["proof"] == "x" * 159 + "\u2026"
+    assert [i["passed"] for i in h["checklist"]["items"]] == [True, False, None]
+    assert h["not_merged_reason"] == "not every 'done when' item passed, so no merge was tried"
+    text = summary.as_text(s)
+    assert "finished, but not every 'done when' item passed" in text
+    assert "'Done when' list: 1 of 3 items passed." in text
+    assert "2. item 2: failed (" in text and "3. item 3: not reported" in text and "1. item 1: passed (" in text
+    assert "Branches not merged" in text
+
+
+def test_a_part_with_no_list_shows_no_checklist_lines(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, PART_A)
+    s = summary.build(run)
+    assert s["helpers"][0]["checklist"] is None and "'Done when' list" not in summary.as_text(s)
+
+
+def test_a_drafted_list_gets_one_card_until_it_is_accepted(tmp_path, stand_ins):
+    from gatekeeper.overnight import donewhen
+    run = make_run(tmp_path)
+    home = tmp_path / "home"
+    add_helper(run, 1, PART_A, drafted_done_when=True)
+    add_helper(run, 2, PART_A, drafted_done_when=True)  # the same part drafted twice: one card
+    donewhen.save_draft(home, PART_A, ["it loads", "it saves"])
+    s = summary.build(run)
+    assert len(s["cards"]) == 1
+    assert s["cards"][0]["question"] == ("Helper 1 drafted a 'done when' list for Sign-in; "
+                                         "accept it with: all-nighter done-when p-a --accept")
+    text = summary.as_text(s)
+    assert "Helper 1 drafted a 'done when' list for Sign-in; accept it with: all-nighter done-when p-a --accept" in text
+    assert "  1. it loads" in text and "  2. it saves" in text
+    donewhen.accept(home, "p-a")
+    assert summary.build(run)["cards"] == []

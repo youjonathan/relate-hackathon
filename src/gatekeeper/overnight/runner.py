@@ -22,7 +22,7 @@ from pathlib import Path
 from gatekeeper import hooks
 from gatekeeper import start as gk_start
 
-from . import cards, claude, codex, merge, plan, power, procs, summary, usage, workspace
+from . import cards, claude, codex, donewhen, merge, plan, power, procs, summary, usage, workspace
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
@@ -122,11 +122,8 @@ def _command_ok(command: str) -> bool:
 
 
 def _runner_alive(data: dict) -> bool:
-    pid = data.get("runner_pid")
-    if not procs.alive(pid):
-        return False
-    command = procs.command_of(pid)
-    return "overnight" in command and ("_run" in command or "run_loop" in command)
+    """The one rule for "the run's process lives" (`summary.runner_alive`)."""
+    return summary.runner_alive(data)
 
 
 def _records(run: RunPaths) -> list[dict]:
@@ -250,7 +247,8 @@ def cmd_start(args) -> int:
         "until": _stamp(until), "cap": cap, "test": getattr(args, "test", None) or None,
         "test_timeout_min": timeout_min, "codex": want_codex, "helpers": int(getattr(args, "helpers", 2)),
         "model": getattr(args, "model", None) or claude.DEFAULT_MODEL, "idea": getattr(args, "idea", None),
-        "claude_cmd": claude_cmd, "codex_cmd": codex_cmd, "modal": False, "claude": use_claude}
+        "claude_cmd": claude_cmd, "codex_cmd": codex_cmd, "modal": False, "claude": use_claude,
+        "done_when": {p["id"]: items for p in picked if (items := donewhen.accepted_items(kit.home, p["id"]))}}
     data = {
         "id": run_id, "display_name": DISPLAY, "project": str(kit.project), "home": str(kit.home),
         "copy": str(kit.copy), "mode": kit.mode, "person": kit.person, "settings": settings,
@@ -416,7 +414,9 @@ class Night:
             return None
         version = (the_plan["versions"] or [{}])[0]
         ctx = HelperContext(
-            kit=self.kit, run=self.run, n=n, part={"id": part["id"], "title": part["title"], "note": part.get("note", "")},
+            kit=self.kit, run=self.run, n=n,
+            part={"id": part["id"], "title": part["title"], "note": part.get("note", ""),
+                  "done_when": (self.settings.get("done_when") or {}).get(part["id"], [])},
             version={"id": version.get("id"), "sentence": version.get("sentence"), "signer": version.get("signer")},
             worktree=worktree, branch=made["branch"], settings=self.settings, environ=self.environ)
         record = (codex if program == "codex" else claude).start(ctx)
@@ -465,6 +465,7 @@ class Night:
         worktree = Path(record["worktree"])
         record["wip_commit"] = merge.commit_wip(
             worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})") if worktree.is_dir() else None
+        reason = self.check_done_when(record, reason)
         write_json(paths.record, record)
         log(self.run, f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
         if reason == "finished":
@@ -482,6 +483,55 @@ class Night:
                 removed, text = workspace.remove_worktree(self.kit, worktree)
                 log(self.run, text)
         return record
+
+    def last_message(self, record: dict) -> str:
+        """The text of the helper's last message ("" when it left none)."""
+        paths = self.run.helper(int(record["n"]))
+        if record.get("program") == "codex":
+            return codex.last_message(paths)
+        text = ""
+        for _, line in procs.read_stamped(paths.stream):
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(item, dict) and item.get("type") == "result":
+                text = str(item.get("result") or "")
+        return text
+
+    def check_done_when(self, record: dict, reason: str) -> str:
+        """The part's checklist for a helper that ended on its own: saves the helper's draft when the part
+        has no accepted list, and when it has one and the helper finished, stores the verdict in the record
+        as `done_when`. Returns the end reason: "checklist-failed" when an item did not pass, else `reason`."""
+        if reason not in ("finished", "needs-person"):
+            return reason
+        part = record.get("part") or {}
+        n = int(record["n"])
+        try:
+            items = (self.settings.get("done_when") or {}).get(part.get("id")) or []
+            text = self.last_message(record)
+            if not items:
+                found = donewhen.draft_lines(text)
+                if found and donewhen.save_draft(self.kit.home, part, found):
+                    record["drafted_done_when"] = True
+                    log(self.run, f"helper {n:02d} ({part.get('title', '')}): drafted a 'done when' list of {len(found)}")
+                return reason
+            if reason != "finished":
+                return reason
+            result = donewhen.verdict(items, donewhen.report_lines(text, len(items)))
+        except Exception as error:  # a message that cannot be read must not stop the night
+            log(self.run, f"helper {n:02d}: the 'done when' lines could not be read: {error}")
+            return reason
+        record["done_when"] = result
+        if result["all_passed"]:
+            log(self.run, f"helper {n:02d} ({part.get('title', '')}): all {len(items)} 'done when' items passed")
+            return reason
+        record["end_reason"] = "checklist-failed"
+        failed = [f"{r['k']} ({r['item']})" + ("" if r["passed"] is False else " not reported") for r in result["items"]
+                  if r["passed"] is not True]
+        log(self.run, f"helper {n:02d} ({part.get('title', '')}): 'done when' items failed: " + "; ".join(failed))
+        self.skipped.add(part.get("id"))
+        return "checklist-failed"
 
     def natural_end(self, record: dict) -> str | None:
         paths = self.run.helper(int(record["n"]))
