@@ -177,7 +177,7 @@ def test_an_unexpected_error_is_a_json_500_and_the_server_goes_on(tmp_path, caps
 
 
 APP = ROOT / "src" / "gatekeeper" / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event")
 STATIC = {"index.html": "text/html", "look.css": "text/css", "app.js": "text/javascript",
           **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
           **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}
@@ -605,7 +605,7 @@ def test_a_data_go_click_navigates_and_the_stub_shows_its_screen(STUBS):
 
 def test_every_side_bar_row_is_a_data_go_link():
     sb = run_app()["sb"]
-    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', sb) == ["#/product", "#/demo", "#/notes", "#/helpers", "#/graph"]
+    assert re.findall(r'class="ni(?: act)?" data-go="(#/\w+)"', sb) == ["#/event", "#/product", "#/demo", "#/notes", "#/helpers", "#/graph"]
     assert "data-route" not in sb
 
 

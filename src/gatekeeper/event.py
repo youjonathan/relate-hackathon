@@ -1,0 +1,582 @@
+"""The two statements a person signs for the team's event: the event itself (its deadline, its
+scoring lines with their points, its required submission items, each in the page's own words), and
+the marks saying which part answers which scoring line and which demo step shows which required
+item (`docs/event.md`).
+
+Like the demo's statements (`demo.py`), each is one exact text signed with a passkey, carried by the
+record action `person_statement`. `build_event` and `build_answers` make the canonical text,
+`parse_event` and `parse_answers` read one back (`demo.parse_statement` chooses by `what`), and
+`check_facts` checks it against what a copy's graph holds. Nothing here talks to Relate or checks a
+signature. Whether a line's words are on the page is checked when the draft is made, against the
+paste the laptop saved; the statement keeps the sha256 of that paste.
+"""
+
+import hashlib
+import json
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Mapping
+
+from . import eventtext, passkeys
+from .changes import _new_id
+from .demo import DemoError, _id, _text
+from .kinds import Kinds
+from .schema import ITEM_ID, MAX_TEXT, is_value
+from .slips import HELPER_NAME
+
+WHAT_EVENT = "event"
+WHAT_ANSWERS = "answers"
+MAX_SOURCES = 5
+MAX_MARKS = 100
+ADDRESS_MAX = 500
+DEADLINE_WORDS_MAX = 200
+
+NEEDED_KINDS = ("Event", "ScoringLine", "RequiredItem", "Answers", "Mark", "Idea", "Choice",
+                "Person", "Demo", "DemoStep")
+NEEDED_LINKS = (
+    ("SUPERSEDES", "Event", "Event"), ("SUPERSEDES", "Answers", "Answers"),
+    ("RECORDED_BY", "Event", "Person"), ("RECORDED_BY", "Answers", "Person"),
+    ("LISTED_IN", "ScoringLine", "Event"), ("LISTED_IN", "RequiredItem", "Event"),
+    ("ANSWERS_IDEA", "Answers", "Idea"), ("ANSWERS_EVENT", "Answers", "Event"),
+    ("MARK_IN", "Mark", "Answers"),
+    ("MARK_THING", "Mark", "Choice"), ("MARK_THING", "Mark", "DemoStep"),
+    ("MARK_TARGET", "Mark", "ScoringLine"), ("MARK_TARGET", "Mark", "RequiredItem"),
+    ("STEP_OF", "DemoStep", "Demo"), ("OF", "Demo", "Idea"),
+)
+NEEDED_FIELDS = {
+    "Event": ("at", "name", "deadline", "deadline_words", "sources", "line_order", "item_order"),
+    "ScoringLine": ("name", "points", "words", "source"),
+    "RequiredItem": ("words", "source"),
+    "Answers": ("at",),
+    "Mark": ("at",),
+}
+SIGNED_KINDS = ("Event", "ScoringLine", "RequiredItem", "Answers", "Mark")
+
+_EVENT_KEYS = {"what", "person", "copy", "event", "replaces", "name", "deadline",
+               "deadline_words", "sources", "lines", "items"}
+_ANSWERS_KEYS = {"what", "person", "copy", "answers", "idea", "event", "replaces", "marks"}
+_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+_DATE = re.compile(r"\d{4}-\d\d-\d\d")
+_KEY = re.compile(r"[a-z0-9]{1,20}")
+_SHA = re.compile(r"[0-9a-f]{64}")
+_POINTS = re.compile(r"[1-9]\d{0,3}")
+
+
+@dataclass(frozen=True)
+class SourceEntry:
+    """A page the event was read from: a key the lines name it by, the date it was read, the
+    sha256 of the pasted page and its address."""
+    key: str
+    date: str
+    sha256: str
+    address: str
+
+
+@dataclass(frozen=True)
+class LineEntry:
+    """A scoring line: its id, the source it was read from, its points, its name and the whole
+    sentence as on the page."""
+    id: str
+    source: str
+    points: str
+    name: str
+    words: str
+
+
+@dataclass(frozen=True)
+class ItemEntry:
+    """A required submission item: its id, its source and its words as on the page."""
+    id: str
+    source: str
+    words: str
+
+
+@dataclass(frozen=True)
+class EventStatement:
+    person: str
+    copy: str
+    event: str  # the new Event's id
+    replaces: str  # the Event this one replaces, or ""
+    name: str
+    deadline: str  # a UTC time as text, or ""
+    deadline_words: str  # the page's own words for it, or ""
+    sources: tuple[SourceEntry, ...]
+    lines: tuple[LineEntry, ...]  # in the order shown
+    items: tuple[ItemEntry, ...]  # in the order shown
+
+    what = WHAT_EVENT
+
+    @property
+    def item_id(self) -> str:
+        return self.event
+
+    @property
+    def touches(self) -> str | None:
+        """The item a refused statement is pointed at: the Event it meant to replace."""
+        return self.replaces or None
+
+
+@dataclass(frozen=True)
+class AnswersStatement:
+    person: str
+    copy: str
+    answers: str  # the new Answers list's id
+    idea: str
+    event: str
+    replaces: str  # the Answers this one replaces, or ""
+    marks: tuple[tuple[str, str], ...]  # (thing id, target id), in the order given
+
+    what = WHAT_ANSWERS
+
+    @property
+    def item_id(self) -> str:
+        return self.answers
+
+    @property
+    def touches(self) -> str | None:
+        return self.replaces or self.event
+
+
+Statement = EventStatement | AnswersStatement
+
+
+def sources_text(st: EventStatement) -> str:
+    """The sources as the Event keeps them: a text holding a JSON list of the entries (the kinds
+    file has no list type)."""
+    return json.dumps([f"{s.key}|{s.date}|{s.sha256}|{s.address}" for s in st.sources],
+                      separators=(",", ":"))
+
+
+def line_order_text(st: EventStatement) -> str:
+    return json.dumps([e.id for e in st.lines], separators=(",", ":"))
+
+
+def item_order_text(st: EventStatement) -> str:
+    return json.dumps([e.id for e in st.items], separators=(",", ":"))
+
+
+def mark_id(answers: str, thing: str, target: str) -> str:
+    """The id of one mark: the same on every copy, from what the mark says, so two copies holding
+    the same records hold the same graph."""
+    digest = hashlib.sha256(f"{answers}\n{thing}\n{target}".encode("utf-8")).hexdigest()
+    return f"mark-{digest[:32]}"
+
+
+def _dict(st: Statement) -> dict:
+    if isinstance(st, AnswersStatement):
+        return {"what": WHAT_ANSWERS, "person": st.person, "copy": st.copy,
+                "answers": st.answers, "idea": st.idea, "event": st.event,
+                "replaces": st.replaces, "marks": [f"{t}|{g}" for t, g in st.marks]}
+    return {"what": WHAT_EVENT, "person": st.person, "copy": st.copy, "event": st.event,
+            "replaces": st.replaces, "name": st.name, "deadline": st.deadline,
+            "deadline_words": st.deadline_words,
+            "sources": [f"{s.key}|{s.date}|{s.sha256}|{s.address}" for s in st.sources],
+            "lines": [f"{e.id}|{e.source}|{e.points}|{e.name}|{e.words}" for e in st.lines],
+            "items": [f"{e.id}|{e.source}|{e.words}" for e in st.items]}
+
+
+def to_text(st: Statement) -> str:
+    """The canonical text of a parsed statement."""
+    return passkeys.canonical_statement(_dict(st)).decode("utf-8")
+
+
+def _built(st: Statement) -> str:
+    text = to_text(st)
+    parse(text)  # never build a text that no copy would read
+    return text
+
+
+def build_event(person: str, copy: str, event: str, name: str, sources, lines, items,
+                replaces: str = "", deadline: str = "", deadline_words: str = "") -> str:
+    """The canonical text of an event. `sources` is a list of `(key, date, sha256, address)`,
+    `lines` of `(id, source key, points, name, words)` and `items` of `(id, source key, words)`,
+    each in the order shown (not sorted). Raises `DemoError` if the arguments are not a
+    well-formed statement."""
+    try:
+        st = EventStatement(
+            person, copy, event, replaces, name, deadline, deadline_words,
+            tuple(SourceEntry(*s) for s in sources), tuple(LineEntry(*l) for l in lines),
+            tuple(ItemEntry(*i) for i in items))
+    except TypeError:
+        raise DemoError("a source, line or item has the wrong number of parts") from None
+    return _built(st)
+
+
+def build_answers(person: str, copy: str, answers: str, idea: str, event: str, marks,
+                  replaces: str = "") -> str:
+    """The canonical text of an answers list. `marks` is a list of `(thing id, target id)`."""
+    try:
+        pairs = tuple((t, g) for t, g in marks)
+    except (TypeError, ValueError):
+        raise DemoError("a mark is a pair of ids") from None
+    return _built(AnswersStatement(person, copy, answers, idea, event, replaces, pairs))
+
+
+def _oneline(value, what: str, limit: int = MAX_TEXT, blank_ok: bool = False) -> str:
+    """Text for one line: valid text up to `limit` characters, no control or line-break
+    character, and not blank unless `blank_ok`."""
+    _text(value, what)
+    if len(value) > limit:
+        raise DemoError(f"{what} is too long (at most {limit} characters)")
+    if not value.strip() and not (blank_ok and value == ""):
+        raise DemoError(f"{what} is empty")
+    if any(unicodedata.category(ch) in ("Cc", "Zl", "Zp") for ch in value):
+        raise DemoError(f"{what} holds a control character or a line break")
+    return value
+
+
+def _utc(value: str, what: str) -> None:
+    try:
+        if not _TIME.fullmatch(value):
+            raise ValueError
+        datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        raise DemoError(f"{what} is a UTC time like 2026-12-12T02:00:00Z, or left empty") from None
+
+
+def _list(d: dict, key: str, low: int, high: int) -> list:
+    raw = d[key]
+    if not isinstance(raw, list) or not low <= len(raw) <= high \
+            or not all(isinstance(e, str) for e in raw):
+        raise DemoError(f"{key} is a list of {low} to {high} entries, each text")
+    return raw
+
+
+def parse(text) -> Statement:
+    """Read an event or answers statement's text; anything else raises `DemoError`."""
+    d = _loaded(text)
+    what = d.get("what")
+    if what == WHAT_EVENT:
+        return _parse_event(d)
+    if what == WHAT_ANSWERS:
+        return _parse_answers(d)
+    raise DemoError("the statement is not an event or an answers list")
+
+
+def parse_event(text) -> EventStatement:
+    st = parse(text)
+    if not isinstance(st, EventStatement):
+        raise DemoError("the statement is not an event")
+    return st
+
+
+def parse_answers(text) -> AnswersStatement:
+    st = parse(text)
+    if not isinstance(st, AnswersStatement):
+        raise DemoError("the statement is not an answers list")
+    return st
+
+
+def _loaded(text) -> dict:
+    if not isinstance(text, str):
+        raise DemoError("a statement is text")
+    try:
+        data = text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise DemoError("the statement is not valid Unicode text") from None
+    if not passkeys.is_canonical(data):
+        raise DemoError("the statement is not in canonical form")
+    d = json.loads(text)
+    if not isinstance(d, dict):
+        raise DemoError("a statement is an object")
+    return d
+
+
+def _who(d: dict) -> tuple[str, str]:
+    person, copy = _text(d["person"], "person"), _text(d["copy"], "copy")
+    if not HELPER_NAME.fullmatch(person):
+        raise DemoError("the person's name is not a valid name")
+    if not HELPER_NAME.fullmatch(copy):
+        raise DemoError("the copy's name is not a valid name")
+    return person, copy
+
+
+def _parse_event(d: dict) -> EventStatement:
+    if d.keys() != _EVENT_KEYS:
+        raise DemoError(f"an {WHAT_EVENT} statement needs exactly: "
+                        + ", ".join(sorted(_EVENT_KEYS)))
+    person, copy = _who(d)
+    event = _id(d["event"], "event id")
+    replaces = _text(d["replaces"], "replaces")
+    if replaces:
+        _id(replaces, "replaced event id")
+    name = d["name"]
+    if not isinstance(name, str) or not eventtext.name_ok(name):
+        raise DemoError(f"the event's name is one line of 1 to {eventtext.NAME_MAX} characters "
+                        "with no bar")
+    deadline = _text(d["deadline"], "deadline")
+    words = _text(d["deadline_words"], "deadline_words")
+    if deadline:
+        _utc(deadline, "the deadline")
+    if words:
+        _oneline(words, "the deadline's words", DEADLINE_WORDS_MAX)
+    if bool(deadline) != bool(words):
+        raise DemoError("the deadline and its words are both given or both left empty")
+    sources = []
+    for entry in _list(d, "sources", 1, MAX_SOURCES):
+        parts = entry.split("|", 3)
+        if len(parts) != 4:
+            raise DemoError("each source is <key>|<date read>|<sha256 of the page>|<address>")
+        key, date, sha, address = parts
+        if not _KEY.fullmatch(key):
+            raise DemoError("a source key is 1 to 20 lowercase letters or digits")
+        try:
+            if not _DATE.fullmatch(date):
+                raise ValueError
+            datetime.strptime(date, "%Y-%m-%d")
+        except ValueError:
+            raise DemoError(f"the date read of source {key} is like 2026-12-03") from None
+        if not _SHA.fullmatch(sha):
+            raise DemoError(f"the sha256 of source {key} is 64 lowercase hex characters")
+        _oneline(address, f"the address of source {key}", ADDRESS_MAX, blank_ok=True)
+        sources.append(SourceEntry(key, date, sha, address))
+    keys = [s.key for s in sources]
+    if len(set(keys)) != len(keys):
+        raise DemoError("a source key is used twice")
+    lines = []
+    for entry in _list(d, "lines", 0, eventtext.LINES_MAX):
+        parts = entry.split("|", 4)
+        if len(parts) != 5:
+            raise DemoError("each line is <line id>|<source key>|<points>|<name>|<words>")
+        line_id, source, points, lname, lwords = parts
+        _id(line_id, "line id")
+        if source not in keys:
+            raise DemoError(f"line {line_id} names a source key that is not one of this "
+                            "statement's")
+        if not eventtext.name_ok(lname):
+            raise DemoError(f"the name of line {line_id} is one line of 1 to "
+                            f"{eventtext.NAME_MAX} characters with no bar")
+        _oneline(lwords, f"the words of line {line_id}", eventtext.WORDS_MAX)
+        if eventtext.normal(lname) not in eventtext.normal(lwords):
+            raise DemoError(f"the name of line {line_id} is not in its words")
+        if not _POINTS.fullmatch(points) or not 1 <= int(points) <= 1000:
+            raise DemoError(f"the points of line {line_id} are a whole number from 1 to 1000")
+        if int(points) not in eventtext.points_in(lwords):
+            raise DemoError(f"the points of line {line_id} are not a number in its words")
+        lines.append(LineEntry(line_id, source, points, lname, lwords))
+    items = []
+    for entry in _list(d, "items", 0, eventtext.ITEMS_MAX):
+        parts = entry.split("|", 2)
+        if len(parts) != 3:
+            raise DemoError("each item is <item id>|<source key>|<words>")
+        item_id, source, iwords = parts
+        _id(item_id, "item id")
+        if source not in keys:
+            raise DemoError(f"item {item_id} names a source key that is not one of this "
+                            "statement's")
+        _oneline(iwords, f"the words of item {item_id}", eventtext.WORDS_MAX)
+        items.append(ItemEntry(item_id, source, iwords))
+    named = [event, *([replaces] if replaces else []), *(e.id for e in lines),
+             *(e.id for e in items)]
+    if len(set(named)) != len(named):
+        raise DemoError("the statement uses one id for two things")
+    st = EventStatement(person, copy, event, replaces, name, deadline, words, tuple(sources),
+                        tuple(lines), tuple(items))
+    for what, value in (("the sources", sources_text(st)), ("the line ids", line_order_text(st)),
+                        ("the item ids", item_order_text(st))):
+        if not is_value(value):
+            raise DemoError(f"{what} together are too long to keep (at most {MAX_TEXT} "
+                            "characters as saved)")
+    return st
+
+
+def _parse_answers(d: dict) -> AnswersStatement:
+    if d.keys() != _ANSWERS_KEYS:
+        raise DemoError(f"an {WHAT_ANSWERS} statement needs exactly: "
+                        + ", ".join(sorted(_ANSWERS_KEYS)))
+    person, copy = _who(d)
+    answers, idea = _id(d["answers"], "answers id"), _id(d["idea"], "idea id")
+    event = _id(d["event"], "event id")
+    replaces = _text(d["replaces"], "replaces")
+    if replaces:
+        _id(replaces, "replaced answers id")
+    marks = []
+    for entry in _list(d, "marks", 0, MAX_MARKS):
+        thing, bar, target = entry.partition("|")
+        if not bar or "|" in target:
+            raise DemoError("each mark is <thing id>|<target id>")
+        marks.append((_id(thing, "mark thing id"), _id(target, "mark target id")))
+    if len(set(marks)) != len(marks):
+        raise DemoError("a mark is listed twice")
+    named = [answers, idea, event, *([replaces] if replaces else [])]
+    if len(set(named)) != len(named):
+        raise DemoError("the statement uses one id for two things")
+    return AnswersStatement(person, copy, answers, idea, event, replaces, tuple(marks))
+
+
+def require_kinds(kinds: Kinds, st: Statement) -> None:
+    """An event or answers statement is valid only on a copy whose kinds file has the `[signed]`
+    table, the kinds and links both write, their fields, and lists each as signed. A copy made
+    before the event's kinds existed is refused here, in one plain line, before anyone is asked for
+    a passkey; it must be made again to take them (`docs/kinds.md`)."""
+    what = "an event" if isinstance(st, EventStatement) else "an answers list"
+    if not kinds.signed_kinds:
+        raise DemoError(f"this copy's kinds file has no [signed] table, so it cannot take {what}")
+    for k in NEEDED_KINDS:
+        if k not in kinds.fields:
+            raise DemoError(f"this copy's kinds have no {k}, so it cannot take {what}; make the "
+                            "copy again with the team's current kinds file (docs/kinds.md)")
+        for field in NEEDED_FIELDS.get(k, ()):
+            if field not in kinds.fields[k]:
+                raise DemoError(f"this copy's kinds have no {field} on a {k}, so it cannot take "
+                                f"{what}; make the copy again with the team's current kinds "
+                                "file (docs/kinds.md)")
+    for k in SIGNED_KINDS:
+        if k not in kinds.signed_kinds:
+            raise DemoError(f"this copy's kinds do not list {k} as signed, so it cannot take "
+                            f"{what}")
+    for link, a, b in NEEDED_LINKS:
+        if (a, b) not in kinds.links.get(link, frozenset()):
+            raise DemoError(f"this copy's kinds allow no {link} from {a} to {b}, so it cannot "
+                            f"take {what}; make the copy again with the team's current kinds "
+                            "file (docs/kinds.md)")
+        if (a in SIGNED_KINDS or b in SIGNED_KINDS) \
+                and (link, a, b) not in kinds.signed_links:
+            raise DemoError(f"this copy's kinds do not list {link} from {a} to {b} as signed, "
+                            f"so it cannot take {what}")
+
+
+@dataclass(frozen=True)
+class LineFact:
+    """What the graph says about an existing ScoringLine named in a statement."""
+    source: str | None
+    points: str | None
+    name: str | None
+    words: str | None
+    listed: bool  # it is LISTED_IN some Event
+
+
+@dataclass(frozen=True)
+class ItemFact:
+    source: str | None
+    words: str | None
+    listed: bool
+
+
+@dataclass(frozen=True)
+class EventFacts:
+    """What a copy's graph says about the items an event or answers statement names
+    (`Store.event_facts`)."""
+
+    kind_of: Mapping[str, str | None]  # every id the statement names -> its kind, None if free
+    # an event
+    lines: Mapping[str, LineFact] | None = None  # each existing ScoringLine named
+    items: Mapping[str, ItemFact] | None = None  # each existing RequiredItem named
+    # an answers list
+    replaced_idea: str | None = None  # the Idea the replaced Answers is for
+    live_parts: frozenset[str] = frozenset()  # Choices live under some Version of the idea
+    step_ideas: Mapping[str, frozenset[str]] | None = None  # a DemoStep -> ideas of its Demos
+    in_event: frozenset[str] = frozenset()  # ScoringLines and RequiredItems LISTED_IN the event
+
+
+CURRENT_EVENTS = (
+    "MATCH (e:Event) WHERE NOT EXISTS { MATCH (:Event)-[:SUPERSEDES]->(e) } "
+    "RETURN e.id AS id, e.at AS at")
+CURRENT_ANSWERS = (
+    "MATCH (a:Answers)-[:ANSWERS_IDEA]->(:Idea {id: $i}) "
+    "WHERE NOT EXISTS { MATCH (:Answers)-[:SUPERSEDES]->(a) } RETURN a.id AS id, a.at AS at")
+
+
+def current_event(conn) -> str | None:
+    """The id of the team's current Event, or None when it has none: the Event no Event replaces.
+    Events can fork (two copies each replaced the same Event while apart), so when several are
+    left the one with the newest `at` wins, a tie going to the larger id (as
+    `demo.current_demo`). Every copy holding the same records picks the same one."""
+    from .demo import pick_current
+    return pick_current(conn.execute(CURRENT_EVENTS).fetchall())
+
+
+def current_answers(conn, idea: str) -> str | None:
+    """The id of an idea's current Answers list, by the same rule."""
+    from .demo import pick_current
+    return pick_current(conn.execute(CURRENT_ANSWERS, {"i": idea}).fetchall())
+
+
+def ids_named(st: Statement) -> list[str]:
+    """Every id a statement names, once each."""
+    if isinstance(st, AnswersStatement):
+        out = [st.answers, st.idea, st.event, *(t for m in st.marks for t in m)]
+    else:
+        out = [st.event, *(e.id for e in st.lines), *(e.id for e in st.items)]
+    if st.replaces:
+        out.append(st.replaces)
+    return list(dict.fromkeys(out))
+
+
+def check_facts(st: Statement, facts: EventFacts, copy_name: str) -> None:
+    """Check a statement against this copy's graph; `DemoError` says the first problem."""
+    kind_of = facts.kind_of
+    if st.copy != copy_name:
+        raise DemoError(f"the statement is for copy {st.copy}, not {copy_name}")
+    if isinstance(st, AnswersStatement):
+        return _check_answers(st, facts, copy_name)
+    _new_id("Event", st.event, copy_name, "the new event's id")
+    if kind_of.get(st.event) is not None:
+        raise DemoError(f"id {st.event} is already taken")
+    if st.replaces and kind_of.get(st.replaces) != "Event":
+        raise DemoError(f"there is no event {st.replaces} here to replace")
+    lines, items = facts.lines or {}, facts.items or {}
+    for e in st.lines:
+        kind = kind_of.get(e.id)
+        if kind is None:
+            _new_id("Line", e.id, copy_name, "a new line's id")
+        elif kind == "ScoringLine":
+            known = lines.get(e.id)
+            if known is None or not known.listed or (known.source, known.points, known.name,
+                                                     known.words) != (e.source, e.points, e.name,
+                                                                      e.words):
+                raise DemoError(f"line {e.id} already exists with another source, points, name "
+                                "or words, or in no event; a line already made is listed "
+                                "unchanged, or given a new id")
+        else:
+            raise DemoError(f"id {e.id} is already taken")
+    for e in st.items:
+        kind = kind_of.get(e.id)
+        if kind is None:
+            _new_id("Item", e.id, copy_name, "a new item's id")
+        elif kind == "RequiredItem":
+            known = items.get(e.id)
+            if known is None or not known.listed or (known.source, known.words) != (e.source,
+                                                                                    e.words):
+                raise DemoError(f"item {e.id} already exists with another source or other "
+                                "words, or in no event; an item already made is listed "
+                                "unchanged, or given a new id")
+        else:
+            raise DemoError(f"id {e.id} is already taken")
+
+
+def _check_answers(st: AnswersStatement, facts: EventFacts, copy_name: str) -> None:
+    kind_of = facts.kind_of
+    _new_id("Answers", st.answers, copy_name, "the new answers list's id")
+    if kind_of.get(st.answers) is not None:
+        raise DemoError(f"id {st.answers} is already taken")
+    if kind_of.get(st.idea) != "Idea":
+        raise DemoError(f"there is no idea {st.idea} here")
+    if kind_of.get(st.event) != "Event":
+        raise DemoError(f"there is no event {st.event} here")
+    if st.replaces:
+        if kind_of.get(st.replaces) != "Answers":
+            raise DemoError(f"there is no answers list {st.replaces} here to replace")
+        if facts.replaced_idea != st.idea:
+            raise DemoError(f"answers list {st.replaces} is not for idea {st.idea}")
+    step_ideas = facts.step_ideas or {}
+    for thing, target in st.marks:
+        what = kind_of.get(thing)
+        if what == "Choice":
+            if thing not in facts.live_parts:
+                raise DemoError(f"part {thing} is not live under any version of idea "
+                                f"{st.idea}, so it cannot answer a scoring line")
+            if kind_of.get(target) != "ScoringLine":
+                raise DemoError(f"part {thing} can answer a scoring line, and {target} is not one")
+        elif what == "DemoStep":
+            if st.idea not in step_ideas.get(thing, frozenset()):
+                raise DemoError(f"demo step {thing} is not a step of a demo of idea {st.idea}")
+            if kind_of.get(target) != "RequiredItem":
+                raise DemoError(f"demo step {thing} can show a required item, and {target} is "
+                                "not one")
+        else:
+            raise DemoError(f"{thing} is not a part or a demo step here")
+        if target not in facts.in_event:
+            raise DemoError(f"{target} is not listed in event {st.event}")

@@ -30,7 +30,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import actions, changes, demo, hooks, gatekeeper as gk_module, keys, passkeys, session, slips, team_example as ex
+from gatekeeper import actions, changes, demo, event, eventtext, hooks, gatekeeper as gk_module, keys, passkeys, session, slips, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -116,6 +116,36 @@ DEMO_STEPS = [
 DEMO_RUNS = [("11:22:30", "run-maya-r1", "demostep-maya-s1"), ("11:24:10", "run-maya-r2", "demostep-maya-s2")]
 NEW_TASK_AT = "11:26:00"
 NEW_TASK = ("work-priya-dashboardfilters", "Dashboard filters", "priya-claude-2", "dashboard", ["filters.py"])
+# The event (docs/event.md): at 11:27:00 Maya signs the contest the example's team is entering, read from
+# the two saved pages in demo/event/ (never retyped: each kept string is taken from its page and checked
+# with eventtext.found), and at 11:28:00 the marks saying what answers each scoring line and which demo
+# step shows each required item. Her marks are written here, for the example.
+EVENT_AT = "11:27:00"
+ANSWERS_AT = "11:28:00"
+EVENT_DIR = REPO / "demo" / "event"
+EVENT_ID, ANSWERS_ID = "event-maya-e1", "answers-maya-a1"
+EVENT_NAME = "Relate by Neo4j Hackathon"
+EVENT_DEADLINE_WORDS = "Dec 11, 2026 @ 6:00pm PST"
+EVENT_DEADLINE = "2026-12-12T02:00:00Z"
+# (key, file, date read, address, sha256) as in demo/event/README.md
+EVENT_SOURCES = [
+    ("rules", "relate-rules-2026-11-27.txt", "2026-11-27", "https://relate.devpost.com/rules",
+     "9d940c337f0a1eda5b18b553bfa25b08812347ebab6bb6d1dfee6a961dbbff13"),
+    ("overview", "relate-overview-2026-11-27.txt", "2026-11-27", "https://relate.devpost.com/",
+     "f27040b406cc6acea0bd58c11bbe373cc4cdfb2cea482db463bd34ee358cd45c"),
+]
+# the five scoring lines of the rules page's section 5, in its order: (name, points)
+EVENT_LINES = [("Relate and connected context", 30), ("Functionality and completeness", 25),
+               ("Usefulness", 20), ("Documentation and reproducibility", 15), ("Creativity", 10)]
+# Maya's marks. A scoring line is answered by a part: Functionality by two live parts, Documentation by
+# Groundwork; Usefulness only by Google sign-in, which version 2 cut at 11:02 (shown as not counting);
+# Relate and connected context and Creativity by nothing (the example's made-up shift app does not use
+# Relate). A required item is shown by a demo step: the demo item of each page by step 1 (it worked) and
+# the setup-instructions item by step 4 (never run); the other items by nothing.
+LINE_MARKS = [("texts", "Functionality and completeness"), ("dashboard", "Functionality and completeness"),
+              ("google-sign-in", "Usefulness"), ("groundwork", "Documentation and reproducibility")]
+ITEM_MARKS = [("demostep-maya-s1", "rules", "A demo: "), ("demostep-maya-s1", "overview", "Demo video"),
+              ("demostep-maya-s4", "rules", "Setup instructions")]
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
                   "theo-codex-2": "theo", "maya-opencode": "maya"}
@@ -234,6 +264,46 @@ class Script:
             gk.close()
 
 
+def event_statements() -> tuple[str, str]:
+    """The event and the answers list as Maya signs them, built from the two saved pages."""
+    pages = {}
+    for key, name, read, address, sha in EVENT_SOURCES:
+        paste = (EVENT_DIR / name).read_text(encoding="utf-8")
+        assert eventtext.sha256_text(paste) == sha, name
+        pages[key] = paste
+    assert EVENT_NAME in pages["overview"] and eventtext.found(pages["overview"], EVENT_DEADLINE_WORDS)
+    assert eventtext.deadline_utc(EVENT_DEADLINE_WORDS) == EVENT_DEADLINE
+    rules = [l.strip() for l in pages["rules"].splitlines()]
+    lines = []
+    for n, (name, points) in enumerate(EVENT_LINES, 1):
+        words = [l for l in rules if l.startswith(f"{name} ({points} points):")]
+        assert len(words) == 1, name
+        assert eventtext.found(pages["rules"], words[0]) and points in eventtext.points_in(words[0])
+        lines.append((f"line-maya-l{n}", "rules", str(points), name, words[0]))
+    start = rules.index("A complete submission includes:") + 1
+    stop = next(i for i in range(start, len(rules)) if rules[i].startswith("If your project uses"))
+    overview = [l.strip() for l in pages["overview"].splitlines()]
+    start2 = overview.index("SUBMISSION CHECKLIST") + 1
+    stop2 = overview.index("REQUIRED GITHUB TOPIC TAG")
+    taken = [("rules", rules[i]) for i in range(start, stop)]
+    taken += [("overview", eventtext.clean_item(l)) for l in overview[start2:stop2] if l.startswith(eventtext.BOX)]
+    assert [k for k, _ in taken].count("rules") == 5 and [k for k, _ in taken].count("overview") == 6
+    items = []
+    for n, (key, words) in enumerate(taken, 1):
+        assert eventtext.found(pages[key], words)
+        items.append((f"item-maya-i{n}", key, words))
+    sources = [(k, read, sha, address) for k, _name, read, address, sha in EVENT_SOURCES]
+    ev = event.build_event("maya", "maya", EVENT_ID, EVENT_NAME, sources, lines, items,
+                           deadline=EVENT_DEADLINE, deadline_words=EVENT_DEADLINE_WORDS)
+    line_id = {name: lid for lid, _k, _p, name, _w in lines}
+    marks = [(_cid(c), line_id[name]) for c, name in LINE_MARKS]
+    for step, key, begins in ITEM_MARKS:
+        hit = [iid for iid, k, words in items if k == key and words.startswith(begins)]
+        assert len(hit) == 1, (key, begins)
+        marks.append((step, hit[0]))
+    return ev, event.build_answers("maya", "maya", ANSWERS_ID, "idea-maya-shiftapp", EVENT_ID, marks)
+
+
 def _cid(choice: str, copy: str = "maya") -> str:
     return f"choice-{copy}-{choice.replace('-', '')}"
 
@@ -339,6 +409,13 @@ def build(work: Path, target: Path) -> Path:
             for path in paths:
                 file_id = s.do("priya", {"action": "add_if_absent", "kind": "File", "fields": {"path": path}})
                 s.do("priya", {"action": "add_link", "link": "CHANGED", "from_id": work_id, "to_id": file_id})
+            s.swap()
+            # 11:27:00 Maya signs the event, read from the two saved pages; 11:28:00 she signs her marks
+            ev, answers = event_statements()
+            s.at(EVENT_AT)
+            s.sign_demo(ev)
+            s.at(ANSWERS_AT)
+            s.sign_demo(answers)
             s.swap()
     finally:
         s.close()

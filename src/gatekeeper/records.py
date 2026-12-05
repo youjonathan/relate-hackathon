@@ -12,7 +12,7 @@ import json
 import re
 from pathlib import Path
 
-from . import actions, keys, schema
+from . import actions, keys, kindsupgrade, schema
 from .slips import HELPER_NAME, OWNER
 
 _AT = re.compile(r"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z")
@@ -106,12 +106,19 @@ def parse_record(obj) -> dict:
     check_seen(obj["seen"], obj["copy"])
     act = obj["action"]
     is_settle = isinstance(act, dict) and act.get("action") == "settle_clash"
-    if obj["helper"] == OWNER and not is_settle:
-        raise RecordError("a record signed as owner must be a settle_clash")
+    is_upgrade_ = isinstance(act, dict) and act.get("action") == kindsupgrade.ACTION
+    if obj["helper"] == OWNER and not (is_settle or is_upgrade_):
+        raise RecordError("a record signed as owner must be a settle_clash or an upgrade_kinds")
     if is_settle:
         if obj["helper"] != OWNER:
             raise RecordError("only the owner can settle a clash")
         check_settlement(act)
+        return obj
+    if is_upgrade_:
+        if obj["helper"] != OWNER:
+            raise RecordError("only the owner can upgrade the kinds")
+        if (why := kindsupgrade.shape_problem(act)) is not None:
+            raise RecordError(why)
         return obj
     try:
         actions.from_dict(act)
@@ -167,6 +174,14 @@ def is_settlement(record) -> bool:
     """True for a record whose action is a settle_clash (shape is checked by parse_record)."""
     try:
         return record["action"]["action"] == "settle_clash"
+    except (TypeError, KeyError):
+        return False
+
+
+def is_upgrade(record) -> bool:
+    """True for a record whose action is an upgrade_kinds (shape is checked by parse_record)."""
+    try:
+        return record["action"]["action"] == kindsupgrade.ACTION
     except (TypeError, KeyError):
         return False
 

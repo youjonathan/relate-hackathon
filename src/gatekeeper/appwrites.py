@@ -19,7 +19,8 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import actions, assistant, changes, client, demo, demostate, passkeys, slips, sorting
+from . import (actions, assistant, changes, client, demo, demostate, event, eventstate, eventtext, passkeys,
+               slips, sorting)
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
 from .pagedata import PageData, PageDataError
@@ -28,8 +29,18 @@ from .store import Store
 
 FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add", "add_under",
           "product", "part_notes", "drop_reasons", "needs"}
+# a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
+# event, an answers list), not a change of mind: it is signed on the `person_statement` operation
+# and is not counted in New change's "N of M"
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
+EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items"}
+EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
+EVENT_LINE_FIELDS = {"id", "source", "name", "points", "words"}
+EVENT_ITEM_FIELDS = {"id", "source", "words"}
+SOURCE_KEY = re.compile(r"[a-z0-9]{1,20}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 PREVIEW_WAIT = 20.0
 SIGN_WAIT = 60.0
 SUGGESTION_ID = re.compile(r"suggestion-\d{14}-[0-9a-f]{8}")
@@ -59,7 +70,8 @@ class Draft:
 
 @dataclass(frozen=True)
 class DemoDraft:
-    """A saved, unsigned demo statement: demo steps (`demo-...`) or a run (`run-...`)."""
+    """A saved, unsigned person statement: demo steps (`demo-...`), a run (`run-...`), an event
+    (`event-...`) or an answers list (`answers-...`)."""
     id: str
     text: str
     statement: demo.Statement
@@ -178,7 +190,7 @@ class AppWrites:
         return draft
 
     def _demo_draft(self, draft_id: str) -> DemoDraft:
-        path = self._draft_path(draft_id, ("demo-", "run-"))
+        path = self._draft_path(draft_id, PERSON_DRAFTS)
         if not path.is_file():
             raise WriteError(404, "there is no such draft")
         try:
@@ -188,14 +200,14 @@ class AppWrites:
                 raise ValueError
             st = demo.parse_statement(text)
         except (OSError, ValueError, KeyError, TypeError, changes.ChangeError):
-            raise WriteError(422, "the draft file cannot be read as a demo statement") from None
+            raise WriteError(422, "the draft file cannot be read as a person's statement") from None
         if st.item_id != draft_id:
-            raise WriteError(422, "the draft file's name is not its demo or run id")
+            raise WriteError(422, "the draft file's name is not its statement's id")
         return DemoDraft(draft_id, text, st)
 
     def _signable(self, draft_id: str) -> Draft | DemoDraft:
         """A change draft or a demo draft, whichever the id names."""
-        if isinstance(draft_id, str) and draft_id.startswith(("demo-", "run-")):
+        if isinstance(draft_id, str) and draft_id.startswith(PERSON_DRAFTS):
             return self._demo_draft(draft_id)
         return self._draft(draft_id)
 
@@ -204,7 +216,7 @@ class AppWrites:
     def list_drafts(self) -> tuple[int, dict]:
         folder = self.root / "drafts"
         files = sorted(p for p in folder.glob("*.json")
-                       if not p.name.startswith(("demo-", "run-"))) if folder.is_dir() else []
+                       if not p.name.startswith(PERSON_DRAFTS)) if folder.is_dir() else []
         out = []
         for path in files:
             try:
@@ -324,10 +336,10 @@ class AppWrites:
     # ---- preview, confirm, sign ----------------------------------------------------------
 
     def preview(self, draft_id: str) -> tuple[int, dict]:
-        if isinstance(draft_id, str) and draft_id.startswith(("demo-", "run-")):
+        if isinstance(draft_id, str) and draft_id.startswith(PERSON_DRAFTS):
             self._demo_draft(draft_id)
-            raise WriteError(422, "a demo draft has no preview; it is checked when the passkey "
-                                  "is asked for")
+            raise WriteError(422, "a demo, event or answers draft has no preview; it is checked "
+                                  "when the passkey is asked for")
         draft = self._draft(draft_id)
         answer = self._call({"op": "preview", "statement": draft.text}, PREVIEW_WAIT)
         if not answer.get("ok"):
@@ -444,15 +456,18 @@ class AppWrites:
         def ask():
             reader = demostate.Reader(self.data.conn)
             the_idea = self._idea_of(reader, idea)
+            # the deadline line is always here, with or without a demo: the event's when one is signed
+            clock = demostate.deadline_line(None, None, demostate.event_deadline(reader))
             if the_idea is None:
-                return {"ok": True, "idea": None, "demo": None, "parts": [], "person": self.person}
+                return {"ok": True, "idea": None, "demo": None, "parts": [], "person": self.person,
+                        "deadline": clock}
             versions = [r["id"] for r in reader(demostate.IDEA_VERSIONS, {"i": the_idea})]
             parts = {}
             for v in versions:
                 parts.update({c: f["title"] for c, f in sorting.live_under(reader, v)[0].items()})
             out = {"ok": True, "idea": the_idea, "demo": None,
                    "parts": [{"id": c, "title": t} for c, t in sorted(parts.items())],
-                   "person": self.person}
+                   "person": self.person, "deadline": clock}
             if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": the_idea})) is not None:
                 out["demo"] = demostate.demo_and_cut(
                     reader, self.root / "changes.jsonl", the_idea, project=self.project)["state"]
@@ -548,6 +563,288 @@ class AppWrites:
         item_id, text = self._demo_text(build)
         self._save_demo_draft(text, item_id)
         return 201, {"ok": True, "id": item_id, "statement": text,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
+
+    # ---- the event (docs/event-screen.md, docs/event.md) ---------------------------------------
+    # An event draft is checked word for word against the pasted pages before anything is saved;
+    # the pastes go to `sources/<sha256>.txt` and the unsigned statement to `drafts/`.
+
+    def _check_text(self, text: str) -> None:
+        """Ask `up` whether a person's statement fits, before any passkey is asked for (409)."""
+        self._check_demo(DemoDraft("", text, None))
+
+    def _source_text(self, key: str, raw: dict) -> str:
+        """The page a source entry stands for: its paste, or the paste saved earlier under its sha256."""
+        paste, sha = raw.get("paste"), raw.get("sha256")
+        if (paste is None) == (sha is None):
+            raise WriteError(400, f"source {key} gives either paste or sha256, not both and not neither")
+        if paste is not None:
+            if not isinstance(paste, str):
+                raise WriteError(400, f"the paste of source {key} must be text")
+            if assistant._broken(paste):
+                raise WriteError(422, "The pasted text holds a broken character.")
+            paste = paste.strip()
+            if not paste:
+                raise WriteError(422, f"the page pasted for source {key} is empty")
+            if len(paste) > eventtext.PASTE_MAX:
+                raise WriteError(422, f"the page pasted for source {key} is longer than "
+                                      f"{eventtext.PASTE_MAX:,} characters")
+            return paste
+        if not isinstance(sha, str) or not SHA256.fullmatch(sha):
+            raise WriteError(400, f"the sha256 of source {key} must be 64 lowercase hex characters")
+        try:
+            text = (self.root / "sources" / f"{sha}.txt").read_text(encoding="utf-8")
+        except OSError:
+            text = None
+        if text is None or eventtext.sha256_text(text) != sha:
+            raise WriteError(422, f"the page for source {key} is not saved on this laptop: paste it again")
+        return text
+
+    def _save_source(self, sha: str, text: str) -> None:
+        folder = self.root / "sources"
+        final = folder / f"{sha}.txt"
+        if final.is_file():
+            return
+        tmp = folder / f".{sha}.{secrets.token_hex(4)}.tmp"
+        try:
+            folder.mkdir(exist_ok=True)
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, final)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise WriteError(500, "the pasted page could not be written to the sources folder") from None
+
+    @staticmethod
+    def _shown(words: str) -> str:
+        words = eventtext.normal(words)
+        return words if len(words) <= 80 else words[:80].rstrip() + "…"
+
+    def make_event_suggestion(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/event/suggest`: the assistant's suggestion for one pasted page, on the person's own key."""
+        person = self._need_person()
+        if set(body) != {"source", "paste"}:
+            raise WriteError(400, "give exactly source (the page's key) and paste, each as text")
+        key, paste = body["source"], body["paste"]
+        if not isinstance(key, str) or not isinstance(paste, str):
+            raise WriteError(400, "give exactly source (the page's key) and paste, each as text")
+        if not SOURCE_KEY.fullmatch(key):
+            raise WriteError(422, "a source key is 1 to 20 lowercase letters or digits")
+        if assistant._key() == "":
+            raise WriteError(503, assistant.NEEDS_KEY)
+        try:
+            rec = assistant.begin_event(self.root, paste, person)
+        except assistant.EventBusy as e:
+            raise WriteError(429, str(e)) from None
+        except assistant.SuggestionError as e:
+            why = str(e)
+            if "ANTHROPIC_API_KEY" in why:
+                raise WriteError(503, why) from None
+            raise WriteError(413 if "longer than" in why else 422, why) from None
+        threading.Thread(target=self._finish_event_suggestion, args=(rec,), daemon=True).start()
+        return 202, {"ok": True, "id": rec["id"], "source": key, "status": "writing"}
+
+    def _finish_event_suggestion(self, rec: dict) -> None:
+        """The background call of an event suggestion; `assistant.finish_event` saves the end state."""
+        try:
+            assistant.finish_event(self.root, rec)
+        except Exception as e:  # the record stays "writing" on disk and is read as failed (STOPPED)
+            print(f"event suggestion {rec['id']} could not be saved: {type(e).__name__}", flush=True)
+
+    def get_event_suggestion(self, suggestion_id: str) -> tuple[int, dict]:
+        """`GET /api/event/suggest/<id>`: 200 `{"ok", "id", "status": "writing"}` while the call runs; 200 with
+        the suggestion (as the screen fills rows from it) when ready; 200 with status "failed" and the plain reason when it failed."""
+        path = self._suggestion_path(suggestion_id)
+        if not path.is_file():
+            raise WriteError(404, "there is no such suggestion")
+        rec = self._read_suggestion(path)
+        if rec.get("kind") != "event":
+            raise WriteError(404, "there is no such suggestion")
+        if rec.get("status") == "writing":
+            return 200, {"ok": True, "id": rec["id"], "status": "writing"}
+        if rec.get("status") != "ready":
+            return 200, {"ok": True, "id": rec["id"], "status": "failed",
+                         "reason": str(rec.get("reason", "the suggestion could not be written"))}
+        s = rec["suggestion"]
+        return 200, {"ok": True, "id": rec["id"], "status": "ready", "sha256": rec["pasted_sha256"],
+                     "name": s["name"], "deadline": s["deadline"],
+                     "lines": [{"name": x["name"], "points": x["points"], "words": x["sentence"]}
+                               for x in s["scoring"]],
+                     "items": [{"words": x["words"]} for x in s["items"]], "left_out": s["left_out"],
+                     "note": "a suggestion is not a team record; check every line against the page "
+                             "before signing"}
+
+    def make_event_draft(self, body: dict) -> tuple[int, dict]:
+        person = self._need_person()
+        unknown = sorted(set(body) - EVENT_DRAFT_FIELDS)
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are "
+                                  + ", ".join(sorted(EVENT_DRAFT_FIELDS)))
+        name = _text(body, "name")
+        words = _text(body, "deadline_words", "")
+        deadline = _text(body, "deadline", "")
+
+        def rows(field, allowed, low, high):
+            raw = body.get(field)
+            if not isinstance(raw, list) or not low <= len(raw) <= high \
+                    or not all(isinstance(e, dict) for e in raw):
+                raise WriteError(400, f"{field} must be a list of {low} to {high} entries, each an object")
+            for e in raw:
+                extra = sorted(set(e) - allowed)
+                if extra:
+                    raise WriteError(400, f"unknown field {extra[0]!r} in an entry of {field}; the fields are "
+                                          + ", ".join(sorted(allowed)))
+            return raw
+        raw_sources = rows("sources", EVENT_SOURCE_FIELDS, 1, event.MAX_SOURCES)
+        raw_lines = rows("lines", EVENT_LINE_FIELDS, 0, eventtext.LINES_MAX)
+        raw_items = rows("items", EVENT_ITEM_FIELDS, 0, eventtext.ITEMS_MAX)
+
+        pastes: dict[str, str] = {}   # source key -> the page
+        sources = []
+        for raw in raw_sources:
+            key = _text(raw, "key")
+            if not SOURCE_KEY.fullmatch(key):
+                raise WriteError(422, "a source key is 1 to 20 lowercase letters or digits")
+            if key in pastes:
+                raise WriteError(422, f"source key {key} is used twice")
+            pastes[key] = self._source_text(key, raw)
+            sources.append((key, _text(raw, "read"), eventtext.sha256_text(pastes[key]), _text(raw, "address", "")))
+
+        def on_page(source, text, what):
+            if source not in pastes:
+                raise WriteError(422, f"{what} names source {source!r}, which is not one of the pages given")
+            if not eventtext.found(pastes[source], text):
+                raise WriteError(422, f"{what}: not in the page: {self._shown(text)}")
+
+        if not eventtext.name_ok(name):
+            raise WriteError(422, f"the event's name is one line of 1 to {eventtext.NAME_MAX} characters "
+                                  "with no bar")
+        if not any(eventtext.found(p, name) for p in pastes.values()):
+            raise WriteError(422, f"the event's name: not in the page: {self._shown(name)}")
+        if words:
+            if not any(eventtext.found(p, words) for p in pastes.values()):
+                raise WriteError(422, f"the deadline's words: not in the page: {self._shown(words)}")
+            read = eventtext.deadline_utc(words)
+            if deadline and read and deadline != read:
+                raise WriteError(422, f"the deadline's UTC time ({deadline}) is not the time its words give "
+                                      f"({read}): clear the UTC time and the page will read the words")
+            if not deadline:
+                deadline = read or ""
+                if not deadline:
+                    raise WriteError(422, "type the deadline as a UTC time: this page could not read "
+                                          f"{self._shown(words)} with certainty")
+
+        lines = []
+        for n, e in enumerate(raw_lines, 1):
+            what = f"scoring line {n}"
+            lwords, lname, source = _text(e, "words"), _text(e, "name"), _text(e, "source")
+            points = e.get("points")
+            if isinstance(points, int) and not isinstance(points, bool):
+                points = str(points)
+            if not isinstance(points, str):
+                raise WriteError(400, f"the points of {what} must be a number or text")
+            on_page(source, lwords, what)
+            if not eventtext.name_ok(lname) or eventtext.normal(lname) not in eventtext.normal(lwords):
+                raise WriteError(422, f"{what}: its name is not inside its words: {self._shown(lname)}")
+            if not re.fullmatch(r"[1-9]\d{0,3}", points) or int(points) not in eventtext.points_in(lwords):
+                raise WriteError(422, f"{what}: its points ({self._shown(points)}) are not a number in its words")
+            lines.append([e.get("id"), source, points, lname, lwords])
+        items = []
+        for n, e in enumerate(raw_items, 1):
+            what = f"required item {n}"
+            source = _text(e, "source")
+            iwords = eventtext.clean_item(_text(e, "words"))
+            on_page(source, iwords, what)
+            items.append([e.get("id"), source, iwords])
+        for row in lines + items:
+            if row[0] is not None and not isinstance(row[0], str):
+                raise WriteError(400, "an id must be text")
+
+        copy_name = self.copy.name
+
+        def build(reader):
+            current = demo.pick_current(reader(event.CURRENT_EVENTS))
+            now = eventstate.read_event(reader, current) if current else None
+            held_lines = {l["id"]: l for l in (now["lines"] if now else [])}
+            held_items = {i["id"]: i for i in (now["items"] if now else [])}
+            out_lines, out_items = [], []
+            for n, (lid, source, points, lname, lwords) in enumerate(lines, 1):
+                if lid is None:
+                    lid = actions.new_item_id("Line", copy_name)
+                else:
+                    h = held_lines.get(lid)
+                    if h is None:
+                        raise WriteError(422, f"scoring line {n}: {lid} is not a line of the current event; "
+                                              "leave its id out")
+                    if (h["source"], str(h["points"]), h["name"], h["words"]) != (source, points, lname, lwords):
+                        lid = actions.new_item_id("Line", copy_name)
+                out_lines.append((lid, source, points, lname, lwords))
+            for n, (iid, source, iwords) in enumerate(items, 1):
+                if iid is None:
+                    iid = actions.new_item_id("Item", copy_name)
+                else:
+                    h = held_items.get(iid)
+                    if h is None:
+                        raise WriteError(422, f"required item {n}: {iid} is not an item of the current "
+                                              "event; leave its id out")
+                    if (h["source"], h["words"]) != (source, iwords):
+                        iid = actions.new_item_id("Item", copy_name)
+                out_items.append((iid, source, iwords))
+            try:
+                return event.build_event(person, copy_name, actions.new_item_id("Event", copy_name), name,
+                                         sources, out_lines, out_items, replaces=current or "",
+                                         deadline=deadline, deadline_words=words)
+            except changes.ChangeError as e:  # a DemoError is one
+                raise WriteError(422, str(e)) from None
+        text = self._read_with(build)
+        st = event.parse_event(text)
+        self._check_text(text)
+        for key, _, sha, _ in sources:
+            self._save_source(sha, pastes[key])
+        self._save_demo_draft(text, st.event)
+        return 201, {"ok": True, "id": st.event, "statement": text, "deadline": st.deadline,
+                     "deadline_words": st.deadline_words,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
+
+    def _read_with(self, build):
+        """Run `build(reader)` on the read-only connection; plain 503 when it cannot answer."""
+        try:
+            return self.data._read(lambda: build(demostate.Reader(self.data.conn)))
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+
+    def make_answers_draft(self, body: dict) -> tuple[int, dict]:
+        person = self._need_person()
+        if "marks" not in body or set(body) - {"marks", "idea"}:
+            raise WriteError(400, "give marks, a list of [thing id, target id] pairs, and optionally idea")
+        marks = _tuples(body["marks"], "marks", 2, 2, "[thing id, target id] pairs")
+        asked = body.get("idea")
+        if asked is not None and not isinstance(asked, str):
+            raise WriteError(400, "idea must be an idea's id as text")
+        copy_name = self.copy.name
+
+        def build(reader):
+            try:
+                idea = eventstate.resolve_idea(reader, asked)
+            except eventstate.EventStateError as e:
+                raise WriteError(e.status, str(e)) from None
+            if idea is None:
+                raise WriteError(409, "this copy has no idea yet, so nothing can be marked")
+            current = demo.pick_current(reader(event.CURRENT_EVENTS))
+            if current is None:
+                raise WriteError(409, "no event is signed yet, so there is nothing to mark; set the event first")
+            replaces = demo.pick_current(reader(event.CURRENT_ANSWERS, {"i": idea})) or ""
+            try:
+                return event.build_answers(person, copy_name, actions.new_item_id("Answers", copy_name),
+                                           idea, current, [tuple(m) for m in marks], replaces)
+            except changes.ChangeError as e:
+                raise WriteError(422, str(e)) from None
+        text = self._read_with(build)
+        st = event.parse_answers(text)
+        self._check_text(text)
+        self._save_demo_draft(text, st.answers)
+        return 201, {"ok": True, "id": st.answers, "statement": text,
                      "note": "a draft is not a team record; it is saved unsigned in the copy's "
                              "drafts folder"}
 
@@ -662,6 +959,7 @@ class AppWrites:
         # saved its end state, so a file read after the answer is never older than the answer.
         with self._lock:
             was_running = path.stem in self._writing
+        was_running = was_running or assistant.event_running(path.stem)
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(record, dict) or record.get("id") != path.stem:

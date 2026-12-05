@@ -7,10 +7,11 @@ It plays demo/sessions/example into a new folder under $TMPDIR, serves the playe
 page server (--person maya) and takes 1440 x 900 pictures in headless Chromium (time zone UTC) of
 Product, Product with a part pressed, a change's page, AI helpers, Graph and Notes, 48 seconds after
 Maya signed version 2 (theo-codex-1 not yet heard). A second play that holds only version 1 gives
-Product before the change. A third play holds every record (the demo story, 11:20 to 11:26) and gives
-the Demo screen (demo.png) and New change's review of a drafted cut that breaks a demo step
-(newchange-breaks.png); its page server reads the demo against the example's clock, 11:30:00, so
-the deadline line is the same on every run. It writes stills.log beside the pictures. Everything it starts is stopped
+Product before the change. A third play holds every record (the demo story, 11:20 to 11:26, and the event
+with its marks, 11:27 and 11:28) and gives the Demo screen (demo.png), the Event screen's read view (event.png),
+Product with the event's lines at its top (product-event.png) and New change's review of a drafted cut that
+breaks a demo step (newchange-breaks.png); its page server reads the demo and the event against the example's
+clock, 11:30:00, so the deadline line is the same on every run. It writes stills.log beside the pictures. Everything it starts is stopped
 by process id, also on Ctrl-C (tools/screen-stills/README.md).
 """
 import argparse
@@ -252,7 +253,7 @@ def run(args):
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
-    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "newchange-breaks"]
+    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "event", "product-event", "newchange-breaks"]
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         exe, why = pick_browser(pw, args.browser)
@@ -339,6 +340,8 @@ def run(args):
                 raise Failure("The gatekeeper (up) stopped early: " + open(os.path.join(folder3, "up.log")).read()[-300:])
             context, page = new_page(port3)
             take(page, out, "demo", "#/demo", {"sel": [".dm-step"]}, port3, errors)
+            take(page, out, "event", "#/event", {"sel": [".ev-row[data-line]", ".ev-row[data-item]"]}, port3, errors)
+            take(page, out, "product-event", "#/product", {"sel": [".pr-lists", ".pr-evl"]}, port3, errors)
             # a cut drafted, never signed: Dashboard dropped, the review step open (nothing is sent but the draft)
             page.evaluate("(h) => { location.hash = h; }", "#/new")
             settled(page, {"sel": ['[data-nw="drop"]']}, "new (for the cut)")
