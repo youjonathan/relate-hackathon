@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 350,
-  "next_rel_id": 754,
-  "checkpoint_lsn": 260,
-  "commit_ts": 260,
+  "next_node_id": 353,
+  "next_rel_id": 756,
+  "checkpoint_lsn": 261,
+  "commit_ts": 261,
   "node_parts": [
     {
-      "path": "nodes/0-262144-a355ca893adee691021b421ca7799143.parquet",
+      "path": "nodes/0-262144-9c6b2fc5818981625b1397b4de5db847.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 350,
-      "bytes": 24675
+      "rows": 353,
+      "bytes": 24747
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-1a92f7fbc656708b8b6c9f0d3bad2aac.parquet",
+      "path": "relationships/0-262144-f77a8e4515180b99d54245df2667211c.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 754,
-      "bytes": 9884
+      "rows": 756,
+      "bytes": 9905
     }
   ],
-  "bytes_per_node": 70.5,
-  "bytes_per_rel": 13.108753315649867,
+  "bytes_per_node": 70.10481586402267,
+  "bytes_per_rel": 13.101851851851851,
   "codec": "parquet",
   "indexes": [
     {
@@ -119,6 +119,11 @@
     {
       "name": "item_id_Mark",
       "label": "Mark",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Overturn",
+      "label": "Overturn",
       "property": "id"
     },
     {
@@ -413,6 +418,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Overturn": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Overturn"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Person": {
         "kind": "Range",
         "relationship": false,
@@ -577,6 +593,7 @@
       "item_id_Kind": {},
       "item_id_LineKinds": {},
       "item_id_Mark": {},
+      "item_id_Overturn": {},
       "item_id_Person": {},
       "item_id_Refusal": {},
       "item_id_RequiredItem": {},
