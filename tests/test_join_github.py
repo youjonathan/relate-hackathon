@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import client, copy as copy_mod, githubkeys, join, keys, passkeys, start
+from gatekeeper import client, copy as copy_mod, githubkeys, hooks, join, keys, launcher, passkeys, start
 from gatekeeper.changes import build_statement
 from gatekeeper.copy import Copy
 from test_githubkeys import StandIn, fake_gh, new_ssh_key
@@ -197,12 +197,15 @@ def test_a_github_person_joins_with_her_own_mac_signs_through_her_own_up_and_a_s
     assert any(e["record"]["action"].get("github_sig") == sig for e in got), got
 
     # each command a second time changes nothing
-    settings = (world.joiner_project / ".claude" / "settings.local.json").read_text()
+    settings = (world.joiner_project / hooks.SHARED_SETTINGS).read_text()   # the shared file; the kit file is this clone's own
+    kit_file = hooks.common_dir(world.joiner_project) / launcher.KIT_NAME
+    assert kit_file.is_file() and (world.joiner_project / hooks.LAUNCHER_PATH).is_file()
     watched = lambda: {"owner slips": tree(world.oh.copy / "slips"), "owner shared slips": tree(world.oh.shared / "slips"),
                        "join.json": (world.oh.root / "join.json").read_bytes(),
                        "joiner slips": tree(world.jh.copy / "slips"), "joiner keys": tree(world.jh.copy / "keys"),
                        "joiner request": world.request_path(world.jh).read_bytes(),
-                       "joiner join.json": (world.jh.root / "join.json").read_bytes(), "settings": settings}
+                       "joiner join.json": (world.jh.root / "join.json").read_bytes(), "settings": settings,
+                       "launcher": (world.joiner_project / hooks.LAUNCHER_PATH).read_bytes(), "kit file": kit_file.read_bytes()}
     before = watched()
     again = world.invite()
     code_, out = again.finish(timeout=60)   # a prompt would hang here: nobody types
