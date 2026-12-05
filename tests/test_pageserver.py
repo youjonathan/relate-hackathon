@@ -187,7 +187,7 @@ def test_the_root_is_the_page(server):
     _, port, _ = server
     status, headers, body = call_full(port, "/")
     assert status == 200 and headers["content-type"] == "text/html; charset=utf-8"
-    assert body == (APP / "index.html").read_bytes()
+    assert body == (APP / "index.html").read_bytes().replace(b"{{DISPLAY_NAME}}", b"All-Nighter")
     assert call_full(port, "/app/index.html")[2] == body
 
 
@@ -197,7 +197,8 @@ def test_each_static_file_answers_with_its_type(server):
         status, headers, body = call_full(port, f"/app/{name}")
         assert status == 200, name
         assert headers["content-type"] == f"{kind}; charset=utf-8", name
-        assert body == (APP / name).read_bytes(), name
+        want = (APP / name).read_bytes()
+        assert body == (want.replace(b"{{DISPLAY_NAME}}", b"All-Nighter") if name == "index.html" else want), name
         assert headers["cache-control"] == "no-store", name
     # bloom.js is in the table; it answers when the file is there and is 404 when it is not
     status, headers, _ = call_full(port, "/app/bloom.js")

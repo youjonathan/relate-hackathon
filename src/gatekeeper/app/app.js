@@ -551,6 +551,11 @@
       '<span class="cnt">' + count + '</span></div>';
   }
 
+  function displayName() {   // the product's name as the page server wrote it into the page (name.py's DISPLAY_NAME)
+    var m = document.querySelector && document.querySelector('meta[name="display-name"]');
+    return m && m.getAttribute('content') || '';
+  }
+
   function sidebarHtml(ctx, nav) {
     var ver = ctx.ver;
     var idea = ver && ver.idea ? ver.idea : '';
@@ -586,7 +591,7 @@
         '<span class="st">you</span></div>';
     }
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
-      '</span><span>Relate</span></div>';
+      '</span><span>' + esc(displayName()) + '</span></div>';
     h += '<div class="foot inert"><span>Show me around</span></div>';
     h += '<div class="foot inert"><span>Command menu</span><kbd>⌘</kbd><kbd>K</kbd></div>';
     return h;

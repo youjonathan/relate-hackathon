@@ -479,4 +479,4 @@ def test_a_long_line_cannot_widen_the_table():
     css = open("src/gatekeeper/app/screen-helpers.css", encoding="utf-8").read()
     rule = re.search(r"\.hp-said\{([^}]*)\}", css).group(1)
     assert "contain:inline-size" in rule
-    assert "white-space:nowrap" in rule and "text-overflow:ellipsis" in rule and "overflow:hidden" in rule
+    assert "-webkit-line-clamp:2" in rule and "overflow:hidden" in rule and "white-space:nowrap" not in rule   # two lines, then cut

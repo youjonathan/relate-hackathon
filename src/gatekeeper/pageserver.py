@@ -12,6 +12,7 @@ prints one line per request and shuts the Relate server down on Ctrl-C and on ex
 """
 
 import argparse
+import html
 import json
 import os
 import signal
@@ -21,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import slips
+from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
 from .crewwrites import CrewWrites
 from .eventstate import EventStateError
@@ -101,6 +103,8 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             self._json(404, {"ok": False, "reason": "not found"})
             return
+        if name == "index.html":   # the display name comes from name.py, the one place it lives
+            body = body.replace(b"{{DISPLAY_NAME}}", html.escape(DISPLAY_NAME).encode("utf-8"))
         self._send(200, body, kind, extra={"Content-Security-Policy": PAGE_POLICY})
 
     def _json(self, code: int, obj, extra: dict | None = None) -> None:
