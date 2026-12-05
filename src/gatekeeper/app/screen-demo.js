@@ -153,15 +153,15 @@
     if (!r || r.step !== st.id) return '';
     var h = '<div class="dm-run">';
     if (r.passkey) {
-      h += '<div class="s12 t2">You have no admitted passkey on this page, so nothing can be signed yet. ' +
-        'Make one in New change; this step stays as it is.</div>' +
-        '<div class="acts"><span class="btn sm" data-go="#/new">Open New change</span><span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
+      var w = App.signWords();
+      h += '<div class="s12 t2">' + esc(w.none) + (w.desktop || w.github ? ' This step stays as it is.' : ' Make one in New change; this step stays as it is.') + '</div>' +
+        '<div class="acts">' + (w.desktop || w.github ? '' : '<span class="btn sm" data-go="#/new">Open New change</span>') + '<span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
     } else if (r.done) {
       h += '<div class="acts"><span class="dot go"></span><span class="s12 t2">Signed. This step shows Worked after the next read, in a few seconds.</span>' +
         '<span class="grow"></span><span class="btn sm ghost" data-dm="run-cancel">Close</span></div>';
     } else if (r.draft) {
       var p = parseRun(r.draft.statement, st);
-      h += '<div class="s12 t2">Your passkey will sign exactly this text.</div>';
+      h += '<div class="s12 t2">' + esc(App.signWords().will) + '.</div>';
       if (p.ok) {
         h += '<div class="dm-says"><b>' + esc(personName(p.person)) + '</b> says: “' + esc(st.text) + '” was run and it worked.</div>';
       }
@@ -233,7 +233,7 @@
 
   function passkeyReady() {   // true when this person has an admitted passkey here (or the page cannot tell)
     if (!signer()) return Promise.resolve(false);
-    return App.get('/api/passkey').then(function (a) { return !a || a.state === 'admitted'; }, function () { return true; });
+    return App.get('/api/passkey').then(function (a) { return !a || a.state === 'admitted' || a.state === 'github'; }, function () { return true; });
   }
 
   function startRun(id) {
@@ -440,10 +440,11 @@
     } else {
       h += '<div class="note dm-warn">This page could not read the statement, so nothing can be signed. The exact text is below.</div>';
     }
-    h += '<div class="s12 t2 dm-sum">Your passkey will sign exactly this text:</div><div class="dm-code">' + esc(st) + '</div>';
+    var w = App.signWords();
+    h += '<div class="s12 t2 dm-sum">' + esc(w.will) + ':</div><div class="dm-code">' + esc(st) + '</div>';
     if (ed.passkey) {
-      h += '<div class="note dm-warn">You have no admitted passkey on this page, so nothing can be signed yet. Make one in New change. ' +
-        '<span class="lk dm-link" data-go="#/new">Open New change</span></div>';
+      h += '<div class="note dm-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in New change. ' +
+        '<span class="lk dm-link" data-go="#/new">Open New change</span>') + '</div>';
     }
     if (ed.foot) h += '<div class="note dm-warn dm-foot">' + esc(ed.foot) + '</div>';
     h += '<div class="acts dm-bar"><span class="btn pri' + (ed.busy || !p ? ' off' : '') + '" data-dm="ed-sign">' + (ed.busy ? SPIN : '') +

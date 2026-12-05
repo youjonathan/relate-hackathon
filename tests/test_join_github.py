@@ -1,0 +1,358 @@
+"""`join --github` (docs/join.md, "A person who signs with GitHub"): the machine joins as itself and as a
+person who signs with a GitHub-registered key. The real `join` under a pseudo-terminal, two homes on this
+Mac (`tests/test_join.py`'s World), a stand-in GitHub on 127.0.0.1 (`RELATE_GITHUB_API`) and a fake `gh` first
+on the PATH. No test calls GitHub or sees a real token; `HOME` is a temporary folder; no port is 8770. A key
+made in a test stands for the desktop app's key (registered at the stand-in). Every process a test starts is
+stopped by its process id."""
+
+import contextlib
+import json
+import os
+import pty
+import signal
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import client, copy as copy_mod, githubkeys, join, keys, passkeys, start
+from gatekeeper.changes import build_statement
+from gatekeeper.copy import Copy
+from test_githubkeys import StandIn, fake_gh, new_ssh_key
+from test_join import (CODE_RE, JOIN, KINDS_SHA, NEW_COPY, OWNER_COPY, PASSPHRASE, TEST_FOLDERS, ENV, Run,  # noqa: F401
+                       World, answer_question, home_is_a_temporary_folder, processes_naming, received_from,  # noqa: F401
+                       tree, wait_for)
+
+LOGIN, PERSON, UID = "noor-gh", "noor", 4242
+
+
+@pytest.fixture(scope="module", autouse=True)
+def nothing_left_running_at_the_end():
+    yield
+    left = processes_naming(TEST_FOLDERS)
+    for pid, _cmd in left:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+    assert not left, f"processes of this run's test folders were left running: {left}"
+
+
+class GRun(Run):
+    """A `join` run whose environment also holds the stand-in GitHub's address and the fake `gh`'s folder."""
+
+    def __init__(self, argv, cwd, home_dir, env_extra):
+        env = {**ENV, "HOME": str(home_dir), **env_extra}
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            try:
+                os.chdir(cwd)
+                os.execve(str(JOIN), [str(JOIN), *argv], env)
+            finally:
+                os._exit(127)
+        self.seen, self.mark, self.eof = "", 0, False
+
+
+class GWorld(World):
+    def __init__(self, github, access="204"):
+        super().__init__()
+        subprocess.run(["git", "-C", str(self.owner_project), "remote", "add", "origin",
+                        "https://github.com/acme/proj.git"], check=True, capture_output=True)
+        folder = self.base / "fakebin"
+        folder.mkdir()
+        fake_gh(folder, access=access)
+        self.env = {"RELATE_GITHUB_API": github.url, "PATH": f"{folder}:{os.environ['PATH']}"}
+
+    def run(self, argv, cwd):
+        r = GRun(argv, cwd, self.fake_home, self.env)
+        self.runs.append(r)
+        return r
+
+    def gjoin(self, code, *extra, person=PERSON, login=LOGIN):
+        return self.run([code, "--home", str(self.jh.root), "--person", person, "--github", login, *extra],
+                        self.joiner_project)
+
+    def plant_github_request(self, invite, person_key=None, **over):
+        """A request with the GitHub part, as a program on the owner's machine could write it; returns the
+        helper's key id. `over` replaces any field (a bad `github` or `person_key`, say)."""
+        key_id = self.plant_request(NEW_COPY, invite)
+        path = self.request_path(name=NEW_COPY)
+        data = json.loads(path.read_text())
+        data.update(person=PERSON, github=LOGIN,
+                    person_key=person_key or keys.public_key_b64(keys.generate_keypair()[1]))
+        data.update(over)
+        join.atomic_write(path, json.dumps(data).encode())
+        return key_id
+
+
+@pytest.fixture
+def github():
+    g = StandIn()
+    try:
+        yield g
+    finally:
+        g.close()
+
+
+@pytest.fixture
+def world_of(github):
+    made = []
+
+    def make(access="204"):
+        w = GWorld(github, access)
+        made.append(w)
+        return w
+    yield make
+    for w in made:
+        w.cleanup()
+
+
+def add_user(github, minutes_ago=1):
+    private, text = new_ssh_key()
+    github.add_user(LOGIN, UID, relate_keys=[(text, minutes_ago)])
+    return private, text
+
+
+def first_change(copy_name):
+    version, idea = f"version-{copy_name}-a1", f"idea-{copy_name}-a"
+    return build_statement(PERSON, copy_name, version, idea, "volunteers use an app", "the first plan", "", (), (),
+                           [(f"choice-{copy_name}-aone", version, "One"), (f"choice-{copy_name}-atwo", version, "Two")],
+                           "Shift Match")
+
+
+def installed(copy_dir, name):
+    book, errors = copy_mod.load_slipbook(Copy.open(copy_dir))
+    assert errors == []
+    return book.current(name)
+
+
+# ---- the whole way ---------------------------------------------------------------------------------------
+
+def test_a_github_person_joins_with_her_own_mac_signs_through_her_own_up_and_a_second_run_changes_nothing(world_of, github):
+    world = world_of(access="404")
+    app_private, app_key = add_user(github)
+    world.make_owner(with_up=True)
+    inv = world.invite()
+    code = world.code_of(inv)
+
+    jn = world.gjoin(code)
+    jn.expect("Tell the owner this machine's key id: ")
+    jn.expect("Waiting for the owner to admit")
+    flat = jn.flat()
+    assert f"sign in with GitHub as {LOGIN}" in flat and "by voice, video or in person" in flat, jn.seen
+    request = json.loads(world.request_path(world.jh).read_text())
+    assert (request["person"], request["github"]) == (PERSON, LOGIN)
+    assert request["copy"] == NEW_COPY and request["helper"] == NEW_COPY + "-helper"
+    joiner_copy = Copy.open(world.jh.copy)
+    assert sorted(p.name for p in joiner_copy.keys_dir.glob("*")) == [NEW_COPY + "-helper.key", PERSON + ".key"]
+    carrier = copy_mod.load_helper_key(joiner_copy, PERSON)
+    assert request["person_key"] == keys.public_key_b64(carrier.public_key())
+    assert request["person_key"] != request["key"]
+
+    world.carry()
+    answer_question(inv, request["key_id"])
+    inv.send("yes")
+    inv.expect("The key's fingerprint:")
+    inv.expect(githubkeys.key_fingerprint(app_key))
+    inv.expect("Same? (yes/no)")
+    assert "by voice, video or in person" in inv.flat() and "never from a chat or email" in inv.flat()
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code_, out = inv.finish()
+    assert code_ == 0, out
+    assert out.count("Owner key passphrase") == 1 and PASSPHRASE not in out
+    assert f"GitHub says {LOGIN} cannot reach acme/proj" in " ".join(out.split())
+    slip = installed(world.oh.copy, PERSON)
+    assert slip.form == "github" and slip.is_login(LOGIN) and slip.github_id == str(UID)
+    assert slip.github_key == app_key and slip.copy == NEW_COPY and slip.github_from is None
+    assert keys.public_key_b64(slip.key) == request["person_key"] and slip.version == 1
+    helper_slip = installed(world.oh.copy, NEW_COPY + "-helper")
+    assert helper_slip is not None and not helper_slip.is_person
+    published = sorted(p.name for p in (world.oh.shared / "slips").glob("*.toml"))
+    assert len(published) == 4 and any(n.startswith(PERSON + ".v1.") for n in published)
+    assert not (Copy.open(world.oh.copy).keys_dir / (PERSON + ".key")).exists()   # the carrier key is only on her Mac
+
+    world.carry()
+    jn.expect("Ready.")
+    code_, out = jn.finish()
+    assert code_ == 0 and f"slip for {PERSON} (GitHub account {LOGIN}) is installed" in " ".join(out.split()), out
+    person_slip = installed(world.jh.copy, PERSON)
+    assert person_slip.form == "github" and person_slip.github_key == app_key and person_slip.copy == NEW_COPY
+    up_pid = start.up_pid(world.jh.copy)
+    assert up_pid is not None
+
+    # her own `up` takes a change the app's key signed; the owner's copy accepts it on arrival
+    text = first_change(NEW_COPY)
+    sig = passkeys.b64u_encode(app_private.sign(githubkeys.signed_bytes(text)))
+    answer = client.call(world.jh.copy, {"op": "change", "person": PERSON, "statement": text, "github_sig": sig},
+                         timeout=60)
+    assert answer["ok"] and answer["outcome"]["outcome"] == "accepted", answer
+
+    def arrived():
+        world.carry()
+        return received_from(world.oh.copy, NEW_COPY)
+    got = wait_for(arrived, "the signed change to arrive on the owner's copy", timeout=120, step=1.0)
+    assert any(e["record"]["action"].get("github_sig") == sig for e in got), got
+
+    # each command a second time changes nothing
+    settings = (world.joiner_project / ".claude" / "settings.local.json").read_text()
+    watched = lambda: {"owner slips": tree(world.oh.copy / "slips"), "owner shared slips": tree(world.oh.shared / "slips"),
+                       "join.json": (world.oh.root / "join.json").read_bytes(),
+                       "joiner slips": tree(world.jh.copy / "slips"), "joiner keys": tree(world.jh.copy / "keys"),
+                       "joiner request": world.request_path(world.jh).read_bytes(),
+                       "joiner join.json": (world.jh.root / "join.json").read_bytes(), "settings": settings}
+    before = watched()
+    again = world.invite()
+    code_, out = again.finish(timeout=60)   # a prompt would hang here: nobody types
+    assert code_ == 0 and "already admitted" in " ".join(out.split()) and "passphrase" not in out.lower(), out
+    code_, out = world.gjoin(code).finish(timeout=120)
+    assert code_ == 0 and "Ready." in out and "Started up" not in out and f"process id {up_pid}" in out, out
+    assert start.up_pid(world.jh.copy) == up_pid
+    assert watched() == before
+
+
+# ---- the owner's questions -------------------------------------------------------------------------------
+
+def test_a_no_to_the_fingerprint_signs_nothing(world_of, github):
+    world = world_of()
+    add_user(github)
+    world.make_owner()
+    inv = world.invite()
+    invite = world.code_of(inv).split(".")[4]
+    key_id = world.plant_github_request(invite)
+    answer_question(inv, key_id)
+    inv.send("yes")
+    inv.expect("Same? (yes/no)")
+    inv.send("no")
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "Nothing was admitted" in out and "Owner key passphrase" not in out
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name or PERSON in p.name]
+    assert not [p for p in (world.oh.shared / "slips").glob("*") if NEW_COPY in p.name or PERSON in p.name]
+    assert json.loads((world.oh.root / "join.json").read_text())["invites"][NEW_COPY]["admitted"] is False
+
+
+def test_no_relate_key_in_thirty_minutes_refuses_plainly(world_of, github):
+    world = world_of()
+    add_user(github, minutes_ago=120)
+    world.make_owner()
+    inv = world.invite()
+    invite = world.code_of(inv).split(".")[4]
+    world.plant_github_request(invite)
+    answer_question(inv)
+    inv.send("yes")
+    code, out = inv.finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and "was made in the last 30 minutes" in flat and "Traceback" not in out, out
+    assert "Same?" not in out and "Owner key passphrase" not in out
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name or PERSON in p.name]
+
+
+def test_github_that_cannot_be_read_refuses_plainly(world_of, github):
+    world = world_of()
+    add_user(github)
+    github.fail["/users"] = 503
+    world.make_owner()
+    inv = world.invite()
+    invite = world.code_of(inv).split(".")[4]
+    world.plant_github_request(invite)
+    answer_question(inv)
+    inv.send("yes")
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "GitHub could not be read" in " ".join(out.split()) and "Traceback" not in out, out
+    assert "Owner key passphrase" not in out
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name or PERSON in p.name]
+
+
+def test_a_person_name_already_in_use_is_refused_before_anything_is_signed(world_of, github):
+    world = world_of()
+    add_user(github)
+    world.make_owner()
+    inv = world.invite()
+    invite = world.code_of(inv).split(".")[4]
+    world.plant_github_request(invite, person="maya")   # the owner's own person
+    answer_question(inv)
+    inv.send("yes")
+    code, out = inv.finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and "name maya is already used" in flat and "Traceback" not in out, out
+    assert "Same?" not in out and "Owner key passphrase" not in out
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name]
+
+
+@pytest.mark.parametrize("over, word", [
+    ({"github": "-not a login"}, "not a GitHub login"),
+    ({"github": 7}, "not all of them as text"),
+    ({"person_key": "AAAA"}, "person_key that is not usable"),
+    ({"person_key": " "}, "person_key that is not usable"),
+    ({"person": "Maya M"}, "not a name a person can have"),
+    ({"person": NEW_COPY}, "same as the copy or its helper"),
+])
+def test_a_request_with_a_bad_github_or_person_key_is_refused(world_of, github, over, word):
+    world = world_of()
+    add_user(github)
+    world.make_owner()
+    inv = world.invite("--wait-seconds", "6")
+    invite = world.code_of(inv).split(".")[4]
+    world.plant_github_request(invite, **over)
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and word in " ".join(out.split()) and "Stopped waiting" in out, out
+    assert "Does it?" not in out and "Owner key passphrase" not in out and "Traceback" not in out
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name or PERSON in p.name]
+
+
+def test_a_request_with_only_part_of_the_github_fields_is_refused(world_of, github):
+    world = world_of()
+    world.make_owner()
+    inv = world.invite("--wait-seconds", "6")
+    invite = world.code_of(inv).split(".")[4]
+    world.plant_github_request(invite)
+    path = world.request_path(name=NEW_COPY)
+    data = json.loads(path.read_text())
+    del data["person_key"]
+    join.atomic_write(path, json.dumps(data).encode())
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "some of person, person_key, github but not all" in " ".join(out.split()), out
+    assert "Does it?" not in out
+
+
+# ---- the joining side's checks ---------------------------------------------------------------------------
+
+def test_a_bad_login_stops_join_and_without_github_the_request_is_todays(world_of, github):
+    world = world_of()
+    world.public = keys.generate_keypair()[1]
+    code = join.make_code(world.public, KINDS_SHA, NEW_COPY, "ab" * 8)
+    out_code, out = world.gjoin(code, login="bad login").finish(timeout=60)
+    assert out_code == 1 and "is not a GitHub login" in " ".join(out.split()) and "Traceback" not in out
+    assert not world.jh.root.exists() or not list(world.jh.root.rglob("*.key"))
+    out_code, out = world.run([code, "--home", str(world.jh.root), "--person", "maya", "--wait-seconds", "2"],
+                              world.joiner_project).finish(timeout=60)
+    assert out_code == 1 and "Stopped waiting" in out
+    request = json.loads(world.request_path(world.jh).read_text())
+    assert not {"person", "person_key", "github"} & set(request)
+    assert sorted(p.name for p in (world.jh.copy / "keys").glob("*")) == [NEW_COPY + "-helper.key"]
+
+
+def test_key_fingerprint_picks_an_older_key_and_a_wrong_one_is_refused(world_of, github):
+    world = world_of()
+    _private, old_key = add_user(github, minutes_ago=120)
+    world.make_owner()
+    inv = world.invite("--key-fingerprint", "0000 0000 0000 0000")
+    invite = world.code_of(inv).split(".")[4]
+    world.plant_github_request(invite)
+    answer_question(inv)
+    inv.send("yes")
+    code, out = inv.finish(timeout=60)
+    assert code == 1 and "has the fingerprint 0000 0000 0000 0000" in " ".join(out.split()) and "Same?" not in out, out
+    inv = world.invite("--key-fingerprint", githubkeys.key_fingerprint(old_key))
+    world.code_of(inv)
+    answer_question(inv)
+    inv.send("yes")
+    inv.expect("The key's fingerprint:")
+    inv.expect(githubkeys.key_fingerprint(old_key))
+    inv.expect("Same? (yes/no)")
+    inv.send("yes")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code, out = inv.finish(timeout=60)
+    assert code == 0, out
+    slip = installed(world.oh.copy, PERSON)
+    assert slip.github_key == old_key
