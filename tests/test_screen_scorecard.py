@@ -128,3 +128,9 @@ def test_everything_from_the_server_is_escaped():
          line("l-use", "Usefulness", "judgment", waiting=True, question=BAD, words=BAD)]
     s = run(ans(l))["screen"]
     assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 6
+
+
+def test_a_check_that_could_not_be_read_says_so_and_never_shows_a_number():
+    l = [line("l-fn", "Functionality", "checkable", check={"id": "check-9", "given": None, "unreadable": True, "found": "x", "proof": None, "by": "crew judge", "person": "maya", "at": "2026-12-05T12:00:00Z"})]
+    t = text(block(run(ans(l))["screen"], "Functionality"))
+    assert "a check that could not be read" in t and "not checked yet" not in t and " of 20" not in t
