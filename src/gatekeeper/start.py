@@ -666,6 +666,7 @@ def person_slip_of(copy: Copy, person: str, origin: str):
     return slip
 
 
+ADMIT_PROBLEMS = (githubadmit.AdmitError, slips.SlipError, GatekeeperError, CopyError, OSError)   # one plain line each
 GITHUB_FINGERPRINT_QUESTION = ("Check it matches the key fingerprint your own desktop app shows (the app's "
                                "sign-in screen). Same? (yes/no) ")
 SWITCH_WARNING = ("Switch only after every copy of this project shows {person}'s last passkey change: a passkey "
@@ -727,24 +728,14 @@ def github_slip_job(copy: Copy, project: Path, person: str, login: str, current)
     if ask(GITHUB_FINGERPRINT_QUESTION).lower() not in ("yes", "y"):
         raise StartError("Not confirmed. Nothing was admitted.")
     warn_repo_access(user.login, project)
-    drop_unused_carrier_key(copy, person)
     try:
         plan = githubadmit.plan_github_slip(copy, person, user.login, user.id, chosen.key)
-    except (githubadmit.AdmitError, slips.SlipError, GatekeeperError) as e:
+        githubadmit.keep_new_carrier(copy, person, plan)   # kept before the slip is signed; a run stopped here is carried on from
+    except ADMIT_PROBLEMS as e:
         raise StartError(f"{e}. Nothing was changed") from None
-    if plan.new_carrier_private is not None:   # kept before the slip is signed; a run stopped here is carried on from
-        copy_mod.store_helper_key(copy, person, plan.new_carrier_private)
     if (notice := githubadmit.switch_notice(person, plan)) is not None:
         say(notice)
     return plan.text.encode("utf-8")
-
-
-def drop_unused_carrier_key(copy: Copy, person: str) -> None:
-    """A carrier key that an earlier stopped run kept for a person who has no slip yet was never
-    used by any record; it is dropped so the next run makes a fresh one."""
-    book, _errors = copy_mod.load_slipbook(copy)
-    if not book.history(person):
-        (copy.keys_dir / f"{person}.key").unlink(missing_ok=True)
 
 
 def admission_files(copy: Copy, person: str) -> list[Path]:

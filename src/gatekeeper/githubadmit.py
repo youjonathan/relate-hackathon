@@ -90,6 +90,16 @@ def carrier_rule(copy: Copy, name: str) -> Carrier:
             raise AdmitError(f"{name} has slips here but no carrier key in this copy: run this "
                              f"on {name}'s own copy, where the key is")
         return Carrier(None, copy.name, 1, False, None)
+    if not latest:
+        # a key kept by an admission that was stopped before its slip was installed: nothing
+        # signed with it was ever accepted, so the next run reuses it as version 1
+        try:
+            private = copy_mod.load_helper_key(copy, name)
+        except (copy_mod.CopyError, OSError) as e:
+            raise AdmitError(f"{e}. It is this copy's own key for {name}; nothing was changed") from None
+        if private is None:
+            return Carrier(None, copy.name, 1, False, None)
+        return Carrier(keys.public_key_b64(private.public_key()), copy.name, 1, False, None)
     current = book.current(name)
     if not latest or current is None or current.key is None or current.copy is None:
         raise AdmitError(f"{name} already has a key in this copy but no slip with a key; not "
@@ -129,6 +139,14 @@ def plan_github_slip(copy: Copy, name: str, login: str, github_id: str,
                                   carrier.version, copy.kinds, carrier.github_from)
     return SlipPlan(text, carrier.version, carrier.switching, carrier.github_from,
                     carrier.copy_name, private)
+
+
+def keep_new_carrier(copy: Copy, name: str, plan: SlipPlan) -> None:
+    """For a caller that signs the slip in memory instead of writing a file: keep the plan's new
+    carrier key (if any) in the copy's `keys/`, before the slip is signed. A run stopped after
+    this is carried on by the next run, which reuses the key (`carrier_rule`)."""
+    if plan.new_carrier_private is not None:
+        copy_mod.store_helper_key(copy, name, plan.new_carrier_private)
 
 
 def write_github_slip(copy: Copy, name: str, plan: SlipPlan, out) -> None:

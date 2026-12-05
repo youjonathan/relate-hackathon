@@ -270,3 +270,66 @@ def test_add_person_github_for_a_passkey_owner_a_no_and_a_missing_key(world, git
     code, out = r.finish()
     assert code == 0, out
     assert slip_of(world, NAME).form == "github" and slip_of(world, PERSON).form == "passkey"
+
+
+# ---- a stopped admission is carried on; a broken log is one plain line ---------------------------------------
+
+def test_start_github_stopped_after_the_key_was_kept_is_carried_on_by_the_next_run_with_the_same_key(world, github):
+    add_user(github, LOGIN, 4242)
+    env = gh_env(world, github)
+    r = first_github_run(world, env)
+    r.expect("Owner key passphrase")   # the carrier key is kept by now; the run is stopped here
+    r.abandon()
+    key_file = world.copy_dir / "keys" / f"{PERSON}.key"
+    assert key_file.exists() and slip_of(world, PERSON) is None
+    kept = key_file.read_bytes()
+    world.stop_all_naming_the_folder()
+    r = world.run(extra=["--github", LOGIN], env_extra=env)
+    r.expect("Same? (yes/no)")
+    r.send("yes")
+    r.expect("Owner key passphrase")
+    r.send(PASSPHRASE)
+    code, out = r.finish()
+    assert code == 0, out
+    slip = slip_of(world, PERSON)
+    assert slip.form == "github" and slip.version == 1 and key_file.read_bytes() == kept
+
+
+def test_add_person_github_stopped_after_the_key_was_kept_is_carried_on_with_the_same_key(world, github):
+    first_run(world, passkeys.SoftwarePasskey())
+    add_user(github, NOOR_LOGIN, 777)
+    env = gh_env(world, github)
+    r = add(world, "--github", NOOR_LOGIN, env=env)
+    r.expect("Same? (yes/no)")
+    r.send("yes")
+    r.expect("Owner key passphrase")
+    r.abandon()
+    key_file = world.copy_dir / "keys" / f"{NAME}.key"
+    assert key_file.exists() and slip_of(world, NAME) is None
+    kept = key_file.read_bytes()
+    r = add(world, "--github", NOOR_LOGIN, env=env)
+    r.expect("Same? (yes/no)")
+    r.send("yes")
+    r.expect("Owner key passphrase")
+    r.send(PASSPHRASE)
+    code, out = r.finish()
+    assert code == 0, out
+    assert slip_of(world, NAME).form == "github" and key_file.read_bytes() == kept
+
+
+def test_a_change_log_that_cannot_be_read_is_one_plain_line_not_a_traceback(world, github):
+    first_run(world, passkeys.SoftwarePasskey())
+    add_user(github, LOGIN, 4242)
+    env = gh_env(world, github)
+    code, out = world.run(args=["--stop", "--home", str(world.home)]).finish(timeout=120)
+    assert code == 0, out
+    with open(world.copy_dir / "changes.jsonl", "a", encoding="utf-8") as f:
+        f.write("this is not a record\n")
+    r = world.run(extra=["--github", LOGIN], env_extra=env)
+    r.expect("Switch maya to GitHub?")
+    r.send("yes")
+    r.expect("Same? (yes/no)")
+    r.send("yes")
+    code, out = r.finish()
+    assert code == 1 and "Traceback" not in out and "Nothing was changed" in out, out
+    assert slip_of(world, PERSON).form == "passkey"

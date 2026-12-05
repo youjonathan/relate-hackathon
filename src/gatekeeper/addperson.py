@@ -20,7 +20,7 @@ from . import copy as copy_mod, githubadmit, githubkeys, passkeys, slips
 from .copy import Copy, CopyError
 from .gatekeeper import GatekeeperError
 from .start import (REPO, AdmissionTexts, Home, StartError, ask, carrier_public_b64, check_helpers, check_person,
-                    drop_unused_carrier_key,
+                    ADMIT_PROBLEMS,
                     need_terminal, warn_repo_access,
                     check_port, check_wait_seconds, choose_admission, command_of, default_home, fresh_requests,
                     open_in_browser, pid_gone, port_is_free, project_of,
@@ -225,13 +225,11 @@ def add_github(args, saved: dict, copy: Copy, key_path: Path, name: str, slip) -
     if ask(githubadmit.FINGERPRINT_QUESTION.format(name=name)).lower() not in ("yes", "y"):
         raise AddPersonError("Not confirmed. Nothing was admitted.")
     warn_repo_access(user.login, Path(saved["project"]))
-    drop_unused_carrier_key(copy, name)
     try:
         plan = githubadmit.plan_github_slip(copy, name, user.login, user.id, chosen.key)
-    except (githubadmit.AdmitError, slips.SlipError, GatekeeperError) as e:
+        githubadmit.keep_new_carrier(copy, name, plan)
+    except ADMIT_PROBLEMS as e:
         raise AddPersonError(f"{e}; nothing was made") from None
-    if plan.new_carrier_private is not None:
-        copy_mod.store_helper_key(copy, name, plan.new_carrier_private)
     text = plan.text
     sig = sign_with_owner_key(key_path, [text.encode("utf-8")])[0]
     try:
