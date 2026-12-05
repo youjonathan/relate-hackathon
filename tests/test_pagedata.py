@@ -503,22 +503,26 @@ def data_changes(d):
         return data.changes()["changes"]
 
 
-def test_in_the_played_example_every_helper_built_its_work_before_the_change_but_one_task_after(tmp_path):
+def test_in_the_played_example_every_helper_built_its_work_before_the_change_but_two_tasks_after(tmp_path):
     """The demo story gives priya-claude-2 a second task, "Dashboard filters", taken after the
-    change and after it heard it; every other helper has its one work, built before the change."""
+    change and after it heard it; theo-codex-1 takes "Google sign-in button" after the change and
+    before it heard it; every other helper has its one work, built before the change."""
     with PageData(played_example(tmp_path)) as data:
         got = data.change("version-maya-2")
     assert len(got["helpers"]) == 5
     for h in got["helpers"]:
         assert [w["id"] for w in h["works"]] == [b["work"] for b in h["built"]]
         assert [w["title"] for w in h["works"]] == [b["title"] for b in h["built"]]
-        assert h["built_before_heard"] == 0
+        assert h["built_before_heard"] == (1 if h["id"] == "agent-theo-codex1" else 0)
         if h["id"] == "agent-priya-claude2":
             assert [(b["title"], b["label"]) for b in h["built"]] == [
                 ("Dashboard", "built before the change"), ("Dashboard filters", "built after it heard")]
+        elif h["id"] == "agent-theo-codex1":
+            assert [(b["title"], b["label"]) for b in h["built"]] == [
+                ("Google sign-in", "built before the change"), ("Google sign-in button", "built before it heard")]
         else:
             assert len(h["built"]) == 1 and h["built"][0]["label"] == "built before the change"
-    assert "all 6 pieces of work labelled" in got["coverage"]
+    assert "all 7 pieces of work labelled" in got["coverage"]
 
 
 def sign_record(seq, copy, at, seen, version="version-maya-2"):

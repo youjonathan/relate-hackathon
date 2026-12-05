@@ -10,4 +10,4 @@ Five short pages written for the saved example (`demo/sessions/make_example.py`)
 | `rival-swapshift-second-read.txt` | https://example.org/entries/swapshift | the same entry read again with different text; the newer note replaces the older |
 | `reviewer-dashboard-argument.txt` | none (the text is the source) | a reviewer's argument against the Dashboard |
 
-The script takes each page's fingerprint with `eventtext.sha256_text`, so the notes in the saved example name the exact text. The real notes in the example (about the contest itself) have no page here: their sources are the contest's own pages and the team's research files, said in `docs/example.md`.
+The script takes each page's fingerprint with `eventtext.sha256_text`, so the notes in the saved example name the exact text. The real notes in the example (about the contest itself) have no page here: their sources are the contest's own pages, said in `docs/example.md`.
