@@ -1019,8 +1019,7 @@ class Runner:
     def sign_first(self):
         say("")
         if self.args.signer == "person":
-            print_card("v1", "SIGN version 1 (the first version of the idea)")
-            say(f">>> SIGN NOW: version 1. Open the page at {self.origin}/#/new")
+            say(f"YOU: open the page at {self.origin}/#/new for the card below.")
         self.sign("v1", "SIGN version 1 (the first version of the idea)")
 
     def score(self):
