@@ -41,7 +41,11 @@ def needs_person_lines(text: str) -> list[str]:
 
 
 def helper_prompt(part: dict, version: dict, program: str, claim_command: str | None,
-                  test_command: str | None) -> str:
+                  test_command: str | None, done_when: list[str] | None = None) -> str:
+    """The prompt. `done_when` is the part's accepted checklist; when it is None the part's own
+    `done_when` entry is used (the run puts it there)."""
+    if done_when is None:
+        done_when = part.get("done_when")
     title = part.get("title") or part.get("id") or ""
     lines = [f"This is an {DISPLAY} run: nobody is watching, and the person will read what you did in the morning.", ""]
     lines.append(f"Your part of the team's plan is: {title}")
@@ -74,4 +78,16 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
         "your session: say what you chose and why. If you made anything smaller than what was asked "
         "(a feature skipped, a case not handled, a check not run), record it too, with --left-out.",
     ]
+    if done_when:
+        lines += ["", "This part is finished only when every item below is true:"]
+        lines += [f"{k}. {item}" for k, item in enumerate(done_when, 1)]
+        lines += [
+            "Before you end, check each item. In your last message write one line per item: "
+            "`DONE-WHEN <k>: PASS - <proof>` or `DONE-WHEN <k>: FAIL - <what is missing>`. "
+            "The proof is a command and its output, a file, or a test. An item with no line counts as failed."]
+    else:
+        lines += [
+            "", "This part has no 'done when' list. If you can say what must be true for it to be finished, "
+            "write it in your last message as lines of the form `DONE-WHEN DRAFT: <item>`, one per item. "
+            "A person reads the draft and accepts it or not."]
     return "\n".join(lines) + "\n"

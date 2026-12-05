@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper.overnight import claude, layout, procs, runner
+from gatekeeper.overnight import claude, donewhen, layout, procs, runner
 from gatekeeper.overnight.__main__ import main as overnight_main
 from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first, second
@@ -29,7 +29,8 @@ SIGNIN = "choice-laptop-signin"
 CALENDAR = "choice-laptop-calendar"
 
 # A stand-in `claude` that also writes one file named for its part (the real stand-in writes only what the
-# prompt names), and that can be held (STANDIN_HOLD seconds) so a helper is still running when the run stops.
+# prompt names), that can be held (STANDIN_HOLD seconds) so a helper is still running when the run stops, and
+# that adds the lines of STANDIN_RESULT_EXTRA to the end of its final result text.
 WRAPPER = f'''import os, re, runpy, sys, time
 args = sys.argv[1:]
 prompt = args[args.index("-p") + 1] if "-p" in args else ""
@@ -39,6 +40,17 @@ slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
 with open(slug + ".txt", "w") as handle:
     handle.write("work on " + title + "\\n")
 time.sleep(float(os.environ.get("STANDIN_HOLD", "0")))
+extra = os.environ.get("STANDIN_RESULT_EXTRA")
+if extra:
+    import json
+    real_write = sys.stdout.write
+    def write(text):
+        if text.startswith('{{"type": "result"'):
+            item = json.loads(text)
+            item["result"] = str(item.get("result") or "") + "\\n" + extra
+            text = json.dumps(item) + "\\n"
+        return real_write(text)
+    sys.stdout.write = write
 sys.argv = [{str(REAL_STANDIN)!r}] + args
 runpy.run_path({str(REAL_STANDIN)!r}, run_name="__main__")
 '''
@@ -408,3 +420,100 @@ def test_a_codex_helper_runs_a_part_with_the_stand_in_model(kitchen, monkeypatch
 def shlex_quote(text):
     import shlex
     return shlex.quote(text)
+
+
+# ---- the "done when" checklist ---------------------------------------------------------------------------------
+
+ITEMS = ["the sign-in page loads", "its test passes"]
+
+
+def add_list(kitchen, capsys, part=CHOICE_MATCH, items=ITEMS):
+    assert overnight_main(["done-when", part, "--add", *items, *kitchen.where()]) == 0
+    say(capsys)
+
+
+def one_part_night(kitchen, extra=None, **more):
+    until = (datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")
+    env = {"STANDIN_RESULT_EXTRA": extra} if extra else {}
+    done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until, **more), env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done
+
+
+def test_a_part_whose_items_all_pass_merges_and_the_prompt_carried_them(kitchen, capsys):
+    add_list(kitchen, capsys)
+    one_part_night(kitchen, "DONE-WHEN 1: PASS - ran curl, got 200\nDONE-WHEN 2: PASS \u2013 pytest, 3 passed")
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "finished" and record["merge"]
+    assert record["done_when"]["all_passed"] is True
+    assert [i["proof"] for i in record["done_when"]["items"]] == ["ran curl, got 200", "pytest, 3 passed"]
+    assert kitchen.data()["settings"]["done_when"] == {CHOICE_MATCH: ITEMS}
+    prompt_text = kitchen.run().helper(1).prompt.read_text()
+    assert "1. the sign-in page loads" in prompt_text and "DONE-WHEN <k>: PASS" in prompt_text
+    assert "2 of 2 items passed" in kitchen.run().summary_txt.read_text()
+
+
+def test_a_failed_item_means_checklist_failed_no_merge_and_the_summary_names_it(kitchen, capsys):
+    add_list(kitchen, capsys)
+    one_part_night(kitchen, "DONE-WHEN 1: PASS - ok\nDONE-WHEN 2: FAIL - the test file is missing")
+    data, run = kitchen.data(), kitchen.run()
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "checklist-failed" and record["merge"] is None
+    assert record["done_when"]["all_passed"] is False
+    assert [i["passed"] for i in record["done_when"]["items"]] == [True, False]
+    assert merges_of(kitchen.repo, data["integration_branch"]) == [] and layout.read_jsonl(run.merges) == []
+    assert "'done when' items failed: 2 (its test passes)" in run.log.read_text()
+    text = run.summary_txt.read_text()
+    assert "1 of 2 items passed" in text and "its test passes: failed (the test file is missing)" in text
+    assert "not every 'done when' item passed" in text
+
+
+def test_an_item_with_no_line_counts_as_failed(kitchen, capsys):
+    add_list(kitchen, capsys)
+    one_part_night(kitchen, "DONE-WHEN 1: PASS - ok")
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "checklist-failed"
+    assert [i["passed"] for i in record["done_when"]["items"]] == [True, None]
+    assert "its test passes: not reported" in kitchen.run().summary_txt.read_text()
+
+
+def test_a_part_with_no_list_merges_on_the_tests_alone_and_a_draft_is_saved_with_a_card(kitchen, capsys):
+    one_part_night(kitchen, "DONE-WHEN DRAFT: the page loads\nDONE-WHEN DRAFT: the test passes")
+    (record,) = kitchen.records()
+    assert record["end_reason"] == "finished" and record["merge"] and "done_when" not in record
+    assert kitchen.data()["settings"]["done_when"] == {}
+    saved = donewhen.load(kitchen.home, CHOICE_MATCH)
+    assert saved["status"] == "draft" and saved["by"] == "ai" and saved["items"] == ["the page loads", "the test passes"]
+    assert donewhen.accepted_items(kitchen.home, CHOICE_MATCH) == []
+    text = kitchen.run().summary_txt.read_text()
+    assert f"Helper 1 drafted a 'done when' list for Shift tables; accept it with: all-nighter done-when {CHOICE_MATCH} --accept" in text
+    assert text.count("drafted a 'done when' list") == 1
+    # accepted, the card goes
+    assert overnight_main(["done-when", CHOICE_MATCH, "--accept", *kitchen.where()]) == 0
+    say(capsys)
+    assert donewhen.accepted_items(kitchen.home, CHOICE_MATCH) == ["the page loads", "the test passes"]
+    assert overnight_main(["summary", *kitchen.where()]) == 0
+    assert "drafted a 'done when' list" not in say(capsys)
+
+
+def test_a_foreground_run_shows_as_running_to_status(kitchen):
+    until = (datetime.now() + timedelta(minutes=3)).isoformat(timespec="seconds")
+    argv = [sys.executable, "-m", "gatekeeper.overnight", *kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until)]
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            env={**kitchen.env, "STANDIN_HOLD": "300"}, cwd=kitchen.repo)
+    try:
+        wait_for(lambda: kitchen.runs() and kitchen.data().get("runner_pid") == proc.pid
+                 and kitchen.records() and kitchen.records()[0].get("pid"), "the foreground run to start a helper")
+        state = json.loads(kitchen.cli("status", "--json", *kitchen.where()).stdout)
+        assert state["running"] is True
+        assert "not running" not in kitchen.cli("status", *kitchen.where()).stdout
+        summary_text = kitchen.cli("summary", *kitchen.where()).stdout
+        assert "The run is still going." in summary_text
+    finally:
+        proc.terminate()  # the runner's own handler stops its helpers
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    assert kitchen.data()["stop_reason"] == "stopped"

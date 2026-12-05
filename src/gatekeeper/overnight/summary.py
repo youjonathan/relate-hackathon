@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from gatekeeper import decided
-from . import cards, layout, merge, power, procs
+from . import cards, donewhen, layout, merge, power, procs
 from .layout import Kit, RunPaths
 
 OVERTURN_NOTE = "Overturning one line is not built yet; undo the part instead."
@@ -25,7 +25,9 @@ HELPER_ENDS = {
     "stop-time": "was stopped at the stop time",
     "dropped": "was stopped because its part left the plan",
     "claim-missing": "did not take its part, so it was stopped",
+    "checklist-failed": "finished, but not every 'done when' item passed",
 }
+PROOF_CUT = 160
 RUN_ENDS = {
     "cap": "the usage cap",
     "no-parts": "no parts were left",
@@ -93,13 +95,27 @@ def _kit_of(run_json: dict) -> Kit:
                person=run_json.get("person", ""), python="", src="", relate=None)
 
 
-def _runner_alive(run_json: dict) -> bool:
+def runner_alive(run_json: dict) -> bool:
+    """Whether the run's process lives: the pid in run.json is alive and its command line is this package's
+    own. A detached run is `python -m gatekeeper.overnight _run RUN_DIR` (the command line holds the run's
+    folder or id); a `--foreground` run is `python -m gatekeeper.overnight start ... --foreground` (the run
+    is made inside that process, so its folder is not on the command line). `status`, `stop` and the
+    summary all use this one rule."""
     pid = run_json.get("runner_pid")
     if not procs.alive(pid):
         return False
     command = procs.command_of(pid)
-    # the detached runner is `python -m gatekeeper.overnight _run RUN_DIR`, which enters `run_loop`
-    return "run_loop" in command or ("overnight" in command and "_run" in command)
+    if "gatekeeper.overnight" not in command:
+        return False
+    words = command.split()
+    run_id, home = run_json.get("id"), run_json.get("home")
+    if "_run" in words:
+        return bool((run_id and str(run_id) in command)
+                    or (home and run_id and str(Path(home) / "overnight" / str(run_id)) in command))
+    return "start" in words and "--foreground" in words
+
+
+_runner_alive = runner_alive
 
 
 # ---- the demo check -----------------------------------------------------------------------------
@@ -216,6 +232,37 @@ def _branch_state(worktree) -> dict | None:
     return state if isinstance(state, dict) else None
 
 
+def _checklist(found) -> dict | None:
+    """The helper's 'done when' verdict as the summary shows it: each item with pass, fail or not reported,
+    and the proof given cut to 160 characters. None when the part had no list."""
+    if not isinstance(found, dict) or not isinstance(found.get("items"), list):
+        return None
+    items = [{"k": i.get("k"), "item": i.get("item", ""), "passed": i.get("passed"),
+              "proof": _cut(i.get("proof") or "", PROOF_CUT)} for i in found["items"] if isinstance(i, dict)]
+    return {"all_passed": bool(found.get("all_passed")), "items": items}
+
+
+def _draft_cards(run_json: dict, helpers: list[dict], records: list[dict]) -> list[dict]:
+    """A card for each part whose helper drafted a 'done when' list that no person has accepted yet; one
+    card per part."""
+    out, seen = [], set()
+    home = Path(run_json.get("home") or ".")
+    for record in records:
+        part = record.get("part") or {}
+        if not record.get("drafted_done_when") or part.get("id") in seen:
+            continue
+        data = donewhen.load(home, part.get("id"))
+        if data is None or data.get("status") != "draft":
+            continue
+        seen.add(part.get("id"))
+        name = part.get("title") or part.get("id")
+        out.append({"id": f"done-when-{part.get('id')}", "part": part, "n": record.get("n"),
+                    "question": f"Helper {record.get('n')} drafted a 'done when' list for {name}; "
+                                f"accept it with: all-nighter done-when {part.get('id')} --accept",
+                    "items": list(data.get("items") or []), "source": "done-when-draft"})
+    return out
+
+
 def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: str, test_cmd) -> dict:
     n = record.get("n")
     branch = record.get("branch")
@@ -231,6 +278,8 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         merged, commit = True, record["merge"]["commit"]
     elif not test_cmd:
         reason = "no test command was given, so nothing merges"
+    elif record.get("end_reason") == "checklist-failed":
+        reason = "not every 'done when' item passed, so no merge was tried"
     elif record.get("end_reason") != "finished":
         reason = "the helper did not finish, so no merge was tried"
     else:
@@ -253,6 +302,7 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         "program_name": PROGRAMS.get(record.get("program"), str(record.get("program") or "a helper")),
         "end_reason": ended, "ended_text": ended_text, "branch": branch,
         "merged": merged, "merge_commit": commit, "undo": undo, "not_merged_reason": reason,
+        "checklist": _checklist(record.get("done_when")),
         "stopped_at": _where_stopped(paths.stream) if paths else None,
         "branch_state": _branch_state(record.get("worktree")),
     }
@@ -415,7 +465,7 @@ def build(run: RunPaths) -> dict:
     not_merged = [{"n": h["n"], "part": h["part"], "branch": h["branch"], "reason": h["not_merged_reason"]}
                   for h in helpers if h["branch"] and not h["merged"]]
     dec = _decided_part(Path(run_json.get("copy") or "."), run_json.get("started_at"), helpers)
-    waiting = _cards_part(run, dec)
+    waiting = _cards_part(run, dec) + _draft_cards(run_json, helpers, records)
     demo = _demo_part(run, run_json)
     merged_any = any(h["merged"] for h in helpers)
     bring_in = None
@@ -478,6 +528,13 @@ def as_text(summary: dict) -> str:
                 out.append(f"  To undo it: {h['undo']}")
         else:
             out.append(f"  Not merged: {h['not_merged_reason']}.")
+        checklist = h.get("checklist")
+        if checklist:
+            passed = sum(1 for i in checklist["items"] if i["passed"] is True)
+            out.append(f"  'Done when' list: {passed} of {len(checklist['items'])} items passed.")
+            for i in checklist["items"]:
+                word = {True: "passed", False: "failed", None: "not reported"}[i["passed"]]
+                out.append(f"    {i['k']}. {i['item']}: {word}" + (f" ({i['proof']})" if i["proof"] else ""))
         stop = h.get("stopped_at")
         if stop:
             line = f"  Last heard from at {stop['at_local'] or '?'}"
@@ -532,6 +589,7 @@ def as_text(summary: dict) -> str:
         out.append(f"- {card.get('question')} (part: {part})")
         if card.get("why_person"):
             out.append(f"  Why it is yours: {card['why_person']}")
+        out += [f"  {k}. {item}" for k, item in enumerate(card.get("items") or [], 1)]
 
     demo = summary.get("demo", {})
     out += ["", "The demo check"]
