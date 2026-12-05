@@ -159,7 +159,7 @@ def cmd_slip_sign(args) -> int:
             continue
         print(f"{f} signed by {signer}")
         person = slips.parse_slip(Path(f).read_bytes(), kinds=kinds)
-        if person.is_person:
+        if person.form == "passkey":
             print(f"  {person.helper}'s passkey fingerprint: {person.passkey_fingerprint} "
                   "(compare it with the one the person's page shows)")
         elif person.form == "github":
