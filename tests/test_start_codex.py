@@ -214,8 +214,8 @@ def test_join_calls_work_as_the_shared_install_asks(tmp_path):
     assert not any(r["codex"]["installed"] for r in rows_of(project))
     assert start.install_hooks(project, home.copy, "maya", "record") == []   # a mode change: only the kit file
     src = (Path(start.__file__).parent / "join.py").read_text()
-    assert "start.hooks_in_place(project, home.copy, person, mode)" in src
-    assert "start.install_hooks(project, home.copy, person, mode)" in src
+    assert "join_hooks(project, home.copy, person, mode)" in src and "start.hooks_in_place(project, copy_root, person, mode)" in src
+    assert "start.install_hooks(project, copy_root, person, mode)" in src
 
 
 def test_a_tracked_shared_file_is_kept_byte_for_byte_when_ours_is_already_in_it(tmp_path, capsys):

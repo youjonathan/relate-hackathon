@@ -700,13 +700,17 @@ class Run:
     def register_session(self, ag: dict) -> None:
         """The session's own record (a Session item and the REGISTERED link), once per session and
         only for a session's main Agent, and only when the copy's kinds and the laptop's helper slip
-        allow it; else nothing is written and the hooks work as they did. The decision is made at the
-        session's first moment and again at each session start, in case the copy was upgraded since."""
+        allow it; else nothing is written and the hooks work as they did. The running gatekeeper's
+        `sessions` flag decides (the disk only when it is down or too old to send one). A session marked
+        "no" is asked again at its next moment (in `record` mode only at SessionStart and
+        UserPromptSubmit, so it adds no call per tool call)."""
         state = ag.get("session")
         if self.inner or state in ("done", "noted"):
             return
         if not (ag.get("registered") or ag.get("noted")):
             return  # the Agent is not in the graph (or noted) yet
+        if state == "no" and self.mode == "record" and self.event not in ("SessionStart", "UserPromptSubmit"):
+            return
         if state in (None, "no"):
             allowed = self.sessions_allowed_now(state is None or self.event == "SessionStart")
             if not allowed:
@@ -729,7 +733,7 @@ class Run:
                 ag["session"] = "noted"
                 return
             else:
-                ag["session"] = "no"  # refused: not asked again until the next session start
+                ag["session"] = "no"  # refused: asked again at a later moment, as any "no" is
                 return
         outcome = self.gate.submit(link, note=False)
         if settled(outcome):
@@ -1920,6 +1924,23 @@ def shared_present(folder: Path, settings: Path) -> bool:
         return False
     return any(is_shared_ours(h) for groups in data.get("hooks", {}).values() if isinstance(groups, list)
                for g in groups if isinstance(g, dict) for h in g.get("hooks", []))
+
+
+def write_kit(folder, copy_dir, person: str, mode: str) -> str:
+    """Only this clone's kit file (the git common folder's `relate-kit.env`), as `install_shared` writes it,
+    and the state folder's exclude line; the shared files are left as they are. The kit file's path."""
+    folder, copy_dir = Path(folder).resolve(), Path(copy_dir).resolve()
+    common = common_dir(folder)
+    if common is None:
+        raise HooksError(f"{folder} is not in a git repo; the kit file needs one")
+    kit = kit_text(copy_dir, mode, person)
+    kit_file = common / KIT_NAME
+    fd, tmp = tempfile.mkstemp(dir=common, prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(kit)
+    os.replace(tmp, kit_file)
+    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",))
+    return str(kit_file)
 
 
 def shared_current(folder: Path, settings: Path, codex: bool) -> bool:

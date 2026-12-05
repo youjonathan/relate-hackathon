@@ -429,7 +429,6 @@ def test_a_slip_on_disk_that_up_has_not_loaded_is_not_acted_on(world, ups):
     assert sessions_of(world) == []
     refusals = world.laptop / "refusals.jsonl"
     assert not refusals.exists() or refusals.read_text() == ""
-    assert up.call({"op": "status"})["status"].get("local_refusals", 0) == 0
     assert up.call({"op": "sync"})["ok"]   # the round that reads the slips again
     assert hook(world, "UserPromptSubmit", extra={"prompt": "again"}, env=own())[1] == 0
     assert [s["session"] for s in sessions_of(world)] == [SESSION]
@@ -464,3 +463,18 @@ def test_the_documented_step_makes_a_newer_helper_slip_with_the_session_lines(wo
     newer = slips.parse_slip(text, kinds=cp.kinds)
     assert newer.version == 4 and newer.copy == cur.copy and hooks.slip_allows_sessions(newer)
     assert keys.public_key_b64(newer.key) == keys.public_key_b64(cur.key)
+
+
+@pytest.mark.parametrize("mode, retried_at_a_tool_call", [("record", False), ("tell", True)])
+def test_a_session_marked_no_is_asked_again_at_every_moment_except_in_record_mode_tool_calls(world, ups, mode, retried_at_a_tool_call):
+    install_slip_without(world, SESSION_LINES, version=3)
+    up = start(world, ups)
+    assert hook(world, "SessionStart", mode, extra={"source": "startup"}, env=own())[1] == 0   # marked "no"
+    assert sessions_of(world) == []
+    install_slip_without(world, (), version=4)
+    assert up.call({"op": "sync"})["ok"]   # `up` holds the full slip now
+    assert hook(world, "PostToolUse", mode, extra=write_tool(folder_of(world) / "a.py"), env=own())[1] == 0
+    assert bool(sessions_of(world)) is retried_at_a_tool_call
+    assert hook(world, "UserPromptSubmit", mode, extra={"prompt": "go"}, env=own())[1] == 0
+    assert [s["session"] for s in sessions_of(world)] == [SESSION]   # a prompt retries in every mode
+    up.stop()

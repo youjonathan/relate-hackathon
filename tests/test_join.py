@@ -696,3 +696,55 @@ def test_a_clone_that_already_has_the_committed_shared_files_gets_only_its_kit_f
     assert kit["RELATE_COPY"] == str(copy_dir.resolve()) and kit["RELATE_PERSON"] == "maya"
     assert start.hooks_in_place(clone, copy_dir, "maya", "tell")
     assert start.commit_note(clone, []) == []   # so nothing is said about committing
+
+
+def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tmp_path, capsys):
+    """join's hooks step on a clone whose committed files lack a moment added since (SessionEnd): only the kit
+    file is written, one line says the owner's next `start` updates the files; missing files are still written."""
+    import json as _json
+    from gatekeeper import join as join_mod
+
+    def git(*a, cwd):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e.com", *a], cwd=cwd, check=True,
+                              capture_output=True, text=True).stdout
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    (copy_dir / "copy.toml").write_text('name = "maya-m2"\n')
+    other = tmp_path / "other-copy"
+    other.mkdir()
+    (other / "copy.toml").write_text('name = "owner-m1"\n')
+    first = tmp_path / "first-machine"
+    first.mkdir()
+    git("init", "-q", "-b", "main", cwd=first)
+    (first / "a.txt").write_text("a\n")
+    git("add", ".", cwd=first)
+    git("commit", "-q", "-m", "one", cwd=first)
+    start.install_hooks(first, other, "owner", "tell")
+    settings = first / hooks.SHARED_SETTINGS   # the old event set: no SessionEnd entry
+    data = _json.loads(settings.read_text())
+    data["hooks"].pop("SessionEnd")
+    settings.write_text(_json.dumps(data, indent=2) + "\n")
+    git("add", "-A", cwd=first)
+    git("commit", "-q", "-m", "hooks, before SessionEnd", cwd=first)
+    clone = tmp_path / "clone"
+    git("clone", "-q", str(first), str(clone), cwd=tmp_path)
+    committed = {rel: (clone / rel).read_bytes() for rel in (hooks.LAUNCHER_PATH, hooks.SHARED_SETTINGS)}
+    capsys.readouterr()
+    join_mod.join_hooks(clone, copy_dir, "maya", "tell")
+    out = capsys.readouterr().out
+    assert {rel: (clone / rel).read_bytes() for rel in committed} == committed   # not touched
+    assert git("status", "--porcelain", cwd=clone).strip() == ""
+    assert hooks.read_kit(clone)["RELATE_PERSON"] == "maya"
+    assert "older than this code's" in out and "next `start` updates the committed files" in out
+    assert "Commit these files" not in out
+    # a clone with no shared files at all gets them written, with the note
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    git("init", "-q", "-b", "main", cwd=bare)
+    (bare / "a.txt").write_text("a\n")
+    git("add", ".", cwd=bare)
+    git("commit", "-q", "-m", "one", cwd=bare)
+    join_mod.join_hooks(bare, copy_dir, "maya", "tell")
+    out = capsys.readouterr().out
+    assert (bare / hooks.LAUNCHER_PATH).is_file() and hooks.shared_current(bare, hooks.SHARED_SETTINGS, False)
+    assert "Commit these files" in out

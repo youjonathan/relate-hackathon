@@ -570,6 +570,34 @@ def cmd_invite(args) -> int:
     return 0
 
 
+def shared_files_there(main: Path) -> bool:
+    """The project already has the shared hook files with our entries: the launcher and `.claude/settings.json`."""
+    return (main / hooks.LAUNCHER_PATH).is_file() and hooks.shared_present(main, hooks.SHARED_SETTINGS)
+
+
+def join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
+    """join's hooks step. The project's committed shared hook files are the owner's to change: where they are
+    there only this clone's kit file is written (with one line when they are older than the code's groups);
+    they are written only when missing."""
+    if start.hooks_in_place(project, copy_root, person, mode):
+        return
+    main = hooks.worktrees(project)[0]
+    if shared_files_there(main):
+        hooks.write_kit(main, copy_root, person, mode)
+        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False):
+            say("The project's committed hook files are older than this code's (they have no SessionEnd), so "
+                "only this clone's kit file was written; the owner's next `start` updates the committed files, "
+                "and until then helpers here record no session end.")
+        rows = start.hook_rows(project)
+        say(f"Wrote this clone's kit file: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+    else:
+        changed = start.install_hooks(project, copy_root, person, mode)
+        rows = start.hook_rows(project)
+        say(f"Installed the hooks: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
+        for line in start.commit_note(hooks.worktrees(project)[0], changed):
+            say(line)
+
+
 # ---- the joining machine: `join CODE` ----------------------------------------------------------------------
 
 def joiner_home(args, project: Path) -> JoinHome:
@@ -789,12 +817,7 @@ def cmd_join(args) -> int:
     if up is None:
         up = start.start_up(home, copy, helper)
         say(f"Started up for {helper} (process id {up}).")
-    if not start.hooks_in_place(project, home.copy, person, mode):
-        changed = start.install_hooks(project, home.copy, person, mode)
-        rows = start.hook_rows(project)
-        say(f"Installed the hooks: {sum(1 for r in rows if r['installed'])} of {len(rows)} working folder(s) covered.")
-        for line in start.commit_note(hooks.worktrees(project)[0], changed):
-            say(line)
+    join_hooks(project, home.copy, person, mode)
     rows = start.hook_rows(project)
 
     for line in say_back_words(project):
