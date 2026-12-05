@@ -36,7 +36,7 @@ test('first light: none at 30 hours, .12 at 8, .22 at 6, .78 at 1', () => {
   for (let h = 29; h >= 0; h--) assert.ok(Sky.dawn(h) >= Sky.dawn(h + 1));
 });
 
-test('the moon is pulled in 3% at each end, in the window's own pixels', () => {
+test('the moon is pulled in 3% at each end, in window pixels', () => {
   const a = Sky.skyFor(30, 30), b = Sky.skyFor(6, 30), c = Sky.skyFor(0, 30);
   near(a.mx, .03 * 1440); near(a.my, .75 * 900);
   near(b.mx, (3 + .94 * 80) / 100 * 1440); near(b.my, .25 * 900);
