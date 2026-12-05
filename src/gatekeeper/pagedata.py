@@ -9,6 +9,7 @@ read only. Every answer says how much it covers.
 import asyncio
 import json
 import os
+import re
 import shutil
 import threading
 import tomllib
@@ -17,8 +18,9 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import saidback
+from . import demostate, eventstate, eventtext, saidback
 from . import sorting
+from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
 from .kinds import loads as load_kinds
 from .kinds import shop as shop_kinds
@@ -288,8 +290,8 @@ class PageData:
         if not isinstance(self.name, str):
             raise PageDataError(f"{self.root}/copy.toml has no name")
         try:
-            self.kinds = load_kinds_file(self.root / "kinds.toml")
-        except (OSError, ValueError) as e:
+            self.kinds, _ = kinds_in_force(self.root, None, load_kinds_file(self.root / "kinds.toml"))
+        except (OSError, ValueError, CopyError) as e:
             raise PageDataError(f"{self.root}/kinds.toml cannot be read: {e}") from None
         self.conn = ReadOnlyConnection(self.root / "graph")
         self._graph_id = self._graph_identity()
@@ -322,6 +324,39 @@ class PageData:
                 raise
             self._restart()
             return ask()
+
+    def event(self, idea: str | None = None, person: str | None = None, project=None) -> dict:
+        """`GET /api/event`: the home screen's questions (`eventstate.event_state`, one call): how many
+        hours are left, which scoring lines something answers and which required items a demo step
+        shows, with the Cypher read. The idea is picked as `GET /api/demo` picks it. Raises
+        `eventstate.EventStateError` (with its page code) for an idea that is not here or several
+        ideas and none asked for, and `PageDataError` when the change log cannot be read."""
+        def ask():
+            try:
+                state = eventstate.event_state(demostate.Reader(self.conn), self.root / "changes.jsonl",
+                                               idea, project=project)
+            except eventstate.EventStateError:
+                raise
+            except demostate.DemoStateError as e:
+                raise eventstate.EventStateError(str(e)) from None
+            except (OSError, ValueError) as e:
+                raise PageDataError(f"the change log cannot be read: {e}") from None
+            if state["event"]:  # `saved`: this laptop holds the page (`sources/` is never synced)
+                for src in state["event"]["sources"]:
+                    src["saved"] = self._source_saved(src["sha256"])
+            return {"ok": True, "idea": state["idea"], "person": person, **{
+                k: v for k, v in state.items() if k != "idea"}}
+        return self._read(ask)
+
+    def _source_saved(self, sha: str) -> bool:
+        """True when `sources/<sha>.txt` is in this copy folder and is the page that hash names."""
+        if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
+            return False
+        try:
+            text = (self.root / "sources" / f"{sha}.txt").read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return False
+        return eventtext.sha256_text(text) == sha
 
     def close(self) -> None:
         self._closed = True
