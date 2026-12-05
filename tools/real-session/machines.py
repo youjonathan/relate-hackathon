@@ -78,6 +78,8 @@ class LocalMachine(Machine):
                                  capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise MachineError(f"{self.name}: `{shlex.join(map(str, argv))[:200]}` took more than {timeout} s") from None
+        except OSError as e:
+            raise MachineError(f"{self.name}: `{shlex.join(map(str, argv))[:200]}` could not be started ({e.strerror or e})") from None
         if check and out.returncode != 0:
             raise MachineError(f"{self.name}: `{shlex.join(map(str, argv))[:200]}` failed ({out.returncode}): "
                                f"{(out.stderr or out.stdout).strip()[-600:]}")
@@ -161,9 +163,11 @@ class SshMachine(Machine):
 
     kind = "ssh"
 
-    def __init__(self, name, target, base, local_repo=REPO):
-        super().__init__(name, base, Path(base) / "repo")
-        self.target, self.local_repo = target, Path(local_repo)
+    def __init__(self, name, target, root, run_name="run", local_repo=REPO):
+        """`root` holds `repo/` (copied once and reused by every run) and `runs/<run_name>/` (this run's own folder,
+        which must not exist yet)."""
+        super().__init__(name, Path(root) / "runs" / run_name, Path(root) / "repo")
+        self.root, self.target, self.local_repo = Path(root), target, Path(local_repo)
 
     def ssh(self, command: str, timeout=300, check=True, input=None):
         try:

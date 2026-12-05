@@ -19,3 +19,11 @@ The written protocol for the before-and-after test with real Claude Code helpers
 - Tests: `tests/test_real_session_score.py` (synthetic evidence; no model, no clock, no network); `tests/test_real_session_parts.py`; `tests/test_real_session_run.py` (the refusals, the dry run, the words against `PROTOCOL.md`, the ssh machine through a stand-in `ssh`, and two whole runs with stand-in helpers; the whole runs are marked `realtime`: `.venv/bin/python -m pytest -m realtime tests/test_real_session_run.py`).
 
 The runner and its tests make no model call; a real run costs model use only through the `claude` the helpers start.
+
+## More about a run
+- RUN_DIR lives outside the repo. It holds the raw transcripts and the throwaway owner key and passkey of the run; none of that is ever committed. Only scored counts and cleaned excerpts are.
+- On an ssh machine `BASE/repo` is copied once and reused by every run; each run is made in a fresh `BASE/runs/<RUN_DIR name>`, and a run refuses if that folder exists.
+- Before anything is made each machine is checked for git 2.28 or later, rsync, python3 and `claude --version`, and `claude auth status` (no model use) says it is logged in; the stand-in skips the login check. `--claude-other CMD` names `claude` on the other machine (default: what `bash -lc 'command -v claude'` finds there, since `~/.local/bin` is often not on a non-login ssh PATH). `--person-name NAME` is the name `start` is given in person mode (default `jonathan`).
+- The filled prompts are saved as `prompts/<helper>-<n>.from-<template>.md`, so `H2-1.from-H2-0.md` is the warm-up's text.
+- A helper that runs out of turns ends as `max-turns`, which does not stop the run.
+- Change 2 changes the product statement and nothing else, because the app's New change screen cannot edit a kept part's description.

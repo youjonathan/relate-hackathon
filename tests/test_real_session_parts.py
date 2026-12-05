@@ -97,7 +97,7 @@ def test_helper_runs_the_stand_in_and_saves_stamped_lines_and_a_complete_record(
     assert argv[argv.index("--tools") + 1] == "Read,Write,Edit,Bash"
     assert "Bash(*gatekeeper.hooks say-back*)" in argv and "--include-hook-events" in argv
     assert (out / "pids" / "H1-1.pid").read_text().strip() == str(info["child_pid"])
-    filled = (out / "prompts" / "H1-1.md").read_text()
+    filled = (out / "prompts" / "H1-1.from-H1-1.md").read_text()
     assert "{{CLAIM}}" not in filled and "echo claimed" in filled
     lines = transcript_lines(out / "transcripts" / "H1-1.jsonl")
     assert lines and all(t.endswith("Z") for t, _ in lines)
@@ -257,3 +257,15 @@ def test_in_record_mode_the_helper_writes_on_and_nothing_is_heard(world, ups, tm
     assert heard == {"read": True, "items": []}
     said = json.loads(evidence("saidback", str(world.laptop), *helpers_args(trees)))
     assert said == {"read": True, "items": []}
+
+
+def test_a_stand_in_stopped_by_max_turns_is_end_reason_max_turns_not_error(tmp_path):
+    _, trees = make_project(tmp_path, "H1")
+    out = tmp_path / "side"
+    done = subprocess.run(helper_cmd(tmp_path, "H1", trees["H1"], "H1-1.md", "echo claimed", "33333333-2222-3333-4444-555555555555",
+                                     out, PAUSE, extra=("--max-turns", "2")),
+                          capture_output=True, text=True, timeout=120, env={**ENV, "STANDIN_PAUSE": PAUSE})
+    assert done.returncode == 0, done.stderr
+    info = json.loads((out / "helpers" / "H1-1.json").read_text())
+    assert info["exit_code"] == 1 and info["end_reason"] == "max-turns"
+    assert info["argv"][info["argv"].index("--max-turns") + 1] == "2"

@@ -98,6 +98,8 @@ def test_a_bad_other_is_refused(tmp_path, bad):
 
 
 def test_running_with_a_python_that_lacks_the_repo_packages_says_so_and_makes_nothing(tmp_path):
+    if not Path("/usr/bin/python3").exists():
+        pytest.skip("this machine has no /usr/bin/python3 (a container image may lack it)")
     out = subprocess.run(["/usr/bin/python3", str(RUN), *map(str, base_args(tmp_path))], capture_output=True, text=True)
     if "cannot be imported" not in out.stderr:
         pytest.skip("the system python has the repo's packages")
@@ -113,7 +115,7 @@ def test_dry_prints_the_steps_and_the_cards_and_makes_nothing(tmp_path, signer):
     assert nothing_made(tmp_path) and not (tmp_path / "saved").exists()
     text = out.stdout
     for words in (runner.V1_SENTENCE, runner.V1_PRODUCT, runner.C1_SENTENCE, runner.C1_REASON, runner.C1_DROP_REASON,
-                  runner.C1_PRODUCT, runner.C2_REASON, runner.C2_A_DESC, *(runner.PARTS[k][1] for k in "ABCD")):
+                  runner.C1_PRODUCT, runner.C2_REASON, runner.C2_PRODUCT, *(runner.PARTS[k][1] for k in "ABCD")):
         assert words in text
     assert text.count("CARD:") == 3 and "Save the session" in text and "score.py" in text
     assert ("start --key" in text) == (signer == "person")
@@ -128,7 +130,7 @@ def test_dry_notes_the_time_scale(tmp_path):
 
 def test_the_words_are_the_protocols_word_for_word():
     for words in (runner.IDEA_TITLE, runner.V1_SENTENCE, runner.V1_PRODUCT, runner.C1_SENTENCE, runner.C1_REASON,
-                  runner.C1_DROP_REASON, runner.C1_PRODUCT, runner.C2_REASON, runner.C2_A_DESC,
+                  runner.C1_DROP_REASON, runner.C1_PRODUCT, runner.C2_REASON, runner.C2_PRODUCT,
                   *(t for t, _, _ in runner.PARTS.values()), *(d for _, d, _ in runner.PARTS.values())):
         assert f"`{words}`" in PROTOCOL, words
     assert runner.PATTERNS_C == ["pantry/reminders*", "tests/test_reminders*"]
@@ -218,7 +220,9 @@ def test_whole_run_writes_every_file_the_protocol_names(whole_run):
     for v in ("v1", "change1", "change2"):
         assert json.loads((rd / "versions" / f"{v}.json").read_text().strip())["what"] == "change of mind"
     assert (rd / "commit.txt").read_text().strip() and (rd / "bridge.log").exists() and (rd / "score.json").exists()
-    filled = (rd / "prompts" / "H3-1.md").read_text()
+    filled = (rd / "prompts" / "H3-1.from-H3-1.md").read_text()
+    assert (rd / "prompts" / "H2-1.from-H2-0.md").exists() and (rd / "prompts" / "H2-2.from-H2-1.md").exists()
+    assert not [n for n in run["notes"] if "differs" in n], run["notes"]
     assert "{{CLAIM}}" not in filled and "gatekeeper.hooks claim" in filled and "Reminders" in filled
 
 
@@ -364,3 +368,73 @@ def test_whole_run_every_helper_works_for_the_signer_on_both_machines(whole_run)
                     found.setdefault(h, set()).add(r["person"])
     assert set(found) == {"H1", "H2", "H3", "H4"}, found
     assert all(len(v) == 1 for v in found.values()) and len({next(iter(v)) for v in found.values()}) == 1, (person, found)
+
+
+# ---- the fix round: cards, questions, preflight, per-run ssh folder, max turns --------------------------------------
+
+def test_cards_list_only_what_the_person_types():
+    for which in ("change1", "change2"):
+        text = "\n".join(runner.card_lines(which))
+        assert "nothing to type" in text and "Description" not in text
+        for k in "ABD":
+            assert runner.PARTS[k][1] not in text
+    assert runner.C1_DROP_REASON in "\n".join(runner.card_lines("change1"))
+    assert runner.C2_PRODUCT in "\n".join(runner.card_lines("change2")) and "do not drop or add" in "\n".join(runner.card_lines("change2"))
+    assert all(runner.PARTS[k][1] in "\n".join(runner.card_lines("v1")) for k in "ABCD")
+
+
+def test_the_questions_a_person_is_asked_are_counted_and_the_start_line_names_the_person(tmp_path):
+    assert runner.ask_counts() == (4, 4, 2)
+    out = run_py(*base_args(tmp_path, "person"), "--dry", "--person-name", "ada")
+    assert out.returncode == 0 and "--person ada" in out.stdout
+    assert "In all: 4 Touch IDs, 4 passphrase typings, 2 yes answers" in out.stdout
+    assert "--person runner" not in out.stdout and "local:" in out.stdout
+    bad = run_py(*base_args(tmp_path, "person"), "--dry", "--person-name", "Ada Lovelace")
+    assert bad.returncode == 1 and "--person-name" in bad.stderr and nothing_made(tmp_path)
+
+
+def test_the_dry_run_spells_an_ssh_machine_with_its_colons(tmp_path):
+    out = run_py(tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@linuxbox:/home/me/rs", "--dry")
+    assert out.returncode == 0 and "ssh:me@linuxbox:/home/me/rs" in out.stdout and "/home/me/rs/runs/run" in out.stdout
+
+
+def test_a_missing_claude_is_refused_naming_the_machine_before_anything_is_made(tmp_path):
+    out = run_py(*base_args(tmp_path), "--claude", "/nonexistent/claude")
+    assert out.returncode == 1 and out.stderr.startswith("run.py stopped: mac: ") and "claude" in out.stderr
+    assert nothing_made(tmp_path)
+
+
+def test_a_claude_that_is_not_logged_in_is_refused(tmp_path):
+    fake = tmp_path / "bin" / "claude"
+    fake.parent.mkdir()
+    fake.write_text('#!/bin/sh\nif [ "$1" = "auth" ]; then echo \'{"loggedIn": false}\'; exit 1; fi\necho "2.1.314 (Claude Code)"\n')
+    fake.chmod(0o755)
+    out = run_py(*base_args(tmp_path), "--claude", str(fake))
+    assert out.returncode == 1 and "mac: claude is not logged in" in out.stderr and nothing_made(tmp_path)
+
+
+def test_the_stand_in_skips_the_login_check_but_the_preflight_still_runs(tmp_path):
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"local:{tmp_path / 'other'}", "--claude", f"python3 {TOOLS / 'standin_claude.py'}"])
+    r = runner.Runner(args)
+    r.preflight()
+    assert r.is_standin(r.mac) and nothing_made(tmp_path)
+
+
+def test_ssh_run_folder_is_per_run_and_the_repo_copy_is_shared(tmp_path):
+    a = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
+    b = machines.SshMachine("other", "me@h", tmp_path / "root", "run-b")
+    assert a.repo == b.repo == tmp_path / "root" / "repo" and a.base != b.base and a.base == tmp_path / "root" / "runs" / "run-a"
+
+
+def test_a_helper_that_ran_out_of_turns_does_not_stop_the_run():
+    class Stub:
+        versions = {}
+        helper_pids = {("H1", 1): 1}
+        def __init__(self, info):
+            self.info = info
+        def helper_ended(self, h, n):
+            return self.info
+    runner.Runner.monitor(Stub({"ended_at": "x", "exit_code": 1, "end_reason": "max-turns"}))
+    with pytest.raises(runner.Abort):
+        runner.Runner.monitor(Stub({"ended_at": "x", "exit_code": 1, "end_reason": "error"}))

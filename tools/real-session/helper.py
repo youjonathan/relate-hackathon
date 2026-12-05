@@ -55,10 +55,10 @@ def write_json(path: Path, data: dict) -> None:
 def end_reason_of(capped: bool, code, result) -> str:
     if capped:
         return "cap"
+    if isinstance(result, dict) and result.get("subtype") == "error_max_turns":   # the result line first: the exit code is 1 for it
+        return "max-turns"
     if code != 0 or not isinstance(result, dict):
         return "error"
-    if result.get("subtype") == "error_max_turns":
-        return "max-turns"
     return "error" if result.get("is_error") or result.get("subtype") != "success" else "finished"
 
 
@@ -88,7 +88,7 @@ def main(argv=None) -> int:
     prompt = template.read_text(encoding="utf-8")
     if args.claim != "-":
         prompt = prompt.replace("{{CLAIM}}", args.claim)
-    (out / "prompts" / f"{tag}.md").write_text(prompt, encoding="utf-8")
+    (out / "prompts" / f"{tag}.from-{template.stem}.md").write_text(prompt, encoding="utf-8")   # the name shows the template
     argv_ = build_argv(args, prompt)
     record = {"name": args.name, "n": args.n, "prompt_file": template.name, "given_at": given_at, "started_at": None,
               "ended_at": None, "exit_code": None, "end_reason": None, "argv": argv_, "child_pid": None}

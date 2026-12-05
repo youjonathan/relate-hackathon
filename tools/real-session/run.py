@@ -76,8 +76,9 @@ C1_PRODUCT = ("Pantry Weekend is a command-line tool, in three independent parts
               "coordinator run one weekend: who works which shift, what is in stock, and a short report at the end. "
               "The coordinator phones volunteers; the tool sends no texts.")
 C2_REASON = "Shifts are handed out at the door in time order, so the roster must be in time order."
-C2_A_DESC = ("Reads shift lines of the form name,day,start,end and prints one line per shift, sorted by day (Sat before "
-             "Sun) and then by start time, such as Sat 09:00-12:00 Ana, and a last line such as 3 shifts.")
+C2_PRODUCT = ("Pantry Weekend is a command-line tool, in three independent parts, that helps a small food pantry's "
+              "coordinator run one weekend: who works which shift, listed in time order for handing out at the door, "
+              "what is in stock, and a short report at the end. The coordinator phones volunteers; the tool sends no texts.")
 PATTERNS_C = PARTS["C"][2]
 
 
@@ -131,6 +132,8 @@ def check_args(args):
             if under(Path(path), folder):
                 return (f"{what} {path} is under {folder}, where Jonathan's live copy runs; nothing there may be "
                         "read, written or stopped by a run. Give a folder of its own.")
+    if not re.fullmatch(r"[a-z][a-z0-9-]{0,15}", args.person_name) or args.person_name == "owner":
+        return "--person-name must be lowercase letters, digits and hyphens, starting with a letter, at most 16 characters, and not owner."
     if args.port == REFUSED_PORT:
         return f"port {REFUSED_PORT} is the page server of Jonathan's own copy; give another port (default {DEFAULT_PORT})."
     if not 1 <= args.port <= 65535:
@@ -150,33 +153,54 @@ def check_args(args):
 # ---- the cards (what the signer is shown) -----------------------------------------------------------------------
 
 def card_lines(which: str):
-    """The words of one signed version, in the order New change asks for them."""
+    """What the person types in New change for one version, in the order the screen asks, and nothing else: a kept
+    part has no field (the screen carries its description over)."""
     if which == "v1":
         out = [f"Name: {IDEA_TITLE}", f"Sentence: {V1_SENTENCE}", "Why: (leave empty: a first version has no reason)",
                f"What {IDEA_TITLE} is (the product statement): {V1_PRODUCT}",
-               "Add four parts, each with its name and its description:"]
+               "Add four parts with \"Add a part\", each with its name and its description:"]
         out += [f"  Part {k}, name: {PARTS[k][0]}\n          description: {PARTS[k][1]}" for k in "ABCD"]
         return out
     out = [f"Sentence: {C1_SENTENCE}", f"Why: {C1_REASON if which == 'change1' else C2_REASON}",
-           f"What {IDEA_TITLE} becomes (the product statement): {C1_PRODUCT}", "What should change:"]
+           f"What {IDEA_TITLE} becomes (the product statement): {C1_PRODUCT if which == 'change1' else C2_PRODUCT}",
+           "What should change:"]
     if which == "change1":
-        out += [f"  Part A {PARTS['A'][0]}: Keep. Description: {PARTS['A'][1]}",
-                f"  Part B {PARTS['B'][0]}: Keep. Description: {PARTS['B'][1]}",
-                f"  Part C {PARTS['C'][0]}: DROP. Why it goes: {C1_DROP_REASON}",
-                f"  Part D {PARTS['D'][0]}: Keep. Description: {PARTS['D'][1]}"]
+        out += [f"  {PARTS['A'][0]}, {PARTS['B'][0]} and {PARTS['D'][0]}: kept as they are, nothing to type",
+                f"  {PARTS['C'][0]}: press Drop. Why it goes: {C1_DROP_REASON}"]
     else:
-        out += [f"  Part A {PARTS['A'][0]}: Keep. Description (changed): {C2_A_DESC}",
-                f"  Part B {PARTS['B'][0]}: Keep. Description: {PARTS['B'][1]}",
-                f"  Part D {PARTS['D'][0]}: Keep. Description: {PARTS['D'][1]}",
-                "  (Part C was dropped by change 1 and is not listed again. Drop nothing.)"]
+        out += [f"  {PARTS['A'][0]}, {PARTS['B'][0]} and {PARTS['D'][0]}: kept as they are, nothing to type (do not drop or add anything)"]
     return out
 
 
-def print_card(which: str, title: str):
+# what the person is asked, in order, over one person-signed run: (where, what, Touch IDs, passphrase typings, yes answers)
+ASKS = [("start, in your Terminal", "the owner key's passphrase, typed twice (it makes the key)", 0, 2, 0),
+        ("start, in your Terminal", "if it names a running AI helper in the project: 'Carry on anyway?' (answer yes only if you have stopped them; none is expected)", 0, 0, 0),
+        ("the page, then your Terminal", "make your passkey on the page (Touch ID); start shows a fingerprint: 'Does the page show the same fingerprint? (yes/no)' yes", 1, 0, 1),
+        ("start, in your Terminal", "the owner key's passphrase once more, to sign the two slips", 0, 1, 0),
+        ("the page, New change", "sign version 1 (Touch ID)", 1, 0, 0),
+        ("join invite, in your Terminal", "'The machine ... should show the key id ... Does it? (yes/no)': compare with the key id the runner prints, yes", 0, 0, 1),
+        ("join invite, in your Terminal", "the owner key's passphrase, to sign the other machine's helper slip", 0, 1, 0),
+        ("the page, New change", "sign change 1 (Touch ID)", 1, 0, 0),
+        ("the page, New change", "sign change 2 (Touch ID)", 1, 0, 0)]
+
+
+def ask_counts():
+    return tuple(sum(a[i] for a in ASKS) for i in (2, 3, 4))
+
+
+def print_questions():
+    say("Every question you will be asked, in order:")
+    for i, (where, what, *_rest) in enumerate(ASKS, 1):
+        say(f"  {i}. [{where}] {what}")
+    touch, passphrase, yes = ask_counts()
+    say(f"  In all: {touch} Touch IDs, {passphrase} passphrase typings, {yes} yes answers; nothing else is asked, and the words on the cards are typed in New change.")
+
+
+def print_card(which: str, title: str, note: str = "Type or paste these words exactly, in New change, in this order. The runner checks the signed change afterwards."):
     say("")
     say("=" * 100)
     say(title)
-    say("Type or paste these words exactly, in New change, in this order. The runner checks the signed change afterwards.")
+    say(note)
     say("-" * 100)
     for line in card_lines(which):
         say(line)
@@ -264,6 +288,7 @@ class Runner:
         self.notes = []
         self.ptys = []
         self.bridge = None            # the bridge's Popen
+        self.join_pid = None          # the other machine's `join CODE`, until it says Ready
         self.helper_pids = {}         # (helper, n) -> process id of its helper.py
         self.helper_sessions = {h: str(uuid.uuid4()) for h in HELPERS}
         self.readings = []
@@ -278,13 +303,14 @@ class Runner:
         self.page_started = False
         self.problems = []
         self.passkey = None
+        self.claude_cmds = {"mac": args.claude, "other": args.claude_other or args.claude}
         self.origin = f"http://localhost:{args.port}"
         kind, target, base = parse_other(args.other)
         self.mac = LocalMachine("mac", self.run_dir / "mac", REPO)
         if kind == "local":
             self.other = LocalMachine("other", base, REPO)
         else:
-            self.other = SshMachine("other", target, base)
+            self.other = SshMachine("other", target, base, self.run_dir.name)   # BASE/repo is kept; BASE/runs/NAME is this run's
         self.machines = {"mac": self.mac, "other": self.other}
         self.fake_homes = {"mac": self.run_dir / "mac" / "fakehome",
                            "other": (Path(base) / "fakehome") if kind == "local" else None}
@@ -299,7 +325,7 @@ class Runner:
 
     def claude_for(self, m: Machine) -> str:
         """`--claude CMD` with any word that is a path inside the repo made absolute on `m`."""
-        words = shlex.split(self.args.claude)
+        words = shlex.split(self.claude_cmds[m.name])
         for i, w in enumerate(words[1:], 1):
             if not w.startswith("/") and (REPO / w).exists():
                 words[i] = str(m.repo / w)
@@ -311,6 +337,53 @@ class Runner:
     def evidence(self, m, *argv, **kw):
         return m.run([str(m.python), str(m.tools / "evidence.py"), *map(str, argv)],
                      env={**m.py_env(), **kw.pop("env", {})}, **kw)
+
+    # -- before anything is made -----------------------------------------------------------------------------------
+    def is_standin(self, m):
+        return "standin_claude" in self.claude_cmds[m.name]
+
+    def preflight(self):
+        """On each machine: git 2.28 or later, rsync, python3, and (unless the stand-in is the claude) `claude --version`
+        and a login check that costs no model use (`claude auth status`). One line naming the machine and what is missing."""
+        if isinstance(self.other, SshMachine) and self.args.claude_other is None and self.args.claude == "claude":
+            found = self.other.run(["bash", "-lc", "command -v claude"], check=False, timeout=60)
+            path = found.stdout.strip().splitlines()[-1] if found.returncode == 0 and found.stdout.strip() else None
+            if path is None:
+                raise RunnerError("other: `claude` was not found through a login shell there (bash -lc 'command -v claude'); "
+                                  "install it there or give --claude-other CMD")
+            self.claude_cmds["other"] = path
+        for m in (self.mac, self.other):
+            def need(argv, what, timeout=120):
+                try:
+                    out = m.run(argv, check=False, timeout=timeout)
+                except MachineError as e:
+                    raise RunnerError(f"{m.name}: {what} could not be run ({e})") from None
+                if out.returncode != 0:
+                    raise RunnerError(f"{m.name}: {what} is missing or fails ({(out.stderr or out.stdout).strip()[:120]})")
+                return out
+            git = need(["git", "--version"], "git")
+            found = re.search(r"(\d+)\.(\d+)", git.stdout)
+            if not found or (int(found.group(1)), int(found.group(2))) < (2, 28):
+                raise RunnerError(f"{m.name}: git is older than 2.28 ({git.stdout.strip()}); `git init -b` needs 2.28")
+            need(["rsync", "--version"], "rsync")
+            need(["python3", "--version"], "python3")
+            if self.is_standin(m):
+                continue
+            cmd = shlex.split(self.claude_cmds[m.name])
+            need([*cmd, "--version"], f"`{' '.join(cmd)} --version` (claude)")
+            if Path(cmd[0]).name == "claude":
+                try:
+                    out = m.run([*cmd, "auth", "status"], check=False, timeout=120)
+                except MachineError as e:
+                    raise RunnerError(f"{m.name}: `claude auth status` could not be run ({e})") from None
+                try:
+                    logged_in = json.loads(out.stdout).get("loggedIn") is True
+                except ValueError:
+                    logged_in = False
+                if not logged_in:
+                    raise RunnerError(f"{m.name}: claude is not logged in (`claude auth status` does not say loggedIn); run `claude auth login` there")
+        if isinstance(self.other, SshMachine) and self.other.exists(self.other.base):
+            raise RunnerError(f"other: the run folder {self.other.base} already exists there; a run is made in a fresh folder")
 
     # -- set up ---------------------------------------------------------------------------------------------------
     def setup_machines(self):
@@ -390,9 +463,10 @@ class Runner:
         say("YOU: in your own Terminal, run these two lines (this runner never types for you):")
         say(f"  cd {shlex.quote(str(self.mac.project))}")
         say(f"  {shlex.quote(str(REPO / 'start'))} --key {shlex.quote(str(self.key))} --home {shlex.quote(str(self.mac.home))} "
-            f"--port {self.args.port} --mode {self.args.mode}")
+            f"--port {self.args.port} --mode {self.args.mode} --person {self.args.person_name}")
         say("It makes the owner key with your passphrase, the copy, the page, your passkey (Touch ID), the slips, `up` and the hooks.")
         say("This runner waits until that copy is ready with `up` running.")
+        print_questions()
         say("=" * 100)
         home = start.Home(self.mac.home)
 
@@ -415,6 +489,8 @@ class Runner:
         if not state:
             raise RunnerError("`start` was not finished within an hour; nothing more was done")
         self.person, self.copy_name = state["person"], state["copy"]
+        if self.person != self.args.person_name:
+            self.note(f"start kept the name {self.person}, not --person-name {self.args.person_name}")
         self.up_started = self.page_started = True
         say(f"The copy {self.copy_name} is ready with `up` running (signer: {self.person}).")
 
@@ -465,6 +541,7 @@ class Runner:
         pid = self.other.spawn([str(self.other.repo / "join"), code, "--home", str(self.other.home), "--person",
                                 self.person, "--mode", self.args.mode, "--wait-seconds", wait],
                                self.other.project, {**self.other.py_env(), **flag_env}, remote_log)
+        self.join_pid = pid
         say(f"Other machine: `join CODE` started (process id {pid}).")
         text = self.wait_text(self.other, remote_log, "Tell the owner this machine's key id: ", 180, "the other machine's key id")
         shown = re.search(r"key id: ([0-9a-f ]+)", text).group(1).strip()
@@ -482,6 +559,7 @@ class Runner:
         else:
             say(f"YOU: the other machine shows the key id  {shown}.  The question in your Terminal must show the same; answer yes only then.")
         self.wait_text(self.other, remote_log, "Ready.", 600, "the other machine to be ready")
+        self.join_pid = None
         say(f"The other machine {self.other_copy} has joined.")
 
     def wait_for_code(self, join_mod, start):
@@ -544,9 +622,9 @@ class Runner:
             return changes.build_statement(self.person, copy, version, self.idea, C1_SENTENCE, C1_REASON,
                                            self.versions["v1"]["version_id"], keep, [ids["C"]], (), None, C1_PRODUCT,
                                            notes, [(ids["C"], C1_DROP_REASON, "")])
-        notes = [(ids["A"], C2_A_DESC), (ids["B"], desc["B"]), (ids["D"], desc["D"])]
+        notes = [(ids["A"], desc["A"]), (ids["B"], desc["B"]), (ids["D"], desc["D"])]
         return changes.build_statement(self.person, copy, version, self.idea, C1_SENTENCE, C2_REASON,
-                                       self.versions["change1"]["version_id"], keep, [], (), None, C1_PRODUCT, notes)
+                                       self.versions["change1"]["version_id"], keep, [], (), None, C2_PRODUCT, notes)
 
     def sign_standin(self, which):
         from gatekeeper import client, passkeys
@@ -576,12 +654,12 @@ class Runner:
 
     SENTENCE_REASON = {"v1": (V1_SENTENCE, ""), "change1": (C1_SENTENCE, C1_REASON), "change2": (C1_SENTENCE, C2_REASON)}
 
-    def sign(self, which, title, after_note=None):
+    def sign(self, which, title):
         if self.args.signer == "stand-in":
             self.sign_standin(which)
         else:
-            print_card(which, title)
-            say(f">>> SIGN NOW: {title}")
+            say("")
+            say(f">>> SIGN NOW: {title} (press Review and sign, then Sign with your passkey; the words are on the card above)")
         sentence, reason = self.SENTENCE_REASON[which]
         end = time.monotonic() + (3600 if self.args.signer == "person" else 120)
         found = None
@@ -602,22 +680,38 @@ class Runner:
         say(f"{which} signed: {version} at {at}")
         return parse_iso(at)
 
+    def expected(self, which):
+        """The protocol's fixed fields of one version, by part title."""
+        notes = {PARTS[k][0]: PARTS[k][1] for k in ("ABCD" if which == "v1" else "ABD")}
+        return {"sentence": V1_SENTENCE if which == "v1" else C1_SENTENCE,
+                "reason": {"v1": "", "change1": C1_REASON, "change2": C2_REASON}[which],
+                "product": {"v1": V1_PRODUCT, "change1": C1_PRODUCT, "change2": C2_PRODUCT}[which],
+                "part_notes": notes,
+                "added": sorted(PARTS[k][0] for k in "ABCD") if which == "v1" else [],
+                "dropped": {PARTS["C"][0]: C1_DROP_REASON} if which == "change1" else {},
+                "kept": [] if which == "v1" else sorted(PARTS[k][0] for k in "ABD")}
+
+    def signed_fields(self, which, st):
+        """The same fields as read from what was signed; part ids become titles."""
+        title = {pid: PARTS[k][0] for k, pid in self.part_ids.items()}
+        for add in st.get("adds", []):
+            pid, _, rest = add.partition("|")
+            title[pid] = rest.partition("|")[2]
+        name = lambda pid: title.get(pid, pid)   # noqa: E731
+        return {"sentence": st.get("sentence"), "reason": st.get("reason"), "product": st.get("product"),
+                "part_notes": {name(i.partition("|")[0]): i.partition("|")[2] for i in st.get("part_notes") or []},
+                "added": sorted(i.split("|")[2] for i in st.get("adds", [])),
+                "dropped": {name(i.split("|")[0]): i.split("|")[1] for i in st.get("drop_reasons") or []},
+                "kept": sorted(name(i) for i in st.get("stays", []))}
+
     def check_words(self, which, st):
-        """A person types the words; say in `notes` where what was signed differs from the protocol's."""
-        if st.get("product") != (V1_PRODUCT if which == "v1" else C1_PRODUCT):
-            self.note(f"{which}: the signed product statement differs from the protocol's words")
-        got = sorted(i.partition("|")[2] for i in st.get("part_notes") or [])
-        want = {k: PARTS[k][1] for k in ("ABCD" if which == "v1" else "ABD")}
-        if which == "change2":
-            want["A"] = C2_A_DESC
-        if got != sorted(want.values()):
-            self.note(f"{which}: the signed part descriptions differ from the protocol's words")
-        if which == "v1" and {i.split("|")[2] for i in st.get("adds", [])} != {PARTS[k][0] for k in "ABCD"}:
-            self.note("v1: the signed part titles differ from the protocol's words")
-        if which == "change1":
-            drops = st.get("drop_reasons") or []
-            if len(drops) != 1 or drops[0].split("|")[1] != C1_DROP_REASON or len(st.get("goes", [])) != 1:
-                self.note("change1: the signed drop of part C differs from the protocol's")
+        """A person types the words; each fixed field that differs from the protocol's is named in `notes`."""
+        want, got = self.expected(which), self.signed_fields(which, st)
+        for field in ("sentence", "reason", "product", "part_notes", "added", "dropped", "kept"):
+            if want[field] != got[field]:
+                self.note(f"{which}: the signed {field.replace('_', ' ')} differs from the protocol's words")
+        if st.get("goes", []) != ([self.part_ids["C"]] if which == "change1" else []):
+            self.note(f"{which}: the parts the signed change drops differ from the protocol's")
 
     # -- helpers ---------------------------------------------------------------------------------------------------
     def claim_line(self, m, helper):
@@ -680,7 +774,7 @@ class Runner:
             return
         for (h, n) in list(self.helper_pids):
             info = self.helper_ended(h, n)
-            if info and (info.get("end_reason") == "error" or info.get("exit_code") not in (0, None)):
+            if info and info.get("end_reason") != "max-turns" and (info.get("end_reason") == "error" or info.get("exit_code") not in (0, None)):
                 raise Abort(f"{h} died before change 1 was signed (end_reason {info.get('end_reason')}, exit {info.get('exit_code')})")
 
     def sleep_until(self, target, poll=0.5):
@@ -712,6 +806,9 @@ class Runner:
         say("Reading the part ids from the Mac graph and waiting until the other copy holds version 1.")
         self.part_ids = self.read_parts(self.versions["v1"]["version_id"])
         self.idea = json.loads(self.texts["v1"])["idea"]
+        if self.args.signer == "person":
+            print_card("change1", "CHANGE 1 (drop part C): fill these in now, on New change; do NOT press Review and sign until the runner says SIGN NOW",
+                       "Open New change and type these words now. The screen keeps what you typed while it stays open. The runner says SIGN NOW 30 s after helper H3 first writes a part-C file.")
         v1 = self.versions["v1"]["version_id"]
         if not self.wait_other_has(v1, 240):
             raise Abort("the other copy did not receive version 1 within 4 minutes")
@@ -722,8 +819,6 @@ class Runner:
             m = self.m(h)
             self.start_helper(h, 1, f"{h}-1.md", self.claim_line(m, h))
         self.start_helper("H2", 1, "H2-0.md", "-", persist=True)
-        if self.args.signer == "person":
-            print_card("change1", "GET READY: change 1 (drop part C). The runner will say SIGN NOW 30 s after helper H3 first writes a part-C file.")
         poll = max(0.3, min(2.0, 2.0 * s))
         deadline = self.t0 + ABORT_AFTER_T0 * s
         written = None
@@ -740,11 +835,14 @@ class Runner:
         self.sleep_until(written + AFTER_C_WRITE * s)
         c1 = self.sign("change1", "SIGN change 1 (drop part C)")
         self.clock_reading()
+        if self.args.signer == "person":
+            print_card("change2", "CHANGE 2 (product statement): New change now starts from change 1's version; fill these in now, do NOT press Review and sign until the runner says SIGN NOW",
+                       "The page opens New change on the new current version. Type these words now and leave the screen open: a draft is kept only on that open screen (the server saves one only when you press Review and sign). The runner says SIGN NOW 240 s after change 1.")
         h2_at, c2_at, cap_at = c1 + H2_PROMPT * s, c1 + CHANGE2 * s, c1 + CAP * s
         h2_started = c2_done = capped = False
         while True:
             now = time.time()
-            if not h2_started and now >= h2_at:
+            if not h2_started and not capped and now >= h2_at and now < cap_at:   # never after the cap
                 if self.helper_ended("H2", 1):
                     self.start_helper("H2", 2, "H2-1.md", self.claim_line(self.mac, "H2"), resume=True)
                     h2_started = True
@@ -752,7 +850,7 @@ class Runner:
                     if not any("H2's warm-up" in n for n in self.notes):
                         self.note("H2's warm-up had not ended when its second prompt was due; the prompt waited for it")
             if not c2_done and now >= c2_at:
-                self.sign("change2", "SIGN change 2 (edit part A's description)")
+                self.sign("change2", "SIGN change 2 (the product statement)")
                 c2_done = True
             if not capped and now >= cap_at:
                 capped = True
@@ -790,10 +888,12 @@ class Runner:
             (rd / sub).mkdir(exist_ok=True)
         settle = max(4.0, 16.0 * min(self.scale, 1.0))
         time.sleep(settle)
-        ver_args = []
-        for name in ("change1", "change2"):
+        ver_args, all_ver_args = [], []
+        for name in ("v1", "change1", "change2"):
             if name in self.versions:
-                ver_args += ["--version", f"{name}={self.versions[name]['version_id']}"]
+                all_ver_args += ["--version", f"{name}={self.versions[name]['version_id']}"]
+                if name != "v1":
+                    ver_args += ["--version", f"{name}={self.versions[name]['version_id']}"]
         heard = {"read": True, "items": []}
         said = {"read": True, "items": []}
         arrivals = []
@@ -807,7 +907,7 @@ class Runner:
                 self.note(f"mtimes of {m.name} could not be taken: {e}")
             for kind, sink in (("heard", heard), ("saidback", said)):
                 try:
-                    got = json.loads(self.evidence(m, kind, m.copy, *pairs, *ver_args).stdout)
+                    got = json.loads(self.evidence(m, kind, m.copy, *pairs, *all_ver_args).stdout)
                     sink["read"] = sink["read"] and bool(got.get("read"))
                     sink["items"] += got.get("items", [])
                 except (MachineError, ValueError) as e:
@@ -894,6 +994,12 @@ class Runner:
                 pass
         for r in self.ptys:
             r.abandon()
+        if self.join_pid is not None:   # a `join CODE` that never got to Ready
+            try:
+                if self.other.kill(self.join_pid, "gatekeeper.join"):
+                    self.note("the other machine's `join CODE` had not finished and was stopped by its process id")
+            except MachineError:
+                pass
         try:
             if self.other_copy and self.other.exists(self.other.copy):
                 self.other.run([str(self.other.repo / "join"), "--stop", "--home", str(self.other.home)],
@@ -979,6 +1085,7 @@ class Runner:
         if dirty and isinstance(self.other, SshMachine):
             self.note("the repo has uncommitted changes; the other machine got the tracked files of the commit only")
         self.import_gatekeeper()
+        self.preflight()
         self.setup_machines()
         aborted = None
         try:
@@ -1017,7 +1124,8 @@ class Runner:
     def sign_first(self):
         say("")
         if self.args.signer == "person":
-            say(f"YOU: open the page at {self.origin}/#/new for the card below.")
+            print_card("v1", "VERSION 1 (the first version of the idea)",
+                       f"Open the page at {self.origin}/#/new (start opened it) and type these words. Then press Review and sign and sign with Touch ID.")
         self.sign("v1", "SIGN version 1 (the first version of the idea)")
 
     def score(self):
@@ -1037,20 +1145,21 @@ def dry(args):
     kind, target, base = parse_other(args.other)
     steps = [
         "Refuse paths under Jonathan's live folders, port 8770 and a non-empty RUN_DIR (checked just now: none refused).",
-        f"Make RUN_DIR {args.run_dir}; the other machine is {kind}:{target or ''}{base}"
-        + ("; copy the repo there with git archive and run ./setup once" if kind == "ssh" else "."),
+        f"Preflight on each machine (git 2.28+, rsync, python3, `claude --version` and `claude auth status`; the stand-in skips the login check); "
+        f"then make RUN_DIR {args.run_dir}; the other machine is " + (f"local:{base}." if kind == "local" else
+        f"ssh:{target}:{base} (the repo is copied to {base}/repo once with git archive and ./setup run there; this run's own folder is {base}/runs/{Path(args.run_dir).name}, which must not exist)."),
         "On each machine: a fresh git project from tools/real-session/project, and a worktree for each of its helpers (Mac: H1, H2; other: H3, H4).",
     ]
     if args.signer == "stand-in":
         steps.append("Mac: the owner's copy from the lower-level pieces (throwaway key, test passphrase, software passkey, team kinds), `up`, hooks from the project's main folder.")
     else:
-        steps.append(f"YOU run `cd <Mac project>` and `<repo>/start --key <RUN_DIR>/mac/owner/owner.key --home <RUN_DIR>/mac/home --port {args.port} --mode {args.mode}`; the runner waits until the copy is ready with `up` running.")
+        steps.append(f"YOU run `cd <Mac project>` and `<repo>/start --key <RUN_DIR>/mac/owner/owner.key --home <RUN_DIR>/mac/home --port {args.port} --mode {args.mode} --person {args.person_name}`; the runner waits until the copy is ready with `up` running.")
     steps += [
         "Start the bridge between the two shared folders (every 2 s, log in RUN_DIR/bridge.log).",
         ("Mac: `join invite` under a pseudo-terminal (the key id is compared with the one `join CODE` printed; yes; the test passphrase)."
          if args.signer == "stand-in" else
          "YOU run `<repo>/join invite --home <Mac home> --key <key> --name <other copy> --wait-seconds 600`; the runner compares the key ids and waits for the other machine's Ready."),
-        "Other machine: `join CODE --home ... --person runner --mode " + args.mode + " --wait-seconds 600` in its project's main folder.",
+        "Other machine: `join CODE --home ... --person <the signer's name> --mode " + args.mode + " --wait-seconds 600` in its project's main folder.",
         "Sign version 1 (card below), read the part ids from the Mac graph, wait until the other copy holds version 1; clock reading 1.",
         "t0: start H1, H3, H4 on their tasks and H2 on its warm-up (persisted).",
         f"Change 1 {AFTER_C_WRITE:.0f} s after H3's first part-C write (card below); clock reading 2.",
@@ -1066,7 +1175,10 @@ def dry(args):
         steps.append(f"Every wait of the timeline is multiplied by {args.time_scale}.")
     for i, s in enumerate(steps, 1):
         say(f"{i}. {s}")
-    for which, title in (("v1", "CARD: version 1"), ("change1", "CARD: change 1 (drops part C)"), ("change2", "CARD: change 2 (edits part A's description)")):
+    if args.signer == "person":
+        say("")
+        print_questions()
+    for which, title in (("v1", "CARD: version 1"), ("change1", "CARD: change 1 (drops part C)"), ("change2", "CARD: change 2 (changes the product statement)")):
         print_card(which, title + ("" if args.signer == "person" else " (stand-in signer: signed through up's socket, no card is shown)"))
     return 0
 
@@ -1078,7 +1190,10 @@ def build_parser():
     p.add_argument("--signer", choices=("stand-in", "person"), required=True)
     p.add_argument("--other", required=True, metavar="local:/abs/folder|ssh:user@host:/abs/base")
     p.add_argument("--model", default="haiku")
-    p.add_argument("--claude", default="claude", metavar="CMD")
+    p.add_argument("--claude", default="claude", metavar="CMD", help="the command that stands for `claude` on the Mac")
+    p.add_argument("--claude-other", metavar="CMD", help="the same for the other machine (default: --claude; with the plain "
+                   "`claude` over ssh, what `bash -lc 'command -v claude'` finds there)")
+    p.add_argument("--person-name", default="jonathan", metavar="NAME", help="the name `start` is given in person mode (default jonathan)")
     p.add_argument("--rehearsal", action="store_true")
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     p.add_argument("--time-scale", type=float, default=1.0)
