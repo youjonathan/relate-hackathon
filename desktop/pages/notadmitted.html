@@ -14,8 +14,8 @@
 <p id="who">&nbsp;</p>
 <p>The team&rsquo;s owner admits you from the team&rsquo;s project folder (the folder your AI helpers work in), with one of these:</p>
 <ul>
-  <li>on the owner&rsquo;s Mac: <code>~/Relate/add-person NAME --github <span id="login1">LOGIN</span></code></li>
-  <li>if you use your own Mac, the <code>join</code> line the owner sends you</li>
+  <li>if you are the one who started the project: <code>~/Relate/start --github <span id="login1">LOGIN</span></code></li>
+  <li>if you use your own Mac: the <code>join</code> line the owner sends you, with <code>--github <span id="login2">LOGIN</span></code> added at the end</li>
 </ul>
 <p>The owner&rsquo;s tool shows a key fingerprint. <strong>The owner reads it to you by voice, video or in person</strong>, and you check it matches the one above. Never accept or send it in a chat or email message: someone else&rsquo;s helper could send its own.</p>
 <p>When the owner says you are in, press the button.</p>
@@ -31,6 +31,7 @@
     const b = document.createElement('span'); b.id = 'fp'; b.textContent = id.fingerprint || '';
     document.getElementById('who').append(a, b);
     document.getElementById('login1').textContent = id.login || 'LOGIN';
+    document.getElementById('login2').textContent = id.login || 'LOGIN';
   });
   document.getElementById('asbefore').onclick = () => api.continueWithout();
   document.getElementById('check').onclick = () => { document.getElementById('msg').textContent = 'Checking…'; api.recheck(); };

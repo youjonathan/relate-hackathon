@@ -34,18 +34,40 @@ Measured on one Mac with a fast connection and git already there, on a fresh hom
 
 ## After installing
 
-The app shows the team's page for a project that is already running on this Mac. To start one, open Terminal. `./start` and `join` run inside your own project's folder (the folder your AI helpers work in), by the path of the script in `~/Relate`. First get Terminal into your project folder: type `cd ` (with a space after it), drag your project folder from Finder onto the Terminal window (it types the folder's path), and press Return.
+The app is where you confirm changes. Three things happen once, in this order: you sign in to the app with GitHub, the project is started or joined in Terminal, and the owner checks your key with you. Terminal is the window where you type commands; the lines below are pasted into it, never typed by hand.
 
-- **The owner of the project** (the person who started it) then pastes this and presses Return. It opens the team's page in your browser and keeps it running:
+### 1. Sign in to the app with GitHub, once
+
+1. Open the app (the Applications folder, as in step 7 above). The first time on this Mac it says "Sign in with GitHub" and shows a code of 8 characters.
+2. Click the button to open GitHub's page (github.com/login/device), type the 8 characters there, and click Authorize. GitHub asks this once, to let the app add a signing key to your account.
+3. The app makes a key that only this app can use, adds it to your GitHub account (it shows up there as a signing key whose name starts with `Relate`), and keeps the private half locked on this Mac. It then says "Signed in as @LOGIN" and shows the key's fingerprint: four groups of four letters and digits, such as `1a2b 3c4d 5e6f 7a8b`. LOGIN is your GitHub user name (the name in the address of your GitHub page, for example `maya-gh`). Leave the app open.
+
+GitHub sign-in in the app works only once the project's OAuth app client id is in `desktop/github-oauth.json` (a short file in the project's folder; it is empty until the repo's owner registers the project as an OAuth app on GitHub and turns on "Enable Device Flow" for it). Until then the app says it is not set up, and the browser page that `./start` opens, with passkeys (the fingerprint or the Mac's lock sign-in), works as before: run `./start` without `--github` and sign in the browser. A passkey is tied to that page's address, so it cannot be used inside the app.
+
+### 2. Start or join the project
+
+`start` and `join` run inside your own project's folder (the folder your AI helpers work in), by the path of the script in `~/Relate`. First get Terminal into that folder: type `cd ` (with a space after it), drag your project folder from Finder onto the Terminal window (it types the folder's path), and press Return. Do this within 30 minutes of signing in above: the owner's tool only looks at keys made in the last 30 minutes.
+
+- **The owner of the project** (the person who started it) pastes this, with their own GitHub user name in place of `LOGIN`, and presses Return:
 
   ```
-  ~/Relate/start
+  ~/Relate/start --github LOGIN
   ```
-- **A teammate** does the same `cd ` and drag into their own copy of the project's folder, then pastes the `join` line the owner sent. It has the form `~/Relate/join CODE`, with the owner's code in place of `CODE` (paste exactly what was sent). The app then also opens the copy `join` made; it is read-only there for now.
+
+  It opens the team's page in your browser and keeps it running. It asks for a new passphrase twice (a password only for this team; keep it somewhere safe), then shows your key's fingerprint and asks whether it is the same as the one in your app. Compare them on your own screen, and type `yes`.
+- **A teammate on their own Mac** does the same `cd ` and drag into their own copy of the project's folder, then pastes the `join` line the owner sent, with `--github` and their own GitHub user name added at the end. The line has the form `~/Relate/join CODE --github LOGIN`, with the owner's code in place of `CODE` (paste exactly what was sent). The owner sends the code to you directly, in a message or by voice, and nobody else's.
 
 (If you installed from a folder you were given instead of `~/Relate`, type that folder's path in place of `~/Relate`.)
 
-To sign a change, use the browser page that `./start` opened. Your passkey (the fingerprint or the Mac's lock sign-in) is tied to that page's address, so signing does not work inside the app yet; signing in with GitHub inside the app comes later. The app's own how-to, for people who code, is `desktop/README.md`.
+### 3. The owner checks your key with you
+
+When a teammate joins, the owner's Terminal reads the teammate's new key from GitHub and shows its fingerprint. The owner and the teammate compare it: the owner reads it out, and the teammate checks that it is the one their app shows. **This is done by voice, by video call or in person, never by a text message or an email**: a helper working on a computer could send a message of its own. If the two match, the owner types `yes`. If they do not match, the owner types `no` and nothing is admitted. When the owner says you are in, press "Check again" in your app (until then it says "You are signed in, but not admitted yet" and shows what the owner has to do).
+
+### 4. Confirming a change
+
+From then on, a change you make in the app's page (a new change, a new part, a demo step) is confirmed with one click. The app opens its own small window named "Confirm", which lists every field of the change in plain lines and then the exact text that will be signed. Scroll to the end; the Confirm button turns on after you have scrolled down and a second has passed. Click Confirm to sign, or Cancel (or press Escape) to sign nothing. After a Cancel, the app refuses to confirm anything for 5 seconds. Reading the window is the check: if it shows something you did not mean, press Cancel.
+
+Every other copy of the team checks your signature on its own, without going to GitHub. The app's own how-to, for people who code, is `desktop/README.md`; the checks behind GitHub signing are in `docs/github-signin.md`.
 
 ## Update
 
