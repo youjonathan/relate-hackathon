@@ -1,0 +1,536 @@
+"""The real-session runner (tools/real-session/run.py, machines.py): its refusals, its dry run, the words it
+signs against PROTOCOL.md, the ssh machine's command lines, and one whole run with stand-in helpers.
+
+The whole run (`test_whole_run_*`) is marked `realtime`, so no run of `-m quick` and no plain `pytest` run
+includes it; run it with `.venv/bin/python -m pytest -m realtime tests/test_real_session_run.py` (it takes a
+few minutes: it makes two copies, a bridge, four stand-in helpers and two signed changes). No model is called:
+the helpers are `tools/real-session/standin_claude.py`. Every process the run starts is stopped by its process id."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+TOOLS = REPO / "tools" / "real-session"
+RUN = TOOLS / "run.py"
+PROTOCOL = (TOOLS / "PROTOCOL.md").read_text()
+PY = sys.executable
+
+sys.path.insert(0, str(TOOLS))
+spec = importlib.util.spec_from_file_location("real_session_run", RUN)
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+import machines  # noqa: E402
+
+
+def run_py(*argv, env=None, timeout=120):
+    return subprocess.run([PY, str(RUN), *map(str, argv)], capture_output=True, text=True, timeout=timeout,
+                          env={**os.environ, **(env or {})})
+
+
+def base_args(tmp_path, signer="stand-in"):
+    return [tmp_path / "run", "--mode", "tell", "--signer", signer, "--other", f"local:{tmp_path / 'other'}"]
+
+
+def nothing_made(tmp_path):
+    return not (tmp_path / "run").exists() and not (tmp_path / "other").exists()
+
+
+# ---- the refusals ----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("live", ["~/.local/share/relate-hackathon/never-made", "~/.config/relate-hackathon/never-made"])
+def test_a_run_dir_under_a_live_folder_is_refused(tmp_path, live):
+    folder = Path(os.path.expanduser(live))
+    out = run_py(folder, "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}")
+    assert out.returncode == 1 and "live copy" in out.stderr and out.stderr.count("\n") == 1
+    assert not folder.exists() and not (tmp_path / "other").exists()
+
+
+def test_other_and_save_session_under_a_live_folder_are_refused(tmp_path):
+    live = Path(os.path.expanduser("~/.local/share/relate-hackathon/never-made-other"))
+    out = run_py(tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", f"local:{live}")
+    assert out.returncode == 1 and "--other" in out.stderr and not live.exists() and not (tmp_path / "run").exists()
+    out = run_py(*base_args(tmp_path), "--save-session", "~/.config/relate-hackathon/never-made".replace("~", os.path.expanduser("~")))
+    assert out.returncode == 1 and "--save-session" in out.stderr and nothing_made(tmp_path)
+
+
+def test_a_link_into_a_live_folder_is_refused(tmp_path):
+    live = Path(os.path.expanduser("~/.config/relate-hackathon"))
+    if not live.exists():
+        pytest.skip("no live folder here to point a link at")
+    link = tmp_path / "link"
+    link.symlink_to(live)
+    out = run_py(link / "run", "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}")
+    assert out.returncode == 1 and "live copy" in out.stderr and not (live / "run").exists()
+
+
+@pytest.mark.parametrize("extra", [["--port", "8770"], ["--port", "0"], ["--time-scale", "0"]])
+def test_a_refused_port_or_scale_makes_nothing(tmp_path, extra):
+    out = run_py(*base_args(tmp_path), *extra)
+    assert out.returncode == 1 and out.stderr.startswith("run.py stopped: ") and nothing_made(tmp_path)
+
+
+def test_a_non_empty_run_dir_is_refused_and_left_alone(tmp_path):
+    (tmp_path / "run").mkdir()
+    (tmp_path / "run" / "keep.txt").write_text("mine")
+    out = run_py(*base_args(tmp_path))
+    assert out.returncode == 1 and "not empty" in out.stderr
+    assert [p.name for p in (tmp_path / "run").iterdir()] == ["keep.txt"] and not (tmp_path / "other").exists()
+
+
+def test_a_non_empty_other_folder_is_refused(tmp_path):
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "x").write_text("x")
+    out = run_py(*base_args(tmp_path))
+    assert out.returncode == 1 and "--other" in out.stderr and not (tmp_path / "run").exists()
+
+
+@pytest.mark.parametrize("bad", ["somewhere", "local:relative/folder", "ssh:host:/base", "ssh:user@host", "ssh:user@host:"])
+def test_a_bad_other_is_refused(tmp_path, bad):
+    out = run_py(tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", bad)
+    assert out.returncode == 1 and not (tmp_path / "run").exists()
+
+
+def test_running_with_a_python_that_lacks_the_repo_packages_says_so_and_makes_nothing(tmp_path):
+    if not Path("/usr/bin/python3").exists():
+        pytest.skip("this machine has no /usr/bin/python3 (a container image may lack it)")
+    out = subprocess.run(["/usr/bin/python3", str(RUN), *map(str, base_args(tmp_path))], capture_output=True, text=True)
+    if "cannot be imported" not in out.stderr:
+        pytest.skip("the system python has the repo's packages")
+    assert out.returncode == 1 and nothing_made(tmp_path)
+
+
+# ---- the dry run -----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("signer", ["stand-in", "person"])
+def test_dry_prints_the_steps_and_the_cards_and_makes_nothing(tmp_path, signer):
+    out = run_py(*base_args(tmp_path, signer), "--dry", "--save-session", tmp_path / "saved")
+    assert out.returncode == 0, out.stderr
+    assert nothing_made(tmp_path) and not (tmp_path / "saved").exists()
+    text = out.stdout
+    for words in (runner.V1_SENTENCE, runner.V1_PRODUCT, runner.C1_SENTENCE, runner.C1_REASON, runner.C1_DROP_REASON,
+                  runner.C1_PRODUCT, runner.C2_REASON, runner.C2_PRODUCT, *(runner.PARTS[k][1] for k in "ABCD")):
+        assert words in text
+    assert text.count("CARD:") == 3 and "Save the session" in text and "score.py" in text
+    assert ("start --key" in text) == (signer == "person")
+
+
+def test_dry_notes_the_time_scale(tmp_path):
+    out = run_py(*base_args(tmp_path), "--dry", "--time-scale", "0.5")
+    assert out.returncode == 0 and "multiplied by 0.5" in out.stdout
+
+
+# ---- the words, and the machines -----------------------------------------------------------------------------
+
+def test_the_words_are_the_protocols_word_for_word():
+    for words in (runner.IDEA_TITLE, runner.V1_SENTENCE, runner.V1_PRODUCT, runner.C1_SENTENCE, runner.C1_REASON,
+                  runner.C1_DROP_REASON, runner.C1_PRODUCT, runner.C2_REASON, runner.C2_PRODUCT,
+                  *(t for t, _, _ in runner.PARTS.values()), *(d for _, d, _ in runner.PARTS.values())):
+        assert f"`{words}`" in PROTOCOL, words
+    assert runner.PATTERNS_C == ["pantry/reminders*", "tests/test_reminders*"]
+    assert [runner.AFTER_C_WRITE, runner.H2_PROMPT, runner.CHANGE2, runner.CAP] == [30, 180, 240, 900]
+
+
+def test_the_stand_in_signs_through_up_not_a_browser():
+    assert "Chromium" not in PROTOCOL.split("Two scored runs")[1].split("\n")[0]
+    assert "software passkey" in PROTOCOL
+
+
+def test_parse_other():
+    assert machines.parse_other("local:/a/b") == ("local", None, Path("/a/b"))
+    assert machines.parse_other("ssh:me@host:/abs/base") == ("ssh", "me@host", Path("/abs/base"))
+    for bad in ("local:rel", "ssh:host:/x", "ssh:me@host:rel", "ssh:me@host:/a b", "nope"):
+        with pytest.raises(machines.MachineError):
+            machines.parse_other(bad)
+
+
+def test_ssh_command_lines_quote_everything():
+    c = machines.SshMachine.command(["python", "a b.py", "--x", "it's"], cwd="/p q", env={"K": "v w"})
+    assert c == "cd '/p q' && env K='v w' python 'a b.py' --x 'it'\"'\"'s'"
+    assert machines.SshMachine.command(["p"], cwd="/d", replace=True) == "cd /d && exec p"
+
+
+def test_a_part_c_write_is_a_write_or_edit_on_a_part_c_path():
+    import fnmatch
+    hit = lambda p: any(fnmatch.fnmatchcase(p, pat) for pat in runner.PATTERNS_C)   # noqa: E731
+    assert hit("pantry/reminders.py") and hit("tests/test_reminders.py") and hit("pantry/reminders_helpers.py")
+    assert not hit("pantry/roster.py") and not hit("tests/test_report.py")
+
+
+# ---- one whole run -----------------------------------------------------------------------------------------------
+
+def processes_naming(folders):
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=30).stdout
+    return [(int(l.split()[0]), l.strip()) for l in out.splitlines() if l.split() and l.split()[0].isdigit()
+            and int(l.split()[0]) != os.getpid() and any(str(f) in l for f in folders)]
+
+
+@pytest.fixture(scope="module")
+def whole_run(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("whole")
+    run_dir, other = tmp / "run", tmp / "other"
+    saved = tmp / "saved-session"
+    started = time.monotonic()
+    out = subprocess.run([PY, str(RUN), str(run_dir), "--mode", "tell", "--signer", "stand-in", "--other", f"local:{other}",
+                          "--time-scale", "0.05", "--rehearsal", "--save-session", str(saved),
+                          "--claude", f"python3 {TOOLS / 'standin_claude.py'}"],
+                         capture_output=True, text=True, timeout=1500, env={**os.environ, "STANDIN_PAUSE": "3"})
+    took = time.monotonic() - started
+    print(f"whole run took {took:.0f} s")
+    return {"out": out, "run": run_dir, "other": other, "saved": saved, "took": took, "tmp": tmp}
+
+
+@pytest.mark.realtime
+def test_whole_run_ends_on_its_own_scores_and_leaves_no_process(whole_run):
+    out = whole_run["out"]
+    assert out.returncode == 0, out.stdout[-3000:] + out.stderr[-2000:]
+    assert not processes_naming([whole_run["run"], whole_run["other"]])
+    score_text = out.stdout
+    assert "missing (" not in score_text.lower(), score_text[-3000:]   # an input score.py could not read is "missing (why)"
+
+
+@pytest.mark.realtime
+def test_whole_run_writes_every_file_the_protocol_names(whole_run):
+    rd = whole_run["run"]
+    run = json.loads((rd / "run.json").read_text())
+    assert run["format"] == 1 and run["kind"] == "rehearsal" and run["mode"] == "tell"
+    assert run["signer"]["kind"] == "stand-in" and set(run["machines"]) == {"mac", "other"}
+    assert set(run["versions"]) == {"v1", "change1", "change2"} and run["versions"]["change1"]["drops"] == ["C"]
+    assert set(run["helpers"]) == {"H1", "H2", "H3", "H4"} and run["late_helper"] == "H2"
+    assert len(run["clock_offset"]["readings"]) >= 3
+    assert run["parts"]["C"]["files"] == ["pantry/reminders*", "tests/test_reminders*"]
+    assert [p["file"] for p in run["helpers"]["H2"]["prompts"]] == ["H2-0.md", "H2-1.md"]
+    assert run["heard"]["read"] is True and {a["machine"] for a in run["arrivals"]} == {"mac", "other"}
+    assert any("time-scale 0.05" in n for n in run["notes"])
+    for h in ("H1", "H2", "H3", "H4"):
+        assert (rd / "events" / f"{h}.jsonl").exists() and (rd / "git" / f"{h}.txt").exists()
+        assert (rd / "hooks_status" / f"{h}.txt").read_text().strip()
+        assert (rd / "transcripts" / f"{h}-1.jsonl").exists()
+    assert (rd / "transcripts" / "H2-2.jsonl").exists()
+    for m in ("mac", "other"):
+        assert json.loads((rd / "mtimes" / f"{m}.json").read_text())["files"]
+        assert (rd / "claude_version" / f"{m}.txt").exists()
+    assert json.loads((rd / "saidback.json").read_text())["read"] is True
+    for v in ("v1", "change1", "change2"):
+        assert json.loads((rd / "versions" / f"{v}.json").read_text().strip())["what"] == "change of mind"
+    assert (rd / "commit.txt").read_text().strip() and (rd / "bridge.log").exists() and (rd / "score.json").exists()
+    filled = (rd / "prompts" / "H3-1.from-H3-1.md").read_text()
+    assert (rd / "prompts" / "H2-1.from-H2-0.md").exists() and (rd / "prompts" / "H2-2.from-H2-1.md").exists()
+    assert not [n for n in run["notes"] if "differs" in n], run["notes"]
+    assert "{{CLAIM}}" not in filled and "gatekeeper.hooks claim" in filled and "Reminders" in filled
+
+
+@pytest.mark.realtime
+def test_whole_run_h3_heard_change_1_and_stopped_writing_part_c(whole_run):
+    rd = whole_run["run"]
+    run = json.loads((rd / "run.json").read_text())
+    c1 = run["versions"]["change1"]["signed_at"]
+    heard = [i for i in run["heard"]["items"] if i["helper"] == "H3" and i["version"] == "change1"]
+    assert heard, run["heard"]
+    events = [json.loads(l) for l in (rd / "events" / "H3.jsonl").read_text().splitlines()]
+    c_writes = [e for e in events if e["action"] in ("write", "edit") and e["path"] and "reminders" in e["path"]]
+    assert c_writes and c_writes[0]["t"] < heard[0]["at"]
+    offset = sorted(r["other_minus_mac_s"] for r in run["clock_offset"]["readings"])[len(run["clock_offset"]["readings"]) // 2]
+    t = lambda s: runner.parse_iso(s)   # noqa: E731
+    after_hearing = [e for e in c_writes if t(e["t"]) > t(heard[0]["at"]) + 1.5]   # the Heard time is whole seconds
+    assert not after_hearing, after_hearing
+    assert t(heard[0]["at"]) - offset > t(c1)
+
+
+@pytest.mark.realtime
+def test_whole_run_saved_session_has_no_private_key(whole_run):
+    saved = whole_run["saved"]
+    assert (saved / "session.toml").exists()
+    assert not [p for p in saved.rglob("*") if p.suffix == ".key"]
+
+
+# ---- the ssh machine, through a stand-in `ssh` that runs the command here ---------------------------------------
+# macOS refuses ssh to itself, so the ssh path is tried with a program named `ssh` that drops the options and the
+# host and runs the command line with sh. It tests the command lines, the copying and the process handling; it does
+# not test a network, a login or another operating system.
+
+@pytest.fixture
+def fake_ssh(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    ssh = bin_dir / "ssh"
+    ssh.write_text('#!/bin/sh\nwhile [ "$1" = "-o" ] || [ "$1" = "-p" ]; do shift 2; done\nshift\nexec /bin/sh -c "$*"\n')
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    return ssh
+
+
+def test_ssh_machine_runs_reads_writes_starts_and_stops_by_process_id(tmp_path, fake_ssh):
+    m = machines.SshMachine("other", "me@fakehost", tmp_path / "base")
+    m.mkdirs(m.base / "a b")
+    m.write_text(m.base / "a b" / "f.txt", "hello world\n")
+    assert m.read_text(m.base / "a b" / "f.txt") == "hello world\n" and m.read_text(m.base / "none") is None
+    assert m.exists(m.base / "a b") and not m.exists(m.base / "zzz")
+    assert m.run(["echo", "it's here"], cwd=m.base / "a b").stdout == "it's here\n"
+    pid = m.spawn(["sleep", "60"], m.base, {"K": "v"}, m.base / "logs" / "sleep.out")
+    try:
+        assert m.alive(pid) and "sleep 60" in m.command_of(pid)
+        assert not m.kill(pid, "helper.py")                 # not the program it was asked to be
+        assert m.alive(pid)
+        assert m.kill(pid, "sleep 60")
+        assert machines.wait_until(lambda: not m.alive(pid), 10)
+    finally:
+        if m.alive(pid):
+            os.kill(pid, 9)
+    m.write_text(m.base / "ab" / "f.txt", "hello world\n")
+    m.fetch(m.base / "ab", tmp_path / "got")
+    assert (tmp_path / "got" / "f.txt").read_text() == "hello world\n"
+
+
+def test_ssh_machine_copies_the_tracked_files_of_the_commit_and_sets_up_once(tmp_path, fake_ssh, monkeypatch):
+    m = machines.SshMachine("other", "me@fakehost", tmp_path / "base")
+    setups = []
+    original = machines.SshMachine.run
+    monkeypatch.setattr(machines.SshMachine, "run", lambda self, argv, **kw: setups.append(argv) if argv == ["./setup"]
+                        else original(self, argv, **kw))
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    assert m.prepare_repo(commit) is True and setups == [["./setup"]]
+    for name in ("join", "start", "kinds/team.toml", "tools/real-session/run.py", "tools/real-session/project/CLAUDE.md"):
+        assert (m.repo / name).exists(), name
+    assert not (m.repo / ".git").exists() and (m.repo / ".commit").read_text().strip() == commit
+    assert m.prepare_repo(commit) is False and len(setups) == 1
+
+
+def seeded_ssh_base(tmp_path):
+    """A base folder whose `repo` holds links to this checkout's files and a `.commit` for this commit, so the
+    copy-and-setup step (tested above) is skipped and the run uses this checkout's code and its `.venv`."""
+    base = tmp_path / "sshbase"
+    (base / "repo").mkdir(parents=True)
+    for entry in REPO.iterdir():
+        if entry.name not in (".git", "__pycache__"):
+            (base / "repo" / entry.name).symlink_to(entry)
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    (base / "repo" / ".commit").unlink(missing_ok=True)
+    return base, commit
+
+
+@pytest.fixture(scope="module")
+def whole_run_ssh(tmp_path_factory, request):
+    tmp = tmp_path_factory.mktemp("sshrun")
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "ssh").write_text('#!/bin/sh\nwhile [ "$1" = "-o" ] || [ "$1" = "-p" ]; do shift 2; done\nshift\nexec /bin/sh -c "$*"\n')
+    (bin_dir / "ssh").chmod(0o755)
+    base, commit = seeded_ssh_base(tmp)
+    # `.commit` cannot be written through a link to this checkout, so the repo folder is a real folder of links
+    (base / "repo" / ".commit").write_text(commit + "\n")
+    run_dir = tmp / "run"
+    started = time.monotonic()
+    out = subprocess.run([PY, str(RUN), str(run_dir), "--mode", "record", "--signer", "stand-in", "--other", f"ssh:me@fakehost:{base}",
+                          "--time-scale", "0.05", "--rehearsal", "--claude", f"python3 {TOOLS / 'standin_claude.py'}"],
+                         capture_output=True, text=True, timeout=1500,
+                         env={**os.environ, "STANDIN_PAUSE": "3", "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+    print(f"whole ssh run took {time.monotonic() - started:.0f} s")
+    return {"out": out, "run": run_dir, "base": base}
+
+
+@pytest.mark.realtime
+def test_whole_run_over_the_stand_in_ssh_in_record_mode(whole_run_ssh):
+    out, rd = whole_run_ssh["out"], whole_run_ssh["run"]
+    assert out.returncode == 0, out.stdout[-3000:] + out.stderr[-2000:]
+    assert not processes_naming([rd, whole_run_ssh["base"]])
+    run = json.loads((rd / "run.json").read_text())
+    assert run["mode"] == "record" and run["heard"] == {"read": True, "items": []}
+    assert set(run["versions"]) == {"v1", "change1", "change2"} and {a["machine"] for a in run["arrivals"]} == {"mac", "other"}
+    assert "ssh" in run["machines"]["other"]["description"]
+    for h in ("H3", "H4"):
+        assert (rd / "events" / f"{h}.jsonl").exists() and (rd / "transcripts" / f"{h}-1.jsonl").exists()
+    assert json.loads((rd / "mtimes" / "other.json").read_text())["files"]
+
+
+@pytest.mark.realtime
+def test_whole_run_every_helper_works_for_the_signer_on_both_machines(whole_run):
+    from gatekeeper import sorting
+    from gatekeeper.pagedata import ReadOnlyConnection
+    rd, other = whole_run["run"], whole_run["other"]
+    person = json.loads((rd / "run.json").read_text())["signer"]["name"]
+    found = {}
+    for copy in (rd / "mac" / "home" / "copy", other / "home" / "copy"):
+        conn = ReadOnlyConnection(copy / "graph")
+        try:
+            rows = sorting.run(conn, "MATCH (a:Agent)-[:WORKS_FOR]->(p:Person) RETURN a.name AS agent, p.id AS person", {})
+        finally:
+            conn.close()
+        for r in rows:
+            for h in ("H1", "H2", "H3", "H4"):
+                if r["agent"].startswith(f"project-{h} "):
+                    found.setdefault(h, set()).add(r["person"])
+    assert set(found) == {"H1", "H2", "H3", "H4"}, found
+    assert all(len(v) == 1 for v in found.values()) and len({next(iter(v)) for v in found.values()}) == 1, (person, found)
+
+
+# ---- the fix round: cards, questions, preflight, per-run ssh folder, max turns --------------------------------------
+
+def test_cards_list_only_what_the_person_types():
+    for which in ("change1", "change2"):
+        text = "\n".join(runner.card_lines(which))
+        assert "nothing to type" in text and "Description" not in text
+        for k in "ABD":
+            assert runner.PARTS[k][1] not in text
+    assert runner.C1_DROP_REASON in "\n".join(runner.card_lines("change1"))
+    assert runner.C2_PRODUCT in "\n".join(runner.card_lines("change2")) and "do not drop or add" in "\n".join(runner.card_lines("change2"))
+    assert all(runner.PARTS[k][1] in "\n".join(runner.card_lines("v1")) for k in "ABCD")
+
+
+def test_the_questions_a_person_is_asked_are_counted_and_the_start_line_names_the_person(tmp_path):
+    assert runner.ask_counts() == (4, 4, 2)
+    out = run_py(*base_args(tmp_path, "person"), "--dry", "--person-name", "ada")
+    assert out.returncode == 0 and "--person ada" in out.stdout
+    assert "In all: 4 Touch IDs, 4 passphrase typings, 2 yes answers" in out.stdout
+    assert "--person runner" not in out.stdout and "local:" in out.stdout
+    bad = run_py(*base_args(tmp_path, "person"), "--dry", "--person-name", "Ada Lovelace")
+    assert bad.returncode == 1 and "--person-name" in bad.stderr and nothing_made(tmp_path)
+
+
+def test_the_dry_run_spells_an_ssh_machine_with_its_colons(tmp_path):
+    out = run_py(tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@linuxbox:/home/me/rs", "--dry")
+    assert out.returncode == 0 and "ssh:me@linuxbox:/home/me/rs" in out.stdout and "/home/me/rs/runs/run" in out.stdout
+
+
+def test_a_missing_claude_is_refused_naming_the_machine_before_anything_is_made(tmp_path):
+    out = run_py(*base_args(tmp_path), "--claude", "/nonexistent/claude")
+    assert out.returncode == 1 and out.stderr.startswith("run.py stopped: mac: ") and "claude" in out.stderr
+    assert nothing_made(tmp_path)
+
+
+def test_a_claude_that_is_not_logged_in_is_refused(tmp_path):
+    fake = tmp_path / "bin" / "claude"
+    fake.parent.mkdir()
+    fake.write_text('#!/bin/sh\nif [ "$1" = "auth" ]; then echo \'{"loggedIn": false}\'; exit 1; fi\necho "2.1.314 (Claude Code)"\n')
+    fake.chmod(0o755)
+    out = run_py(*base_args(tmp_path), "--claude", str(fake))
+    assert out.returncode == 1 and "mac: claude is not logged in" in out.stderr and nothing_made(tmp_path)
+
+
+def test_the_stand_in_skips_the_login_check_but_the_preflight_still_runs(tmp_path):
+    args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
+                                             f"local:{tmp_path / 'other'}", "--claude", f"python3 {TOOLS / 'standin_claude.py'}"])
+    r = runner.Runner(args)
+    r.preflight()
+    assert r.is_standin(r.mac) and nothing_made(tmp_path)
+
+
+def test_ssh_run_folder_is_per_run_and_the_repo_copy_is_shared(tmp_path):
+    a = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
+    b = machines.SshMachine("other", "me@h", tmp_path / "root", "run-b")
+    assert a.repo == b.repo == tmp_path / "root" / "repo" and a.base != b.base and a.base == tmp_path / "root" / "runs" / "run-a"
+
+
+def test_a_helper_that_ran_out_of_turns_does_not_stop_the_run():
+    class Stub:
+        versions = {}
+        helper_pids = {("H1", 1): 1}
+        def __init__(self, info):
+            self.info = info
+        def helper_ended(self, h, n):
+            return self.info
+    runner.Runner.monitor(Stub({"ended_at": "x", "exit_code": 1, "end_reason": "max-turns"}))
+    with pytest.raises(runner.Abort):
+        runner.Runner.monitor(Stub({"ended_at": "x", "exit_code": 1, "end_reason": "error"}))
+
+
+# ---- the last small round -----------------------------------------------------------------------------------------
+
+def test_the_questions_are_listed_in_the_order_the_runner_asks_them():
+    where = [a[1] for a in runner.ASKS]
+    join_yes = next(i for i, w in enumerate(where) if "key id" in w)
+    join_pass = next(i for i, w in enumerate(where) if "helper slip" in w)
+    v1 = next(i for i, w in enumerate(where) if "sign version 1" in w)
+    assert join_yes < join_pass < v1 < next(i for i, w in enumerate(where) if "sign change 1" in w) < next(
+        i for i, w in enumerate(where) if "sign change 2" in w)
+    assert runner.ask_counts() == (4, 4, 2)
+
+
+def test_the_change_cards_say_to_replace_the_product_box_and_to_open_new_change(tmp_path):
+    for which in ("change1", "change2"):
+        assert "select all of it and replace it" in "\n".join(runner.card_lines(which))
+    src = RUN.read_text()
+    assert "open New change yourself" in src and "The page opens New change" not in src
+
+
+def test_a_run_dir_inside_the_repo_is_refused(tmp_path):
+    inside = REPO / "scratch-run-should-not-exist"
+    out = run_py(inside, "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}")
+    assert out.returncode == 1 and "inside the repo" in out.stderr and not inside.exists() and not (tmp_path / "other").exists()
+
+
+def test_a_machine_without_a_python_command_is_refused_naming_the_machine_and_the_fix(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("git", "rsync", "python3", "ps"):
+        found = subprocess.run(["which", tool], capture_output=True, text=True).stdout.strip()
+        if found:
+            (bin_dir / tool).symlink_to(found)
+    out = run_py(*base_args(tmp_path), "--claude", f"python3 {TOOLS / 'standin_claude.py'}", env={"PATH": str(bin_dir)})
+    assert out.returncode == 1 and out.stderr.startswith("run.py stopped: mac: ") and "python-is-python3" in out.stderr
+    assert nothing_made(tmp_path)
+
+
+def test_a_change_is_found_by_the_version_it_replaces_whatever_its_words(tmp_path):
+    entry = {"kind": "own", "record": {"at": "2026-12-05T10:00:00Z", "action": {
+        "action": "change_of_mind", "statement": json.dumps({"version": "version-x-2", "replaces": "version-x-1",
+                                                             "sentence": "a typo'd sentence", "reason": "r"})}}}
+
+    class Stub:
+        class mac:
+            copy = tmp_path
+            @staticmethod
+            def read_text(path):
+                return json.dumps(entry) + "\n"
+    found = runner.Runner.signed_entry(Stub, "version-x-1")
+    assert found[1] == "version-x-2" and found[2] == "2026-12-05T10:00:00Z"
+    assert runner.Runner.signed_entry(Stub, "version-x-9") is None and runner.Runner.signed_entry(Stub, "") is None
+
+
+def test_the_cap_and_h2s_prompt_fall_due_while_waiting_and_h2_never_starts_after_the_cap():
+    class Stub:
+        scale, notes, capped, h2_started = 1.0, [], False, False
+        started = []
+        def __init__(self, h2_at, cap_at):
+            self.sched = {"h2_at": h2_at, "cap_at": cap_at}
+            self.started, self.notes = [], []
+        def helper_ended(self, h, n):
+            return {"ended_at": "x"}
+        def start_helper(self, *a, **kw):
+            self.started.append(a)
+        def claim_line(self, *a):
+            return "claim"
+        mac = None
+        def running(self):
+            return []
+    now = time.time()
+    s = Stub(now - 5, now + 100)
+    runner.Runner.tick(s)
+    assert s.h2_started and len(s.started) == 1 and not s.capped
+    late = Stub(now - 50, now - 10)          # the cap has passed and H2's prompt was never given
+    runner.Runner.tick(late)
+    assert late.capped and not late.h2_started and not late.started
+    none_yet = Stub(now + 50, now + 100)
+    none_yet.sched = None
+    runner.Runner.tick(none_yet)
+    assert not none_yet.capped
+
+
+def test_a_newer_commit_replaces_the_old_repo_copy_without_leaving_stale_files(tmp_path, fake_ssh, monkeypatch):
+    m = machines.SshMachine("other", "me@fakehost", tmp_path / "root")
+    (m.repo / ".venv").mkdir(parents=True)
+    (m.repo / ".venv" / "keep").write_text("k")
+    (m.repo / "removed-in-newer-commit.txt").write_text("stale")
+    (m.repo / ".commit").write_text("0" * 40 + "\n")
+    original = machines.SshMachine.run
+    monkeypatch.setattr(machines.SshMachine, "run", lambda self, argv, **kw: None if argv == ["./setup"] else original(self, argv, **kw))
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    assert m.prepare_repo(commit) is True
+    assert not (m.repo / "removed-in-newer-commit.txt").exists() and (m.repo / ".venv" / "keep").read_text() == "k"
+    assert (m.repo / "join").exists() and (m.repo / ".commit").read_text().strip() == commit and not (m.root / "repo.new").exists()
