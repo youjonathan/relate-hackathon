@@ -436,7 +436,6 @@ def test_the_name_check_by_the_remote_branchs_last_commit_and_the_typed_yes(worl
             start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")
     typed.append("yes")
     start.check_copy_name_free(url, OWNER_COPY, "b" * 24, "advice")   # the override
-    assert "type yes to carry on" not in capsys.readouterr().out or True
     world.plant_branch("someone-else", "relate-home " + "c" * 24)   # another name: not in the way
     start.check_copy_name_free(url, "mine-too", mine, "advice")
     world.plant_branch("plain-junk", "just a message")   # a branch that names no home is not another home
