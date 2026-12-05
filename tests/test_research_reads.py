@@ -297,7 +297,7 @@ def test_the_research_command_prints_the_same_facts_and_queries_as_the_api(seede
         assert "\n".join(researchstate.note_lines(n)) in done.stdout
     for q in answer["queries"]:
         assert q["name"] in done.stdout and q["cypher"] in done.stdout
-    assert 'supports Choice "Google sign-in" (choice-laptop-signin) [dropped]' in done.stdout
+    assert 'supports part "Google sign-in" [dropped]' in done.stdout
     assert "source: https://example.org/thread, read 2026-12-04, fingerprint " + SHA[:12] + ", page saved on this laptop" in done.stdout
     assert "added by: theo-claude, maya's helper" in done.stdout and "added by: maya (a person)" in done.stdout
     assert f"cited by maya at " in done.stdout and "flag: Google sign-in, which this note supports, was dropped by maya at " in done.stdout
