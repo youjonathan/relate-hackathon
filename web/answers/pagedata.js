@@ -260,11 +260,22 @@
         !NOT_DRAWN_LINKS.every(function (k) { return has(kinds.links, k); })) return out;
     rows(ctx, 'SAID_BACK').forEach(function (r) { // oldest first, so the newest line of a pair wins
       var line = cleanSaid(r.line);
-      if (line !== null) out.set(JSON.stringify([r.agent, r.version]), [line, typeof r.at === 'string' ? r.at : null]);
+      if (line !== null) out.set(JSON.stringify([r.agent, r.version]), [line, typeof r.at === 'string' ? r.at : null, r.said]);
     });
     return out;
   }
-  function saidOf(said, agent, version) { return said.get(JSON.stringify([agent, version])) || [null, null]; }
+  function saidOf(said, agent, version) { return said.get(JSON.stringify([agent, version])) || [null, null, null]; }
+
+  // PageData._overturned: {target id: {id, words, by, at}} for the newest Overturn of each Decided or SaidBack
+  // item; empty when the copy's kinds have no Overturn or no OVERTURNS link
+  function overturned(ctx) {
+    var out = new Map();
+    if (!has(ctx.kinds.fields, 'Overturn') || !has(ctx.kinds.links, 'OVERTURNS')) return out;
+    rows(ctx, 'OVERTURNS').forEach(function (r) { // oldest first, so the newest overturn of a target wins
+      out.set(r.target, { id: r.id, words: r.words, by: r.by, at: typeof r.at === 'string' ? r.at : null });
+    });
+    return out;
+  }
 
   // PageData._change_sorted
   function changeSorted(ctx, versionId) {
@@ -279,11 +290,13 @@
       throw e;
     }
     var helpers = res.agents.map(helperAnswer);
-    var said = saidBack(ctx);
+    var said = saidBack(ctx), over = overturned(ctx);
     helpers.forEach(function (h) {
       var s = saidOf(said, h.id, versionId);
       h.said = s[0];
       h.said_at = s[1];
+      h.said_id = s[2];
+      h.said_overturned = over.has(s[2]) ? over.get(s[2]) : null;
     });
     var c = res.coverage;
     return {
@@ -515,7 +528,7 @@
       S.heard(ctx, v).forEach(function (r) { m.set(r.agent, r); });
       heard.set(v, m);
     });
-    var said = saidBack(ctx);
+    var said = saidBack(ctx), over = overturned(ctx);
     var out = agents.map(function (a) {
       return {
         id: a.id, name: a.name, tool: a.tool, person: a.person,
@@ -523,7 +536,7 @@
         works: works.has(a.id) ? Array.from(works.get(a.id).values()) : [],
         heard: current.map(function (v) {
           var h = heard.get(v).get(a.id), s = saidOf(said, a.id, v);
-          return { version: v, heard: !!(h && h.heard), at: h && h.heard ? h.at : null, said: s[0], said_at: s[1] };
+          return { version: v, heard: !!(h && h.heard), at: h && h.heard ? h.at : null, said: s[0], said_at: s[1], said_id: s[2], said_overturned: over.has(s[2]) ? over.get(s[2]) : null };
         }),
         last_seen: seen.has(a.id) ? seen.get(a.id) : null
       };
