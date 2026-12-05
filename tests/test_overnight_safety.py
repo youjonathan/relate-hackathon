@@ -1,6 +1,9 @@
 """What keeps a helper from the person's git login, and the token out of files."""
 
+import os
+import socket
 import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -152,3 +155,131 @@ def test_files_holding_finds_staged_and_untracked_files_not_ignored_ones(tmp_pat
     (repo / "clean.txt").write_text("nothing here\n")
     assert safety.files_holding(repo, SECRET) == ["staged.txt", "untracked.env"]
     assert safety.files_holding(repo, "") == []
+
+
+def test_a_failed_token_read_is_not_kept(monkeypatch):
+    answers = iter([None, SECRET])
+    monkeypatch.setattr(safety, "_token", safety._UNSET)
+    monkeypatch.setattr(safety.claude_token, "read_token", lambda *a, **k: next(answers))
+    assert safety.stored_token() is None  # one failed read does not switch the check off for the night
+    assert safety.stored_token() == SECRET and safety.stored_token() == SECRET
+
+
+def test_scrub_logins_removes_the_registry_logins_and_the_npm_user_config():
+    names = ("NPM_TOKEN", "NODE_AUTH_TOKEN", "YARN_NPM_AUTH_TOKEN", "TWINE_PASSWORD", "PYPI_TOKEN", "CARGO_REGISTRY_TOKEN")
+    env = safety.scrub_logins({**{n: "x" for n in names}, "PATH": "/bin", "NPM_CONFIG_USERCONFIG": "/home/x/.npmrc"})
+    assert not set(names) & set(env)
+    assert env["NPM_CONFIG_USERCONFIG"] == "/dev/null" and env["PATH"] == "/bin"
+
+
+def test_the_token_is_never_in_a_git_argument_list(tmp_path, monkeypatch):
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(tmp_path)}
+    make_repo(tmp_path / "repo", env)
+    repo = tmp_path / "repo"
+    (repo / "staged.txt").write_text(f"key={SECRET}\n")
+    run_git("add", "staged.txt", cwd=repo, env=env, check=True)
+    run_git("-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "m", cwd=repo, env=env, check=True)
+    seen = []
+    real = subprocess.run
+    monkeypatch.setattr(safety.subprocess, "run", lambda argv, *a, **k: seen.append(list(argv)) or real(argv, *a, **k))
+    assert safety.files_holding(repo, SECRET) == ["staged.txt"]  # the index holds it
+    (repo / "again.txt").write_text(SECRET)
+    run_git("add", "again.txt", cwd=repo, env=env, check=True)
+    assert safety.files_holding(repo, SECRET) == ["again.txt", "staged.txt"]
+    assert safety.history_holds(repo, "HEAD~1", "HEAD", SECRET) is True
+    assert seen and not any(SECRET in part for argv in seen for part in argv)
+
+
+def test_history_holds_reads_the_commits_since_the_base(tmp_path):
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": str(tmp_path)}
+    repo = tmp_path / "repo"
+    make_repo(repo, env)
+    base = run_git("rev-parse", "HEAD", cwd=repo, env=env).stdout.strip()
+    (repo / "leak.txt").write_text(SECRET)
+    run_git("add", "leak.txt", cwd=repo, env=env, check=True)
+    run_git("-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "add", cwd=repo, env=env, check=True)
+    run_git("rm", "-q", "leak.txt", cwd=repo, env=env, check=True)  # removed again: the history still holds it
+    run_git("-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-qm", "gone", cwd=repo, env=env, check=True)
+    assert safety.history_holds(repo, base, "HEAD", SECRET) is True
+    assert safety.history_holds(repo, "HEAD", "HEAD", SECRET) is False
+    assert safety.history_holds(repo, base, "HEAD", "") is False
+
+
+# ---- the test command's own sandbox (macOS `sandbox-exec`) ---------------------------------
+
+needs_sandbox = pytest.mark.skipif(not os.access(safety.SANDBOX_EXEC, os.X_OK), reason="no sandbox-exec on this machine")
+
+
+def run_boxed(command, worktree, home, temp):
+    argv = safety.sandboxed_command(command, worktree, home=home, temp=temp)
+    assert argv and argv[0] == safety.SANDBOX_EXEC
+    return subprocess.run(argv, cwd=worktree, capture_output=True, text=True, timeout=60)
+
+
+@pytest.fixture
+def boxed(tmp_path):
+    home, wt, temp = tmp_path / "home", tmp_path / "wt", tmp_path / "tmp"
+    for folder in (home / ".ssh", home / "other", wt, temp):
+        folder.mkdir(parents=True)
+    (home / ".ssh" / "id_made_up").write_text("not a real key\n")
+    (home / "other" / "readable").write_text("fine\n")
+    return home, wt, temp
+
+
+@needs_sandbox
+def test_the_sandboxed_test_command_cannot_read_a_denied_folder(boxed):
+    home, wt, temp = boxed
+    denied = run_boxed(f"cat {home}/.ssh/id_made_up", wt, home, temp)
+    assert denied.returncode != 0 and "Operation not permitted" in denied.stderr
+    assert run_boxed(f"cat {home}/other/readable", wt, home, temp).stdout == "fine\n"
+
+
+@needs_sandbox
+def test_the_sandboxed_test_command_cannot_reach_a_non_local_address(boxed):
+    home, wt, temp = boxed
+    code = ("import socket\ns = socket.socket(); s.settimeout(5)\n"
+            "try:\n    s.connect(('192.0.2.1', 9))\nexcept OSError as e:\n    print(type(e).__name__)\n")
+    got = run_boxed(f"{sys.executable} -c \"{code}\"", wt, home, temp)
+    assert got.stdout.strip() == "PermissionError", got  # refused outright (a plain run waits or says unreachable)
+
+
+@needs_sandbox
+def test_the_sandboxed_test_command_can_reach_this_computer_and_write_only_in_its_folders(boxed):
+    home, wt, temp = boxed
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    try:
+        code = f"import socket; socket.create_connection(('127.0.0.1', {server.getsockname()[1]}), 5).close(); print('local ok')"
+        assert run_boxed(f"{sys.executable} -c \"{code}\"", wt, home, temp).stdout.strip() == "local ok"
+    finally:
+        server.close()
+    own = ("import socket\ns = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(1)\n"
+           "socket.create_connection(s.getsockname(), 5).close(); print('own ok')")
+    assert run_boxed(f"{sys.executable} -c \"{own}\"", wt, home, temp).stdout.strip() == "own ok"  # a test's own server
+    inside = run_boxed(f"echo a > inside.txt && echo b > {temp}/t.txt", wt, home, temp)
+    assert inside.returncode == 0, inside
+    assert (wt / "inside.txt").read_text() == "a\n" and (temp / "t.txt").read_text() == "b\n"
+    outside = home / "other" / "written"
+    got = run_boxed(f"echo x > {outside}", wt, home, temp)
+    assert got.returncode != 0 and not outside.exists()
+
+
+@needs_sandbox
+def test_unittest_still_runs_under_the_sandbox(boxed):
+    home, wt, temp = boxed
+    (wt / "test_x.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(True)\n")
+    got = run_boxed(f"{sys.executable} -m unittest -q", wt, home, temp)
+    assert got.returncode == 0 and "OK" in got.stderr, got
+
+
+def test_no_sandbox_exec_gives_no_command(tmp_path, monkeypatch):
+    monkeypatch.setattr(safety, "SANDBOX_EXEC", str(tmp_path / "missing"))
+    assert safety.sandboxed_command("true", tmp_path) is None
+
+
+def test_the_profile_names_every_login_path_and_the_keychain_service(tmp_path):
+    profile = safety.sandbox_profile(tmp_path / "wt", home=tmp_path / "home", temp=tmp_path / "tmp")
+    for rel in safety.SECRET_HOME_PATHS:
+        assert f'(deny file-read* (subpath "{tmp_path / "home" / rel}"))' in profile
+    assert '(deny mach-lookup (global-name "com.apple.SecurityServer"))' in profile

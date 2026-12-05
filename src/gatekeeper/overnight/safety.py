@@ -1,12 +1,17 @@
 """What keeps a helper from using the person's logins, and keeps the token out of files.
 
-Three pieces: `scrub_logins` takes the ways of logging in to git and GitHub out of an environment,
-`stored_token` reads the Claude token once (never printed), and `files_holding` finds files in a worktree
-that hold a secret, so the run never commits it."""
+Pieces: `scrub_logins` takes the ways of logging in to git, GitHub and the package registries out of an
+environment, `stored_token` reads the Claude token (never printed), `files_holding` and `history_holds` find
+a secret in a worktree's files or in a branch's history so the run never commits or merges it, `git_args`
+and `git_env` are how the run calls git inside a helper's folder (no hook of the helper's runs), and
+`sandboxed_command` wraps the test command in macOS's own sandbox (`sandbox-exec`)."""
 from __future__ import annotations
 
+import json
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # `tools/real-session` is Monday's; it is imported, never changed (claude.py puts it on the path the same way)
@@ -17,7 +22,16 @@ if _REAL_SESSION not in sys.path:
 import claude_token  # noqa: E402
 
 LOGIN_NAMES = ("SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
-               "GIT_ASKPASS", "SSH_ASKPASS")
+               "GIT_ASKPASS", "SSH_ASKPASS", "NPM_TOKEN", "NODE_AUTH_TOKEN", "YARN_NPM_AUTH_TOKEN", "TWINE_PASSWORD",
+               "PYPI_TOKEN", "CARGO_REGISTRY_TOKEN")
+# Where the person's logins sit on disk, as paths under the home folder: no helper and no test command reads them
+SECRET_HOME_PATHS = (".ssh", ".npmrc", ".netrc", ".config/gh", ".codex", ".aws", ".config/gcloud",
+                     ".docker/config.json", "Library/Keychains")
+KEYCHAIN_SERVICE = "com.apple.SecurityServer"
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+# every git command the run makes inside a helper's or the integration folder: no hook of the helper's runs
+# (a helper can write `core.hooksPath` into a file of the tree) and no repository-chosen program starts
+GIT_SAFE = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 # an ssh that can use no key and no agent, and never asks
 NO_KEY_SSH = ("ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none "
               "-o IdentityFile=/dev/null")
@@ -27,11 +41,12 @@ _token = _UNSET
 
 
 def scrub_logins(env) -> dict:
-    """A new environment with git's and GitHub's logins taken out: no agent, no token, no prompt, an ssh
-    with no key, and every git credential helper cleared for the process (an empty `credential.helper`
-    resets the list, so the osxkeychain helper in the system and global config is not asked). Any
-    `GIT_CONFIG_*` already there is kept; the new entries follow it."""
+    """A new environment with git's, GitHub's and the package registries' logins taken out: no agent, no
+    token, no prompt, an ssh with no key, no npm user config, and every git credential helper cleared for
+    the process (an empty `credential.helper` resets the list, so the osxkeychain helper in the system and
+    global config is not asked). Any `GIT_CONFIG_*` already there is kept; the new entries follow it."""
     out = {k: v for k, v in dict(env).items() if k not in LOGIN_NAMES}
+    out["NPM_CONFIG_USERCONFIG"] = "/dev/null"
     out["GIT_TERMINAL_PROMPT"] = "0"
     out["GIT_SSH_COMMAND"] = NO_KEY_SSH
     try:
@@ -46,16 +61,29 @@ def scrub_logins(env) -> dict:
 
 
 def stored_token() -> str | None:
-    """The stored Claude token, read from the Keychain once and kept in memory; None when there is none.
-    Never printed or logged."""
+    """The stored Claude token, read from the Keychain and kept in memory once a read succeeds; None when
+    there is none (a failed read is not kept: the next call reads again). Never printed or logged."""
     global _token
     if _token is _UNSET:
-        _token = claude_token.read_token() or None
+        found = claude_token.read_token() or None
+        if found is None:
+            return None
+        _token = found
     return _token
 
 
+def git_args(*args: str) -> list[str]:
+    """`git` with the safe configuration first, then `args`."""
+    return ["git", *GIT_SAFE, *args]
+
+
+def git_env(env=None) -> dict:
+    """The environment for the run's own git commands: the logins scrubbed."""
+    return scrub_logins(os.environ if env is None else env)
+
+
 def _lines(folder: Path, *args: str) -> list[str]:
-    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
+    done = subprocess.run(git_args("-C", str(folder), *args), capture_output=True, text=True, env=git_env())
     return [line for line in done.stdout.split("\0") if line]
 
 
@@ -66,8 +94,9 @@ def files_holding(worktree: Path, secret: str) -> list[str]:
         return []
     worktree = Path(worktree)
     found = set()
-    done = subprocess.run(["git", "-C", str(worktree), "grep", "--cached", "-l", "-z", "-F", "-e", secret],
-                          capture_output=True, text=True)
+    # the secret goes in on standard input (`-f -`), never in an argument list another program could read
+    done = subprocess.run(git_args("-C", str(worktree), "grep", "--cached", "-l", "-z", "-F", "-f", "-"),
+                          input=secret + "\n", capture_output=True, text=True, env=git_env())
     found.update(name for name in done.stdout.split("\0") if name)
     needle = secret.encode()
     for name in _lines(worktree, "ls-files", "-z", "--others", "--exclude-standard"):
@@ -77,3 +106,62 @@ def files_holding(worktree: Path, secret: str) -> list[str]:
         except OSError:
             continue
     return sorted(found)
+
+
+def history_holds(folder: Path, base: str, branch: str, secret: str) -> bool:
+    """Whether any commit in `base..branch` (its message or its changes, binary files as text) holds
+    `secret`. Read here in Python: the secret is never in an argument. With no secret, False."""
+    if not secret or len(secret) < 8:
+        return False
+    done = subprocess.run(git_args("-C", str(folder), "log", "-p", "-a", "--format=%B", f"{base}..{branch}"),
+                          capture_output=True, env=git_env())
+    return secret.encode() in done.stdout
+
+
+# ---- the test command's own sandbox -----------------------------------------------------------
+
+def _quoted(path) -> str:
+    return json.dumps(str(path))  # a JSON string is a valid sandbox-profile string
+
+
+def sandbox_profile(worktree: Path, home: Path | None = None, temp: Path | None = None, extra_write=()) -> str:
+    """The `sandbox-exec` profile for the test command: everything allowed except what follows. The
+    network is closed apart from this computer's own address and Unix sockets; the person's logins on disk
+    (`SECRET_HOME_PATHS` under `home`) cannot be read; the Keychain service cannot be reached; writes go
+    only to `worktree`, `$TMPDIR` (`temp`) and the devices a program needs (`extra_write` adds folders)."""
+    home = Path(home) if home else Path.home()
+    temp = Path(temp) if temp else Path(tempfile.gettempdir())
+    allowed = {os.path.realpath(p) for p in (worktree, temp, *extra_write)} | {str(p) for p in (worktree, temp, *extra_write)}
+    lines = ["(version 1)", "(allow default)",
+             "(deny network*)",
+             '(allow network* (remote ip "localhost:*"))',
+             '(allow network-bind (local ip "localhost:*"))',
+             '(allow network-inbound (local ip "localhost:*"))',
+             "(allow network* (remote unix-socket))",
+             "(allow network* (local unix-socket))",
+             f"(deny mach-lookup (global-name {_quoted(KEYCHAIN_SERVICE)}))"]
+    for rel in SECRET_HOME_PATHS:
+        for base in {str(home / rel), os.path.realpath(home / rel)}:
+            lines.append(f"(deny file-read* (subpath {_quoted(base)}))")
+    lines.append("(deny file-write*)")
+    for path in sorted(allowed):
+        lines.append(f"(allow file-write* (subpath {_quoted(path)}))")
+    lines.append('(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper") (regex #"^/dev/tty") '
+                 '(regex #"^/dev/fd/"))')
+    return "\n".join(lines) + "\n"
+
+
+def git_dir_of(worktree: Path) -> str | None:
+    """The folder git keeps a worktree's own state in (outside the worktree for a linked one), or None."""
+    done = subprocess.run(git_args("-C", str(worktree), "rev-parse", "--absolute-git-dir"),
+                          capture_output=True, text=True, env=git_env())
+    return done.stdout.strip() or None if done.returncode == 0 else None
+
+
+def sandboxed_command(command: str, worktree: Path, home: Path | None = None, temp: Path | None = None) -> list[str] | None:
+    """The argument list that runs the shell command `command` under `sandbox-exec` with `sandbox_profile`, or
+    None when this Mac has no `sandbox-exec`."""
+    if not os.access(SANDBOX_EXEC, os.X_OK):
+        return None
+    extra = [d for d in (git_dir_of(worktree),) if d]
+    return [SANDBOX_EXEC, "-p", sandbox_profile(worktree, home, temp, extra), "/bin/sh", "-c", command]

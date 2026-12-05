@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -234,3 +235,109 @@ def test_the_integration_folder_is_clean_after_a_failed_run(tmp_path):
     assert got["tests_passed"] is False and not got["merged"]
     assert git("status", "--porcelain", "-uall", cwd=repo) == ""
     assert (repo / "a.txt").read_text() == "one\n" and not (repo / "made.txt").exists()
+
+
+def hook_repo(repo, tmp_path):
+    """The repo's own `core.hooksPath` holds a post-commit, post-merge and prepare-commit-msg hook that leave a mark."""
+    hooks_dir = tmp_path / "hooks"
+    hooks_dir.mkdir()
+    mark = tmp_path / "mark"
+    for name in ("post-commit", "post-merge", "prepare-commit-msg", "pre-merge-commit"):
+        hook = hooks_dir / name
+        hook.write_text(f"#!/bin/sh\necho \"$0 token=${{GH_TOKEN:-none}}\" >> {mark}\n")
+        hook.chmod(0o755)
+    git("config", "core.hooksPath", str(hooks_dir), cwd=repo)
+    return mark
+
+
+def test_no_hook_of_the_helper_runs_when_the_run_commits_or_merges(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    mark = hook_repo(repo, tmp_path)
+    monkeypatch.setenv("GH_TOKEN", "ghp_made_up")
+    (repo / "c.txt").write_text("c\n")
+    assert merge.commit_wip(repo, "wip")
+    got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")
+    assert got["merged"], got
+    assert not mark.exists(), mark.read_text()
+
+
+def test_the_run_s_git_commands_have_no_login_in_their_environment(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    monkeypatch.setenv("GH_TOKEN", "ghp_made_up")
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/tmp/a.sock")
+    seen = []
+    real = merge.subprocess.run
+    monkeypatch.setattr(merge.subprocess, "run", lambda argv, *a, **k: seen.append((argv, k.get("env"))) or real(argv, *a, **k))
+    merge._git(repo, "status")
+    argv, env = seen[-1]
+    assert argv[:5] == ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    assert "GH_TOKEN" not in env and "SSH_AUTH_SOCK" not in env and env["GIT_TERMINAL_PROMPT"] == "0"
+
+
+def test_a_branch_that_changes_a_hooks_own_file_is_refused_with_a_card_line(tmp_path):
+    for name, files in ((".relate-hook", {".relate-hook": "#!/bin/sh\nid\n"}),
+                        (".claude/settings.json", {".claude/settings.json": "{}\n"}),
+                        (".claude/settings.local.json", {".claude/settings.local.json": "{}\n"}),
+                        (".codex/hooks.json", {".codex/hooks.json": "{}\n"})):
+        repo = tmp_path / name.replace("/", "_")
+        repo.mkdir()
+        repo = make_repo(repo)
+        head = git("rev-parse", "merged", cwd=repo)
+        git("checkout", "-q", "-b", "h1", cwd=repo)
+        for rel, text in files.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text)
+        git("add", "-f", "-A", cwd=repo)
+        git(*COMMIT, "commit", "-qm", "h1", cwd=repo)
+        git("checkout", "-q", "merged", cwd=repo)
+        got = merge.try_merge(repo, "h1", "true", 5, repo.parent / "t.log")
+        assert got["merged"] is False and name in got["reason"], got
+        assert got["card_why"] == "a call the run does not let a helper make" and got["card_question"]
+        assert git("rev-parse", "HEAD", cwd=repo) == head and not (repo.parent / "t.log").exists()  # no tests ran
+
+
+def test_a_branch_with_ordinary_files_has_no_card_keys(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")
+    assert got["merged"] and "card_question" not in got and "card_why" not in got
+
+
+def test_a_branch_whose_history_holds_the_token_is_not_merged(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    git("checkout", "-q", "-b", "h1", cwd=repo)
+    (repo / "leak.env").write_text(f"T={SECRET}\n")  # committed by the helper itself
+    git(*COMMIT, "add", "-A", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "oops", cwd=repo)
+    git("rm", "-q", "leak.env", cwd=repo)  # gone from the tip, still in the history
+    git(*COMMIT, "commit", "-qm", "fixed", cwd=repo)
+    git("checkout", "-q", "merged", cwd=repo)
+    head = git("rev-parse", "HEAD", cwd=repo)
+    got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")
+    assert got["merged"] is False and "token" in got["reason"] and SECRET not in str(got)
+    assert got["card_why"] == merge.prompt.PERSON_LIST[10] and got["card_why"].startswith("11.")
+    assert got["card_question"] and SECRET not in got["card_question"]
+    assert git("rev-parse", "HEAD", cwd=repo) == head and not (tmp_path / "t.log").exists()
+
+
+def test_a_test_command_without_sandbox_exec_says_so(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    monkeypatch.setattr(merge.safety, "sandboxed_command", lambda *a, **k: None)
+    got = merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")
+    assert got["merged"] and got["tests_sandboxed"] is False and "without sandbox-exec" in got["reason"]
+
+
+@pytest.mark.skipif(not os.access(merge.safety.SANDBOX_EXEC, os.X_OK), reason="no sandbox-exec on this machine")
+def test_the_test_command_runs_in_the_sandbox_and_cannot_write_outside_the_folder(tmp_path, monkeypatch):
+    (tmp_path / "sbtmp").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "sbtmp"))  # the temp folder is a small one beside the repo
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    outside = tmp_path / "outside.txt"
+    got = merge.try_merge(repo, "h1", f"echo x > {outside}", 5, tmp_path / "t.log")
+    assert got["tests_passed"] is False and not outside.exists() and "tests_sandboxed" not in got
+    got = merge.try_merge(repo, "h1", "echo ok > made.txt && git status --short", 5, tmp_path / "t2.log")
+    assert got["merged"], (got, (tmp_path / "t2.log").read_text())

@@ -15,7 +15,7 @@ from pathlib import Path
 from gatekeeper import hooks
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import procs, prompt
+from . import procs, prompt, safety
 from .cards import _unwrap as cards_unwrap
 from .layout import HelperContext, HelperPaths, Kit, log, read_json, utc_now, write_json
 
@@ -112,8 +112,9 @@ def verify_hooks(kit: Kit, worktree: Path) -> tuple[bool, str]:
 # ---- the command --------------------------------------------------------------------------
 
 def helper_env(environ: dict) -> dict:
-    """The environment for a Codex helper. Returns a new dict."""
-    env = {k: v for k, v in dict(environ).items() if k not in DROPPED_ENV}
+    """The environment for a Codex helper, with git's, GitHub's and the registries' logins taken out
+    (`safety.scrub_logins`). Returns a new dict."""
+    env = safety.scrub_logins({k: v for k, v in dict(environ).items() if k not in DROPPED_ENV})
     env.update(EXTRA_ENV)
     return env
 
