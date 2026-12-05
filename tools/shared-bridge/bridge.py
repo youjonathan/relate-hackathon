@@ -776,6 +776,7 @@ class GitBridge:
             if q:
                 queues[x] = sorted(q)
         rotor = self.state.get("check_rotor", 0)
+        had_work = bool(queues)
 
         def turn(names):
             names = sorted(names)
@@ -824,7 +825,8 @@ class GitBridge:
                     done.add(n)
             if not progressed:
                 break
-        self.state["check_rotor"] = self.state.get("check_rotor", 0) + max(spent, 1)  # kept across restarts
+        if had_work:  # the turn moves on only when there was something to check; kept across restarts
+            self.state["check_rotor"] = self.state.get("check_rotor", 0) + max(spent, 1)
         return taken
 
     def take_files(self, branches):
