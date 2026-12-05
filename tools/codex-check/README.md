@@ -28,4 +28,4 @@ See `scenario-edit.json`.
 ## Other files
 - `loghook.py`: hook that saves its stdin JSON to a folder, prints nothing.
 - `scripted_hook.py`: hook that prints plain text / JSON additionalContext / a deny / a Stop block, from a config file.
-- `run_case.sh WORKDIR NAME scenario 'hookconfig' [MAXREQ]`: one whole run (scratch home, throwaway git project, stand-in, Codex), stops both by pid. `RUNNER=run_oss.sh` for the Ollama route.
+- `run_case.sh WORKDIR NAME scenario 'hookconfig' [MAXREQ]`: one whole run (scratch home, throwaway git project, stand-in, Codex), stops both by pid on any exit. It refuses a WORKDIR outside a temporary folder, an unsafe NAME or a NAME that already exists, and deletes nothing. `RUNNER=run_oss.sh` for the Ollama route. `run_codex.sh`, `run_oss.sh` and `appserver_probe.py` refuse to run unless `CODEX_HOME` is an existing folder other than `~/.codex` (`guard_home.sh`); every Codex call passes `-c check_for_update_on_startup=false`.
