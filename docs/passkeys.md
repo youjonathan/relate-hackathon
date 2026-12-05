@@ -1,5 +1,7 @@
 # Passkeys
 
+A person can sign with a key registered on their GitHub account instead of a passkey; that form is in [docs/github-signin.md](github-signin.md), and a team can hold both, person by person.
+
 A passkey is a signing key that the browser or device keeps and uses only after the person proves they are there (Touch ID, Windows Hello, a device password or a PIN); no program can read its private key. The code is in `src/gatekeeper/passkeys.py`.
 
 ## The statement

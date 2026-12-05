@@ -16,6 +16,7 @@ Theo stands in the project's folder, on the laptop where `start` has run, and ty
 | `--key PATH` | the owner key, as for `start`; it only has to be the one the kit uses |
 | `--port N` | the port of NAME's page (default: the first free one after the owner's page's port); kept for good |
 | `--no-open` | do not open the browser; only print the address. `RELATE_NO_BROWSER=1` does the same; tests, checks and any run by a helper set it |
+| `--github LOGIN` | refused: a person who signs with GitHub joins from their own Mac (below) |
 | `--wait-seconds N` | how long to wait for NAME's passkey (default 1200); a number above 0 |
 | `--stop NAME` | stop NAME's page server, and nothing else |
 
@@ -29,6 +30,9 @@ Theo stands in the project's folder, on the laptop where `start` has run, and ty
 7. **Ready.** NAME's address, that NAME can now sign in New change, and how to stop NAME's page (`add-person --stop NAME`). A running `up` takes the new slip in by itself within one sync round (5 seconds by default; `docs/sync.md`, "Slips"), so there is no restart and NAME can sign as soon as the page says admitted.
 
 Running it again for a NAME already admitted makes no new slip, asks nothing, and starts NAME's page server again if it is down (on the same port).
+
+## A person who signs with GitHub does not use `add-person`
+`add-person NAME --github LOGIN` refuses before anything is made, with one line: a person who signs with GitHub joins from their own Mac. A person admitted on this laptop could only sign here, and the desktop app holds one GitHub sign-in per Mac. Run `~/Relate/join invite` here and send them the line it prints; they run it in the team's project folder with `--github LOGIN --person NAME` added, as `~/Relate/join CODE --github LOGIN --person NAME` (`docs/join.md`, `docs/github-signin.md`). The owner's own person is admitted by `start --github LOGIN` (`docs/start.md`). `add-person NAME` for a person with a passkey is as described above; for a name that is already admitted with GitHub it says so and changes nothing.
 
 ## Stopping
 `add-person --stop NAME` stops only NAME's page server: it reads the process id from `people/NAME.json`, stops it only if the file says it is up and `ps -p PID -o command=` shows the page server on this copy with NAME's port and name, then `kill PID`. If a check fails it stops nothing and says so. `start --stop` stops the owner's page and `up`, and leaves NAME's page alone.

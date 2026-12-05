@@ -667,19 +667,26 @@
     if (S.pk && S.pk.open) h += passkeyPanel();
     h += '</div></div>';
     var name = U.personName(ctx.person || st.person);
-    h += '<div class="np-f">' + footText({ text: 'Signed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
-      (ctx.person ? '<span class="btn sm ghost" data-nw="pk-open">Make a passkey for this laptop</span>' : '') +
+    var blocked = githubInBrowser();
+    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : { text: 'Signed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
+      (ctx.person && !(S.pass && S.pass.state === 'github') ? '<span class="btn sm ghost" data-nw="pk-open">Make a passkey for this laptop</span>' : '') +
       '<span class="btn ghost" data-nw="back">Back<kbd>Esc</kbd></span>' +
-      '<span class="btn pri' + (S.working ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Sign as ' + esc(name) +
+      '<span class="btn pri' + (S.working || blocked ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Sign as ' + esc(name) +
       '<kbd>⌘</kbd><kbd>⇧</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
+
+  // a person admitted with GitHub confirms in the desktop app; a plain browser cannot sign for them
+  function githubInBrowser() { return !!(S && S.pass && S.pass.state === 'github') && !App.inDesktop(); }
 
   // Step 1, before anything else, while the person has no admitted passkey (GET /api/passkey, polled while the screen is open).
   // The page only shows the state: the owner (or the start command) makes and installs the slip.
   function passkeyFirst(ctx) {
     var a = S.pass;
     if (!ctx.person || !a) return '';
+    if (a.state === 'github') {   // admitted with GitHub: no passkey to make; a browser says where to confirm
+      return App.inDesktop() ? '' : '<div class="note nw-warn">' + esc(App.signWords().none) + '</div>';
+    }
     if (a.state === 'admitted') {
       return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and sign it.</span></div>' : '';
     }
@@ -801,9 +808,19 @@
   function sign() {
     var ctx = S.ctx;
     if (S.working || S.step !== 2 || !S.draft || !ctx) return;
+    if (githubInBrowser()) { S.foot = { text: App.BROWSER_GITHUB }; render(); return; }
     var text = S.draft.statement, id = encodeURIComponent(S.draft.id), got = null;
     S.working = true; S.foot = null;
     render();
+    if (App.inDesktop()) {   // the desktop app confirms in its own dialog (App.signDraft)
+      App.signDraft(S.draft.id, text).then(function (res) {
+        if (!S) return;
+        if (res.ok) { App.go('#/graph'); return; }
+        S.foot = { text: res.reason };
+        S.working = false; render();
+      });
+      return;
+    }
     App.post('/api/drafts/' + id + '/challenge', {}).then(function (r) {
       if (!S) return null;
       if (r.status !== 200 || !r.body || !r.body.challenge) {
