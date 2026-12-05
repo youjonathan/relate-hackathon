@@ -6,11 +6,12 @@ The app is one page, served by the page server (`docs/page-data.md`). `src/gatek
 - `look.css` holds every colour and the typeface: the design's whole style block plus a few lines for a live page. Screens do not edit it.
 - `app.js` is the frame (the side bar, the top bar, the routes, the polling) and `window.App`; a classic script, no outside library.
 - `bloom.js` is the graph's drawing inside the drawing area.
-- `screen-graph.js` is the Graph screen (it has no `.css`). `screen-product.js`, `screen-change.js`, `screen-helpers.js`, `screen-new.js`, `screen-notes.js`, `screen-demo.js` and `screen-event.js` are the other seven screens, each with a `.css` beside it (a screen's own lines, only class names that start with its prefix: `pr-`, `ch-`, `hp-`, `nw-`, `nt-`, `dm-`, `ev-`, or the design's own classes).
+- `screen-graph.js` is the Graph screen (it has no `.css`). `screen-product.js`, `screen-change.js`, `screen-helpers.js`, `screen-new.js`, `screen-notes.js`, `screen-demo.js`, `screen-event.js` and `screen-research.js` are the other eight screens, each with a `.css` beside it (a screen's own lines, only class names that start with its prefix: `pr-`, `ch-`, `hp-`, `nw-`, `nt-`, `dm-`, `ev-`, `rs-`, or the design's own classes).
 - Demo (`#/demo`): the demo steps in order with their state, the hours left, and signing a run or the steps; `docs/demo-check.md`. Its deadline line is `deadline.line` from `GET /api/demo`'s top-level `deadline`, which the server sends in every state (also with no demo and with no idea), exactly as the server words it (the same words as Product's top part: the event's deadline when an event is signed, else the demo's own, else "No deadline is set."). When `deadline.source` is `"event"`, the step editor draws no deadline field, says "The deadline is the event's, so it is not asked here." with a link to `#/event`, and sends `""` as the deadline; with no event the field is as it was. The empty Demo screen (no steps yet) shows the same deadline line above "No demo steps yet", and its first editor asks no deadline when `deadline.source` is `"event"`.
 - Event (`#/event`, first in the side bar, `screen-event.js` / `.css`): the signed event, its scoring lines and required items, and setting, correcting and marking it; its own page is `docs/event-screen.md`.
+- Research (`#/research`, `screen-research.js` / `.css`, prefix `rs-`): the team's shared research notes; see "Research" below.
 
-The page is drawn at 1440 by 900. All eight screens (Graph, Product, change, AI helpers, New change, Notes, Demo and Event) are built: each registers with `built: true`.
+The page is drawn at 1440 by 900. All nine screens (Graph, Product, change, AI helpers, New change, Notes, Demo, Event and Research) are built: each registers with `built: true`.
 
 ## Opening it
 
@@ -22,7 +23,7 @@ Then open http://localhost:8770/ (or the port given) in a browser. `DIR` is a co
 
 ## The frame
 
-The side bar shows the current version's idea name in the workspace row (one line, cut with an ellipsis); Event, Product, Demo, Notes, AI helpers (with the number of helpers, and an amber dot when any helper is late on the drawn version) and Graph; the laptops (this copy, marked "this laptop", then each other copy it has read, named as stored; a played session's copy, which `/api/copies` marks with `replay_of`, is a viewer: it is left out and the laptop it replays is listed in its place, marked "this laptop", once and counted once; every other copy is listed, including a real laptop that has read its teammates' records and written none yet); the person's row; and the foot rows ("Synced across N laptops", N the number of laptops listed). With a configured person (the page server's `--person`, in `/api/copies` as `person`) the row shows their avatar letter, their name by `personName` and "you" on the right, above "Synced across"; without one there is no row. The lit row is the shown screen's `nav`.
+The side bar shows the current version's idea name in the workspace row (one line, cut with an ellipsis); Event, Product, Demo, Notes, Research, AI helpers (with the number of helpers, and an amber dot when any helper is late on the drawn version) and Graph; the laptops (this copy, marked "this laptop", then each other copy it has read, named as stored; a played session's copy, which `/api/copies` marks with `replay_of`, is a viewer: it is left out and the laptop it replays is listed in its place, marked "this laptop", once and counted once; every other copy is listed, including a real laptop that has read its teammates' records and written none yet); the person's row; and the foot rows ("Synced across N laptops", N the number of laptops listed). With a configured person (the page server's `--person`, in `/api/copies` as `person`) the row shows their avatar letter, their name by `personName` and "you" on the right, above "Synced across"; without one there is no row. The lit row is the shown screen's `nav`.
 
 The top bar is the shown screen's `topbar(ctx)`; the screen's container is made by the frame under it, and the screen owns everything inside the container.
 
@@ -38,6 +39,7 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 | `#/new` | `new` | Notes |
 | `#/new/suggested/<suggestion id>` | `new`, in suggested mode | Notes |
 | `#/notes` | `notes` | Notes |
+| `#/research`, `#/research/<note id>` | `research` | Research |
 | `#/graph` | `graph` | Graph |
 
 `ctx.route` is the screen's name and `ctx.params` the decoded pieces after it (`#/helpers/` and `#/helpers` both give `params: []`, never `['']`).
@@ -109,6 +111,8 @@ States:
 
 It shows the version's `v<n>` tag, its sentence, "<signer> signed this at HH:MM, <time> ago" (with the version it replaces, as a link), the signer's reason, the line of dropped, new and kept parts (for a version that replaces another), "What <idea> became" (the product statement, with the one it had before) and a table of the helpers: those that have not heard (each with a "waiting" counter and, under it, what to do), then those that have heard (what each did and how long after the signing). A row of a helper that has heard goes to `#/helpers/<id>`. The right column lists the laptops that have the change (the signing laptop "signed here", the others by how long after) with how many helpers on each have not heard, the version it replaces and the one that replaced it, and "See it in the Graph" (`#/graph`).
 
+Research: when `/api/changes/<id>` carries `based_on` (the notes the signed change cites), the page shows a "Based on" section under the product statement: each note's title, summary, the host of its address and the date read, and its flags in the amber warning look; pressing a note goes to `#/research/<note id>`. When it carries `linked_by_helpers` (notes helpers linked to this version: `id`, `title`, `added_by`, `stance`), a smaller "Linked by helpers" section at the foot lists each note with who added it and its stance word (supports, contradicts, is about). A section whose list is empty or missing is left out, so the page reads the same from a server that sends neither key.
+
 Said back: a helper that has recorded its line for this version shows `Said back: “<line>”` under its row in the heard group, as one muted line cut with an ellipsis. A helper with no line shows its row only, with no empty box and no placeholder. The line is the helper's own words about what the change means for its task; it is shown to people only, and no helper reads it. There is no confirm button: a person who sees a wrong line corrects it by signing a change.
 
 States: a current version shows the tabs and the helpers table; a version that a later one replaced shows no tabs and no table (its sorting is not made), and its right column says "Replaced by" the later one. A first version has no "Replaces" and no dropped or new line, only "All N parts" (drawn, does nothing); its right column says "Replaced by Nothing yet" until a later version replaces it. A helper late (30 seconds or more after the signing): the head has an amber pill "N not heard for <time>" and each row not heard has an amber "Not heard yet".
@@ -147,6 +151,8 @@ Step 1 has two columns. On the left, "What you gave it": the paste, line by line
 
 A suggested part's switches read Keep and Drop, shown as suggested until the person presses one of them or "Accept all" (an "Accepted" mark then shows and the switch looks as a person's choice). A suggested new part has "Accept" and "Remove". Accepting marks a row only; it changes no text, and a row the person never touches counts as accepted when they sign. The counts N and M are the suggested rows accepted and all suggested rows. A part that is not suggested (a part the person adds by hand) is not counted.
 
+Based on: when `GET /api/research` (asked every 5 seconds while the screen is open) answers with `kinds` not false and at least one note, step 1 ends with a "Based on" picker: each note's title and summary with a tick box, and a count beside the heading. "Review and sign" sends the ticked ids as `based_on`, sorted, and no `based_on` key at all when none is ticked. A note that is no longer listed is not sent. With no notes, `kinds: false` or a failed request there is no picker and nothing else changes. Step 2 lists the titles of the notes the statement's `based_on` names under "Based on" (the id when the title is not known). The form written from a suggestion has no picker.
+
 States:
 - Writing: "Reading what the team said…" with grey shapes where the form will be, the paste already shown, and "Review and sign" off.
 - Ready: as above.
@@ -156,6 +162,14 @@ States:
 - No such suggestion on this laptop: "No suggestion was found." with "Write the sentence myself".
 
 Drawn but without data here: the "Confirm" row and "N to confirm", the "If you sign this" preview on this step (the preview shows on the review step, as always), and speakers' names in "What you gave it": the paste is free text, so its lines are shown as pasted.
+
+### Research
+
+`screen-research.js`, `#/research`; Research is lit. The top bar is the crumb "Research". It watches `GET /api/research` every 3 seconds and writes nothing. Every text from the server is set as text, never as markup.
+
+Above the notes is an empty container, `rs-crew`, kept for a later panel. Each note is a card, in the order the server sends (newest first): its title and summary; its source (the address, a link that opens in a new tab with `rel="noopener noreferrer"` only when it is an `http:` or `https:` address and plain text otherwise; the date read; the first 12 characters of the fingerprint; and, when there is a fingerprint, "page saved on this laptop" or "page not on this laptop"); who added it (a helper's name with "<Person>'s helper" when the helper has a person, or the person's name); what it is linked to, as chips labelled scoring line, part, change or idea, grouped under "Supports", "Contradicts" (in the amber warning look) and "About", only the groups that have links, a dropped part drawn struck through and dashed with "dropped"; the signed changes that cite it, each a link to `#/change/<version id>` with the signer and the time of day; and its flags in the amber warning look (a UTC time inside a flag is shown as the browser's time of day). `#/research/<note id>` scrolls to the note and lights its card.
+
+States: before the first answer the screen is blank. With no notes it says "No research notes yet", what a note is and the `command` the server sent. With `kinds: false` it says in one plain line that this copy's kinds have no research notes yet and that `./start` offers the newer kinds file. At the bottom a fold, "How this is read", lists each of the server's `queries` by name with its Cypher in monospace; the fold stays as the person left it.
 
 ### Notes
 
