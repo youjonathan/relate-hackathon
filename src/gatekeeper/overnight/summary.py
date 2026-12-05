@@ -1,32 +1,582 @@
 """The morning summary: built from the run folder alone, so a run that died with the laptop still gets one."""
 from __future__ import annotations
 
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+from gatekeeper import decided
+from . import cards, layout, merge, power, procs
 from .layout import Kit, RunPaths
+
+OVERTURN_NOTE = "Overturning one line is not built yet; undo the part instead."
+NO_KINDS_LINE = ("This copy cannot record Decided lines until it takes the newer kinds (start offers it).")
+NO_DEMO_STEPS = "This copy has no demo steps, so there is no demo check."
+CUT = 100
+
+PROGRAMS = {"claude": "Claude Code", "codex": "Codex"}
+HELPER_ENDS = {
+    "finished": "finished its part",
+    "needs-person": "stopped to ask you something",
+    "error": "ended with an error",
+    "max-turns": "ran out of turns before it finished",
+    "stopped": "was stopped",
+    "cap": "was stopped at the usage cap",
+    "stop-time": "was stopped at the stop time",
+    "dropped": "was stopped because its part left the plan",
+    "claim-missing": "did not take its part, so it was stopped",
+}
+RUN_ENDS = {
+    "cap": "the usage cap",
+    "no-parts": "no parts were left",
+    "stopped": "you stopped it",
+    "error": "an error",
+}
+GAP_WORDS = {
+    "slept": "The laptop slept",
+    "restarted": "The laptop restarted or lost power",
+    "stopped": "The run was not running",
+}
+EARLY_WORDS = {
+    "slept": "the laptop slept",
+    "restarted": "the laptop restarted or lost power",
+    "stopped": "the run was ended",
+}
+
+
+# ---- small helpers ------------------------------------------------------------------------------
+
+def _local(text) -> str | None:
+    """Local time HH:MM of a UTC time text (or a datetime or epoch seconds); None when it cannot be read."""
+    if text in (None, ""):
+        return None
+    try:
+        if isinstance(text, datetime):
+            when = text if text.tzinfo else text.replace(tzinfo=timezone.utc)
+        elif isinstance(text, (int, float)):
+            when = datetime.fromtimestamp(text, timezone.utc)
+        else:
+            when = layout.parse_utc(text)
+    except (ValueError, OSError, OverflowError):
+        return None
+    return when.astimezone().strftime("%H:%M")
+
+
+def _span(seconds) -> str:
+    try:
+        minutes = int(round(float(seconds) / 60))
+    except (TypeError, ValueError):
+        return ""
+    if minutes < 1:
+        return "less than a minute"
+    hours, rest = divmod(minutes, 60)
+    parts = []
+    if hours:
+        parts.append(f"{hours} hour{'' if hours == 1 else 's'}")
+    if rest:
+        parts.append(f"{rest} minute{'' if rest == 1 else 's'}")
+    return " ".join(parts)
+
+
+def _cut(text: str, limit: int = CUT) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def _norm(text) -> str:
+    return " ".join(str(text or "").lower().split())
+
+
+def _kit_of(run_json: dict) -> Kit:
+    return Kit(project=Path(run_json.get("project") or "."), home=Path(run_json.get("home") or "."),
+               copy=Path(run_json.get("copy") or "."), mode=run_json.get("mode", ""),
+               person=run_json.get("person", ""), python="", src="", relate=None)
+
+
+def _runner_alive(run_json: dict) -> bool:
+    pid = run_json.get("runner_pid")
+    if not procs.alive(pid):
+        return False
+    command = procs.command_of(pid)
+    # the detached runner is `python -m gatekeeper.overnight _run RUN_DIR`, which enters `run_loop`
+    return "run_loop" in command or ("overnight" in command and "_run" in command)
+
+
+# ---- the demo check -----------------------------------------------------------------------------
+
+def _step_why(step: dict) -> str:
+    from gatekeeper import cli
+    try:
+        if step.get("state") == "broken by a cut":
+            return "; ".join(cli._reason_line(r) for r in step.get("reasons") or [])
+        if step.get("state") == "run it again":
+            return "; ".join(cli._change_line(c) for c in step.get("changes") or [])
+    except Exception:  # a plain line is a help, never a reason to fail the summary
+        return ""
+    return ""
+
+
+def demo_snapshot(kit: Kit, idea: str | None) -> dict:
+    """The demo check, read-only: the steps and their state. Never runs a demo step."""
+    from gatekeeper import demostate
+    from gatekeeper.copy import Copy
+    try:
+        copy = Copy.open(kit.copy)
+        if not all(k in copy.kinds.fields for k in ("Demo", "DemoStep", "Run")):
+            return {"steps": [], "note": NO_DEMO_STEPS}
+        import relate
+        conn = relate.connect(str(copy.graph_dir), read_only=True)
+        try:
+            state = demostate.demo_state(demostate.Reader(conn), copy.changes_path, idea=idea,
+                                         now=demostate.utcnow(), project=kit.project)
+        finally:
+            conn.close()
+    except demostate.DemoStateError as error:
+        return {"steps": [], "note": str(error)}
+    except Exception as error:  # the read is a help: a copy it cannot read is a plain line, not an error
+        return {"steps": [], "note": f"The demo check could not be read ({type(error).__name__})."}
+    steps = [{"id": s["id"], "title": s["text"], "state": s["state"], "why": _step_why(s)}
+             for s in state["steps"]]
+    return {"steps": steps, "note": "" if steps else NO_DEMO_STEPS}
+
+
+def _demo_part(run: RunPaths, run_json: dict) -> dict:
+    start = layout.read_json(run.demo_start)
+    end = layout.read_json(run.demo_end)
+    fresh = False
+    if end is None:
+        try:
+            end = demo_snapshot(_kit_of(run_json), (run_json.get("settings") or {}).get("idea"))
+        except Exception:
+            end = {"steps": [], "note": "The demo check could not be read."}
+        fresh = True
+    out = {"start_saved": start is not None, "end_saved": not fresh, "changed": [], "run_again": [],
+           "steps": end.get("steps", []), "note": end.get("note", "")}
+    before = {s["id"]: s for s in (start or {}).get("steps", [])}
+    for step in end.get("steps", []):
+        old = before.get(step["id"])
+        if old is not None and old.get("state") != step.get("state"):
+            out["changed"].append({"id": step["id"], "title": step["title"], "before": old.get("state"),
+                                   "after": step["state"], "why": step.get("why", "")})
+        if step.get("state") == "run it again":
+            out["run_again"].append({"id": step["id"], "title": step["title"], "why": step.get("why", "")})
+    return out
+
+
+# ---- the helpers --------------------------------------------------------------------------------
+
+def _line_text(raw: str) -> str:
+    """The short text of one stream line: an assistant's last words or the tool it called; '' if none."""
+    try:
+        obj = json.loads(raw)
+    except ValueError:
+        return ""
+    if not isinstance(obj, dict):
+        return ""
+    for holder in (obj.get("message"), obj.get("item"), obj.get("msg"), obj):
+        if not isinstance(holder, dict):
+            continue
+        content = holder.get("content")
+        if isinstance(content, list):
+            found = ""
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text" and str(part.get("text", "")).strip():
+                    found = str(part["text"])
+                elif part.get("type") == "tool_use" and part.get("name"):
+                    found = f"used the tool {part['name']}"
+            if found:
+                return found
+        for key in ("text", "command", "message"):
+            if isinstance(holder.get(key), str) and holder[key].strip():
+                return holder[key]
+    return ""
+
+
+def _where_stopped(stream: Path) -> dict | None:
+    lines = procs.read_stamped(stream)
+    if not lines:
+        return None
+    text = ""
+    for _, raw in reversed(lines):
+        text = _line_text(raw)
+        if text:
+            break
+    return {"at": lines[-1][0], "at_local": _local(lines[-1][0]), "text": _cut(text) if text else ""}
+
+
+def _branch_state(worktree) -> dict | None:
+    if not worktree:
+        return None
+    try:
+        state = merge.branch_state(Path(worktree))
+    except Exception:  # a worktree that is gone has nothing to report
+        return None
+    return state if isinstance(state, dict) else None
+
+
+def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: str, test_cmd) -> dict:
+    n = record.get("n")
+    branch = record.get("branch")
+    tried = [m for m in merges if m.get("branch") == branch]
+    last = tried[-1] if tried else None
+    commit = reason = None
+    merged = False
+    if last is not None:
+        merged = bool(last.get("merged"))
+        commit = last.get("commit") if merged else None
+        reason = None if merged else (last.get("reason") or "it was not merged")
+    elif isinstance(record.get("merge"), dict) and record["merge"].get("commit"):
+        merged, commit = True, record["merge"]["commit"]
+    elif not test_cmd:
+        reason = "no test command was given, so nothing merges"
+    elif record.get("end_reason") != "finished":
+        reason = "the helper did not finish, so no merge was tried"
+    else:
+        reason = "no merge was tried"
+    undo = None
+    if merged and commit:
+        try:
+            undo = merge.undo_line(integration, commit)
+        except Exception:
+            undo = f"git revert -m 1 {commit}"
+    ended = record.get("end_reason")
+    if ended is None:
+        ended_text = ("was still working when this was read" if procs.alive(record.get("pid"))
+                      else "ended with no record of why")
+    else:
+        ended_text = HELPER_ENDS.get(ended, f"ended ({ended})")
+    paths = run.helper(int(n)) if isinstance(n, int) else None
+    return {
+        "n": n, "part": record.get("part") or {}, "program": record.get("program"),
+        "program_name": PROGRAMS.get(record.get("program"), str(record.get("program") or "a helper")),
+        "end_reason": ended, "ended_text": ended_text, "branch": branch,
+        "merged": merged, "merge_commit": commit, "undo": undo, "not_merged_reason": reason,
+        "stopped_at": _where_stopped(paths.stream) if paths else None,
+        "branch_state": _branch_state(record.get("worktree")),
+    }
+
+
+# ---- the Decided lines --------------------------------------------------------------------------
+
+def _match(task: dict | None, helpers: list[dict]) -> dict | None:
+    """The helper's part a Decided line belongs to, by the line's task (its Work): first the task's
+    title or its Work id is exactly the part's title or id (case and spacing ignored); else the
+    longer of the two titles contains the shorter (at least 4 letters), the longest part title
+    winning. None when nothing fits."""
+    if not task:
+        return None
+    title, work = _norm(task.get("title")), _norm(task.get("work"))
+    for helper in helpers:
+        part = helper["part"]
+        part_id, part_title = _norm(part.get("id")), _norm(part.get("title"))
+        if (part_id and part_id in (title, work)) or (part_title and part_title == title):
+            return part
+    best = None
+    for helper in helpers:
+        part_title = _norm(helper["part"].get("title"))
+        if len(part_title) >= 4 and title and (part_title in title or (len(title) >= 4 and title in part_title)):
+            if best is None or len(part_title) > len(_norm(best.get("title"))):
+                best = helper["part"]
+    return best
+
+
+def _decided_part(kit_copy: Path, started_at, helpers: list[dict]) -> dict:
+    try:
+        read = decided.show(kit_copy, since=started_at)
+    except decided.DecidedError as error:
+        return {"no_kinds": False, "error": str(error), "count": 0, "groups": [], "other": [],
+                "no_choices_logged": [], "left_out": [], "parts_by_work": {}, "overturn_note": None}
+    if read.get("no_kinds"):
+        return {"no_kinds": True, "error": None, "count": 0, "groups": [], "other": [],
+                "no_choices_logged": [], "left_out": [], "parts_by_work": {}, "overturn_note": None}
+    by_part: dict[str, dict] = {}
+    other, left_out, parts_by_work = [], [], {}
+    for item in read.get("decided", []):
+        part = _match(item.get("task"), helpers)
+        if item.get("type") == "left out":
+            left_out.append(item)
+        if part is None:
+            other.append(item)
+            continue
+        if item.get("task") and item["task"].get("work"):
+            parts_by_work[item["task"]["work"]] = part
+        group = by_part.get(part["id"])
+        if group is None:
+            mine = [h for h in helpers if h["part"].get("id") == part["id"]]
+            merged = [h for h in mine if h["merged"]]
+            group = by_part[part["id"]] = {
+                "part": part, "merged": bool(merged), "branches": [h["branch"] for h in mine if h["branch"]],
+                "undo": [h["undo"] for h in merged if h["undo"]], "lines": []}
+        group["lines"].append(item)
+    return {"no_kinds": False, "error": None, "count": read.get("count", len(read.get("decided", []))),
+            "groups": list(by_part.values()), "other": other,
+            "no_choices_logged": read.get("no_choices_logged", []), "left_out": left_out,
+            "parts_by_work": parts_by_work, "overturn_note": OVERTURN_NOTE if read.get("decided") else None}
+
+
+def _cards_part(run: RunPaths, dec: dict) -> list[dict]:
+    left = []
+    if dec["left_out"]:
+        try:
+            left = cards.from_left_out(dec["left_out"], dec["parts_by_work"])
+        except Exception:
+            left = []
+    saved = cards.load(run)
+    out, seen = [], set()
+    for card in [*left, *saved]:  # left-out cards first
+        key = (_norm((card.get("part") or {}).get("id")), _norm(card.get("question")))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(card)
+    return out
+
+
+# ---- the summary --------------------------------------------------------------------------------
+
+def _ended_part(run_json: dict, report: dict) -> dict:
+    settings = run_json.get("settings") or {}
+    stopped_at = run_json.get("stopped_at")
+    if stopped_at:
+        reason = run_json.get("stop_reason")
+        if reason == "stop-time":
+            until = _local(settings.get("until"))
+            words = "it reached the stop time" + (f" {until}" if until else "")
+        else:
+            words = RUN_ENDS.get(reason, "it ended")
+        return {"state": "ended", "reason": reason, "last_heartbeat": None, "cause": None,
+                "text": f"The run ended because {words}."}
+    if _runner_alive(run_json):
+        return {"state": "running", "reason": None, "last_heartbeat": None, "cause": None,
+                "text": "The run is still going."}
+    beat = report.get("last_heartbeat")
+    beat_at = _local(beat)
+    cause = None
+    gaps = report.get("gaps") or []
+    if report.get("restarted"):
+        cause = "restarted"
+    elif gaps:
+        last = gaps[-1]
+        still_open = last.get("to") in (None, "")
+        late = False
+        try:
+            late = beat is not None and layout.parse_utc(last["from"]) >= layout.parse_utc(
+                beat if isinstance(beat, str) else beat.isoformat())
+        except (ValueError, KeyError, AttributeError):
+            pass
+        if still_open or late:
+            cause = last.get("kind")
+    text = "The run stopped early"
+    text += f"; its last heartbeat was at {beat_at}" if beat_at else "; it left no heartbeat"
+    text += f": {EARLY_WORDS[cause]}." if cause in EARLY_WORDS else "."
+    return {"state": "died", "reason": None, "last_heartbeat": beat, "cause": cause, "text": text}
+
+
+def _gap_entries(report: dict) -> list[dict]:
+    out = []
+    for gap in report.get("gaps") or []:
+        kind = gap.get("kind")
+        start, end = _local(gap.get("from")), _local(gap.get("to"))
+        words = GAP_WORDS.get(kind, "The run paused")
+        if start and end:
+            words += f" from {start} to {end}"
+        elif start:
+            words += f" from {start}"
+        span = _span(gap.get("seconds")) if gap.get("seconds") else ""
+        out.append({"kind": kind, "from": gap.get("from"), "to": gap.get("to"), "seconds": gap.get("seconds"),
+                    "text": words + (f" ({span})." if span else ".")})
+    return out
 
 
 def build(run: RunPaths) -> dict:
     """The summary as data: cards first, then each helper (part, branch, how it ended, where it
     stopped), merges with their undo lines, sleep and restart gaps, the usage reading, the demo
     steps whose state changed, and the person's morning list."""
-    raise NotImplementedError("filled in by the summary piece")
+    run_json = layout.read_json(run.run_json)
+    if run_json is None:
+        raise layout.OvernightError(f"{run.root} has no readable run.json")
+    settings = run_json.get("settings") or {}
+    integration = run_json.get("integration_branch") or f"overnight/{run_json.get('id')}/merged"
+    report = power.sleep_report(run) or {}
+    merges = layout.read_jsonl(run.merges)
+    records = []
+    try:
+        folders = sorted(p for p in run.helpers.iterdir() if p.is_dir())
+    except OSError:
+        folders = []
+    for folder in folders:
+        record = layout.read_json(folder / "record.json")
+        if record is not None:
+            records.append(record)
+    records.sort(key=lambda r: (r.get("n") if isinstance(r.get("n"), int) else 10 ** 6))
+    helpers = [_helper_entry(run, r, merges, integration, settings.get("test")) for r in records]
+    not_merged = [{"n": h["n"], "part": h["part"], "branch": h["branch"], "reason": h["not_merged_reason"]}
+                  for h in helpers if h["branch"] and not h["merged"]]
+    dec = _decided_part(Path(run_json.get("copy") or "."), run_json.get("started_at"), helpers)
+    waiting = _cards_part(run, dec)
+    demo = _demo_part(run, run_json)
+    merged_any = any(h["merged"] for h in helpers)
+    bring_in = None
+    if merged_any:
+        bring_in = (f"git merge {integration}", run_json.get("project"))
+    ended = _ended_part(run_json, report)
+    return {
+        "display": layout.DISPLAY,
+        "title": f"{layout.DISPLAY}: since you last looked",
+        "run": {"id": run_json.get("id"), "project": run_json.get("project"),
+                "started_at": run_json.get("started_at"), "started_local": _local(run_json.get("started_at")),
+                "stopped_at": run_json.get("stopped_at"), "stopped_local": _local(run_json.get("stopped_at")),
+                "until_local": _local(settings.get("until"))},
+        "ended": ended,
+        "gaps": _gap_entries(report),
+        "helpers": helpers,
+        "not_merged": not_merged,
+        "decided": {k: v for k, v in dec.items() if k not in ("left_out", "parts_by_work")},
+        "cards": waiting,
+        "demo": demo,
+        "bring_in": ({"command": bring_in[0], "folder": bring_in[1],
+                      "text": f"To bring the work in, run this in {bring_in[1]}: {bring_in[0]}"}
+                     if bring_in else None),
+    }
+
+
+# ---- the text -----------------------------------------------------------------------------------
+
+def _decided_line(item: dict) -> str:
+    text = ("Left out: " if item.get("type") == "left out" else "") + item.get("chose", "")
+    text += f" (why: {item.get('why', '')}"
+    text += f"; over: {item['over']}" if item.get("over") else ""
+    return text + ")"
 
 
 def as_text(summary: dict) -> str:
     """The summary as the plain text a person reads."""
-    raise NotImplementedError("filled in by the summary piece")
+    run = summary.get("run", {})
+    out = [summary.get("title", ""), ""]
+    when = f"Started {run.get('started_local') or '?'}"
+    when += f", stopped {run['stopped_local']}." if run.get("stopped_local") else "."
+    out.append(f"Run {run.get('id')} on {run.get('project')}. {when}")
+    out.append(summary.get("ended", {}).get("text", ""))
+    if summary.get("gaps"):
+        out += ["", "The laptop"]
+        out += [f"- {g['text']}" for g in summary["gaps"]]
+
+    out += ["", "What got done"]
+    if not summary.get("helpers"):
+        out.append("- No helper started.")
+    for h in summary.get("helpers", []):
+        part = h["part"].get("title") or h["part"].get("id") or "a part"
+        head = f"- Helper {h['n']} ({h['program_name']}) worked on \"{part}\" and {h['ended_text']}."
+        out.append(head)
+        if h["branch"]:
+            out.append(f"  Branch: {h['branch']}")
+        if h["merged"]:
+            out.append(f"  Merged (commit {h['merge_commit']}).")
+            if h["undo"]:
+                out.append(f"  To undo it: {h['undo']}")
+        else:
+            out.append(f"  Not merged: {h['not_merged_reason']}.")
+        stop = h.get("stopped_at")
+        if stop:
+            line = f"  Last heard from at {stop['at_local'] or '?'}"
+            out.append(line + (f": {stop['text']}" if stop["text"] else "."))
+        state = h.get("branch_state")
+        if state:
+            bits = []
+            if state.get("last_commit"):
+                at = _local(state.get("last_commit_at"))
+                bits.append(f"last commit {state['last_commit']}" + (f" at {at}" if at else ""))
+            if state.get("uncommitted"):
+                n = state["uncommitted"]
+                bits.append(f"{n} file{'' if n == 1 else 's'} left uncommitted")
+            if bits:
+                out.append("  In its folder: " + "; ".join(bits) + ".")
+
+    if summary.get("not_merged"):
+        out += ["", "Branches not merged"]
+        for b in summary["not_merged"]:
+            out.append(f"- {b['branch']} (\"{b['part'].get('title') or b['part'].get('id')}\"): {b['reason']}.")
+
+    dec = summary.get("decided", {})
+    out += ["", "Choices the helpers made (Decided lines)"]
+    if dec.get("no_kinds"):
+        out.append(NO_KINDS_LINE)
+    elif dec.get("error"):
+        out.append(f"They could not be read: {dec['error']}")
+    else:
+        if not dec.get("count"):
+            out.append("No choices were logged.")
+        for g in dec.get("groups", []):
+            out.append(f"- {g['part'].get('title') or g['part'].get('id')}"
+                       + (" (merged)" if g["merged"] else " (not merged)"))
+            out += [f"    {_decided_line(i)}" for i in g["lines"]]
+            for undo in g["undo"]:
+                out.append(f"    To undo the part: {undo}")
+        if dec.get("other"):
+            out.append("- Not matched to a part")
+            out += [f"    {_decided_line(i)}" for i in dec["other"]]
+        if dec.get("no_choices_logged"):
+            out.append("- Changed files but logged no choice:")
+            out += [f"    {w.get('title')} ({w.get('files')} file{'' if w.get('files') == 1 else 's'})"
+                    for w in dec["no_choices_logged"]]
+        if dec.get("overturn_note"):
+            out.append(dec["overturn_note"])
+
+    out += ["", "Waiting for you"]
+    if not summary.get("cards"):
+        out.append("- Nothing is waiting.")
+    for card in summary.get("cards", []):
+        part = (card.get("part") or {}).get("title") or (card.get("part") or {}).get("id") or "no part"
+        out.append(f"- {card.get('question')} (part: {part})")
+        if card.get("why_person"):
+            out.append(f"  Why it is yours: {card['why_person']}")
+
+    demo = summary.get("demo", {})
+    out += ["", "The demo check"]
+    if not demo.get("steps"):
+        out.append(demo.get("note") or NO_DEMO_STEPS)
+    else:
+        if not demo.get("start_saved"):
+            out.append("No demo check was saved at the start, so changes cannot be listed.")
+        for c in demo.get("changed", []):
+            out.append(f"- \"{c['title']}\": was {c['before']}, now {c['after']}.")
+        if demo.get("start_saved") and not demo.get("changed"):
+            out.append("No step changed state.")
+        if demo.get("run_again"):
+            out.append("Steps to run again (this never runs one):")
+            for i, s in enumerate(demo["run_again"], 1):
+                out.append(f"  {i}. {s['title']}" + (f" ({s['why']})" if s.get("why") else ""))
+        else:
+            out.append("No step needs running again.")
+        if not demo.get("end_saved"):
+            out.append("(Read just now; the run saved no check at its end.)")
+
+    if summary.get("bring_in"):
+        out += ["", summary["bring_in"]["text"]]
+    return "\n".join(out).rstrip() + "\n"
 
 
 def write(run: RunPaths) -> dict:
     """Builds the summary and writes summary.txt and summary.json in the run folder. Returns it."""
-    raise NotImplementedError("filled in by the summary piece")
-
-
-def demo_snapshot(kit: Kit, idea: str | None) -> dict:
-    """The demo check, read-only: the steps and their state. Never runs a demo step."""
-    raise NotImplementedError("filled in by the summary piece")
+    summary = build(run)
+    layout.write_json(run.summary_json, summary)
+    tmp = run.summary_txt.with_name(f".{run.summary_txt.name}.tmp")
+    tmp.write_text(as_text(summary), encoding="utf-8")
+    tmp.replace(run.summary_txt)
+    return summary
 
 
 def cmd_summary(args) -> int:
     """`all-nighter summary [RUN] [--home DIR] [--project DIR] [--json]`: rebuilds and prints the
     summary. Returns the exit code."""
-    raise NotImplementedError("filled in by the summary piece")
+    project = Path(args.project) if getattr(args, "project", None) else None
+    home = Path(args.home) if getattr(args, "home", None) else None
+    kit = layout.find_kit(project, home)
+    run = layout.open_run(kit.home, getattr(args, "run", None))
+    summary = write(run)
+    print(json.dumps(summary, indent=2, sort_keys=True) if getattr(args, "json", False) else as_text(summary), end="")
+    if getattr(args, "json", False):
+        print()
+    return 0
