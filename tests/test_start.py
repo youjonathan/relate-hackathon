@@ -49,6 +49,11 @@ SAY_BACK = ("When the hooks tell you about a signed change, record in one line, 
             "they name, what the change means for your task.")
 
 
+NOTE = ("When you read something for this project that the team should keep (a page, a thread, a talk, "
+        "another team's entry), save it as a research note with the note command the hooks name, saying "
+        "what it supports, contradicts or concerns.")
+
+
 class Run:
     """One `start` run under a pseudo-terminal; what the person would see and type."""
 
@@ -169,8 +174,8 @@ class World:
         git("add", "README.txt")
         git("commit", "-q", "-m", "first")
         git("worktree", "add", "-q", str(self.second), "-b", "second")
-        # the project already asks for say-backs (a sentence added by hand), so a run does not ask about it
-        (self.project / "CLAUDE.md").write_text("# Notes\n\n" + SAY_BACK + "\n")
+        # the project already asks for say-backs and notes (sentences added by hand), so a run does not ask about them
+        (self.project / "CLAUDE.md").write_text("# Notes\n\n" + SAY_BACK + "\n\n" + NOTE + "\n")
         self.fake_home = self.base / "fakehome"
         self.fake_home.mkdir()
         self.key = self.base / "owner" / "owner.key"
@@ -363,11 +368,11 @@ def test_yes_adds_the_standing_sentence_once_and_a_second_run_asks_nothing(world
     before = b"# My project\n\nSome notes.\n"
     path.write_bytes(before)
     r = run_to_sentence_question(world, passkeys.SoftwarePasskey())
-    assert f"Add this sentence to {path}? (yes/no)" in " ".join(r.seen.split()) and SAY_BACK in " ".join(r.seen.split())
+    assert f"Add these sentences to {path}? (yes/no)" in " ".join(r.seen.split()) and SAY_BACK in " ".join(r.seen.split())
     r.send("yes")
     code, out = r.finish()
     assert code == 0, out
-    assert path.read_bytes() == before + b"\n" + SAY_BACK.encode() + b"\n"
+    assert path.read_bytes() == before + b"\n" + SAY_BACK.encode() + b"\n\n" + NOTE.encode() + b"\n"
     flat = " ".join(out.split())
     assert "changed a file in your repo" in flat and "you commit it yourself" in flat
     assert json.loads(world.home.joinpath("start.json").read_text())["say_back_sentence"] == "added"
@@ -404,11 +409,11 @@ def test_a_sentence_already_in_the_file_is_noticed_and_not_asked_about(world):
 def test_a_missing_file_is_created_only_on_yes(world, answer):
     claude_md(world).unlink()
     r = run_to_sentence_question(world, passkeys.SoftwarePasskey(), answer=answer)
-    assert "Create the file and add this sentence" in " ".join(r.seen.split())
+    assert "Create the file and add these sentences" in " ".join(r.seen.split())
     code, out = r.finish()
     assert code == 0, out
     if answer == "y":
-        assert claude_md(world).read_bytes() == SAY_BACK.encode() + b"\n"
+        assert claude_md(world).read_bytes() == SAY_BACK.encode() + b"\n\n" + NOTE.encode() + b"\n"
     else:
         assert not claude_md(world).exists()
 

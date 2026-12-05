@@ -150,7 +150,7 @@ def test_the_may_note_checks_follow_the_kinds_and_the_slip(world):
     kinds = load_kinds(TEAM_FILE)
     with_lines = slips.parse_slip(helper_slip_text("h", "laptop", keys.generate_keypair()[1],
                                                    hooks.SLIP_LINES + research.SLIP_LINES), kinds=kinds)
-    without = slips.parse_slip(helper_slip_text("h", "laptop", keys.generate_keypair()[1], hooks.SLIP_LINES),
+    without = slips.parse_slip(helper_slip_text("h", "laptop", keys.generate_keypair()[1], hooks._HOOK_SLIP_LINES),
                                kinds=kinds)
     assert research.kinds_allow_notes(kinds) and research.slip_allows_notes(with_lines)
     assert research.may_note(kinds, with_lines)

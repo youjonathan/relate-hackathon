@@ -193,7 +193,7 @@ def test_a_down_gatekeeper_records_nothing_and_notes_nothing(world, ups, tmp_pat
 
 
 def test_a_helper_slip_without_the_note_lines_is_refused_with_the_gatekeepers_reason(world, ups):
-    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES)
+    lines = "".join(f'  "{a}",\n' for a in hooks._HOOK_SLIP_LINES)
     data = (f'helper = "{L}"\nversion = 3\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
             f"allow = [\n{lines}]\n").encode()
     install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
