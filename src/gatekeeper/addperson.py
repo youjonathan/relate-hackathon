@@ -16,9 +16,12 @@ import shlex
 import sys
 from pathlib import Path
 
-from . import copy as copy_mod, passkeys, slips
+from . import copy as copy_mod, githubadmit, githubkeys, passkeys, slips
 from .copy import Copy, CopyError
-from .start import (REPO, AdmissionTexts, Home, StartError, carrier_public_b64, check_helpers, check_person,
+from .gatekeeper import GatekeeperError
+from .start import (REPO, AdmissionTexts, Home, StartError, ask, carrier_public_b64, check_helpers, check_person,
+                    ADMIT_PROBLEMS,
+                    need_terminal, warn_repo_access,
                     check_port, check_wait_seconds, choose_admission, command_of, default_home, fresh_requests,
                     open_in_browser, pid_gone, port_is_free, project_of,
                     read_json, say, sign_with_owner_key, spawn, up_pid, wait_for_admission,
@@ -173,6 +176,72 @@ def ready_words(home: Home, name: str, port: int, page: int, copy_up: int | None
     return lines
 
 
+def github_ready_words(name: str, login: str, copy_up: int | None) -> list[str]:
+    lines = ["", f"Ready. {name} is admitted with the GitHub account {login}.", "",
+             f"{name} confirms each change with one click in the desktop app on their own Mac (the app "
+             f"shows the change and signs with the key {name} made when signing in with GitHub). There is "
+             f"no page to start and no passkey."]
+    if copy_up is None:
+        lines.append("`up` is not running for this copy; run the start command (from the project's folder) so "
+                     "that a signed change is applied.")
+    else:
+        lines.append("`up` takes the slip in; it is shared with the other copies.")
+    return lines
+
+
+def add_github(args, saved: dict, copy: Copy, key_path: Path, name: str, slip) -> int:
+    """`add-person NAME --github LOGIN`: no page server and no passkey wait. Reads LOGIN's Relate
+    keys from GitHub, the owner checks the fingerprint with NAME by voice, video or in person,
+    then the owner key signs and installs the GitHub-form slip (a running `up` takes it in)."""
+    login = args.github
+    if not githubkeys.is_login(login):
+        raise AddPersonError(f"{login!r} is not a GitHub login (1 to 39 letters, digits and single "
+                             "hyphens); nothing was made")
+    if slip is not None:
+        if slip.form == "github" and slip.is_login(login):
+            say(f"{name} is already admitted with the GitHub account {slip.github}; no new slip was made.")
+            for line in github_ready_words(name, slip.github, up_pid(copy.root)):
+                say(line)
+            return 0
+        if slip.form == "github":
+            raise AddPersonError(f"{name} is already admitted with the GitHub account {slip.github}, so "
+                                 f"{login} cannot be used; nothing was changed")
+        raise AddPersonError(f"{name} is already admitted with a passkey. To switch a person to GitHub use "
+                             "`python -m gatekeeper person-slip` with --github (docs/github-signin.md); "
+                             "nothing was changed")
+    need_terminal("check the key's fingerprint")
+    check_helpers(Path(saved["project"]), {p for p in (up_pid(copy.root),) if p})
+    try:
+        user = githubkeys.read_user(login)
+        found = githubkeys.read_relate_keys(user.login)
+        if not found:
+            raise AddPersonError(f"{user.login} has no Relate key on GitHub; {name} signs in with GitHub in "
+                                 "the desktop app first, then run this again. Nothing was made")
+        chosen = githubadmit.choose_relate_key(user.login, found)
+    except (githubkeys.GitHubError, githubadmit.AdmitError) as e:
+        raise AddPersonError(f"{e}. Nothing was made") from None
+    say(f"{user.login}'s key for {name}: {chosen.title}")
+    say(f"The key's fingerprint:  {chosen.fingerprint}")
+    if ask(githubadmit.FINGERPRINT_QUESTION.format(name=name)).lower() not in ("yes", "y"):
+        raise AddPersonError("Not confirmed. Nothing was admitted.")
+    warn_repo_access(user.login, Path(saved["project"]))
+    try:
+        plan = githubadmit.plan_github_slip(copy, name, user.login, user.id, chosen.key)
+        githubadmit.keep_new_carrier(copy, name, plan)
+    except ADMIT_PROBLEMS as e:
+        raise AddPersonError(f"{e}; nothing was made") from None
+    text = plan.text
+    sig = sign_with_owner_key(key_path, [text.encode("utf-8")])[0]
+    try:
+        copy_mod.install_slip(copy, text.encode("utf-8"), sig)
+    except slips.SlipError as e:
+        raise AddPersonError(f"the slip for {name} was not installed: {e}") from None
+    say(f"Signed and installed the slip for {name}.")
+    for line in github_ready_words(name, user.login, up_pid(copy.root)):
+        say(line)
+    return 0
+
+
 # ---- stopping ------------------------------------------------------------------------------------
 
 def stop_person(home: Home, name: str) -> int:
@@ -239,13 +308,20 @@ def run(args) -> int:
     book, _errors = copy_mod.load_slipbook(copy)
     own = book.current(owner)
     if own is None or not own.is_person:
-        raise AddPersonError(f"{owner}'s own passkey is not admitted in this copy yet; run the start command "
+        raise AddPersonError(f"{owner}'s own signing (a passkey or a GitHub account) is not admitted in this copy yet; run the start command "
                              "first. Nothing was made")
     owner_port = saved["port"]
     slip = book.current(name)
     if slip is not None and not slip.is_person:
         raise AddPersonError(f"the copy already holds a slip named {name!r} that is not a person's; give "
                              "another name. Nothing was made")
+    if args.github is not None:
+        return add_github(args, saved, copy, key_path, name, slip)
+    if slip is not None and slip.form == "github":
+        say(f"{name} is already admitted with the GitHub account {slip.github}; no new slip was made.")
+        for line in github_ready_words(name, slip.github, up_pid(copy.root)):
+            say(line)
+        return 0
     try:
         file_state = read_json(person_file(home, name))
     except StartError:
@@ -313,6 +389,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--key", metavar="PATH", help="the owner key (as for start; only checked against the kit's)")
     p.add_argument("--port", type=int, metavar="N", help="the port of NAME's page (default: the first free one "
                    "after the owner's page's port; kept for good)")
+    p.add_argument("--github", metavar="LOGIN", help="admit NAME by their GitHub login: no page server and no "
+                   "passkey; you check the key's fingerprint with them by voice, video or in person")
     p.add_argument("--no-open", action="store_true", help="do not open the browser; just print the address")
     p.add_argument("--wait-seconds", type=float, default=20 * 60, metavar="N",
                    help="how long to wait for the passkey (default 1200)")

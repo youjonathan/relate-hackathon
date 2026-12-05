@@ -15,6 +15,7 @@ A person signs a change with a passkey. This is what that does and does not prot
 ## Limits
 
 - **One passkey per person for now.** A person's slip holds one `passkey`, one `credential` and one `origin`. [docs/slips.md](slips.md).
+- **GitHub sign-in: one key per person, admission needs GitHub, and the fingerprint comparison must be by voice, video or in person.** A person's slip in the GitHub form holds one key and nothing re-reads GitHub after admission. Every copy must run the code that knows GitHub slips before the first one is signed, and a passkey person is switched only after every copy shows their last passkey change. What it stops and does not stop, and the rules for building and updating the app: [docs/github-signin.md](github-signin.md).
 - **The hooks cover Claude Code only.** [docs/hooks.md](hooks.md).
 - **Hooks are a guard, not a wall.** A helper determined to get round a hook can run its own tools outside Claude Code, edit files through a path the guard's text checks do not see, or end the hook's process. The gatekeeper's own checks (slips, signatures) are the boundary. [docs/hooks.md](hooks.md).
 - **A change is heard at the next step.** A change signed after a helper's last step is heard at its next step; nothing interrupts a step in progress. A helper with several tasks takes the most serious answer, so a later task does not clear an earlier stop. [docs/hooks.md](hooks.md).

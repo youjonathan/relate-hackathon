@@ -330,12 +330,13 @@ class AlwaysOn:
             return self.gk.refuse_outside(
                 self.helper, request, "a person's change does not go this way",
                 "A person's signed change goes through the change operation, with the "
-                "person's own passkey.")
+                "person's own passkey or GitHub key.")
         if isinstance(request, dict) and request.get("action") == "person_statement":
             return self.gk.refuse_outside(
                 self.helper, request, "a person's statement does not go this way",
                 "A person's signed demo steps, demo run, event or answers list go through "
-                "the person_statement operation, with the person's own passkey.")
+                "the person_statement operation, with the person's own passkey or GitHub "
+                "key.")
         return self.gk.submit(self.helper, request)
 
     def _op_ping(self, request) -> dict:
@@ -351,31 +352,37 @@ class AlwaysOn:
         self._write_state_quietly()
         return {"ok": True, "outcome": out.to_dict()}
 
-    def _op_change(self, request) -> dict:
+    def _person_op(self, request, noun, article, submit) -> dict:
+        """A person's change or statement: the passkey's `assertion` (an object) and `credential`
+        (text), or a `github_sig` (text); the person's slip decides which one counts, so a
+        record of the wrong form is refused with a reason that names the right one."""
         person, statement = request.get("person"), request.get("statement")
         assertion, credential = request.get("assertion"), request.get("credential")
-        if not (isinstance(person, str) and isinstance(statement, str)
-                and isinstance(assertion, dict) and isinstance(credential, str)):
-            return _error("a change needs a person, a statement and a credential (text) and "
-                          "an assertion (an object)")
-        out = self.gk.submit_change(person, statement, assertion, credential)
+        sig = request.get("github_sig")
+        if "github_sig" in request:
+            if not (isinstance(person, str) and isinstance(statement, str)
+                    and isinstance(sig, str) and "assertion" not in request
+                    and "credential" not in request):
+                return _error(f"{article} {noun} signed with GitHub needs a person, a statement "
+                              "and a github_sig (text), and no assertion or credential")
+            out = submit(person, statement, github_sig=sig)
+        else:
+            if not (isinstance(person, str) and isinstance(statement, str)
+                    and isinstance(assertion, dict) and isinstance(credential, str)):
+                return _error(f"{article} {noun} needs a person, a statement and either a "
+                              "credential (text) and an assertion (an object) or a github_sig "
+                              "(text)")
+            out = submit(person, statement, assertion, credential)
         if out.outcome == "accepted":
             self.sync_now.set()  # share it straight away
         self._write_state_quietly()
         return {"ok": True, "outcome": out.to_dict()}
 
+    def _op_change(self, request) -> dict:
+        return self._person_op(request, "change", "a", self.gk.submit_change)
+
     def _op_person_statement(self, request) -> dict:
-        person, statement = request.get("person"), request.get("statement")
-        assertion, credential = request.get("assertion"), request.get("credential")
-        if not (isinstance(person, str) and isinstance(statement, str)
-                and isinstance(assertion, dict) and isinstance(credential, str)):
-            return _error("a person_statement needs a person, a statement and a credential "
-                          "(text) and an assertion (an object)")
-        out = self.gk.submit_person_statement(person, statement, assertion, credential)
-        if out.outcome == "accepted":
-            self.sync_now.set()  # share it straight away
-        self._write_state_quietly()
-        return {"ok": True, "outcome": out.to_dict()}
+        return self._person_op(request, "person_statement", "a", self.gk.submit_person_statement)
 
     def _op_check_statement(self, request) -> dict:
         statement = request.get("statement")

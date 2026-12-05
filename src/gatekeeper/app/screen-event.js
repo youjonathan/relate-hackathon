@@ -448,8 +448,9 @@
     } else {
       h += '<div class="note ev-warn">This page could not read the statement, so nothing can be signed. The exact text is below.</div>';
     }
-    h += '<div class="s12 t2 ev-note">Your passkey will sign exactly this text:</div><div class="ev-code">' + esc(st) + '</div>';
-    if (ed.passkey) h += '<div class="note ev-warn">You have no admitted passkey on this page, so nothing can be signed yet. Make one in New change. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
+    var w = App.signWords();
+    h += '<div class="s12 t2 ev-note">' + esc(w.will) + ':</div><div class="ev-code">' + esc(st) + '</div>';
+    if (ed.passkey) h += '<div class="note ev-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in New change. <span class="lk ev-link" data-go="#/new">Open New change</span>') + '</div>';
     if (ed.foot) h += '<div class="note ev-foot ev-warn">' + esc(ed.foot) + '</div>';
     h += bar(btn((ed.busy ? SPIN : '') + 'Sign as ' + esc(personName(p ? p.person : signer() || '')), 'ed-sign', '', 'pri' + (ed.busy || !p ? ' off' : '')) +
       btn('Back<kbd>Esc</kbd>', 'ed-back', '', 'ghost' + (ed.busy ? ' off' : '')));
@@ -576,8 +577,9 @@
     } else {
       h += '<div class="note ev-warn">This page could not read the statement, so nothing can be signed. The exact text is below.</div>';
     }
-    h += '<div class="s12 t2 ev-note">Your passkey will sign exactly this text:</div><div class="ev-code">' + esc(st) + '</div>';
-    if (mk.passkey) h += '<div class="note ev-warn">You have no admitted passkey on this page, so nothing can be signed yet. Make one in New change. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
+    var w = App.signWords();
+    h += '<div class="s12 t2 ev-note">' + esc(w.will) + ':</div><div class="ev-code">' + esc(st) + '</div>';
+    if (mk.passkey) h += '<div class="note ev-warn">' + esc(w.none) + (w.desktop || w.github ? '' : ' Make one in New change. <span class="lk ev-link" data-go="#/new">Open New change</span>') + '</div>';
     if (mk.foot) h += '<div class="note ev-foot ev-warn">' + esc(mk.foot) + '</div>';
     h += bar(btn((mk.busy ? SPIN : '') + 'Sign as ' + esc(personName(p ? p.person : signer() || '')), 'mk-sign', '', 'pri' + (mk.busy || !p ? ' off' : '')) +
       btn('Back<kbd>Esc</kbd>', 'mk-back', '', 'ghost' + (mk.busy ? ' off' : '')));

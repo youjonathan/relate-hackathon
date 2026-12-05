@@ -264,6 +264,34 @@
     if (b && (b.reason || b.headline)) return String(b.reason || b.headline);
     return 'The server answered ' + (r ? r.status : 'nothing') + '.';
   }
+  // In the desktop app (window.relateDesktop.confirm is there) a change is confirmed in the app's own
+  // dialog; in a browser it is signed with the passkey, and a person admitted with GitHub cannot sign at all.
+  var passState = null, passAsked = false;
+  function inDesktop() {
+    return typeof window !== 'undefined' && !!window.relateDesktop && typeof window.relateDesktop.confirm === 'function';
+  }
+  function notePasskeyState(a) { passState = a && a.state ? String(a.state) : null; }
+  var BROWSER_GITHUB = 'Not signed: this person confirms changes in the desktop app, not in a browser.';
+  // The words the signing screens use (one place): `will` is the line over the text to be signed, `none` says
+  // there is nothing to sign with, `desktop` is true in the app. The page asks /api/passkey once, on first use,
+  // to know a browser's GitHub person, and draws again when it answers.
+  function signWords() {
+    var desktop = inDesktop();
+    if (!desktop && !passAsked) {
+      passAsked = true;
+      get('/api/passkey').then(function (a) { notePasskeyState(a); redraw(); }, function () { /* no person: nothing to say */ });
+    }
+    if (desktop) {
+      return { desktop: true, will: 'You will confirm exactly this text in the app',
+        none: 'You are not admitted on this page yet, so nothing can be confirmed. Ask the team’s owner to admit you with your GitHub login.' };
+    }
+    if (passState === 'github') {
+      return { desktop: false, github: true, will: 'You confirm changes in the desktop app, not in this browser. The app will show exactly this text',
+        none: 'You confirm changes in the desktop app, so nothing can be signed in this browser.' };
+    }
+    return { desktop: false, will: 'Your passkey will sign exactly this text',
+      none: 'You have no admitted passkey on this page, so nothing can be signed yet.' };
+  }
   // The same steps as New change's own signing: ask for the challenge, check that the statement is the
   // one the person was shown (when `shown` is given) and that the challenge is its SHA-256, ask the
   // browser's passkey to sign it, send the signature. Resolves { ok: true, outcome } (the server's
@@ -274,7 +302,22 @@
     var path = '/api/drafts/' + encodeURIComponent(id);
     function fail(reason, passkey) { return { ok: false, reason: reason, passkey: !!passkey }; }
     var text = null, got = null;
-    return post(path + '/challenge', {}).then(function (r) {
+    if (inDesktop()) {   // the desktop app asks its own dialog; it resolves { ok, outcome } or { ok: false, reason }, never rejects
+      var asked;
+      try { asked = Promise.resolve(window.relateDesktop.confirm(id, shown)); } catch (e) { asked = Promise.reject(e); }
+      return asked.then(function (r) {
+        if (r && r.ok) return { ok: true, outcome: r.outcome };
+        var why = r && r.reason ? String(r.reason) : 'Not signed: the app did not confirm the change.';
+        return fail(why, /person slip/i.test(why));
+      }).then(null, function (e) {
+        return fail('Not signed: ' + (e && e.message ? e.message : 'the app did not confirm the change.'));
+      });
+    }
+    return get('/api/passkey').then(function (a) { notePasskeyState(a); return a; }, function () { return null; }).then(function (a) {
+      if (a && a.state === 'github') return fail(BROWSER_GITHUB);
+      return post(path + '/challenge', {});
+    }).then(function (r) {
+      if (r && r.ok === false && !r.status) return r;   // the check above already failed
       if (r.status !== 200 || !r.body || !r.body.challenge) {
         var why = refusal(r);
         return fail(why, /person slip/i.test(why));
@@ -451,7 +494,7 @@
   }
 
   window.App = {
-    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, go: go, redraw: redraw,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, go: go, redraw: redraw,
     util: {
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
