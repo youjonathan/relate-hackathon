@@ -31,7 +31,8 @@ def parse_other(spec: str):
     if spec.startswith("ssh:"):
         rest = spec[len("ssh:"):]
         target, sep, base = rest.partition(":/")
-        if not sep or " " in target or "@" not in target or target.startswith("@") or target.endswith("@") or not base:
+        if not sep or " " in target or "@" not in target or target.startswith("@") or target.endswith("@") or not base \
+                or any(c.isspace() for c in base):   # rsync and the bridge take no spaces in a remote path
             raise MachineError("--other ssh: needs ssh:user@host:/abs/base")
         return "ssh", target, Path("/" + base)
     raise MachineError("--other must be local:/abs/folder or ssh:user@host:/abs/base")
@@ -193,7 +194,9 @@ class SshMachine(Machine):
 
     def spawn(self, argv, cwd, env, log) -> int:
         inner = self.command(argv, cwd, env, replace=True)
-        script = (f"mkdir -p {shlex.quote(str(Path(log).parent))} && "
+        # `;` and not `&&` before the program: `&` then backgrounds the program alone, so `$!` is its process id and
+        # no pipe of this ssh call is held open by a waiting shell
+        script = (f"mkdir -p {shlex.quote(str(Path(log).parent))}; "
                   f"nohup sh -c {shlex.quote(inner)} </dev/null >>{shlex.quote(str(log))} 2>&1 & echo $!")
         out = self.ssh(script, timeout=60)
         try:

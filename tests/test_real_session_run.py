@@ -143,7 +143,7 @@ def test_the_stand_in_signs_through_up_not_a_browser():
 def test_parse_other():
     assert machines.parse_other("local:/a/b") == ("local", None, Path("/a/b"))
     assert machines.parse_other("ssh:me@host:/abs/base") == ("ssh", "me@host", Path("/abs/base"))
-    for bad in ("local:rel", "ssh:host:/x", "ssh:me@host:rel", "nope"):
+    for bad in ("local:rel", "ssh:host:/x", "ssh:me@host:rel", "ssh:me@host:/a b", "nope"):
         with pytest.raises(machines.MachineError):
             machines.parse_other(bad)
 
@@ -244,3 +244,102 @@ def test_whole_run_saved_session_has_no_private_key(whole_run):
     saved = whole_run["saved"]
     assert (saved / "session.toml").exists()
     assert not [p for p in saved.rglob("*") if p.suffix == ".key"]
+
+
+# ---- the ssh machine, through a stand-in `ssh` that runs the command here ---------------------------------------
+# macOS refuses ssh to itself, so the ssh path is tried with a program named `ssh` that drops the options and the
+# host and runs the command line with sh. It tests the command lines, the copying and the process handling; it does
+# not test a network, a login or another operating system.
+
+@pytest.fixture
+def fake_ssh(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    ssh = bin_dir / "ssh"
+    ssh.write_text('#!/bin/sh\nwhile [ "$1" = "-o" ] || [ "$1" = "-p" ]; do shift 2; done\nshift\nexec /bin/sh -c "$*"\n')
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    return ssh
+
+
+def test_ssh_machine_runs_reads_writes_starts_and_stops_by_process_id(tmp_path, fake_ssh):
+    m = machines.SshMachine("other", "me@fakehost", tmp_path / "base")
+    m.mkdirs(m.base / "a b")
+    m.write_text(m.base / "a b" / "f.txt", "hello world\n")
+    assert m.read_text(m.base / "a b" / "f.txt") == "hello world\n" and m.read_text(m.base / "none") is None
+    assert m.exists(m.base / "a b") and not m.exists(m.base / "zzz")
+    assert m.run(["echo", "it's here"], cwd=m.base / "a b").stdout == "it's here\n"
+    pid = m.spawn(["sleep", "60"], m.base, {"K": "v"}, m.base / "logs" / "sleep.out")
+    try:
+        assert m.alive(pid) and "sleep 60" in m.command_of(pid)
+        assert not m.kill(pid, "helper.py")                 # not the program it was asked to be
+        assert m.alive(pid)
+        assert m.kill(pid, "sleep 60")
+        assert machines.wait_until(lambda: not m.alive(pid), 10)
+    finally:
+        if m.alive(pid):
+            os.kill(pid, 9)
+    m.write_text(m.base / "ab" / "f.txt", "hello world\n")
+    m.fetch(m.base / "ab", tmp_path / "got")
+    assert (tmp_path / "got" / "f.txt").read_text() == "hello world\n"
+
+
+def test_ssh_machine_copies_the_tracked_files_of_the_commit_and_sets_up_once(tmp_path, fake_ssh, monkeypatch):
+    m = machines.SshMachine("other", "me@fakehost", tmp_path / "base")
+    setups = []
+    original = machines.SshMachine.run
+    monkeypatch.setattr(machines.SshMachine, "run", lambda self, argv, **kw: setups.append(argv) if argv == ["./setup"]
+                        else original(self, argv, **kw))
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    assert m.prepare_repo(commit) is True and setups == [["./setup"]]
+    for name in ("join", "start", "kinds/team.toml", "tools/real-session/run.py", "tools/real-session/project/CLAUDE.md"):
+        assert (m.repo / name).exists(), name
+    assert not (m.repo / ".git").exists() and (m.repo / ".commit").read_text().strip() == commit
+    assert m.prepare_repo(commit) is False and len(setups) == 1
+
+
+def seeded_ssh_base(tmp_path):
+    """A base folder whose `repo` holds links to this checkout's files and a `.commit` for this commit, so the
+    copy-and-setup step (tested above) is skipped and the run uses this checkout's code and its `.venv`."""
+    base = tmp_path / "sshbase"
+    (base / "repo").mkdir(parents=True)
+    for entry in REPO.iterdir():
+        if entry.name not in (".git", "__pycache__"):
+            (base / "repo" / entry.name).symlink_to(entry)
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    (base / "repo" / ".commit").unlink(missing_ok=True)
+    return base, commit
+
+
+@pytest.fixture(scope="module")
+def whole_run_ssh(tmp_path_factory, request):
+    tmp = tmp_path_factory.mktemp("sshrun")
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "ssh").write_text('#!/bin/sh\nwhile [ "$1" = "-o" ] || [ "$1" = "-p" ]; do shift 2; done\nshift\nexec /bin/sh -c "$*"\n')
+    (bin_dir / "ssh").chmod(0o755)
+    base, commit = seeded_ssh_base(tmp)
+    # `.commit` cannot be written through a link to this checkout, so the repo folder is a real folder of links
+    (base / "repo" / ".commit").write_text(commit + "\n")
+    run_dir = tmp / "run"
+    started = time.monotonic()
+    out = subprocess.run([PY, str(RUN), str(run_dir), "--mode", "record", "--signer", "stand-in", "--other", f"ssh:me@fakehost:{base}",
+                          "--time-scale", "0.05", "--rehearsal", "--claude", f"python3 {TOOLS / 'standin_claude.py'}"],
+                         capture_output=True, text=True, timeout=1500,
+                         env={**os.environ, "STANDIN_PAUSE": "3", "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+    print(f"whole ssh run took {time.monotonic() - started:.0f} s")
+    return {"out": out, "run": run_dir, "base": base}
+
+
+@pytest.mark.realtime
+def test_whole_run_over_the_stand_in_ssh_in_record_mode(whole_run_ssh):
+    out, rd = whole_run_ssh["out"], whole_run_ssh["run"]
+    assert out.returncode == 0, out.stdout[-3000:] + out.stderr[-2000:]
+    assert not processes_naming([rd, whole_run_ssh["base"]])
+    run = json.loads((rd / "run.json").read_text())
+    assert run["mode"] == "record" and run["heard"] == {"read": True, "items": []}
+    assert set(run["versions"]) == {"v1", "change1", "change2"} and {a["machine"] for a in run["arrivals"]} == {"mac", "other"}
+    assert "ssh" in run["machines"]["other"]["description"]
+    for h in ("H3", "H4"):
+        assert (rd / "events" / f"{h}.jsonl").exists() and (rd / "transcripts" / f"{h}-1.jsonl").exists()
+    assert json.loads((rd / "mtimes" / "other.json").read_text())["files"]
