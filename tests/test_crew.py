@@ -366,7 +366,7 @@ def test_a_run_is_refused_when_claude_is_missing_or_not_logged_in(world, ups, tm
 
 def test_a_person_who_has_signed_nothing_cannot_have_a_run(world, ups):
     ready(world, ups)
-    refused_by_crew(crew_cli(world, "--person", "zed"), "zed has signed nothing on this team yet")
+    refused_by_crew(crew_cli(world, "--person", "zed"), "zed has confirmed nothing on this team yet")
     nothing_written(world)
 
 

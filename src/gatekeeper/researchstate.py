@@ -446,6 +446,8 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
     `check`, no `facts`. `total` only when every line is checkable and has a Check. `notes` is
     `read_notes`'s list (the notes in the graph). A copy with no event answers no lines."""
     out = {"event": None, "lines": [], "total": None}
+    if not ("Event" in kinds.fields and "ScoringLine" in kinds.fields):
+        return out
     reader = conn if isinstance(conn, Reader) else Reader(conn)
     event_id = current_event_id(reader)
     if event_id is None:

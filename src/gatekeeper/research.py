@@ -262,7 +262,7 @@ class _Context:
     def check_adder(self, found: dict) -> None:
         if self.adder not in found or found[self.adder][0] != self.adder_kind:
             if self.adder_kind == "Person":
-                raise ResearchError(f"{self.adder_name} has signed nothing on this team yet, so a note "
+                raise ResearchError(f"{self.adder_name} has confirmed nothing on this team yet, so a note "
                                     "cannot be recorded under that name")
             raise ResearchError("this session's helper is not in the graph yet (no hook has run in this "
                                 "session), so nothing was recorded")

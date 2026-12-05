@@ -143,14 +143,14 @@ class AppWrites:
                 self._copy = Copy.open(self.root)
             except CopyError as e:
                 raise WriteError(503, f"this folder is not a full copy, so nothing can be drafted "
-                                      f"or signed: {e}") from None
+                                      f"or confirmed: {e}") from None
         return self._copy
 
     # ---- helpers -------------------------------------------------------------------------
 
     def _need_person(self) -> str:
         if self.person is None:
-            raise WriteError(503, "this page server was started without --person, so it signs "
+            raise WriteError(503, "this page server was started without --person, so it confirms "
                                   "for nobody")
         return self.person
 
@@ -159,7 +159,7 @@ class AppWrites:
             return client.call(self.root, request, timeout=timeout)
         except GatekeeperDown:
             raise WriteError(503, "no gatekeeper (up) is running on this copy, so nothing can "
-                                  "be previewed or signed; start it and try again") from None
+                                  "be previewed or confirmed; start it and try again") from None
         except NoAnswer as e:
             raise WriteError(504, f"the gatekeeper gave no answer ({e}); it may have applied "
                                   "the request, so look at the changes before trying again") from None
@@ -383,12 +383,12 @@ class AppWrites:
         named = draft.statement.person
         if named != person:
             raise WriteError(409, f"this draft names {named}, not {person}, "
-                                  "who is the person signing on this laptop")
+                                  "who is the person confirming on this laptop")
         book, _ = load_slipbook(self.copy)
         slip = book.current(person)
         if slip is None or not slip.is_person:
-            raise WriteError(409, f"{person} has no owner-signed person slip on this copy yet "
-                                  "(a passkey or a GitHub account), so nothing can be signed")
+            raise WriteError(409, f"{person} has no passkey or GitHub account added by the owner on this copy yet, "
+                                  "so nothing can be confirmed")
         return slip
 
     def _check_demo(self, draft: DemoDraft) -> None:
@@ -411,7 +411,7 @@ class AppWrites:
                                  "desktop app"}
         if slip.origin != self.origin:
             raise WriteError(409, f"the passkey in {slip.helper}'s slip is for {slip.origin}, "
-                                  f"but this page is {self.origin}, so it cannot sign here")
+                                  f"but this page is {self.origin}, so it cannot confirm here")
         challenge = passkeys.challenge_for(draft.text.encode("utf-8"))
         return 200, {"ok": True, "id": draft.id, "statement": draft.text,
                      "challenge": passkeys.b64u_encode(challenge),
@@ -431,18 +431,18 @@ class AppWrites:
         if github:
             if assertion is not None or "credential" in body:
                 raise WriteError(409, f"{slip.helper} confirms changes with GitHub in the desktop "
-                                      "app, not with a passkey; nothing was signed")
+                                      "app, not with a passkey; nothing was confirmed")
             if not isinstance(sig, str):
                 raise WriteError(400, "give the github_sig (text) the desktop app made")
         else:
             if sig is not None:
-                raise WriteError(409, f"{slip.helper} signs with a passkey, not with GitHub; "
-                                      "nothing was signed")
+                raise WriteError(409, f"{slip.helper} confirms with a passkey, not with GitHub; "
+                                      "nothing was confirmed")
             if not isinstance(assertion, dict):
                 raise WriteError(400, "give the passkey's assertion (an object)")
         if statement.encode("utf-8", "surrogatepass") != draft.text.encode("utf-8"):
             raise WriteError(409, "the text is not the saved draft, byte for byte; nothing was "
-                                  "signed. Ask for the draft again.")
+                                  "confirmed. Ask for the draft again.")
         op = "person_statement" if isinstance(draft, DemoDraft) else "change"
         if github:
             request = {"op": op, "person": self.person, "statement": draft.text,
@@ -875,7 +875,7 @@ class AppWrites:
                 raise WriteError(409, "this copy has no idea yet, so nothing can be marked")
             current = demo.pick_current(reader(event.CURRENT_EVENTS))
             if current is None:
-                raise WriteError(409, "no event is signed yet, so there is nothing to mark; set the event first")
+                raise WriteError(409, "no event has been confirmed yet, so there is nothing to mark; set the event first")
             replaces = demo.pick_current(reader(event.CURRENT_ANSWERS, {"i": idea})) or ""
             try:
                 return event.build_answers(person, copy_name, actions.new_item_id("Answers", copy_name),

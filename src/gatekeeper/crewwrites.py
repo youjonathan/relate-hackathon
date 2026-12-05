@@ -110,7 +110,7 @@ def _reason(root: Path, kinds, reader, person: str | None, running: bool) -> tup
             why = why.split(": give idea=ID")[0] + "; the app starts a run only when there is one idea, so use `crew DIR --idea ID`"
         return why, []
     if not reader(crew._PERSON, {"p": hooks.named_id(root, "Person", person)}):
-        return f"{person} has signed nothing on this team yet, so a run cannot be for that person", []
+        return f"{person} has confirmed nothing on this team yet, so a run cannot be for that person", []
     if running:
         return "a crew run of this copy is already running; stop it or wait for it to end", []
     event = ctx["event"]

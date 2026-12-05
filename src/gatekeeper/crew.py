@@ -168,7 +168,7 @@ def read_context(reader, idea=None) -> dict:
     [row] = reader(_IDEA, {"i": idea_id})
     versions = reader(_VERSIONS, {"i": idea_id})
     if not versions:
-        raise CrewError(f"the idea {idea_id} has no current version (nobody has signed one), so there is nothing "
+        raise CrewError(f"the idea {idea_id} has no current version (nobody has confirmed one), so there is nothing "
                         "for the crew to research")
     version = max(versions, key=lambda r: (r["at"] or "", r["id"]))
     parts = [{"id": r["id"], "title": r["title"]} for r in reader(eventstate.LIVE_PARTS, {"i": idea_id})
@@ -706,7 +706,7 @@ def preflight(copy_dir, opts: dict) -> dict:
     def read(reader):
         ctx = read_context(reader, opts.get("idea"))
         if not reader(_PERSON, {"p": hooks.named_id(copy, "Person", person)}):
-            raise CrewError(f"{person} has signed nothing on this team yet, so a run cannot be for that person")
+            raise CrewError(f"{person} has confirmed nothing on this team yet, so a run cannot be for that person")
         return ctx
     ctx = _read(copy, read)
     already = running_run(copy)
@@ -721,7 +721,7 @@ def preflight(copy_dir, opts: dict) -> dict:
     if ctx["event"] is None or not ctx["event"]["lines"]:
         missing = [j for j in names if j in NEEDS_EVENT]
         if wanted and missing:
-            raise CrewError(f"the job {missing[0]} needs a signed event with scoring lines and none is signed for this copy")
+            raise CrewError(f"the job {missing[0]} needs a confirmed event with scoring lines and none is confirmed for this copy")
         names = [j for j in names if j not in NEEDS_EVENT]
     if not names:
         raise CrewError("no job is left to run")
