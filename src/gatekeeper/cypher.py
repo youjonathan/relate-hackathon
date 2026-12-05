@@ -245,7 +245,8 @@ def statements_for_event(st: "event_mod.EventStatement", new_lines: set[str],
     and `new_items` are the listed ones that do not exist yet; a reused one is only linked."""
     out: list[tuple[str, dict, int]] = []
     kind, item, link = _writer(
-        kinds, ("Event", "ScoringLine", "RequiredItem", "Person"), st.person, out)
+        kinds, ("Event", "ScoringLine", "RequiredItem", "Person", "LineKinds") if st.line_kinds
+        else ("Event", "ScoringLine", "RequiredItem", "Person"), st.person, out)
     item("Event", st.event, {
         "at": at, "name": st.name, "deadline": st.deadline, "deadline_words": st.deadline_words,
         "sources": event_mod.sources_text(st), "line_order": event_mod.line_order_text(st),
@@ -264,6 +265,10 @@ def statements_for_event(st: "event_mod.EventStatement", new_lines: set[str],
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": st.person}, 0))
     link("RECORDED_BY", "Event", st.event, "Person", person_id)
+    if st.line_kinds:
+        tags = event_mod.line_kinds_id(st.event)
+        item("LineKinds", tags, {"at": at, "line_kinds": event_mod.line_kinds_text(st)})
+        link("TAGS", "LineKinds", tags, "Event", st.event)
     return out
 
 
@@ -292,4 +297,27 @@ def statements_for_answers(st: "event_mod.AnswersStatement", things: dict[str, s
     out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
                 {"id": person_id, "name": st.person}, 0))
     link("RECORDED_BY", "Answers", st.answers, "Person", person_id)
+    return out
+
+
+def statements_for_judgment(st: "event_mod.JudgmentStatement", person_id: str, at: str,
+                            kinds: Kinds) -> list[tuple[str, dict, int]]:
+    """The statements that write one judgment: the Judgment, JUDGES the scoring line, WEIGHED each
+    note of its evidence, ANSWERS the card it answers, SUPERSEDES the replaced judgment, the
+    Person and RECORDED_BY."""
+    out: list[tuple[str, dict, int]] = []
+    names = ("Judgment", "ScoringLine", "ResearchNote", "Person") \
+        + (("Card",) if st.card else ())
+    kind, item, link = _writer(kinds, names, st.person, out)
+    item("Judgment", st.judgment, {"at": at, "answer": st.answer, "words": st.words})
+    link("JUDGES", "Judgment", st.judgment, "ScoringLine", st.line)
+    for note in st.evidence:
+        link("WEIGHED", "Judgment", st.judgment, "ResearchNote", note)
+    if st.card:
+        link("ANSWERS", "Judgment", st.judgment, "Card", st.card)
+    if st.replaces:
+        link("SUPERSEDES", "Judgment", st.judgment, "Judgment", st.replaces)
+    out.append((f"MERGE (p:{kind['Person']} {{id: $id}}) SET p.name = $name",
+                {"id": person_id, "name": st.person}, 0))
+    link("RECORDED_BY", "Judgment", st.judgment, "Person", person_id)
     return out

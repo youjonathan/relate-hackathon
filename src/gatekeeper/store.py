@@ -14,6 +14,7 @@ from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, Chang
                       named_item_id, validate, validate_with_facts)
 from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on
 from .cypher import (statement_for, statements_for_answers, statements_for_change,
+                     statements_for_judgment,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
 from . import demo, event
 from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
@@ -386,6 +387,25 @@ class Store:
                     {"i": e.id}).fetchall())
                 items[e.id] = event.ItemFact(r["source"], r["words"], listed)
             return event.EventFacts(kind_of, lines=lines, items=items)
+        if isinstance(st, event.JudgmentStatement):
+            current = demo.pick_current(conn.execute(event.CURRENT_EVENTS).fetchall())
+            in_current = current is not None and bool(conn.execute(
+                "MATCH (:ScoringLine {id: $l})-[:LISTED_IN]->(:Event {id: $e}) RETURN 1 AS x",
+                {"l": st.line, "e": current}).fetchall())
+            replaced = None
+            if st.replaces:
+                rows = conn.execute(
+                    "MATCH (:Judgment {id: $j})-[:JUDGES]->(l:ScoringLine) RETURN l.id AS id",
+                    {"j": st.replaces}).fetchall()
+                replaced = rows[0]["id"] if len(rows) == 1 else None
+            card = None
+            if st.card:
+                rows = conn.execute(
+                    "MATCH (:Card {id: $c})-[:ASKS_ABOUT]->(l:ScoringLine) RETURN l.id AS id",
+                    {"c": st.card}).fetchall()
+                card = rows[0]["id"] if len(rows) == 1 else None
+            return event.EventFacts(kind_of, line_in_current=in_current, replaced_line=replaced,
+                                    card_line=card)
         idea = None
         if st.replaces:
             rows = conn.execute(
@@ -574,6 +594,8 @@ class Store:
                     st, {e.id for e in st.lines if facts.kind_of[e.id] is None},
                     {e.id for e in st.items if facts.kind_of[e.id] is None}, person_id, at,
                     self.kinds)
+            elif isinstance(st, event.JudgmentStatement):
+                steps = statements_for_judgment(st, person_id, at, self.kinds)
             elif isinstance(st, event.AnswersStatement):
                 steps = statements_for_answers(
                     st, {t: facts.kind_of[t] for t, _ in st.marks},
@@ -589,6 +611,9 @@ class Store:
             return failed
         if isinstance(st, event.EventStatement):
             return ApplyResult("applied", f"{st.person} signed the event {st.event}")
+        if isinstance(st, event.JudgmentStatement):
+            return ApplyResult("applied", f"{st.person} signed the judgment {st.judgment} on "
+                                          f"scoring line {st.line}")
         if isinstance(st, event.AnswersStatement):
             return ApplyResult("applied", f"{st.person} signed the answers {st.answers} of idea "
                                           f"{st.idea} for event {st.event}")
