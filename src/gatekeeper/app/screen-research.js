@@ -138,6 +138,13 @@
   function noteLink(id, label) {
     return '<span class="lk rs-go" data-go="' + esc(noteRoute(id)) + '">' + label + '</span>';
   }
+  function aiBy(x) {   // " by the crew's judge (Maya's crew) at 12:00": the AI that made it, then the person it works for
+    var name = x && x.by ? String(x.by) : '', crew = /^crew /.test(name);
+    var who = crew ? 'the crew\u2019s ' + name.slice(5) : name;
+    var of = x && x.person ? ' (' + esc(U.personName(x.person)) + '\u2019s ' + (crew ? 'crew' : 'helper') + ')' : '';
+    var at = x && x.at ? U.clockTime(x.at) : '';
+    return (who ? ' by ' + esc(who) + of : '') + (at ? ' at ' + esc(at) : '');
+  }
   function byAt(x) {   // " by Maya at 12:00"
     var by = x && x.by ? U.personName(x.by) : '', at = x && x.at ? U.clockTime(x.at) : '';
     return (by ? ' by ' + esc(by) : '') + (at ? (by ? ' at ' : ' at ') + esc(at) : '');
@@ -158,7 +165,7 @@
       var c = l.check;
       if (c && c.given != null) {
         var pr = c.proof ? (safeLink(c.proof) ? '<a class="lk" href="' + esc(safeLink(c.proof)) + '" target="_blank" rel="noopener noreferrer">' + esc(c.proof) + '</a>' : esc(c.proof)) : '';
-        h += '<div class="rs-sa"><b>' + esc(c.given) + ' of ' + esc(l.points) + '</b><span class="s12 t3">' + byAt(c) + '</span>' +
+        h += '<div class="rs-sa"><b>' + esc(c.given) + ' of ' + esc(l.points) + '</b><span class="s12 t3 rs-ai">' + aiBy(c) + '</span>' +
           (c.found ? '<div class="t2 rs-fs">Found: ' + esc(c.found) + '</div>' : '') +
           (pr ? '<div class="t2 rs-fs">Proof: ' + pr + '</div>' : '') + '</div>';
       } else {
@@ -168,6 +175,7 @@
       if (kind === 'mixed') {
         var f = l.facts;
         h += f ? '<div class="rs-sa"><span class="t3">Facts</span> ' + (f.note ? noteLink(f.note, esc(f.title || f.note)) : esc(f.title || '')) +
+          '<span class="s12 t3 rs-ai">' + aiBy(f) + '</span>' +
           (f.summary ? '<div class="t2 rs-fs">' + esc(f.summary) + '</div>' : '') + '</div>' : '<div class="rs-sa t2">No facts listed yet.</div>';
       }
       h += personAnswerHtml(l);

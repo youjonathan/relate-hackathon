@@ -186,9 +186,9 @@ def test_a_checkable_line_shows_its_newest_check_with_its_proof_and_who_ran_the_
     check(gk, "check-laptop-c2", FN, 24, found="the demo runs", proof="sha256 of ./demo output: ab12")
     lines = by_line(scorecard(world)[0])
     c = lines[FN]["check"]
-    assert set(c) == {"id", "given", "found", "proof", "by", "at"}
-    assert (c["id"], c["given"], c["found"], c["proof"], c["by"]) == ("check-laptop-c2", 24, "the demo runs",
-                                                                        "sha256 of ./demo output: ab12", "maya")
+    assert set(c) == {"id", "given", "found", "proof", "by", "person", "at"}
+    assert (c["id"], c["given"], c["found"], c["proof"], c["by"], c["person"]) == (
+        "check-laptop-c2", 24, "the demo runs", "sha256 of ./demo output: ab12", "crew judge", "maya")   # the AI that made it, then the person it works for
     assert c["at"].endswith("Z")
     assert lines[DOC]["check"] is None   # not checked yet
     for l in lines.values():
@@ -315,7 +315,8 @@ def test_a_mixed_lines_facts_are_the_newest_note_of_the_crews_judge_on_it(world)
     tick()
     note(gk, "facts", AGENT_JUDGE, "Used for Relate features: the graph and the helpers", concerns=[REL])
     f = by_line(scorecard(world)[0])[REL]["facts"]
-    assert set(f) == {"note", "title", "summary", "by", "at"} and f["note"] == N["facts"] and f["by"] == "maya"
+    assert set(f) == {"note", "title", "summary", "by", "person", "at"} and f["note"] == N["facts"]
+    assert (f["by"], f["person"]) == ("crew judge", "maya")
     assert by_line(scorecard(world)[0])[REL]["waiting"] is True   # the facts are evidence: the person has not answered
     for line in (USE, CRE, FN):
         assert by_line(scorecard(world)[0])[line]["facts"] is None

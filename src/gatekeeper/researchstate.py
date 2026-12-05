@@ -500,7 +500,7 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
             c = checks.get(ln["id"])
             if c:
                 line["check"] = {"id": c["id"], "given": _given(c["given"]), "found": c["found"], "proof": c["proof"],
-                                 "by": c["by"], "at": c["at"]}
+                                 "by": CREW_JUDGE, "person": c["by"], "at": c["at"]}
         else:
             if card:
                 line["card"] = {"id": card["id"], "question": card["question"], "at": card["at"]}
@@ -513,7 +513,8 @@ def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
                 if made:
                     n = made[0]
                     line["facts"] = {"note": n["id"], "title": n["title"], "summary": n["summary"],
-                                     "by": (n["added_by"] or {}).get("person"), "at": n["at"]}
+                                     "by": (n["added_by"] or {}).get("name"),
+                                     "person": (n["added_by"] or {}).get("person"), "at": n["at"]}
         lines.append(line)
     total = None
     if lines and all(l["kind"] == "checkable" and l["check"] and l["check"]["given"] is not None

@@ -7,8 +7,10 @@
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#1B1C1F;font-family:Inter,system-ui,sans-serif;padding:40px}
-.screen{width:1440px;height:900px;display:flex;background:var(--bg);color:var(--text);font-size:13px;line-height:18px;position:relative;overflow:hidden;margin-bottom:80px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;font-variant-numeric:tabular-nums;color-scheme:dark}
+.screen{width:1440px;height:900px;display:flex;background:var(--bg);color:var(--text);font-size:13px;line-height:18px;position:relative;overflow:hidden;margin-bottom:80px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;color-scheme:dark}
 .grow{flex:1}
+/* counting numbers line up in their columns; names and words keep Inter's own hyphens and spacing */
+.cnt,.hd .n,.grp .n,.tab .n,.thd .n,.pvh .n,.o1h .n,.rs-sa>b,.rs-st b,.tag{font-variant-numeric:tabular-nums}
 .t2{color:var(--text2)} .t3{color:var(--text3)} .red{color:var(--stop)} .attn{color:var(--attn)} .acc{color:var(--accent)}
 b{font-weight:510}
 .s11{font-size:11px;line-height:16px;font-weight:510}
