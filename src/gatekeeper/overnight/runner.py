@@ -694,12 +694,15 @@ class Night:
             self.note_not_started(the_plan, picked, tonight, records, free and bool(programs))
             if not free:
                 return None
+            if not programs and (self.claude_limit or self.codex_limit):
+                if running:
+                    return None
+                done = tonight["merged"] | tonight["finished"]  # a usage limit left parts undone: the run ends on the cap
+                return "cap" if any(p["id"] not in done for p in picked) else "no-parts"
             if not ready:
                 return None if running else "no-parts"
             if not programs:
-                if running:
-                    return None
-                return "cap" if (self.claude_limit or self.codex_limit) else "no-parts"
+                return None if running else "no-parts"
             n = (records[-1]["n"] if records else 0) + 1
             self.start_helper(the_plan, ready[0], programs[(n - 1) % len(programs)])
         return None
