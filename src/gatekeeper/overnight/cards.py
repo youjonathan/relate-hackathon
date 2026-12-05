@@ -94,6 +94,23 @@ def _result_text(block: dict) -> str:
     return str(content or "")
 
 
+# Best effort: what a Bash `tool_result` says when Claude Code's sandbox refused the command (not a
+# permission denial: a write outside the folder, a network call). No real refusal was seen; a network
+# refusal counts only when it names no package registry, since those hosts are allowed.
+_SANDBOX_TEXT = re.compile(r"operation not permitted|denied by (?:the )?sandbox|sandbox", re.IGNORECASE)
+_NETWORK_TEXT = re.compile(r"could not resolve host|failed to connect to|network is unreachable|"
+                           r"connection (?:refused|blocked)|blocked by (?:the )?(?:network|proxy)|"
+                           r"unable to access|name or service not known|nodename nor servname", re.IGNORECASE)
+_REGISTRIES = ("registry.npmjs.org", "pypi.org", "files.pythonhosted.org")
+
+
+def sandbox_refused(text: str) -> bool:
+    """True when a tool result's error text shows the sandbox refused the command."""
+    if _SANDBOX_TEXT.search(text):
+        return True
+    return bool(_NETWORK_TEXT.search(text)) and not any(host in text for host in _REGISTRIES)
+
+
 def _denial_command(tool: str, given: dict) -> str:
     return str(given.get("command") or " ".join(
         [tool] + [str(v) for v in given.values() if isinstance(v, (str, int))][:1]))
@@ -108,7 +125,10 @@ def from_claude(stream: Path, part: dict, n: int) -> list[dict]:
     command), and the final `result` line's `permission_denials` (entries of `tool_name`, `tool_use_id`,
     `tool_input`). Best effort: real runs so far had no denial, so both shapes are Claude Code's
     documented ones and the denied text is matched on its documented wordings. A call a hook blocked is
-    not a card. The command is shown, never run."""
+    not a card. A Bash result that is an error and whose text shows the sandbox refused the command (an
+    operation not permitted, the sandbox named, a network refusal to a host that is not a package registry)
+    is a card too, best effort: no real refusal was seen, so the words are matched plainly. The command is
+    shown, never run."""
     uses: dict[str, tuple[str, dict]] = {}
     refused: dict[str, dict] = {}
     asked: list[dict] = []
@@ -125,7 +145,9 @@ def from_claude(stream: Path, part: dict, n: int) -> list[dict]:
         elif kind == "user":
             for block in _blocks(obj.get("message")):
                 if (block.get("type") == "tool_result" and block.get("is_error") is True
-                        and _DENIED_TEXT.search(_result_text(block))):
+                        and (_DENIED_TEXT.search(_result_text(block)) or (
+                            uses.get(str(block.get("tool_use_id") or ""), ("Bash", {}))[0] == "Bash"
+                            and sandbox_refused(_result_text(block))))):
                     tid = str(block.get("tool_use_id") or "")
                     tool, given = uses.get(tid, ("a tool", {}))
                     key = tid or f"line-{len(refused)}"

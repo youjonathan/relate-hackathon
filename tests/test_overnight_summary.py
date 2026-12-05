@@ -98,16 +98,53 @@ def test_an_ended_run_says_start_stop_and_the_stop_time(tmp_path, stand_ins):
     s = summary.build(run)
     assert s["title"] == "All-Nighter: since you last looked"
     assert (s["run"]["id"], s["run"]["started_local"], s["run"]["stopped_local"]) == (RUN_ID, hhmm(6), hhmm(16))
-    assert s["ended"]["text"] == f"The run ended because it reached the stop time {hhmm(16)}."
+    assert s["ended"]["text"] == f"It stopped at the stop time you set ({hhmm(16)})."
     text = summary.as_text(s)
     assert "since you last looked" in text and f"Started {hhmm(6)}, stopped {hhmm(16)}." in text
 
 
-@pytest.mark.parametrize("reason,words", [("cap", "the usage cap"), ("no-parts", "no parts were left"),
-                                          ("stopped", "you stopped it"), ("error", "an error")])
-def test_the_other_ways_a_run_ends(tmp_path, stand_ins, reason, words):
+@pytest.mark.parametrize("reason,sentence", [
+    ("cap", "It stopped at the usage cap you set (6h of helper time)."),
+    ("no-parts", "It stopped because no parts were left."),
+    ("stopped", "You stopped it."),
+    ("error", "An error stopped it.")])
+def test_the_other_ways_a_run_ends(tmp_path, stand_ins, reason, sentence):
     run = make_run(tmp_path, stop_reason=reason)
-    assert summary.build(run)["ended"]["text"] == f"The run ended because {words}."
+    assert summary.build(run)["ended"]["text"] == sentence
+
+
+def test_a_percent_cap_names_the_week_and_a_claude_limit_is_not_the_persons_cap(tmp_path, stand_ins):
+    percent = make_run(tmp_path, stop_reason="cap")
+    data = layout.read_json(percent.run_json)
+    data["settings"]["cap"] = {"kind": "percent", "value": 80}
+    layout.write_json(percent.run_json, data)
+    assert summary.build(percent)["ended"]["text"] == "It stopped at the usage cap you set (80% of Claude's week)."
+    data.update(stop_cause="claude-limit", notes=["Claude's 5-hour limit was reached: no more Claude helpers start tonight"])
+    layout.write_json(percent.run_json, data)
+    assert summary.build(percent)["ended"]["text"] == "It stopped because Claude's 5-hour limit was reached."
+    data.update(stop_cause="codex-limit")
+    layout.write_json(percent.run_json, data)
+    assert summary.build(percent)["ended"]["text"] == "It stopped because Codex's usage limit was reached."
+
+
+def test_an_error_names_its_line_and_every_note_shows_once(tmp_path, stand_ins):
+    notes = ["Codex helpers are off for the rest of the night: no hooks", "Codex helpers are off for the rest of the night: no hooks",
+             "the run stopped with an error: OSError: disk full"]
+    run = make_run(tmp_path, stop_reason="error", notes=notes)
+    s = summary.build(run)
+    assert s["ended"]["text"] == "An error stopped it: OSError: disk full."
+    assert s["notes"] == ["Codex helpers are off for the rest of the night: no hooks"]
+    text = summary.as_text(s)
+    assert text.count("Codex helpers are off for the rest of the night: no hooks") == 1
+    assert "Notes\n- Codex helpers are off" in text and text.count("disk full") == 1
+    assert "because an error" not in text and "because the usage cap" not in text
+
+
+def test_a_ref_a_helper_changed_is_a_line_in_the_summary(tmp_path, stand_ins):
+    line = "A helper changed refs/heads/main (it was 1234567890, now gone). Check it."
+    run = make_run(tmp_path, ref_changes=[{"ref": "refs/heads/main", "was": "1", "now": None, "text": line}])
+    s = summary.build(run)
+    assert s["ref_changes"] == [line] and f"- {line}" in summary.as_text(s)
 
 
 @pytest.mark.parametrize("kind,restarted,words", [("slept", False, "the laptop slept"),
@@ -473,7 +510,7 @@ def test_waiting_for_you_comes_before_what_got_done(tmp_path, stand_ins):
     stand_ins["report"]["gaps"] = [{"from": "2026-12-05T10:00:00Z", "to": "2026-12-05T10:45:00Z",
                                     "seconds": 2700, "kind": "slept"}]
     text = summary.as_text(summary.build(run))
-    assert text.index("The run ended") < text.index("Waiting for you") < text.index("What got done")
+    assert text.index("It stopped at the stop time") < text.index("Waiting for you") < text.index("What got done")
     assert text.index("Send it?") < text.index("What got done")
 
 

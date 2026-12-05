@@ -227,8 +227,10 @@ def test_helper_prompt_both_programs():
 
 def test_helper_prompt_says_what_is_refused():
     text = prompt.helper_prompt(PART, VERSION, "claude", None, None)
-    assert "Writes outside this folder are refused" in text and "network beyond the package registries" in text
-    assert "pushing, deploying, sending anything, spending money and signing in" in text
+    assert "commands you run cannot reach the network beyond the package registries" in text
+    assert "you cannot write outside this folder" in text and "You may read web pages." in text
+    assert "network beyond the package registries is refused" not in text
+    assert "Pushing, deploying, sending anything, spending money and signing in are refused" in text
     assert "The git login is not available to you" in text
     assert "delete anything outside" not in text
 

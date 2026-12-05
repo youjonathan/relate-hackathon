@@ -27,6 +27,11 @@ run.json:
      "started_at", "runner_pid", "caffeinate_pid", "base_branch", "base_commit",
      "integration_branch", "integration_worktree", "stopped_at",
      "stop_reason" (null|"stop-time"|"cap"|"no-parts"|"stopped"|"error"), "notes": [str],
+     "stop_cause" (only with stop_reason "cap": "usage-cap" the person's cap, "claude-limit" or "codex-limit" a limit of the
+                   program's own, as the summary says them),
+     "refs_at_start": {ref: commit} (every ref of the repo outside `refs/heads/overnight/<run id>/`, read at start),
+     "ref_changes": [{"ref", "was" (commit|null), "now" (commit|null), "text"}] (refs that moved, appeared or went by the
+                    stop; each is also a card),
      "usage_line" (the newest cap reading, for `status`), "usage_at" (when it changed),
      "not_started": {part id: {"title", "reason" (the latest `plan.why_not` line, or the fork line),
                     "at" (when that reason was first seen)}} (each picked part no helper has started on;

@@ -63,6 +63,34 @@ class FromClaudeWhole(unittest.TestCase):
         self.assertFalse(any("npm test" in (c["call"] or "") for c in got))
 
 
+class FromClaudeSandbox(unittest.TestCase):
+    def stream(self, tmp, command, text, error=True):
+        path = Path(tmp) / "s.txt"
+        lines = [
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": command}}]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "t1", "is_error": error, "content": text}]}}]
+        path.write_text("".join("2026-12-05T18:00:00.000Z\t" + json.dumps(x) + "\n" for x in lines))
+        return path
+
+    def test_a_sandbox_refusal_that_is_not_a_permission_denial_is_a_card_with_the_command(self):
+        with TemporaryDirectory() as tmp:
+            for text in ("touch: /etc/x: Operation not permitted", "the command was denied by sandbox",
+                         "curl: (6) Could not resolve host: example.com"):
+                got = cards.from_claude(self.stream(tmp, "curl https://example.com -o /etc/x", text), PART, 2)
+                self.assertEqual([c["source"] for c in got], ["refused-call"], text)
+                self.assertEqual(got[0]["call"], "curl https://example.com -o /etc/x")
+                self.assertIn(text, got[0]["evidence"])
+
+    def test_a_registry_failure_and_a_plain_error_are_no_card(self):
+        with TemporaryDirectory() as tmp:
+            for text in ("curl: (6) Could not resolve host: registry.npmjs.org", "1 test failed: assert 1 == 2"):
+                self.assertEqual(cards.from_claude(self.stream(tmp, "npm install", text), PART, 2), [], text)
+            self.assertEqual(cards.from_claude(
+                self.stream(tmp, "ls", "Operation not permitted", error=False), PART, 2), [])
+
+
 class FromCodex(unittest.TestCase):
     def test_needs_line_in_an_early_message(self):
         got = cards.from_codex(FIX / "codex-early-needs.txt", PART, 3)

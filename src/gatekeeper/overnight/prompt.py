@@ -66,9 +66,10 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
                   claim_command]
     lines += [
         "",
-        "Writes outside this folder are refused, and so is network beyond the package registries. So is "
-        "pushing, deploying, sending anything, spending money and signing in. The git login is not "
-        "available to you. Each refused call goes to the person as a question.",
+        "The commands you run cannot reach the network beyond the package registries, and you cannot write "
+        "outside this folder. You may read web pages. Pushing, deploying, sending anything, spending money "
+        "and signing in are refused. The git login is not available to you. Each refused call goes to the "
+        "person as a question.",
         "",
         "Some calls belong to a person, not to you. If any of these comes up, you do not decide it:",
         *PERSON_LIST,

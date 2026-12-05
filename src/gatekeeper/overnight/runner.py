@@ -147,6 +147,23 @@ def _is_running(record: dict) -> bool:
     return bool(record.get("pid")) and not record.get("ended_at")
 
 
+def refs_of(project: Path, run_id: str) -> dict[str, str]:
+    """Every ref of the project's repo (they are shared by every worktree) with its commit, except the
+    run's own branches `refs/heads/overnight/<run id>/`. Empty when git cannot say."""
+    try:
+        done = subprocess.run(["git", "-C", str(project), "for-each-ref", "--format=%(refname) %(objectname)"],
+                              capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    own = f"refs/heads/overnight/{run_id}/"
+    out = {}
+    for line in done.stdout.splitlines():
+        name, _, sha = line.partition(" ")
+        if name and sha and not name.startswith(own):
+            out[name] = sha.strip()
+    return out
+
+
 def _claude_ready(claude_cmd: str, environ: dict) -> None:
     """Raises OvernightError with the plain line when a Claude helper cannot start."""
     claude.helper_env(environ, claude_cmd)
@@ -261,7 +278,8 @@ def cmd_start(args) -> int:
         "started_at": utc_now(), "runner_pid": None, "caffeinate_pid": None,
         "base_branch": integration["base_branch"], "base_commit": integration["base_commit"],
         "integration_branch": integration["branch"], "integration_worktree": str(integration["worktree"]),
-        "stopped_at": None, "stop_reason": None, "notes": notes}
+        "stopped_at": None, "stop_reason": None, "notes": notes,
+        "refs_at_start": refs_of(kit.project, run_id)}
     write_json(run.run_json, data)
     write_json(run.demo_start, summary.demo_snapshot(kit, settings["idea"]))
     log(run, f"run {run_id} made: {len(picked)} parts, stops {settings['until']}, cap {_cap_text(cap)}")
@@ -335,6 +353,7 @@ class Night:
         self.kit = find_kit(Path(data["project"]), Path(data["home"]))
         self.environ = dict(os.environ)
         self.stop_reason: str | None = None
+        self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
         self.skipped: set[str] = set()
         self.claim_ok: set[int] = set()
         self.no_codex = False           # no Codex helper starts tonight: its limit, or its hooks check failed
@@ -502,12 +521,58 @@ class Night:
             while time.monotonic() < end and procs.any_left(pid):
                 time.sleep(0.1)
 
+    def stop_leftovers(self, record: dict) -> None:
+        """Stops what a helper left in its process group when it ended (a server it started): a group that
+        still has members cannot have had its id reused, so it is the helper's. Not touched when the group's
+        leader is alive and is not the stamp wrapper (an id another program took after the group emptied)."""
+        pid = record.get("pid")
+        if not isinstance(pid, int) or pid <= 1 or pid == os.getpid() or not procs.any_left(pid):
+            return
+        leader = procs.command_of(pid)
+        if leader and STAMP not in leader:
+            return
+        log(self.run, f"helper {int(record['n']):02d}: left processes running in its group {pid}; stopping them")
+        for sig, wait in ((signal.SIGTERM, 10.0), (signal.SIGKILL, 5.0)):
+            try:
+                os.killpg(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                return
+            end = time.monotonic() + wait
+            while time.monotonic() < end and procs.any_left(pid):
+                time.sleep(0.1)
+            if not procs.any_left(pid):
+                return
+
+    def check_refs(self) -> None:
+        """Compares the repo's refs with `refs_at_start`: each ref outside the run's branches that moved, appeared
+        or went is a card and is saved in run.json as `ref_changes` (for the summary)."""
+        before = self.data.get("refs_at_start")
+        if not isinstance(before, dict):
+            return
+        now = refs_of(self.kit.project, self.data["id"])
+        changes = []
+        for ref in sorted(set(before) | set(now)):
+            was, is_now = before.get(ref), now.get(ref)
+            if was == is_now:
+                continue
+            old = f"it was {was[:10]}" if was else "it did not exist"
+            new = is_now[:10] if is_now else "gone"
+            text = f"A helper changed {ref} ({old}, now {new}). Check it."
+            changes.append({"ref": ref, "was": was, "now": is_now, "text": text})
+            cards.save(self.run, [cards._card({"id": "", "title": "the whole run"}, 0, text, text,
+                                              cards.NOT_ALLOWED, "refused-call", None)])
+            log(self.run, text)
+        if changes != self.data.get("ref_changes", []):
+            self.data["ref_changes"] = changes
+            self.save()
+
     def end_helper(self, record: dict, reason: str) -> dict:
         """Records the end of a helper whose processes are gone: reason, cards, work in progress, merge."""
         n = int(record["n"])
         paths = self.run.helper(n)
         part = record.get("part") or {}
         done = read_json(paths.exit) or {}
+        self.stop_leftovers(record)
         record["end_reason"] = reason
         record["ended_at"] = utc_now()
         record["exit_code"] = done.get("code")
@@ -538,6 +603,9 @@ class Night:
             append_jsonl(self.run.merges, {"n": n, "branch": record["branch"], "merged": result["merged"],
                                            "commit": result["commit"], "tests_passed": result["tests_passed"],
                                            "reason": result["reason"], "at": at})
+            if result.get("card_question"):  # a branch the merge refused that a person must see
+                cards.save(self.run, [cards._card(part, n, result["card_question"], result.get("reason") or "",
+                                                  result.get("card_why") or cards.NOT_ALLOWED, "refused-call", None)])
             if result["merged"]:
                 record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
             write_json(paths.record, record)
@@ -584,6 +652,13 @@ class Night:
             result = donewhen.verdict(items, donewhen.report_lines(text, len(items)))
         except Exception as error:  # a message that cannot be read must not stop the night
             log(self.run, f"helper {n:02d}: the 'done when' lines could not be read: {error}")
+            items = (self.settings.get("done_when") or {}).get(part.get("id")) or []
+            if items and reason == "finished":  # a verdict that cannot be read is not a pass
+                record["done_when"] = {"all_passed": False, "items": [
+                    {"k": k, "item": item, "passed": None, "proof": ""} for k, item in enumerate(items, 1)]}
+                record["end_reason"] = "checklist-failed"
+                self.skipped.add(part.get("id"))
+                return "checklist-failed"
             return reason
         record["done_when"] = result
         if result["all_passed"]:
@@ -698,7 +773,10 @@ class Night:
                 if running:
                     return None
                 done = tonight["merged"] | tonight["finished"]  # a usage limit left parts undone: the run ends on the cap
-                return "cap" if any(p["id"] not in done for p in picked) else "no-parts"
+                if any(p["id"] not in done for p in picked):
+                    self.cause = "claude-limit" if self.claude_limit else "codex-limit"
+                    return "cap"
+                return "no-parts"
             if not ready:
                 return None if running else "no-parts"
             if not programs:
@@ -726,6 +804,7 @@ class Night:
                 self.no_codex = True
                 log(self.run, "Codex has reached its usage limit: no more Codex helpers tonight")
         if check["over"]:
+            self.cause = "usage-cap"
             return "cap"
         if check.get("claude_limit") and not self.claude_limit:
             self.claude_limit = True
@@ -756,11 +835,17 @@ class Night:
                 except Exception:
                     pass
         try:
+            self.check_refs()
+        except Exception as problem:
+            log(self.run, f"the refs could not be compared: {problem}")
+        try:
             write_json(self.run.demo_end, summary.demo_snapshot(self.kit, self.settings.get("idea")))
         except Exception as problem:
             log(self.run, f"the closing demo check could not be saved: {problem}")
         self.data["stopped_at"] = utc_now()
         self.data["stop_reason"] = reason
+        if reason == "cap" and self.cause:
+            self.data["stop_cause"] = self.cause
         self.save()
         try:
             summary.write(self.run)
@@ -794,7 +879,7 @@ def run_loop(run_root: Path) -> int:
             night.stop_reason = "stopped"
 
     saved = {}
-    for sig in (signal.SIGTERM, signal.SIGINT):
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):  # SIGHUP: the Terminal of a foreground run closed
         try:
             saved[sig] = signal.signal(sig, asked_to_stop)
         except ValueError:  # not the main thread
@@ -956,6 +1041,10 @@ def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
         except Exception as problem:
             said += f" Its record could not be closed: {problem}"
         print(said)
+    try:
+        night.check_refs()
+    except Exception as problem:
+        log(run, f"the refs could not be compared: {problem}")
     data = read_json(run.run_json) or {}
     if not data.get("stopped_at"):
         data["stopped_at"] = utc_now()
