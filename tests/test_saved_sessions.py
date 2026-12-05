@@ -1,7 +1,9 @@
 """Every saved session under demo/sessions/ plays cleanly and holds no private key; each one with a
 committed store matches it; make_store.py makes a store of any saved session."""
 
+import hashlib
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -33,9 +35,17 @@ def committed_store(name: str) -> Path:
     return ROOT / "demo" / "store" / ("graph" if name == "example" else f"{name}/graph")
 
 
-def _git_status() -> str:
-    return subprocess.run(["git", "status", "--porcelain", "demo/"], cwd=ROOT, capture_output=True,
-                          text=True, check=True).stdout
+def _demo_hash() -> str:
+    """One hash of the path and bytes of every file under demo/ (no git: Modal sends no .git)."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in (ROOT / "demo").rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(ROOT)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def _run_make_store(*args):
+    return subprocess.run([sys.executable, str(MAKE_STORE), *args], cwd=ROOT, capture_output=True, text=True,
+                          env={**os.environ, "PYTHONPATH": str(ROOT / "src"), "DO_NOT_TRACK": "1"})
 
 
 def test_the_example_is_found():
@@ -78,7 +88,7 @@ def test_make_store_makes_a_store_of_any_saved_session(tmp_path):
     saved = tmp_path / "saved"
     shutil.copytree(SESSIONS / "example", saved)
     out = tmp_path / "out" / "graph"
-    before = _git_status()
+    before = _demo_hash()
     run = subprocess.run([sys.executable, str(MAKE_STORE), "--session", str(saved), "--copy", "maya", "--to", str(out)],
                          cwd=ROOT, capture_output=True, text=True, env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src"), "DO_NOT_TRACK": "1"})
     assert run.returncode == 0, run.stdout + run.stderr
@@ -87,7 +97,7 @@ def test_make_store_makes_a_store_of_any_saved_session(tmp_path):
     with tempfile.TemporaryDirectory(prefix="saved-session-") as tmp:
         diff = differences(out, make.play_session(saved, "maya", Path(tmp)), make.dump)
     assert not diff, "\n".join(diff[:6])
-    assert _git_status() == before
+    assert _demo_hash() == before
 
 
 @pytest.mark.parametrize("args", [
@@ -103,3 +113,32 @@ def test_make_store_refuses_a_bad_session_or_copy_with_one_line(args, tmp_path):
     assert run.returncode == 1
     assert len(run.stdout.strip().splitlines()) == 1
     assert not out.exists()
+
+
+@pytest.mark.parametrize("to", ["demo/store", "demo/sessions", "demo/sessions/example", "demo", ".", "demo/store/make_store.py"])
+def test_make_store_refuses_a_to_that_holds_the_sessions_or_itself(to):
+    before = _demo_hash()
+    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", to)
+    assert run.returncode == 1 and len(run.stdout.strip().splitlines()) == 1, run.stdout + run.stderr
+    assert _demo_hash() == before
+
+
+def test_make_store_refuses_a_to_that_is_not_a_relate_store(tmp_path):
+    other = tmp_path / "notes"
+    other.mkdir()
+    (other / "keep.txt").write_text("mine")
+    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(other))
+    assert run.returncode == 1 and len(run.stdout.strip().splitlines()) == 1, run.stdout + run.stderr
+    assert (other / "keep.txt").read_text() == "mine"
+    afile = tmp_path / "a.txt"
+    afile.write_text("x")
+    run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(afile))
+    assert run.returncode == 1 and afile.read_text() == "x"
+
+
+def test_make_store_replaces_an_earlier_store(tmp_path):
+    out = tmp_path / "graph"
+    for _ in range(2):
+        run = _run_make_store("--session", str(SESSIONS / "example"), "--copy", "maya", "--to", str(out))
+        assert run.returncode == 0, run.stdout + run.stderr
+        assert (out / ".relate").is_dir()

@@ -7,8 +7,8 @@ With no arguments: plays demo/sessions/example/ the way `./try` does (gatekeeper
 temporary folder and copies the Relate store of the `maya` copy to demo/store/graph/, replacing what
 is there. With `--session`, `--copy` and `--to` (all three or none): plays that saved session and
 writes that copy's store to the `--to` folder, replacing it. Nothing else is written. Commit the
-result; tests/test_committed_store.py fails until you do. A bad session folder or copy name prints
-one line and exits 1, writing nothing.
+result; tests/test_committed_store.py fails until you do. A bad session folder or copy name, or a `--to` that exists and is not a Relate store (or holds the
+saved sessions or this script), prints one line and exits 1, writing nothing.
 """
 
 import argparse
@@ -23,6 +23,7 @@ import relate
 from gatekeeper import session, sorting, trycmd
 
 STORE = Path(__file__).resolve().parent / "graph"
+SESSIONS = Path(__file__).resolve().parents[1] / "sessions"
 
 
 def play_example(root: Path) -> Path:
@@ -55,6 +56,20 @@ def dump(graph: Path) -> tuple[list[dict], list[dict]]:
     return sorted(items, key=key), sorted(links, key=key)
 
 
+def refuse_to(to: Path) -> str | None:
+    """One plain line saying why `to` may not be replaced, or None when it may. A `--to` that exists must
+    be a Relate store (it holds a `.relate/` folder, as every store this script writes does), and must
+    not be, contain or sit inside the saved sessions or this script."""
+    real = to.resolve()
+    script = Path(__file__).resolve()
+    for keep in (SESSIONS, script):
+        if real == keep or keep.is_relative_to(real) or real.is_relative_to(keep):
+            return f"{to} is, holds or sits inside {keep}: give another --to folder"
+    if to.exists() and not (to.is_dir() and (to / ".relate").is_dir()):
+        return f"{to} exists and is not a Relate store: give a folder that does not exist yet, or an earlier store"
+    return None
+
+
 def write_store(graph: Path, to: Path) -> int:
     """Copy a played graph folder to `to`, replacing it; print the path and the counts."""
     if to.exists():
@@ -82,6 +97,9 @@ def main(argv: list[str] | None = None) -> int:
     given = [a for a in (args.session, args.copy, args.to) if a is not None]
     if given and len(given) != 3:
         print("--session, --copy and --to go together: give all three or none")
+        return 1
+    if given and (why := refuse_to(Path(args.to))):
+        print(why)
         return 1
     with tempfile.TemporaryDirectory(prefix="make-store-") as tmp:
         try:
