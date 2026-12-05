@@ -325,9 +325,9 @@ def test_try_prints_a_research_section_with_the_same_facts_and_queries(seeded):
     assert out.count("The query") == len(answer["queries"])
 
 
-def test_try_says_so_when_the_example_holds_no_notes():
-    out = trycmd.run([])
-    assert out[-1] == "RESEARCH: none (no research notes)" and "" == out[-2]
+def test_try_prints_the_saved_examples_notes_and_whatif_prints_none():
+    out = "\n".join(trycmd.run([]))  # the saved example holds eleven notes (docs/example.md), so there is no "none" line
+    assert "RESEARCH (11 notes, newest first)" in out and "RESEARCH: none" not in out
     assert not [l for l in trycmd.run(["whatif", "--drop", "dashboard", "--sentence", "x"]) if "RESEARCH" in l]
 
 

@@ -495,7 +495,7 @@ def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
         assert l["signed_here"] is False and l["has_it_at"] == first["at"]
     times = [l["has_it_at"] for l in got["laptops"][1:]]
     assert times == sorted(times)
-    assert "3 laptops found in 89 log records read" in got["coverage"]
+    assert "3 laptops found in 134 log records read" in got["coverage"]
 
 
 def data_changes(d):
@@ -642,7 +642,8 @@ def test_a_work_taken_after_the_change_and_before_the_agent_heard_it_is_built_be
     assert {b["work"]: b["label"] for b in codex2["built"]} == {
         "work-theo-shiftmatching": "built before the change", w: "built before it heard"}
     assert codex2["built_before_heard"] == 1
-    assert all(h["built_before_heard"] == 0 for k, h in by.items() if k != "agent-theo-codex2")
+    assert all(h["built_before_heard"] == (1 if k == "agent-theo-codex1" else 0)  # theo-codex-1 has its own record
+               for k, h in by.items() if k != "agent-theo-codex2")
     assert "all 7 pieces of work labelled" in got["coverage"]
 
 
