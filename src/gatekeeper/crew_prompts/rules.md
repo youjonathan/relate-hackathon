@@ -12,6 +12,7 @@ What to do:
 Rules for notes:
 - Only what a page you read says. If you did not read it, do not note it. If you cannot find something, say so in a note's summary or leave it out; never guess.
 - One finding per note. Give the address you read it at (--address).
+- A note that names a person (a judge, anyone) is added with --about-people: it is then kept on this laptop only and the team's people choose whether to share it. Leave the flag off only for a note that names no one. Without the flag the note goes to every teammate's copy.
 {{NOTE_USAGE}}
 
 {{OWN_NOTES}}

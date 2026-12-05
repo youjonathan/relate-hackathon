@@ -16,7 +16,7 @@ import json
 import re
 from pathlib import Path
 
-from . import eventtext, hooks, sorting
+from . import demo, event, eventstate, eventtext, hooks, sorting
 from .demostate import Reader
 
 STANCES = ("supports", "contradicts", "concerns")
@@ -72,8 +72,33 @@ STEPS = "MATCH (s:DemoStep) WHERE s.id IN $ids RETURN s.id AS id, labels(s)[0] A
 LINES = "MATCH (l:ScoringLine) WHERE l.id IN $ids RETURN l.id AS id, labels(l)[0] AS kind, l.name AS name"
 ITEMS = "MATCH (i:RequiredItem) WHERE i.id IN $ids RETURN i.id AS id, labels(i)[0] AS kind, i.words AS name"
 
-# name and Cypher of each read, in the order the command, `./try` and the page print them; the last
-# two are the sorting's own question for which parts are live
+# the scorecard's reads (docs/judgment.md, docs/research.md "The scorecard"): the tags of the current
+# event's lines, the helpers' Checks and Cards, and the people's Judgments
+LINE_TAGS = (
+    "MATCH (k:LineKinds)-[:TAGS]->(e:Event {id: $e}) RETURN k.line_kinds AS text, k.at AS at ORDER BY at DESC")
+
+CHECKS = (
+    "MATCH (c:Check)-[:CHECKS]->(l:ScoringLine) OPTIONAL MATCH (c)-[:CHECKED_IN]->(:ResearchRun)-[:STARTED_BY]->(p:Person) "
+    "RETURN c.id AS id, l.id AS line, c.given AS given, c.found AS found, c.proof AS proof, c.at AS at, "
+    "p.name AS by ORDER BY line, at DESC, id DESC")
+
+CARDS = (
+    "MATCH (c:Card)-[:ASKS_ABOUT]->(l:ScoringLine) "
+    "RETURN c.id AS id, l.id AS line, c.question AS question, c.at AS at ORDER BY line, at DESC, id DESC")
+
+JUDGMENTS = (
+    "MATCH (j:Judgment)-[:JUDGES]->(l:ScoringLine) OPTIONAL MATCH (j)-[:RECORDED_BY]->(p:Person) "
+    "RETURN j.id AS id, l.id AS line, j.answer AS answer, j.words AS words, j.at AS at, p.name AS by "
+    "ORDER BY line, at DESC, id DESC")
+
+SUPERSEDED = "MATCH (:Judgment)-[:SUPERSEDES]->(o:Judgment) RETURN o.id AS id ORDER BY id"
+
+WEIGHED = (
+    "MATCH (j:Judgment)-[:WEIGHED]->(n:ResearchNote) RETURN j.id AS judgment, n.id AS note, n.title AS title "
+    "ORDER BY judgment, note")
+
+# name and Cypher of each read, in the order the command, `./try` and the page print them; the
+# sorting's own question for which parts are live comes before the scorecard's reads
 QUERIES = [
     {"name": "the notes, with who added each", "cypher": NOTES},
     {"name": "what each note supports, contradicts or is about", "cypher": LINKS},
@@ -85,6 +110,12 @@ QUERIES = [
     {"name": "the crew's reports", "cypher": REPORTS},
     {"name": "the current versions of every idea", "cypher": sorting.CURRENT_VERSIONS},
     {"name": "the parts live under a version, one link at a time", "cypher": sorting.LIVE_STEP},
+    {"name": "how the event's scoring lines are tagged", "cypher": LINE_TAGS},
+    {"name": "what the AI checked, with its proof", "cypher": CHECKS},
+    {"name": "the questions the AI asked", "cypher": CARDS},
+    {"name": "the people's answers to those questions", "cypher": JUDGMENTS},
+    {"name": "which answers a newer answer replaces", "cypher": SUPERSEDED},
+    {"name": "the notes each answer weighed", "cypher": WEIGHED},
 ]
 
 
@@ -325,4 +356,196 @@ def note_lines(n: dict) -> list[str]:
         out.append(f"  replaced by: \"{n['replaced_by']['title']}\" ({n['replaced_by']['id']}), "
                    f"read {n['replaced_by']['read']}")
     out += [f"  flag: {flag_words(f)}" for f in n["flags"]]
+    return out
+
+
+# ---- the scorecard (docs/research.md, "The scorecard") ----------------------------------------------
+
+TAGS = ("checkable", "judgment", "mixed")
+CREW_FIELD = "crew field"    # the Agent name of the crew's `field` job: its notes are the rival entries
+CREW_JUDGE = "crew judge"    # the Agent name of the crew's `judge` job: its notes on a mixed line are the facts it lists
+
+
+def kinds_have_tags(kinds) -> bool:
+    return "LineKinds" in kinds.fields and ("LineKinds", "Event") in kinds.links.get("TAGS", ())
+
+
+def kinds_have_checks(kinds) -> bool:
+    return ("Check" in kinds.fields and ("Check", "ScoringLine") in kinds.links.get("CHECKS", ())
+            and ("Check", "ResearchRun") in kinds.links.get("CHECKED_IN", ()))
+
+
+def kinds_have_cards(kinds) -> bool:
+    return "Card" in kinds.fields and ("Card", "ScoringLine") in kinds.links.get("ASKS_ABOUT", ())
+
+
+def kinds_have_judgments(kinds) -> bool:
+    links = kinds.links
+    return ("Judgment" in kinds.fields and ("Judgment", "ScoringLine") in links.get("JUDGES", ())
+            and ("Judgment", "ResearchNote") in links.get("WEIGHED", ())
+            and ("Judgment", "Judgment") in links.get("SUPERSEDES", ())
+            and ("Judgment", "Person") in links.get("RECORDED_BY", ()))
+
+
+def current_event_id(reader) -> str | None:
+    """The id of the current Event (`demo.pick_current` over `event.CURRENT_EVENTS`), or None."""
+    return demo.pick_current(reader(event.CURRENT_EVENTS))
+
+
+def read_line_kinds(reader, kinds, event_id) -> dict:
+    """`{line id: tag}` of an event's scoring lines, from its LineKinds item through `TAGS`; empty when the
+    copy's kinds have no tags or the event has none. A tag that is not one of the three is left out. With
+    `kinds` None the read is simply tried (the crew's reader holds no kinds), and a copy that cannot answer
+    it has no tags."""
+    if event_id is None or (kinds is not None and not kinds_have_tags(kinds)):
+        return {}
+    try:
+        rows = list(reader(LINE_TAGS, {"e": event_id}))
+    except Exception:   # a copy whose kinds have no LineKinds cannot answer the read
+        if kinds is not None:
+            raise
+        return {}
+    for r in rows:
+        try:
+            pairs = json.loads(r["text"]) if isinstance(r["text"], str) else []
+        except ValueError:
+            continue
+        return {p[0]: p[1] for p in pairs if isinstance(p, list) and len(p) == 2 and p[1] in TAGS}
+    return {}
+
+
+def _given(text):
+    try:
+        return int(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _note_ref(n: dict, with_summary: bool = True) -> dict:
+    out = {"id": n["id"], "title": n["title"]}
+    if with_summary:
+        out["summary"] = n["summary"]
+    return out
+
+
+def _is_rival(n: dict) -> bool:
+    a = n["added_by"] or {}
+    return a.get("name") == CREW_FIELD and a.get("tool") == "crew"
+
+
+def _is_facts(n: dict) -> bool:
+    a = n["added_by"] or {}
+    return a.get("name") == CREW_JUDGE and a.get("tool") == "crew"
+
+
+def read_scorecard(conn, kinds, notes: list[dict]) -> dict:
+    """`GET /api/research`'s `scorecard` (docs/research.md): for each scoring line of the current event, its tag
+    (`kind`; a line nobody tagged counts as `judgment`, `tagged` false), the newest Check (checkable lines
+    only), the facts the AI listed (mixed lines only), the person's current Judgment, whether the line is
+    waiting for an answer, the question to ask and the evidence. A judgment line carries no number: no
+    `check`, no `facts`. `total` only when every line is checkable and has a Check. `notes` is
+    `read_notes`'s list (the notes in the graph). A copy with no event answers no lines."""
+    out = {"event": None, "lines": [], "total": None}
+    reader = conn if isinstance(conn, Reader) else Reader(conn)
+    event_id = current_event_id(reader)
+    if event_id is None:
+        return out
+    ev = eventstate.read_event(reader, event_id)
+    tags = read_line_kinds(reader, kinds, event_id)
+    ids = {ln["id"] for ln in ev["lines"]}
+    checks: dict[str, dict] = {}
+    if kinds_have_checks(kinds):
+        for r in reader(CHECKS):   # newest first: a line keeps its first row
+            if r["line"] in ids:
+                checks.setdefault(r["line"], r)
+    cards: dict[str, dict] = {}
+    if kinds_have_cards(kinds):
+        for r in reader(CARDS):
+            if r["line"] in ids:
+                cards.setdefault(r["line"], r)
+    current: dict[str, dict] = {}
+    if kinds_have_judgments(kinds):
+        replaced = {r["id"] for r in reader(SUPERSEDED)}
+        weighed: dict[str, list[dict]] = {}
+        for r in reader(WEIGHED):
+            weighed.setdefault(r["judgment"], []).append({"id": r["note"], "title": r["title"]})
+        for r in reader(JUDGMENTS):
+            if r["line"] in ids and r["id"] not in replaced:
+                current.setdefault(r["line"], {"id": r["id"], "answer": r["answer"], "words": r["words"], "by": r["by"],
+                                               "at": r["at"], "evidence": weighed.get(r["id"], [])})
+    on_line: dict[str, list[dict]] = {}   # the notes in the graph that link to each line, newest first
+    for n in notes:
+        for link in n["links"]:
+            if link["kind"] == "ScoringLine" and link["id"] in ids:
+                on_line.setdefault(link["id"], []).append((n, link["stance"]))
+    lines = []
+    for ln in ev["lines"]:
+        tag = tags.get(ln["id"])
+        kind = tag or "judgment"
+        mine = on_line.get(ln["id"], [])
+        evidence = {"for": [], "against": [], "about": [], "rivals": []}
+        for n, stance in mine:
+            group = "rivals" if _is_rival(n) else {"supports": "for", "contradicts": "against", "concerns": "about"}[stance]
+            if not any(x["id"] == n["id"] for x in evidence[group]):
+                evidence[group].append(_note_ref(n))
+        card = cards.get(ln["id"])
+        name = str(ln["name"] or "").lower()
+        line = {"id": ln["id"], "name": ln["name"], "points": ln["points"], "words": ln["words"], "kind": kind,
+                "tagged": tag is not None, "check": None, "facts": None, "card": None, "judgment": None,
+                "waiting": False, "question": card["question"] if card and card["question"] else f"Is this actually {name}?",
+                "evidence": evidence}
+        if kind == "checkable":
+            c = checks.get(ln["id"])
+            if c:
+                line["check"] = {"id": c["id"], "given": _given(c["given"]), "found": c["found"], "proof": c["proof"],
+                                 "by": c["by"], "at": c["at"]}
+        else:
+            if card:
+                line["card"] = {"id": card["id"], "question": card["question"], "at": card["at"]}
+            j = current.get(ln["id"])
+            line["judgment"] = j
+            newest = max([n["at"] or "" for n, _ in mine] + ([card["at"] or ""] if card else []), default="")
+            line["waiting"] = j is None or not ((j["at"] or "") > newest)
+            if kind == "mixed":
+                made = [n for n, _ in mine if _is_facts(n)]
+                if made:
+                    n = made[0]
+                    line["facts"] = {"note": n["id"], "title": n["title"], "summary": n["summary"],
+                                     "by": (n["added_by"] or {}).get("person"), "at": n["at"]}
+        lines.append(line)
+    total = None
+    if lines and all(l["kind"] == "checkable" and l["check"] and l["check"]["given"] is not None
+                     and isinstance(l["points"], int) for l in lines):
+        total = {"given": sum(l["check"]["given"] for l in lines), "points": sum(l["points"] for l in lines)}
+    return {"event": event_id, "lines": lines, "total": total}
+
+
+def scorecard_lines(card: dict) -> list[str]:
+    """The scorecard as plain lines, for the command and `./try`: each line with its tag; a checkable line
+    "<given> of <points>, found: ... (proof: ...)" or "not checked"; a judgment or mixed line the person's
+    answer and words or "waiting for a person's answer". Never a score for a judgment line."""
+    if not card["lines"]:
+        return ["no scoring lines (no event is confirmed yet)"]
+    out = []
+    for ln in card["lines"]:
+        tag = ln["kind"] + ("" if ln["tagged"] else ", not tagged")
+        out.append(f"{ln['name']} [{tag}]")
+        if ln["kind"] == "checkable":
+            c = ln["check"]
+            if c and c["given"] is not None:
+                out.append(f"  {c['given']} of {ln['points']}, found: {c['found']} (proof: {c['proof']})")
+            else:
+                out.append("  not checked")
+            continue
+        if ln["kind"] == "mixed":
+            f = ln["facts"]
+            out.append(f"  facts the AI listed: {f['summary']}" if f else "  the AI has listed no facts yet")
+        j = ln["judgment"]
+        if j and not ln["waiting"]:
+            out.append(f"  {j['by'] or 'a person'} answered {j['answer']}: {j['words']}")
+        else:
+            out.append("  waiting for a person's answer" + (f" (last answer: {j['answer']}, before newer notes)" if j else ""))
+            out.append(f"  question: {ln['question']}")
+    if card["total"]:
+        out.append(f"Total: {card['total']['given']} of {card['total']['points']}")
     return out

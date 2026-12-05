@@ -34,7 +34,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/research/crew", "/api/research/crew/stop"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
@@ -158,6 +158,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("crew_start", None)
         if path == "/api/research/crew/stop":
             return ("crew_stop", None)
+        if path == "/api/research/share":
+            return ("research_share", None)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
@@ -221,6 +223,7 @@ class Handler(BaseHTTPRequestHandler):
                  "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
                  "judgment_draft": lambda: w.make_judgment_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
+                 "research_share": lambda: self.server.crew.share(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])

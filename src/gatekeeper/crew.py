@@ -25,7 +25,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, changes, client, eventstate, hooks, research, saidback, slips
+from . import actions, changes, client, eventstate, hooks, research, researchstate, saidback, slips
 from .schema import MAX_TEXT
 
 PROMPTS = Path(__file__).resolve().parent / "crew_prompts"
@@ -43,6 +43,9 @@ SENTENCE_MAX = 300
 REASON_MAX = 400
 WHY_MAX = 200
 FAILS_MAX = 2  # calls in a row without the closing JSON line before a job is given up on
+CHECK_FOUND_MAX = 300   # a Check's `found` and `proof`, and a Card's question, as `docs/judgment.md` limits them
+CHECK_PROOF_MAX = 500
+CARD_QUESTION_MAX = 300
 EDITOR_SECONDS = 300.0  # the editor's own time limit: after it the editor is stopped by its process id
 MIN_CALL_USD = 0.01  # the least a call is given; a round that cannot give every active job this does not start
 MIN_ROUND_SECONDS = 10.0  # a round with less of the time box left than this does not start
@@ -74,7 +77,10 @@ FINAL_LINE = """\
 End every reply with exactly one line of JSON and nothing after it: {{"done": [...], "left": [...]{marks}}}
 "done" lists, word for word, every checklist item you have finished so far (in this call and the earlier ones); "left" lists the rest.{marks_words}"""
 
-MARKS_WORDS = """ "marks" lists your drafted marks: {"thing": "<part or demo step id>", "target": "<scoring line or required item id>", "why": "one line"}."""
+MARKS_WORDS = """ "marks" lists your drafted marks: {"thing": "<part or demo step id>", "target": "<scoring line or required item id>", "why": "one line"}.
+"checks" lists what you checked, for lines tagged checkable only: {"line": "<scoring line id>", "given": <whole points, 0 to the line's points>, "found": "what you found, one line", "proof": "what a reader can test: a file and lines, a command and the sha256 of its output, or an address"}.
+"facts" lists, for lines tagged mixed only, what you used: {"line": "<scoring line id>", "summary": "one line, no score"}.
+"questions" lists, for every line tagged judgment, mixed or not tagged: {"line": "<scoring line id>", "question": "one plain question for the team, one line, no number"}."""
 
 
 class CrewError(Exception):
@@ -170,6 +176,10 @@ def read_context(reader, idea=None) -> dict:
     top = {r["id"] for r in reader(_TOP_PARTS, {"v": version["id"]})}
     current = demo.pick_current(reader(event.CURRENT_EVENTS))
     ev = eventstate.read_event(reader, current) if current else None
+    if ev:   # each scoring line's tag; a line nobody tagged counts as a judgment line (docs/judgment.md)
+        tags = researchstate.read_line_kinds(reader, None, current)
+        for ln in ev["lines"]:
+            ln["kind"] = tags.get(ln["id"]) or "judgment"
     demo_id = demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": idea_id}))
     steps, seen = [], set()
     for r in reader(demostate.DEMO_STEPS, {"d": demo_id}) if demo_id else []:
@@ -221,7 +231,9 @@ def checklist_of(job: str, ctx: dict) -> list[dict]:
         return plain("at least three first-hand accounts noted",
                      "at least one account that contradicts the idea noted (or: none exists)")
     if job == "judge":
-        return [{"item": f"scored: {ln['name']} ({ln['id']})", "key": ln["id"]} for ln in (ctx["event"] or {}).get("lines", [])]
+        what = {"checkable": "checked with proof", "mixed": "facts listed and a question asked"}
+        return [{"item": f"{what.get(ln.get('kind'), 'evidence gathered and a question asked')}: {ln['name']} ({ln['id']})",
+                 "key": ln["id"]} for ln in (ctx["event"] or {}).get("lines", [])]
     return [{"item": f"a case made on part {p['id']} ({p['title']})", "key": p["id"]} for p in ctx["parts"]] + [
         {"item": "a case made on the idea as a whole", "key": None}]
 
@@ -325,7 +337,7 @@ def valid_mark(m, ctx: dict) -> dict | None:
     return {"thing": m["thing"], "target": m["target"], "why": why[:WHY_MAX]} if ok else None
 
 
-def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: str) -> dict:
+def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: str, judged: dict | None = None) -> dict:
     """What the report holds, from the editor's object: `{"text", "suggestions", "marks"}` where the two
     lists are JSON texts, every id checked. What does not check out is dropped and counted in the
     text's last line. `editor` is None when the editor gave nothing usable."""
@@ -355,6 +367,10 @@ def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: 
         body = f"The crew stopped ({stopped_by}). The editor gave no report, so this is the runner's note: read the notes."
     last = (f"Checked by the runner: {kept_s} suggestion{'s' if kept_s != 1 else ''} and {kept_m} "
             f"mark{'s' if kept_m != 1 else ''} kept; {dropped} dropped (an id not in this run, or not valid).")
+    if judged:
+        done = ", ".join(f"{c['line']} ({c['given']} of {c['points']})" for c in judged["checked"]) or "no line"
+        left = ", ".join(judged["waiting"]) or "no line"
+        last = f"The judge checked with proof: {done}. Waiting for the team's answer: {left}.\n{last}"
     room = MAX_TEXT - len(last) - 1
     if len(body) > room:
         body = body[:room - 1].rsplit(" ", 1)[0].rstrip() + "…"
@@ -398,8 +414,9 @@ def wrapper_text(copy_dir, run_id: str, session: str, sub: str, job: str) -> str
     return "\n".join(head) + "\n"
 
 
-def context_text(ctx: dict, pages: dict) -> str:
-    """The idea, the event and the ids a job may link to, as the prompt shows them."""
+def context_text(ctx: dict, pages: dict, tags: bool = False) -> str:
+    """The idea, the event and the ids a job may link to, as the prompt shows them; with `tags` (the judge's) each
+    scoring line also says how the team tagged it."""
     lines = [f"The idea: {ctx['idea']['title']}"]
     if ctx["idea"]["text"]:
         lines.append(f"About it: {ctx['idea']['text']}")
@@ -415,8 +432,9 @@ def context_text(ctx: dict, pages: dict) -> str:
         lines.append("The event: none is signed for this idea yet.")
     else:
         lines.append(f"The event: {ev['name']}" + (f" (deadline: {ev['deadline_words'] or ev['deadline']})" if ev["deadline"] or ev["deadline_words"] else ""))
-        lines.append("Its scoring lines (id: name, points: the page's words):")
-        lines += [f"  {ln['id']}: {ln['name']}, {ln['points']}: {ln['words']}" for ln in ev["lines"]] or ["  (none)"]
+        lines.append("Its scoring lines (id: name, points" + (", tag" if tags else "") + ": the page's words):")
+        lines += [f"  {ln['id']}: {ln['name']}, {ln['points']}" + (f", tagged {ln.get('kind', 'judgment')}" if tags else "")
+                  + f": {ln['words']}" for ln in ev["lines"]] or ["  (none)"]
         lines.append("What it requires in a submission (id: the page's words):")
         lines += [f"  {i['id']}: {i['words']}" for i in ev["items"]] or ["  (none)"]
         lines.append("Its sources (key: address, date read; file to Read when this laptop saved the page):")
@@ -435,14 +453,15 @@ def render_prompt(job: str, round_no: int, rounds: int, ctx: dict, pages: dict, 
     kind = "review" if job.startswith("review-") else job
     text = (PROMPTS / f"{kind}.md").read_text(encoding="utf-8")
     judge = job == "judge"
-    final = FINAL_LINE.format(marks=', "marks": [...]' if judge else "", marks_words=MARKS_WORDS if judge else "")
+    final = FINAL_LINE.format(marks=', "marks": [...], "checks": [...], "facts": [...], "questions": [...]' if judge else "",
+                              marks_words=MARKS_WORDS if judge else "")
     mine = ("Your notes so far (titles):\n" + "\n".join(f"  - {t}" for t in own_titles)
             if own_titles else "You have saved no notes yet.")
     if round_no > 1:
         open_items = [c["item"] for c, d in zip(checklist, done) if not d]
         mine = (f"This is round {round_no} of at most {rounds}. Carry on from where you stopped and do not repeat a note "
                 f"you saved already.\n{mine}\nChecklist items still open: " + ("; ".join(open_items) or "none"))
-    body = (text.replace("{{CONTEXT}}", context_text(ctx, pages)).replace("{{NOTE_USAGE}}", NOTE_USAGE)
+    body = (text.replace("{{CONTEXT}}", context_text(ctx, pages, tags=judge)).replace("{{NOTE_USAGE}}", NOTE_USAGE)
             .replace("{{OWN_NOTES}}", mine).replace("{{FINAL_LINE}}", final)
             .replace("{{CHECKLIST}}", "\n".join(f"- [ ] {c['item']}" for c in checklist)))
     return f"Job: {job}\nRound: {round_no} of {rounds}\n\n{body}"
@@ -721,6 +740,10 @@ class Job:
         self.status, self.round, self.fails, self.cost = "waiting", 0, 0, 0.0
         self.call: Call | None = None
         self.marks: list = []
+        self.checks: dict[str, dict] = {}     # what the judge said it checked, by line (a later round's replaces an earlier)
+        self.facts: list = []
+        self.questions: dict[str, dict] = {}
+        self.said_bad = 0                     # entries of the judge's closing lists that were not even objects
 
     @property
     def sits_out(self) -> bool:
@@ -869,9 +892,26 @@ class Runner:
         else:
             j.fails = 0
             j.done = [was or now for was, now in zip(j.done, done_items(j.checklist, said.get("done", []), said.get("left", [])))]
-            if j.name == "judge" and isinstance(said.get("marks"), list):
-                j.marks = said["marks"]
+            if j.name == "judge":
+                if isinstance(said.get("marks"), list):
+                    j.marks = said["marks"]
+                self.take_judged(j, said)
             j.status = "done" if all(j.done) else "waiting"
+
+    def take_judged(self, j: Job, said: dict) -> None:
+        """Keep what the judge's closing line says it checked, used and asks; `write_judged` checks and writes it."""
+        for key, mine in (("checks", j.checks), ("questions", j.questions)):
+            for e in said.get(key) if isinstance(said.get(key), list) else []:
+                if isinstance(e, dict) and isinstance(e.get("line"), str):
+                    mine[e["line"]] = e
+                else:
+                    j.said_bad += 1
+        for e in said.get("facts") if isinstance(said.get("facts"), list) else []:
+            if isinstance(e, dict) and isinstance(e.get("line"), str):
+                if e not in j.facts:
+                    j.facts.append(e)
+            else:
+                j.said_bad += 1
 
     def run_round(self) -> None:
         active = [j for j in self.jobs if not j.sits_out]
@@ -929,9 +969,79 @@ class Runner:
         elif split_budget(self.rules["cap_usd"] - self.cost, active) == 0.0:
             self.set_reason(USAGE_CAP)
 
+    # -- what the judge checked and asks
+    def write_judged(self) -> dict | None:
+        """Write the judge's closing lists through the gatekeeper as the laptop's helper identity: one Check for each
+        valid check (a line the event tagged `checkable`, `given` a whole number from 0 to the line's points, a found and a
+        proof), one note for each fact (a line tagged `mixed`; the note CONCERNS the line, FOUND_IN the run) and one Card
+        for each line tagged judgment or mixed or not tagged (the judge's question, else the default). Anything invalid is
+        dropped, never repaired. Returns `{"checked": [{line, given, points, found}], "waiting": [line names], "dropped": n}`, or None when the judge
+        did not run."""
+        judge = next((j for j in self.jobs if j.name == "judge"), None)
+        ev = self.ctx["event"]
+        if judge is None or not ev:
+            return None
+        lines = {ln["id"]: ln for ln in ev["lines"]}
+        dropped, checked, waiting = judge.said_bad, [], []
+        for line_id, c in judge.checks.items():
+            ln = lines.get(line_id)
+            given, found, proof = c.get("given"), clean(c.get("found")), clean(c.get("proof"))
+            whole = isinstance(given, int) and not isinstance(given, bool) or (isinstance(given, str) and given.isascii() and given.isdecimal())
+            whole = whole and isinstance(ln and ln["points"], int) and 0 <= int(given) <= ln["points"]
+            if not (ln and ln.get("kind") == "checkable" and whole and found and proof
+                    and len(found) <= CHECK_FOUND_MAX and len(proof) <= CHECK_PROOF_MAX):
+                dropped += 1
+                continue
+            if self.write_one(("Check", {"found": found, "proof": proof, "given": str(int(given))}),
+                              (("CHECKS", line_id), ("CHECKED_IN", self.run_id))):
+                checked.append({"line": ln["name"], "given": int(given), "points": ln["points"], "found": found})
+            else:
+                dropped += 1
+        for f in judge.facts:
+            ln, summary = lines.get(f["line"]), clean(f.get("summary"))
+            if not (ln and ln.get("kind") == "mixed" and summary and len(summary) <= research.SUMMARY_MAX):
+                dropped += 1
+                continue
+            title = f"Used for {ln['name']}: {summary}"[:research.TITLE_MAX].rstrip()
+            try:
+                research.note(self.copy, title=title, summary=summary, address=f"crew:{judge.name}", concerns=[ln["id"]],
+                              run=self.run_id, session=judge.session, folder=str(self.dir / judge.name))
+            except (research.ResearchError, hooks.HooksError):
+                dropped += 1
+        for line_id, q in judge.questions.items():
+            if line_id not in lines or lines[line_id].get("kind") == "checkable":
+                dropped += 1
+        for ln in ev["lines"]:
+            if ln.get("kind") == "checkable":
+                continue
+            asked = judge.questions.get(ln["id"])
+            question = clean(asked.get("question")) if asked else ""
+            if asked and not (question and len(question) <= CARD_QUESTION_MAX):
+                dropped += 1
+                question = ""
+            question = question or f"Is this actually {str(ln['name']).lower()}?"
+            if self.write_one(("Card", {"question": question}), (("ASKS_ABOUT", ln["id"]), ("CARD_IN", self.run_id))):
+                waiting.append(ln["name"])
+            else:
+                dropped += 1
+        return {"checked": checked, "waiting": waiting, "dropped": dropped}
+
+    def write_one(self, item: tuple, links: tuple) -> bool:
+        """One Check or Card with its two links; False when the gatekeeper did not take it (the report still comes)."""
+        kind, fields = item
+        item_id = actions.new_item_id(kind, self.plan["name"])
+        try:
+            self.submit({"action": "add_item", "kind": kind, "item_id": item_id, "fields": fields}, kind.lower())
+            for link, target in links:
+                self.submit({"action": "add_link", "link": link, "from_id": item_id, "to_id": target}, f"{link} link of the {kind.lower()}")
+        except CrewError:
+            return False
+        return True
+
     # -- the report
     def write_report(self) -> str | None:
         notes = self.notes
+        judged = self.write_judged()
         input_path = self.dir / "editor" / "input.json"
         input_path.parent.mkdir(exist_ok=True)
         jobs_of = {hooks.agent_item_id(self.plan["name"], j.session): j.name for j in self.jobs}
@@ -944,7 +1054,8 @@ class Runner:
                 "notes": [{"id": n["id"], "job": jobs_of.get(n["adder"], "?"), "title": n["title"], "summary": n["summary"],
                            "address": n["address"], "links": [{"stance": s, "id": i, "name": name} for s, i, name in n["links"]]}
                           for n in notes.values()],
-                "judge_marks": judge_marks}
+                "judge_marks": judge_marks,
+                "judge_results": judged and {"checked_with_proof": judged["checked"], "waiting_for_the_team": judged["waiting"]}}
         input_path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
         prompt = (PROMPTS / "editor.md").read_text(encoding="utf-8").replace("{{STOPPED}}", str(self.reason)).replace(
             "{{INPUT_FILE}}", str(input_path))
@@ -971,7 +1082,7 @@ class Runner:
             editor = object_in(call.text())
         except OSError:
             editor = None
-        report = build_report(editor, self.ctx, notes, judge_marks, str(self.reason))
+        report = build_report(editor, self.ctx, notes, judge_marks, str(self.reason), judged)
         (self.dir / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
         report_id = actions.new_item_id("ResearchReport", self.plan["name"])
         self.submit({"action": "add_item", "kind": "ResearchReport", "item_id": report_id,
