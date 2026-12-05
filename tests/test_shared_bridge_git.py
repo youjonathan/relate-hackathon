@@ -862,3 +862,107 @@ def test_git_config_settings_are_applied_to_every_git_command_and_other_keys_are
     r = subprocess.run([sys.executable, str(BRIDGE), str(a["shared"]), str(a["shared"]), "--mine", "alpha", "--git-config", "http.x=y"],
                        capture_output=True, text=True, env=ENV)
     assert r.returncode == 2 and "only with a git:" in r.stderr
+
+
+def test_an_installed_copys_record_arrives_before_any_junk_fetch_starts(world):
+    """Installed copies' branches are fetched and read in a phase of their own, first. A stand-in remote that is slow (and then
+    fails) for junk branches therefore cannot delay them: the record is already in the folder when the first junk fetch starts."""
+    import time
+    b = load_bridge()
+    owner, reader = world.laptop("owner"), world.laptop("reader")
+    (owner["shared"] / "owner.jsonl").write_text("owner record 1\n")
+    (reader["shared"] / "reader.jsonl").write_text("r\n")
+    world.slip(reader["shared"], helper="reader-helper", extra='copy = "owner"\n')  # installed, and it names the owner's copy
+    world.run(owner)
+    junk = [f"a{i:02d}" for i in range(30)]
+    many_junk_joins(world, junk)
+    args = b.parse_args([str(reader["shared"]), world.url, "--mine", "reader", "--git-store", str(reader["store"]), "--home-id",
+                         reader["home"], "--owner-pub", str(world.pub), "--python", sys.executable])
+    bridge = b.GitBridge(args, b.Logger(str(reader["log"])))
+    bridge.check_start()
+    real_git = bridge.git
+    seen = []
+
+    def slow_for_junk(*a, **k):
+        if a and a[0] == "fetch" and any(f"relate/{n}:" in x for x in a for n in junk):
+            seen.append((reader["shared"] / "owner.jsonl").exists())  # was the owner's record taken in before this?
+            time.sleep(1)  # stands for a fetch that hangs
+            return subprocess.CompletedProcess(a, 1, b"", b"fatal: timed out (stand-in)\n")
+        return real_git(*a, **k)
+
+    bridge.git = slow_for_junk
+    bridge.round()
+    assert seen and seen[0] is True, seen
+    assert (reader["shared"] / "owner.jsonl").read_text() == "owner record 1\n"
+
+
+def test_stale_lock_files_in_the_store_are_cleared_at_the_start_of_every_round(world):
+    b = load_bridge()
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    args = b.parse_args([str(a["shared"]), world.url, "--mine", "alpha", "--git-store", str(a["store"]), "--home-id", a["home"],
+                         "--owner-pub", str(world.pub), "--python", sys.executable])
+    bridge = b.GitBridge(args, b.Logger(str(a["log"])))
+    bridge.check_start()
+    assert bridge.round()
+    locks = [a["store"] / "refs" / "relate-own" / "alpha.lock", a["store"] / "packed-refs.lock", a["store"] / "index.lock",
+             a["store"] / "refs" / "relate-pending" / "alpha.lock", a["store"] / "objects" / "info" / "commit-graphs.lock"]
+    for lk in locks:
+        lk.parent.mkdir(parents=True, exist_ok=True)
+        lk.write_text("")  # as left by a killed git, just now (not old)
+    (a["shared"] / "alpha.jsonl").write_text("one\ntwo\n")
+    assert bridge.round()
+    assert not any(lk.exists() for lk in locks)
+    assert bridge.state["pushes"] == 2
+    assert any("removed a stale lock file" in w for w in world.warnings(a))
+
+
+def test_git_settings_in_a_private_file_never_show_on_any_command_line(world, tmp_path):
+    import signal
+    import time
+    secret = "S3CRET-VALUE-9f2a71"
+    snapshot, marker = tmp_path / "ps-snapshot", tmp_path / "started"
+    slow = tmp_path / "slow-ssh.sh"
+    slow.write_text(f"#!/bin/sh\nps -axww -o command= > {snapshot}\necho $$ > {marker}\nexec sleep 60\n")
+    slow.chmod(0o755)
+    cfg = tmp_path / "git-config"
+    cfg.write_text(f"# the project's own settings\nhttp.extraHeader=X-Secret: {secret}\ncore.sshCommand={slow}\n")
+    cfg.chmod(0o600)
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    env = dict(ENV)
+    env.pop("GIT_SSH_COMMAND", None)
+    base = [sys.executable, str(BRIDGE), str(a["shared"]), "git:ssh://git@127.0.0.1/team/repo.git", "--mine", "alpha", "--git-store",
+            str(a["store"]), "--home-id", a["home"], "--owner-pub", str(world.pub), "--python", sys.executable,
+            "--git-config-file", str(cfg)]
+    proc = subprocess.Popen(base, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    try:
+        t0 = time.time()
+        while not marker.exists() and time.time() - t0 < 30:
+            time.sleep(0.1)
+        assert marker.exists(), "the slow ssh command never started"
+        text = snapshot.read_text()
+        assert secret not in text  # not on the bridge's command line, nor on any git child's, nor on the ssh command's
+        assert "--git-config-file" in text and "shared-bridge/bridge.py" in text  # the snapshot does show the bridge's command line
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    # the file is applied: an insteadOf rewrite in it reaches the bare repo
+    cfg2 = tmp_path / "git-config-2"
+    cfg2.write_text(f"url.file://{world.remote}.insteadOf=pantry:repo\n")
+    cfg2.chmod(0o600)
+    r = subprocess.run([sys.executable, str(BRIDGE), str(a["shared"]), "git:pantry:repo", "--mine", "alpha", "--git-store",
+                        str(a["store"]), "--home-id", a["home"], "--owner-pub", str(world.pub), "--python", sys.executable,
+                        "--git-config-file", str(cfg2), "--once"], capture_output=True, text=True, env=ENV)
+    assert r.returncode == 0, r.stderr
+    assert world.branch_commit("relate/alpha")
+    # a file others can read, or with a key outside the allowed families, is refused
+    cfg2.chmod(0o644)
+    r = subprocess.run([*base[:-1], str(cfg2), "--once"], capture_output=True, text=True, env=ENV)
+    assert r.returncode == 2 and "mode 0600" in r.stderr
+    cfg2.chmod(0o600)
+    cfg2.write_text("core.hooksPath=/x\n")
+    r = subprocess.run([*base[:-1], str(cfg2), "--once"], capture_output=True, text=True, env=ENV)
+    assert r.returncode == 2 and "only core.sshCommand" in r.stderr

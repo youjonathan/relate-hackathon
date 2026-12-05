@@ -13,6 +13,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -120,6 +121,8 @@ def parse_args(argv):
     p.add_argument("--owner-pub", metavar="PATH", help="git mode: the team's owner public key, to check slips with")
     p.add_argument("--git-config", action="append", default=[], metavar="KEY=VALUE",
                    help="git mode: a git setting applied to every git command (core.sshCommand, url.<base>.insteadOf, credential.*, http.*)")
+    p.add_argument("--git-config-file", metavar="PATH",
+                   help="git mode: the same settings as --git-config, one KEY=VALUE per line, in a file of mode 0600 (nothing shows on the command line)")
     p.add_argument("--python", metavar="PATH", help="git mode: the Python that runs the slip check (default: the kit's .venv)")
     p.add_argument("--log")
     p.add_argument("--once", action="store_true")
@@ -139,8 +142,17 @@ def parse_args(argv):
             p.error("git mode needs --git-store, --home-id and --owner-pub")
         if not HOME_ID.fullmatch(a.home_id):
             p.error("--home-id must be 8 to 64 letters, digits, hyphens or underscores")
-    elif a.git_store or a.home_id or a.owner_pub or a.python or a.git_config:
-        p.error("--git-store, --home-id, --owner-pub, --python and --git-config go only with a git: REMOTE_SHARED")
+    elif a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file:
+        p.error("--git-store, --home-id, --owner-pub, --python, --git-config and --git-config-file go only with a git: REMOTE_SHARED")
+    if a.git_config_file:
+        try:
+            st = os.stat(a.git_config_file)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+                p.error(f"--git-config-file {a.git_config_file}: must be a plain file of yours with mode 0600 (chmod 600)")
+            with open(a.git_config_file) as f:
+                a.git_config += [x.strip() for x in f.read().splitlines() if x.strip() and not x.lstrip().startswith("#")]
+        except (OSError, UnicodeDecodeError) as e:
+            p.error(f"--git-config-file {a.git_config_file}: cannot read it ({type(e).__name__})")
     for kv in a.git_config:
         key, eq, val = kv.partition("=")
         if not eq or not GIT_CONFIG_KEY.fullmatch(key) or re.search(r"[\x00\r\n]", kv):
@@ -399,6 +411,12 @@ class GitBridge:
         self.stop = threading.Event()
         self.child = None
         self.env = {k: v for k, v in os.environ.items() if k not in _GIT_DROP}
+        n0 = int(self.env.get("GIT_CONFIG_COUNT", "0")) if self.env.get("GIT_CONFIG_COUNT", "0").isdigit() else 0
+        for i, kv in enumerate(args.git_config):  # settings reach git through its environment, never its command line
+            k, _, v = kv.partition("=")
+            self.env[f"GIT_CONFIG_KEY_{n0 + i}"], self.env[f"GIT_CONFIG_VALUE_{n0 + i}"] = k, v
+        if args.git_config:
+            self.env["GIT_CONFIG_COUNT"] = str(n0 + len(args.git_config))
         self.env.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file:https:http:ssh:git", GIT_NO_REPLACE_OBJECTS="1",
                         GIT_OPTIONAL_LOCKS="0", GIT_AUTHOR_NAME="relate-bridge", GIT_AUTHOR_EMAIL="noreply@relate.invalid",
                         GIT_COMMITTER_NAME="relate-bridge", GIT_COMMITTER_EMAIL="noreply@relate.invalid")
@@ -460,7 +478,7 @@ class GitBridge:
 
     def git(self, *a, input=None, timeout=60, env=None):
         cmd = ["git", "--git-dir", self.store, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-               "-c", "commit.gpgsign=false", *[x for kv in self.args.git_config for x in ("-c", kv)], *a]
+               "-c", "commit.gpgsign=false", *a]
         return self.run(cmd, input=input, timeout=timeout, env=env)
 
     @staticmethod
@@ -499,14 +517,7 @@ class GitBridge:
                                capture_output=True, env=self.env, stdin=subprocess.DEVNULL)
             if r.returncode != 0:
                 raise SystemExit(f"refused: cannot make the git store {self.args.git_store}: {self.err(r)}")
-        for root_, _, files_ in os.walk(self.store):  # a lock left by a killed git must never stop the bridge for good
-            for f_ in files_:
-                fp = os.path.join(root_, f_)
-                try:
-                    if f_.endswith(".lock") and time.time() - os.path.getmtime(fp) > 600:
-                        os.unlink(fp)
-                except OSError:
-                    pass
+        self.clear_locks()
         r = self.git("rev-parse", "--is-bare-repository")
         if r.returncode != 0 or r.stdout.strip() != b"true":
             raise SystemExit(f"refused: {self.args.git_store} is not a bare git repository")
@@ -549,6 +560,21 @@ class GitBridge:
             pass
         if self.state["rounds"] == 0:
             self.last_attempt = {}  # a new home counts rounds from 0 again
+
+    def clear_locks(self):
+        """Only this bridge uses its store, so any lock file in it was left by a git that was killed or crashed; none can be
+        in use while no git child is running (the start of a round). Cleared here so a stale one can never stop the bridge for good."""
+        for top, recurse in (("", False), ("refs", True), (os.path.join("objects", "info"), False)):
+            start = os.path.join(self.store, top)
+            walker = os.walk(start) if recurse else [(start, [], os.listdir(start) if os.path.isdir(start) else [])]
+            for root_, _, files_ in walker:
+                for f_ in files_:
+                    if f_.endswith(".lock"):
+                        try:
+                            os.unlink(os.path.join(root_, f_))
+                            self.log.line(event="warning", warning=f"removed a stale lock file {f_} from the git store")
+                        except OSError:
+                            pass
 
     def save_state(self):
         self.state["last_error"] = self.last_error
@@ -686,7 +712,8 @@ class GitBridge:
             with open(sp, "wb") as f:
                 f.write(sig)
             try:
-                r = self.run([self.python, "-I", "-c", SLIPCHECK, SRC_DIR, "--owner-pub", self.owner_pub, tp, sp], timeout=60, cwd=d)
+                r = self.run([self.python, "-I", "-c", SLIPCHECK, SRC_DIR, "--owner-pub", self.owner_pub, tp, sp], timeout=60, cwd=d,
+                         env={k: v for k, v in self.env.items() if not k.startswith("GIT_CONFIG_")})
                 r.stdout, r.stderr = r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
             except (OSError, subprocess.TimeoutExpired) as e:
                 return None, f"the slip check could not run ({type(e).__name__}); slips are not taken in"
@@ -931,9 +958,9 @@ class GitBridge:
         self.backoff[name] = [self.round_no + step, step]  # skipped in the next `step` rounds
         self.warn(("backoff", name, step), f"relate/{name} could not be fetched ({why}); skipped for the next {step} round(s)")
 
-    def fetch(self, names):
+    def fetch(self, names, single=False):
         """Fetch these branches by exact name into the store; returns the ones that arrived. One that fails or times out
-        is backed off from."""
+        is backed off from. `single`: one at a time, 30 seconds each, 60 in all (branches that failed before)."""
         got = set()
         if not names:
             return got
@@ -946,16 +973,18 @@ class GitBridge:
             except subprocess.TimeoutExpired:
                 return None
 
-        r = one(names, 120)
-        if r is not None and r.returncode == 0:
-            for n in names:
-                self.backoff.pop(n, None)
-            return set(names)
-        end = time.time() + 90  # one by one, within a total time: a slow branch must not hold the round up
+        r = None
+        if not single:
+            r = one(names, 120)
+            if r is not None and r.returncode == 0:
+                for n in names:
+                    self.backoff.pop(n, None)
+                return set(names)
+        end = time.time() + 60  # one by one, within a total time: a slow branch must not hold the round up
         for n in names:
             if time.time() > end:
                 break
-            r = one([n], 30 if r is None else 60)
+            r = one([n], 30)
             if r is not None and r.returncode == 0:
                 got.add(n)
                 self.backoff.pop(n, None)
@@ -1073,6 +1102,7 @@ class GitBridge:
                 raise RuntimeError("the shared folder is gone; nothing copied")
             if any(os.path.lexists(os.path.join(self.root, n)) for n in FORBIDDEN):
                 raise RuntimeError("the folder now holds copy.toml, keys or start.json; nothing copied")
+            self.clear_locks()
             listing = self.list_remote()
             self.fetched = listing is not None
             valid, names = listing or ({}, [])
@@ -1113,22 +1143,37 @@ class GitBridge:
             need += (nm[MAX_FETCHES - RESERVED_FETCHES:] + nr[RESERVED_FETCHES:])[:spare]
             if len(nm) + len(nr) > len(need):
                 self.skipped["fetches"] = len(nm) + len(nr) - len(need)
-            fetched = self.fetch(need) if need else set()
-            if need:
-                local = self.refs(REMOTE_REFS)
             self.pending = set()
-            branches = {}
-            for name in order:
-                info = local.get(name)
-                if not info or (cur.get(name) != info["commit"] and name not in fetched):
-                    continue  # not here yet (not fetched this round): it keeps its place at the front of the line
-                self.last_attempt[name] = self.round_no
-                self.read_commit[name] = info["commit"]
-                if info["type"] != "commit" or not info["tree"]:
-                    self.warn(("notcommit", name, info["commit"]), f"relate/{name} is not a commit; skipped")
-                    continue
-                branches[name] = self.tree_of(name, info)
-            taken = self.take_slips(branches, inuse) + self.take_files(branches)  # slips before records
+            taken = 0
+
+            def phase(group, fetch_groups):
+                """Fetch these branches (each group in its own call), then read and take in what arrived. The installed copies'
+                branches go first, in a phase of their own, so slow or failing junk fetched later can never delay them."""
+                nonlocal local, taken
+                fetched = set()
+                for names_, single in fetch_groups:
+                    if names_:
+                        fetched |= self.fetch(names_, single=single)
+                if any(fetch_groups[i][0] for i in range(len(fetch_groups))):
+                    local = self.refs(REMOTE_REFS)
+                branches = {}
+                for name in group:
+                    info = local.get(name)
+                    if not info or (cur.get(name) != info["commit"] and name not in fetched):
+                        continue  # not here yet (not fetched this round): it keeps its place at the front of the line
+                    self.last_attempt[name] = self.round_no
+                    self.read_commit[name] = info["commit"]
+                    if info["type"] != "commit" or not info["tree"]:
+                        self.warn(("notcommit", name, info["commit"]), f"relate/{name} is not a commit; skipped")
+                        continue
+                    branches[name] = self.tree_of(name, info)
+                taken += self.take_slips(branches, inuse) + self.take_files(branches)  # slips before records
+
+            first = [n for n in order if n in inuse]
+            others = [n for n in order if n not in inuse]
+            phase(first, [([n for n in need if n in inuse], False)])
+            phase(others, [([n for n in need if n not in inuse and n not in self.backoff], False),
+                           ([n for n in need if n not in inuse and n in self.backoff], True)])  # ones that failed before: one at a time, last
             secs = round(time.time() - t0, 3)
             self.log.line(event="round", pulled=taken, pushed=pushed, fetched=self.fetched, seconds=secs)
             self.state["last_round_seconds"], self.state["skipped_last_round"] = secs, dict(self.skipped)
