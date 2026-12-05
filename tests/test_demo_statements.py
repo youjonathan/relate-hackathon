@@ -1162,8 +1162,8 @@ def test_a_helper_request_cannot_carry_a_demo_statement_through_up(world, ups):
 def test_a_demo_record_is_described_in_plain_words():
     from gatekeeper import session
     rec = forge_plain(steps_text())
-    assert session.describe(rec) == f"{MAYA} signs the demo steps (2 steps)"
-    assert session.describe(forge_plain(run_text())) == f"{MAYA} ran step {S1}: it worked"
+    assert session.describe(rec) == "Maya confirms the demo steps (2 steps)"
+    assert session.describe(forge_plain(run_text())) == "Maya ran a demo step: it worked"
     assert session.describe(forge_plain("junk")) == "a person's statement"
 
 

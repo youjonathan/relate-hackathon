@@ -278,7 +278,10 @@ def main():
                 wait_veil_off(page)
                 title = [s for s in index["sessions"] if s["name"] == SESSION][0]
                 assert page.inner_text("#rp-title") == title["title"], "title is %r" % page.inner_text("#rp-title")
-                assert page.inner_text("#rp-note").strip() == title["note"].strip(), "the note is not the session's note"
+                assert page.text_content("#rp-note").strip() == title["note"].strip(), "the note is not the session's note"
+                assert page.inner_text("#rp-about summary") == "About this example", "no 'About this example' click"
+                assert not page.evaluate("document.getElementById('rp-about').open"), "the details are open by default"
+                assert not page.is_visible("#rp-note"), "the note shows in the top bar"
                 status = page.inner_text("#rp-status")
                 assert "Relate is running in this page" in status, "no one-line statement of what is happening"
                 assert "Play is running" in status, "the line does not say Play is running: %r" % status
@@ -287,7 +290,7 @@ def main():
                 m = re.match(r"Step (\d+) of %d\." % last_n, page.inner_text("#rp-step"))
                 assert m, "the step line is %r" % page.inner_text("#rp-step")
                 who = replay["steps"][int(m.group(1))]["origin"]
-                assert not who or who in page.inner_text("#rp-step"), "the step line does not say who"
+                assert not who or who.lower() in page.inner_text("#rp-step").lower(), "the step line does not say who"
                 # the page opens on the Graph
                 assert page.evaluate("location.hash") == "#/graph", "the page does not open on the Graph"
                 shot(page, out, "control-bar.png", clip={"x": 0, "y": 0, "width": WIDTH, "height": 100})
@@ -610,13 +613,13 @@ def main():
             check("opening on the Graph adds no history entry", back_leaves)
 
             def step_name_once():
-                same = [x for x in replay["steps"] if x["origin"] and x["at"] and x["what"].startswith(x["origin"] + " ")]
+                same = [x for x in replay["steps"] if x["origin"] and x["at"] and x["what"].lower().startswith(x["origin"].lower() + " ")]
                 assert same, "the example has no step whose line starts with the person's name"
                 x = same[0]
                 set_slider(page, int(round(time_ms(x["at"]) / 1000)) - first)
                 line = page.inner_text("#rp-step")
                 assert line.startswith("Step %d of" % x["n"]), "the step line is %r" % line
-                assert x["origin"] + ": " + x["origin"] not in line, "the name is said twice: %r" % line
+                assert x["origin"] + ": " not in line, "the name is said twice: %r" % line
             check("the step line says the person's name once", need(step_name_once))
 
             def before_note():

@@ -491,7 +491,12 @@ def test_a_hand_edited_judgment_record_is_refused_on_arrival(world):
 def test_a_judgment_record_is_described_in_plain_words():
     plain = {"action": {"action": "person_statement", "statement": judgment_text(),
                         "assertion": dict(ASSERTION), "credential": "c"}}
-    assert session.describe(plain) == f"{MAYA} signs a judgment on scoring line {LN1} (yes)"
+    session._LINE_NAMES.pop(LN1, None)
+    assert session.describe(plain) == "Maya answers a scoring line (yes)"
+    session.describe({"action": {"action": "person_statement", "statement": event_text(),
+                                 "assertion": dict(ASSERTION), "credential": "c"}})
+    assert session.describe(plain) == f"Maya answers a scoring line: {session._LINE_NAMES[LN1]} (yes)"
+    assert LN1 not in session.describe(plain)
 
 
 def test_the_up_operation_signs_and_checks_a_judgment(world):
