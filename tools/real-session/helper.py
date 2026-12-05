@@ -12,8 +12,7 @@ and at the end. Its first stdout line is `pid <its own pid>`. On SIGTERM it stop
 child's pid (SIGTERM, then SIGKILL after 10 seconds) and records `end_reason` `cap`. It never stops
 anything by name. With `--scrub-auth` the child's environment has no ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL,
 CLAUDECODE or CLAUDE_CODE_* name (provider switches included) except CLAUDE_CODE_OAUTH_TOKEN, so the token it was started
-with is what `claude` logs in with, and it sets CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 (claude 2.1.314 strips credentials from
-its hooks' and Bash commands' environment then); the token is never in an argument, a record or a log.
+with is what `claude` logs in with; the token is never in an argument, a record or a log.
 """
 
 import argparse
@@ -35,13 +34,11 @@ KEEP = "CLAUDE_CODE_OAUTH_TOKEN"
 AUTH_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_FOUNDRY_API_KEY", "CLAUDECODE",
               "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
               "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_GATEWAY")
-SUBPROCESS_SCRUB = ("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1")   # claude strips credentials from its hooks' and Bash commands' environment
 
 
 def dropped_names(environ) -> list:
     """The names to remove from `environ` so the token is the only way in."""
-    return sorted({*AUTH_NAMES, *(k for k in environ if k.startswith("CLAUDE_CODE_"))} - {KEEP}
-                  - {SUBPROCESS_SCRUB[0]})
+    return sorted({*AUTH_NAMES, *(k for k in environ if k.startswith("CLAUDE_CODE_"))} - {KEEP})
 
 
 def child_env(environ, scrub_auth=False) -> dict:
@@ -49,7 +46,6 @@ def child_env(environ, scrub_auth=False) -> dict:
     if scrub_auth:
         for name in dropped_names(environ):
             env.pop(name, None)
-        env[SUBPROCESS_SCRUB[0]] = SUBPROCESS_SCRUB[1]
     return env
 
 

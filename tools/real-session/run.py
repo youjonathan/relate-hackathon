@@ -41,7 +41,7 @@ sys.path[:0] = [str(HERE)]
 from machines import LocalMachine, Machine, MachineError, SshMachine, parse_other  # noqa: E402
 
 from claude_token import read_token  # noqa: E402
-from helper import AUTH_NAMES, KEEP, SUBPROCESS_SCRUB, dropped_names  # noqa: E402
+from helper import AUTH_NAMES, KEEP, dropped_names  # noqa: E402
 
 FORMAT = 1
 TEST_PASSPHRASE = "real-session runner test passphrase"   # protects nothing: the owner key is thrown away with the run
@@ -411,13 +411,11 @@ class Runner:
     def auth_env(self, m):
         """The environment the helpers' `claude` runs in, laid over the runner's own (a value of None removes the name): every
         other way of logging in or of choosing a provider removed (helper.py's list, and on this Mac every CLAUDE_CODE_* name the
-        runner itself was started with), CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 so claude strips credentials from its hooks' and Bash
-        commands' environment, and on this Mac the token put in. The Modal machine's own `claude` wrapper puts the token in there
+        runner itself was started with), and on this Mac the token put in. The Modal machine's own `claude` wrapper puts the token in there
         (a token is never sent in a command line, so never over ssh)."""
         if self.token_mode != "keychain":
             return {}
         env = {k: None for k in dropped_names(os.environ if m.kind == "local" else {})}
-        env[SUBPROCESS_SCRUB[0]] = SUBPROCESS_SCRUB[1]
         if m.kind == "local":
             env[KEEP] = self.token
         return env
@@ -1346,7 +1344,7 @@ def dry(args):
         "Refuse paths under Jonathan's live folders, port 8770 and a non-empty RUN_DIR (checked just now: none refused).",
         (f"Read the Claude token from the Keychain (claude_token.py; refuse the run without it); every `claude` of the helpers gets it as CLAUDE_CODE_OAUTH_TOKEN with "
          f"every other way in (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, CLAUDECODE and every other CLAUDE_CODE_* name) removed, "
-         "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 set, never --bare; it is written nowhere." if token_mode == "keychain" else
+         "never --bare; it is written nowhere." if token_mode == "keychain" else
          "No Claude token (the stand-in claude needs none)."),
         f"Preflight on each machine (git 2.28+, rsync, python3, `claude --version` and `claude auth status` with the helpers' environment, which must say "
         f"authMethod oauth_token and apiProvider firstParty; the stand-in skips the login check); "

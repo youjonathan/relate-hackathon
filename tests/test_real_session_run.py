@@ -655,7 +655,7 @@ if [ "$1" = "auth" ]; then
 fi
 echo "$@" > "{tmp_path}/smoke-args.txt"
 pwd -P > "{tmp_path}/smoke-cwd.txt"; ls -A | wc -l | tr -d ' ' > "{tmp_path}/smoke-cwd-files.txt"
-echo "scrub=$CLAUDE_CODE_SUBPROCESS_ENV_SCRUB desktop=${{CLAUDE_CODE_ENTRYPOINT:-none}} claudecode=${{CLAUDECODE:-none}} key=${{ANTHROPIC_API_KEY:-none}}" > "{tmp_path}/smoke-env.txt"
+echo "desktop=${{CLAUDE_CODE_ENTRYPOINT:-none}} claudecode=${{CLAUDECODE:-none}} key=${{ANTHROPIC_API_KEY:-none}}" > "{tmp_path}/smoke-env.txt"
 {'echo \'{"is_error": false, "result": "ok", "modelUsage": {"claude-sonnet-5-5": {}}}\'' if reply_ok else 'echo "boom" >&2; exit 1'}
 ''')
     path.chmod(0o755)
@@ -699,7 +699,7 @@ def test_the_mac_helpers_get_the_token_and_lose_every_other_way_in_and_an_ssh_ma
     assert all(env[k] is None for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"))
     ssh = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
     other = r.auth_env(ssh)
-    assert "CLAUDE_CODE_OAUTH_TOKEN" not in other and set(other.values()) == {None, "1"} and other["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in other and set(other.values()) == {None}
     assert "--bare" not in RUN.read_text().replace("never --bare", "")
 
 
@@ -776,7 +776,7 @@ def test_the_smoke_call_runs_in_a_fresh_empty_folder_with_the_scrubbed_environme
     cwd = Path((tmp_path / "smoke-cwd.txt").read_text().strip())
     assert cwd != REPO.resolve() and not str(cwd).startswith(str(REPO.resolve())) and not cwd.exists()      # fresh, and removed after
     assert (tmp_path / "smoke-cwd-files.txt").read_text().strip() == "0"
-    assert (tmp_path / "smoke-env.txt").read_text().strip() == "scrub=1 desktop=none claudecode=none key=none"
+    assert (tmp_path / "smoke-env.txt").read_text().strip() == "desktop=none claudecode=none key=none"
 
 
 def test_both_machines_get_the_same_environment_whatever_started_the_runner(tmp_path, monkeypatch):
@@ -793,10 +793,10 @@ def test_both_machines_get_the_same_environment_whatever_started_the_runner(tmp_
         env.update(extra)
         return {k: v for k, v in env.items() if v is not None and (k.startswith("CLAUDE_CODE_") or k.startswith("CLAUDECODE") or k.startswith("ANTHROPIC"))}
     assert busy["CLAUDE_CODE_USE_FOUNDRY"] is None and busy["CLAUDE_CODE_ENTRYPOINT"] is None and busy["CLAUDECODE"] is None
-    assert effective(busy) == {"CLAUDE_CODE_OAUTH_TOKEN": FAKE_TOKEN, "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}
-    assert quiet["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
+    assert effective(busy) == {"CLAUDE_CODE_OAUTH_TOKEN": FAKE_TOKEN}
+    assert quiet["CLAUDE_CODE_USE_FOUNDRY"] is None and "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB" not in quiet
     remote = r.auth_env(ssh)
-    assert remote["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1" and remote["CLAUDE_CODE_USE_FOUNDRY"] is None and "CLAUDE_CODE_OAUTH_TOKEN" not in remote
+    assert remote["CLAUDE_CODE_USE_FOUNDRY"] is None and "CLAUDE_CODE_OAUTH_TOKEN" not in remote
 
 
 def test_ssh_and_local_commands_never_inherit_the_terminal_when_given_no_input(tmp_path, monkeypatch):

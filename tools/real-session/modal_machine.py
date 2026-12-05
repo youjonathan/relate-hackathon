@@ -340,7 +340,6 @@ WRAPPER = ("#!/bin/sh\n"
            "for v in $(env | sed -n 's/^\\(CLAUDE_CODE_[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset \"$v\"; done\n"
            "unset CLAUDECODE ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_FOUNDRY_API_KEY\n"
            "CLAUDE_CODE_OAUTH_TOKEN=$(cat " + TOKEN_FILE + ") && export CLAUDE_CODE_OAUTH_TOKEN\n"
-           "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1; export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB\n"
            "exec /root/.local/bin/claude \"$@\"\n")
 
 
