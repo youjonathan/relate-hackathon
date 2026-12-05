@@ -1,0 +1,38 @@
+/* The Research screen: only rs- names and the design's own classes (docs/app-screens.md). */
+.rs-wrap{flex:1;min-height:0;overflow-y:auto;display:flex;justify-content:center;padding:32px 24px 24px}
+.rs-col{width:100%;max-width:800px;min-width:0;display:flex;flex-direction:column;align-self:flex-start}
+.rs-col>*{flex:none}
+.rs-name{font:590 20px/26px Inter,system-ui,sans-serif;letter-spacing:-.012em}
+.rs-note{margin-top:6px}
+.rs-plain{margin-top:12px;color:var(--text2);text-wrap:pretty}
+.rs-list{margin-top:12px;display:flex;flex-direction:column;gap:12px}
+.rs-card{border:1px solid var(--line);border-radius:6px;background:var(--raised);padding:12px 16px;min-width:0;display:flex;flex-direction:column;gap:6px}
+.rs-card.rs-hit{border-color:var(--accent)}
+.rs-title{font:590 14px/20px Inter,system-ui,sans-serif;overflow-wrap:anywhere}
+.rs-sum{color:var(--text);overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
+.rs-src{display:flex;flex-wrap:wrap;gap:0 6px;font-size:12px;line-height:16px;color:var(--text2);overflow-wrap:anywhere;min-width:0}
+.rs-src a{overflow-wrap:anywhere}
+.rs-sep{color:var(--text3)}
+.rs-fp{font-family:ui-monospace,Menlo,monospace}
+.rs-det{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;line-height:16px;color:var(--text2);min-width:0}
+.rs-chips,.rs-cites{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0}
+.rs-chip{max-width:100%;min-width:0;gap:4px}
+.rs-kind{color:var(--text3)}
+.rs-cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:260px}
+.rs-dropped .rs-cut{text-decoration:line-through;color:var(--text3)}
+.rs-dropped{border-style:dashed}
+.rs-cite{display:inline-flex;gap:6px;min-width:0;max-width:100%}
+.rs-go{cursor:pointer}
+.rs-flag{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:16px;color:var(--attn);overflow-wrap:anywhere;text-wrap:pretty}
+.rs-flag .dot{margin-top:3px;flex:none}
+.rs-see{margin-top:24px;color:var(--text2)}
+.rs-see>summary{cursor:pointer;font-size:12px;line-height:16px;color:var(--text2)}
+.rs-seeb{margin-top:8px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.rs-qn{color:var(--text);font-weight:510}
+.rs-code{font:12px/16px ui-monospace,Menlo,monospace;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:6px 8px;
+  white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:240px;overflow-y:auto;text-align:left;align-self:stretch}
+.rs-col .emptyst{margin-top:48px;max-width:520px;align-self:center}
+[data-rs]{cursor:pointer}
+.rs-cword,.rs-contra .rs-kind{color:var(--attn)}
+.rs-contra .rs-chip{border-color:var(--attn)}
+#rs-crew:empty{display:none}

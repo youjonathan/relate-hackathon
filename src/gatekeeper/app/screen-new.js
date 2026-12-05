@@ -20,6 +20,7 @@
       preview: null,       // the preview's answer (null for an idea's first version)
       breaks: null,        // the preview's read of the demo steps a cut breaks (null: no demo steps yet, or see breaksNote)
       breaksNote: '',      // one plain line beside it: why the cut could not be read, or that all current versions were read
+      based: {}, research: null,   // step 1: the research notes ticked in the Based on picker (by id), and GET /api/research's last answer
       needs: [], needOpen: {},   // step 1: [{ from, to }] (refs 'p:<part id>' | 'n:<added part's key>'), and the open pickers
       pk: null,            // the passkey panel: { open, working, result, error }
       pass: null,          // what GET /api/passkey last said: { person, state, fingerprint, slip_origin }
@@ -181,9 +182,44 @@
     if (notes.length) out.part_notes = notes;
     var needs = needPairs(m).map(function (n) { return [refSent(m, n.from), refSent(m, n.to)]; });
     if (needs.length) out.needs = needs;
+    var based = basedIds();
+    if (based.length) out.based_on = based;
     var product = S.product != null ? S.product : (m.ver && m.ver.product) || '';
     if (nonEmpty(product)) out.product = product.trim();
     return out;
+  }
+
+  // ---- step 1: the "Based on" picker (the research notes, GET /api/research) ----
+  function researchNotes() {   // the notes the picker offers: none when the kinds have no notes, the request failed or there are none
+    var r = S && S.research;
+    return r && r.kinds !== false && Array.isArray(r.notes) ? r.notes.filter(function (n) { return n && n.id; }) : [];
+  }
+  function basedIds() {        // the ticked notes that are still listed, sorted
+    var have = {};
+    researchNotes().forEach(function (n) { have[n.id] = true; });
+    return Object.keys(S.based).filter(function (id) { return S.based[id] && have[id]; }).sort();
+  }
+  function basedPicker() {
+    var notes = researchNotes();
+    if (!notes.length) return '';
+    var h = '<div class="hd" style="height:28px">Based on<span class="n">' + basedIds().length + '</span></div>' +
+      '<div class="note nw-bnote">Tick the research notes this change rests on. The signed change cites them.</div>';
+    notes.forEach(function (n) {
+      var on = !!S.based[n.id];
+      h += '<div class="srow nw-based" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" data-nw="based" data-id="' + esc(n.id) + '">' +
+        '<span class="nw-tick' + (on ? ' on' : '') + '"></span><span class="nw-bt2"><span class="nm">' + esc(n.title) + '</span>' +
+        '<span class="q">' + esc(n.summary) + '</span></span></div>';
+    });
+    return h;
+  }
+  function basedReview(st) {   // step 2: the titles of the notes the statement cites
+    var ids = st && Array.isArray(st.based_on) ? st.based_on : [];
+    if (!ids.length) return '';
+    var title = {};
+    ((S.research && S.research.notes) || []).forEach(function (n) { if (n && n.id) title[n.id] = n.title; });
+    var h = '<div class="gapv"></div><div class="hd nw-quiet">Based on<span class="n">' + ids.length + '</span></div><div class="nw-notes">';
+    ids.forEach(function (id) { h += '<div class="acts" style="gap:8px"><span class="tag">Note</span><span class="s12 t2">' + esc(title[id] || id) + '</span></div>'; });
+    return h + '</div>';
   }
 
   function counts(m) {
@@ -274,6 +310,7 @@
       if (kept.length) h += '<div class="srow"><span class="mk stays"><i></i></span><span class="t2">Kept: ' + esc(kept.join(', ')) + '</span></div>';
     }
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div>';
+    h += basedPicker();
     h += '<div class="gapv"></div></div></div>';
     h += '<div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
       '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
@@ -663,6 +700,7 @@
       rows += '<div class="acts" style="gap:8px"><span class="tag">Needs</span><span class="s12 t2">' + esc(nameOf(p[0]) + ' needs ' + nameOf(p[1])) + '</span></div>';
     });
     if (rows) h += '<div class="gapv"></div><div class="nw-notes">' + rows + '</div>';
+    h += basedReview(st);
     h += '<div style="margin-top:16px"><span class="btn sm ghost">' + U.ico(U.ICON.graph) + 'See what it reaches</span></div>';
     if (S.pk && S.pk.open) h += passkeyPanel();
     h += '</div></div>';
@@ -884,6 +922,7 @@
     var a = n.getAttribute('data-nw'), id = n.getAttribute('data-id');
     if (a === 'keep') { delete S.drops[id]; render(); }
     else if (a === 'drop') { S.drops[id] = true; render(); }
+    else if (a === 'based') { S.based[id] = !S.based[id]; render(); }
     else if (a === 'need-open') { S.needOpen[id] = !S.needOpen[id]; render(); }
     else if (a === 'need') { toggleNeed(id, n.getAttribute('data-to')); render(); }
     else if (a === 'add') { S.adds.push({ key: S.nextKey++, title: '', desc: '' }); render(); }
@@ -956,6 +995,10 @@
       S.ctx = ctx;
       var w = App.watch('/api/changes', 2000, function (j) { S.changes = j; });
       S.changes = w.last();
+      if (!(ctx.params && ctx.params[0] === 'suggested')) {   // the plain form only: no answer (an older server) means no picker
+        var rw = App.watch('/api/research', 5000, function (j) { if (S) S.research = j; });
+        S.research = rw.last();
+      }
       watchPasskey(ctx);
       if (!el._nw) {   // the container outlives the screen: listen once, the handlers check the state
         el._nw = true;
