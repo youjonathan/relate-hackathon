@@ -9,6 +9,7 @@ the helpers are `tools/real-session/standin_claude.py`. Every process the run st
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -36,6 +37,29 @@ def run_py(*argv, env=None, timeout=120):
 
 def base_args(tmp_path, signer="stand-in"):
     return [tmp_path / "run", "--mode", "tell", "--signer", signer, "--other", f"local:{tmp_path / 'other'}"]
+
+
+def standin_rsync(bin_dir):
+    """A program named `rsync` that only answers `--version`, so the preflight's rsync check passes on a machine with none."""
+    bin_dir.mkdir(exist_ok=True)
+    fake = bin_dir / "rsync"
+    fake.write_text('#!/bin/sh\necho "rsync  version 3.2.7  protocol version 31"\n')
+    fake.chmod(0o755)
+    return bin_dir
+
+
+def path_with_standin_rsync(tmp_path):
+    return f"{standin_rsync(tmp_path / 'rsync-bin')}:{os.environ['PATH']}"
+
+
+needs_rsync = pytest.mark.skipif(shutil.which("rsync") is None, reason="this machine has no rsync, which the copy needs")
+
+
+def _has_git_head():
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True).returncode == 0
+
+
+needs_git_head = pytest.mark.skipif(not _has_git_head(), reason="this copy of the repo has no .git, so `git archive HEAD` has nothing to send")
 
 
 def nothing_made(tmp_path):
@@ -266,6 +290,7 @@ def fake_ssh(tmp_path, monkeypatch):
     return ssh
 
 
+@needs_rsync
 def test_ssh_machine_runs_reads_writes_starts_and_stops_by_process_id(tmp_path, fake_ssh):
     m = machines.SshMachine("other", "me@fakehost", tmp_path / "base")
     m.mkdirs(m.base / "a b")
@@ -288,6 +313,8 @@ def test_ssh_machine_runs_reads_writes_starts_and_stops_by_process_id(tmp_path, 
     assert (tmp_path / "got" / "f.txt").read_text() == "hello world\n"
 
 
+@needs_rsync
+@needs_git_head
 def test_ssh_machine_copies_the_tracked_files_of_the_commit_and_sets_up_once(tmp_path, fake_ssh, monkeypatch):
     m = machines.SshMachine("other", "me@fakehost", tmp_path / "base")
     setups = []
@@ -399,7 +426,7 @@ def test_the_dry_run_spells_an_ssh_machine_with_its_colons(tmp_path):
 
 
 def test_a_missing_claude_is_refused_naming_the_machine_before_anything_is_made(tmp_path):
-    out = run_py(*base_args(tmp_path), "--claude", "/nonexistent/claude")
+    out = run_py(*base_args(tmp_path), "--claude", "/nonexistent/claude", env={"PATH": path_with_standin_rsync(tmp_path)})
     assert out.returncode == 1 and out.stderr.startswith("run.py stopped: mac: ") and "claude" in out.stderr
     assert nothing_made(tmp_path)
 
@@ -409,11 +436,12 @@ def test_a_claude_that_is_not_logged_in_is_refused(tmp_path):
     fake.parent.mkdir()
     fake.write_text('#!/bin/sh\nif [ "$1" = "auth" ]; then echo \'{"loggedIn": false}\'; exit 1; fi\necho "2.1.314 (Claude Code)"\n')
     fake.chmod(0o755)
-    out = run_py(*base_args(tmp_path), "--claude", str(fake))
+    out = run_py(*base_args(tmp_path), "--claude", str(fake), env={"PATH": path_with_standin_rsync(tmp_path)})
     assert out.returncode == 1 and "mac: claude is not logged in" in out.stderr and nothing_made(tmp_path)
 
 
-def test_the_stand_in_skips_the_login_check_but_the_preflight_still_runs(tmp_path):
+def test_the_stand_in_skips_the_login_check_but_the_preflight_still_runs(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", path_with_standin_rsync(tmp_path))
     args = runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "stand-in", "--other",
                                              f"local:{tmp_path / 'other'}", "--claude", f"python3 {TOOLS / 'standin_claude.py'}"])
     r = runner.Runner(args)
@@ -468,7 +496,8 @@ def test_a_run_dir_inside_the_repo_is_refused(tmp_path):
 def test_a_machine_without_a_python_command_is_refused_naming_the_machine_and_the_fix(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for tool in ("git", "rsync", "python3", "ps"):
+    standin_rsync(bin_dir)
+    for tool in ("git", "python3", "ps"):
         found = subprocess.run(["which", tool], capture_output=True, text=True).stdout.strip()
         if found:
             (bin_dir / tool).symlink_to(found)
@@ -522,6 +551,8 @@ def test_the_cap_and_h2s_prompt_fall_due_while_waiting_and_h2_never_starts_after
     assert not none_yet.capped
 
 
+@needs_rsync
+@needs_git_head
 def test_a_newer_commit_replaces_the_old_repo_copy_without_leaving_stale_files(tmp_path, fake_ssh, monkeypatch):
     m = machines.SshMachine("other", "me@fakehost", tmp_path / "root")
     (m.repo / ".venv").mkdir(parents=True)
