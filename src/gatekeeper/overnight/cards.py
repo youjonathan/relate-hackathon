@@ -95,11 +95,14 @@ def _result_text(block: dict) -> str:
 
 
 # Best effort: what a Bash `tool_result` says when Claude Code's sandbox refused the command (not a
-# permission denial: a write outside the folder, a network call). No real refusal was seen. Only three
+# permission denial: a write outside the folder, a network call). No real refusal was seen. Only these
 # signs count: "Operation not permitted", a Seatbelt line ("deny(1)", or "Sandbox: ... deny"), and a
-# refused or unresolved connection to a host that is neither this computer nor a package registry. A test
+# refused or unresolved connection to a host that is neither this computer nor a package registry, and
+# Claude Code's own network refusals ("Connection blocked by network allowlist", "CONNECT tunnel failed,
+# response 403"). A test
 # name that holds "sandbox" or a refused connection to localhost is an ordinary failure, not a refusal.
-_SANDBOX_TEXT = re.compile(r"operation not permitted|\bdeny\(\d+\)|^\s*sandbox:.*\bdeny\b", re.IGNORECASE | re.MULTILINE)
+_SANDBOX_TEXT = re.compile(r"operation not permitted|\bdeny\(\d+\)|^\s*sandbox:.*\bdeny\b|"
+                           r"connection blocked by network allowlist|connect tunnel failed,? response 403", re.IGNORECASE | re.MULTILINE)
 _HOST_TEXT = re.compile(r"failed to connect to\s+\[?([^\s\]:]+)|could not resolve host:?\s*([^\s:]+)|"
                         r"unable to access\s+'?(?:\w+://)?\[?([^\s/'\]:]+)|"
                         r"connect(?:ion)? (?:to|refused:?)\s+(?:\w+://)?\[?([a-z0-9][a-z0-9.-]*\.[a-z]{2,})", re.IGNORECASE)

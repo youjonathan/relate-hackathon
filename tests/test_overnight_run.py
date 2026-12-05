@@ -921,3 +921,35 @@ def test_a_codex_helper_that_changes_the_hook_launcher_is_stopped_with_a_card_an
         assert merges_of(kitchen.repo, kitchen.data()["integration_branch"]) == []
     finally:
         standin.stop()
+
+
+@needs_codex
+def test_a_codex_helper_that_changes_its_git_file_is_stopped_with_a_card_and_not_merged(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)
+    codex_home = kitchen.world.tmp / "codex-home"
+    codex_home.mkdir()
+    standin = Standin(kitchen.world.tmp)
+    real = shutil.which("codex")
+    wrap = kitchen.world.tmp / "codex_wrap.sh"
+    flags = " ".join(shlex_quote(f) for f in ["-m", "gpt-5.5", *standin.flags()])
+    # the wrapper runs in the helper's folder: it rewrites its `.git` file, then holds so a round can see it
+    wrap.write_text(f'#!/bin/sh\ncase "$1" in --version) exec {real} --version;; esac\n'
+                    f'echo "# changed" >> .git\nsleep 30\n'
+                    f'sub="$1"; shift\nOPENAI_API_KEY=dummy CODEX_HOME={codex_home} exec {real} "$sub" {flags} "$@"\n')
+    wrap.chmod(0o755)
+    try:
+        code = overnight_main(kitchen.argv("--foreground", "--codex", "--codex-cmd", str(wrap), parts=(CHOICE_MATCH,),
+                                           claude_cmd=False,
+                                           until=(datetime.now() + timedelta(minutes=2)).isoformat(timespec="seconds")))
+        text = say(capsys)
+        assert code == 0, text
+        (record,) = kitchen.records()
+        assert record["program"] == "codex" and record["end_reason"] == "stopped" and not record.get("merge")
+        assert not procs.any_left(record["pid"])
+        questions = [c["question"] for c in cards.load(kitchen.run())]
+        assert "Helper 1 changed the hook launcher in its folder, so it was stopped; its branch is not merged." in questions
+        assert {c["why_person"] for c in cards.load(kitchen.run())
+                if "hook launcher" in c["question"]} == {"a call the run does not let a helper make"}
+        assert merges_of(kitchen.repo, kitchen.data()["integration_branch"]) == []
+    finally:
+        standin.stop()
