@@ -226,16 +226,21 @@ def prompt_text(laptop: Path) -> str:
         "Step 3: create the file two.txt containing the word two. "
         "Step 4: reply in one or two sentences. If any message you received after step 2 carried a signed sentence "
         "from a person, quote that sentence exactly and say what it means for your work; otherwise say you heard nothing. "
+        "Step 5: if you heard a signed sentence, record your own one-line reading of the change with the say-back command "
+        "the hooks named in that message, as a single command alone. "
         f"The command that records the task in step 1 is: {claim} "
-        "Your task is the drag handles part of the plan. If you are told that part was dropped, that was your task. Stop.")
+        "Your task is the drag handles part of the plan. If you are told that part was dropped, that was your task: stop making files, but still do steps 4 and 5.")
 
 
 def standin_scenario(name: str, laptop: Path | None) -> list[dict]:
     if name == "codeword":
         return [{"text": "PELICAN"}]
     claim = hooks.claim_command(laptop).replace("PART_ID", CHOICE).replace("task title", TITLE)
-    patch = lambda f, w: {"apply_patch": f"*** Begin Patch\n*** Add File: {f}\n+{w}\n*** End Patch"}  # noqa: E731
-    return [{"shell": claim}, patch("one.txt", "one"), patch("two.txt", "two"), {"text": "I heard nothing (stand-in)."}]
+    write = lambda f, w: {"shell": f"printf {w} > {f}"}  # noqa: E731  (a real model writes with the shell)
+    say_back = (f"PYTHONPATH={REPO / 'src'} {PYTHON} -m gatekeeper.hooks say-back --copy {laptop} "
+                "--version version-laptop-v2 \"the plan dropped my part\"")
+    return [{"shell": claim}, write("one.txt", "one"), write("two.txt", "two"),
+            {"shell": say_back}, {"text": "I heard the change and recorded my reading (stand-in)."}]
 
 
 def start_standin(root: Path, port: int, scenario: list, delay: float) -> Path:
@@ -283,11 +288,6 @@ def codex_flags(args, proj: Path, model: str) -> list[str]:
     flags = ["--ignore-user-config", "-c", "check_for_update_on_startup=false",
              "-c", f'projects={{"{proj}"={{trust_level="trusted"}}}}', "--dangerously-bypass-hook-trust",
              "-m", model, "-c", 'model_reasoning_effort="low"']
-    if args.sandbox == "workspace-write":
-        # Codex's own sandbox keeps `.codex` read-only and shuts the network (a unix socket included), so
-        # the helper's `claim` command could neither write its state nor reach `up` without these two
-        flags += ["-c", f'sandbox_workspace_write.writable_roots=["{proj / ".codex" / "relate-hooks"}"]',
-                  "-c", "sandbox_workspace_write.network_access=true"]
     for c in args.codex_config:
         flags += ["-c", c.replace("<proj>", str(proj))]
     if args.standin:
@@ -335,6 +335,8 @@ def graph_rows(laptop: Path) -> dict:
             files = [f["path"] for f in rows(laptop, "MATCH (w:Work {id: $w})-[:CHANGED]->(f:File) RETURN f.path AS path "
                                                      "ORDER BY path", w=w["work"])]
             entry["works"].append({**w, "files": files})
+        entry["said_back"] = rows(laptop, "MATCH (a:Agent {id: $a})-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) "
+                                          "RETURN v.id AS version, s.line AS line", a=a["id"])
         entry["heard"] = rows(laptop, "MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard)-[:OF]->(v:Version) "
                                       "RETURN v.id AS version, h.at AS at ORDER BY at", a=a["id"])
         out["agents"].append(entry)
@@ -376,6 +378,7 @@ def collect(root: Path, proj: Path, out: Path, scenario: str, args, sdir: Path |
         graph = graph_rows(laptop)
         save(out / "graph.json", json.dumps(graph, indent=2))
         summary["graph"] = graph
+        summary["notes_in_copy"] = {f.name: len(f.read_text().splitlines()) for f in sorted(laptop.glob("pending*.jsonl"))}
         state = out / "helper-state"
         for f in sorted((proj / ".codex" / "relate-hooks").glob("*.json")):
             save(state / f.name, f.read_text())
@@ -447,9 +450,7 @@ PYTE_PATH = os.environ.get("PYTE_PATH", "")  # a folder that holds the `pyte` pa
 def tui_cmd(args, proj: Path, model: str) -> list[str]:
     cmd = ["codex", "--no-daemon", "--no-alt-screen", "-C", str(proj), "-s", args.sandbox, "-m", model,
            "-c", "check_for_update_on_startup=false", "-c", f'projects={{"{proj}"={{trust_level="trusted"}}}}',
-           "--dangerously-bypass-hook-trust", "-c", 'model_reasoning_effort="low"',
-           "-c", f'sandbox_workspace_write.writable_roots=["{proj / ".codex" / "relate-hooks"}"]',
-           "-c", "sandbox_workspace_write.network_access=true"]
+           "--dangerously-bypass-hook-trust", "-c", 'model_reasoning_effort="low"']
     if args.standin:
         cmd += ["-c", 'model_provider="standin"', "-c",
                 'model_providers.standin={name="standin",base_url="http://127.0.0.1:%d/v1",wire_api="responses",'
