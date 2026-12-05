@@ -923,7 +923,7 @@ def test_git_settings_in_a_private_file_never_show_on_any_command_line(world, tm
     secret = "S3CRET-VALUE-9f2a71"
     snapshot, marker = tmp_path / "ps-snapshot", tmp_path / "started"
     slow = tmp_path / "slow-ssh.sh"
-    slow.write_text(f"#!/bin/sh\nps -axww -o command= > {snapshot}\necho $$ > {marker}\nexec sleep 60\n")
+    slow.write_text(f"#!/bin/sh\nps -axww -o pid=,ppid=,command= > {snapshot}\necho $$ > {marker}\nexec sleep 60\n")
     slow.chmod(0o755)
     cfg = tmp_path / "git-config"
     cfg.write_text(f"# the project's own settings\nhttp.extraHeader=X-Secret: {secret}\ncore.sshCommand={slow}\n")
@@ -941,9 +941,19 @@ def test_git_settings_in_a_private_file_never_show_on_any_command_line(world, tm
         while not marker.exists() and time.time() - t0 < 30:
             time.sleep(0.1)
         assert marker.exists(), "the slow ssh command never started"
-        text = snapshot.read_text()
-        assert secret not in text  # not on the bridge's command line, nor on any git child's, nor on the ssh command's
-        assert "--git-config-file" in text and "shared-bridge/bridge.py" in text  # the snapshot does show the bridge's command line
+        rows = [x.split(None, 2) for x in snapshot.read_text().splitlines() if x.strip()]
+        rows = [(int(r[0]), int(r[1]), r[2] if len(r) > 2 else "") for r in rows]
+        tree, grew = {proc.pid}, True
+        while grew:  # the bridge and everything it started (other processes on this machine are none of its business)
+            grew = False
+            for pid, ppid, _ in rows:
+                if ppid in tree and pid not in tree:
+                    tree.add(pid)
+                    grew = True
+        mine = [cmd for pid, _, cmd in rows if pid in tree]
+        assert any("--git-config-file" in c and "shared-bridge/bridge.py" in c for c in mine)  # the bridge's own command line is there
+        assert len(mine) >= 3 and any("ls-remote" in c for c in mine)  # and git's
+        assert not any(secret in c for c in mine)  # no value on the bridge's, git's or ssh's command line
         proc.send_signal(signal.SIGTERM)
         proc.wait(timeout=10)
     finally:
