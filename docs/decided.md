@@ -31,13 +31,17 @@ Each text goes through the one cleaner, `saidback.clean` (control characters, li
 | `DECIDED` | Agent | Decided | the helper whose choice it is; the session's main Agent |
 | `ABOUT` | Decided | Work | the task the helper was on; made only when the helper has a task (its latest `claim`) |
 
-A Decided item with no `ABOUT` link is a choice made before any task was taken; the feed shows it with no task.
+A Decided item with no `ABOUT` link is a choice made before any task was taken; the feed shows it with no task. A line written again under a later task is the same item (see the id, below) and gains a second `ABOUT` link; the read shows the latest task.
 
 ## Who writes it
 
-Only a helper, through the hook command `python -m gatekeeper.hooks decide` (`docs/hooks.md`, "Logging a choice"). The laptop's one helper identity signs it, as it signs claims and said-back lines, so a record can show which laptop wrote it and not which helper on that laptop. **A person never writes one**: no screen, statement or signed change makes a Decided item, and the kinds file does not list it under `[signed]` (that table is what no slip can grant; a helper's slip grants this). The helper's slip must hold `add Decided (chose, why, over, type)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`; without them, or without the kinds, the command refuses with one plain line and the hooks do not mention it.
+Only a helper, through the hook command `python -m gatekeeper.hooks decide` (`docs/hooks.md`, "Logging a choice"). The laptop's one helper identity signs it, as it signs claims and said-back lines, so a record can show which laptop wrote it and not which helper on that laptop. **A person never writes one**: no screen, statement or signed change makes a Decided item, and the kinds file does not list it under `[signed]` (that table is what no slip can grant; a helper's slip grants this). The helper's slip must hold `add Decided (chose, why, over, type, at)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`; without them, or without the kinds, the command refuses with one plain line and the hooks do not mention it.
 
-The id is `decided-<copy name>-<16 hex>`, worked out from the helper's Agent and the cleaned text and type, so the same line written twice by the same helper is one line.
+The id is `decided-<copy name>-<16 hex>`, worked out from the helper's Agent and the type and the cleaned texts, so the same line written twice by the same helper is one line (the second run prints that it is already recorded, exits 0 and adds nothing). The command:
+
+```
+python -m gatekeeper.hooks decide --copy DIR --chose "..." --why "..." [--over "..."] [--left-out] [--session S] [--folder F]
+```
 
 **Code cannot make a helper log a choice.** The hooks only state that the command exists; `start`'s standing sentence for the team's instruction file asks for it. A Work that changed files and has no Decided item shows as "no choices logged" in the read, which is itself worth a look.
 
