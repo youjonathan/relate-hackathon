@@ -258,7 +258,8 @@ def older_kinds(tmp_path) -> Path:
     for old, new in (
             ('''OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]''', 'OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"]]'),
-            ('REPLACES  = [["Version", "Version"], ["Demo", "Demo"]]', 'REPLACES  = [["Version", "Version"]]'),
+            ('REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"]]',
+             'REPLACES  = [["Version", "Version"]]'),
             ('STEP_OF   = [["DemoStep", "Demo"]]\nSHOWS     = [["DemoStep", "Choice"]]\n', ''),
             ('SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]',
              'SIGNED_BY = [["Version", "Person"]]'),

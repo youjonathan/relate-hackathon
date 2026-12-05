@@ -1,0 +1,401 @@
+"""Research notes (docs/research.md): a helper saves a note about something the team read, with a
+short summary, linked to the scoring lines, parts, signed changes and ideas it supports, contradicts
+or is about. Beside `claim` and `say-back` in `hooks.py`: the same shape, the same way of finding the
+session's own Agent, the same half-recorded rule. `python -m gatekeeper.hooks note ...` and
+`note-link ...` run it; `python -m gatekeeper.research` runs it directly.
+
+Every step goes through the running gatekeeper as the laptop's one helper identity; the graph is read
+through Relate's read-only server and never opened for writing."""
+
+import argparse
+import contextlib
+import os
+import re
+import secrets
+import shlex
+import sys
+from datetime import date
+from pathlib import Path
+
+from . import actions, client, eventtext, hooks, saidback
+
+TITLE_MAX = 100
+SUMMARY_MAX = 300
+ADDRESS_MAX = 500
+SUPPORTS_MAX = 20  # the most links to what a note is about, of all three stances together
+
+# the three stances of a note's link to what it is about, and what it may be about, in the order
+# the slip lines and the printed lines follow
+STANCES = ("SUPPORTS", "CONTRADICTS", "CONCERNS")
+TARGETS = ("ScoringLine", "Choice", "Version", "Idea")
+NOTE_FIELDS = ("title", "summary", "address", "sha256", "read", "at")
+
+# the slip lines the laptop's helper needs to record notes
+SLIP_LINES = (
+    "add ResearchNote (title, summary, address, sha256, read, at)",
+    "link Agent NOTED ResearchNote", "link Person NOTED ResearchNote",
+    *(f"link ResearchNote {stance} {target}" for stance in STANCES for target in TARGETS),
+    "link ResearchNote REPLACES ResearchNote")
+
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_SHA = re.compile(r"[0-9a-f]{64}")
+
+
+class ResearchError(Exception):
+    """A plain reason a note cannot be recorded."""
+
+
+def kinds_allow_notes(kinds) -> bool:
+    """True when the kinds file has ResearchNote, NOTED from an Agent, and SUPPORTS to a Choice."""
+    return ("ResearchNote" in kinds.fields and ("Agent", "ResearchNote") in kinds.links.get("NOTED", ())
+            and ("ResearchNote", "Choice") in kinds.links.get("SUPPORTS", ()))
+
+
+def slip_allows_notes(slip) -> bool:
+    """True when the helper's slip grants adding a ResearchNote and `link Agent NOTED ResearchNote`."""
+    if slip is None:
+        return False
+    adds = any(g.verb == "add" and g.kind == "ResearchNote" and set(NOTE_FIELDS) <= set(g.fields)
+               for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and ("Agent", "NOTED", "ResearchNote") in links
+
+
+def may_note(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record a note: the copy's kinds have ResearchNote
+    with NOTED from an Agent and SUPPORTS to a Choice, and its slip grants `add ResearchNote (...)`
+    and `link Agent NOTED ResearchNote`."""
+    return kinds_allow_notes(kinds) and slip_allows_notes(slip)
+
+
+def note_item_id(copy_name: str, adder_id: str, source: str, title: str) -> str:
+    """The note's id, worked out the same way every time from who added it, its source (the
+    fingerprint of the pasted text, else the address) and its title: `researchnote-<copy>-<16 hex>`."""
+    return f"{actions.id_prefix('ResearchNote', copy_name)}{hooks.sha16(adder_id, source, title)}"
+
+
+def _command(copy_dir, sub: str, rest: str, session: str) -> str:
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {hooks.MODULE} {sub} "
+            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} {rest}")
+
+
+def note_command(copy_dir, session: str = "SESSION_ID") -> str:
+    return _command(copy_dir, "note", '--title "title" --summary "one-line summary" --address ADDRESS '
+                    "--supports ID", session)
+
+
+def note_link_command(copy_dir, session: str = "SESSION_ID") -> str:
+    return _command(copy_dir, "note-link", "--note ID --supports ID", session)
+
+
+# ---- checking what was asked ----------------------------------------------------------------
+
+def _line(text, what: str, limit: int, required: bool = True) -> str:
+    cleaned = saidback.clean(text)
+    if required and not cleaned:
+        raise ResearchError(f"the {what} is empty, so no note was recorded")
+    if len(cleaned) > limit:
+        raise ResearchError(f"the {what} is {len(cleaned)} characters, longer than the {limit} allowed, "
+                            "so no note was recorded")
+    return cleaned
+
+
+def _links(supports, contradicts, concerns, required: bool = False) -> list[tuple[str, str]]:
+    """The (stance, id) pairs asked for, in stance order, each pair once."""
+    out: list[tuple[str, str]] = []
+    seen: dict[str, str] = {}
+    for stance, ids in zip(STANCES, (supports, contradicts, concerns)):
+        for item in ids or ():
+            if not isinstance(item, str) or not item.strip():
+                raise ResearchError("an id after --supports, --contradicts or --concerns is empty, so nothing was recorded")
+            if item in seen and seen[item] != stance:
+                raise ResearchError(f"{item} is given both as {seen[item].lower()} and as {stance.lower()}, so nothing was recorded")
+            if item not in seen:
+                seen[item] = stance
+                out.append((stance, item))
+    if len(out) > SUPPORTS_MAX:
+        raise ResearchError(f"a note links at most {SUPPORTS_MAX} things and {len(out)} were given, so nothing was recorded")
+    if required and not out:
+        raise ResearchError("no id was given to link, so nothing was recorded")
+    return out
+
+
+def _read_date(read) -> str:
+    if read is None:
+        return date.today().isoformat()
+    if not isinstance(read, str) or not _DATE.fullmatch(read):
+        raise ResearchError(f"the date read, {read!r}, is not a date written YYYY-MM-DD, so no note was recorded")
+    try:
+        date.fromisoformat(read)
+    except ValueError:
+        raise ResearchError(f"the date read, {read!r}, is not a real date, so no note was recorded") from None
+    return read
+
+
+def _read_text_file(path) -> tuple[str, str]:
+    """(the text, its sha256) of a pasted page held in a file."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, ValueError) as e:
+        raise ResearchError(f"the text file {path} could not be read as UTF-8 text ({type(e).__name__}), "
+                            "so no note was recorded") from None
+    if not text.strip():
+        raise ResearchError(f"the text file {path} is empty, so no note was recorded")
+    if len(text) > eventtext.PASTE_MAX:
+        raise ResearchError(f"the text file is {len(text)} characters, longer than the {eventtext.PASTE_MAX} "
+                            "a pasted page may hold, so no note was recorded")
+    return text, eventtext.sha256_text(text)
+
+
+def _save_text(copy: Path, sha: str, text: str) -> None:
+    """The pasted text at `sources/<sha256>.txt`, where the event keeps its pasted pages; never signed
+    and never synced. A file that is there already stays."""
+    folder = copy / "sources"
+    final = folder / f"{sha}.txt"
+    if final.is_file():
+        return
+    tmp = folder / f".{sha}.{secrets.token_hex(4)}.tmp"
+    try:
+        folder.mkdir(exist_ok=True)
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, final)
+    except OSError:
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise ResearchError("the pasted text could not be saved in the sources folder, so no note was recorded") from None
+
+
+# ---- reading the graph ----------------------------------------------------------------------
+
+_ITEMS = ("MATCH (n) WHERE n.id IN $ids RETURN n.id AS id, labels(n) AS labels, "
+          "coalesce(n.name, n.title, n.sentence, n.id) AS name")
+
+
+def read_items(copy_dir, ids) -> dict[str, tuple[str, str]]:
+    """Each id that is in the graph: `{id: (kind, name)}`, through Relate's read-only server."""
+    from . import sorting
+    from .pagedata import PageDataError, ReadOnlyConnection
+    ids = sorted(set(ids))
+    if not ids:
+        return {}
+    try:
+        conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    except PageDataError as e:
+        raise ResearchError(f"the graph could not be read ({e}), so nothing was recorded") from None
+    try:
+        rows = sorting.run(conn, _ITEMS, {"ids": ids})
+    finally:
+        conn.close()
+    return {r["id"]: (r["labels"][0], str(r["name"])) for r in rows}
+
+
+def _kinds_in_force(copy: Path):
+    from .copy import Copy
+    try:
+        return Copy.open(copy).kinds
+    except Exception:
+        return hooks._kinds(copy)
+
+
+class _Context:
+    """What a command works out before any step: the copy, its name, the gate, who adds the note."""
+
+    def __init__(self, copy_dir, session, person, folder, what: str):
+        self.copy = Path(copy_dir)
+        self.name = client.copy_name(self.copy)
+        if self.name is None:
+            raise ResearchError(f"{self.copy} is not a copy folder")
+        kinds = _kinds_in_force(self.copy)
+        if not kinds_allow_notes(kinds):
+            raise ResearchError("this copy's kinds have no ResearchNote, so it takes no research notes; "
+                                "take the newer kinds file")
+        if person is not None:
+            person = person.strip()
+            if not person:
+                raise ResearchError("the person's name is empty, so nothing was recorded")
+            self.adder = hooks.named_id(self.copy, "Person", person)
+            self.adder_kind, self.adder_name = "Person", person
+        else:
+            _, session = hooks.find_session(folder, session, what, strict=True)
+            self.adder = hooks.agent_item_id(self.name, session)
+            self.adder_kind, self.adder_name = "Agent", ""
+        self.gate = hooks.Gate(self.copy)
+
+    def check_up(self) -> None:
+        try:
+            answer = self.gate.call({"op": "ping"})
+        except hooks.Abandon:
+            raise ResearchError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+        if self.gate.down or answer is None or not answer.get("ok"):
+            raise ResearchError("The gatekeeper is not running, so nothing was recorded.")
+
+    def check_adder(self, found: dict) -> None:
+        if self.adder not in found or found[self.adder][0] != self.adder_kind:
+            if self.adder_kind == "Person":
+                raise ResearchError(f"{self.adder_name} has signed nothing on this team yet, so a note "
+                                    "cannot be recorded under that name")
+            raise ResearchError("this session's helper is not in the graph yet (no hook has run in this "
+                                "session), so nothing was recorded")
+
+
+def _check_targets(links, found: dict) -> None:
+    for stance, item in links:
+        if item not in found:
+            raise ResearchError(f"no item has the id {item}, so nothing was recorded")
+        if found[item][0] not in TARGETS:
+            raise ResearchError(f"{item} is a {found[item][0]}, not a scoring line, a part, a signed "
+                                "change or an idea, so nothing was recorded")
+
+
+def _shown(links, found: dict) -> list[str]:
+    return [f'  {stance.lower()} {found[item][0]} "{hooks.plain(found[item][1], 80)}" ({item})'
+            for stance, item in links]
+
+
+def _run(ctx: _Context, steps, item_step: bool, label: str) -> tuple[bool, list[str], int]:
+    """Send the steps in order, as `say_back` does. `steps` is a list of (name, request). Returns
+    (the item was there already, the names of what this run made, how many steps there were)."""
+    item_there, made = False, []
+    try:
+        for n, (name, request) in enumerate(steps):
+            outcome = ctx.gate.submit(request, note=False)
+            if outcome is None:
+                raise ResearchError("The gatekeeper is not running, so nothing was recorded." if n == 0 else
+                                    f"the gatekeeper stopped answering part way, so the {label} may be only partly "
+                                    "recorded; nothing was noted. Run the command again to finish it")
+            is_link = not (item_step and n == 0)
+            if outcome.get("outcome") == "accepted":
+                if is_link:
+                    made.append(name)
+            elif not is_link and "taken" in str(outcome.get("reason")):
+                item_there = True  # an earlier run made the item; the links are made below if missing
+            elif not (is_link and hooks.settled(outcome)):  # a link that is already there counts as done
+                raise ResearchError(f"the gatekeeper did not take the {label}: {outcome.get('headline')}: "
+                                    f"{outcome.get('reason')}")
+    except hooks.Abandon:
+        raise ResearchError(f"the gatekeeper was asked but did not answer in time; the {label} may or may "
+                            "not be recorded, and nothing was noted. Check again before asking twice") from None
+    return item_there, made, len(steps)
+
+
+def _link_step(link, from_id, to_id):
+    return (link, {"action": "add_link", "link": link, "from_id": from_id, "to_id": to_id})
+
+
+# ---- the two commands -----------------------------------------------------------------------
+
+def note(copy_dir, *, title, summary, address="", text_file=None, read=None, supports=(), contradicts=(),
+         concerns=(), replaces=None, session=None, person=None, folder=None) -> list[str]:
+    """Record a note: a ResearchNote item, the NOTED link from this session's Agent (or from
+    `person`), one link for each thing it supports, contradicts or is about, and `replaces`. Returns
+    the plain lines to print; raises ResearchError (or `hooks.HooksError` from `find_session`) when
+    nothing was recorded. Running it again finishes a half-recorded note."""
+    title = _line(title, "title", TITLE_MAX)
+    summary = _line(summary, "summary", SUMMARY_MAX)
+    address = _line(address, "address", ADDRESS_MAX, required=False)
+    if not address and text_file is None:
+        raise ResearchError("a note needs the address it was read at or a text file, so no note was recorded")
+    when = _read_date(read)
+    links = _links(supports, contradicts, concerns)
+    text, sha = _read_text_file(text_file) if text_file is not None else (None, "")
+    ctx = _Context(copy_dir, session, person, folder, "the note")
+    note_id = note_item_id(ctx.name, ctx.adder, sha or address, title)
+    if replaces is not None and replaces == note_id:
+        raise ResearchError("a note cannot replace itself, so no note was recorded")
+    ctx.check_up()
+    found = read_items(ctx.copy, [ctx.adder, *(i for _, i in links), *([replaces] if replaces else [])])
+    ctx.check_adder(found)
+    _check_targets(links, found)
+    if replaces and found.get(replaces, ("",))[0] != "ResearchNote":
+        raise ResearchError(f"{replaces} is not a research note, so nothing was recorded")
+    if text is not None:
+        _save_text(ctx.copy, sha, text)
+    steps = [("note", {"action": "add_item", "kind": "ResearchNote", "item_id": note_id,
+                       "fields": {"title": title, "summary": summary, "address": address, "sha256": sha,
+                                  "read": when}}),
+             _link_step("NOTED", ctx.adder, note_id),
+             *(_link_step(stance, note_id, item) for stance, item in links),
+             *([_link_step("REPLACES", note_id, replaces)] if replaces else [])]
+    item_there, made, total = _run(ctx, steps, True, "note")
+    if item_there and not made:
+        raise ResearchError(f"A note {note_id} is already recorded for this helper; it stays as it was.")
+    if item_there:
+        return [f'Finished the note {note_id} that was only partly recorded: the {" and ".join(made)} link '
+                "was missing and is made now; the note already there stays as it was",
+                *_shown(links, found)]
+    return [f'Recorded note {note_id}: "{title}" ({total} of {total} steps accepted)', *_shown(links, found),
+            *([f'  replaces "{hooks.plain(found[replaces][1], 80)}" ({replaces})'] if replaces else [])]
+
+
+def note_link(copy_dir, *, note_id, supports=(), contradicts=(), concerns=(), session=None, person=None,
+              folder=None) -> list[str]:
+    """Add links from an existing note to what it supports, contradicts or is about."""
+    links = _links(supports, contradicts, concerns, required=True)
+    ctx = _Context(copy_dir, session, person, folder, "the links")
+    ctx.check_up()
+    found = read_items(ctx.copy, [ctx.adder, note_id, *(i for _, i in links)])
+    ctx.check_adder(found)
+    if note_id not in found or found[note_id][0] != "ResearchNote":
+        raise ResearchError(f"{note_id} is not a research note here, so nothing was recorded")
+    _check_targets(links, found)
+    steps = [_link_step(stance, note_id, item) for stance, item in links]
+    _, made, total = _run(ctx, steps, False, "links")
+    if not made:
+        raise ResearchError(f"The links from {note_id} are already recorded; nothing changed.")
+    return [f'Linked note {note_id}: "{hooks.plain(found[note_id][1], 80)}" ({len(made)} of {total} steps accepted)',
+            *_shown(links, found)]
+
+
+# ---- the command line -----------------------------------------------------------------------
+
+def add_arguments(sub) -> None:
+    """The two sub-commands on an argparse sub-parser set, for `hooks.py` to share."""
+    def common(p):
+        p.add_argument("--copy", required=True)
+        p.add_argument("--session")
+        p.add_argument("--person")
+        p.add_argument("--folder")
+        for stance in STANCES:
+            p.add_argument(f"--{stance.lower()}", nargs="+", action="extend", default=[], metavar="ID")
+    n = sub.add_parser("note", help="save a research note, linked to what it supports, contradicts or is about")
+    common(n)
+    n.add_argument("--title", required=True)
+    n.add_argument("--summary", required=True)
+    n.add_argument("--address", default="")
+    n.add_argument("--text-file")
+    n.add_argument("--read")
+    n.add_argument("--replaces")
+    k = sub.add_parser("note-link", help="link an existing note to more of what it supports, contradicts or is about")
+    common(k)
+    k.add_argument("--note", required=True)
+
+
+def run_command(args) -> int:
+    """Run a parsed `note` or `note-link`: 0 recorded, 1 refused with the plain line on stderr."""
+    try:
+        if args.session and args.person:
+            raise ResearchError("give --session or --person, not both")
+        common = dict(supports=args.supports, contradicts=args.contradicts, concerns=args.concerns,
+                      session=args.session, person=args.person, folder=args.folder)
+        if args.cmd == "note":
+            lines = note(args.copy, title=args.title, summary=args.summary, address=args.address,
+                         text_file=args.text_file, read=args.read, replaces=args.replaces, **common)
+        else:
+            lines = note_link(args.copy, note_id=args.note, **common)
+    except (ResearchError, hooks.HooksError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    for line in lines:
+        print(line)
+    return 0
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="python -m gatekeeper.research")
+    add_arguments(p.add_subparsers(dest="cmd", required=True))
+    return run_command(p.parse_args(argv))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
