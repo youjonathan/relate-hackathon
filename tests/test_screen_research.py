@@ -27,7 +27,8 @@ ANS = {"kinds": True, "command": "python -m gatekeeper.hooks note --copy DIR --t
 
 
 def run(ans=ANS, hash_="#/research", steps=()):
-    return run_app({"hash": hash_, "answers": {"/api/research": ans}, "steps": list(steps)}, SCREEN)
+    return run_app({"hash": hash_, "answers": {"/api/research": ans, "/api/switches": {"research": True}},
+                    "steps": list(steps)}, SCREEN)
 
 
 def text(html):
@@ -41,6 +42,32 @@ def test_side_bar_order_and_lit_row():
     assert order == ["event", "product", "demo", "notes", "research", "helpers", "graph"]
     assert 'class="ni act" data-go="#/research"' in sb
     assert "/api/research" in out["fetched"]
+
+
+def test_switched_off_there_is_no_row_but_the_address_still_opens_the_screen():
+    for switches in ({"research": False}, {}, {"$fail": True}):   # off, not named, and a failed request
+        out = run_app({"hash": "#/research", "answers": {"/api/research": ANS, "/api/switches": switches}}, SCREEN)
+        assert "data-go=\"#/research\"" not in out["sb"] and "Research</div>" not in out["sb"], switches
+        assert re.findall(r'data-go="#/(\w+)"', out["sb"]) == ["event", "product", "demo", "notes", "helpers", "graph"]
+        assert "One thing working beat a pile of features" in out["screen"], switches
+
+
+def test_the_switch_turns_the_row_on_while_the_app_runs():
+    answers = {"/api/switches": [{"$fail": True}, {"research": True}]}
+    assert 'data-go="#/research"' not in run_app({"hash": "#/graph", "answers": answers}, SCREEN)["sb"]
+    out = run_app({"hash": "#/graph", "answers": answers, "steps": [{"fire": 2000}]}, SCREEN)
+    assert 'data-go="#/research"' in out["sb"]
+
+
+def test_a_flag_time_is_shown_as_a_time_of_day_never_as_the_raw_time():
+    flags = [{"kind": "part-dropped", "words": "Google sign-in, which this note supports, was dropped by maya.",
+              "at": "2026-12-05T11:02:00Z"},
+             {"kind": "part-dropped", "words": "Calendar, which this note supports, was dropped at 2026-12-05T09:30:00Z."},
+             {"kind": "source-replaced", "words": "Read again on 2026-12-06: replaced by \"Newer\".", "at": None}]
+    t = text(run(dict(ANS, notes=[dict(NOTE, flags=flags)]))["screen"])
+    assert "was dropped by maya at 11:02." in t and "Calendar, which this note supports, was dropped at 09:30." in t
+    assert "replaced by \"Newer\"." in t
+    assert not re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d", t) and "Z." not in t
 
 
 def test_other_routes_still_open():

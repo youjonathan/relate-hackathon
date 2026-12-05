@@ -42,3 +42,16 @@ def test_a_note_title_is_escaped():
     bad = [dict(BASED[0], title="<img src=x onerror=alert(1)>", address="javascript:alert(1)")]
     s = page(based_on=bad, linked_by_helpers=[dict(LINKED[0], title="<b>x</b>")])
     assert "<img" not in s and "<b>x" not in s and "&lt;img" in s
+
+
+def test_a_flag_time_is_the_local_time_of_day_and_never_the_raw_time():
+    flags = [{"kind": "part-dropped", "words": "Google sign-in, which this note supports, was dropped by maya.",
+              "at": "2026-12-05T11:02:00Z"},
+             {"kind": "part-dropped", "words": "Calendar was dropped at 2026-12-05T09:30:00Z."}]
+    t = text(page(based_on=[dict(BASED[0], flags=flags)]))
+    assert "was dropped by maya at 11:02." in t and "Calendar was dropped at 09:30." in t
+    assert not re.search(r"\d{4}-\d\d-\d\dT\d\d:\d\d", t)
+
+
+def test_based_on_shows_with_the_research_switch_off():   # a signed fact: no switch is asked
+    assert "Based on" in text(page(based_on=BASED, linked_by_helpers=LINKED)) and "Linked by helpers" in text(page(based_on=BASED, linked_by_helpers=LINKED))

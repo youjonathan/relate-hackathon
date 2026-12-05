@@ -315,7 +315,7 @@ def test_a_new_id_inside_the_screen_starts_afresh():
 
 def test_the_suggestion_files_make_no_other_calls():
     out = run_new(saved("ready"))
-    assert set(out["fetched"]) <= {"/api/changes", "/api/graph?version=" + VER, "/api/helpers", "/api/copies", "/api/passkey", SUG_URL}
+    assert set(out["fetched"]) <= {"/api/changes", "/api/graph?version=" + VER, "/api/helpers", "/api/copies", "/api/passkey", "/api/switches", SUG_URL}
     assert out["posted"] == []   # nothing is sent until Review and sign
 
 

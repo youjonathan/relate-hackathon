@@ -97,9 +97,16 @@ def _dropped_words(name: str, cut: dict | None, part: str) -> str:
     if cut is None:
         return f"{name}, which this note supports, is no longer part of the idea."
     who = f" by {cut['signer']}" if cut["signer"] else ""
-    when = f" at {cut['at']}" if cut["at"] else ""
     nested = "" if cut["cut_part"] == part else f" with {cut['cut_title'] or cut['cut_part']}"
-    return f"{name}, which this note supports, was dropped{nested}{who}{when}."
+    return f"{name}, which this note supports, was dropped{nested}{who}."
+
+
+def flag_words(flag: dict) -> str:
+    """A flag's words with its time put back, in UTC as the record holds it, for the command and `./try`
+    (the screens put the time in as the person's own time of day)."""
+    if not flag.get("at"):
+        return flag["words"]
+    return f"{flag['words'][:-1]} at {flag['at']}." if flag["words"].endswith(".") else f"{flag['words']} at {flag['at']}"
 
 
 def read_notes(conn, kinds) -> dict:
@@ -139,16 +146,18 @@ def read_notes(conn, kinds) -> dict:
         mine = sorted(links.get(n["id"], []), key=lambda link: (
             STANCES.index(link["stance"]), KIND_ORDER.index(link["kind"]) if link["kind"] in KIND_ORDER else 9,
             link["id"]))
-        flags = []
+        flags = []   # each flag: its kind, its words without any time, and `at`, the time the words refer to (UTC, or None)
         for link in mine:
             if link["dropped"] and link["stance"] == "supports":
                 found = cuts.get(link["id"], [])
                 cut = min(found, key=lambda c: (c["distance"], c["at"] or "", c["version"])) if found else None
-                flags.append({"kind": "part-dropped", "words": _dropped_words(link["name"], cut, link["id"])})
+                flags.append({"kind": "part-dropped", "words": _dropped_words(link["name"], cut, link["id"]),
+                              "at": cut["at"] if cut and cut["at"] else None})
         newer = newer_of.get(n["id"])
         if newer:
             flags.append({"kind": "source-replaced",
-                          "words": f'Read again on {newer["read"]}: replaced by "{newer["title"]}".'})
+                          "words": f'Read again on {newer["read"]}: replaced by "{newer["title"]}".',
+                          "at": None})
         notes.append({"id": n["id"], "title": n["title"], "summary": n["summary"], "address": n["address"],
                       "sha256": n["sha256"], "read": n["read"], "at": n["at"], "added_by": _added_by(n),
                       "links": mine, "cited_by": cited.get(n["id"], []), "replaces": older_of.get(n["id"]),
@@ -203,5 +212,5 @@ def note_lines(n: dict) -> list[str]:
     if n["replaced_by"]:
         out.append(f"  replaced by: \"{n['replaced_by']['title']}\" ({n['replaced_by']['id']}), "
                    f"read {n['replaced_by']['read']}")
-    out += [f"  flag: {f['words']}" for f in n["flags"]]
+    out += [f"  flag: {flag_words(f)}" for f in n["flags"]]
     return out

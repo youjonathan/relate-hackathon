@@ -112,8 +112,21 @@
     changes: null,
     graph: null,
     helpers: null,
-    copies: null, copiesAt: 0    // performance.now() when the copies answer arrived
+    copies: null, copiesAt: 0,   // performance.now() when the copies answer arrived
+    switches: {}                 // GET /api/switches: a screen's name -> true when it is switched on; {} (all off) until it answers
   };
+
+  // A screen the person has not looked at yet stays out of the side bar until its switch is on (docs/app-screens.md).
+  function switchOn(name) { return state.switches[name] === true; }
+  // A flag's words (GET /api/research, GET /api/changes/<id>): `at`, the UTC time they refer to, shown as the
+  // person's own time of day before the closing full stop; any other UTC time inside the words is shown the same way.
+  function flagWords(f) {
+    var w = String((f && f.words) || '');
+    w = w.replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, function (m) { return clockTime(m) || m; });
+    var when = f && f.at ? clockTime(f.at) : '';
+    if (!when) return w;
+    return /\.$/.test(w) ? w.slice(0, -1) + ' at ' + when + '.' : w + ' at ' + when;
+  }
 
   function versionList() { return (state.changes && state.changes.changes) || []; }
 
@@ -395,7 +408,7 @@
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
     h += navItem('demo', ICON.demo, 'Demo', '', nav === 'demo');
     h += navItem('notes', ICON.notes, 'Notes', '', nav === 'notes');
-    h += navItem('research', ICON.research, 'Research', '', nav === 'research');
+    if (switchOn('research')) h += navItem('research', ICON.research, 'Research', '', nav === 'research');
     h += navItem('helpers', ICON.helpers, 'AI helpers', dot + (nHelpers == null ? '' : nHelpers), nav === 'helpers');
     h += navItem('graph', ICON.graph, 'Graph', '', nav === 'graph');
     var laptops = [];
@@ -487,6 +500,8 @@
 
   function pollSlow() {
     Promise.all([
+      get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
+        function () { state.switches = {}; }),   // a failed request switches every screen off
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
@@ -496,12 +511,12 @@
   }
 
   window.App = {
-    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn,
     util: {
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
-      topRight: topRight
+      topRight: topRight, flagWords: flagWords
     }
   };
 
