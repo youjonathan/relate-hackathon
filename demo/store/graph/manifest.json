@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 251,
-  "next_rel_id": 507,
-  "checkpoint_lsn": 158,
-  "commit_ts": 158,
+  "next_node_id": 282,
+  "next_rel_id": 596,
+  "checkpoint_lsn": 160,
+  "commit_ts": 160,
   "node_parts": [
     {
-      "path": "nodes/0-262144-cc5a2c659b0828475bbe0040810255e1.parquet",
+      "path": "nodes/0-262144-d028b3dd540a3ea1be1e1f5c4463b9ae.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 251,
-      "bytes": 14940
+      "rows": 282,
+      "bytes": 15949
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-8eac828a4c834d641d7f165054c8c741.parquet",
+      "path": "relationships/0-262144-1b06f433fedd7ecaf83868b7f51005ab.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 507,
-      "bytes": 6909
+      "rows": 596,
+      "bytes": 7826
     }
   ],
-  "bytes_per_node": 59.52191235059761,
-  "bytes_per_rel": 13.627218934911243,
+  "bytes_per_node": 56.55673758865248,
+  "bytes_per_rel": 13.130872483221477,
   "codec": "parquet",
   "indexes": [
     {
@@ -119,6 +119,16 @@
     {
       "name": "item_id_ResearchNote",
       "label": "ResearchNote",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ResearchReport",
+      "label": "ResearchReport",
+      "property": "id"
+    },
+    {
+      "name": "item_id_ResearchRun",
+      "label": "ResearchRun",
       "property": "id"
     },
     {
@@ -383,6 +393,28 @@
         ],
         "with_properties": []
       },
+      "item_id_ResearchReport": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ResearchReport"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_ResearchRun": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "ResearchRun"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Run": {
         "kind": "Range",
         "relationship": false,
@@ -481,6 +513,8 @@
       "item_id_Refusal": {},
       "item_id_RequiredItem": {},
       "item_id_ResearchNote": {},
+      "item_id_ResearchReport": {},
+      "item_id_ResearchRun": {},
       "item_id_Run": {},
       "item_id_SaidBack": {},
       "item_id_ScoringLine": {},

@@ -32,4 +32,11 @@ allow = [
   "link ResearchNote CONCERNS Version",
   "link ResearchNote CONCERNS Idea",
   "link ResearchNote REPLACES ResearchNote",
+  "add ResearchRun (at, rules, jobs)",
+  "link ResearchRun RUN_OF Idea",
+  "link ResearchRun RUN_OF Version",
+  "link ResearchRun STARTED_BY Person",
+  "link ResearchNote FOUND_IN ResearchRun",
+  "add ResearchReport (at, stopped_by, text, suggestions, marks)",
+  "link ResearchReport REPORTS_ON ResearchRun",
 ]

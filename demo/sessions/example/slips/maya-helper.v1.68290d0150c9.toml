@@ -1,7 +1,7 @@
-helper = "theo-helper"
+helper = "maya-helper"
 version = 1
-key = "zMAHPUD2d00dOwB0TxZJD1Ek0pE7LI4yrOkOiP61qx8="
-copy = "theo"
+key = "rXjYZCQ0Vh1GvDAmmfatQK8ee6EkShILWvnmY1Ppm3g="
+copy = "maya"
 allow = [
   "add Work (title)",
   "add File (path)",
@@ -32,4 +32,11 @@ allow = [
   "link ResearchNote CONCERNS Version",
   "link ResearchNote CONCERNS Idea",
   "link ResearchNote REPLACES ResearchNote",
+  "add ResearchRun (at, rules, jobs)",
+  "link ResearchRun RUN_OF Idea",
+  "link ResearchRun RUN_OF Version",
+  "link ResearchRun STARTED_BY Person",
+  "link ResearchNote FOUND_IN ResearchRun",
+  "add ResearchReport (at, stopped_by, text, suggestions, marks)",
+  "link ResearchReport REPORTS_ON ResearchRun",
 ]
