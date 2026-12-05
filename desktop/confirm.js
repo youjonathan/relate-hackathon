@@ -43,18 +43,24 @@ function makePageClient(port) {
 // (MAX_LINES lines, MAX_MESSAGE characters of lines, MAX_DETAIL characters of exact text); past that the change
 // is refused plainly, never cut.
 
-const MAX_LINES = 30;
-const MAX_MESSAGE = 3000;
-const MAX_DETAIL = 8000;
+// The gatekeeper's own limit is what counts: a signed record is one sync line of at most 1,000,000 bytes
+// (records.MAX_RECORD_LINE), so a statement past MAX_STATEMENT_BYTES (that, less room for the signature and the rest
+// of the record) could not be shared and is refused. The window scrolls, so no tighter cap of the app's own applies;
+// only what the copy's titles add is bounded (MAX_SHOWN characters in all), so the window stays usable.
+const MAX_STATEMENT_BYTES = 990000;
+const MAX_SHOWN = 2400000;  // the lines and the exact text together (a largest statement fills both)
 const TITLE_MAX = 50;
 const BREAK_MARK = '⏎';   // a line break
 const TAB_MARK = '⇥';     // a tab
 const OTHER_MARK = '¤';   // any other control or invisible character
+// blank-looking characters: spaces of every width, braille blank, hangul fillers, no-break and zero-width ones
+const BLANK_RUN = /[\p{Zs}\u2800\u3164\u115F\u1160\uFFA0\u17B4\u17B5\u180E\u200B-\u200D\u2060\uFEFF\u034F]{3,}/gu;
 
 class TooLong extends Error {}
 
 function oneLine(text) {
-  return String(text).replace(/[\r\n\u0085\u2028\u2029]+/gu, BREAK_MARK).replace(/\t/gu, TAB_MARK)
+  return String(text).replace(BLANK_RUN, (run) => `[${[...run].length.toLocaleString('en-US')} blank characters]`)
+    .replace(/[\r\n\u0085\u2028\u2029]+/gu, BREAK_MARK).replace(/\t/gu, TAB_MARK)
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, OTHER_MARK);
 }
 function shorten(text, max) {
@@ -135,25 +141,18 @@ function statementLines(statementText, titles = {}) {
       lines.push(`${label}: ${oneLine(JSON.stringify(value))}`);
     }
   }
-  const size = lines.reduce((n, l) => n + l.length + 1, 0);
-  if (lines.length > MAX_LINES || size > MAX_MESSAGE || statementText.length > MAX_DETAIL) {
-    throw new TooLong('this change is too long to show here');
-  }
+  if (Buffer.byteLength(statementText, 'utf8') > MAX_STATEMENT_BYTES) throw new TooLong('this change is too long to show here');
+  if (lines.reduce((n, l) => n + l.length + 1, 0) + statementText.length > MAX_SHOWN) throw new TooLong('this change is too long to show here');
   return { lines, person: typeof st.person === 'string' ? st.person : null };
 }
 
-// The options of the native dialog. Cancel is the first button, the default and the cancel button.
-function dialogOptions({ person, login, statementText, titles }) {
+// What the Confirm window shows: who at the top, the labelled lines in their fixed order, then the exact statement
+// text (blank runs and control characters shown as marks, as in the lines). Throws TooLong or Error as statementLines.
+function confirmView({ person, login, statementText, titles }) {
   const { lines } = statementLines(statementText, titles);
-  return {
-    type: 'question',
-    buttons: ['Cancel', 'Confirm'],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    message: `Sign this change as ${oneLine(person)} (GitHub @${oneLine(login)})?\n\n${lines.join('\n')}`,
-    detail: statementText,
-  };
+  const detail = oneLine(statementText);
+  return { person: oneLine(person), login: oneLine(login), lines, detail,
+    message: `Sign this change as ${oneLine(person)} (GitHub @${oneLine(login)})?\n\n${lines.join('\n')}` };
 }
 
 // ---- the confirm flow ---------------------------------------------------------------------------------
@@ -173,7 +172,7 @@ async function fetchTitles(request) {
 }
 
 const MIN_DIALOG_MS = 1000;     // a Confirm sooner than this after the dialog opened counts as Cancel
-const AFTER_CANCEL_MS = 5000;   // after a Cancel, the same draft is refused for this long
+const AFTER_CANCEL_MS = 5000;   // after any Cancel, every confirm is refused for this long
 const SIGN_WAIT_MS = 150000;    // longer than the page server's own 60 s wait for the gatekeeper
 // answers of the sign route that do not say whether the change was signed
 const UNKNOWN_STATUS = new Set([0, 500, 502, 504]);
@@ -184,18 +183,16 @@ const UNKNOWN = { ok: false, unknown: true, reason: 'It is not known whether the
 //   request(method, path, body, timeoutMs) -> {status, body}   the page server (makePageClient)
 //   identity {login, fingerprint}                    who the app is signed in as
 //   person                                           the person the app's page server runs as
-//   showDialog(options) -> Promise<index>            0 Cancel, 1 Confirm
+//   showConfirm(view) -> Promise<index>              0 Cancel, 1 Confirm (the Confirm window)
 //   sign(statementText) -> github_sig                signs with the app's key
-//   guard {cancelled: Map}                           drafts just cancelled (kept by the caller)
+//   guard {cancelledAt}                              when the last Cancel was (shared by every draft; kept by the caller)
 //   now() -> ms                                      the clock
-async function confirmChange({ draftId, shownText, request, identity, person, showDialog, sign, guard = { cancelled: new Map() }, now = Date.now }) {
+async function confirmChange({ draftId, shownText, request, identity, person, showConfirm, sign, guard = { cancelledAt: null }, now = Date.now }) {
   try {
     if (typeof draftId !== 'string' || !/^[A-Za-z0-9_.-]{1,200}$/.test(draftId) || /^\.+$/.test(draftId)) return refuse('Not signed: the change’s id is not one this app can use.');
     if (typeof shownText !== 'string' || !shownText || shownText.length > MAX_TEXT) return refuse('Not signed: the text shown is missing.');
     if (!identity || !person) return refuse('Not signed: this app is not signed in as a person of this team.');
-    const cancelledAt = guard.cancelled.get(draftId);
-    if (cancelledAt !== undefined && now() - cancelledAt < AFTER_CANCEL_MS) return refuse('Not signed: you chose Cancel for this change a moment ago. Wait a few seconds before asking again.');
-    guard.cancelled.delete(draftId);
+    if (guard.cancelledAt !== null && now() - guard.cancelledAt < AFTER_CANCEL_MS) return refuse('Not signed: you chose Cancel a moment ago, so no change can be confirmed for 5 seconds. Wait a few seconds and ask again.');
     const path = `/api/drafts/${encodeURIComponent(draftId)}`;
     const ch = await request('POST', `${path}/challenge`, {});
     if (ch.status !== 200 || !ch.body || ch.body.ok !== true) return refuse(`Not signed: ${reasonOf(ch, 'the page server did not answer.')}`);
@@ -212,12 +209,16 @@ async function confirmChange({ draftId, shownText, request, identity, person, sh
     if (typeof c.github !== 'string' || c.github.toLowerCase() !== identity.login.toLowerCase()
       || c.github_key_fingerprint !== identity.fingerprint) return refuse('Not signed: the server names another GitHub account or key than this app’s.');
     const titles = await fetchTitles(request);
-    const options = dialogOptions({ person, login: identity.login, statementText: c.statement, titles });
+    let view;
+    try { view = confirmView({ person, login: identity.login, statementText: c.statement, titles }); } catch (e) {
+      if (e instanceof TooLong) return refuse('Not signed: this change is too long to show here; nothing signed.');
+      return refuse(`Not signed: ${e.message}.`);
+    }
     const opened = now();
-    const answer = await showDialog(options);
-    if (answer !== 1) { guard.cancelled.set(draftId, now()); return refuse('Not signed: you chose Cancel.'); }
+    const answer = await showConfirm(view);
+    if (answer !== 1) { guard.cancelledAt = now(); return refuse('Not signed: you chose Cancel.'); }
     if (now() - opened < MIN_DIALOG_MS) {
-      guard.cancelled.set(draftId, now());
+      guard.cancelledAt = now();
       return refuse('Not signed: Confirm was pressed less than a second after the dialog opened, so it was counted as Cancel (a stray click must not sign). Read the change and press Confirm again.');
     }
     let github_sig;
@@ -231,4 +232,19 @@ async function confirmChange({ draftId, shownText, request, identity, person, sh
   }
 }
 
-module.exports = { makePageClient, statementLines, dialogOptions, confirmChange, fetchTitles, withTitle, oneLine, TooLong, MAX_LINES, MAX_MESSAGE, MAX_DETAIL, TITLE_MAX, MIN_DIALOG_MS, AFTER_CANCEL_MS, SIGN_WAIT_MS };
+// The one confirmer of the app: it holds the shared guard (a Cancel anywhere refuses every confirm for 5 seconds)
+// and allows one confirmation at a time. `state()` gives {request, identity, person}; `showConfirm` and `sign` as above.
+function createConfirmer({ state, showConfirm, sign, now = Date.now }) {
+  const guard = { cancelledAt: null };
+  let busy = false;
+  return {
+    guard,
+    async run(draftId, shownText) {
+      if (busy) return refuse('Not signed: another confirmation is already open.');
+      busy = true;
+      try { return await confirmChange({ draftId, shownText, ...state(), showConfirm, sign, guard, now }); } finally { busy = false; }
+    },
+  };
+}
+
+module.exports = { makePageClient, statementLines, confirmView, createConfirmer, confirmChange, MAX_STATEMENT_BYTES, MAX_SHOWN, fetchTitles, withTitle, oneLine, TooLong, TITLE_MAX, MIN_DIALOG_MS, AFTER_CANCEL_MS, SIGN_WAIT_MS };

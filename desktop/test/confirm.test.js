@@ -46,7 +46,7 @@ async function run(opts, extra = {}) {
   const dialogs = [];
   try {
     const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'maya',
-      showDialog: async (o) => { dialogs.push(o); return 'answer' in extra ? extra.answer : 1; }, sign: (t) => github.signStatement(KEY.privateDer, t), now: clock(2000), ...extra.args });
+      showConfirm: async (o) => { dialogs.push(o); return 'answer' in extra ? extra.answer : 1; }, sign: (t) => github.signStatement(KEY.privateDer, t), now: clock(2000), ...extra.args });
     return { answer, dialogs, seen: ps.seen };
   } finally { ps.server.close(); }
 }
@@ -71,16 +71,15 @@ test('every write carries the page server’s own Origin and a JSON content type
   assert.deepEqual(r.seen.map((s) => `${s.method} ${s.url}`), ['POST /api/drafts/d1/challenge', 'GET /api/graph', 'POST /api/drafts/d1/sign']);
 });
 
-test('the dialog: Cancel first, default and cancel button; message names person and login; detail is the exact text', async () => {
+test('the Confirm window gets: who and login, the labelled lines, and the exact text as detail', async () => {
   const r = await run({});
   assert.equal(r.dialogs.length, 1);
-  const o = r.dialogs[0];
-  assert.deepEqual(o.buttons, ['Cancel', 'Confirm']);
-  assert.equal(o.defaultId, 0);
-  assert.equal(o.cancelId, 0);
-  assert.match(o.message, /maya/);
-  assert.match(o.message, /@Maya-GH/);
-  assert.equal(o.detail, STATEMENT);
+  const v = r.dialogs[0];
+  assert.equal(v.person, 'maya');
+  assert.equal(v.login, 'Maya-GH');
+  assert.ok(Array.isArray(v.lines) && v.lines.length > 10);
+  assert.match(v.message, /Sign this change as maya \(GitHub @Maya-GH\)/);
+  assert.equal(v.detail, STATEMENT);
 });
 
 test('Cancel signs nothing and posts nothing', async () => {
@@ -153,9 +152,9 @@ test('a signed-in app with no person, bad arguments and a server that is down al
     assert.equal(r.answer.ok, false, JSON.stringify(args));
     assert.equal(typeof r.answer.reason, 'string');
   }
-  const down = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(1), identity: IDENTITY, person: 'maya', showDialog: async () => 1, sign: () => 'x', now: clock(2000) });
+  const down = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(1), identity: IDENTITY, person: 'maya', showConfirm: async () => 1, sign: () => 'x', now: clock(2000) });
   assert.equal(down.ok, false);
-  const boom = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: async () => { throw new Error('x'); }, identity: IDENTITY, person: 'maya', showDialog: async () => 1, sign: () => 'x', now: clock(2000) });
+  const boom = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: async () => { throw new Error('x'); }, identity: IDENTITY, person: 'maya', showConfirm: async () => 1, sign: () => 'x', now: clock(2000) });
   assert.equal(boom.ok, false);
 });
 
@@ -217,20 +216,47 @@ test('titles are shortened to a set length; values are never cut', () => {
   assert.ok(text.includes('S'.repeat(300)));
 });
 
-test('too much for one dialog is refused plainly, at the limit and not before', async () => {
+test('only the gatekeeper\u2019s own size limit refuses a statement, and what titles add is bounded; both read "too long to show here"', async () => {
   const many = (n) => stmt({ sentence: 's', version: 'v-1', idea: 'i-1', reason: 'r', replaces: 'v-0', stays: Array.from({ length: n }, (_, i) => `c-${i}`), goes: [], adds: [] });
-  const fixed = confirm.statementLines(many(0)).lines.length;
-  assert.doesNotThrow(() => confirm.statementLines(many(confirm.MAX_LINES - fixed)));
-  assert.throws(() => confirm.statementLines(many(confirm.MAX_LINES - fixed + 1)), confirm.TooLong);
-  assert.throws(() => confirm.statementLines(stmt({ sentence: 'x'.repeat(confirm.MAX_MESSAGE), version: 'v', idea: 'i', reason: 'r', replaces: '', stays: [], goes: [], adds: [] })), confirm.TooLong);
-  assert.throws(() => confirm.statementLines(stmt({ sentence: 'x', pad: 'y'.repeat(confirm.MAX_DETAIL) })), confirm.TooLong);
-  // through the flow: plain refusal, no dialog, nothing posted to sign
-  const big = many(confirm.MAX_LINES + 5);
+  const { lines } = confirm.statementLines(many(300));
+  assert.ok(lines.length > 300);
+  assert.doesNotThrow(() => confirm.statementLines(stmt({ sentence: 'x'.repeat(50000) })));
+  assert.throws(() => confirm.statementLines(stmt({ sentence: 'x'.repeat(confirm.MAX_STATEMENT_BYTES) })), confirm.TooLong);
+  assert.doesNotThrow(() => confirm.statementLines(stmt({ sentence: 'x'.repeat(confirm.MAX_STATEMENT_BYTES - 200) })));
+  assert.throws(() => confirm.statementLines(stmt({ sentence: '\u20AC'.repeat(Math.ceil(confirm.MAX_STATEMENT_BYTES / 3)) })), confirm.TooLong);
+  const big = stmt({ sentence: 'x'.repeat(confirm.MAX_STATEMENT_BYTES) });
   const r = await run({ challenge: { statement: big } }, { args: { shownText: big } });
   assert.equal(r.answer.ok, false);
   assert.match(r.answer.reason, /too long to show here; nothing signed/);
   assert.equal(r.dialogs.length, 0);
   assert.ok(!r.seen.some((s) => s.url.endsWith('/sign')));
+  const n = 40000;
+  const stays = Array.from({ length: n }, (_, i) => `c-${i}`);
+  const titled = stmt({ sentence: 's', version: 'v-1', idea: 'i-1', reason: 'r', replaces: 'v-0', stays, goes: [], adds: [] });
+  assert.ok(Buffer.byteLength(titled) < confirm.MAX_STATEMENT_BYTES);
+  const graph = stays.map((id) => ({ id, kind: 'Choice', name: 'T'.repeat(60) }));
+  const t = await run({ challenge: { statement: titled }, graph }, { args: { shownText: titled } });
+  assert.equal(t.answer.ok, false);
+  assert.match(t.answer.reason, /too long to show here; nothing signed/);
+  assert.equal(t.dialogs.length, 0);
+});
+
+test('blank-looking characters: a run of 3 or more is one marker with its count, in the lines and in the exact text', () => {
+  const blanks = '\u2800'.repeat(1500);
+  const text = stmt({ sentence: 'before' + blanks + 'after', reason: 'a\u3164\u115F\u1160\uFFA0b', note: 'x' + '\u00A0\u3000 ' + 'y', two: 'p\u2800\u2800q' });
+  const { lines } = confirm.statementLines(text);
+  const shown = lines.join('\n');
+  assert.ok(shown.includes('before[1,500 blank characters]after'));
+  assert.ok(shown.includes('a[4 blank characters]b'));
+  assert.ok(shown.includes('x[3 blank characters]y'));
+  assert.ok(shown.includes('p\u2800\u2800q'));
+  for (const ch of ['\u3164', '\u115F', '\u1160', '\uFFA0', '\u00A0', '\u3000']) assert.ok(!shown.includes(ch), ch);
+  const view = confirm.confirmView({ person: 'maya', login: 'x', statementText: text, titles: {} });
+  assert.ok(view.detail.includes('before[1,500 blank characters]after'));
+  assert.ok(!view.detail.includes('\u2800'.repeat(3)));
+  assert.equal(confirm.oneLine('a' + ' '.repeat(10) + 'b'), 'a[10 blank characters]b');
+  assert.equal(confirm.oneLine('a  b'), 'a  b');
+  assert.equal(confirm.oneLine('\uFEFF\u200B\u2060'), '[3 blank characters]');
 });
 
 test('the most important fields come first in a fixed order, not sorted keys', () => {
@@ -258,27 +284,48 @@ test('event, answers, demo steps and demo run statements show labelled fields wi
   assert.ok(order(ev, 'Name', 'Pages it was read from') && order(ans, 'Marks', 'Answers: '));
 });
 
-test('Confirm less than a second after the dialog opens counts as Cancel, and the same draft is refused for 5 seconds', async () => {
-  const guard = { cancelled: new Map() };
+test('Confirm less than a second after the window opens counts as Cancel, and the Cancel refuses any confirm for 5 seconds', async () => {
+  const guard = { cancelledAt: null };
   const fast = await run({}, { args: { now: clock(100), guard } });
   assert.equal(fast.answer.ok, false);
   assert.match(fast.answer.reason, /less than a second/);
   assert.match(fast.answer.reason, /counted as Cancel/);
   assert.ok(!fast.seen.some((s) => s.url.endsWith('/sign')));
-  // right after, the same draft is refused without asking the server or opening a dialog
   const again = await run({}, { args: { now: clock(100, 1_000_500), guard } });
   assert.equal(again.answer.ok, false);
-  assert.match(again.answer.reason, /Cancel for this change a moment ago/);
+  assert.match(again.answer.reason, /chose Cancel a moment ago.*5 seconds/);
   assert.equal(again.dialogs.length, 0);
   assert.equal(again.seen.length, 0);
-  // after 5 seconds it works again
   const later = await run({}, { args: { now: clock(2000, 1_010_000), guard } });
   assert.equal(later.answer.ok, true);
-  // a plain Cancel starts the same wait; another draft is not held back
-  const g2 = { cancelled: new Map() };
-  await run({}, { answer: 0, args: { now: clock(2000), guard: g2 } });
-  assert.ok(g2.cancelled.has('d1'));
-  assert.ok(!g2.cancelled.has('d2'));
+});
+
+test('through the app\u2019s own confirmer: a Cancel on one draft refuses every draft for 5 seconds, then it works again', async () => {
+  const ps = await pageServer({});
+  let t = 1_000_000;
+  const answers = [0, 1, 1];
+  const shown = [];
+  const state = () => ({ request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'maya' });
+  const confirmer = confirm.createConfirmer({ state, showConfirm: async (v) => { shown.push(v); t += 2000; return answers.shift(); },
+    sign: (x) => github.signStatement(KEY.privateDer, x), now: () => t });
+  try {
+    const first = await confirmer.run('d1', STATEMENT);
+    assert.match(first.reason, /chose Cancel/);
+    t += 1000;
+    const second = await confirmer.run('d1', STATEMENT);
+    const other = await confirmer.run('d9', STATEMENT);
+    for (const r of [second, other]) { assert.equal(r.ok, false); assert.match(r.reason, /no change can be confirmed for 5 seconds/); }
+    assert.equal(shown.length, 1);
+    t += 6000;
+    assert.equal((await confirmer.run('d1', STATEMENT)).ok, true);
+    let release;
+    const slow = confirm.createConfirmer({ state, showConfirm: () => new Promise((r) => { release = () => r(0); }), sign: () => 'x', now: () => t });
+    const open = slow.run('d1', STATEMENT);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.match((await slow.run('d1', STATEMENT)).reason, /already open/);
+    release();
+    await open;
+  } finally { ps.server.close(); }
 });
 
 test('a time-out or dropped connection on sign is "not known", never "refused"; a 504 too; a 503 is a plain refusal', async () => {
@@ -295,7 +342,7 @@ test('a time-out or dropped connection on sign is "not known", never "refused"; 
     const ps = await pageServer({});
     const real = confirm.makePageClient(ps.port);
     const waits = [];
-    const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, identity: IDENTITY, person: 'maya', showDialog: async () => 1,
+    const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, identity: IDENTITY, person: 'maya', showConfirm: async () => 1,
       sign: (t) => github.signStatement(KEY.privateDer, t), now: clock(2000),
       request: async (m, p, b, t) => { if (p.endsWith('/sign')) { waits.push(t); return dead; } return real(m, p, b, t); } });
     ps.server.close();

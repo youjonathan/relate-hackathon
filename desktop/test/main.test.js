@@ -62,3 +62,27 @@ test('the build copies every file the app loads by require("./...")', () => {
   }
   assert.ok(listed.has('github-oauth.json'));
 });
+
+test('the Confirm window: app-owned modal child, sandboxed, not navigable, answers only from itself, no native dialog', () => {
+  assert.ok(!MAIN.includes('showMessageBox'));
+  const win = MAIN.slice(MAIN.indexOf('function showConfirmWindow'), MAIN.indexOf('// One confirmer for the app'));
+  for (const needle of ['parent: win', 'modal: true', 'contextIsolation: true', 'sandbox: true', 'nodeIntegration: false', "'will-navigate'", "'will-redirect'", 'setWindowOpenHandler', "input.key === 'Escape'", "w.on('closed'", 'preload-confirm.js', "'confirm.html'"]) {
+    assert.ok(win.includes(needle) || MAIN.includes(needle), needle);
+  }
+  assert.match(MAIN, /ipcMain\.handle\('relate:confirm-answer', \(e, confirmed\) => \{\n  if \(!fromConfirmWindow\(e\)\) return;/);
+  assert.match(MAIN, /e\.sender === confirmWin\.webContents/);
+  const preload = fs.readFileSync(path.join(DESKTOP, 'preload-confirm.js'), 'utf8');
+  assert.deepEqual([...preload.matchAll(/^  (\w+): /gm)].map((m) => m[1]), ['view', 'answer']);
+  const page = fs.readFileSync(path.join(DESKTOP, 'pages', 'confirm.html'), 'utf8');
+  assert.match(page, /Content-Security-Policy/);
+  assert.match(page, /id="confirm" disabled/);                  // Confirm starts disabled
+  assert.match(page, /waited && atEnd\(\)/);                    // on only after the wait and the scroll to the end
+  assert.match(page, /setTimeout\(\(\) => \{ waited = true; update\(\); \}, 1000\)/);
+  assert.match(page, /e\.key === 'Escape'/);
+  assert.match(page, /id="cancel" autofocus/);
+});
+
+test('the shared guard lives in the one confirmer main builds, and main answers through it', () => {
+  assert.match(MAIN, /const confirmer = confirm\.createConfirmer\(/);
+  assert.match(MAIN, /return confirmer\.run\(draftId, shownText\)/);
+});

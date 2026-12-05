@@ -12,7 +12,7 @@ if (process.env.RELATE_DESKTOP_SELFTEST || process.defaultApp) {
   process.on('uncaughtException', crash);
   process.on('unhandledRejection', crash);
 }
-const { app, BrowserWindow, Menu, shell, session, screen, dialog, ipcMain, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, screen, ipcMain, safeStorage } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -304,7 +304,8 @@ async function showSignIn() {
 
 // ---- what the pages may ask of main --------------------------------------------------------------------
 const PAGES_URL = pathToFileURL(path.join(__dirname, 'pages')).href + '/';
-const fromBundledPage = (e) => Boolean(e.senderFrame && e.senderFrame.url.startsWith(PAGES_URL));
+// the sign-in and not-admitted pages (never the Confirm window) in the main window
+const fromBundledPage = (e) => Boolean(win && e.sender === win.webContents && e.senderFrame && e.senderFrame.url.startsWith(PAGES_URL));
 const fromTeamPage = (e) => Boolean(server && e.senderFrame && e.senderFrame.url.startsWith(`http://localhost:${server.port}/`));
 
 ipcMain.on('relate:state', (e) => {
@@ -325,17 +326,86 @@ ipcMain.handle('relate:setup-open', (e) => {
 ipcMain.handle('relate:setup-skip', (e) => { if (!fromBundledPage(e)) return; signIn.cancel(); skipped = true; show(); });
 ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); });
 
-let confirming = false;
+// ---- the Confirm window: app-owned, a modal child of the main window, a bundled page (never the page server) -----------
+let confirmWin = null;
+let confirmView = null;
+let confirmFinish = null;
+const fromConfirmWindow = (e) => Boolean(confirmWin && e.sender === confirmWin.webContents && e.senderFrame
+  && e.senderFrame.url.startsWith(PAGES_URL + 'confirm.html'));
+ipcMain.handle('relate:confirm-view', (e) => (fromConfirmWindow(e) ? confirmView : null));
+ipcMain.handle('relate:confirm-answer', (e, confirmed) => {
+  if (!fromConfirmWindow(e)) return;
+  confirmFinish(confirmed === true ? 1 : 0);
+  confirmWin.close();
+});
+
+// Resolves 1 (Confirm) or 0 (Cancel; Escape and closing the window mean Cancel too).
+function showConfirmWindow(view) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (answer) => { if (done) return; done = true; resolve(answer); };
+    const w = new BrowserWindow({ parent: win, modal: true, show: false, width: 780, height: 640, useContentSize: true, minWidth: 520, minHeight: 360,
+      minimizable: false, maximizable: false, title: `${PRODUCT} \u2014 Confirm`,
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: Boolean(selfTestPath), preload: path.join(__dirname, 'preload-confirm.js') } });
+    confirmWin = w; confirmView = view; confirmFinish = finish;
+    const noGo = (e) => e.preventDefault();       // it cannot be navigated anywhere
+    w.webContents.on('will-navigate', noGo);
+    w.webContents.on('will-redirect', noGo);
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') { e.preventDefault(); finish(0); w.close(); } });
+    w.on('closed', () => { if (confirmWin === w) { confirmWin = null; confirmView = null; confirmFinish = null; } finish(0); });
+    if (!selfTestPath) w.once('ready-to-show', () => w.show());
+    w.loadFile(path.join(__dirname, 'pages', 'confirm.html'));
+  });
+}
+
+// One confirmer for the app: the shared 5-second guard after a Cancel, one confirmation at a time.
+const confirmer = confirm.createConfirmer({
+  state: () => ({ request: confirm.makePageClient(server.port), identity, person: appPerson }),
+  showConfirm: showConfirmWindow,
+  sign: (text) => store.signStatement(text) });
 ipcMain.handle('relate:confirm', async (e, draftId, shownText) => {
   if (!fromTeamPage(e)) return { ok: false, reason: 'Not signed: the request did not come from the team\u2019s page.' };
-  if (confirming) return { ok: false, reason: 'Not signed: another confirmation is already open.' };
-  confirming = true;
-  try {
-    return await confirm.confirmChange({ draftId, shownText, request: confirm.makePageClient(server.port), identity, person: appPerson,
-      showDialog: async (opts) => (await dialog.showMessageBox(win, opts)).response,
-      sign: (text) => store.signStatement(text) });
-  } finally { confirming = false; }
+  return confirmer.run(draftId, shownText);
 });
+
+// The hidden Confirm-window self-test (unpackaged only): RELATE_DESKTOP_SELFTEST_CONFIRM_PORT is a stand-in page server
+// (desktop/test/standin/pageserver.js) and RELATE_DESKTOP_SELFTEST_CONFIRM_STATEMENT the statement file it serves. It runs the
+// confirmer's whole path against it with a fixed identity (maya-gh, aaaa bbbb cccc dddd), opens the hidden offscreen
+// Confirm window, takes a picture of it at the top (RELATE_DESKTOP_SELFTEST, as .png) and at the end (-end.png), reads
+// whether Confirm is enabled at each point, and answers Cancel by clicking the page's Cancel button.
+async function selfTestConfirm() {
+  const port = Number(process.env.RELATE_DESKTOP_SELFTEST_CONFIRM_PORT);
+  const shownText = fs.readFileSync(process.env.RELATE_DESKTOP_SELFTEST_CONFIRM_STATEMENT, 'utf8').trim();
+  const say = (m) => process.stdout.write(`confirm selftest: ${m}\n`);
+  const ask = (code) => confirmWin.webContents.executeJavaScript(code);
+  const shot = async (file) => { fs.writeFileSync(file, (await confirmWin.webContents.capturePage()).toPNG()); };
+  const end = selfTestPath.replace(/\.png$/, '') + '-end.png';
+  const c = confirm.createConfirmer({
+    state: () => ({ request: confirm.makePageClient(port), identity: { login: 'maya-gh', fingerprint: 'aaaa bbbb cccc dddd' }, person: 'maya' }),
+    sign: () => { throw new Error('the self-test never signs'); },
+    showConfirm: async (view) => {
+      const answered = showConfirmWindow(view);
+      await sleep(2500);
+      say(`window isVisible() = ${confirmWin.isVisible()}, ${view.lines.length} lines, ${view.detail.length} characters of exact text`);
+      say(`Confirm disabled at the top, after 2.5 s: ${await ask("document.getElementById('confirm').disabled")}`);
+      say(`page scrolls: ${await ask("(() => { const s = document.getElementById('scroll'); return s.scrollHeight > s.clientHeight; })()")}`);
+      await shot(selfTestPath);
+      await ask("(() => { const s = document.getElementById('scroll'); s.scrollTop = s.scrollHeight; })()");
+      await sleep(400);
+      say(`Confirm disabled at the end: ${await ask("document.getElementById('confirm').disabled")}`);
+      await shot(end);
+      await ask("document.getElementById('cancel').click()");
+      return answered;
+    } });
+  const answer = await c.run('d1', shownText);
+  say(`answer ${JSON.stringify(answer)}`);
+  const again = await c.run('d1', shownText);
+  say(`a second confirm right after: ${JSON.stringify(again)}`);
+  await sleep(500);
+  say(`the Confirm window is closed: ${confirmWin === null}`);
+  app.quit();
+}
 
 // ---- start and quit ----------------------------------------------------------------------
 if (!app.requestSingleInstanceLock()) {
@@ -361,6 +431,10 @@ if (!app.requestSingleInstanceLock()) {
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]));
     makeWindow();
+    if (selfTestPath && !app.isPackaged && process.env.RELATE_DESKTOP_SELFTEST_CONFIRM_PORT) {
+      win.loadFile(path.join(__dirname, 'pages', 'starting.html'));
+      return selfTestConfirm().catch((e) => { process.stderr.write(`selftest error: ${e && e.stack || e}\n`); app.quit(); });
+    }
     // a person sees the window at once; the team page replaces this when the page server answers
     if (!selfTestPath) win.loadFile(path.join(__dirname, 'pages', 'starting.html'));
     if (selfTestPath) {

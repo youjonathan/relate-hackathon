@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Confirm</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.45 -apple-system, system-ui, sans-serif; color: #222; display: flex; flex-direction: column; }
+  header { padding: 14px 18px 10px; border-bottom: 1px solid #8884; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  #key { color: #777; font-size: 12px; }
+  #scroll { flex: 1; overflow-y: auto; padding: 12px 18px; }
+  .line { white-space: pre-wrap; overflow-wrap: anywhere; }
+  h2 { font-size: 13px; margin: 18px 0 6px; color: #777; text-transform: uppercase; letter-spacing: 0.04em; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; background: #8881; padding: 10px; border-radius: 6px; margin: 0; }
+  footer { padding: 10px 18px 14px; border-top: 1px solid #8884; display: flex; align-items: center; gap: 10px; }
+  #hint { flex: 1; color: #a05a00; font-size: 12px; }
+  button { font: inherit; padding: 0.45em 1.2em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  #cancel { border-color: #0b5fd9; box-shadow: 0 0 0 2px #0b5fd955; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } button { background: #333; border-color: #666; } #hint { color: #ffb347; } }
+</style>
+<header><h1 id="who">&nbsp;</h1><div id="key">Read everything below. Confirm turns on when you have scrolled to the end.</div></header>
+<div id="scroll"><div id="lines"></div><h2>The exact text that is signed</h2><pre id="text"></pre></div>
+<footer><span id="hint"></span><button id="cancel" autofocus>Cancel</button><button id="confirm" disabled>Confirm</button></footer>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const api = window.relateConfirm;
+  let waited = false;
+  const atEnd = () => { const s = $('scroll'); return s.scrollTop + s.clientHeight >= s.scrollHeight - 2; };
+  function update() {
+    const ready = waited && atEnd();
+    $('confirm').disabled = !ready;
+    $('hint').textContent = ready ? '' : (atEnd() ? 'One moment…' : 'Scroll to the end to turn Confirm on.');
+  }
+  api.view().then((v) => {
+    $('who').textContent = 'Sign this change as ' + v.person + ' (GitHub @' + v.login + ')?';
+    for (const l of v.lines) { const d = document.createElement('div'); d.className = 'line'; d.textContent = l; $('lines').appendChild(d); }
+    $('text').textContent = v.detail;
+    $('cancel').focus();
+    update();
+    setTimeout(() => { waited = true; update(); }, 1000);
+  });
+  $('scroll').addEventListener('scroll', update);
+  window.addEventListener('resize', update);
+  $('cancel').onclick = () => api.answer(false);
+  $('confirm').onclick = () => { if (!$('confirm').disabled) api.answer(true); };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); api.answer(false); } });
+</script>
