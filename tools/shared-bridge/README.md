@@ -4,7 +4,9 @@ Keeps two machines' shared folders in step, so a Mac and one other machine (anot
 
 ```
 python3 tools/shared-bridge/bridge.py LOCAL_SHARED REMOTE_SHARED --mine COPY[,COPY...] [--every SECONDS] [--log FILE] [--once] [--ssh-option OPT ...]
+python3 tools/shared-bridge/bridge.py LOCAL_SHARED git:URL --mine COPY[,COPY...] --git-store DIR --home-id ID --owner-pub PATH [--python PATH] [--every SECONDS] [--log FILE] [--once]
 ```
+The second line is git mode (below): the other side is a branch set in a git repository the team already shares.
 
 `REMOTE_SHARED` is `host:/absolute/path` (or `user@host:/absolute/path`; no spaces in the path) or a local folder. `--mine` names the copies whose `<copy>.jsonl` lives on this side; every other copy's file lives on the remote side. It runs with the `.venv` Python or a plain `python3` (standard library only). It prints `pid N` at start.
 
@@ -41,6 +43,22 @@ Ctrl-C, or `kill <the pid it printed>` (SIGTERM). Both stop it cleanly. `--once`
 
 ## A sync service instead
 Dropbox, Syncthing or a similar folder service can do the same job: put only the shared folder on it, never a copy folder (`copy.toml`, `keys/`, the store).
+
+## Git mode
+`REMOTE_SHARED` given as `git:<url>` (any address `git` takes: `git:https://github.com/team/pantry-weekend`, `git:git@github.com:team/pantry-weekend.git`, `git:file:///path/to/bare.git` for tests) makes the bridge talk to a git repository instead of a second folder, so laptops hear each other through GitHub with no shared folder, rsync or ssh. It uses your own git login (the credential helper or ssh key you already use for that repo); an address that holds a login or password (`https://user:token@...`) is refused. Arguments, all required in git mode:
+- `--git-store DIR`: a bare repository the bridge keeps (it makes it; no working folder, hooks off with `core.hooksPath=/dev/null`, the address is never written into it). The bridge also writes `relate-state.json` there.
+- `--home-id ID`: this home's random id (8 to 64 letters, digits, `-`, `_`), made once and kept by the caller. Every commit the bridge pushes names it.
+- `--owner-pub PATH`: the team's owner public key. A slip is written to the folder only after `src/gatekeeper/slipcheck.py` (run with `--python`, default the kit's `.venv/bin/python`, else this Python) says its name's hash matches the file and its signature verifies with this key.
+- `--mine`: as before, the copies on this laptop. `--every` defaults to 5 seconds in git mode.
+
+What it does each round: one `git fetch` of every `relate/*` branch; reads them (below); then, for each of its own copies, builds a tree of that copy's files and, only when that tree differs from the tree on the remote's `relate/<copy>`, force-pushes one orphan commit to `relate/<copy>` (a commit with no parent, replaced each time). Nothing is pushed to any other branch.
+
+- Own branch `relate/<copy>` holds: `<copy>.jsonl`, `joins/<copy>.json`, and every whole slip pair in this folder's `slips/`.
+- Read from every other `relate/X`, by exact name and only from plain files (mode 100644; no link, no executable) under a size cap (`<X>.jsonl` 64 MB, a request 64 KB, a slip 64 KB, a signature 1 KB): `X.jsonl` and `joins/X.json` (the writer's latest replaces the local file, as in the other modes) and `slips/*.toml` with `.toml.sig` (add-only, written after the check above; a pair that fails is skipped and not remembered by name, so the real pair from another branch is still taken). Anything else in a branch (an extra file, a link, a folder, an odd branch name such as `relate/a/b`) is named once in the log and never written. Slips are written before records every round. Nothing is ever deleted locally.
+- The branch of another home: the bridge never force-pushes over a `relate/<copy>` whose last commit names another home id when it has never pushed that branch itself (so a second home cannot take a copy name); it says so in one line.
+- Nothing stops for good. Junk pushed onto your `relate/<copy>` is replaced at your next round (the round is counted in `overwritten_rounds` and `overwritten_by_copy` in `relate-state.json`, and warned every time); a deleted branch is pushed again; an unreachable remote or a refused push (also a force-push refused by a branch or organisation rule) is one plain line in the log, work stays local, and the next round tries again. `--once` exits 1 after such a round.
+- `relate-state.json` (in `--git-store`): `home_id`, `rounds`, `pushes`, `unchanged_skips` (rounds where the trees matched and nothing was pushed), `overwritten_rounds`, `overwritten_by_copy`, `deleted_rounds`, `last_error`.
+- Costs and what the repo's owner should know: `docs/sync.md`, "Git mode". Tests: `tests/test_shared_bridge_git.py` (real git, a local bare repo as the remote; no network).
 
 ## Three or more machines
 One bridge per pair, all from one hub machine, with `--mine` naming the copies on the hub side. Not tested.
