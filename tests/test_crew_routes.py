@@ -230,11 +230,16 @@ def test_the_body_is_checked_before_anything_starts(world, ups, page):
     assert rows(world, "MATCH (r:ResearchRun) RETURN r.id AS id") == []
 
 
-def test_a_start_that_crew_refuses_is_422_with_its_reason_and_writes_nothing(world, ups, page):
+def test_a_start_the_runner_refuses_answers_202_at_once_and_writes_nothing_and_a_page_with_no_person_is_422(world, ups, page):
     ready(world, ups)
     p = page(FULL, claude="/nonexistent/claude")
+    began = time.monotonic()
     status, answer = p.call("POST", "/api/research/crew", {})
-    assert status == 422 and answer["reason"] == refusal_of(world, "--claude", "/nonexistent/claude"), answer
+    assert status == 202 and answer["run"] is None and isinstance(answer["pid"], int) and time.monotonic() - began < 3, answer
+    # the refusal is the runner's own, in its log; the screen showed it beforehand as `crew.why_not`
+    why = refusal_of(world, "--claude", "/nonexistent/claude")
+    wait_for(lambda: not crew.command_of(answer["pid"]), "the runner to give up")
+    assert why in next((world.tmp / "crew").glob("runner-*.log")).read_text()
     nobody = page(person=None)
     status, answer = nobody.call("POST", "/api/research/crew", {})
     assert status == 422 and "--person" in answer["reason"]
@@ -258,11 +263,14 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
     (project / "app.py").write_text("print('hi')\n")
     p = page(slow(FULL, 8), project=project)
     if True:
+        began = time.monotonic()
         status, answer = p.call("POST", "/api/research/crew", {**SMALL, "model": "opus"})
-        assert status == 202 and set(answer) == {"run", "pid"} and answer["run"] and crew.command_of(answer["pid"]), answer
-        run_id = answer["run"]
-        # the route started `crew DIR --detach` for this copy, its person and its project, with only the overrides sent
+        assert status == 202 and set(answer) == {"run", "pid"} and answer["run"] is None and crew.command_of(answer["pid"]), answer
+        assert time.monotonic() - began < 2  # the page server is never held while the run starts
+        # the route started `crew DIR` for this copy, its person and its project, with only the overrides sent
+        wait_for(lambda: list((world.tmp / "crew").glob("researchrun-*/state.json")), "the run's state file")
         state = json.loads((run_folder(world) / "state.json").read_text())
+        run_id = state["run"]
         assert state["run"] == run_id and state["pid"] == answer["pid"] and state["person"] == "maya"
         assert state["rules"] == {"minutes": 2.0, "cap_usd": 5.0, "rounds": 1, "saturation_rounds": 2, "model": "opus"}
         wait_for(lambda: starts(world, "judge"), "the judge's call")

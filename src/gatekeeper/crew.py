@@ -12,6 +12,7 @@ A job process is stopped only by its own process id."""
 import argparse
 import contextlib
 import json
+import math
 import os
 import re
 import shlex
@@ -24,7 +25,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, client, eventstate, hooks, research, saidback, slips
+from . import actions, changes, client, eventstate, hooks, research, saidback, slips
 from .schema import MAX_TEXT
 
 PROMPTS = Path(__file__).resolve().parent / "crew_prompts"
@@ -42,6 +43,17 @@ SENTENCE_MAX = 300
 REASON_MAX = 400
 WHY_MAX = 200
 FAILS_MAX = 2  # calls in a row without the closing JSON line before a job is given up on
+EDITOR_SECONDS = 300.0  # the editor's own time limit: after it the editor is stopped by its process id
+MIN_CALL_USD = 0.01  # the least a call is given; a round that cannot give every active job this does not start
+MIN_ROUND_SECONDS = 10.0  # a round with less of the time box left than this does not start
+
+# The sign-in variables a job must not inherit, so that a crew started from a terminal that holds an API key does not
+# bill that key: the same names `tools/real-session/helper.py` removes (a test compares the two lists; the helper stays
+# standard-library only and is never imported here). Besides these, every CLAUDE_CODE_* name goes except the one kept.
+KEEP_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+AUTH_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_FOUNDRY_API_KEY", "CLAUDECODE",
+              "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
+              "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_GATEWAY")
 
 JOBS = ("rules", "field", "problem", "review-1", "review-2", "judge")
 NEEDS_EVENT = ("rules", "judge")
@@ -67,6 +79,18 @@ MARKS_WORDS = """ "marks" lists your drafted marks: {"thing": "<part or demo ste
 
 class CrewError(Exception):
     """A plain reason the crew cannot go on."""
+
+
+def dropped_names(environ) -> list:
+    """The names to remove from `environ` so the person's own Claude Code login is the only way in."""
+    return sorted({*AUTH_NAMES, *(k for k in environ if k.startswith("CLAUDE_CODE_"))} - {KEEP_ENV})
+
+
+def child_env(environ=None, **extra) -> dict:
+    """The environment of a `claude` call or of the runner: `environ` (default: this process's) without the sign-in names."""
+    environ = os.environ if environ is None else environ
+    env = {k: v for k, v in environ.items() if k not in set(dropped_names(environ))}
+    return {**env, "DO_NOT_TRACK": "1", **extra}
 
 
 def now_iso() -> str:
@@ -115,6 +139,7 @@ def _read(copy_dir, fn):
 _IDEA = "MATCH (i:Idea {id: $i}) RETURN i.title AS title, i.text AS text"
 _VERSIONS = ("MATCH (v:Version)-[:OF]->(:Idea {id: $i}) WHERE NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) } "
              "RETURN v.id AS id, v.sentence AS sentence, v.product AS product, v.at AS at")
+_TOP_PARTS = "MATCH (c:Choice)-[:PART_OF]->(:Version {id: $v}) RETURN DISTINCT c.id AS id"
 _PERSON = "MATCH (p:Person {id: $p}) RETURN p.id AS id"
 _RUN_NOTES = (
     "MATCH (n:ResearchNote)-[:FOUND_IN]->(:ResearchRun {id: $r}) OPTIONAL MATCH (a:Agent)-[:NOTED]->(n) "
@@ -125,7 +150,8 @@ _RUN_NOTES = (
 
 
 def read_context(reader, idea=None) -> dict:
-    """The idea's current version, its live parts, the signed event (or None) and the demo's steps."""
+    """The idea's current version, its live parts (`top_parts`: the ids of those that are PART_OF the version itself),
+    the signed event (or None) and the demo's steps."""
     from . import demo, demostate, event
     try:
         idea_id = eventstate.resolve_idea(reader, idea)
@@ -141,6 +167,7 @@ def read_context(reader, idea=None) -> dict:
     version = max(versions, key=lambda r: (r["at"] or "", r["id"]))
     parts = [{"id": r["id"], "title": r["title"]} for r in reader(eventstate.LIVE_PARTS, {"i": idea_id})
              if version["id"] in r["live_under"]]
+    top = {r["id"] for r in reader(_TOP_PARTS, {"v": version["id"]})}
     current = demo.pick_current(reader(event.CURRENT_EVENTS))
     ev = eventstate.read_event(reader, current) if current else None
     demo_id = demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": idea_id}))
@@ -151,7 +178,7 @@ def read_context(reader, idea=None) -> dict:
             steps.append({"id": r["id"], "title": r["text"]})
     return {"idea": {"id": idea_id, "title": row["title"], "text": row["text"] or ""},
             "version": {"id": version["id"], "sentence": version["sentence"], "product": version["product"] or ""},
-            "parts": parts, "event": ev, "steps": steps}
+            "parts": parts, "top_parts": [p["id"] for p in parts if p["id"] in top], "event": ev, "steps": steps}
 
 
 def read_run_notes(reader, run_id: str) -> dict:
@@ -269,6 +296,8 @@ def _id_list(value, allowed: set, at_least_one: bool = False):
 
 
 def valid_suggestion(s, part_ids: set, note_ids: set) -> dict | None:
+    """A suggestion whose parts to drop are in `part_ids` (the version's own top-level parts: a signed change drops
+    those) and whose notes are in `note_ids`; at most `changes.MAX_BASED_ON` notes are kept."""
     if not isinstance(s, dict):
         return None
     sentence, reason = clean(s.get("sentence")), clean(s.get("reason"))
@@ -278,7 +307,7 @@ def valid_suggestion(s, part_ids: set, note_ids: set) -> dict | None:
     based = _id_list(s.get("based_on"), note_ids, at_least_one=True)
     if goes is None or based is None:
         return None
-    return {"sentence": sentence, "reason": reason, "goes": goes, "based_on": based}
+    return {"sentence": sentence, "reason": reason, "goes": goes, "based_on": based[:changes.MAX_BASED_ON]}
 
 
 def valid_mark(m, ctx: dict) -> dict | None:
@@ -302,7 +331,7 @@ def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: 
     text's last line. `editor` is None when the editor gave nothing usable."""
     dropped = 0
     obj = editor if isinstance(editor, dict) else {}
-    part_ids, note_ids = {p["id"] for p in ctx["parts"]}, set(notes)
+    part_ids, note_ids = set(ctx["top_parts"]), set(notes)
     raw = obj.get("suggestions") if isinstance(obj.get("suggestions"), list) else []
     good = [s for s in (valid_suggestion(s, part_ids, note_ids) for s in raw) if s]
     dropped += len(raw) - len(good)
@@ -340,7 +369,8 @@ def quote(x) -> str:
 
 def wrapper_text(copy_dir, run_id: str, session: str, sub: str, job: str) -> str:
     """The small program a job runs to save a note (`./note`) or to add links (`./note-link`): the hooks'
-    own command with the copy, the run and the job's session filled in. `./note` also takes
+    own command with the copy, the run and the job's session filled in (after the job's own arguments, so they
+    cannot be overridden). `./note` also takes
     `--argument TEXT`: the text is kept in the job's folder and given to the command as its source."""
     src = Path(hooks.__file__).resolve().parents[1]
     env = [f"PYTHONPATH={quote(src)}", "DO_NOT_TRACK=1"]
@@ -348,6 +378,7 @@ def wrapper_text(copy_dir, run_id: str, session: str, sub: str, job: str) -> str
         from .pagedata import relate_program
         env.append(f"RELATE_PROGRAM={quote(relate_program())}")
     run = f" --run {quote(run_id)}" if sub == "note" else ""
+    # the fixed flags come after the job's own arguments: argparse keeps the last, so a job cannot override them
     head = ['#!/bin/sh', 'here=$(cd "$(dirname "$0")" && pwd)']
     if sub == "note":
         head += [
@@ -362,8 +393,8 @@ def wrapper_text(copy_dir, run_id: str, session: str, sub: str, job: str) -> str
             '  printf \'%s\' "$text" > "$file"',
             f'  set -- "$@" --text-file "$file" --address {quote("crew:" + job)}',
             'fi']
-    head.append(f'exec env {" ".join(env)} {quote(sys.executable)} -m {hooks.MODULE} {sub} --copy {quote(copy_dir)}'
-                f'{run} --session {quote(session)} --folder "$here" "$@"')
+    head.append(f'exec env {" ".join(env)} {quote(sys.executable)} -m {hooks.MODULE} {sub} "$@" --copy {quote(copy_dir)}'
+                f'{run} --session {quote(session)} --folder "$here"')
     return "\n".join(head) + "\n"
 
 
@@ -417,6 +448,15 @@ def render_prompt(job: str, round_no: int, rounds: int, ctx: dict, pages: dict, 
     return f"Job: {job}\nRound: {round_no} of {rounds}\n\n{body}"
 
 
+def split_budget(left: float, calls: int) -> float:
+    """What each of `calls` calls may spend of `left` dollars: an equal share rounded down to the cent, so the
+    shares never add up to more than `left`. 0.0 when a share would be under MIN_CALL_USD."""
+    if calls < 1:
+        return 0.0
+    share = math.floor(max(left, 0.0) / calls * 100 + 1e-9) / 100
+    return share if share >= MIN_CALL_USD else 0.0
+
+
 def stop_processes(procs, kill_after: float = KILL_AFTER) -> None:
     """Stop each process by its own process id: SIGTERM, then SIGKILL for any still running after
     `kill_after` seconds. Never by name."""
@@ -439,17 +479,21 @@ def stop_processes(procs, kill_after: float = KILL_AFTER) -> None:
 
 
 def tools_argv(claude: str, prompt: str, *, model: str, session: str, resume: bool, budget: float | None,
-               add_dir: str | None = None, read_only: bool = False) -> list[str]:
+               add_dir: str | None = None, read_only: bool = False, settings: str | None = None) -> list[str]:
     """`claude -p` with only the tools a job may use. A tool that is not allowed is refused without a prompt
-    (`--permission-mode dontAsk`, `--permission-prompts none`); the permission checks are never bypassed."""
+    (`--permission-mode dontAsk`, `--permission-prompts none`); the permission checks are never bypassed.
+    `--restricted` confines the file tools (Read, Grep, Glob) to the call's working directory and `add_dir`, and makes
+    Claude Code ignore the folder's settings files, so a job's hooks come in through `--settings` (`settings`)."""
     allowed = ["Read"] if read_only else ["WebSearch", "WebFetch", "Read", "Grep", "Glob", "Bash(./note *)", "Bash(./note-link *)"]
     tools = "Read" if read_only else "WebSearch,WebFetch,Read,Grep,Glob,Bash"
     argv = [*shlex.split(claude), "-p", prompt, "--model", model, "--max-turns", str(EDITOR_TURNS if read_only else MAX_TURNS)]
     if budget is not None:
         argv += ["--max-budget-usd", f"{budget:.2f}"]
     argv += (["--no-session-persistence"] if read_only else (["--resume", session] if resume else ["--session-id", session]))
-    argv += ["--output-format", "stream-json", "--verbose", "--setting-sources", "local,project", "--strict-mcp-config",
+    argv += ["--output-format", "stream-json", "--verbose", "--restricted", "--strict-mcp-config",
              "--disable-slash-commands", "--tools", tools, "--permission-mode", "dontAsk", "--permission-prompts", "none"]
+    if settings:
+        argv += ["--settings", settings]
     if add_dir:
         argv += ["--add-dir", add_dir]
     argv += ["--allowedTools", *allowed]
@@ -471,7 +515,7 @@ class Call:
         with open(self.log, "w", encoding="utf-8") as err:
             self.proc = subprocess.Popen(self.argv, cwd=self.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                          stderr=err, text=True, encoding="utf-8", errors="replace",
-                                         env={**os.environ, "DO_NOT_TRACK": "1"})
+                                         env=child_env())
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
 
@@ -582,14 +626,14 @@ def running_run(copy: Path) -> tuple[Path, dict] | None:
 def check_claude(claude: str) -> None:
     cmd = shlex.split(claude)
     try:
-        out = subprocess.run([*cmd, "--version"], capture_output=True, text=True, timeout=60)
+        out = subprocess.run([*cmd, "--version"], capture_output=True, text=True, timeout=60, env=child_env())
     except (OSError, subprocess.SubprocessError):
         out = None
     if out is None or out.returncode != 0:
         raise CrewError("`claude` is not installed or does not run (`claude --version` failed), so the crew has nothing to "
                         "work with; install Claude Code and log in, then run this again")
     try:
-        status = json.loads(subprocess.run([*cmd, "auth", "status"], capture_output=True, text=True, timeout=60).stdout)
+        status = json.loads(subprocess.run([*cmd, "auth", "status"], capture_output=True, text=True, timeout=60, env=child_env()).stdout)
     except (OSError, subprocess.SubprocessError, ValueError):
         status = {}
     if not isinstance(status, dict) or status.get("loggedIn") is not True:
@@ -742,6 +786,18 @@ class Runner:
         for link, target in (("RUN_OF", ctx["idea"]["id"]), ("RUN_OF", ctx["version"]["id"]), ("STARTED_BY", person_id)):
             self.submit({"action": "add_link", "link": link, "from_id": self.run_id, "to_id": target}, f"{link} link of the run")
 
+    def register_agents(self) -> None:
+        """Each job's Agent is made here, before its job starts: its id is the one the job's hooks work out from its
+        session, its tool is `research.CREW_TOOL`, and it WORKS_FOR the person. The record-mode hooks then find it
+        taken, so a crew job is never counted as a helper that has not heard."""
+        person_id = hooks.named_id(self.copy, "Person", self.plan["person"])
+        for j in self.jobs:
+            agent = hooks.agent_item_id(self.plan["name"], j.session, "")
+            self.submit({"action": "add_item", "kind": "Agent", "item_id": agent,
+                         "fields": {"name": f"crew {j.name}", "tool": research.CREW_TOOL}}, f"Agent of the job {j.name}")
+            self.submit({"action": "add_link", "link": "WORKS_FOR", "from_id": agent, "to_id": person_id},
+                        f"WORKS_FOR link of the job {j.name}")
+
     def make_folders(self) -> None:
         self.dir = runs_dir(self.copy) / self.run_id
         pages = {}
@@ -786,17 +842,16 @@ class Runner:
         if self.cost >= self.rules["cap_usd"]:
             self.set_reason(USAGE_CAP)
 
-    def start_call(self, j: Job) -> None:
+    def start_call(self, j: Job, budget: float) -> None:
         j.round += 1
         titles = [n["title"] for n in self.notes.values() if n["adder"] == hooks.agent_item_id(self.plan["name"], j.session)]
         prompt = render_prompt(j.name, j.round, self.rules["rounds"], self.ctx, self.pages_for(j), j.checklist, j.done, titles)
         (self.dir / j.name / "prompts").mkdir(exist_ok=True)
         (self.dir / j.name / "prompts" / f"round-{j.round}.md").write_text(prompt, encoding="utf-8")
-        running = max(1, sum(1 for x in self.jobs if not x.sits_out))
-        budget = max(0.05, (self.rules["cap_usd"] - self.cost) / running)
         project = self.opts.get("project")
         argv = tools_argv(self.opts["claude"], prompt, model=self.rules["model"], session=j.session, resume=j.round > 1, budget=budget,
-                          add_dir=str(project) if j.name == "judge" and project else None)
+                          add_dir=str(project) if j.name == "judge" and project else None,
+                          settings=str(self.dir / j.name / hooks.SETTINGS))
         j.call = Call(argv, self.dir / j.name, self.dir / j.name / "transcripts" / f"round-{j.round}.jsonl",
                       self.dir / j.name / f"round-{j.round}.stderr")
         j.call.start()
@@ -820,8 +875,9 @@ class Runner:
 
     def run_round(self) -> None:
         active = [j for j in self.jobs if not j.sits_out]
+        budget = split_budget(self.rules["cap_usd"] - self.cost, len(active))  # in total never more than what is left
         for j in active:
-            self.start_call(j)
+            self.start_call(j, budget)
         self.publish()
         pending = list(active)
         end = self.t0 + self.rules["minutes"] * 60
@@ -856,14 +912,22 @@ class Runner:
         self.links = now
 
     def decide(self) -> None:
+        """Whether another round starts: says why not (the stop rules, in the order they are told) or leaves
+        `reason` empty. A round the time box or the cap would end at once is not started."""
         if self.reason:
             return
+        active = sum(1 for j in self.jobs if not j.sits_out)
         if all(j.sits_out for j in self.jobs):
             self.set_reason(CHECKLISTS_DONE if all(j.status == "done" for j in self.jobs) else NO_JOB_LEFT)
         elif self.quiet >= SATURATION_ROUNDS:
             self.set_reason(SATURATION)
         elif self.round >= self.rules["rounds"]:
             self.set_reason(ROUND_LIMIT)
+        elif self.t0 + self.rules["minutes"] * 60 - time.monotonic() < min(MIN_ROUND_SECONDS, self.rules["minutes"] * 30):
+            # less than MIN_ROUND_SECONDS (or half a time box shorter than that) left: the box would end the round at once
+            self.set_reason(TIME_BOX)
+        elif split_budget(self.rules["cap_usd"] - self.cost, active) == 0.0:
+            self.set_reason(USAGE_CAP)
 
     # -- the report
     def write_report(self) -> str | None:
@@ -876,7 +940,7 @@ class Runner:
         data = {"idea": self.ctx["idea"], "version": self.ctx["version"], "parts": self.ctx["parts"], "demo_steps": self.ctx["steps"],
                 "event": ev and {"name": ev["name"], "deadline": ev["deadline_words"] or ev["deadline"], "scoring_lines": ev["lines"],
                                  "required_items": ev["items"]},
-                "stopped_by": self.reason, "rounds_run": self.round,
+                "top_level_parts": self.ctx["top_parts"], "stopped_by": self.reason, "rounds_run": self.round,
                 "notes": [{"id": n["id"], "job": jobs_of.get(n["adder"], "?"), "title": n["title"], "summary": n["summary"],
                            "address": n["address"], "links": [{"stance": s, "id": i, "name": name} for s, i, name in n["links"]]}
                           for n in notes.values()],
@@ -885,14 +949,19 @@ class Runner:
         prompt = (PROMPTS / "editor.md").read_text(encoding="utf-8").replace("{{STOPPED}}", str(self.reason)).replace(
             "{{INPUT_FILE}}", str(input_path))
         prompt = f"Job: editor\nRound: 1 of 1\n\n{prompt}"
-        argv = tools_argv(self.opts["claude"], prompt, model=self.rules["model"], session="", resume=False, budget=None, read_only=True)
+        left = max(self.rules["cap_usd"] - self.cost, MIN_CALL_USD)
+        argv = tools_argv(self.opts["claude"], prompt, model=self.rules["model"], session="", resume=False, budget=left, read_only=True)
         call = Call(argv, input_path.parent, input_path.parent / "transcript.jsonl", input_path.parent / "stderr")
         editor, stops_before = None, self.stops
+        limit = time.monotonic() + self.opts.get("editor_seconds", EDITOR_SECONDS)
         try:
             call.start()
             while not call.finished():
                 if self.stops > stops_before:
                     break  # a stop while the editor is writing: give up on it
+                if time.monotonic() >= limit:
+                    self.state.update(lambda d: d.update(editor_timed_out=True))  # stopped by its pid below
+                    break
                 time.sleep(POLL)
             if not call.finished():
                 stop_processes([call.proc], KILL_AFTER)
@@ -925,6 +994,8 @@ class Runner:
         print(f"crew run {self.run_id}: {len(self.jobs)} jobs ({', '.join(j.name for j in self.jobs)}); folder {self.dir}", flush=True)
         error = None
         try:
+            self.register_agents()
+            self.decide()  # a time box or a cap too small for even one round
             while not self.reason:
                 self.round += 1
                 self.run_round()
@@ -993,7 +1064,8 @@ def stop_run(copy: Path) -> int:
 def detach(args, copy: Path) -> int:
     """Start the runner in the background and print its process id. Refusals are printed here first."""
     argv = [sys.executable, "-m", "gatekeeper", "crew", args.dir, "--minutes", f"{args.minutes:g}", "--cap-usd", f"{args.cap_usd:g}",
-            "--rounds", str(args.rounds), "--model", args.model, "--claude", args.claude]
+            "--rounds", str(args.rounds), "--model", args.model, "--claude", args.claude,
+            "--editor-seconds", f"{args.editor_seconds:g}"]
     for flag, value in (("--idea", args.idea), ("--person", args.person), ("--project", args.project),
                         ("--jobs", ",".join(args.jobs) if args.jobs else None)):
         if value:
@@ -1002,7 +1074,7 @@ def detach(args, copy: Path) -> int:
     logs.mkdir(parents=True, exist_ok=True)
     log = logs / f"runner-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log"
     src = str(Path(__file__).resolve().parents[1])
-    env = {**os.environ, "PYTHONPATH": src + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")}
+    env = child_env(PYTHONPATH=src + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else ""))
     with open(log, "w", encoding="utf-8") as out:
         child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, env=env)
     end = time.monotonic() + 120
@@ -1037,7 +1109,7 @@ def run(args) -> int:
         raise CrewError("--rounds must be at least 1")
     opts = {"idea": args.idea, "person": args.person, "minutes": args.minutes, "cap_usd": args.cap_usd, "rounds": args.rounds,
             "model": args.model, "jobs": args.jobs, "project": args.project, "claude": args.claude,
-            "standin": "crew_standin" in args.claude}
+            "standin": "crew_standin" in args.claude, "editor_seconds": args.editor_seconds}
     if args.project and not Path(args.project).is_dir():
         raise CrewError(f"the project folder {args.project} is not a folder")
     plan = preflight(args.dir, opts)
@@ -1056,6 +1128,8 @@ def add_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--jobs", type=lambda s: [x for x in s.split(",") if x], metavar="a,b,...", help="only these jobs: " + ", ".join(JOBS))
     p.add_argument("--project", metavar="FOLDER", help="the project's folder, which the judge may read (read-only)")
+    p.add_argument("--editor-seconds", type=float, default=EDITOR_SECONDS, metavar="N",
+                   help=f"the editor's time limit; after it the editor is stopped by its process id (default {EDITOR_SECONDS:g})")
     p.add_argument("--claude", default="claude", metavar="CMD")
     p.add_argument("--detach", action="store_true", help="run in the background and print its process id")
     p.add_argument("--stop", action="store_true", help="stop this copy's running crew run, by the stop rule")

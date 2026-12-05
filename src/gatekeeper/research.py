@@ -22,6 +22,7 @@ from . import actions, client, eventtext, hooks, saidback
 TITLE_MAX = 100
 SUMMARY_MAX = 300
 ADDRESS_MAX = 500
+CREW_TOOL = "crew"  # the tool recorded on a crew job's Agent (docs/crew.md)
 SUPPORTS_MAX = 20  # the most links to what a note is about, of all three stances together
 
 # the three stances of a note's link to what it is about, and what it may be about, in the order
