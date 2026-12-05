@@ -18,3 +18,7 @@ demo/store/graph/**/.cypherlite.writer
 # the real session's committed store: the same rule as the example's
 !demo/store/real/graph/.relate/
 demo/store/real/graph/**/.cypherlite.writer
+
+# the desktop app: its installed packages and its built app
+desktop/node_modules/
+desktop/out/

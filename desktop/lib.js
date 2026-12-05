@@ -1,0 +1,84 @@
+'use strict';
+// The pure parts of the app: no Electron, no files. node --test covers them.
+const path = require('node:path');
+
+const FIRST_PORT = 8800;
+const LAST_PORT = 8999;
+const NEVER_PORT = 8770; // the live copy's page server
+const REFUSED_SWITCHES = ['--remote-debugging-port', '--remote-debugging-pipe', '--inspect', '--inspect-brk', '--inspect-port'];
+
+// The first port from 8800 up that `isFree` (async, port -> boolean) accepts; never 8770.
+async function firstFreePort(isFree, first = FIRST_PORT, last = LAST_PORT) {
+  for (let port = first; port <= last; port++) {
+    if (port === NEVER_PORT) continue;
+    if (await isFree(port)) return port;
+  }
+  throw new Error(`no free port from ${first} to ${last}`);
+}
+
+// The refused switch found in the command line, or null. `--inspect=9229` counts as `--inspect`.
+function refusedSwitch(argv) {
+  for (const arg of argv) {
+    const name = String(arg).split('=')[0];
+    if (REFUSED_SWITCHES.includes(name)) return name;
+  }
+  return null;
+}
+
+// The repo's stop rule: the pid of a leftover page server, or null. `record` is what the app
+// wrote ({pid, port, copy}); `commandOf(pid)` is `ps -p PID -o command=` (null when gone).
+function leftoverPid(record, commandOf) {
+  if (!record || !Number.isInteger(record.pid) || record.pid <= 0) return null;
+  if (typeof record.copy !== 'string' || !Number.isInteger(record.port)) return null;
+  const cmd = commandOf(record.pid);
+  if (!cmd) return null;
+  return cmd.includes(`gatekeeper.pageserver ${record.copy} --port ${record.port}`) ? record.pid : null;
+}
+
+// What to do with an address the window is asked to go to. `port` is the page server's port, or
+// null while a bundled page shows. 'allow' stays in the window, 'external' goes to the default
+// browser, 'deny' goes nowhere.
+function classifyNavigation(url, port) {
+  let u;
+  try { u = new URL(url); } catch { return 'deny'; }
+  if (port != null && u.protocol === 'http:' && u.hostname === 'localhost' && u.port === String(port)) return 'allow';
+  if (u.protocol === 'http:' || u.protocol === 'https:') return 'external';
+  return 'deny';
+}
+
+// Which team copy a pick page link chose: the link is `...pick.html#pick=N`.
+function pickFromUrl(url, count) {
+  const m = /#pick=(\d+)$/.exec(String(url));
+  if (!m) return null;
+  const i = Number(m[1]);
+  return i >= 0 && i < count ? i : null;
+}
+
+// What the window shows first. `homes` is what `gatekeeper.desktop homes` printed, `remembered`
+// the copy_dir picked last time (or null).
+function chooseHome(homes, remembered) {
+  if (!Array.isArray(homes) || homes.length === 0) return { kind: 'none' };
+  if (homes.length === 1) return { kind: 'one', home: homes[0] };
+  const kept = homes.find((h) => h.copy_dir === remembered);
+  return kept ? { kind: 'one', home: kept } : { kind: 'pick' };
+}
+
+function windowTitle(productName, project) {
+  const folder = project ? path.basename(project) : '';
+  return folder ? `${productName} — ${folder}` : productName;
+}
+
+// The app's data folder, from the home folder given (os.homedir(), which follows HOME).
+function dataDir(homedir, productName) {
+  return path.join(homedir, 'Library', 'Application Support', `${productName}-desktop`);
+}
+
+// The product name from the text of src/gatekeeper/name.py.
+function productNameFrom(text) {
+  const m = /^PRODUCT_NAME\s*=\s*"([^"\\\n]+)"\s*$/m.exec(text);
+  if (!m) throw new Error('PRODUCT_NAME not found in name.py');
+  return m[1];
+}
+
+module.exports = { FIRST_PORT, NEVER_PORT, REFUSED_SWITCHES, firstFreePort, refusedSwitch, leftoverPid,
+  classifyNavigation, pickFromUrl, chooseHome, windowTitle, dataDir, productNameFrom };
