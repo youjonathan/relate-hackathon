@@ -350,5 +350,21 @@ def test_the_signed_bytes_are_domain_separated_and_the_check_is_exact():
     assert githubkeys.signature_problem(text, bare, statement) is not None
     other = new_ssh_key()[1]
     assert githubkeys.signature_problem(other, sig, statement) is not None
-    for bad in ("", "AAAA", sig + "=", sig[:-1], sig.replace("-", "+")):
+    for bad in ("", "AAAA", sig + "=", sig[:-1], "+" + sig[1:]):
         assert githubkeys.signature_problem(text, bad, statement) is not None
+
+
+# ---- nothing else calls GitHub -----------------------------------------------------------------
+
+def test_the_gatekeeper_up_sync_replay_and_saved_sessions_never_call_github():
+    from pathlib import Path
+    src = Path(githubkeys.__file__).parent
+    network = ("read_user", "read_relate_keys", "check_repo_access", "gh_token", "api_base",
+               "api.github.com", "RELATE_GITHUB_API")
+    never = ("gatekeeper.py", "always_on.py", "sync.py", "session.py", "store.py", "copy.py",
+             "slips.py", "records.py", "actions.py", "tampered.py", "client.py", "ledger.py",
+             "changes.py", "demo.py", "clashes.py", "kindsupgrade.py")
+    for name in never:
+        text = (src / name).read_text(encoding="utf-8")
+        for word in network:
+            assert word not in text, (name, word)

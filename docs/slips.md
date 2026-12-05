@@ -29,7 +29,7 @@ copy = "laptop"
 
 The `key` text is what `keys.save_public_key` writes, without the newline. The owner's signature covers the exact bytes, so the key and copy lines are signed too: edit them after signing and the slip is refused. A loaded slip exposes `key` (the public key) and `key_id` (its short fingerprint), both `None` when the slip has no key line. A key that is not base64 or not 32 bytes rejects the whole slip.
 
-Only eight keys are allowed: `helper` (lowercase name, letters, digits, hyphens), `version` (whole number, 1 or more), `allow` (list of strings) and, optionally, `key`, `copy` and the three person lines (next section). Any other key, a missing required key or a wrong type rejects the whole slip. No slip line can name the gatekeeper's own kinds and links (Helper, Slip, SlipLine, Refusal; see `docs/refusals.md`): they are not in the kinds the grammar checks against.
+Only eleven keys are allowed: `helper` (lowercase name, letters, digits, hyphens), `version` (whole number, 1 or more), `allow` (list of strings) and, optionally, `key`, `copy`, the three passkey lines (next section) and the three GitHub lines (the section after). Any other key, a missing required key or a wrong type rejects the whole slip. No slip line can name the gatekeeper's own kinds and links (Helper, Slip, SlipLine, Refusal; see `docs/refusals.md`): they are not in the kinds the grammar checks against.
 
 ## A person's slip
 A slip for a person carries three more top-level lines, all together or none:
@@ -46,7 +46,23 @@ origin = "http://localhost:8765"
 - A slip with `passkey` must also carry `key` and `copy`: the carrier key (the person's gatekeeper-side signing key, as for a helper) and the laptop the person signs on. Without them the slip is refused.
 - A missing line, a wrong type or a malformed value rejects the whole slip with a plain reason.
 
-A loaded slip exposes `passkey`, `credential`, `origin`, `passkey_fingerprint` (`passkeys.key_fingerprint`, four groups of four hex characters) and `is_person` (true when the slip carries a passkey); all are `None` or false on a helper's slip. A newer slip that changes `key` stops older records verifying (the signature check uses the newest slip's key). A newer slip that changes `passkey`, `credential` or `origin` does not stop a person's earlier changes replaying: on replay each is checked against any owner-signed slip of the person this copy holds whose passkey, credential and origin match it. A new change arriving from another copy is checked against the person's newest slip.
+A loaded slip exposes `passkey`, `credential`, `origin`, `passkey_fingerprint` (`passkeys.key_fingerprint`, four groups of four hex characters) and `is_person` (true when the slip carries a passkey or, below, a GitHub key); all are `None` or false on a helper's slip. A newer slip that changes `key` stops older records verifying (the signature check uses the newest slip's key). A newer slip that changes `passkey`, `credential` or `origin` does not stop a person's earlier changes replaying: on replay each is checked against any owner-signed slip of the person this copy holds whose passkey, credential and origin match it. A new change arriving from another copy is checked against the person's newest slip.
+
+## A person's slip, GitHub form
+A person who signs with a key registered on their GitHub account (`docs/github-signin.md`) has three lines in place of the passkey's, all together or none:
+
+```toml
+github = "maya-gh"
+github_id = "4242"
+github_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI..."
+```
+
+- `github` is a GitHub login: 1 to 39 letters, digits and single hyphens, not starting or ending with a hyphen. Logins compare without regard to case (`Slip.is_login`).
+- `github_id` is the account's number: digits, no leading zero, at most 20.
+- `github_key` is `ssh-ed25519`, one space and the base64 of SSH's wire form of a 32-byte Ed25519 key, with no comment. Any other text rejects the slip.
+- Always with `key` and `copy` (the carrier key and the laptop the person signs on), and never with `passkey`, `credential` or `origin`.
+- A loaded slip exposes `github`, `github_id`, `github_key`, `github_fingerprint` (the first 16 hex characters of the SHA-256 of the raw 32-byte key, four groups of four), `form` (`"passkey"` or `"github"`; `None` for a helper's slip) and `is_person` (true for both forms).
+- `person-slip DIR NAME --github LOGIN [--key-fingerprint FP] [--repo OWNER/REPO] OUT` writes one, and the next version of an existing person's slip with the same `key` and `copy` when NAME already has a carrier key in the copy (the switch of a passkey person: switch only after every copy shows NAME's last passkey change). It reads GitHub and asks the owner to compare the key's fingerprint by voice, video or in person. `slips.github_slip_text` writes the text, which allows the space in the key. `slip-sign` prints the login and the key's fingerprint for such a slip.
 
 ### Admitting a person
 `person-slip DIR NAME --passkey=B64URL --credential=B64URL --origin ORIGIN OUT` (or `--from FILE`, a JSON file holding exactly `passkey`, `credential` and `origin` as text, instead of the three options; write the two ids with `=` because base64url can start with `-`) checks the lines, makes a carrier key for NAME in copy DIR's `keys/` (as for a helper) and writes the unsigned slip to OUT: `helper = NAME`, `version = 1`, the `key`, `copy`, `passkey`, `credential` and `origin` lines and an `allow` list of only what a person adds beside a signed change: `add Choice (text, title)` and `link Choice NEEDS Choice`. It prints the passkey's fingerprint and the next two steps: `slip-sign` (with the copy's kinds file), then `slip-install` on every copy. `person-slip` runs once, on the person's own laptop's copy. It refuses a name that is not a lowercase name, a bad passkey line, a slip the copy's kinds cannot hold (the shop's kinds have no Choice), an OUT that exists and a NAME that already has a key; a refusal leaves no key behind.
