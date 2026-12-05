@@ -1,13 +1,21 @@
-"""Run the whole test suite on Modal, in parallel groups of test files.
+"""Run the whole test suite on Modal, as parts of parallel groups of test files, each part under the CPU-minute limit.
 
-    /opt/miniconda3/bin/modal run checks/modal_tests.py                  # the real run
-    /opt/miniconda3/bin/modal run checks/modal_tests.py --estimate-only  # print the size estimate, run nothing
+    /opt/miniconda3/bin/modal run checks/modal_tests.py                  # the real run: every part, one after another
+    /opt/miniconda3/bin/modal run checks/modal_tests.py --estimate-only  # print the split and each part's estimate, run nothing
+    /opt/miniconda3/bin/modal run checks/modal_tests.py --part 2         # run only part 2 of that same split
+    /opt/miniconda3/bin/modal run checks/modal_tests.py --groups 3       # fix the containers per part (default: the count with the lowest estimate)
+
+The test files are split into the fewest parts whose estimates each stay at or under 60 CPU-minutes (containers x 2 CPUs x
+the slowest group's seconds plus setup), balanced by how long each file took last time. The split depends only on the
+files and `checks/modal_timings.json`, so `--part 1` and `--part 2` on two machines cover every file once. Each part is
+checked against the limit on its own before anything runs; a part that cannot fit stops the run with the reason.
 
 Each group gets its own container (Debian, Python 3.12, 2 CPUs, 2 GB), holding the repo's tracked files only
 (`git ls-files`: no .venv, .tools, .git, or anything git ignores). The container runs `./setup`, so the real
-Linux `relate` program is downloaded and checked, then pytest on the group's files. The files are split by how
-long each took last time (`checks/modal_timings.json`, rewritten after each run). The output goes to
-`checks/output/full-suite-modal-<UTC date and time>.txt`.
+Linux `relate` program is downloaded and checked, then pytest on the group's files. The timings file is rewritten
+after each part. One output file covers the whole run (each part's estimate and reserved CPU-minutes, every group's
+line, one Totals line, the commit tested): `checks/output/full-suite-modal-<UTC date and time>.txt`. A `--part K` run
+says so in its output, its Totals cover that part only, and its file name ends `-part-K`.
 
 Uses only the signed-in Modal client; no token is read, printed or written here.
 """
@@ -28,7 +36,6 @@ TIMINGS = REPO / "checks" / "modal_timings.json"
 OUTPUT = REPO / "checks" / "output"
 CPUS = 2
 MEMORY_MB = 2048
-DEFAULT_GROUPS = 6
 SETUP_GUESS_SECONDS = 90    # ./setup in a container: the venv, the pinned packages, the relate download
 BUDGET_CPU_MINUTES = 60     # the estimate may not pass this without a stop and a report
 
@@ -130,65 +137,121 @@ def split(files, timings, n):
         g = min(groups, key=lambda g: g[0])
         g[0] += weight[f]
         g[1].append(f)
-    return [(round(w, 1), fs) for w, fs in groups if fs]
+    return [(round(w, 1), sorted(fs)) for w, fs in groups if fs]
 
 
-@app.local_entrypoint()
-def main(groups: int = DEFAULT_GROUPS, estimate_only: bool = False):
-    files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
-    timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
-    plan = split(files, timings, groups)
+def estimate_cpu_minutes(plan):
+    """Containers x CPUs x (slowest group's seconds + setup), in CPU-minutes, for a `split` result."""
     slowest = max(w for w, _ in plan)
-    minutes = (slowest + SETUP_GUESS_SECONDS) / 60
-    estimate = len(plan) * CPUS * minutes
-    print(f"{len(files)} test files in {len(plan)} groups; slowest group about {slowest:.0f} s of tests "
-          f"(from {TIMINGS.name}) plus about {SETUP_GUESS_SECONDS} s of setup")
-    print(f"estimate: {len(plan)} containers x {CPUS} CPUs x {minutes:.1f} min = {estimate:.0f} CPU-minutes "
-          f"(stop above {BUDGET_CPU_MINUTES})")
-    if estimate > BUDGET_CPU_MINUTES:
-        sys.exit("estimate is over the budget: stopping, nothing was run")
-    if estimate_only:
-        return
+    return len(plan) * CPUS * (slowest + SETUP_GUESS_SECONDS) / 60
 
+
+def best_groups(files, timings, groups=None):
+    """The plan for one part: `groups` containers if fixed, else the container count with the lowest estimate."""
+    if groups:
+        plan = split(files, timings, groups)
+        return plan, estimate_cpu_minutes(plan)
+    options = [(estimate_cpu_minutes(p), n, p) for n in range(1, len(files) + 1) for p in [split(files, timings, n)]]
+    estimate, _, plan = min(options, key=lambda o: (o[0], o[1]))
+    return plan, estimate
+
+
+def split_parts(files, timings, groups=None, budget=BUDGET_CPU_MINUTES):
+    """The fewest parts whose estimates each stay at or under `budget`: a list of (estimate, plan) per part.
+    Deterministic for a given set of files and timings. Raises ValueError if even one file per part is too big."""
+    for k in range(1, len(files) + 1):
+        parts = []
+        for _, part_files in split(files, timings, k):
+            plan, estimate = best_groups(part_files, timings, groups)
+            parts.append((estimate, plan))
+        if all(e <= budget for e, _ in parts):
+            return parts
+    worst = max(best_groups([f], timings, groups)[1] for f in files)
+    raise ValueError(f"a single test file alone is estimated at {worst:.0f} CPU-minutes, over the {budget}: "
+                     "no split can fit")
+
+
+def _commit_info():
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
     changed = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO,
                              capture_output=True, text=True).stdout.strip()
+    return commit, changed
+
+
+@app.local_entrypoint()
+def main(groups: int = 0, part: int = 0, estimate_only: bool = False):
+    files = sorted(f"tests/{p.name}" for p in (REPO / "tests").glob("test_*.py"))
+    timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
+    try:
+        parts = split_parts(files, timings, groups or None)
+    except ValueError as e:
+        sys.exit(f"{e}: stopping, nothing was run")
+    n_parts = len(parts)
+    if part and not 1 <= part <= n_parts:
+        sys.exit(f"--part {part} is not in 1 to {n_parts}: stopping, nothing was run")
+    print(f"{len(files)} test files split into {n_parts} part{'s' if n_parts != 1 else ''}, each under "
+          f"{BUDGET_CPU_MINUTES} CPU-minutes (setup guessed at {SETUP_GUESS_SECONDS} s; test seconds from {TIMINGS.name})")
+    for i, (estimate, plan) in enumerate(parts, 1):
+        slowest = max(w for w, _ in plan)
+        print(f"part {i} of {n_parts}: {sum(len(fs) for _, fs in plan)} files; estimate {len(plan)} containers x {CPUS} "
+              f"CPUs x {(slowest + SETUP_GUESS_SECONDS) / 60:.1f} min = {estimate:.0f} CPU-minutes "
+              f"(stop above {BUDGET_CPU_MINUTES})")
+    if estimate_only:
+        return
+    chosen = [(i, e, p) for i, (e, p) in enumerate(parts, 1) if not part or i == part]
+
+    commit, changed = _commit_info()
     stamp = datetime.datetime.now(datetime.timezone.utc)
     started = time.time()
-    results = list(run_group.starmap([(i + 1, fs) for i, (_, fs) in enumerate(plan)]))
-    elapsed = time.time() - started
-
-    totals, lines = {}, []
+    totals, lines, part_lines, bodies = {}, [], [], []
     reserved = used = 0.0
     new_timings = dict(timings)
-    for r in results:
-        for k, v in _counts(r["summary"]).items():
-            totals[k] = totals.get(k, 0) + v
-        reserved += r["wall_seconds"] * CPUS
-        used += r.get("cpu_used_seconds", 0.0)
-        new_timings.update({f: round(s, 2) for f, s in r["file_seconds"].items()})
-        lines.append(f"  group {r['index']}: {len(r['files'])} files, setup {r['setup_seconds']:.0f} s, "
-                     f"tests {r.get('pytest_seconds', 0):.0f} s, container {r['wall_seconds']:.0f} s, "
-                     f"CPU used {r.get('cpu_used_seconds', 0):.0f} s: {r['summary']}")
-    if all(r["setup_ok"] for r in results):
-        TIMINGS.write_text(json.dumps(dict(sorted(new_timings.items())), indent=1) + "\n")
+    all_ok = True
+    platform = ""
+    ran_files = 0
+    for i, estimate, plan in chosen:
+        t0 = time.time()
+        results = list(run_group.starmap([(g + 1, fs) for g, (_, fs) in enumerate(plan)]))
+        p_reserved = sum(r["wall_seconds"] for r in results) * CPUS
+        p_used = sum(r.get("cpu_used_seconds", 0.0) for r in results)
+        reserved += p_reserved
+        used += p_used
+        platform = platform or results[0]["platform"]
+        ran_files += sum(len(fs) for _, fs in plan)
+        part_lines.append(f"  part {i} of {n_parts}: estimate {estimate:.0f} CPU-minutes, reserved {p_reserved / 60:.1f} "
+                          f"CPU-minutes, used {p_used / 60:.1f}, {len(plan)} containers, {time.time() - t0:.0f} s wall clock")
+        for r in results:
+            for k, v in _counts(r["summary"]).items():
+                totals[k] = totals.get(k, 0) + v
+            new_timings.update({f: round(s, 2) for f, s in r["file_seconds"].items()})
+            lines.append(f"  part {i} group {r['index']}: {len(r['files'])} files, setup {r['setup_seconds']:.0f} s, "
+                         f"tests {r.get('pytest_seconds', 0):.0f} s, container {r['wall_seconds']:.0f} s, "
+                         f"CPU used {r.get('cpu_used_seconds', 0):.0f} s: {r['summary']}")
+            bodies += [f"===== part {i} group {r['index']} files: {' '.join(r['files'])}", "--- ./setup output",
+                       r["setup_output"].rstrip(), "--- pytest output", r["pytest_output"].rstrip(), ""]
+        if all(r["setup_ok"] for r in results):
+            TIMINGS.write_text(json.dumps(dict(sorted(new_timings.items())), indent=1) + "\n")
+        else:
+            all_ok = False
+    elapsed = time.time() - started
 
+    scope = f"part {part} of {n_parts} only" if part else f"all {n_parts} part{'s' if n_parts != 1 else ''}"
     head = [
-        f"Full test suite on Modal, {stamp:%Y-%m-%d %H:%M:%S} UTC",
+        f"Full test suite on Modal, {stamp:%Y-%m-%d %H:%M:%S} UTC" + (f", part {part} of {n_parts}" if part else ""),
         f"Commit tested: {commit}" + (" (tracked files had uncommitted changes)" if changed else " (tracked files clean)"),
-        f"Machine per group: {CPUS} CPUs, {MEMORY_MB} MB, {results[0]['platform']}; groups: {len(results)}",
-        f"Totals: {', '.join(f'{v} {k}' for k, v in totals.items())} across all {len(files)} test files",
+        f"Machine per group: {CPUS} CPUs, {MEMORY_MB} MB, {platform}; parts run: {len(chosen)} of {n_parts}",
+        f"Totals: {', '.join(f'{v} {k}' for k, v in totals.items())} across {ran_files} of {len(files)} test files"
+        + (f" (part {part} of {n_parts}: these Totals cover this part only)" if part else f" ({scope})"),
         f"Whole run: {elapsed:.0f} s wall clock",
         f"CPU-seconds: {reserved:.0f} reserved (container seconds x {CPUS} CPUs), {used:.0f} used by setup and pytest",
-        "Per group:", *lines, "",
+        "Per part:", *part_lines, "Per group:", *lines, "",
     ]
-    body = []
-    for r in results:
-        body += [f"===== group {r['index']} files: {' '.join(r['files'])}", "--- ./setup output", r["setup_output"].rstrip(),
-                 "--- pytest output", r["pytest_output"].rstrip(), ""]
-    text = "\n".join(head + body)
+    if not all_ok:
+        head.insert(1, "WARNING: setup failed in at least one group; modal_timings.json was not updated from it")
+    text = "\n".join(head + bodies)
     OUTPUT.mkdir(exist_ok=True)
-    path = OUTPUT / f"full-suite-modal-{stamp:%Y-%m-%d-%H%M%S}Z.txt"
+    suffix = f"-part-{part}" if part else ""
+    path = OUTPUT / f"full-suite-modal-{stamp:%Y-%m-%d-%H%M%S}Z{suffix}.txt"
     path.write_text(text + "\n")
     print("\n".join(head))
     print(f"saved {path.relative_to(REPO)}")
