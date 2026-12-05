@@ -55,7 +55,7 @@ NOTE_USAGE = """\
 Save every finding as a research note with ./note (run it from your folder):
   ./note --title "short title" --summary "one line" --address ADDRESS --supports ID [ID ...] --contradicts ID [ID ...] --concerns ID [ID ...]
   ./note --title "short title" --summary "one line" --argument "your own argument, in full" --supports ID
-The title is one line of at most 100 characters and the summary one line of at most 300. With --address the note's source is that web address. With --argument the note's source is the text you give (use it for your own reasoning; the address is then crew:{job}). A note links to at most 20 ids, only from "Ids you may link a note to". The three stances: supports (the note backs it), contradicts (it argues against it), concerns (it is about it, neither for nor against).
+The title is one line of at most 100 characters and the summary one line of at most 300. With --address the note's source is that web address. With --argument the note's source is the text you give (use it for your own reasoning; the note's address is then `crew:` followed by your job's name from the first line of this prompt). A note links to at most 20 ids, only from "Ids you may link a note to". The three stances: supports (the note backs it), contradicts (it argues against it), concerns (it is about it, neither for nor against).
 ./note-link --note NOTE_ID --supports ID [ID ...] adds more links to a note you saved. Run each command alone: no pipes, no extra commands on the line. If a command is refused it prints one line saying why; fix it and run it again."""
 
 FINAL_LINE = """\
@@ -411,7 +411,7 @@ def render_prompt(job: str, round_no: int, rounds: int, ctx: dict, pages: dict, 
         open_items = [c["item"] for c, d in zip(checklist, done) if not d]
         mine = (f"This is round {round_no} of at most {rounds}. Carry on from where you stopped and do not repeat a note "
                 f"you saved already.\n{mine}\nChecklist items still open: " + ("; ".join(open_items) or "none"))
-    body = (text.replace("{{CONTEXT}}", context_text(ctx, pages)).replace("{{NOTE_USAGE}}", NOTE_USAGE.replace("{job}", job))
+    body = (text.replace("{{CONTEXT}}", context_text(ctx, pages)).replace("{{NOTE_USAGE}}", NOTE_USAGE)
             .replace("{{OWN_NOTES}}", mine).replace("{{FINAL_LINE}}", final)
             .replace("{{CHECKLIST}}", "\n".join(f"- [ ] {c['item']}" for c in checklist)))
     return f"Job: {job}\nRound: {round_no} of {rounds}\n\n{body}"
