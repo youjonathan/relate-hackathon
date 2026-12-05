@@ -343,7 +343,13 @@ class Store:
         if st.replaces and (st.part_notes or st.drop_reasons or st.needs):
             kept = frozenset(self._nested(st.stays)) - set(st.goes)
             dropped = frozenset(self._nested(st.goes)) - kept
-        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped)
+        refused: frozenset[str] = frozenset()
+        absent = [n for n in st.based_on if kind_of.get(n) is None]
+        if absent:  # a cited note this copy does not hold, but refused when it arrived
+            refused = frozenset(r["id"] for r in self._conn.execute(
+                "MATCH (r:Refusal) WHERE r.target_id IN $ids RETURN DISTINCT r.target_id AS id",
+                {"ids": absent}).fetchall())
+        return ChangeFacts(kind_of, choices, idea, versions, kept, dropped, refused)
 
     def event_facts(self, st: event.Statement) -> event.EventFacts:
         """What the graph says about the items an event or answers statement names, for
@@ -544,7 +550,8 @@ class Store:
             person_id = named_item_id("Person", {"name": st.person}, self.kinds)
             if self._kind(person_id) not in (None, "Person"):
                 raise ChangeError(f"id {person_id} is already taken by something else")
-            steps = statements_for_change(st, st.person, person_id, at, self.kinds)
+            steps = statements_for_change(st, st.person, person_id, at, self.kinds,
+                                          notes={n for n in st.based_on if facts.kind_of.get(n) == "ResearchNote"})
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
         if (failed := self._write_batch(steps, "the change")) is not None:

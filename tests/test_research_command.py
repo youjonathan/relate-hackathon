@@ -233,3 +233,25 @@ def test_the_command_text_runs_as_written_and_names_the_hooks_module(world, ups)
     link = research.note_link_command(world.laptop)
     assert " -m gatekeeper.hooks note-link --copy " in link and "--note ID --supports ID" in link and "SESSION_ID" in link
     assert re.search(r"PYTHONPATH=\S+ \S+python\S* -m", text)
+
+
+# ---- the text file is checked before it is read ----------------------------------------------
+
+def test_a_text_file_just_over_the_limit_or_not_a_regular_file_is_refused_without_reading_it_all(tmp_path):
+    import os
+    limit = eventtext.PASTE_MAX * 4
+    just_over = tmp_path / "over.txt"
+    just_over.write_bytes(b"x" * (limit + 1))
+    with pytest.raises(research.ResearchError, match="longer than the 60000 characters"):
+        research._read_text_file(just_over)
+    ok = tmp_path / "ok.txt"
+    ok.write_text("é" * eventtext.PASTE_MAX, encoding="utf-8")  # two bytes each, within the limit
+    text, sha = research._read_text_file(ok)
+    assert len(text) == eventtext.PASTE_MAX and sha == eventtext.sha256_text(text)
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)  # nobody writes to it: opening or reading it must not wait
+    for odd in (fifo, "/dev/zero"):
+        with pytest.raises(research.ResearchError, match="is not a regular file"):
+            research._read_text_file(odd)
+    with pytest.raises(research.ResearchError, match="could not be read"):
+        research._read_text_file(tmp_path / "missing.txt")

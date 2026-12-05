@@ -388,7 +388,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_event():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert not kindsupgrade.problems(new, old) == []  # and the other way it is more than adds
-    assert set(new.fields) - set(old.fields) == set(EVENT_KINDS) | {"ResearchNote"}
+    added = set(new.fields) - set(old.fields)
+    assert set(EVENT_KINDS) <= added  # the event's kinds are among what the newer file adds; later kinds may add more
     for kind in old.fields:  # nothing on an existing kind (the demo's included) changes
         assert new.fields[kind] == old.fields[kind]
 

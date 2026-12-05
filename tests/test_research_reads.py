@@ -25,7 +25,7 @@ from test_demo_statements import sign as sign_statement
 from test_event_statements import LN1, LN2, event_text
 from test_hooks import CHOICE_DRAG, CHOICE_MATCH, SESSION, folder_of, hook, rows
 from test_pageserver import run_app
-from test_research_notes import helper_slip_text, have_old_commit, old_team_toml
+from test_research_notes import helper_slip_text, old_team_toml
 from test_screen_research import text as screen_text
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,7 +36,6 @@ AGENT = "agent-laptop-theo"
 PAGE = "A thread: one thing working perfectly beat a pile of features."
 SHA = eventtext.sha256_text(PAGE)
 OTHER_SHA = eventtext.sha256_text("a page this laptop never saved")
-needs_old = pytest.mark.skipif(not have_old_commit(), reason="the old commit 1f7e2bf is not in this checkout")
 
 
 def add_helper_slip(w):
@@ -173,9 +172,9 @@ def test_a_note_supporting_a_dropped_part_is_flagged_and_one_contradicting_it_is
     notes = by_id(answer)
     with PageData(seeded.laptop) as data:
         [v2] = [c for c in data.changes()["changes"] if c["id"] == V2]
-    flag = {"kind": "part-dropped", "words": "Google sign-in, which this note supports, was dropped by maya.", "at": v2["at"]}
+    flag = {"kind": "part-dropped", "words": "Google sign-in, which this note supports, was dropped by Maya.", "at": v2["at"]}
     assert notes[A]["flags"] == [flag]   # the words carry no time: each screen shows `at` as the person's own time of day
-    assert researchstate.flag_words(flag) == f"Google sign-in, which this note supports, was dropped by maya at {v2['at']}."
+    assert researchstate.flag_words(flag) == f"Google sign-in, which this note supports, was dropped by Maya at {v2['at']}."
     assert [l["dropped"] for l in notes[B]["links"] if l["id"] == SIGNIN] == [True]
     assert [f["kind"] for f in notes[B]["flags"]] == ["source-replaced"]
     assert notes[C2]["flags"] == [] and notes[D]["flags"] == []
@@ -232,7 +231,6 @@ def old_copy(tmp_path):
     return root
 
 
-@needs_old
 def test_a_copy_whose_kinds_have_no_research_note_answers_kinds_false_and_an_empty_list(tmp_path):
     root = old_copy(tmp_path)
     with PageData(root) as data:
@@ -300,7 +298,7 @@ def test_the_research_command_prints_the_same_facts_and_queries_as_the_api(seede
     assert 'supports part "Google sign-in" [dropped]' in done.stdout
     assert "source: https://example.org/thread, read 2026-12-04, fingerprint " + SHA[:12] + ", page saved on this laptop" in done.stdout
     assert "added by: theo-claude, maya's helper" in done.stdout and "added by: maya (a person)" in done.stdout
-    assert f"cited by maya at " in done.stdout and "flag: Google sign-in, which this note supports, was dropped by maya at " in done.stdout
+    assert f"cited by maya at " in done.stdout and "flag: Google sign-in, which this note supports, was dropped by Maya at " in done.stdout
     assert "Cypher of each graph read" not in run_cli("research", str(seeded.laptop)).stdout
 
 
@@ -362,7 +360,7 @@ def test_the_research_screen_draws_a_real_copys_answer(seeded):
     assert "One thing working perfectly" in t and "A thread: one feature done well beats many." in t
     assert "page saved on this laptop" in t and "page not on this laptop" in t
     assert "theo-claude, Maya’s helper" in t
-    assert "Google sign-in, which this note supports, was dropped by maya at" in t
+    assert "Google sign-in, which this note supports, was dropped by Maya at" in t
     assert "replaced by &quot;Sign-in costs a day, again&quot;" in s or 'replaced by "Sign-in costs a day, again"' in t
     assert 'data-go="#/change/' + V2 + '"' in s and "rs-dropped" in s and "rs-contra" in s
     assert "How this is read" in t

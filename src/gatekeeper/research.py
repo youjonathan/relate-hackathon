@@ -12,6 +12,7 @@ import contextlib
 import os
 import re
 import secrets
+import stat
 import shlex
 import sys
 from datetime import date
@@ -142,9 +143,23 @@ def _read_date(read) -> str:
 
 
 def _read_text_file(path) -> tuple[str, str]:
-    """(the text, its sha256) of a pasted page held in a file."""
+    """(the text, its sha256) of a pasted page held in a file. The file must be a regular file, and no
+    more than the most bytes a page of the allowed length can take is ever read."""
+    limit = eventtext.PASTE_MAX * 4  # a character is at most four bytes in UTF-8
+    too_long = (f"the text file {path} is longer than the {eventtext.PASTE_MAX} characters a pasted page "
+                "may hold, so no note was recorded")
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # never waits on a pipe
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode):
+                raise ResearchError(f"the text file {path} is not a regular file, so no note was recorded")
+            if st.st_size > limit:
+                raise ResearchError(too_long)
+            data = f.read(limit + 1)
+        if len(data) > limit:
+            raise ResearchError(too_long)
+        text = data.decode("utf-8")
     except (OSError, ValueError) as e:
         raise ResearchError(f"the text file {path} could not be read as UTF-8 text ({type(e).__name__}), "
                             "so no note was recorded") from None
