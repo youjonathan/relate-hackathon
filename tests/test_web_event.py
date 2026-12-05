@@ -1,0 +1,208 @@
+"""The event answer of the judges' no-install page (`web/answers/event.js`) gives what the page server
+gives (`PageData.event`, GET /api/event for a visitor with no person and no project folder): the same
+JSON on the played `maya` copy of `demo/sessions/example` at the end of the session and at earlier times,
+played from a copy of the session cut to the records at or before that time (so "no event yet", "an event
+and no answers list yet" and "no demo yet" are compared too), and the same status and reason for an idea
+that is not there. The one field from the wall clock is `clock` (everything in it but `at`, `source` and
+`words`): the page server reads the real time, the JS answer reads the step's time, so the test compares
+the rest to the page server and the whole answer to the same read made with that step's time."""
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import demo, demostate, event, eventstate, pagedata, session
+
+ROOT = Path(__file__).resolve().parents[1]
+SESSION = ROOT / "demo" / "sessions" / "example"
+REPLAY = ROOT / "web" / "sessions" / "example" / "replay.json"
+CHECK_JS = ROOT / "tests" / "js" / "web_event_check.mjs"
+NODE = shutil.which("node")
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="node is not on the PATH")
+
+# step times of the example (web/sessions/example/replay.json): before the demo steps are signed; the
+# demo steps signed and two runs; before the event is signed (a task added after the runs); the event
+# signed and no answers list yet; the answers list signed (the last step)
+BEFORE_DEMO = "2026-11-28T11:00:30Z"
+AFTER_RUNS = "2026-11-28T11:24:10Z"
+BEFORE_EVENT = "2026-11-28T11:26:00Z"
+EVENT_ONLY = "2026-11-28T11:27:00Z"
+CLOCK_FIELDS = ("hours_left", "minutes_left", "seconds_left", "passed", "span", "line")
+
+
+def _make_store():
+    spec = importlib.util.spec_from_file_location("make_store", ROOT / "demo" / "store" / "make_store.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _cut_session(to: Path, at: str) -> Path:
+    """A copy of the example whose records files hold only the records signed at or before `at`."""
+    shutil.copytree(SESSION, to)
+    for f in (to / "records").glob("*.jsonl"):
+        keep = [line for line in f.read_text(encoding="utf-8").splitlines() if json.loads(line)["at"] <= at]
+        f.write_text("".join(line + "\n" for line in keep), encoding="utf-8")
+    return to
+
+
+def _page_answers(copy_dir: Path, now: str, ideas: list) -> list[dict]:
+    """For each idea: the page server's answer (real clock), the same read with `now`, or the error."""
+    out = []
+    with pagedata.PageData(copy_dir) as pd:
+        for idea in ideas:
+            try:
+                real = pd.event(idea)
+            except eventstate.EventStateError as e:
+                out.append({"status": e.status, "reason": str(e)})
+                continue
+            state = eventstate.event_state(demostate.Reader(pd.conn), pd.root / "changes.jsonl", idea, now=now)
+            if state["event"]:
+                for src in state["event"]["sources"]:
+                    src["saved"] = pd._source_saved(src["sha256"])
+            same_time = {"ok": True, "idea": state["idea"], "person": None,
+                         **{k: v for k, v in state.items() if k != "idea"}}
+            out.append({"answer": real, "same_time": same_time})
+    return out
+
+
+@pytest.fixture(scope="module")
+def replay() -> dict:
+    return json.loads(REPLAY.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def results(replay, tmp_path_factory):
+    """Python and JS answers for every case, from one node run."""
+    make = _make_store()
+    last = replay["last_at"]
+    times = [BEFORE_DEMO, AFTER_RUNS, BEFORE_EVENT, EVENT_ONLY, last]
+    for t in times:   # each time is a step's own time
+        assert any(s["at"] == t for s in replay["steps"]), t
+    idea = "idea-maya-shiftapp"
+    cases = [{"at": t, "idea": None} for t in times] + [{"at": t, "idea": idea} for t in times] + [
+        {"at": last, "idea": "idea-nobody-has"}, {"at": last, "idea": ""}]
+    clock = [[d, w, s] for d, w in (("2026-12-12T02:00:00Z", "Dec 11, 2026 @ 6:00pm PST"),
+                                    ("2026-12-12T02:00:00Z", ""))
+             for s in (3 * 86400 + 5, 566011, 90000, 3600, 3599, 5400, 900, 2700, 150, 90, 30, 29, 1, 0, -1,
+                       -45, -90, -3600, -9000, -450, -54000, 10, 8 * 60 + 30, 3 * 3600 + 1500)]
+    spec = tmp_path_factory.mktemp("spec") / "cases.json"
+    spec.write_text(json.dumps({"cases": cases, "clock": clock,
+                                "sha": ["", "abc", "Dashboard é \U0001f600 x" * 20, "a" * 55, "a" * 56, "a" * 64]}),
+                    encoding="utf-8")
+    env = dict(os.environ, HOME=str(tmp_path_factory.mktemp("home")), DO_NOT_TRACK="1")
+    proc = subprocess.run([NODE, str(CHECK_JS), str(REPLAY), str(spec)], capture_output=True, text=True,
+                          timeout=300, cwd=ROOT, env=env)
+    assert proc.returncode == 0, proc.stderr
+    js = json.loads(proc.stdout.strip().splitlines()[-1])
+    py = {}
+    os.environ["HOME"] = str(tmp_path_factory.mktemp("pyhome"))
+    for t in times:
+        cut = _cut_session(tmp_path_factory.mktemp("cut") / "example", t) if t != last else SESSION
+        root = tmp_path_factory.mktemp("played")
+        graph = make.play_session(cut, "maya", root)
+        py[t] = _page_answers(graph.parent, t, [None, idea, "idea-nobody-has", ""])
+    return cases, js, py, times, idea
+
+
+def _expected(py, case):
+    which = {None: 0, "idea-maya-shiftapp": 1, "idea-nobody-has": 2, "": 3}[case["idea"]]
+    return py[case["at"]][which]
+
+
+def _no_clock(answer: dict) -> dict:
+    out = dict(answer)
+    out["clock"] = {k: v for k, v in answer["clock"].items() if k not in CLOCK_FIELDS}
+    return out
+
+
+def test_the_js_answer_equals_the_page_servers_at_every_time(results):
+    cases, js, py, times, idea = results
+    assert len(js["answers"]) == len(cases)
+    for case, got in zip(cases, js["answers"]):
+        want = _expected(py, case)
+        assert got["now"] == case["at"]
+        if "answer" in want:
+            assert got["answer"] == want["same_time"], case
+            # against the page server's own read (the real clock): everything but the clock's time fields
+            assert _no_clock(got["answer"]) == _no_clock(want["answer"]), case
+            assert {k for k in got["answer"]["clock"]} == {k for k in want["answer"]["clock"]}
+        else:
+            assert (got["status"], got["reason"]) == (want["status"], want["reason"]), case
+
+
+def test_the_cases_cover_what_the_answer_has(results):
+    """The comparison above is not between two empty answers."""
+    cases, js, py, times, idea = results
+    by = {(c["at"], c["idea"]): a for c, a in zip(cases, js["answers"])}
+    last = times[-1]
+    full = by[(last, idea)]["answer"]
+    assert full["event"]["name"] and len(full["lines"]) == 5 and len(full["items"]) >= 3
+    assert any(ln["answered_by"] for ln in full["lines"]) and any(ln["not_counting"] for ln in full["lines"])
+    assert any(it["shown_by"] for it in full["items"])
+    assert full["answers"]["marks"] and full["parts"] and full["steps"]
+    assert {s["state"] for it in full["items"] for s in it["shown_by"]} <= set(demostate.STATES)
+    # no event yet, no demo yet, an event with no answers list yet
+    assert by[(BEFORE_EVENT, idea)]["answer"]["event"] is None and by[(BEFORE_EVENT, idea)]["answer"]["lines"] == []
+    assert by[(BEFORE_EVENT, idea)]["answer"]["steps"]
+    assert by[(BEFORE_DEMO, idea)]["answer"]["steps"] == [] and by[(BEFORE_DEMO, idea)]["answer"]["clock"]["source"] is None
+    only = by[(EVENT_ONLY, idea)]["answer"]
+    assert only["event"] and only["answers"] is None and only["lines"] and not any(ln["answered_by"] for ln in only["lines"])
+    # the items show steps in two of the demo's four states (the other two, "run it again" and "broken by a
+    # cut", show only in the reads the answer lists, which are compared too)
+    shown = {x["state"] for ans in js["answers"] if "answer" in ans for it in ans["answer"]["items"]
+             for x in it["shown_by"]}
+    assert {"never run", "worked"} <= shown
+    # an idea that is not there, and one that is empty
+    assert by[(last, "idea-nobody-has")]["status"] == 404 and by[(last, "")]["status"] == 404
+
+
+def test_the_clock_is_the_page_servers_for_any_time(results):
+    cases, js, py, times, idea = results
+    for now, got in js["clock"]:
+        deadline = got["at"]
+        words = got["words"]
+        want = demostate.deadline_line(None, now, {"deadline": deadline, "words": words or ""})
+        assert got == want, now
+
+
+def test_the_copied_cypher_texts_are_the_python_constants(results):
+    texts = results[1]["texts"]
+    from gatekeeper import sorting
+    python = {
+        "CURRENT_EVENTS": event.CURRENT_EVENTS, "CURRENT_ANSWERS": event.CURRENT_ANSWERS,
+        "CURRENT_DEMOS": demo.CURRENT_DEMOS, "IDEAS": demostate.IDEAS, "IDEA_VERSIONS": demostate.IDEA_VERSIONS,
+        "DEMO_FACTS": demostate.DEMO_FACTS, "DEMO_STEPS": demostate.DEMO_STEPS, "RUNS": demostate.RUNS,
+        "NEEDS_OUT": demostate.NEEDS_OUT, "UP_STEP": demostate.UP_STEP, "DROPPED_BY": demostate.DROPPED_BY,
+        "EVENT_DEADLINE": demostate.EVENT_DEADLINE, "PART_TITLES": demostate.PART_TITLES,
+        "FILE_PATHS": demostate.FILE_PATHS, "WORK_TITLES": demostate.WORK_TITLES,
+        "AGENT_NAMES": demostate.AGENT_NAMES,
+    }
+    assert texts == python
+    queries = json.loads((ROOT / "web" / "queries.json").read_text(encoding="utf-8"))
+    for name in ("EVENT_FACTS", "EVENT_LINES", "EVENT_ITEMS", "ANSWERS_FACTS", "LINE_WALK", "ITEM_WALK",
+                 "LIVE_PARTS", "CUT_OF"):
+        assert queries["eventstate"][name] == getattr(eventstate, name)
+    assert queries["sorting"]["LIVE_STEP"] == sorting.LIVE_STEP
+    assert queries["sorting"]["DROPPED_STEP"] == sorting.DROPPED_STEP
+
+
+def test_the_sha256_in_js_is_sha256(results):
+    for text, mine, theirs in results[1]["sha"]:
+        assert mine == theirs, text
+
+
+def test_the_walk_texts_the_answer_names_are_the_python_ones(results):
+    """`queries[].what` and `cypher` of the last answer are the page server's (equal above); here, that
+    every read the answer shows was named, never the fallback."""
+    cases, js, py, times, idea = results
+    for got in js["answers"]:
+        for q in got.get("answer", {}).get("queries", []):
+            assert q["what"] != "query"
