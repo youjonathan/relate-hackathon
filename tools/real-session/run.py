@@ -921,7 +921,14 @@ class Runner:
         self.check_leftovers()
 
     def check_leftovers(self):
-        mine = {os.getpid(), os.getppid()}
+        mine = {os.getpid()}
+        pid = os.getpid()
+        for _ in range(12):   # the shells that started this run name its folder in their command line too
+            parent = subprocess.run(["ps", "-p", str(pid), "-o", "ppid="], capture_output=True, text=True).stdout.strip()
+            if not parent.isdigit() or int(parent) <= 1:
+                break
+            pid = int(parent)
+            mine.add(pid)
         wanted = [str(self.run_dir)] + ([str(self.other.base)] if str(self.other.base) not in str(self.run_dir) else [])
         for attempt in range(8):
             left = []
