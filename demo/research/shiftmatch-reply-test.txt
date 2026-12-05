@@ -1,3 +1,4 @@
+Made up for the saved example; not a real page.
 Test run of Shift Match's reply handler (made-up output for the saved example)
 $ python -m pytest tests/test_reply.py -v
 tests/test_reply.py::test_yes_takes_the_open_shift PASSED

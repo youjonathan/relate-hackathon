@@ -277,8 +277,8 @@ ENTRY_NOTES = [
      "looked at what the store shows and called the graph small and filled by scripted helpers.",
      ENTRY_ROUND.format("RERUN-1"), SHA_RERUN, [("CONCERNS", LINE1), ("CONCERNS", LINE4)]),
     ("e-moved", "theo-codex-2", "This entry: judges moved their deductions; who-it-is-for was called unclear",
-     ABOUT + "After the file fixes the totals barely moved: each judge found new reasons as old ones went. Both stronger "
-     "judges called the who-it-is-for sentence unclear and asked for one plain sentence naming the user and the pain.",
+     ABOUT + "After the file fixes the totals barely moved: each judge found new reasons as old ones went. The effort check "
+     "asked for one plain sentence naming the user and the pain; the rubric clerk called the sentence unclear.",
      ENTRY_ROUND.format("RERUN-1"), SHA_RERUN, [("CONCERNS", LINE3)]),
     ("e-records", "priya-claude-2", "This entry: its own records show the situation often and the damage rarely",
      ABOUT + "In the author's own month of work, a change of plan while helpers were working happened often, but helpers "

@@ -168,6 +168,8 @@
         h += '<div class="rs-sa"><b>' + esc(c.given) + ' of ' + esc(l.points) + '</b><span class="s12 t3 rs-ai">' + aiBy(c) + '</span>' +
           (c.found ? '<div class="t2 rs-fs">Found: ' + esc(c.found) + '</div>' : '') +
           (pr ? '<div class="t2 rs-fs">Proof: ' + pr + '</div>' : '') + '</div>';
+      } else if (c && c.unreadable) {
+        h += '<div class="rs-sa t2">a check that could not be read</div>';
       } else {
         h += '<div class="rs-sa t2">not checked yet</div>';
       }
