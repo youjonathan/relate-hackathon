@@ -469,7 +469,7 @@ def test_slip_check_results_are_kept_on_disk_across_restarts(world, tmp_path):
     world.junk_branch("relate/evil", {"evil.jsonl": "e\n", f"slips/{name}": body, f"slips/{name}.sig": "bm90IGEgc2ln\n"})
     counter = tmp_path / "calls"
     wrapper = tmp_path / "py.sh"
-    wrapper.write_text(f"#!/bin/sh\necho x >> {counter}\nexec {sys.executable} \"$@\"\n")
+    wrapper.write_text(f"#!/bin/sh\ncase \"$*\" in *--owner-pub*) echo x >> {counter};; esac\nexec {sys.executable} \"$@\"\n")
     wrapper.chmod(0o755)
     cmd = [sys.executable, str(BRIDGE), str(reader["shared"]), world.url, "--mine", "reader", "--git-store", str(reader["store"]),
            "--home-id", reader["home"], "--owner-pub", str(world.pub), "--python", str(wrapper), "--log", str(reader["log"]), "--once"]
@@ -506,3 +506,150 @@ def test_an_own_file_over_the_cap_is_said(world):
     assert world.run(a).returncode == 0
     assert world.state(a)["own_files_skipped"] == ["alpha.jsonl"]
     assert any("alpha.jsonl is not shared: it is over 64 MB" in w for w in world.warnings(a))
+
+
+def load_bridge():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("relate_bridge_under_test", BRIDGE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_a_cached_check_is_for_a_file_name_and_a_wrong_named_local_slip_is_replaced(world):
+    import hashlib
+    real, reader = world.laptop("real"), world.laptop("reader")
+    (real["shared"] / "real.jsonl").write_text("r\n")
+    (reader["shared"] / "reader.jsonl").write_text("x\n")
+    n1 = world.slip(real["shared"], version=1)
+    t1 = (real["shared"] / "slips" / n1).read_bytes()
+    s1 = (real["shared"] / "slips" / (n1 + ".sig")).read_text()
+    world.run(real)
+    world.run(reader)
+    assert (reader["shared"] / "slips" / n1).read_bytes() == t1  # v1's pair is now in the reader's cache as good
+    n2 = world.slip(real["shared"], version=2, allow='["add Choice (text)"]')
+    t2 = (real["shared"] / "slips" / n2).read_bytes()
+    # version 1's genuine bytes pushed under version 2's file name, on a branch that sorts first
+    world.junk_branch("relate/aaa", {"aaa.jsonl": "j\n", f"slips/{n2}": t1, f"slips/{n2}.sig": s1})
+    # and a laptop already holding the wrong bytes under that name (as the earlier fault left it)
+    (reader["shared"] / "slips" / n2).write_bytes(t1)
+    (reader["shared"] / "slips" / (n2 + ".sig")).write_text(s1)
+    world.run(real)
+    for _ in range(2):
+        world.run(reader)
+    got = (reader["shared"] / "slips" / n2).read_bytes()
+    assert got == t2 and hashlib.sha256(got).hexdigest()[:12] == n2.split(".")[2]
+
+
+def test_a_joining_laptops_request_is_heard_through_seventy_junk_branches(world):
+    owner, maya = world.laptop("owner"), world.laptop("maya")
+    (owner["shared"] / "owner.jsonl").write_text("o\n")
+    world.slip(owner["shared"], helper="owner-helper")
+    world.run(owner)
+    many_junk(world, [f"a{i:02d}" for i in range(70)])
+    (maya["shared"] / "joins").mkdir()
+    (maya["shared"] / "joins" / "maya.json").write_text('{"request": "maya"}')
+    assert world.run(maya).returncode == 0
+    for rounds in range(1, 8):
+        world.run(owner)
+        if (owner["shared"] / "joins" / "maya.json").exists():
+            break
+    # 71 branches, 16 fetched per round, oldest-looked-at first: every branch is fetched and read within ceil(71 / 16) = 5 rounds
+    assert (owner["shared"] / "joins" / "maya.json").read_text() == '{"request": "maya"}'
+    assert rounds <= 5
+
+
+def junk_pairs(world, branches, per):
+    import hashlib
+    for b in range(branches):
+        files = {f"zz{b:02d}.jsonl": "j\n"}
+        for k in range(per):
+            body = f'helper = "junk{b}x{k}"\nversion = 1\nallow = []\n'.encode()
+            name = f"junk{b}x{k}.v1.{hashlib.sha256(body).hexdigest()[:12]}.toml"
+            files[f"slips/{name}"] = body
+            files[f"slips/{name}.sig"] = "bm90IGEgc2lnbmF0dXJl\n"
+        world.junk_branch(f"relate/zz{b:02d}", files)
+
+
+def test_a_real_slip_arrives_through_junk_pairs_that_outnumber_the_check_budget(world):
+    real, reader = world.laptop("zreal"), world.laptop("reader")
+    (real["shared"] / "zreal.jsonl").write_text("r\n")
+    name = world.slip(real["shared"], helper="new-helper")
+    world.run(real)
+    junk_pairs(world, 25, 10)  # 250 junk pairs with right-looking names against 20 checks a round
+    for rounds in range(1, 5):
+        world.run(reader)
+        if (reader["shared"] / "slips" / name).exists():
+            break
+    # 26 branches with pairs to check, 20 checks a round, one branch at a time in turn: within ceil(26 / 20) = 2 rounds
+    assert (reader["shared"] / "slips" / name).exists() and rounds <= 2
+
+
+def test_a_slip_under_an_installed_helper_is_checked_first(world):
+    real, reader = world.laptop("zreal"), world.laptop("reader")
+    (real["shared"] / "zreal.jsonl").write_text("r\n")
+    world.slip(reader["shared"], helper="team-helper", version=1)
+    name2 = world.slip(real["shared"], helper="team-helper", version=2)
+    world.run(real)
+    junk_pairs(world, 25, 10)
+    world.run(reader)
+    assert (reader["shared"] / "slips" / name2).exists()  # in the first round
+
+
+def test_the_slip_cache_never_drops_a_slip_that_is_on_disk_or_whose_helper_is_installed():
+    b = load_bridge()
+    cache = {f"junk{i}.v1.aaaaaaaaaaaa.toml|x|y|p": False for i in range(10)}
+    cache["keep.v1.bbbbbbbbbbbb.toml|x|y|p"] = True
+    cache["other.v2.cccccccccccc.toml|x|y|p"] = True
+    cache.update({f"late{i}.v1.dddddddddddd.toml|x|y|p": False for i in range(5)})
+    protected = lambda k: k.split("|", 1)[0] == "keep.v1.bbbbbbbbbbbb.toml" or k.startswith("other.")
+    b.trim_slip_cache(cache, protected, 3)
+    assert "keep.v1.bbbbbbbbbbbb.toml|x|y|p" in cache and "other.v2.cccccccccccc.toml|x|y|p" in cache
+    assert len(cache) == 3 and not any(k.startswith("junk0.") for k in cache)  # oldest unprotected went first
+
+
+def test_git_mode_refuses_a_python_older_than_3_11_for_the_slip_check(world, tmp_path):
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    old = tmp_path / "oldpython"
+    old.write_text("#!/bin/sh\nexit 1\n")  # stands for a Python that answers "older than 3.11"
+    old.chmod(0o755)
+    r = subprocess.run([sys.executable, str(BRIDGE), str(a["shared"]), world.url, "--mine", "alpha", "--git-store", str(a["store"]),
+                        "--home-id", a["home"], "--owner-pub", str(world.pub), "--python", str(old), "--once"],
+                       capture_output=True, text=True, env=ENV)
+    assert r.returncode == 1 and "needs the kit's Python (3.11 or later" in r.stderr
+    # the bridge itself runs under any Python 3.8 or later: a plain system python3 older than 3.11 works when --python is the kit's
+    plain = shutil.which("python3", path="/usr/bin")
+    if plain and subprocess.run([plain, "-c", "import sys; sys.exit(sys.version_info >= (3, 11))"]).returncode == 0:
+        r = subprocess.run([plain, str(BRIDGE), str(a["shared"]), world.url, "--mine", "alpha", "--git-store", str(a["store"]),
+                            "--home-id", a["home"], "--owner-pub", str(world.pub), "--python", sys.executable, "--once"],
+                           capture_output=True, text=True, env=ENV)
+        assert r.returncode == 0, r.stderr
+
+
+def test_a_branch_whose_fetch_times_out_is_backed_off_from_for_longer_each_time(world):
+    b = load_bridge()
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    args = b.parse_args([str(a["shared"]), world.url, "--mine", "alpha", "--git-store", str(a["store"]), "--home-id", a["home"],
+                         "--owner-pub", str(world.pub), "--python", sys.executable])
+    bridge = b.GitBridge(args, b.Logger(str(a["log"])))
+    bridge.check_start()
+    real_git = bridge.git
+
+    def slow(*a_, **k):
+        if a_ and a_[0] == "fetch":
+            raise subprocess.TimeoutExpired("git", 1)
+        return real_git(*a_, **k)
+
+    bridge.git = slow
+    steps = []
+    for n in range(1, 12):
+        bridge.round_no = n
+        if bridge.backoff.get("slowpoke", [0])[0] > n:
+            continue  # skipped this round, as the round does
+        bridge.fetch(["slowpoke"])
+        steps.append(bridge.backoff["slowpoke"][1])
+    assert steps[:4] == [1, 2, 4, 8]
+    bridge.save_state()
+    assert bridge.state["fetch_backoff"]["slowpoke"] > 0
