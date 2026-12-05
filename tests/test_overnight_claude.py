@@ -470,3 +470,16 @@ def test_the_stand_in_records_its_agent_task_and_files_from_the_hooks_the_run_gi
     assert mine and "Shift tables" in json.dumps(mine), mine
     kinds = [json.loads(text).get("subtype") for _, text in procs.read_stamped(paths.stream)]
     assert "hook_started" in kinds, kinds  # the stream shows the run's hooks fired
+
+
+def test_the_stand_in_local_settings_file_is_git_ignored_once_however_often_it_is_asked(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git("init", "-q", cwd=repo)
+    claude.exclude_local_settings(repo)
+    claude.exclude_local_settings(repo)  # a second run adds nothing
+    check = subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", ".claude/settings.local.json"])
+    assert check.returncode == 0
+    exclude = Path(git("rev-parse", "--git-path", "info/exclude", cwd=repo).strip())
+    exclude = exclude if exclude.is_absolute() else repo / exclude
+    assert exclude.read_text().splitlines().count("/.claude/settings.local.json") == 1
