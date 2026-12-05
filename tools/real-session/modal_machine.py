@@ -136,12 +136,23 @@ def _raise_stopped(signum, frame):
 def cmd_up(a):
     state_path = check_state_path(a.state)
     if state_path.exists():
-        raise MachineToolError(f"{state_path} exists already; `down` it first or pick another --state")
+        try:
+            ended = json.loads(state_path.read_text()).get("ended_at")
+        except (OSError, ValueError):
+            ended = None
+        if not ended:
+            raise MachineToolError(f"{state_path} exists already and is not an ended machine; `down` it first or pick another --state")
+        aside = state_path.with_name(f"{state_path.stem}.{ended.replace(':', '').replace('-', '')}{state_path.suffix}")
+        state_path.rename(aside)                 # an ended machine's record is kept beside it, so `up` can use the name again
+        print(f"the ended machine's record is now {aside}")
     if not 0 < a.hours <= MAX_HOURS:
         raise MachineToolError(f"--hours must be above 0 and at most {MAX_HOURS}")
     m = modal()                                  # first: a wrong Python must leave nothing behind
     key = Path(str(state_path) + ".key")
     known = Path(str(state_path) + ".known_hosts")
+    for f in (key, Path(str(key) + ".pub"), known):      # files that are already there are not ours: touch none of them
+        if f.exists():
+            raise MachineToolError(f"{f} exists already; run `down` for the machine it belongs to, or pick another --state")
     state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     old = {s: signal.signal(s, _raise_stopped) for s in (signal.SIGTERM, signal.SIGHUP)}
     sb = None
@@ -152,18 +163,16 @@ def cmd_up(a):
         image = m.Image.debian_slim(python_version="3.12").apt_install(*APT)
         app = m.App.lookup(APP_NAME, create_if_missing=True)
         made = now()
+        ends = iso(made + timedelta(hours=a.hours))
         sb = m.Sandbox.create(*sshd_command(public), app=app, image=image, timeout=int(a.hours * 3600),
-                              unencrypted_ports=[22], cpu=a.cpu, memory=a.memory)
+                              unencrypted_ports=[22], cpu=a.cpu, memory=a.memory,
+                              tags={"tool": APP_NAME, "made_at": iso(made), "ends_at": ends})
         # written at once, so a sandbox is never unrecorded; `down` can end it from this file whatever happens next
         state = {"sandbox_id": sb.object_id, "app": APP_NAME, "host": None, "port": None, "user": USER, "base": BASE,
                  "key": str(key), "known_hosts": str(known), "made_at": iso(made),
-                 "ends_at": iso(made + timedelta(hours=a.hours)), "cpu": a.cpu, "memory_mib": a.memory, "ready": False}
+                 "ends_at": ends, "cpu": a.cpu, "memory_mib": a.memory, "ready": False}
         state_path.write_text(json.dumps(state, indent=2) + "\n")
         os.chmod(state_path, 0o600)
-        try:
-            sb.set_tags({"tool": APP_NAME, "made_at": iso(made), "ends_at": state["ends_at"]})
-        except Exception as e:
-            print(f"warning: could not tag the sandbox ({type(e).__name__}); `list` will not show it, `down` still ends it")
         print(f"sandbox {sb.object_id} created; waiting for its tunnel")
         host = port = None
         for _ in range(60):
@@ -238,33 +247,50 @@ def cmd_status(a):
     return 1
 
 
-def terminate(m, sandbox_id):
-    """End one sandbox. Returns when it is ended (or Modal says it had already stopped); raises MachineToolError otherwise."""
+def not_found(m, e) -> bool:
+    cls = getattr(getattr(m, "exception", None), "NotFoundError", None)
+    return cls is not None and isinstance(e, cls)
+
+
+def terminate(m, sandbox_id, only_ours=False):
+    """End one sandbox. Returns the word "ended", or "gone" when Modal no longer knows the id (nothing to end); raises
+    MachineToolError when it could not be ended, or (`only_ours`) when it was not made by this tool."""
     try:
-        m.Sandbox.from_id(sandbox_id).terminate()
-        return
+        sb = m.Sandbox.from_id(sandbox_id)
+        if only_ours:
+            tags = sb.get_tags()
+            if tags.get("tool") != APP_NAME:
+                raise MachineToolError(f"sandbox {sandbox_id} was not made by this tool (its tags: {sorted(tags) or 'none'}); nothing ended")
+        sb.terminate()
+        return "ended"
+    except MachineToolError:
+        raise
     except Exception as e:
+        if not_found(m, e):
+            return "gone"
         first = f"{type(e).__name__}: {str(e)[:200]}"
     try:
         if m.Sandbox.from_id(sandbox_id).poll() is not None:
-            return
-    except Exception:
-        pass
+            return "ended"
+    except Exception as e:
+        if not_found(m, e):
+            return "gone"
     raise MachineToolError(f"sandbox {sandbox_id} could not be ended ({first}); it may still be running and billing. Try `down` again.")
 
 
 def cmd_down(a):
     if a.id:
-        terminate(modal(), a.id)
-        print(f"down: sandbox {a.id} terminated")
+        how = terminate(modal(), a.id, only_ours=True)
+        print(f"down: sandbox {a.id} " + ("terminated" if how == "ended" else "is not known to Modal any more (nothing to end)"))
         return 0
     state = load_state(a.state)
-    terminate(modal(), state["sandbox_id"])
+    how = terminate(modal(), state["sandbox_id"])
     for f in (state["key"], state["key"] + ".pub", state["known_hosts"]):
         Path(f).unlink(missing_ok=True)
     state["ended_at"] = iso(now())
     Path(a.state).write_text(json.dumps(state, indent=2) + "\n")
-    print(f"down: sandbox {state['sandbox_id']} terminated; the throwaway key files are deleted")
+    print(f"down: sandbox {state['sandbox_id']} " + ("terminated" if how == "ended" else "is not known to Modal any more (finished and gone)")
+          + "; the throwaway key files are deleted")
     return 0
 
 
@@ -336,7 +362,7 @@ def build_parser():
     p = argparse.ArgumentParser(prog="modal_machine.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     up = sub.add_parser("up")
-    up.add_argument("--hours", type=float, default=4)
+    up.add_argument("--hours", type=float, default=6)
     up.add_argument("--cpu", type=float, default=2)
     up.add_argument("--memory", type=int, default=4096, metavar="MiB")
     for name in ("up", "status", "down", "install-claude"):

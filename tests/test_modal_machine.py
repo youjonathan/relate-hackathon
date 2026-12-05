@@ -61,7 +61,7 @@ def test_make_key_makes_a_private_key_mode_600_and_refuses_to_overwrite(tmp_path
 
 def test_the_defaults_are_small():
     a = mm.build_parser().parse_args(["up"])
-    assert (a.hours, a.cpu, a.memory) == (4, 2, 4096) and mm.MAX_HOURS == 23
+    assert (a.hours, a.cpu, a.memory) == (6, 2, 4096) and mm.MAX_HOURS == 23
     assert a.state == "~/.relate-real-session/machine.json"
 
 
@@ -137,20 +137,28 @@ def fake(monkeypatch, tmp_path):
 
     def create(*argv, **kw):
         sb = FakeSandbox("sb-new")
+        sb.tags = dict(kw.get("tags") or {})
         FakeSandbox.created.append((argv, kw, sb))
         live[sb.object_id] = sb
         return sb
 
-    def from_id(i):
-        return live.setdefault(i, FakeSandbox(i))
+    gone = set()
 
     class Image:
         @staticmethod
         def debian_slim(**kw):
             return types.SimpleNamespace(apt_install=lambda *a: "image")
 
+    class NotFoundError(Exception):
+        pass
+
+    def from_id(i):
+        if i in gone:
+            raise NotFoundError(f"no sandbox {i}")
+        return live.setdefault(i, FakeSandbox(i))
+
     fm = types.SimpleNamespace(
-        Image=Image, App=types.SimpleNamespace(lookup=lambda *a, **k: "app"),
+        exception=types.SimpleNamespace(NotFoundError=NotFoundError), gone=gone, Image=Image, App=types.SimpleNamespace(lookup=lambda *a, **k: "app"),
         Sandbox=types.SimpleNamespace(create=create, from_id=from_id, list=lambda tags=None: [s for s in live.values() if all(s.tags.get(k) == v for k, v in (tags or {}).items())]))
     monkeypatch.setattr(mm, "modal", lambda: fm)
     monkeypatch.setattr(mm, "wait_for_login", lambda state, tries=40: True)
@@ -254,9 +262,55 @@ def test_down_of_a_sandbox_modal_says_has_stopped_is_done(fake, tmp_path):
     assert mm.main(["down", "--state", str(st)]) == 0
 
 
-def test_down_by_id_needs_no_state_file(fake, tmp_path, capsys):
+def test_down_by_id_needs_no_state_file_for_a_sandbox_of_this_tool(fake, tmp_path, capsys):
+    fake.live["sb-escaped"] = FakeSandbox("sb-escaped")
+    fake.live["sb-escaped"].tags = {"tool": mm.APP_NAME}
     assert mm.main(["down", "--id", "sb-escaped"]) == 0
     assert fake.live["sb-escaped"].terminated and "sb-escaped" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("tags", [{"project": "village-life"}, {}])
+def test_down_by_id_refuses_a_sandbox_this_tool_did_not_make(fake, tmp_path, capsys, tags):
+    other = fake.live["sb-other"] = FakeSandbox("sb-other")
+    other.tags = tags
+    assert mm.main(["down", "--id", "sb-other"]) == 1
+    assert not other.terminated and "not made by this tool" in capsys.readouterr().err
+
+
+def test_down_treats_a_sandbox_modal_no_longer_knows_as_ended(fake, tmp_path, capsys):
+    st = write_state(tmp_path)
+    fake.gone.add("sb-REAL")
+    assert mm.main(["down", "--state", str(st)]) == 0
+    assert "ended_at" in json.loads(st.read_text()) and files(tmp_path) == ["m.json"]
+    assert mm.main(["down", "--id", "sb-REAL"]) == 0           # by id too: nothing to end
+    assert "not known to Modal" in capsys.readouterr().out
+
+
+def test_up_after_a_down_moves_the_ended_record_aside_and_works(fake, tmp_path, capsys):
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st)]) == 0
+    assert mm.main(["up", "--state", str(st)]) == 1               # a running machine's file is not touched
+    assert json.loads(st.read_text())["ready"] is True
+    assert mm.main(["down", "--state", str(st)]) == 0
+    assert mm.main(["up", "--state", str(st)]) == 0
+    assert json.loads(st.read_text())["ready"] is True and "ended_at" not in json.loads(st.read_text())
+    aside = [f for f in files(tmp_path) if f.startswith("m.") and f.endswith(".json") and f != "m.json"]
+    assert len(aside) == 1 and "ended_at" in json.loads((tmp_path / aside[0]).read_text())
+
+
+def test_up_never_deletes_key_files_that_were_there_before(fake, tmp_path, capsys):
+    (tmp_path / "m.json.key").write_text("OLD")
+    (tmp_path / "m.json.key.pub").write_text("OLDPUB")
+    assert mm.main(["up", "--state", str(tmp_path / "m.json")]) == 1
+    assert "exists already" in capsys.readouterr().err
+    assert (tmp_path / "m.json.key").read_text() == "OLD" and (tmp_path / "m.json.key.pub").read_text() == "OLDPUB"
+    assert not FakeSandbox.created
+
+
+def test_the_sandbox_is_tagged_when_it_is_created(fake, tmp_path):
+    mm.main(["up", "--state", str(tmp_path / "m.json")])
+    tags = FakeSandbox.created[0][1]["tags"]
+    assert tags["tool"] == mm.APP_NAME and tags["made_at"] and tags["ends_at"]
 
 
 def test_down_with_a_missing_state_file_says_so(tmp_path, capsys):
