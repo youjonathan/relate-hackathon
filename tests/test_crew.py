@@ -139,7 +139,7 @@ def test_the_judge_has_one_checklist_item_per_scoring_line_and_none_without_an_e
 
 def test_a_checklist_is_done_by_the_items_words_or_its_key():
     cl = crew.checklist_of("judge", sample_context())
-    assert crew.done_items(cl, [f"scored: Creativity ({LN1})", LN2], []) == [True, True]
+    assert crew.done_items(cl, [f"evidence gathered and a question asked: Creativity ({LN1})", LN2], []) == [True, True]
     assert crew.done_items(cl, [LN1], [LN1]) == [False, False]
     assert crew.final_json('thinking\n{"done": ["a"], "left": []}') == {"done": ["a"], "left": []}
     assert crew.final_json("no json here") is None

@@ -340,8 +340,10 @@ def valid_mark(m, ctx: dict) -> dict | None:
 def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: str, judged: dict | None = None) -> dict:
     """What the report holds, from the editor's object: `{"text", "suggestions", "marks"}` where the two
     lists are JSON texts, every id checked. What does not check out is dropped and counted in the
-    text's last line. `editor` is None when the editor gave nothing usable."""
-    dropped = 0
+    text's last line. `editor` is None when the editor gave nothing usable. `judged` is `Runner.write_judged`'s
+    answer when the judge ran: what it dropped is counted with the rest, and one line says what was checked and
+    what waits for the team (never a score for a line a person judges)."""
+    dropped = judged["dropped"] if judged else 0
     obj = editor if isinstance(editor, dict) else {}
     part_ids, note_ids = set(ctx["top_parts"]), set(notes)
     raw = obj.get("suggestions") if isinstance(obj.get("suggestions"), list) else []
@@ -740,9 +742,9 @@ class Job:
         self.status, self.round, self.fails, self.cost = "waiting", 0, 0, 0.0
         self.call: Call | None = None
         self.marks: list = []
-        self.checks: dict[str, dict] = {}     # what the judge said it checked, by line (a later round's replaces an earlier)
+        self.checks: list = []                # what the judge's closing lines said, in order (`Runner.write_judged` checks each)
         self.facts: list = []
-        self.questions: dict[str, dict] = {}
+        self.questions: list = []
         self.said_bad = 0                     # entries of the judge's closing lists that were not even objects
 
     @property
@@ -900,18 +902,13 @@ class Runner:
 
     def take_judged(self, j: Job, said: dict) -> None:
         """Keep what the judge's closing line says it checked, used and asks; `write_judged` checks and writes it."""
-        for key, mine in (("checks", j.checks), ("questions", j.questions)):
+        for key, mine in (("checks", j.checks), ("facts", j.facts), ("questions", j.questions)):
             for e in said.get(key) if isinstance(said.get(key), list) else []:
                 if isinstance(e, dict) and isinstance(e.get("line"), str):
-                    mine[e["line"]] = e
+                    if e not in mine:   # a later round may say the same thing again
+                        mine.append(e)
                 else:
                     j.said_bad += 1
-        for e in said.get("facts") if isinstance(said.get("facts"), list) else []:
-            if isinstance(e, dict) and isinstance(e.get("line"), str):
-                if e not in j.facts:
-                    j.facts.append(e)
-            else:
-                j.said_bad += 1
 
     def run_round(self) -> None:
         active = [j for j in self.jobs if not j.sits_out]
@@ -983,18 +980,22 @@ class Runner:
             return None
         lines = {ln["id"]: ln for ln in ev["lines"]}
         dropped, checked, waiting = judge.said_bad, [], []
-        for line_id, c in judge.checks.items():
-            ln = lines.get(line_id)
+        valid: dict[str, dict] = {}   # a later valid check of a line replaces an earlier one
+        for c in judge.checks:
+            line_id, ln = c["line"], lines.get(c["line"])
             given, found, proof = c.get("given"), clean(c.get("found")), clean(c.get("proof"))
             whole = isinstance(given, int) and not isinstance(given, bool) or (isinstance(given, str) and given.isascii() and given.isdecimal())
             whole = whole and isinstance(ln and ln["points"], int) and 0 <= int(given) <= ln["points"]
-            if not (ln and ln.get("kind") == "checkable" and whole and found and proof
+            if (ln and ln.get("kind") == "checkable" and whole and found and proof
                     and len(found) <= CHECK_FOUND_MAX and len(proof) <= CHECK_PROOF_MAX):
+                valid[line_id] = {"line": ln, "given": int(given), "found": found, "proof": proof}
+            else:
                 dropped += 1
-                continue
-            if self.write_one(("Check", {"found": found, "proof": proof, "given": str(int(given))}),
+        for line_id, c in valid.items():
+            ln = c["line"]
+            if self.write_one(("Check", {"found": c["found"], "proof": c["proof"], "given": str(c["given"])}),
                               (("CHECKS", line_id), ("CHECKED_IN", self.run_id))):
-                checked.append({"line": ln["name"], "given": int(given), "points": ln["points"], "found": found})
+                checked.append({"line": ln["name"], "given": c["given"], "points": ln["points"], "found": c["found"]})
             else:
                 dropped += 1
         for f in judge.facts:
@@ -1008,18 +1009,17 @@ class Runner:
                               run=self.run_id, session=judge.session, folder=str(self.dir / judge.name))
             except (research.ResearchError, hooks.HooksError):
                 dropped += 1
-        for line_id, q in judge.questions.items():
-            if line_id not in lines or lines[line_id].get("kind") == "checkable":
+        asked: dict[str, str] = {}    # the newest valid question of each line the team judges
+        for q in judge.questions:
+            ln, question = lines.get(q["line"]), clean(q.get("question"))
+            if ln and ln.get("kind") != "checkable" and question and len(question) <= CARD_QUESTION_MAX:
+                asked[q["line"]] = question
+            else:
                 dropped += 1
         for ln in ev["lines"]:
             if ln.get("kind") == "checkable":
                 continue
-            asked = judge.questions.get(ln["id"])
-            question = clean(asked.get("question")) if asked else ""
-            if asked and not (question and len(question) <= CARD_QUESTION_MAX):
-                dropped += 1
-                question = ""
-            question = question or f"Is this actually {str(ln['name']).lower()}?"
+            question = asked.get(ln["id"]) or f"Is this actually {str(ln['name']).lower()}?"
             if self.write_one(("Card", {"question": question}), (("ASKS_ABOUT", ln["id"]), ("CARD_IN", self.run_id))):
                 waiting.append(ln["name"])
             else:
