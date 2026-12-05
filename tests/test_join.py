@@ -368,7 +368,7 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     inv.send(PASSPHRASE)
     code_, out = inv.finish()
     assert code_ == 0, out
-    assert PASSPHRASE not in out and "restart it to take this one in" in " ".join(out.split())   # B2-P1: this line goes
+    assert PASSPHRASE not in out and "nothing needs restarting" in " ".join(out.split()) and "restart it" not in out
     owner_copy = Copy.open(world.oh.copy)
     book, errors = copy_mod.load_slipbook(owner_copy)
     slip = book.current(NEW_COPY + "-helper")
@@ -397,10 +397,8 @@ def test_invite_join_yes_both_up_running_records_travel_run_twice_and_stop(world
     assert book.current(OWNER_COPY + "-helper") is not None and book.current("maya").is_person
     assert PASSPHRASE not in out and not (world.jh.root / "join.json").read_text().count("PRIVATE")
 
-    # the owner's running up reads slips only when it starts (B2-P1: drop this restart once slips are taken in live)
-    os.kill(owner_up_before, signal.SIGTERM)
-    wait_for(lambda: start.pid_gone(owner_up_before), "the owner's up to stop")
-    start.start_up(world.oh, owner_copy, OWNER_COPY + "-helper")
+    # the owner's running up takes the new slip in by itself (no restart): its own up is the one running
+    assert start.up_pid(world.oh.copy) == owner_up_before
 
     # a helper write on the joining machine arrives on the owner's copy, an owner-side record on the joining copy
     add_agent(world.jh.copy, "joiner helper")
@@ -630,7 +628,7 @@ def test_a_slip_signed_by_another_owner_is_never_installed(world):
     join.atomic_write(folder / name, text)
     code, out = jn.finish(timeout=90)
     flat = " ".join(out.split())
-    assert code == 1 and out.count(f"The slip {name} in the shared folder was not installed") == 1, out
+    assert code == 1 and out.count(f"slip file {name} in the shared folder was not taken in") == 1, out
     assert "Stopped waiting for the owner's slip" in flat and "Ready." not in out
     assert list((world.jh.copy / "slips").glob("*")) == []
     assert start.up_pid(world.jh.copy) is None
