@@ -1,8 +1,10 @@
 # All-Nighter
 
-When a person signs a change, every AI helper on every laptop hears at its next step what it means for its own task, and the graph shows who has heard, who has not, and which work was built before each helper heard, even after a crash.
+All-Nighter is for anyone at a hackathon who works with AI agents. Agents do the research, check the idea against how it'll be judged, help make the demo video and slides, and build, and you can keep iterating the whole time.
 
-It's for anyone at a hackathon who works with AI agents. Agents do the research, check the idea against how it'll be judged, help make the demo video and slides, and build, and the plan keeps changing the whole time. When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
+All-Nighter keeps all of that on one plan in Relate, on every laptop. When you change the plan, every agent hears what it means for its own task at its next step, anything that needs your judgment comes back to you, and the agents can keep working overnight (being built now).
+
+When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper (defined just below), is the only thing that writes to it.
 
