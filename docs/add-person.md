@@ -16,6 +16,7 @@ Theo stands in the project's folder, on the laptop where `start` has run, and ty
 | `--key PATH` | the owner key, as for `start`; it only has to be the one the kit uses |
 | `--port N` | the port of NAME's page (default: the first free one after the owner's page's port); kept for good |
 | `--no-open` | do not open the browser; only print the address. `RELATE_NO_BROWSER=1` does the same; tests, checks and any run by a helper set it |
+| `--github LOGIN` | admit NAME by their GitHub login (below): no page server and no passkey wait |
 | `--wait-seconds N` | how long to wait for NAME's passkey (default 1200); a number above 0 |
 | `--stop NAME` | stop NAME's page server, and nothing else |
 
@@ -29,6 +30,9 @@ Theo stands in the project's folder, on the laptop where `start` has run, and ty
 7. **Ready.** NAME's address, that NAME can now sign in New change, and how to stop NAME's page (`add-person --stop NAME`). A running `up` takes the new slip in by itself within one sync round (5 seconds by default; `docs/sync.md`, "Slips"), so there is no restart and NAME can sign as soon as the page says admitted.
 
 Running it again for a NAME already admitted makes no new slip, asks nothing, and starts NAME's page server again if it is down (on the same port).
+
+## Admitting by GitHub login (`--github LOGIN`)
+`add-person maya --github maya-gh` starts no page server and waits for no passkey. It checks the name and the kit, reads `maya-gh`'s `Relate ` signing keys from GitHub (`docs/github-signin.md`; Maya made one when she signed in with GitHub in the desktop app on her Mac), shows the newest one's title and fingerprint (made in the last 30 minutes) and asks: "Read this fingerprint to maya by voice, video or in person and check it matches the one in maya's app (never from a chat or email message). Same? (yes/no)". Only `yes` or `y` goes on. When `gh` is logged in it warns if GitHub says `maya-gh` cannot reach the project's repo. Then it asks the owner key's passphrase, signs the GitHub-form slip and installs it; the running `up` takes it in and shares it, with no restart. The owner may be a passkey person or a GitHub person. Run again with the same login: "already admitted", nothing changes; with another login or on a name that has a passkey slip: one plain line (switching a passkey person is `person-slip --github` or `start --github`). `add-person --stop NAME` still works for people admitted with a passkey.
 
 ## Stopping
 `add-person --stop NAME` stops only NAME's page server: it reads the process id from `people/NAME.json`, stops it only if the file says it is up and `ps -p PID -o command=` shows the page server on this copy with NAME's port and name, then `kill PID`. If a check fails it stops nothing and says so. `start --stop` stops the owner's page and `up`, and leaves NAME's page alone.
