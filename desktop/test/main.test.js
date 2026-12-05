@@ -72,7 +72,7 @@ test('the Confirm window: app-owned modal child, sandboxed, not navigable, answe
   assert.match(MAIN, /ipcMain\.handle\('relate:confirm-answer', \(e, confirmed\) => \{\n  if \(!fromConfirmWindow\(e\)\) return;/);
   assert.match(MAIN, /e\.sender === confirmWin\.webContents/);
   const preload = fs.readFileSync(path.join(DESKTOP, 'preload-confirm.js'), 'utf8');
-  assert.deepEqual([...preload.matchAll(/^  (\w+): /gm)].map((m) => m[1]), ['view', 'answer']);
+  assert.deepEqual([...preload.matchAll(/^  (\w+): /gm)].map((m) => m[1]), ['onShown', 'view', 'answer']);
   const page = fs.readFileSync(path.join(DESKTOP, 'pages', 'confirm.html'), 'utf8');
   assert.match(page, /Content-Security-Policy/);
   assert.match(page, /id="confirm" disabled/);                  // Confirm starts disabled

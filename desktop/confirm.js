@@ -39,14 +39,14 @@ function makePageClient(port) {
 
 // ---- the statement as plain labelled lines ----------------------------------------------------------
 // Every value and every title is one line: line breaks and other control or invisible characters become
-// visible marks, so a value can never pass for two lines of the dialog. What one dialog can show is limited
-// (MAX_LINES lines, MAX_MESSAGE characters of lines, MAX_DETAIL characters of exact text); past that the change
-// is refused plainly, never cut.
+// visible marks, so a value can never pass for two lines of the Confirm window. The window scrolls, so no line or
+// length limit of its own applies (see MAX_STATEMENT_BYTES below).
 
 // The gatekeeper's own limit is what counts: a signed record is one sync line of at most 1,000,000 bytes
-// (records.MAX_RECORD_LINE), so a statement past MAX_STATEMENT_BYTES (that, less room for the signature and the rest
-// of the record) could not be shared and is refused. The window scrolls, so no tighter cap of the app's own applies;
-// only what the copy's titles add is bounded (MAX_SHOWN characters in all), so the window stays usable.
+// (records.MAX_RECORD_LINE). The page server already refuses a draft whose record would pass that
+// (changes.size_problem, demo.size_problem in appwrites.py), so MAX_STATEMENT_BYTES (that, less room for the signature
+// and the rest of the record) is only a backstop here. Only what the copy's titles add is bounded (MAX_SHOWN characters
+// in all), so the window stays usable.
 const MAX_STATEMENT_BYTES = 990000;
 const MAX_SHOWN = 2400000;  // the lines and the exact text together (a largest statement fills both)
 const TITLE_MAX = 50;
@@ -54,14 +54,18 @@ const BREAK_MARK = '⏎';   // a line break
 const TAB_MARK = '⇥';     // a tab
 const OTHER_MARK = '¤';   // any other control or invisible character
 // blank-looking characters: spaces of every width, braille blank, hangul fillers, no-break and zero-width ones
-const BLANK_RUN = /[\p{Zs}\u2800\u3164\u115F\u1160\uFFA0\u17B4\u17B5\u180E\u200B-\u200D\u2060\uFEFF\u034F]{3,}/gu;
+// (and every Unicode default-ignorable code point: variation selectors, Mongolian free variation selectors, the fillers,
+// zero-width and format ones, the tag characters)
+const BLANK_RUN = /[\p{Zs}\u2800\p{Default_Ignorable_Code_Point}]{3,}/gu;
+const MARK_MAX = 2;   // combining marks shown on one letter; the rest become a marker
 
 class TooLong extends Error {}
 
 function oneLine(text) {
   return String(text).replace(BLANK_RUN, (run) => `[${[...run].length.toLocaleString('en-US')} blank characters]`)
     .replace(/[\r\n\u0085\u2028\u2029]+/gu, BREAK_MARK).replace(/\t/gu, TAB_MARK)
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, OTHER_MARK);
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, OTHER_MARK)
+    .replace(/\p{M}{3,}/gu, (run) => { const m = [...run]; return m.slice(0, MARK_MAX).join('') + `[${(m.length - MARK_MAX).toLocaleString('en-US')} more combining marks]`; });
 }
 function shorten(text, max) {
   const chars = [...text];
@@ -119,8 +123,8 @@ function entryLine(key, entry, titles) {
 }
 
 // The labelled lines of every field of a statement: the important ones first in a fixed order, then the rest
-// in the statement's own order. `titles` maps an id to the copy's title for it. Throws TooLong when one dialog
-// cannot show it all, and an Error when the text is not a statement object.
+// in the statement's own order. `titles` maps an id to the copy's title for it. Throws TooLong past the limits above,
+// and an Error when the text is not a statement object.
 function statementLines(statementText, titles = {}) {
   let st;
   try { st = JSON.parse(statementText); } catch { st = null; }
@@ -154,6 +158,9 @@ function confirmView({ person, login, statementText, titles }) {
   return { person: oneLine(person), login: oneLine(login), lines, detail,
     message: `Sign this change as ${oneLine(person)} (GitHub @${oneLine(login)})?\n\n${lines.join('\n')}` };
 }
+
+// A Confirm pressed less than MIN_DIALOG_MS after the window was shown and focused is too soon.
+function tooSoon(shownAt, answeredAt) { return !(answeredAt - shownAt >= MIN_DIALOG_MS); }
 
 // ---- the confirm flow ---------------------------------------------------------------------------------
 
@@ -214,12 +221,17 @@ async function confirmChange({ draftId, shownText, request, identity, person, sh
       if (e instanceof TooLong) return refuse('Not signed: this change is too long to show here; nothing signed.');
       return refuse(`Not signed: ${e.message}.`);
     }
+    // showConfirm resolves 1 or 0, or {answer, shownAt, answeredAt}: the times the window was really shown and focused
+    // and answered (the window may take a while to appear, so the second is counted from when it did)
     const opened = now();
-    const answer = await showConfirm(view);
+    const got = await showConfirm(view);
+    const answer = typeof got === 'object' && got !== null ? got.answer : got;
+    const shownAt = typeof got === 'object' && got !== null && Number.isFinite(got.shownAt) ? got.shownAt : opened;
+    const answeredAt = typeof got === 'object' && got !== null && Number.isFinite(got.answeredAt) ? got.answeredAt : now();
     if (answer !== 1) { guard.cancelledAt = now(); return refuse('Not signed: you chose Cancel.'); }
-    if (now() - opened < MIN_DIALOG_MS) {
+    if (tooSoon(shownAt, answeredAt)) {
       guard.cancelledAt = now();
-      return refuse('Not signed: Confirm was pressed less than a second after the dialog opened, so it was counted as Cancel (a stray click must not sign). Read the change and press Confirm again.');
+      return refuse('Not signed: Confirm was pressed less than a second after the window was shown, so it was counted as Cancel (a stray click must not sign). Read the change and press Confirm again.');
     }
     let github_sig;
     try { github_sig = sign(c.statement); } catch { return refuse('Not signed: the key could not be opened on this Mac.'); }
@@ -247,4 +259,4 @@ function createConfirmer({ state, showConfirm, sign, now = Date.now }) {
   };
 }
 
-module.exports = { makePageClient, statementLines, confirmView, createConfirmer, confirmChange, MAX_STATEMENT_BYTES, MAX_SHOWN, fetchTitles, withTitle, oneLine, TooLong, TITLE_MAX, MIN_DIALOG_MS, AFTER_CANCEL_MS, SIGN_WAIT_MS };
+module.exports = { makePageClient, statementLines, confirmView, createConfirmer, confirmChange, MAX_STATEMENT_BYTES, MAX_SHOWN, tooSoon, fetchTitles, withTitle, oneLine, TooLong, TITLE_MAX, MIN_DIALOG_MS, AFTER_CANCEL_MS, SIGN_WAIT_MS };

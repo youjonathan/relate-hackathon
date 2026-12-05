@@ -363,3 +363,49 @@ test('the page client reports a time-out and a cut connection as status 0', asyn
   assert.equal(dropped.status, 0);
   cut.close();
 });
+
+test('the second is counted from when the window was really shown and focused, not from when it was asked for', async () => {
+  assert.equal(confirm.tooSoon(1000, 1999), true);
+  assert.equal(confirm.tooSoon(1000, 2000), false);
+  assert.equal(confirm.tooSoon(1000, NaN), true);
+  assert.equal(confirm.tooSoon(Infinity, 5000), true);          // never shown
+  // the window takes 30 s to appear (asked for at the clock's start), then Confirm comes 200 ms after it appeared: too soon
+  let t = 0;
+  const slowWindow = (shown, answered) => async () => { t += 30000; return { answer: 1, shownAt: shown, answeredAt: answered }; };
+  const sign = (x) => github.signStatement(KEY.privateDer, x);
+  const go = async (showConfirm) => { const ps = await pageServer({}); try { return await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'maya', showConfirm, sign, now: () => t }); } finally { ps.server.close(); } };
+  const early = await go(slowWindow(30000, 30200));
+  assert.equal(early.ok, false);
+  assert.match(early.reason, /less than a second after the window was shown/);
+  const fine = await go(slowWindow(30000, 31500));
+  assert.equal(fine.ok, true);
+  // a window that reports no times falls back to the clock around the call
+  assert.equal((await go(async () => { t += 2000; return 1; })).ok, true);
+});
+
+test('every Unicode default-ignorable code point is a mark, and counts in blank runs', () => {
+  const ignorable = ['\uFE00', '\uFE0F', '\u180B', '\u180C', '\u180D', '\u180F', '\u00AD', '\u061C', '\u200E', '\u202E', '\u2066', '\uFFF0', '\u{E0100}', '\u{E01EF}', '\u{E0020}', '\u{1D173}', '\u2800', '\u3164'];
+  for (const ch of ignorable) {
+    assert.equal(confirm.oneLine(`a${ch}b`), `a${ch === '\u2800' ? ch : '\u00A4'}b`, `U+${ch.codePointAt(0).toString(16)}`);
+    assert.equal(confirm.oneLine(`a${ch.repeat(3)}b`), 'a[3 blank characters]b', `run of U+${ch.codePointAt(0).toString(16)}`);
+  }
+  // every one of them: the full set, by the Unicode property, never shown raw in the lines or the exact text
+  const all = [];
+  for (let cp = 0; cp < 0x110000; cp++) if (/^\p{Default_Ignorable_Code_Point}$/u.test(String.fromCodePoint(cp))) all.push(cp);
+  assert.ok(all.length > 4000);
+  for (const cp of all) assert.ok(!confirm.oneLine('a' + String.fromCodePoint(cp) + 'b').includes(String.fromCodePoint(cp)) || cp === 0x2800, cp.toString(16));
+  const view = confirm.confirmView({ person: 'maya', login: 'x', statementText: stmt({ sentence: 'a\uFE0Fb' + '\u{E0100}'.repeat(5) }), titles: {} });
+  assert.ok(view.detail.includes('a\u00A4b[5 blank characters]'));
+  // mixed runs of spaces and ignorables are one run
+  assert.equal(confirm.oneLine('x \uFE0F\u180B y'), 'x[4 blank characters]y');
+});
+
+test('combining marks on one letter are capped at 2, then a marker', () => {
+  assert.equal(confirm.oneLine('e\u0301\u0302'), 'e\u0301\u0302');
+  assert.equal(confirm.oneLine('e' + '\u0301'.repeat(3)), 'e\u0301\u0301[1 more combining marks]');
+  const zalgo = 'Z' + '\u0300\u0301\u0302\u0303\u0304\u0305\u0306'.repeat(40);
+  const shown = confirm.oneLine(zalgo);
+  assert.ok(shown.length < 60);
+  assert.ok(shown.includes('[278 more combining marks]'));
+  assert.equal(confirm.oneLine('na\u0308ive'), 'na\u0308ive');
+});

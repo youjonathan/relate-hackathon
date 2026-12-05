@@ -330,12 +330,13 @@ ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); 
 let confirmWin = null;
 let confirmView = null;
 let confirmFinish = null;
+let confirmShownAt = null;   // when the Confirm window was really shown and focused (Date.now()), or null
 const fromConfirmWindow = (e) => Boolean(confirmWin && e.sender === confirmWin.webContents && e.senderFrame
   && e.senderFrame.url.startsWith(PAGES_URL + 'confirm.html'));
-ipcMain.handle('relate:confirm-view', (e) => (fromConfirmWindow(e) ? confirmView : null));
+ipcMain.handle('relate:confirm-view', (e) => (fromConfirmWindow(e) ? { ...confirmView, shown: confirmShownAt !== null } : null));
 ipcMain.handle('relate:confirm-answer', (e, confirmed) => {
   if (!fromConfirmWindow(e)) return;
-  confirmFinish(confirmed === true ? 1 : 0);
+  confirmFinish(confirmed === true ? 1 : 0, Date.now());
   confirmWin.close();
 });
 
@@ -343,18 +344,28 @@ ipcMain.handle('relate:confirm-answer', (e, confirmed) => {
 function showConfirmWindow(view) {
   return new Promise((resolve) => {
     let done = false;
-    const finish = (answer) => { if (done) return; done = true; resolve(answer); };
+    // resolves the answer with the times the window was shown and focused and answered, so the one-second wait counts from the first
+    const finish = (answer, at = Date.now()) => { if (done) return; done = true; resolve({ answer, shownAt: confirmShownAt === null ? Infinity : confirmShownAt, answeredAt: at }); };
     const w = new BrowserWindow({ parent: win, modal: true, show: false, width: 780, height: 640, useContentSize: true, minWidth: 520, minHeight: 360,
       minimizable: false, maximizable: false, title: `${PRODUCT} \u2014 Confirm`,
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: Boolean(selfTestPath), preload: path.join(__dirname, 'preload-confirm.js') } });
-    confirmWin = w; confirmView = view; confirmFinish = finish;
+    confirmWin = w; confirmView = view; confirmFinish = finish; confirmShownAt = null;
+    // the clocks start when the window is actually shown and focused (a hidden self-test window never is: it starts at load)
+    const markShown = (force) => {
+      if (confirmShownAt !== null || confirmWin !== w || (!force && !(w.isVisible() && w.isFocused()))) return;
+      confirmShownAt = Date.now();
+      w.webContents.send('relate:confirm-shown');
+    };
+    w.on('show', () => markShown(false));
+    w.on('focus', () => markShown(false));
+    if (selfTestPath) w.webContents.once('did-finish-load', () => markShown(true));
     const noGo = (e) => e.preventDefault();       // it cannot be navigated anywhere
     w.webContents.on('will-navigate', noGo);
     w.webContents.on('will-redirect', noGo);
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     w.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'Escape') { e.preventDefault(); finish(0); w.close(); } });
-    w.on('closed', () => { if (confirmWin === w) { confirmWin = null; confirmView = null; confirmFinish = null; } finish(0); });
-    if (!selfTestPath) w.once('ready-to-show', () => w.show());
+    w.on('closed', () => { if (confirmWin === w) { confirmWin = null; confirmView = null; confirmFinish = null; confirmShownAt = null; } finish(0); });
+    if (!selfTestPath) w.once('ready-to-show', () => { w.show(); w.focus(); });
     w.loadFile(path.join(__dirname, 'pages', 'confirm.html'));
   });
 }
