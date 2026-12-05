@@ -302,6 +302,8 @@ MAX_SIG = 1024
 MAX_SLIP_PAIRS = 200  # slip pairs read from one branch
 MAX_BRANCHES = 64  # other copies' branches read in one round (copies named in installed slips first)
 MAX_FETCHES = 16  # branches fetched in one round (the rest wait for the next round)
+RESERVED_BRANCHES = 16  # of the 64 reading slots, a quarter always go to the branches looked at longest ago
+RESERVED_FETCHES = 4  # of the 16 fetch slots, a quarter likewise
 MAX_SLIP_CHECKS = 20  # new slip checks run in one round (results are kept on disk, so a pair is checked once)
 MAX_TREE_CACHE = 512
 MAX_SLIP_CACHE = 4000
@@ -334,6 +336,23 @@ def read_regular(path, cap):
     return data if len(data) <= cap else None
 
 
+SLIP_HELPER = re.compile(r"([a-z][a-z0-9-]{0,63})\.v[0-9]+\.")
+COPY_LINE = re.compile(r'^copy[ \t]*=[ \t]*"([a-z][a-z0-9-]{0,63})"', re.M)
+
+
+def trim_slip_cache(cache, protected, limit):
+    """Drop the oldest results beyond `limit`, never one for a slip file on this disk or a helper named in an installed slip
+    (`protected(key)` says so). Returns how many were dropped."""
+    dropped = 0
+    for k in list(cache):
+        if len(cache) <= limit:
+            break
+        if not protected(k):
+            del cache[k]
+            dropped += 1
+    return dropped
+
+
 def shown(name):
     return json.dumps(name)[:90]
 
@@ -355,11 +374,14 @@ class GitBridge:
         self.state = {"home_id": self.home, "rounds": 0, "pushes": 0, "unchanged_skips": 0, "overwritten_rounds": 0,
                       "overwritten_by_copy": {}, "deleted_rounds": 0, "other_home_rounds": 0, "slow_rounds": 0,
                       "last_round_seconds": 0.0, "skipped_last_round": {}, "last_slow_round": None,
-                      "own_files_skipped": [], "last_error": None}
+                      "own_files_skipped": [], "fetch_backoff": {}, "last_error": None}
         self.warned, self.said, self.idcache = set(), {}, {}
         self.tree_cache, self.copy_cache, self.skipped, self.checks_left = {}, {}, {}, 0
+        self.read_commit, self.last_attempt, self.pending, self.backoff = {}, {}, set(), {}
+        self.digest_cache, self.round_no = {}, 0
         self.slip_cache_path = os.path.join(self.store, "relate-slipcache.json")
         self.slip_cache, self.slip_cache_dirty, self.pub_tag = {}, False, ""
+        self.looked_path = os.path.join(self.store, "relate-looked.json")  # the round each branch was last looked at (kept across restarts)
         self.last_error = None
         self.fetched = False
         self.stop = threading.Event()
@@ -409,6 +431,14 @@ class GitBridge:
         bad = [n for n in FORBIDDEN if os.path.lexists(os.path.join(self.root, n))]
         if bad:
             raise SystemExit(f"refused: {self.args.local} holds {', '.join(bad)}: that is a copy or a home, not a shared folder")
+        try:
+            ok311 = subprocess.run([self.python, "-I", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"],
+                                   capture_output=True, stdin=subprocess.DEVNULL, timeout=30).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            ok311 = False
+        if not ok311:
+            raise SystemExit("refused: git mode needs the kit's Python (3.11 or later, its .venv/bin/python) to check slips; "
+                             "give it with --python PATH")
         if not os.path.isfile(self.owner_pub):
             raise SystemExit(f"refused: cannot read the owner key {self.args.owner_pub}")
         if not os.path.isdir(os.path.join(self.store, "objects")):
@@ -427,6 +457,11 @@ class GitBridge:
         with open(self.owner_pub, "rb") as f:
             self.pub_tag = hashlib.sha256(f.read()).hexdigest()[:16]
         try:
+            with open(self.looked_path) as f:
+                self.last_attempt = {k: v for k, v in json.load(f).items() if isinstance(v, int)}
+        except (OSError, ValueError, AttributeError):
+            self.last_attempt = {}
+        try:
             with open(self.slip_cache_path) as f:
                 self.slip_cache = {k: v for k, v in json.load(f).items() if isinstance(v, bool)}
         except (OSError, ValueError, AttributeError):
@@ -434,18 +469,41 @@ class GitBridge:
         try:
             with open(self.state_path) as f:
                 old = json.load(f)
-            if old.get("home_id") == self.home:
-                for k in ("rounds", "pushes", "unchanged_skips", "overwritten_rounds", "overwritten_by_copy", "deleted_rounds", "other_home_rounds", "slow_rounds"):
+            if isinstance(old, dict) and old.get("home_id") == self.home:
+                for k in ("rounds", "pushes", "unchanged_skips", "overwritten_rounds", "deleted_rounds", "other_home_rounds",
+                          "slow_rounds", "check_rotor"):
                     if k in old:
-                        self.state[k] = old[k]
+                        v = old[k]
+                        if type(v) is int and v >= 0:
+                            self.state[k] = v
+                        else:
+                            self.state[k] = 0
+                            self.log.line(event="warning", warning=f"relate-state.json: {k} was not a whole number; reset to zero")
+                if "overwritten_by_copy" in old:
+                    v = old["overwritten_by_copy"]
+                    if isinstance(v, dict) and all(isinstance(a, str) and type(b) is int and b >= 0 for a, b in v.items()):
+                        self.state["overwritten_by_copy"] = v
+                    else:
+                        self.log.line(event="warning", warning="relate-state.json: overwritten_by_copy was not counts by copy name; reset")
         except (OSError, ValueError):
             pass
+        if self.state["rounds"] == 0:
+            self.last_attempt = {}  # a new home counts rounds from 0 again
 
     def save_state(self):
         self.state["last_error"] = self.last_error
+        try:
+            keep = dict(sorted(self.last_attempt.items(), key=lambda kv: -kv[1])[:2000])
+            with open(self.looked_path + ".tmp", "w") as f:
+                json.dump(keep, f)
+            os.replace(self.looked_path + ".tmp", self.looked_path)
+        except OSError:
+            pass
+        self.state["fetch_backoff"] = {n: v[0] - self.round_no for n, v in self.backoff.items() if v[0] > self.round_no}
         self.state["own_files_skipped"] = sorted(k[4:] for k in self.said if k.startswith("big "))
         if self.slip_cache_dirty:
-            self.slip_cache = dict(list(self.slip_cache.items())[-MAX_SLIP_CACHE:])
+            keep = self.slip_keys_on_disk()
+            trim_slip_cache(self.slip_cache, lambda k: k in keep, MAX_SLIP_CACHE)
             try:
                 with open(self.slip_cache_path + ".tmp", "w") as f:
                     json.dump(self.slip_cache, f)
@@ -579,45 +637,104 @@ class GitBridge:
                 return False, out[-1][9:]
             return None, "the slip check did not answer: " + (r.stderr.strip().splitlines() or ["no output"])[-1][:120]
 
-    def take_slips(self, branches):
-        cands = {}
+    def local_slip_whole(self, n):
+        """True when the slip file here exists and its bytes match the digest in its own name (one that does not is replaceable)."""
+        p = os.path.join(self.root, "slips", n)
+        try:
+            st = os.lstat(p)
+        except OSError:
+            return False
+        sig = (st.st_size, st.st_mtime_ns, st.st_ino)
+        hit = self.digest_cache.get(p)
+        if hit and hit[0] == sig:
+            return hit[1]
+        data = read_regular(p, MAX_SLIP)
+        m = re.fullmatch(r"[a-z][a-z0-9-]{0,63}\.v[0-9]+\.([0-9a-f]+)\.toml", n)
+        ok = data is not None and bool(m) and hashlib.sha256(data).hexdigest().startswith(m.group(1))
+        self.digest_cache[p] = (sig, ok)
+        return ok
+
+    def slip_keys_on_disk(self):
+        """The cache keys (file name, bytes of the pair here, owner key) of the slip pairs now in this folder's slips/: the only
+        results that are never dropped, so the kept results cannot outgrow the pairs on disk plus the cap."""
+        d = os.path.join(self.root, "slips")
+        keys = set()
+        try:
+            names = [] if os.path.islink(d) else sorted(os.listdir(d))
+        except OSError:
+            return keys
+        for n in [n for n in names if GIT_SLIP.fullmatch(n) and not n.endswith(".sig")][:MAX_SLIP_PAIRS * 2]:
+            toml, sig = read_regular(os.path.join(d, n), MAX_SLIP), read_regular(os.path.join(d, n + ".sig"), MAX_SIG)
+            if toml is not None and sig is not None:
+                keys.add(f"{n}|{hashlib.sha256(toml).hexdigest()}|{hashlib.sha256(sig).hexdigest()}|{self.pub_tag}")
+        return keys
+
+    def take_slips(self, branches, inuse=frozenset()):
+        """Write the slip pairs this folder lacks, each only after the owner-key check. At most MAX_SLIP_CHECKS new checks a round,
+        spent one branch at a time in turn (the turn moves on every round), pairs whose helper or branch is named in installed
+        slips or join requests first; a result is kept by file name and contents, so a pair is checked once."""
+        queues, done, taken = {}, set(), 0
         for x, f in sorted(branches.items()):
-            for n, oid in f["slips"].items():
-                if not n.endswith(".sig") and n + ".sig" in f["slips"]:
-                    cands.setdefault(n, []).append((x, oid, f["slips"][n + ".sig"]))
-        taken = 0
-        for n, lst in sorted(cands.items()):
-            local = os.path.join(self.root, "slips", n)
-            if os.path.lexists(local):
-                have = self.local_id(local, MAX_SLIP)
-                if have is not None and any(o != have for _, o, _ in lst):
-                    self.warn(("slipdiff", n), f"slips/{n} differs between this folder and a branch; left as it is")
-                continue
-            for x, toid, soid in lst:
+            q = []
+            for n, oid in sorted(f["slips"].items()):
+                if n.endswith(".sig") or n + ".sig" not in f["slips"]:
+                    continue
+                if os.path.lexists(os.path.join(self.root, "slips", n)) and self.local_slip_whole(n):
+                    have = self.local_id(os.path.join(self.root, "slips", n), MAX_SLIP)
+                    if have is not None and oid != have:
+                        self.warn(("slipdiff", n, oid), f"slips/{n} differs between this folder and a branch; left as it is")
+                    continue
+                m = SLIP_HELPER.match(n)
+                q.append((not (x in inuse or (m and m.group(1) in inuse)), n, oid, f["slips"][n + ".sig"]))
+            if q:
+                queues[x] = sorted(q)
+        first = sorted(x for x in queues if x in inuse)  # copies named in installed slips are always checked first
+        order = sorted(x for x in queues if x not in inuse)
+        if order:
+            r = self.state.get("check_rotor", 0) % len(order)
+            order = order[r:] + order[:r]
+        order = first + order
+        spent = 0
+        while any(queues.values()):
+            progressed = False
+            for x in order:
+                if not queues[x]:
+                    continue
+                _, n, toid, soid = queues[x].pop(0)
+                progressed = True
+                if n in done:
+                    continue
                 toml, sig = self.blob(toid, MAX_SLIP), self.blob(soid, MAX_SIG)
                 if toml is None or sig is None:
                     continue
-                key = f"{hashlib.sha256(toml).hexdigest()}.{hashlib.sha256(sig).hexdigest()}.{self.pub_tag}"
+                key = f"{n}|{hashlib.sha256(toml).hexdigest()}|{hashlib.sha256(sig).hexdigest()}|{self.pub_tag}"
                 ok = self.slip_cache.get(key)
-                if ok is None:
+                if ok is None and not hashlib.sha256(toml).hexdigest().startswith(n.split(".")[2]):
+                    ok, why = False, "the file name's digest is not the file's"  # no check needed: costs nothing
+                    self.warn(("badslip", key), f"relate/{x}: slips/{n} not taken: {why}")
+                elif ok is None:
                     if self.checks_left <= 0:
-                        self.skipped["slip_checks"] = self.skipped.get("slip_checks", 0) + 1
-                        continue
+                        self.skipped["slip_checks"] = self.skipped.get("slip_checks", 0) + 1 + sum(len(v) for v in queues.values())
+                        self.pending.add(x)
+                        queues = {k: [] for k in queues}
+                        break
                     self.checks_left -= 1
+                    spent += 1
                     ok, why = self.slipcheck(n, toml, sig)
                     if ok is None:
                         self.say("slipcheck", why)
                         continue
                     self.say("slipcheck", None)
-                    self.slip_cache[key] = ok  # kept on disk: a pair is checked once, by its contents (never by its name)
+                    self.slip_cache[key] = ok  # kept on disk: by file name and contents
                     self.slip_cache_dirty = True
                     if not ok:
                         self.warn(("badslip", key), f"relate/{x}: slips/{n} not taken: {why}")
-                if not ok:
-                    continue
-                if self.write_local(f"slips/{n}.sig", sig) and self.write_local(f"slips/{n}", toml):
+                if ok and self.write_local(f"slips/{n}.sig", sig) and self.write_local(f"slips/{n}", toml):
                     taken += 1
+                    done.add(n)
+            if not progressed:
                 break
+        self.state["check_rotor"] = self.state.get("check_rotor", 0) + max(spent, 1)  # kept across restarts
         return taken
 
     def take_files(self, branches):
@@ -740,52 +857,68 @@ class GitBridge:
                 self.warn(("odd", name, sha), f"relate/{shown(name)} is not a copy name (lowercase letters, digits, hyphens); skipped")
         return valid, names
 
+    def back_off(self, name, why):
+        """Skip a branch whose fetch failed or timed out for a growing number of rounds (1, 2, 4 ... 32); said in the state."""
+        if name in self.mine:
+            return
+        step = min(self.backoff.get(name, [0, 0])[1] * 2 or 1, 32)
+        self.backoff[name] = [self.round_no + step, step]
+        self.warn(("backoff", name, step), f"relate/{name} could not be fetched ({why}); skipped for the next {step} round(s)")
+
     def fetch(self, names):
-        """Fetch these branches by exact name into the store; returns the ones that arrived."""
+        """Fetch these branches by exact name into the store; returns the ones that arrived. One that fails or times out
+        is backed off from."""
         got = set()
         if not names:
             return got
 
-        def one(batch):
+        def one(batch, timeout):
             specs = [f"+refs/heads/relate/{n}:{REMOTE_REFS}{n}" for n in batch]
             try:
                 return self.git("fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "-q", "--",
-                                self.url, *specs, timeout=120)
+                                self.url, *specs, timeout=timeout)
             except subprocess.TimeoutExpired:
                 return None
 
-        r = one(names)
+        r = one(names, 120)
         if r is not None and r.returncode == 0:
+            for n in names:
+                self.backoff.pop(n, None)
             return set(names)
-        for n in names:  # one bad branch must not hold back the others
-            r = one([n])
+        end = time.time() + 90  # one by one, within a total time: a slow branch must not hold the round up
+        for n in names:
+            if time.time() > end:
+                break
+            r = one([n], 30 if r is None else 60)
             if r is not None and r.returncode == 0:
                 got.add(n)
+                self.backoff.pop(n, None)
             else:
-                self.warn(("fetchfail", n), f"relate/{n} could not be fetched ({self.err(r) if r else 'timed out'}); skipped for now")
+                self.back_off(n, self.err(r) if r else "timed out")
         return got
 
-    def copies_in_slips(self):
-        """Copy names that installed slips name (`copy = ...`): their branches are read first."""
+    def names_in_use(self):
+        """Copy names that installed (owner-checked) slips name (`copy = ...`) and the helpers of installed slips: those branches,
+        and slips under those helpers, are looked at first. Join requests and everything else a branch holds earn no place."""
         d = os.path.join(self.root, "slips")
         out = set()
         try:
             names = [] if os.path.islink(d) else sorted(os.listdir(d))
         except OSError:
-            return out
-        import tomllib
+            names = []
         for n in [n for n in names if GIT_SLIP.fullmatch(n) and not n.endswith(".sig")][:MAX_SLIP_PAIRS * 2]:
+            m = SLIP_HELPER.match(n)
+            if m:
+                out.add(m.group(1))
             oid = self.local_id(os.path.join(d, n), MAX_SLIP)
             if oid and oid not in self.copy_cache:
                 data = read_regular(os.path.join(d, n), MAX_SLIP)
-                try:
-                    c = tomllib.loads(data.decode("utf-8")).get("copy") if data else None
-                except (ValueError, UnicodeDecodeError):
-                    c = None
-                self.copy_cache[oid] = c if isinstance(c, str) else None
+                c = COPY_LINE.search(data.decode("utf-8", "replace")) if data else None
+                self.copy_cache[oid] = c.group(1) if c else None
             if oid and self.copy_cache.get(oid):
                 out.add(self.copy_cache[oid])
         return out
+
 
     # ---- our own branches (pushed first in every round)
     def sync_own(self, remote, names):
@@ -868,6 +1001,7 @@ class GitBridge:
         self.checks_left = MAX_SLIP_CHECKS
         try:
             self.state["rounds"] += 1
+            self.round_no = self.state["rounds"]
             if os.path.islink(self.root) or not os.path.isdir(self.root):
                 raise RuntimeError("the shared folder is gone; nothing copied")
             if any(os.path.lexists(os.path.join(self.root, n)) for n in FORBIDDEN):
@@ -881,29 +1015,53 @@ class GitBridge:
                 for n in [n for n in local if n not in valid]:
                     self.git("update-ref", "-d", REMOTE_REFS + n)  # a branch that is gone from the remote
                     local.pop(n)
-            first = self.copies_in_slips()
-            order = sorted((n for n in set(local) | set(valid) if n not in self.mine and COPY_NAME.fullmatch(n)),
-                           key=lambda n: (n not in first, n))
-            if len(order) > MAX_BRANCHES:
-                self.skipped["branches"] = len(order) - MAX_BRANCHES
-                order = order[:MAX_BRANCHES]
-            want = [n for n in order if n in valid and local.get(n, {}).get("commit") != valid[n]]
-            if len(want) > MAX_FETCHES:
-                self.skipped["fetches"] = len(want) - MAX_FETCHES
-                want = want[:MAX_FETCHES]
-            if want:
-                self.fetch(want)
+            inuse = self.names_in_use()
+            cur = {n: (valid[n] if n in valid else local.get(n, {}).get("commit")) for n in set(local) | set(valid)}
+            cands = [n for n in cur if n not in self.mine and COPY_NAME.fullmatch(n)]
+
+            def stale(n):  # changed since it was last read, or left with slip work undone
+                return cur[n] != self.read_commit.get(n) or n in self.pending
+
+            # copies named in installed slips first, then branches that changed, then the one looked at longest ago; but a
+            # quarter of the reading slots (16 of 64) and of the fetch slots (4 of 16) always go to the branches looked at
+            # longest ago, so no mass of branches can keep another out: every branch is read within ceil(N / 4) rounds
+            main_n = MAX_BRANCHES - RESERVED_BRANCHES
+            order = sorted(cands, key=lambda n: (n not in inuse, not stale(n), self.last_attempt.get(n, 0), n))
+            main, rest = order[:main_n], order[main_n:]
+            reserved = sorted(rest, key=lambda n: (self.last_attempt.get(n, 0), n))[:RESERVED_BRANCHES]
+            if len(rest) > len(reserved):
+                self.skipped["branches"] = len(rest) - len(reserved)
+            order = main + reserved
+
+            def needs(names):
+                return [n for n in names if n in valid and local.get(n, {}).get("commit") != valid[n]]
+
+            held = [n for n in needs(order) if self.backoff.get(n, [0])[0] > self.round_no]
+            if held:
+                self.skipped["backed_off"] = len(held)
+            nm = [n for n in needs(main) if n not in held]
+            nr = [n for n in needs(reserved) if n not in held]
+            need = nm[:MAX_FETCHES - RESERVED_FETCHES] + nr[:RESERVED_FETCHES]
+            spare = MAX_FETCHES - len(need)
+            need += (nm[MAX_FETCHES - RESERVED_FETCHES:] + nr[RESERVED_FETCHES:])[:spare]
+            if len(nm) + len(nr) > len(need):
+                self.skipped["fetches"] = len(nm) + len(nr) - len(need)
+            fetched = self.fetch(need) if need else set()
+            if need:
                 local = self.refs(REMOTE_REFS)
+            self.pending = set()
             branches = {}
             for name in order:
                 info = local.get(name)
-                if not info:
-                    continue
+                if not info or (cur.get(name) != info["commit"] and name not in fetched):
+                    continue  # not here yet (not fetched this round): it keeps its place at the front of the line
+                self.last_attempt[name] = self.round_no
+                self.read_commit[name] = info["commit"]
                 if info["type"] != "commit" or not info["tree"]:
                     self.warn(("notcommit", name, info["commit"]), f"relate/{name} is not a commit; skipped")
                     continue
                 branches[name] = self.tree_of(name, info)
-            taken = self.take_slips(branches) + self.take_files(branches)  # slips before records
+            taken = self.take_slips(branches, inuse) + self.take_files(branches)  # slips before records
             secs = round(time.time() - t0, 3)
             self.log.line(event="round", pulled=taken, pushed=pushed, fetched=self.fetched, seconds=secs)
             self.state["last_round_seconds"], self.state["skipped_last_round"] = secs, dict(self.skipped)
