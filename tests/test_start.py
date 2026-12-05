@@ -305,12 +305,19 @@ def world():
         w.cleanup()
 
 
-def tree(root: Path) -> dict:
-    """Every file under root and its bytes' hash: to show that a run changed nothing."""
+def tree(root: Path, without_up_clock: bool = False) -> dict:
+    """Every file under root and its bytes' hash: to show that a run changed nothing. With
+    `without_up_clock`, a running `up`'s `state.json` is hashed without its `last_sync` (`up` rewrites
+    that at every sync round, so its bytes change with the clock, not with anything `start` did)."""
     out = {}
     for p in sorted(root.rglob("*")) if root.exists() else []:
         if p.is_file() and not p.is_socket():
-            out[str(p.relative_to(root))] = hashlib.sha256(p.read_bytes()).hexdigest()
+            raw = p.read_bytes()
+            if without_up_clock and p.name == "state.json":
+                with contextlib.suppress(ValueError, TypeError, AttributeError):
+                    raw = json.dumps({k: v for k, v in json.loads(raw).items() if k != "last_sync"},
+                                     sort_keys=True).encode()
+            out[str(p.relative_to(root))] = hashlib.sha256(raw).hexdigest()
     return out
 
 
@@ -1089,13 +1096,14 @@ def test_a_run_from_a_subfolder_or_the_second_working_folder_finds_the_first_kit
     sub = world.project / "sub"
     sub.mkdir()
     watched = [world.home / "start.json", world.home / "pageserver.json", world.project / SETTINGS, world.second / SETTINGS]
-    before, before_tree, pids = {str(p): p.read_bytes() for p in watched}, tree(world.fake_home), world.pids()
+    before, before_tree, pids = ({str(p): p.read_bytes() for p in watched}, tree(world.fake_home, without_up_clock=True),
+                                 world.pids())
     for folder in (sub, world.second):
         code, again = world.run(cwd=folder).finish(timeout=90)
         assert code == 0, again
         assert "Started" not in again and "passphrase" not in again.lower() and closing(again) == closing(out)
     assert {str(p): p.read_bytes() for p in watched} == before and world.pids() == pids
-    assert tree(world.fake_home) == before_tree   # no second home, no second kit
+    assert tree(world.fake_home, without_up_clock=True) == before_tree   # no second home, no second kit
     assert not (sub / ".claude").exists()
     assert len(list((world.fake_home / ".local" / "share" / "relate-hackathon").iterdir())) == 1
     # the stop line and the restart line, pasted into a terminal in another folder, work

@@ -1,0 +1,6 @@
+[
+ {"apply_patch": "*** Begin Patch\n*** Add File: notes.txt\n+first line\n*** End Patch"},
+ {"apply_patch": "*** Begin Patch\n*** Update File: notes.txt\n@@\n-first line\n+first line\n+second line\n*** End Patch"},
+ {"shell": "cat notes.txt"},
+ {"text": "All done."}
+]
