@@ -635,6 +635,7 @@
     }
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
       '</span><span>' + esc(displayName()) + '</span></div>';
+    if (window.Sky) h += window.Sky.switchHtml();   // "Sky behind the app" (sky.js)
     h += '<div class="foot inert"><span>Show me around</span></div>';
     h += '<div class="foot inert"><span>Command menu</span><kbd>⌘</kbd><kbd>K</kbd></div>';
     return h;
@@ -645,9 +646,10 @@
   function build() {
     var root = document.getElementById('root');
     root.innerHTML =
-      '<section class="screen"><aside class="sb" id="sb"></aside><div class="main">' +
+      '<section class="screen">' + (window.Sky ? window.Sky.layersHtml() : '') + '<aside class="sb" id="sb"></aside><div class="main">' +
       '<header class="tb" id="tb"></header><div id="qp"></div><div class="scr" id="scr"></div></div></section>';
     ['sb', 'tb', 'qp', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
+    if (window.Sky) window.Sky.mount();   // the sky behind the app, its clock and its switch
     root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
       if (toggleProof(e)) return;   // a "Show proof" button sits inside cards that are links: it opens its proof and goes nowhere
       var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
@@ -678,6 +680,7 @@
     var r = resolveRoute();
     var def = screens[r.name];
     var ctx = makeCtx(r);
+    if (window.Sky) guard('sky', function () { window.Sky.update(ctx); });   // the little things: a shooting star when the last helper hears
     if (current.name !== r.name) enter(r.name, ctx);
     setHtml(els.sb, sidebarHtml(ctx, def ? def.nav : ''));
     if (window.App && window.App.queue) guard('queue', function () { window.App.queue.draw(els.qp, ctx); });
@@ -804,6 +807,12 @@
   function start() {
     build();
     window.addEventListener('hashchange', draw);
+    if (document.fonts && document.fonts.addEventListener) {   // the text face loads late: the Graph's labels are measured again in it
+      document.fonts.addEventListener('loadingdone', function () {
+        if (window.Bloom && window.Bloom.fontsChanged) window.Bloom.fontsChanged();
+        draw();
+      });
+    }
     draw();
     pollChanges();
     pollSlow();

@@ -5,9 +5,20 @@
 (function (root) {
   'use strict';
 
-  var FONT_NAME = '510 13px Inter, system-ui, sans-serif';
-  var FONT_SMALL = '510 11px Inter, system-ui, sans-serif';
-  var COL = { core: '#E8FAFF', glow: '#38C6F4', dim: '#34343a', wait: '#4A4E59', late: '#E8B44F', ring: '#23252a', dot: '#fff' };
+  // Labels are measured in the page's text face: look.css's --font-text, read once and read again after the face loads.
+  var FALLBACK_FACE = '"Atkinson Hyperlegible Next", system-ui, sans-serif';
+  var face = null, fontEpoch = 0;
+  function textFace() {
+    if (face == null) {
+      var v = '';
+      try { v = root.getComputedStyle(root.document.documentElement).getPropertyValue('--font-text'); } catch (e) { /* no page */ }
+      face = String(v || '').trim() || FALLBACK_FACE;
+    }
+    return face;
+  }
+  function fontName() { return '600 13px ' + textFace(); }
+  function fontSmall() { return '600 11px ' + textFace(); }
+  var COL = { core: '#E9FAFF', glow: '#55D4FF', dim: '#2A3552', wait: '#97A3BC', late: '#F2BE5C', ring: '#151D33', dot: '#E9FAFF' };
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
   var SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
@@ -226,7 +237,7 @@
     });
 
     // labels: size and whether it is shown
-    var fh = px(FONT_NAME);
+    var FONT_NAME = fontName(), FONT_SMALL = fontSmall(), fh = px(FONT_NAME);
     list.forEach(function (n) {
       var lab = { show: true, lines: 1 };
       if (n.type === 'task') {
@@ -325,10 +336,10 @@
         var f = null;
         if (st.file) {
           f = { kind: 'tag', key: key, a: st.a, b: st.b, text: 'shares a file', h: 18 };
-          f.w = model.measure(f.text, FONT_SMALL) + 14;
+          f.w = model.measure(f.text, fontSmall()) + 14;
         } else if (st.link === 'NEEDS') {
           f = { kind: 'needs', key: key, a: st.a, b: st.b, text: 'needs', h: 16 };
-          f.w = model.measure(f.text, FONT_SMALL);
+          f.w = model.measure(f.text, fontSmall());
         }
         if (!f) return;
         seen[key] = 1; out.push(f);
@@ -942,7 +953,7 @@
     if (states.has(wrap) && !intact(wrap, states.get(wrap))) forget(wrap);
     var st = stateOf(wrap);
     // the layout depends on what is drawn, not on what each helper has heard, so it is kept between polls
-    var sig = layoutKey(graph, data.version);
+    var sig = layoutKey(graph, data.version) + '#' + fontEpoch;   // a face that loads late measures the labels again
     var cached = cache.get(wrap), lay;
     if (cached && cached.sig === sig) lay = cached.lay;
     else { lay = layout(graph, data.version, browserMeasure, size); cache.set(wrap, { sig: sig, lay: lay }); }
@@ -1102,7 +1113,10 @@
   var Bloom = {
     render: render, layout: layout, lines: function (lay, view) { return lines(lay.model, view); },
     versionNumber: versionNumber, layoutKey: layoutKey,
-    colours: COL, fonts: { name: FONT_NAME, small: FONT_SMALL }
+    colours: COL,
+    fonts: { get name() { return fontName(); }, get small() { return fontSmall(); } },
+    // the page calls this when the text face has loaded (or --font-text changed): labels are measured again
+    fontsChanged: function () { face = null; fontEpoch++; measures = {}; }
   };
   root.Bloom = Bloom;
   if (typeof module !== 'undefined' && module.exports) module.exports = Bloom;

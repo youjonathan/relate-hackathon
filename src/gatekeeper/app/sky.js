@@ -1,0 +1,272 @@
+/* The night sky behind the app (docs/app-screens.md, "The night sky"): a deep-blue sky with soft stars and a faint
+   Milky Way, the moon on its arch by the event's time, first light low on the horizon only near the deadline, and the
+   app's panels as frosted glass over it (sky.css). The side bar's "Sky behind the app" switch turns it off (solid navy
+   panels, no sky). A classic script: it sets window.Sky, and module.exports when node loads it.
+   The little things, each tied to data and drawn once, never looping: a star in a small constellation for each part
+   whose demo step has a confirmed "it worked" run, and one shooting star when the last AI helper hears a change. */
+(function (root) {
+  'use strict';
+
+  var KEY = 'relate.sky';              // the browser's memory of the switch: 'on' or 'off'
+  var SPAN_HOURS = 30;                 // the moon's trip when the event has no start: the last 30 hours
+  var EVENT_EVERY_MS = 10000, TICK_MS = 30000;
+
+  // ---------- the moon: one small function, so a new drawing drops in ----------
+  // xPct and yPct are the moon's place in the window, in percent from the left and from the top; the answer is a
+  // CSS background value (a soft core, no hard disc, and a bluish halo that fades out over about 240 px).
+  function moonGradient(xPct, yPct) {
+    return 'radial-gradient(circle at ' + xPct.toFixed(1) + '% ' + yPct.toFixed(1) + '%,#E2E8F4 0,#DCE3F1 15px,' +
+      'rgba(220,228,248,.45) 20px,rgba(200,215,255,.18) 50px,rgba(180,200,255,.07) 130px,transparent 240px)';
+  }
+  // the moon as a small dot on the Event page's band (the band's own x and y, in percent)
+  function moonBandGradient(xPct, yPct) {
+    return 'radial-gradient(circle at ' + xPct.toFixed(1) + '% ' + yPct.toFixed(1) + '%,#F3F5FA 0,#F3F5FA 5px,rgba(220,230,255,.4) 9px,transparent 20px)';
+  }
+
+  // ---------- the arch: (0%, 25%) up, a level peak at (80%, 75%), (100%, 50%), measured from the bottom left ----------
+  function archHeight(x) {
+    if (x <= 80) { var u = x / 80; return 25 + 50 * (1 - (1 - u) * (1 - u)); }
+    var v = (x - 80) / 20; return 75 - 25 * v * v;
+  }
+
+  // how far first light has come, by hours left: none at 30, .12 at 8, .22 at 6, .78 at 1, nearly full at the deadline
+  var DAWN = [[30, 0], [8, .12], [6, .22], [1, .78], [0, .95]];
+  function dawn(hours) {
+    if (hours >= DAWN[0][0]) return 0;
+    for (var i = 1; i < DAWN.length; i++) {
+      if (hours >= DAWN[i][0]) {
+        var a = DAWN[i - 1], b = DAWN[i];
+        return a[1] + (b[1] - a[1]) * (a[0] - hours) / (a[0] - b[0]);
+      }
+    }
+    return DAWN[DAWN.length - 1][1];
+  }
+
+  // The sky for a time: hoursLeft (null with no event: a fixed night, the moon at its peak) and spanHours (the event's
+  // length, from its start to its deadline, or 30 when it has no start).
+  function skyFor(hoursLeft, spanHours) {
+    var span = spanHours > 0 ? spanHours : SPAN_HOURS;
+    var x, d;
+    if (hoursLeft == null || isNaN(hoursLeft)) { x = 80; d = 0; }
+    else { x = Math.max(0, Math.min(1, (span - hoursLeft) / span)) * 100; d = dawn(hoursLeft); }
+    var h = archHeight(x);
+    return { x: x, h: h, up: 100 - h, dawn: d };
+  }
+
+  // ---------- colours: a night set and a day set, mixed by first light in OKLab so blue never passes through green ----------
+  var NIGHT = ['oklch(0.13 0.035 268)', 'oklch(0.17 0.045 265)', 'oklch(0.21 0.05 260)', 'oklch(0.24 0.05 257)', 'oklch(0.27 0.05 255)'];
+  var DAY = ['oklch(0.16 0.04 266)', 'oklch(0.24 0.06 262)', 'oklch(0.36 0.07 255)', 'oklch(0.52 0.06 70)', 'oklch(0.66 0.11 55)'];
+  var STOPS = [0, 40, 70, 90, 100];
+  function mix(a, b, t) { return 'color-mix(in oklab, ' + b + ' ' + Math.round(t * 100) + '%, ' + a + ')'; }
+  function skyGradient(d) {
+    return 'linear-gradient(in oklab 180deg,' + NIGHT.map(function (n, i) { return mix(n, DAY[i], d) + ' ' + STOPS[i] + '%'; }).join(',') + ')';
+  }
+
+  // ---------- the stars and the faint Milky Way: one drawn picture, made once ----------
+  function prng(seed) {   // mulberry32: the same stars every time
+    var a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function starfieldSvg() {
+    var rnd = prng(7);
+    function uni(a, b) { return a + (b - a) * rnd(); }
+    function pick(list) { return list[Math.floor(rnd() * list.length)]; }
+    var p = ["<svg xmlns='http://www.w3.org/2000/svg' width='1440' height='900' viewBox='0 0 1440 900'>",
+      "<defs><filter id='b' x='-50%' y='-50%' width='200%' height='200%'><feGaussianBlur stdDeviation='46'/></filter>",
+      "<filter id='g' x='-200%' y='-200%' width='500%' height='500%'><feGaussianBlur stdDeviation='.8'/></filter>",
+      "<linearGradient id='mw' x1='0' y1='1' x2='1' y2='0'><stop offset='0' stop-color='rgb(170,190,255)' stop-opacity='0'/>",
+      "<stop offset='.35' stop-color='rgb(190,205,255)' stop-opacity='.16'/><stop offset='.6' stop-color='rgb(230,220,255)' stop-opacity='.20'/>",
+      "<stop offset='1' stop-color='rgb(170,190,255)' stop-opacity='0'/></linearGradient></defs>",
+      // the Milky Way: a soft diagonal band with a darker dust lane along it
+      "<g filter='url(#b)'><ellipse cx='720' cy='430' rx='900' ry='120' transform='rotate(-24 720 430)' fill='url(#mw)'/>",
+      "<ellipse cx='760' cy='420' rx='700' ry='34' transform='rotate(-24 760 420)' fill='rgb(6,10,26)' fill-opacity='.35'/></g>"];
+    var i, x, y, r, o;
+    for (i = 0; i < 240; i++) {
+      x = uni(0, 1440); y = uni(0, 880); r = pick([1.0, 1.2, 1.4, 1.6, 1.8, 2.1]);
+      o = uni(.35, .8) * (1 - .45 * y / 900);
+      p.push("<circle cx='" + x.toFixed(0) + "' cy='" + y.toFixed(0) + "' r='" + r.toFixed(1) + "' fill='rgb(" +
+        pick(['255,255,255', '220,230,255', '255,240,220']) + ")' fill-opacity='" + o.toFixed(2) + "' filter='url(#g)'/>");
+    }
+    for (i = 0; i < 14; i++) {   // a few brighter stars with a soft glow
+      x = uni(40, 1400); y = uni(20, 620);
+      p.push("<g filter='url(#g)'><circle cx='" + x.toFixed(0) + "' cy='" + y.toFixed(0) + "' r='3.4' fill='rgb(235,240,255)' fill-opacity='.8'/></g>");
+      p.push("<circle cx='" + x.toFixed(0) + "' cy='" + y.toFixed(0) + "' r='1.3' fill='white' fill-opacity='.95'/>");
+    }
+    p.push('</svg>');
+    return p.join('');
+  }
+  function svgUrl(svg) { return 'url("data:image/svg+xml;utf8,' + encodeURIComponent(svg) + '")'; }
+
+  // ---------- the little things ----------
+  // one star per finished part: a part is finished when a demo step that has it has a confirmed "it worked" run
+  // (GET /api/demo: the step's state is 'worked'); a worked step with no parts counts as one finished part itself
+  function finishedParts(demo) {
+    var out = [], seen = {};
+    ((demo && demo.steps) || []).forEach(function (st) {
+      if (!st || st.state !== 'worked') return;
+      var parts = st.parts && st.parts.length ? st.parts.map(function (p) { return 'part:' + p.id; }) : ['step:' + st.id];
+      parts.forEach(function (id) { if (!seen[id]) { seen[id] = 1; out.push(id); } });
+    });
+    return out;
+  }
+  // where the constellation's stars sit, in the side bar's empty middle; the first finished part takes the first place
+  var PLACES = [[48, 470], [92, 438], [140, 456], [168, 512], [204, 494], [196, 560], [150, 590], [104, 570], [60, 612], [40, 548], [112, 520], [30, 420]];
+  function constellationSvg(ids, fresh) {
+    var pts = ids.slice(0, PLACES.length).map(function (id, i) { return { id: id, x: PLACES[i][0], y: PLACES[i][1] }; });
+    var s = ["<svg xmlns='http://www.w3.org/2000/svg' width='1440' height='900' viewBox='0 0 1440 900'><defs><filter id='cg'><feGaussianBlur stdDeviation='1.6'/></filter></defs>"];
+    if (pts.length > 1) s.push("<polyline points='" + pts.map(function (q) { return q.x + ',' + q.y; }).join(' ') + "' fill='none' stroke='rgb(200,215,255)' stroke-opacity='.45' stroke-width='1.4'/>");
+    pts.forEach(function (q) {
+      s.push("<g class='" + (fresh[q.id] ? 'sky-born' : '') + "'><g filter='url(#cg)'><circle cx='" + q.x + "' cy='" + q.y + "' r='4.6' fill='rgb(255,236,190)' fill-opacity='.9'/></g>" +
+        "<circle cx='" + q.x + "' cy='" + q.y + "' r='2.2' fill='white'/></g>");
+    });
+    s.push('</svg>');
+    return s.join('');
+  }
+  var SHOOT = "<svg xmlns='http://www.w3.org/2000/svg' width='1440' height='900' viewBox='0 0 1440 900'><defs>" +
+    "<linearGradient id='ss' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='white' stop-opacity='0'/><stop offset='1' stop-color='white' stop-opacity='.9'/></linearGradient>" +
+    "<filter id='sg'><feGaussianBlur stdDeviation='1.6'/></filter></defs>" +
+    "<line x1='560' y1='14' x2='720' y2='40' stroke='url(#ss)' stroke-width='3' stroke-linecap='round'/>" +
+    "<g filter='url(#sg)'><circle cx='720' cy='40' r='4.4' fill='white' fill-opacity='.8'/></g><circle cx='720' cy='40' r='2.6' fill='white'/></svg>";
+
+  // ---------- the switch ----------
+  var memory = null;   // the switch when the browser keeps nothing
+  function readSwitch() {
+    var v = memory;
+    try { if (root.localStorage) v = root.localStorage.getItem(KEY) || v; } catch (e) { /* no storage */ }
+    return v !== 'off';   // on by default
+  }
+  function writeSwitch(on) {
+    memory = on ? 'on' : 'off';
+    try { if (root.localStorage) root.localStorage.setItem(KEY, memory); } catch (e) { /* no storage */ }
+  }
+
+  var S = { on: true, mounted: false, event: null, eventAt: 0, idea: null, demo: null, timers: [], seen: null, drawn: null, heard: {}, parts: null };
+
+  function doc() { return root.document; }
+  function el(sel) { return doc().querySelector(sel); }
+
+  // the hours left now, from the last event answer and the time since it arrived; null with no event or no deadline
+  function hoursLeft() {
+    var j = S.event;
+    if (!j || !j.event || !j.clock || j.clock.hours_left == null || j.clock.at == null) return null;
+    return j.clock.hours_left - (root.performance.now() - S.eventAt) / 3600000;
+  }
+  function spanHours() {   // from the event's start to its deadline when the event has a start, else the last 30 hours
+    var j = S.event, e = j && j.event;
+    var start = e && e.start ? Date.parse(e.start) : NaN, end = j && j.clock && j.clock.at ? Date.parse(j.clock.at) : NaN;
+    return !isNaN(start) && !isNaN(end) && end > start ? (end - start) / 3600000 : SPAN_HOURS;
+  }
+
+  // the sky's numbers as CSS variables on the page (sky.css reads them)
+  function paint() {
+    if (!doc()) return;
+    var de = doc().documentElement;
+    de.classList.toggle('sky-on', S.on);
+    var s = skyFor(hoursLeft(), spanHours());
+    var st = de.style;
+    st.setProperty('--sky-gradient', skyGradient(s.dawn));
+    st.setProperty('--sky-moon', moonGradient(s.x, s.up));
+    st.setProperty('--sky-star-opacity', (1 - .65 * s.dawn).toFixed(3));
+    // the main panel is thicker near the moon; the panel starts 233 px from the left and 9 px from the top of the window
+    st.setProperty('--sky-main-moon', 'radial-gradient(circle at ' + Math.round(s.x / 100 * 1440 - 233) + 'px ' + Math.round(s.up / 100 * 900 - 9) +
+      'px,rgba(10,18,46,.58) 0,rgba(10,18,46,.42) 110px,transparent 260px)');
+    st.setProperty('--sky-band-moon', moonBandGradient(Math.max(2.5, Math.min(97.5, s.x)), 100 - (s.h - 15) * 1.25));
+    S.last = s;
+  }
+
+  function layersHtml() {
+    return '<div class="sky-stars"></div><div class="sky-moon"></div><div class="sky-fun"></div>';
+  }
+
+  // draws the constellation when the finished parts changed; a star that is new since the last read is born once (a soft fade-in)
+  function drawFun() {
+    var box = el('.sky-fun');
+    if (!box || !S.parts) return;
+    var key = S.parts.join('|');
+    if (key === S.drawn) return;
+    var fresh = {};
+    S.parts.forEach(function (id) { if (S.seen && !S.seen[id]) fresh[id] = true; });
+    S.seen = S.seen || {};
+    S.parts.forEach(function (id) { S.seen[id] = true; });
+    S.drawn = key;
+    box.innerHTML = constellationSvg(S.parts, fresh);
+  }
+
+  function shoot() {
+    var box = el('.screen');
+    if (!box || !S.on) return;
+    var n = doc().createElement('div');
+    n.className = 'sky-shoot';
+    n.innerHTML = SHOOT;
+    n.addEventListener('animationend', function () { if (n.parentNode) n.parentNode.removeChild(n); });
+    box.appendChild(n);
+  }
+
+  // The app's draw calls this with its context: when the last AI helper has heard the drawn version, one shooting star
+  // (a version first seen already heard by everyone gets none).
+  function update(ctx) {
+    if (!ctx) return;
+    var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : '';
+    if (S.idea !== idea) { S.idea = idea; S.event = null; S.demo = null; S.parts = null; S.seen = null; S.drawn = null; poll(); }
+    var paths = ctx.graph && ctx.graph.paths, v = ctx.ver && ctx.ver.id;
+    if (!paths || !paths.length || !v) return;
+    var all = paths.every(function (p) { return p.lit; });
+    if (S.heard[v] === false && all) shoot();
+    S.heard[v] = all;
+  }
+
+  function poll() {
+    var App = root.App, idea = S.idea, q = idea ? '?idea=' + encodeURIComponent(idea) : '';
+    if (!App || !App.get) return;
+    App.get('/api/event' + q).then(function (j) { if (S.idea !== idea) return; S.event = j; S.eventAt = root.performance.now(); paint(); }, function () { /* keep the last answer */ });
+    App.get('/api/demo' + q).then(function (j) {
+      if (S.idea !== idea) return;
+      S.demo = j && j.demo; S.parts = finishedParts(S.demo);
+      drawFun();
+    }, function () { /* keep the last answer */ });
+  }
+
+  function setOn(on) {
+    S.on = !!on; writeSwitch(S.on); paint();
+    if (root.App && root.App.redraw) root.App.redraw();
+  }
+
+  function switchHtml() {
+    return '<div class="foot sky-switch" role="switch" tabindex="0" aria-checked="' + (S.on ? 'true' : 'false') + '" data-sky="toggle">' +
+      '<span>Sky behind the app</span><span class="sky-tog' + (S.on ? ' on' : '') + '"><i></i></span></div>';
+  }
+
+  // the page's own start: the sky on the page, the clock, the switch's presses
+  function mount() {
+    if (S.mounted || !doc()) return;
+    S.mounted = true;
+    S.on = readSwitch();
+    var stars = el('.sky-stars');
+    if (stars) stars.style.backgroundImage = svgUrl(starfieldSvg());
+    paint();
+    S.timers.push(root.setInterval(paint, TICK_MS), root.setInterval(function () { if (S.idea != null) poll(); }, EVENT_EVERY_MS));
+    function press(e) {
+      var n = e.target && e.target.closest ? e.target.closest('[data-sky]') : null;
+      if (!n) return;
+      e.preventDefault();
+      setOn(!S.on);
+    }
+    doc().addEventListener('click', press);
+    doc().addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') press(e); });
+  }
+
+  var Sky = {
+    moonGradient: moonGradient, moonBandGradient: moonBandGradient, archHeight: archHeight, dawn: dawn, skyFor: skyFor,
+    skyGradient: skyGradient, starfieldSvg: starfieldSvg, finishedParts: finishedParts, constellationSvg: constellationSvg,
+    layersHtml: layersHtml, switchHtml: switchHtml, mount: mount, update: update, shoot: shoot,
+    isOn: function () { return S.on; }, setOn: setOn
+  };
+  root.Sky = Sky;
+  if (typeof module !== 'undefined' && module.exports) module.exports = Sky;
+})(typeof window !== 'undefined' ? window : globalThis);

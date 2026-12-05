@@ -42,8 +42,9 @@ SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched
 SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css"}   # the queue panel (docs/app-screens.md)
+SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
-             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES,
+             "app.js": "text/javascript", "bloom.js": "text/javascript", **FRAME_FILES, **SKY_FILES,
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
              **{f"screen-{n}.css": "text/css" for n in SCREENS if n != "graph"}}  # the only names under /app/
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
