@@ -21,7 +21,7 @@ from pathlib import Path
 from . import (githubkeys, kindsupgrade, actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
                passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
-from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
+from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError, _read_entries
 from .records import RecordError, parse_entry
 from .kinds import KindsError
 from .name import PRODUCT_NAME
@@ -232,20 +232,11 @@ def _chosen_relate_key(login: str, found: list, fingerprint: str | None):
 
 
 def _last_own_seq(copy: Copy) -> int:
-    """The number of the last record this copy wrote itself (0 when none), from its change log."""
-    last = 0
-    try:
-        lines = copy.changes_path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return 0
-    for line in lines:
-        try:
-            entry = json.loads(line)
-            if entry.get("kind") == "own":
-                last = max(last, int(entry["record"]["seq"]))
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
-    return last
+    """The number of the last record this copy wrote itself (0 when it has no change log or no
+    own record), read with the gatekeeper's own log reader; a log that cannot be read stops the
+    tool (GatekeeperError, one plain line)."""
+    return max((e["record"]["seq"] for e in _read_entries(copy.changes_path)
+                if e["kind"] == "own"), default=0)
 
 
 def _github_carrier(copy: Copy, name: str):

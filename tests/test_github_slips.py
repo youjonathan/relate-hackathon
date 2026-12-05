@@ -293,6 +293,71 @@ def test_a_passkey_record_at_or_past_the_cut_off_is_refused_and_one_before_it_is
     assert kinds_in(cloud, "Version") == ["version-laptop-v1"]
 
 
+def test_a_passkey_change_signed_inside_the_switch_window_stays_where_it_was_taken(gworld,
+                                                                                tmp_path):
+    w = gworld
+    laptop = w.open(w.laptop)
+    assert w.submit(laptop, first()).outcome == "accepted"  # record 1
+    maya_priv, maya_text = new_ssh_key()
+    slip = switch_slip(w, maya_text, github_from=2)  # written now: record 1 is the last
+    assert w.submit(laptop, second()).outcome == "accepted"  # record 2, inside the window
+    laptop.close()
+    install_slip(Copy.open(w.laptop), slip, keys.sign(w.owner, slip))
+    laptop = w.open(w.laptop)  # restart: replay tries every slip of Maya, each by its form
+    third = first(version="version-laptop-m3", idea="idea-laptop-m3",
+                  adds=[("choice-laptop-m3a", "version-laptop-m3", "A")])
+    assert w.gsubmit(laptop, third, person=MAYA,
+                     github_sig=w.gsign(third, maya_priv)).outcome == "accepted"  # record 3
+    want = ["version-laptop-m3", "version-laptop-v1", "version-laptop-v2"]
+    assert sorted(kinds_in(laptop, "Version")) == want
+    before = memory_only(snap(laptop))
+    sync(laptop, w.shared)
+    laptop.close()
+    Gatekeeper.rebuild(w.laptop)  # the copy still starts and keeps the change
+    laptop = w.open(w.laptop)
+    assert same_snapshot(memory_only(snap(laptop)), before)
+    # a copy made later checks arrivals by the cut-off: record 2 is refused there, 1 and 3 are not
+    late_root = init_copy(tmp_path / "late", "late", tmp_path / "owner.pub", TEAM_FILE)
+    for path in sorted(Path(w.laptop, "slips").glob("*.toml")):
+        install_slip(Copy.open(late_root), path.read_bytes(),
+                     Path(str(path) + ".sig").read_text())
+    late = w.open(late_root)
+    arrivals = sync(late, w.shared)
+    assert [a.outcome for a in arrivals] == ["received", "refused", "received"], arrivals
+    assert sorted(kinds_in(late, "Version")) == ["version-laptop-m3", "version-laptop-v1"]
+    assert refusal_of_(late, arrivals[1])["headline"] == "this person signs with GitHub"
+
+
+def test_a_cut_off_with_no_passkey_slip_behind_it_refuses_on_arrival_and_replays_as_before(
+        gworld):
+    w = gworld
+    laptop = w.open(w.laptop)
+    text = ann_first()
+    assert w.gsubmit(laptop, text).outcome == "accepted"  # record 1, GitHub, no cut-off yet
+    record = laptop.own_records()[0]
+    laptop.close()
+    # a later slip, same key and copy, that claims records below 2 were passkey changes: the
+    # history holds no passkey slip of Ann's
+    newer = w.github_slip(ANN, w.ann_carrier, w.ann_text, "ann-gh", "4242", version=2,
+                          github_from=2)
+    for root in (w.laptop, w.cloud):
+        install_slip(Copy.open(root), newer, keys.sign(w.owner, newer))
+    laptop = w.open(w.laptop)  # replay: the record is backed by one of Ann's slips, as before
+    assert kinds_in(laptop, "Version") == ["version-laptop-a1"]
+    laptop.close()
+    Gatekeeper.rebuild(w.laptop)
+    cloud = w.open(w.cloud)
+    out = cloud.receive(record)  # arrival: below the cut-off, and no passkey slip to check by
+    assert out.outcome == "refused", out
+    assert refusal_of_(cloud, out)["headline"] == "no passkey slip backs a record before the switch"
+    assert kinds_in(cloud, "Version") == []
+    # the same on the laptop for a new local record below the cut-off is not possible: its
+    # next number is 2, at the cut-off, and GitHub signs it
+    laptop = w.open(w.laptop)
+    more = ann_first("version-laptop-a2", "idea-laptop-b", "b")
+    assert w.gsubmit(laptop, more).outcome == "accepted"
+
+
 # ---- person-slip --github and slip-sign -------------------------------------------------------
 
 QUESTION = ("Read this fingerprint to {name} by voice, video or in person and check it matches "
@@ -507,6 +572,32 @@ def test_a_person_with_slips_but_no_carrier_key_here_is_not_given_a_new_one(cli_
     assert err.count("\n") == 1 and "no carrier key in this copy" in err and "own copy" in err
     assert not (w.tmp / "maya2.toml").exists()
     assert not (Copy.open(w.cloud).keys_dir / f"{MAYA}.key").exists()
+
+
+def test_the_cut_off_counts_the_copys_own_records_and_a_bad_log_stops_the_tool(
+        cli_world, monkeypatch, capsys):
+    w = cli_world
+    w.github.add_user("maya-gh", 9001, relate_keys=[(new_ssh_key()[1], 3)])
+    laptop = w.open(w.laptop)
+    assert w.submit(laptop, first()).outcome == "accepted"
+    assert w.submit(laptop, second()).outcome == "accepted"
+    laptop.close()
+    code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "maya-gh",
+                                 name=MAYA, out="maya2.toml")
+    assert code == 0, err
+    assert parse((w.tmp / "maya2.toml").read_text()).github_from == 3  # 2 own records, plus one
+    log = Path(w.laptop) / "changes.jsonl"
+    good = log.read_text()
+    log.write_text(good + "not a log line\n")
+    code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "maya-gh",
+                                 name=MAYA, out="maya3.toml")
+    assert code == 1 and err.count("\n") == 1 and "malformed" in err
+    assert not (w.tmp / "maya3.toml").exists()
+    log.unlink()  # no change log at all counts as no records
+    code, out, err = person_slip(w, monkeypatch, capsys, "yes\n", "--github", "maya-gh",
+                                 name=MAYA, out="maya4.toml")
+    assert code == 0, err
+    assert parse((w.tmp / "maya4.toml").read_text()).github_from == 1
 
 
 def test_a_second_switch_is_the_next_version_again(cli_world, monkeypatch, capsys):

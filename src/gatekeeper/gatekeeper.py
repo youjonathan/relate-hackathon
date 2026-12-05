@@ -312,16 +312,11 @@ def _replay_change(rec: dict, store: Store, book) -> None:
     st = _parse_person_statement(action)
     if st.person != rec["helper"]:
         raise GatekeeperError(f"the statement names {st.person}, not {rec['helper']}")
-    newest = book.current(rec["helper"])
-    cut = _cut_off(newest, rec["copy"], rec["seq"])  # None, "before" or "after" the switch
+    # replay tries every slip of the person, each by its own form: the `github_from` cut-off is
+    # for records arriving from another copy only, so a passkey change signed between writing a
+    # switch slip and installing it still replays (only the person can make a passkey assertion)
     for slip in book.history(rec["helper"]):
-        if not slip.is_person or slip.blocked:
-            continue
-        if cut == "before" and not _same_carrier_passkey(slip, newest):
-            continue  # a record before the cut-off was signed by the passkey
-        if cut == "after" and slip.form != "github":
-            continue
-        if _form_problem(action, slip) is None:
+        if slip.is_person and not slip.blocked and _form_problem(action, slip) is None:
             break
     else:
         if action.github_sig is not None:
@@ -354,15 +349,21 @@ def _same_carrier_passkey(slip, newest) -> bool:
 
 
 def _slip_for_record(book, helper, copy_name, seq):
-    """The slip that backs a person's record numbered `seq` from `copy_name` (arrival and local
-    writes): the newest, except that a switched person's record before the `github_from` cut-off
-    is checked against the latest passkey slip of the history with the newest's `key` and `copy`."""
+    """(the slip, a problem) for a person's record numbered `seq` from `copy_name`, on arrival and
+    for local writes: the newest slip, except that a switched person's record before the
+    `github_from` cut-off is checked against the latest passkey slip of the history with the
+    newest's `key` and `copy`. When the history holds none, the problem says so (step `slip`)."""
     newest = book.current(helper)
     if _cut_off(newest, copy_name, seq) == "before":
         for slip in reversed(book.history(helper)):
             if not slip.blocked and _same_carrier_passkey(slip, newest):
-                return slip
-    return newest
+                return slip, None
+        return newest, ("slip", "no passkey slip backs a record before the switch",
+                        f"{helper}'s slip (version {newest.version}) says records numbered "
+                        f"{newest.github_from} and later on copy {newest.copy} are GitHub's, "
+                        "and the earlier ones were signed by a passkey, but this copy holds no "
+                        "passkey slip of the person with the same key and copy to check them by.")
+    return newest, None
 
 
 def _form_problem(action, slip) -> str | None:
@@ -1166,8 +1167,8 @@ class Gatekeeper:
         except Exception as e:
             return out("invalid", helper, "request is not valid", f"{e}.", slip_version=version)
         item = _item_of(st)
-        slip = _slip_for_record(self._book, helper, self.copy.name, self._next_seq)
-        problem = self._change_problem(helper, self.copy.name, action, st, slip)
+        slip, problem = _slip_for_record(self._book, helper, self.copy.name, self._next_seq)
+        problem = self._change_problem(helper, self.copy.name, action, st, slip, problem)
         if problem is not None:
             step, headline, reason = problem
             return out("refused" if step == "slip" else "invalid", helper, headline, reason,
@@ -1184,12 +1185,15 @@ class Gatekeeper:
                                       result.detail, item, version)
         return outcome
 
-    def _change_problem(self, helper, copy_name, action, st, slip) -> tuple[str, str, str] | None:
+    def _change_problem(self, helper, copy_name, action, st, slip,
+                        cut_problem=None) -> tuple[str, str, str] | None:
         """`(step, headline, reason)` for what is wrong with a person's signed record (a change of
         mind or a demo statement): its signer and its passkey signature, or None. One function
         for both, so they get the same checks in the same order. Step is `slip` (the person's
         slip does not back it) or `invalid`. (The demo-only tampered gatekeeper overrides this
         for local writes.)"""
+        if cut_problem is not None:  # `_slip_for_record`: no passkey slip backs a record before the cut-off
+            return cut_problem
         noun, with_article = "change", "a change"
         if isinstance(action, actions.PersonStatement):
             if isinstance(st, (demo.DemoSteps, demo.DemoRun)):
@@ -1425,9 +1429,8 @@ class Gatekeeper:
         except InvalidAction as e:
             return self._refuse(record, at, _verdict(
                 "invalid", "the change is not valid here", f"{e}.", slip_version=version))
-        problem = self._change_problem(helper, origin, action, st,
-                                       _slip_for_record(self._book, helper, origin,
-                                                        record["seq"]))
+        eff, problem = _slip_for_record(self._book, helper, origin, record["seq"])
+        problem = self._change_problem(helper, origin, action, st, eff, problem)
         if problem is not None:
             step, headline, reason = problem
             return self._refuse(record, at, _verdict(step, headline, reason,
