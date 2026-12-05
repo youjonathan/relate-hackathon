@@ -27,6 +27,7 @@ FORBIDDEN = ("copy.toml", "keys", "start.json")
 HASH_LIMIT = 1_000_000  # slips and joins are small; bigger ones are not hashed (and so never compared)
 CLOCK_EVERY = 30.0
 HOME_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+GIT_CONFIG_KEY = re.compile(r"(?i)core\.sshcommand|url\..+\.(?:push)?insteadof|credential\..+|http\..+")
 
 # One listing routine for both sides: run here in local mode, and through `python3 -` on the remote machine.
 # Prints one JSON object: whether the path is a folder, which forbidden names it holds, and the files that
@@ -117,6 +118,8 @@ def parse_args(argv):
     p.add_argument("--git-store", metavar="DIR", help="git mode: the bare repository this bridge keeps (no working folder)")
     p.add_argument("--home-id", metavar="ID", help="git mode: this home's random id, kept by the caller")
     p.add_argument("--owner-pub", metavar="PATH", help="git mode: the team's owner public key, to check slips with")
+    p.add_argument("--git-config", action="append", default=[], metavar="KEY=VALUE",
+                   help="git mode: a git setting applied to every git command (core.sshCommand, url.<base>.insteadOf, credential.*, http.*)")
     p.add_argument("--python", metavar="PATH", help="git mode: the Python that runs the slip check (default: the kit's .venv)")
     p.add_argument("--log")
     p.add_argument("--once", action="store_true")
@@ -136,8 +139,13 @@ def parse_args(argv):
             p.error("git mode needs --git-store, --home-id and --owner-pub")
         if not HOME_ID.fullmatch(a.home_id):
             p.error("--home-id must be 8 to 64 letters, digits, hyphens or underscores")
-    elif a.git_store or a.home_id or a.owner_pub or a.python:
-        p.error("--git-store, --home-id, --owner-pub and --python go only with a git: REMOTE_SHARED")
+    elif a.git_store or a.home_id or a.owner_pub or a.python or a.git_config:
+        p.error("--git-store, --home-id, --owner-pub, --python and --git-config go only with a git: REMOTE_SHARED")
+    for kv in a.git_config:
+        key, eq, val = kv.partition("=")
+        if not eq or not GIT_CONFIG_KEY.fullmatch(key) or re.search(r"[\x00\r\n]", kv):
+            p.error(f"--git-config {key or kv!r}: only core.sshCommand, url.<base>.insteadOf (or pushInsteadOf), credential.* and "
+                    "http.* settings are allowed, as KEY=VALUE")
     ssh_opts = []
     for o in a.ssh_option:
         ssh_opts += ["-o", o] if "=" in o and not o.startswith("-") else shlex.split(o)
@@ -357,6 +365,10 @@ def shown(name):
     return json.dumps(name)[:90]
 
 
+class Stopped(Exception):
+    """A stop request (SIGTERM or SIGINT) arrived while a step was running."""
+
+
 class GitBridge:
     """Keeps a shared folder in step with the `relate/*` branches of one git repository."""
 
@@ -385,6 +397,7 @@ class GitBridge:
         self.last_error = None
         self.fetched = False
         self.stop = threading.Event()
+        self.child = None
         self.env = {k: v for k, v in os.environ.items() if k not in _GIT_DROP}
         self.env.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file:https:http:ssh:git", GIT_NO_REPLACE_OBJECTS="1",
                         GIT_OPTIONAL_LOCKS="0", GIT_AUTHOR_NAME="relate-bridge", GIT_AUTHOR_EMAIL="noreply@relate.invalid",
@@ -405,11 +418,50 @@ class GitBridge:
             self.said[key] = msg
             self.log.line(event="warning", warning=msg)
 
+    def run(self, cmd, input=None, timeout=60, env=None, cwd=None):
+        """Run a child in its own process group, so a stop request can end it (and what it started) at once."""
+        if self.stop.is_set():
+            raise Stopped()
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, env=env or self.env, cwd=cwd, start_new_session=True)
+        self.child = p
+        try:
+            out, err = p.communicate(input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.end_child(p, wait=0)
+            p.communicate()
+            raise
+        finally:
+            self.child = None
+        if self.stop.is_set():
+            raise Stopped()
+        return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+    @staticmethod
+    def end_child(p, wait=3.0):
+        """SIGTERM to the child's group (git then removes its own lock files); SIGKILL after `wait` seconds if it is still there."""
+        def hit(sig):
+            try:
+                os.killpg(p.pid, sig)
+            except OSError:
+                pass
+        hit(signal.SIGTERM)
+        if wait:
+            threading.Timer(wait, lambda: hit(signal.SIGKILL)).start()
+        else:
+            hit(signal.SIGKILL)
+
+    def request_stop(self):
+        """On SIGTERM or SIGINT: stop between steps, and end any running child now."""
+        self.stop.set()
+        p = self.child
+        if p is not None and p.poll() is None:
+            self.end_child(p)
+
     def git(self, *a, input=None, timeout=60, env=None):
         cmd = ["git", "--git-dir", self.store, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-               "-c", "commit.gpgsign=false", *a]
-        return subprocess.run(cmd, input=input, capture_output=True, env=env or self.env, timeout=timeout,
-                              stdin=None if input is not None else subprocess.DEVNULL)
+               "-c", "commit.gpgsign=false", *[x for kv in self.args.git_config for x in ("-c", kv)], *a]
+        return self.run(cmd, input=input, timeout=timeout, env=env)
 
     @staticmethod
     def err(r):
@@ -447,6 +499,14 @@ class GitBridge:
                                capture_output=True, env=self.env, stdin=subprocess.DEVNULL)
             if r.returncode != 0:
                 raise SystemExit(f"refused: cannot make the git store {self.args.git_store}: {self.err(r)}")
+        for root_, _, files_ in os.walk(self.store):  # a lock left by a killed git must never stop the bridge for good
+            for f_ in files_:
+                fp = os.path.join(root_, f_)
+                try:
+                    if f_.endswith(".lock") and time.time() - os.path.getmtime(fp) > 600:
+                        os.unlink(fp)
+                except OSError:
+                    pass
         r = self.git("rev-parse", "--is-bare-repository")
         if r.returncode != 0 or r.stdout.strip() != b"true":
             raise SystemExit(f"refused: {self.args.git_store} is not a bare git repository")
@@ -626,8 +686,8 @@ class GitBridge:
             with open(sp, "wb") as f:
                 f.write(sig)
             try:
-                r = subprocess.run([self.python, "-I", "-c", SLIPCHECK, SRC_DIR, "--owner-pub", self.owner_pub, tp, sp],
-                                   capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, cwd=d)
+                r = self.run([self.python, "-I", "-c", SLIPCHECK, SRC_DIR, "--owner-pub", self.owner_pub, tp, sp], timeout=60, cwd=d)
+                r.stdout, r.stderr = r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace")
             except (OSError, subprocess.TimeoutExpired) as e:
                 return None, f"the slip check could not run ({type(e).__name__}); slips are not taken in"
             out = r.stdout.strip().splitlines()
@@ -688,12 +748,15 @@ class GitBridge:
                 q.append((not (x in inuse or (m and m.group(1) in inuse)), n, oid, f["slips"][n + ".sig"]))
             if q:
                 queues[x] = sorted(q)
-        first = sorted(x for x in queues if x in inuse)  # copies named in installed slips are always checked first
-        order = sorted(x for x in queues if x not in inuse)
-        if order:
-            r = self.state.get("check_rotor", 0) % len(order)
-            order = order[r:] + order[:r]
-        order = first + order
+        rotor = self.state.get("check_rotor", 0)
+
+        def turn(names):
+            names = sorted(names)
+            r = rotor % len(names) if names else 0
+            return names[r:] + names[:r]
+
+        # copies named in installed slips are always checked first; both groups take turns round by round
+        order = turn([x for x in queues if x in inuse]) + turn([x for x in queues if x not in inuse])
         spent = 0
         while any(queues.values()):
             progressed = False
@@ -857,12 +920,15 @@ class GitBridge:
                 self.warn(("odd", name, sha), f"relate/{shown(name)} is not a copy name (lowercase letters, digits, hyphens); skipped")
         return valid, names
 
+    def is_backed_off(self, name):
+        return name in self.backoff and self.round_no <= self.backoff[name][0]
+
     def back_off(self, name, why):
         """Skip a branch whose fetch failed or timed out for a growing number of rounds (1, 2, 4 ... 32); said in the state."""
         if name in self.mine:
             return
         step = min(self.backoff.get(name, [0, 0])[1] * 2 or 1, 32)
-        self.backoff[name] = [self.round_no + step, step]
+        self.backoff[name] = [self.round_no + step, step]  # skipped in the next `step` rounds
         self.warn(("backoff", name, step), f"relate/{name} could not be fetched ({why}); skipped for the next {step} round(s)")
 
     def fetch(self, names):
@@ -895,6 +961,7 @@ class GitBridge:
                 self.backoff.pop(n, None)
             else:
                 self.back_off(n, self.err(r) if r else "timed out")
+            self.last_attempt[n] = self.round_no  # a try counts as a look, so a branch that cannot be fetched goes to the back of the line
         return got
 
     def names_in_use(self):
@@ -1018,6 +1085,10 @@ class GitBridge:
             inuse = self.names_in_use()
             cur = {n: (valid[n] if n in valid else local.get(n, {}).get("commit")) for n in set(local) | set(valid)}
             cands = [n for n in cur if n not in self.mine and COPY_NAME.fullmatch(n)]
+            held = [n for n in cands if self.is_backed_off(n)]  # kept out of every slot, the reserved ones too, until their turn
+            if held:
+                self.skipped["backed_off"] = len(held)
+                cands = [n for n in cands if n not in held]
 
             def stale(n):  # changed since it was last read, or left with slip work undone
                 return cur[n] != self.read_commit.get(n) or n in self.pending
@@ -1036,11 +1107,7 @@ class GitBridge:
             def needs(names):
                 return [n for n in names if n in valid and local.get(n, {}).get("commit") != valid[n]]
 
-            held = [n for n in needs(order) if self.backoff.get(n, [0])[0] > self.round_no]
-            if held:
-                self.skipped["backed_off"] = len(held)
-            nm = [n for n in needs(main) if n not in held]
-            nr = [n for n in needs(reserved) if n not in held]
+            nm, nr = needs(main), needs(reserved)
             need = nm[:MAX_FETCHES - RESERVED_FETCHES] + nr[:RESERVED_FETCHES]
             spare = MAX_FETCHES - len(need)
             need += (nm[MAX_FETCHES - RESERVED_FETCHES:] + nr[RESERVED_FETCHES:])[:spare]
@@ -1073,6 +1140,8 @@ class GitBridge:
             problems = [v for k, v in self.said.items() if k == "fetch" or k.startswith("push ")]
             self.last_error = problems[0] if problems else None
             return not problems
+        except Stopped:
+            return False
         except Exception as e:
             self.last_error = f"round failed: {type(e).__name__}: {str(e)[:200]}"
             self.log.line(event="warning", warning=self.last_error, seconds=round(time.time() - t0, 3))
@@ -1088,9 +1157,9 @@ def main(argv=None):
     bridge.check_start()
     print(f"pid {os.getpid()}", flush=True)
     for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: bridge.stop.set())
+        signal.signal(sig, lambda *_: bridge.request_stop() if args.git else bridge.stop.set())
     if args.once:
-        if bridge.round():
+        if bridge.round() or bridge.stop.is_set():
             return 0
         print(f"bridge.py: {bridge.last_error}", file=sys.stderr)
         return 1

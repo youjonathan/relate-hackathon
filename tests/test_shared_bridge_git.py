@@ -646,7 +646,7 @@ def test_a_branch_whose_fetch_times_out_is_backed_off_from_for_longer_each_time(
     steps = []
     for n in range(1, 12):
         bridge.round_no = n
-        if bridge.backoff.get("slowpoke", [0])[0] > n:
+        if bridge.is_backed_off("slowpoke"):
             continue  # skipped this round, as the round does
         bridge.fetch(["slowpoke"])
         steps.append(bridge.backoff["slowpoke"][1])
@@ -740,3 +740,125 @@ def test_kept_slip_check_results_are_only_for_pairs_on_disk_and_are_capped(world
     bridge.save_state()
     assert exact in bridge.slip_cache and len(bridge.slip_cache) <= b.MAX_SLIP_CACHE
     assert len(json.loads((a["store"] / "relate-slipcache.json").read_text())) <= b.MAX_SLIP_CACHE
+
+
+def test_branches_that_cannot_be_fetched_do_not_keep_a_joiner_out(world):
+    """64 junk branches whose fetch always fails (a stand-in refuses them): each try counts as a look and backed-off branches
+    take no slot, so the joiner's branch is fetched and read in round 2."""
+    b = load_bridge()
+    owner, maya = world.laptop("owner"), world.laptop("maya")
+    (owner["shared"] / "owner.jsonl").write_text("o\n")
+    names = [f"a{i:02d}" for i in range(64)]
+    many_junk_joins(world, names)
+    (maya["shared"] / "joins").mkdir()
+    (maya["shared"] / "joins" / "maya.json").write_text('{"request": "maya"}')
+    assert world.run(maya).returncode == 0
+    args = b.parse_args([str(owner["shared"]), world.url, "--mine", "owner", "--git-store", str(owner["store"]), "--home-id",
+                         owner["home"], "--owner-pub", str(world.pub), "--python", sys.executable])
+    bridge = b.GitBridge(args, b.Logger(str(owner["log"])))
+    bridge.check_start()
+    real_git = bridge.git
+
+    def refuse(*a, **k):
+        if a and a[0] == "fetch" and any(f"relate/{n}:" in x for x in a for n in names):
+            return subprocess.CompletedProcess(a, 1, b"", b"fatal: refused (stand-in)\n")
+        return real_git(*a, **k)
+
+    bridge.git = refuse
+    for rounds in range(1, 7):
+        bridge.round()
+        if (owner["shared"] / "joins" / "maya.json").exists():
+            break
+    assert (owner["shared"] / "joins" / "maya.json").read_text() == '{"request": "maya"}'
+    assert rounds <= 3
+    assert bridge.state["skipped_last_round"].get("backed_off", 0) > 0
+
+
+def test_the_first_group_is_slip_checked_in_turns_too(world):
+    """Copies named in installed slips are checked first, but not always in the same name order: with 40 such branches and 20
+    checks a round, every branch gets its turn within 2 rounds even when no result is ever final (so nothing is cached)."""
+    import hashlib
+    b = load_bridge()
+    a = world.laptop("reader")
+    args = b.parse_args([str(a["shared"]), world.url, "--mine", "reader", "--git-store", str(a["store"]), "--home-id", a["home"],
+                         "--owner-pub", str(world.pub), "--python", sys.executable])
+    bridge = b.GitBridge(args, b.Logger(str(a["log"])))
+    bridge.check_start()
+    blobs, branches, names = {}, {}, [f"c{i:02d}" for i in range(40)]
+    for i, x in enumerate(names):
+        body = f"pair {i}".encode()
+        n = f"h{i:02d}.v1.{hashlib.sha256(body).hexdigest()[:12]}.toml"
+        blobs[f"t{i}"], blobs[f"s{i}"] = body, b"sig"
+        branches[x] = {"jsonl": None, "join": None, "slips": {n: f"t{i}", n + ".sig": f"s{i}"}}
+    bridge.blob = lambda oid, cap: blobs[oid]
+    checked = []
+
+    def undecided(n, toml, sig):
+        checked.append(n)
+        return None, "stand-in: no answer"
+
+    bridge.slipcheck = undecided
+    for _ in range(2):
+        bridge.checks_left = b.MAX_SLIP_CHECKS
+        bridge.take_slips(branches, set(names))
+    assert len(set(checked)) == 40, sorted(set(checked))
+
+
+def test_a_stop_signal_ends_a_slow_fetch_within_seconds(world, tmp_path):
+    import signal
+    import time
+    slow = tmp_path / "slow-ssh.sh"
+    marker = tmp_path / "started"
+    slow.write_text(f"#!/bin/sh\necho $$ > {marker}\nexec sleep 60\n")
+    slow.chmod(0o755)
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    env = dict(ENV)
+    env.pop("GIT_SSH_COMMAND", None)
+    proc = subprocess.Popen([sys.executable, str(BRIDGE), str(a["shared"]), "git:ssh://git@127.0.0.1/team/repo.git", "--mine", "alpha",
+                             "--git-store", str(a["store"]), "--home-id", a["home"], "--owner-pub", str(world.pub),
+                             "--python", sys.executable, "--git-config", f"core.sshCommand={slow}"],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    try:
+        t0 = time.time()
+        while not marker.exists() and time.time() - t0 < 30:
+            time.sleep(0.1)
+        assert marker.exists(), "the slow ssh command never started"
+        child = int(marker.read_text())
+        t1 = time.time()
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=10) == 0
+        assert time.time() - t1 < 5
+        for _ in range(30):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            raise AssertionError("the slow ssh child is still running")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_git_config_settings_are_applied_to_every_git_command_and_other_keys_are_refused(world, tmp_path):
+    b = load_bridge()
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    base = [str(a["shared"]), "git:pantry:repo", "--mine", "alpha", "--git-store", str(a["store"]), "--home-id", a["home"],
+            "--owner-pub", str(world.pub), "--python", sys.executable]
+    # a rewritten address (url.<base>.insteadOf) is applied: `pantry:repo` reaches the bare repo
+    r = subprocess.run([sys.executable, str(BRIDGE), *base, "--once", "--git-config",
+                        f"url.file://{world.remote}.insteadOf=pantry:repo"], capture_output=True, text=True, env=ENV)
+    assert r.returncode == 0, r.stderr
+    assert world.branch_commit("relate/alpha")
+    # the families the project's wiring needs are accepted; anything else is refused
+    for ok in ("core.sshCommand=ssh -i key", "credential.helper=store", "http.proxy=http://p:1", "url.x.pushInsteadOf=y"):
+        assert b.parse_args([*base, "--git-config", ok]).git_config == [ok]
+    for bad in ("core.hooksPath=/x", "core.editor=vi", "alias.x=!sh", "credential=x", "http", "url.x.other=y", "core.sshCommand\n=x"):
+        r = subprocess.run([sys.executable, str(BRIDGE), *base, "--once", "--git-config", bad], capture_output=True, text=True, env=ENV)
+        assert r.returncode == 2 and "only core.sshCommand" in r.stderr, (bad, r.stderr)
+    r = subprocess.run([sys.executable, str(BRIDGE), str(a["shared"]), str(a["shared"]), "--mine", "alpha", "--git-config", "http.x=y"],
+                       capture_output=True, text=True, env=ENV)
+    assert r.returncode == 2 and "only with a git:" in r.stderr
