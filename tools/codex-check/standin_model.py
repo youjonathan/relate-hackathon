@@ -76,7 +76,11 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
 
     def do_GET(self):
-        if self.path.rstrip("/").endswith("/models") or "/models" in self.path:
+        if self.path.startswith("/api/tags"):  # Ollama route: Codex checks the model is installed
+            self._send(200, json.dumps({"models": [{"name": "qwen3:8b", "model": "qwen3:8b"}]}).encode())
+        elif self.path.startswith("/api/version"):
+            self._send(200, json.dumps({"version": "0.40.16"}).encode())
+        elif self.path.rstrip("/").endswith("/models") or "/models" in self.path:
             self._send(200, json.dumps({"object": "list", "data": [], "models": []}).encode())
         else:
             self._send(404, b"{}")
