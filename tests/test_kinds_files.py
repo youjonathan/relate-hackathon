@@ -26,7 +26,7 @@ def data(request):
 
 
 def test_top_level_keys(data):
-    assert set(data) <= {"name", "add_only", "kinds", "links", "signed"}
+    assert set(data) <= {"name", "add_only", "kinds", "links", "signed", "drafts"}
     assert isinstance(data["name"], str) and data["name"] == data["name"].lower()
     assert isinstance(data["add_only"], bool)
     assert isinstance(data["kinds"], dict) and isinstance(data["links"], dict)
@@ -119,6 +119,11 @@ TEAM_KINDS = {
     "Check": ["at", "found", "proof", "given"],
     "Card": ["at", "question"],
     "Judgment": ["at", "answer", "words"],
+    "Rights": ["at", "line_order", "class_order"],
+    "RightsLine": ["key", "who", "words", "kinds"],
+    "RightsClass": ["key", "who", "line", "bash", "tools"],
+    "Ask": ["action", "match", "what", "at"],
+    "AskAnswer": ["at", "answer", "words"],
 }
 
 TEAM_LINKS = {
@@ -136,14 +141,18 @@ TEAM_LINKS = {
     "REGISTERED": {("Agent", "Session")},
     "ENDED": {("Agent", "Ended")},
     "DECIDED": {("Agent", "Decided")},
-    "ABOUT": {("Decided", "Work")},
+    "ABOUT": {("Decided", "Work"), ("Ask", "Work")},
+    "ASKED": {("Agent", "Ask")},
     "STEP_OF": {("DemoStep", "Demo")},
     "SHOWS": {("DemoStep", "Choice")},
     "SIGNED_BY": {("Version", "Person"), ("Demo", "Person"), ("Run", "Person")},
     "WORKS_FOR": {("Agent", "Person")},
-    "SUPERSEDES": {("Event", "Event"), ("Answers", "Answers"), ("Judgment", "Judgment")},
-    "RECORDED_BY": {("Event", "Person"), ("Answers", "Person"), ("Judgment", "Person")},
-    "LISTED_IN": {("ScoringLine", "Event"), ("RequiredItem", "Event")},
+    "SUPERSEDES": {("Event", "Event"), ("Answers", "Answers"), ("Judgment", "Judgment"),
+                   ("Rights", "Rights"), ("AskAnswer", "AskAnswer")},
+    "RECORDED_BY": {("Event", "Person"), ("Answers", "Person"), ("Judgment", "Person"),
+                    ("Rights", "Person"), ("AskAnswer", "Person")},
+    "LISTED_IN": {("ScoringLine", "Event"), ("RequiredItem", "Event"), ("RightsLine", "Rights"),
+                  ("RightsClass", "Rights")},
     "ANSWERS_IDEA": {("Answers", "Idea")},
     "ANSWERS_EVENT": {("Answers", "Event")},
     "MARK_IN": {("Mark", "Answers")},
@@ -164,7 +173,7 @@ TEAM_LINKS = {
     "CARD_IN": {("Card", "ResearchRun")},
     "JUDGES": {("Judgment", "ScoringLine")},
     "WEIGHED": {("Judgment", "ResearchNote")},
-    "ANSWERS": {("Judgment", "Card")},
+    "ANSWERS": {("Judgment", "Card"), ("AskAnswer", "Ask")},
 }
 
 
@@ -177,11 +186,12 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 27 and len(data["links"]) == 43
+    assert len(data["kinds"]) == 32 and len(data["links"]) == 44
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
-                     "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment"}
+                     "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Rights", "RightsLine",
+                     "RightsClass", "AskAnswer"}
 TEAM_SIGNED_LINKS = {
     ("OF", "Version", "Idea"), ("REPLACES", "Version", "Version"),
     ("PART_OF", "Choice", "Version"), ("PART_OF", "Choice", "Choice"),
@@ -199,6 +209,10 @@ TEAM_SIGNED_LINKS = {
     ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
     ("TAGS", "LineKinds", "Event"), ("JUDGES", "Judgment", "ScoringLine"),
     ("WEIGHED", "Judgment", "ResearchNote"), ("ANSWERS", "Judgment", "Card"),
+    ("SUPERSEDES", "Rights", "Rights"), ("RECORDED_BY", "Rights", "Person"),
+    ("LISTED_IN", "RightsLine", "Rights"), ("LISTED_IN", "RightsClass", "Rights"),
+    ("SUPERSEDES", "AskAnswer", "AskAnswer"), ("RECORDED_BY", "AskAnswer", "Person"),
+    ("ANSWERS", "AskAnswer", "Ask"),
 }
 
 
@@ -238,3 +252,21 @@ def test_the_demo_kinds_are_signed_and_needs_is_not():
         assert name.lower() + "-" not in schema.SYSTEM_ID_PREFIXES
         assert name not in schema.SYSTEM_KINDS
     assert "STEP_OF" not in schema.SYSTEM_LINKS and "SHOWS" not in schema.SYSTEM_LINKS
+
+
+def test_team_drafts_table():
+    data = load("team")
+    assert data["drafts"] == {"Ask": "AskAnswer", "Card": "Judgment"}
+    signed = set(data["signed"]["kinds"])
+    for draft, accepts in data["drafts"].items():
+        assert draft in data["kinds"] and draft not in signed
+        assert accepts in signed
+
+
+def test_drafts_table_follows_signed_in_the_file():
+    text = (KINDS_DIR / "team.toml").read_text()
+    assert text.index("\n[signed]\n") < text.index("\n[drafts]\n")
+
+
+def test_shop_has_no_drafts_table():
+    assert "drafts" not in load("shop")
