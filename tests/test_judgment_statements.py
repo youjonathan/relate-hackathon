@@ -366,7 +366,8 @@ def test_a_copy_with_the_kinds_but_no_card_refuses_only_a_judgment_that_answers_
     cut = text.replace('[kinds.Card]\nfields = ["at", "question"]\n', "").replace(
         'ASKS_ABOUT    = [["Card", "ScoringLine"]]\n', "").replace(
         'CARD_IN       = [["Card", "ResearchRun"]]\n', "").replace(
-        'ANSWERS       = [["Judgment", "Card"]]\n', "").replace('  ["ANSWERS", "Judgment", "Card"],\n', "")
+        'ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]\n', 'ANSWERS       = [["AskAnswer", "Ask"]]\n').replace(
+        '  ["ANSWERS", "Judgment", "Card"],\n', "").replace('Card = "Judgment"', "")
     path = tmp_path / "nocard.toml"
     path.write_text(cut)
     kinds = load_kinds(path)
