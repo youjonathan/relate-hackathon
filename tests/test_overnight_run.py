@@ -796,9 +796,12 @@ def test_a_merge_result_with_card_keys_becomes_a_card(kitchen, capsys, monkeypat
 
 # ---- the third review's fixes (r3b) ----------------------------------------------------------------------------
 
-def fake_group(tmp_path, command_tail):
-    """A process of its own group whose command line ends with `command_tail`; returns the process."""
-    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", command_tail],
+def fake_group(tmp_path, command_tail, stamped=True):
+    """A process of its own group whose command line ends with `command_tail`; returns the process. Its command
+    line also holds the stamp wrapper's module name (when `stamped`), as the leader of a real helper's group does:
+    without it `stop_leftovers` returns at once, before any of the checks the tests below are about."""
+    marker = [runner.STAMP] if stamped else []
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)", *marker, command_tail],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             start_new_session=True)
     wait_for(lambda: procs.alive(proc.pid), "the process", 10)
@@ -857,7 +860,7 @@ def test_a_group_is_left_alone_when_the_laptop_restarted_since_the_run_started(k
 def test_stop_does_not_signal_a_group_it_said_it_left_alone(kitchen, tmp_path, capsys):
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)))
     assert done.returncode == 0, done.stdout + done.stderr
-    proc = fake_group(tmp_path, str(kitchen.home))
+    proc = fake_group(tmp_path, str(kitchen.home), stamped=False)
     try:
         (record,) = kitchen.records()
         data = kitchen.data()
@@ -881,7 +884,7 @@ def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_on
     assert "The test command runs offline, in a fresh copy of the code." in with_test.stdout
     without = kitchen.cli(*kitchen.argv("--foreground", parts=(SIGNIN,), until=until, test=False))
     assert "runs offline" not in without.stdout
-    assert kitchen.data()["boot_at_start"] is not None or True
+    assert len(kitchen.runs()) == 2  # one folder per start: `kitchen.run()` and `data()` need exactly one
 
 
 def test_the_run_saves_the_boot_time_at_start(kitchen):

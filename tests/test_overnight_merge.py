@@ -119,6 +119,29 @@ def test_a_passing_command_commits_a_no_ff_merge_that_can_be_reverted(tmp_path):
     assert not (repo / "b.txt").exists()
 
 
+def test_a_merge_with_no_git_identity_anywhere_uses_all_nighter_and_a_person_s_identity_is_kept(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    branch_with(repo, "h2", {"c.txt": "c\n"})
+    empty = tmp_path / "empty-config"
+    empty.write_text("[user]\n\tuseConfigOnly = true\n")  # git must not guess a name from the machine (a container has none)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
+        monkeypatch.delenv(key, raising=False)
+    got = merge.try_merge(repo, "h1", "test -f b.txt", 5, tmp_path / "t.log")
+    assert got["merged"], got
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "All-Nighter <all-nighter@localhost>"
+    done = merge._git(repo, "revert", "-m", "1", "--no-edit", got["commit"])  # any committing call, not only the merge
+    assert done.returncode == 0, done.stderr
+    git("config", "user.name", "Maya", cwd=repo)
+    git("config", "user.email", "maya@example.com", cwd=repo)
+    got = merge.try_merge(repo, "h2", "test -f c.txt", 5, tmp_path / "t2.log")
+    assert got["merged"], got
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
+
+
 def test_a_failing_command_leaves_the_integration_branch_as_it_was(tmp_path):
     repo = make_repo(tmp_path)
     branch_with(repo, "h1", {"b.txt": "b\n"})

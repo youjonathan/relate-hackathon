@@ -81,6 +81,7 @@ def make_project(project: Path) -> None:
     for package in ("pantry", "tests"):     # where a part's module and test go; `python3 -m unittest` finds them
         (project / package).mkdir()
         (project / package / "__init__.py").write_text("", encoding="utf-8")
+    (project / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")  # what `python3 -m unittest` writes
     git(project, "init", "-q", "-b", "main")
     git(project, *GIT_USER, "add", "-A")
     git(project, *GIT_USER, "commit", "-q", "-m", "Greeter template")
