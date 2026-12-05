@@ -186,9 +186,9 @@ def gworld(tmp_path):
     w.close_all()
 
 
-def ann_first(version="version-laptop-a1", idea="idea-laptop-a"):
+def ann_first(version="version-laptop-a1", idea="idea-laptop-a", tag="a"):
     return first(version=version, idea=idea, person=ANN, adds=[
-        ("choice-laptop-a-one", version, "One"), ("choice-laptop-a-two", version, "Two")])
+        (f"choice-laptop-{tag}one", version, "One"), (f"choice-laptop-{tag}two", version, "Two")])
 
 
 # ---- the switch of a passkey person -----------------------------------------------------------

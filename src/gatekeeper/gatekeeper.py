@@ -1173,9 +1173,9 @@ class Gatekeeper:
                     f"The statement is for copy {st.copy}, but the record is from {copy_name}.")
         if slip.form == "github":
             if action.github_sig is None:
-                return ("slip", "this person signs with GitHub, not a passkey",
+                return ("slip", "this person signs with GitHub",
                         f"{helper}'s slip (version {slip.version}) holds a GitHub key, so a "
-                        f"{noun} signed with a passkey is refused.")
+                        f"{noun} that is not signed with that key is refused.")
             why = githubkeys.signature_problem(slip.github_key, action.github_sig,
                                                action.statement)
             if why is not None:
@@ -1184,7 +1184,7 @@ class Gatekeeper:
                         "exactly this statement.")
             return None
         if action.github_sig is not None:
-            return ("slip", "this person signs with a passkey, not GitHub",
+            return ("slip", "this person signs with a passkey",
                     f"{helper}'s slip (version {slip.version}) holds a passkey, so a {noun} "
                     "signed with a GitHub key is refused.")
         if action.credential != slip.credential:
