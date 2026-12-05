@@ -28,10 +28,11 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import copy as copy_mod, githubkeys, hooks, keys, kindsupgrade, passkeys, slips
-from .cli import (CliError, _ask_passphrase, _chosen_relate_key, _github_carrier, _make_owner_key,
+from . import copy as copy_mod, githubadmit, githubkeys, hooks, keys, kindsupgrade, passkeys, slips
+from .cli import (CliError, _ask_passphrase, _make_owner_key,
                   _new_passphrase, default_key_path, new_key_example)
 from .copy import Copy, CopyError
+from .gatekeeper import GatekeeperError
 from .name import PRODUCT_NAME
 from .schema import COPY_NAME_MAX
 
@@ -718,23 +719,32 @@ def github_slip_job(copy: Copy, project: Path, person: str, login: str, current)
         if not found:
             raise StartError(f"{user.login} has no Relate key on GitHub; sign in with GitHub in the desktop "
                              "app first, then run this again. Nothing was changed")
-        chosen = _chosen_relate_key(user.login, found, None)
-    except (githubkeys.GitHubError, CliError) as e:
+        chosen = githubadmit.choose_relate_key(user.login, found)
+    except (githubkeys.GitHubError, githubadmit.AdmitError) as e:
         raise StartError(f"{e}. Nothing was changed") from None
     say(f"{user.login}'s key for {person}: {chosen.title}")
     say(f"The key's fingerprint:  {chosen.fingerprint}")
     if ask(GITHUB_FINGERPRINT_QUESTION).lower() not in ("yes", "y"):
         raise StartError("Not confirmed. Nothing was admitted.")
     warn_repo_access(user.login, project)
+    drop_unused_carrier_key(copy, person)
     try:
-        if current is None:
-            key_b64, copy_name, version = carrier_public_b64(copy, person), copy.name, 1
-        else:
-            key_b64, copy_name, version, _switching = _github_carrier(copy, person)
-        return slips.github_slip_text(person, key_b64, copy_name, user.login, user.id, chosen.key,
-                                      version, copy.kinds).encode("utf-8")
-    except (CliError, slips.SlipError) as e:
+        plan = githubadmit.plan_github_slip(copy, person, user.login, user.id, chosen.key)
+    except (githubadmit.AdmitError, slips.SlipError, GatekeeperError) as e:
         raise StartError(f"{e}. Nothing was changed") from None
+    if plan.new_carrier_private is not None:   # kept before the slip is signed; a run stopped here is carried on from
+        copy_mod.store_helper_key(copy, person, plan.new_carrier_private)
+    if (notice := githubadmit.switch_notice(person, plan)) is not None:
+        say(notice)
+    return plan.text.encode("utf-8")
+
+
+def drop_unused_carrier_key(copy: Copy, person: str) -> None:
+    """A carrier key that an earlier stopped run kept for a person who has no slip yet was never
+    used by any record; it is dropped so the next run makes a fresh one."""
+    book, _errors = copy_mod.load_slipbook(copy)
+    if not book.history(person):
+        (copy.keys_dir / f"{person}.key").unlink(missing_ok=True)
 
 
 def admission_files(copy: Copy, person: str) -> list[Path]:

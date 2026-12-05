@@ -16,10 +16,11 @@ import shlex
 import sys
 from pathlib import Path
 
-from . import copy as copy_mod, githubkeys, passkeys, slips
-from .cli import FINGERPRINT_QUESTION, CliError, _chosen_relate_key
+from . import copy as copy_mod, githubadmit, githubkeys, passkeys, slips
 from .copy import Copy, CopyError
+from .gatekeeper import GatekeeperError
 from .start import (REPO, AdmissionTexts, Home, StartError, ask, carrier_public_b64, check_helpers, check_person,
+                    drop_unused_carrier_key,
                     need_terminal, warn_repo_access,
                     check_port, check_wait_seconds, choose_admission, command_of, default_home, fresh_requests,
                     open_in_browser, pid_gone, port_is_free, project_of,
@@ -216,19 +217,22 @@ def add_github(args, saved: dict, copy: Copy, key_path: Path, name: str, slip) -
         if not found:
             raise AddPersonError(f"{user.login} has no Relate key on GitHub; {name} signs in with GitHub in "
                                  "the desktop app first, then run this again. Nothing was made")
-        chosen = _chosen_relate_key(user.login, found, None)
-    except (githubkeys.GitHubError, CliError) as e:
+        chosen = githubadmit.choose_relate_key(user.login, found)
+    except (githubkeys.GitHubError, githubadmit.AdmitError) as e:
         raise AddPersonError(f"{e}. Nothing was made") from None
     say(f"{user.login}'s key for {name}: {chosen.title}")
     say(f"The key's fingerprint:  {chosen.fingerprint}")
-    if ask(FINGERPRINT_QUESTION.format(name=name)).lower() not in ("yes", "y"):
+    if ask(githubadmit.FINGERPRINT_QUESTION.format(name=name)).lower() not in ("yes", "y"):
         raise AddPersonError("Not confirmed. Nothing was admitted.")
     warn_repo_access(user.login, Path(saved["project"]))
+    drop_unused_carrier_key(copy, name)
     try:
-        text = slips.github_slip_text(name, carrier_public_b64(copy, name), copy.name, user.login, user.id,
-                                      chosen.key, 1, copy.kinds)
-    except slips.SlipError as e:
+        plan = githubadmit.plan_github_slip(copy, name, user.login, user.id, chosen.key)
+    except (githubadmit.AdmitError, slips.SlipError, GatekeeperError) as e:
         raise AddPersonError(f"{e}; nothing was made") from None
+    if plan.new_carrier_private is not None:
+        copy_mod.store_helper_key(copy, name, plan.new_carrier_private)
+    text = plan.text
     sig = sign_with_owner_key(key_path, [text.encode("utf-8")])[0]
     try:
         copy_mod.install_slip(copy, text.encode("utf-8"), sig)

@@ -155,6 +155,7 @@ def test_start_github_with_no_recent_key_stops_with_a_plain_line(world, github):
     r.send(PASSPHRASE)
     code, out = r.finish()
     assert code == 1 and "30 minutes" in " ".join(out.split()) and "Nothing was changed" in out
+    assert "Traceback" not in out and out.strip().splitlines()[-1].startswith("none of maya-gh")   # one plain line
     assert slip_of(world, PERSON) is None
 
 
@@ -170,6 +171,16 @@ def test_start_github_offers_a_person_with_a_passkey_a_switch_and_keeps_the_key_
     assert before.form == "passkey" and before.version == 1
     _private, text = add_user(github, LOGIN, 4242)
     env = gh_env(world, github)
+    # one passkey change is signed first: the copy's last own record is number 1, so the cut-off is 2
+    origin = f"http://localhost:{world.port}"
+    status, draft = world.post("/api/drafts", {"idea_title": "Shift Match", "sentence": "Volunteers sign up in an app",
+                                                "reason": "", "add": ["Calendar view", "Google sign-in"]})
+    assert status == 201, draft
+    status, shown = world.post(f"/api/drafts/{draft['id']}/challenge", {})
+    assert status == 200, shown
+    status, signed = world.post(f"/api/drafts/{draft['id']}/sign", {
+        "statement": shown["statement"], "assertion": passkey.assertion(shown["statement"].encode("utf-8"), origin)})
+    assert status == 200 and signed["outcome"] == "accepted", signed
     # a "no" changes nothing
     r = world.run(extra=["--github", LOGIN], env_extra=env)
     r.expect("Switch maya to GitHub?")
@@ -189,6 +200,8 @@ def test_start_github_offers_a_person_with_a_passkey_a_switch_and_keeps_the_key_
     assert code == 0, out
     after = slip_of(world, PERSON)
     assert after.form == "github" and after.version == 2 and after.github_key == text
+    assert after.github_from == 2   # the copy's last own record (1) + 1
+    assert "numbered 2 and later" in " ".join(out.split())
     assert after.key == before.key and after.copy == before.copy
     assert world.get("/api/passkey")[1]["state"] == "github"
 
@@ -244,6 +257,9 @@ def test_add_person_github_for_a_passkey_owner_a_no_and_a_missing_key(world, git
     assert code == 1 and "Nothing was admitted" in out and slip_of(world, NAME) is None
     code, out = add(world, "--github", "empty-gh", env=env).finish(timeout=60)
     assert code == 1 and "no Relate key on GitHub" in out and slip_of(world, NAME) is None
+    add_user(github, "old-gh", 9, minutes_ago=90)
+    code, out = add(world, "--github", "old-gh", env=env).finish(timeout=60)
+    assert code == 1 and "30 minutes" in " ".join(out.split()) and "Traceback" not in out and slip_of(world, NAME) is None
     code, out = add(world, "--github", "nobody-gh", env=env).finish(timeout=60)
     assert code == 1 and "GitHub" in out and slip_of(world, NAME) is None
     r = add(world, "--github", NOOR_LOGIN, env=env)
