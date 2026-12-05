@@ -31,6 +31,7 @@ from .gatekeeper import Gatekeeper
 
 ROOT = Path(__file__).resolve().parents[2]
 FORMAT = 1
+REMAKE = "PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.webreplay make"
 EXAMPLE = ("example", "maya", "The scripted example")
 _CYPHER_START = ("MATCH", "OPTIONAL MATCH", "UNWIND", "WITH", "RETURN", "CALL", "CREATE", "MERGE", "SHOW")
 
@@ -115,6 +116,25 @@ class _Walk(list):
             yield entry
 
 
+class _Book:
+    """The steps so far and the committed writes not yet put on one. A write that lands after a `receive`
+    call returned and before the next one began (the slips the gatekeeper reads again after a kinds
+    upgrade, the close at the end) belongs to the step of the record just received."""
+
+    def __init__(self, committed: list):
+        self.committed, self.steps = committed, []
+
+    def drain(self) -> list[dict]:
+        out = list(self.committed)
+        self.committed.clear()
+        return out
+
+    def settle(self) -> None:
+        """Put what was written since the last step was taken on that step."""
+        if self.steps:
+            self.steps[-1]["statements"] += self.drain()
+
+
 def _kinds_json(kinds) -> dict:
     return {"name": kinds.name, "add_only": kinds.add_only,
             "fields": {k: sorted(v) for k, v in sorted(kinds.fields.items())},
@@ -146,7 +166,8 @@ def record_session(folder: Path, copy: str) -> dict:
         raise session.SessionError(f"{copy!r} is not a copy of this session ({', '.join(sess.copies)})")
     committed: list[dict] = []
     progress = {"when": None, "at": None}
-    steps: list[dict] = []
+    book = _Book(committed)
+    steps = book.steps
     state = {"offset": 0, "kinds": None}
     with tempfile.TemporaryDirectory(prefix="webreplay-") as tmp:
         tmp = Path(tmp)
@@ -161,12 +182,8 @@ def record_session(folder: Path, copy: str) -> dict:
                 return _Recorder(conn, committed)
             return conn
 
-        def drain() -> list[dict]:
-            out = list(committed)
-            committed.clear()
-            return out
-
         def receive(self, item):
+            book.settle()
             res = real_receive(self, item)
             if res.outcome == "waiting":
                 return res
@@ -185,7 +202,7 @@ def record_session(folder: Path, copy: str) -> dict:
             step = {"n": len(steps), "at": at,
                     "origin": item.get("copy") if isinstance(item, dict) else res.origin_copy,
                     "what": session.describe(item), "outcome": session._verdict(res.outcome),
-                    "statements": drain(), "entry": entry}
+                    "statements": book.drain(), "entry": entry}
             now = _kinds_in_force(dest)
             if now != state["kinds"]:
                 step["kinds"], state["kinds"] = now, now
@@ -204,7 +221,7 @@ def record_session(folder: Path, copy: str) -> dict:
             def opened(cls, path, *a, **k):
                 gk = real_open(cls, path, *a, **k)
                 steps.append({"n": 0, "at": None, "origin": None, "what": "the copy is made",
-                              "outcome": "made", "statements": drain(), "entry": None})
+                              "outcome": "made", "statements": book.drain(), "entry": None})
                 state["kinds"] = _kinds_in_force(dest)
                 steps[0]["_kinds"] = state["kinds"]
                 return gk
@@ -222,9 +239,7 @@ def record_session(folder: Path, copy: str) -> dict:
                 os.environ["HOME"] = home
         if not summary.ok:
             raise session.SessionError(f"{folder} did not play cleanly: " + " ".join(summary.lines()))
-        rest = drain()
-        if rest and len(steps) > 1:
-            steps[-1]["statements"] += rest
+        book.settle()
     if not steps or steps[0]["n"] != 0:
         raise session.SessionError(f"{folder} played no copy")
     first_kinds = steps[0].pop("_kinds")
@@ -310,6 +325,8 @@ def cmd_add(root: Path, args) -> int:
     if not name or "/" in name or name.startswith(".") or name != name.strip():
         raise WebReplayError(f"{name!r} is not a usable session name")
     replay = record_session(folder, args.copy)
+    if len(replay["steps"]) < 2:
+        raise WebReplayError(f"{folder} holds no records, so there is nothing to replay")
     index = _read_index(root) or {"format": FORMAT, "default": name, "sessions": []}
     entry = _entry(name, args.copy, args.title or name, replay)
     sessions = index["sessions"]
@@ -346,7 +363,7 @@ def cmd_check(root: Path, args) -> int:
         if not same:
             stale.append(path)
     for path in stale:
-        print(f"{path} is not what a fresh export gives: remake it with `python -m gatekeeper.webreplay make` and commit it")
+        print(f"{path} is not what a fresh export gives: remake it with `{REMAKE}` and commit it")
     return 1 if stale else 0
 
 
