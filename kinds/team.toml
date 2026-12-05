@@ -93,6 +93,17 @@ fields = ["at"]
 [kinds.ResearchNote]
 fields = ["title", "summary", "address", "sha256", "read", "at"]
 
+# one run of the research crew (docs/crew.md): when it started, the stop rules in force (`rules`) and
+# the jobs with their checklists (`jobs`), both texts holding JSON. Helpers write it; it changes no plan
+[kinds.ResearchRun]
+fields = ["at", "rules", "jobs"]
+
+# what a crew run ended with: which stop rule ended it, a short report, the changes it suggests
+# (`suggestions`) and the marks its judge drafted (`marks`), both texts holding JSON. A draft: only
+# a person's signed change or answers list makes any of it count
+[kinds.ResearchReport]
+fields = ["at", "stopped_by", "text", "suggestions", "marks"]
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
@@ -125,6 +136,10 @@ CONTRADICTS   = [["ResearchNote", "ScoringLine"], ["ResearchNote", "Choice"], ["
 CONCERNS      = [["ResearchNote", "ScoringLine"], ["ResearchNote", "Choice"], ["ResearchNote", "Version"],
                  ["ResearchNote", "Idea"]]
 BASED_ON      = [["Version", "ResearchNote"]]
+RUN_OF        = [["ResearchRun", "Idea"], ["ResearchRun", "Version"]]
+STARTED_BY    = [["ResearchRun", "Person"]]
+FOUND_IN      = [["ResearchNote", "ResearchRun"]]
+REPORTS_ON    = [["ResearchReport", "ResearchRun"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
