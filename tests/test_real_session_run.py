@@ -801,7 +801,6 @@ def test_start_and_join_invite_are_run_attached_to_the_terminal_with_the_browser
     with pytest.raises(runner.RunnerError) as e:
         r.finished_ok(r.attached([fake], tmp_path), "`start`")
     assert "exit code 3" in str(e.value)
-    assert "reads or types" not in RUN.read_text() or True
 
 
 def test_the_runner_never_reads_or_types_for_the_person_in_person_mode():
@@ -862,7 +861,7 @@ exec python3 "$S" "$@"
                 and FAKE_TOKEN.encode() in p.read_bytes()]
         assert not hits, hits
         assert FAKE_TOKEN not in out.stdout + out.stderr and "must-not-reach-a-helper" not in out.stdout
-        assert (run_dir / "console.log").exists() and "SIGN" not in (run_dir / "cards.txt").read_text() or True
+        assert "Making the two machines' folders." in (run_dir / "console.log").read_text() and (run_dir / "cards.txt").exists()
         assert "claude is logged in" not in out.stdout   # the stand-in skips the login check
         assert "--scrub-auth" not in json.dumps(json.loads((run_dir / "run.json").read_text())["claude_args"])
     finally:

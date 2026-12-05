@@ -121,9 +121,8 @@ class Console:
     def attach(self, run_dir: Path):
         self.log, self.cards = Path(run_dir) / "console.log", Path(run_dir) / "cards.txt"
         for path, lines in ((self.log, self.early), (self.cards, self.early_cards)):
-            if lines:
-                with open(path, "a", encoding="utf-8") as f:
-                    f.write("".join(l + "\n" for l in lines))
+            with open(path, "a", encoding="utf-8") as f:
+                f.write("".join(l + "\n" for l in lines))
         self.early, self.early_cards = [], []
 
     def write(self, text: str):
