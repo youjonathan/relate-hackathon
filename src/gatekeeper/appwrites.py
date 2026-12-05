@@ -28,7 +28,7 @@ from .schema import ITEM_ID
 from .store import Store
 
 FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add", "add_under",
-          "product", "part_notes", "drop_reasons", "needs"}
+          "product", "part_notes", "drop_reasons", "needs", "based_on"}
 # a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
 # event, an answers list), not a change of mind: it is signed on the `person_statement` operation
 # and is not counted in New change's "N of M"
@@ -268,6 +268,7 @@ class AppWrites:
                                "[part id or title, reason] or [part id or title, reason, words]")
         needs = _tuples(body.get("needs", []), "needs", 2, 2,
                         "[part id or title, part id or title it needs] pairs")
+        based_on = _strings(body.get("based_on", []), "based_on")
         if replaces and idea_title:
             raise WriteError(400, "an idea's first version replaces nothing: give idea_title "
                                   "or replaces, not both")
@@ -307,7 +308,7 @@ class AppWrites:
                     adds, idea_title or None, product,
                     [(i, n[1]) for i, n in zip(note_ids, part_notes)],
                     [(i, d[1], d[2] if len(d) == 3 else "") for i, d in zip(drop_ids, drop_reasons)],
-                    list(zip(need_ids[0::2], need_ids[1::2])))
+                    list(zip(need_ids[0::2], need_ids[1::2])), sorted(based_on))
                 st = changes.parse_statement(text)
                 changes.require_fields(st, self.copy.kinds)
                 changes.check_facts(st, store.change_facts(st), name)

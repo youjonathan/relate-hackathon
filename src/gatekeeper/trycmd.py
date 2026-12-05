@@ -19,7 +19,8 @@ from pathlib import Path
 
 import relate
 
-from . import demostate, eventstate, saidback, session, sorting
+from . import demostate, eventstate, researchstate, saidback, session, sorting
+from .pagedata import load_kinds_file
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -289,6 +290,27 @@ def event_section(conn, changes_path) -> list[str]:
     return out
 
 
+def research_section(conn, changes_path) -> list[str]:
+    """RESEARCH: the example's research notes (docs/research.md, "Reading the notes"): each note with
+    its source, who added it, what it links to, the changes citing it and the flags, then the queries
+    that read them. A copy with no notes prints one line saying so."""
+    kinds = load_kinds_file(EXAMPLE / "kinds.toml")
+    if not researchstate.kinds_have_notes(kinds):
+        return ["", "RESEARCH: none (this copy's kinds have no research notes)"]
+    notes = researchstate.read_notes(demostate.Reader(conn), kinds)["notes"]
+    if not notes:
+        return ["", "RESEARCH: none (no research notes)"]
+    out = ["", f"RESEARCH ({len(notes)} {'note' if len(notes) == 1 else 'notes'}, newest first): what the team read, "
+               "what it backs and who cites it."]
+    for n in notes:
+        n["saved"] = researchstate.page_saved(Path(changes_path).parent, n["sha256"])
+        out += ["  " + line for line in researchstate.note_lines(n)]
+    for q in researchstate.QUERIES:
+        out += _query(q["cypher"], "")
+    out.append("  A note is a helper's or a person's claim; only a signed change that cites it makes the plan rest on it.")
+    return out
+
+
 def _parse(argv: list[str]) -> tuple[bool, list[str], str | None, str]:
     """(whatif, drops, sentence, pace); raises BadArgument."""
     pace = "instant"
@@ -389,7 +411,8 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
     vid = current[0]["id"]
     if not whatif:
         lines = report(sorting.sort_version(conn, vid), _said_back(conn, vid))
-        return lines + demo_section(conn, changes_path) + event_section(conn, changes_path) if changes_path else lines
+        return lines + demo_section(conn, changes_path) + event_section(conn, changes_path) \
+            + research_section(conn, changes_path) if changes_path else lines
     choices = sorting.live_choices(conn)
     if sentence is None:
         lines = [f"Parts of {_label(vid)}:"] + [f"  {n}. {c['title']}" for n, c in enumerate(choices, 1)]
