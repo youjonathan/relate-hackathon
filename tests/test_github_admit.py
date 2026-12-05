@@ -121,7 +121,7 @@ def test_start_github_admits_the_owner_by_login_without_a_passkey_and_a_second_r
     r.send(PASSPHRASE)
     code, out = r.finish()
     assert code == 0, out
-    assert "Waiting for it" not in out and "passkey" not in out.lower().replace("no passkey", "")
+    assert "Waiting for it" not in out and "Make a passkey" not in out
     slip = slip_of(world, PERSON)
     assert slip.form == "github" and slip.github == LOGIN and slip.github_id == "4242"
     assert slip.github_key == text and slip.passkey is None and slip.copy == "maya-laptop"

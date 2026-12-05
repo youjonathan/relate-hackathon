@@ -680,6 +680,9 @@
   function passkeyFirst(ctx) {
     var a = S.pass;
     if (!ctx.person || !a) return '';
+    if (a.state === 'github') {   // admitted with GitHub: no passkey to make; a browser says where to confirm
+      return App.signWords().desktop ? '' : '<div class="note nw-warn">' + esc(App.signWords().none) + '</div>';
+    }
     if (a.state === 'admitted') {
       return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and sign it.</span></div>' : '';
     }
@@ -804,6 +807,15 @@
     var text = S.draft.statement, id = encodeURIComponent(S.draft.id), got = null;
     S.working = true; S.foot = null;
     render();
+    if (App.signWords().desktop) {   // the desktop app confirms in its own dialog (App.signDraft)
+      App.signDraft(S.draft.id, text).then(function (res) {
+        if (!S) return;
+        if (res.ok) { App.go('#/graph'); return; }
+        S.foot = { text: res.reason };
+        S.working = false; render();
+      });
+      return;
+    }
     App.post('/api/drafts/' + id + '/challenge', {}).then(function (r) {
       if (!S) return null;
       if (r.status !== 200 || !r.body || !r.body.challenge) {
