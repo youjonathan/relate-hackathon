@@ -297,7 +297,7 @@
     var jc = cards(), asked = U.askedLines(sc);
     if (!asked.some(function (l) { return l.waiting || jc.st.done[l.id]; })) return '';
     return '<div class="gapv"></div><div class="jc-sec" id="nw-cut"><div class="hd nw-quiet">Before the cut<span class="n">' +
-      asked.filter(function (l) { return l.waiting; }).length + '</span></div>' +
+      jc.waiting(asked).length + '</span></div>' +
       '<div class="note">This change drops a part. Your answers on the scoring lines are yours; none of this stops you signing.</div>' + jc.cards(asked) + '</div>';
   }
 

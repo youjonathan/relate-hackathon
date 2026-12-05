@@ -448,7 +448,7 @@
       var local = st.done[l.id];
       if (local && !st.reopen[l.id]) {
         var j = l.judgment && !l.waiting ? l.judgment : null;
-        if (j) { delete st.done[l.id]; return foldedHtml(l, j, false); }
+        if (j) return foldedHtml(l, j, false);   // read back: the server's own answer (the entry stays, so the section stays for this visit)
         return foldedHtml(l, { answer: local.answer, words: local.words }, true);
       }
       if (l.judgment && !l.waiting && !st.reopen[l.id]) return foldedHtml(l, l.judgment, false);
@@ -472,7 +472,7 @@
             JSON.stringify(s.evidence || []) !== JSON.stringify(body.evidence) || (s.replaces || '') !== (body.replaces || '')) {
           fail('Not signed: the server’s draft is not the answer shown.'); return null;
         }
-        return signDraft(r.body.id, r.body.statement).then(function (res) {
+        return window.App.signDraft(r.body.id, r.body.statement).then(function (res) {
           if (res.ok) {
             st.done[id] = { answer: answer, words: words }; delete st.reopen[id]; delete st.pick[id]; delete st.words[id];
             if (o.refresh) o.refresh();
@@ -483,6 +483,7 @@
     }
     return {
       st: st, card: card, askedLines: askedLines, evidenceIds: evidenceIds,
+      waiting: function (lines) { return lines.filter(function (l) { return l.waiting && !st.done[l.id]; }); },
       cards: function (lines) { return lines.map(card).join(''); },
       click: function (e) {   // true when the press was one of the cards' controls
         var n = e.target && e.target.closest ? e.target.closest('[data-jc]') : null;

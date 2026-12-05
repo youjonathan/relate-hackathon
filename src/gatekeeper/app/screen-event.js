@@ -646,7 +646,7 @@
     if (!App.switchOn('research') || S.mode !== 'read' || !sc || !Array.isArray(sc.lines)) return '';
     var asked = U.askedLines(sc);
     if (!asked.length) return '';
-    var waiting = asked.filter(function (l) { return l.waiting; }).length;
+    var waiting = cards().waiting(asked).length;
     return '<div class="ev-sec" id="ev-write">Before the write-up <span class="t3">' + (waiting ? esc(plural(waiting, 'question', 'questions')) + ' waiting' : 'all answered') + '</span></div>' +
       '<div class="s12 t2 ev-note">These lines are a judgment call, so the AI has not scored them. Your answer is signed as yours.</div><div class="jc-sec">' + cards().cards(asked) + '</div>';
   }

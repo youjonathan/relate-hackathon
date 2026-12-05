@@ -169,7 +169,7 @@
   function turnLines(a) {   // the cards of moment 1: the newest run has a report and a line waits (answered this visit stay, folded)
     var sc = scorecard(a), runs = (a && a.runs) || [];
     if (!sc || !runs[0] || !runs[0].report) return null;
-    var asked = U.askedLines(sc), waiting = asked.filter(function (l) { return l.waiting; });
+    var asked = U.askedLines(sc), waiting = S.jc.waiting(asked);
     var shown = asked.filter(function (l) { return l.waiting || S.jc.st.done[l.id] || S.jc.st.reopen[l.id]; });
     return waiting.length || shown.length ? { waiting: waiting.length, shown: shown } : null;
   }
