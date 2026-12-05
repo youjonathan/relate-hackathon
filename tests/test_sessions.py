@@ -416,11 +416,13 @@ def test_a_slip_on_disk_that_up_has_not_loaded_is_not_acted_on(world, ups):
     no refusal and is not marked for good; after `up`'s next round it is registered."""
     install_slip_without(world, SESSION_LINES, version=3)
     up = start(world, ups)
-    sign(world, up, first())
+    assert up.call({"op": "sync"})["ok"]   # a round has run, so nothing is pending that would read the new slip
+    held = up.call({"op": "status"})["status"]["slips_held"]
     install_slip_without(world, (), version=4)   # the full list, signed and installed on disk only
     assert hooks.sessions_allowed(world.laptop)   # what a hook reading the disk alone would have decided
     assert hook(world, "SessionStart", extra={"source": "startup"}, env=own())[1] == 0
     assert hook(world, "UserPromptSubmit", extra={"prompt": "go"}, env=own())[1] == 0
+    assert up.call({"op": "status"})["status"]["slips_held"] == held   # `up` has not read it
     assert sessions_of(world) == []
     refusals = world.laptop / "refusals.jsonl"
     assert not refusals.exists() or refusals.read_text() == ""
@@ -444,3 +446,18 @@ def test_up_says_whether_it_would_take_session_records(world, ups):
 
 def test_the_end_hook_stays_inside_codexs_cap():
     assert 2 * hooks.END_WAIT < hooks.END_TIMEOUT == 3
+
+
+def test_the_documented_step_makes_a_newer_helper_slip_with_the_session_lines(world):
+    """docs/sessions.md, "A laptop admitted before this change": the first step of the owner's commands."""
+    from gatekeeper import slips, start
+    from gatekeeper.copy import load_slipbook
+    install_slip_without(world, SESSION_LINES, version=3)   # what a laptop admitted earlier holds
+    cp = Copy.open(world.laptop)
+    book, _ = load_slipbook(cp)
+    cur = book.current(L)
+    assert not hooks.slip_allows_sessions(cur)
+    text = start.helper_slip_text(cur.helper, keys.public_key_b64(cur.key), cur.copy, hooks.SLIP_LINES, cur.version + 1)
+    newer = slips.parse_slip(text, kinds=cp.kinds)
+    assert newer.version == 4 and newer.copy == cur.copy and hooks.slip_allows_sessions(newer)
+    assert keys.public_key_b64(newer.key) == keys.public_key_b64(cur.key)

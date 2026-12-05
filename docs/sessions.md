@@ -10,7 +10,7 @@ python -m gatekeeper.sessions DIR [--version VERSION_ID] [--all] [--json] [--sho
 Two kinds in `kinds/team.toml` (added only; `start` offers the kinds upgrade to a copy made earlier, `docs/kinds.md`):
 
 - `Session` (fields `session`, `reach`, `folder`), linked `REGISTERED` from the Agent. `session` is the program's own session id (Claude Code's `session_id`, Codex's thread id). `folder` is the working folder's absolute path on that laptop. `reach` is how a program on that laptop reaches the session:
-  - Claude Code: the `CLAUDE_CODE_HOST_SESSION_ID` of the hook's environment when set (the desktop app's session id, which Claude Code's session messaging takes as an address), else `uds:` and the path in `CLAUDE_CODE_MESSAGING_SOCKET` when set, else empty.
+  - Claude Code: the `CLAUDE_CODE_HOST_SESSION_ID` of the hook's environment (the desktop app's session id, which Claude Code's session messaging takes as an address), else `uds:` and the path in `CLAUDE_CODE_MESSAGING_SOCKET`, else empty; each only when it belongs to this session ("Nested sessions", below).
   - Codex: `codex-thread:<session id>`, the id `codex queue --thread` takes.
 - `Ended` (field `at`, set by the gatekeeper as `Heard`'s is), linked `ENDED` from the Agent.
 
@@ -19,8 +19,10 @@ The ids are worked out from the Agent (`hooks.session_item_id`, `hooks.ended_ite
 ## When it is written
 - **Registration** at a session's first moment, right after its Agent is added, once per session, in every mode. It is written again nowhere: later moments see it is done. An inner helper (a hook input with an `agent_id`) gets no Session item, because it cannot be messaged on its own.
 - **End**: the new `SessionEnd` moment adds the `Ended` item and the `ENDED` link and does nothing else, and prints nothing. It is installed for Claude Code (local and shared) and for Codex, with a limit of 3 seconds (Codex runs `SessionEnd` with 1 second by default and 3 at most). Only a session whose own record was made, or noted, gets an end. The hook waits at most 2 seconds for the gatekeeper.
-- **Only when allowed.** The hooks write these records only when the copy's kinds in force have `Session` and `Ended` with their links AND the laptop's helper slip grants the four lines (`add Session (session, reach, folder)`, `link Agent REGISTERED Session`, `add Ended (at)`, `link Agent ENDED Ended`, all in `hooks.SLIP_LINES`), the same way say-back is only offered when the kinds and the slip allow it (`hooks.may_register_sessions`). Otherwise they behave exactly as before: no record, no refusal, no output. The hooks read this from the copy folder (the kinds in force from the change log, the newest slip of the helper named in `state.json`); it is decided at a session's first moment and again at each session start, so a session that began before the upgrade stays unregistered until its next start.
-- **When the gatekeeper is down** the Session item, its link and the Ended item and link are noted like the other records (`docs/hooks.md`, "When the gatekeeper is down") and taken in at the next `up`.
+- **Only when allowed.** The hooks write these records only when the copy's kinds in force have `Session` and `Ended` with their links AND the laptop's helper slip grants the four lines (`add Session (session, reach, folder)`, `link Agent REGISTERED Session`, `add Ended (at)`, `link Agent ENDED Ended`, all in `hooks.SLIP_LINES`), the same way say-back is only offered when the kinds and the slip allow it (`hooks.may_register_sessions`). Otherwise they behave exactly as before: no record, no refusal, no output. The running `up` answers it: its `start` and `unheard` answers (the unchanged one too) carry `sessions`, true only when the kinds in force and the slip `up` itself holds allow the four lines (`docs/always-on.md`). That matters when a newer slip is on disk that `up` has not read yet: the hooks do not write what `up` would refuse. A session marked "no" is asked again at its next moment, so it is registered once `up`'s next round reads the new slip. Only when `up` is down or too old to send the flag do the hooks read the copy folder (the kinds in force from the change log, the newest slip of the helper named in `state.json`), at a session's first moment and at each session start.
+- **When the gatekeeper is down** the Session item, its link and the Ended item and link are noted like the other records (`docs/hooks.md`, "When the gatekeeper is down") and taken in at the next `up`. An item noted this way gets its `at` (the end time of an `Ended`) when it is taken in, not when the session ended, so the time can be late by as long as the gatekeeper was down.
+- **The end is quick.** `SessionEnd` makes at most two calls to the gatekeeper, each waiting at most 1 second, so it stays inside the 3 seconds it is installed with (Codex's cap).
+- **Installing it.** `SessionEnd` is a new entry in the shared files. A project whose shared hooks were installed before gets it at the next `start`, which finds the files not current (`start.hooks_in_place` compares every moment's group, timeouts included, with what the code writes now), installs them and prints the commit note again. **Codex users approve it again:** Codex runs a project's hooks only after a person trusts them in `/hooks` (`docs/hooks.md`, "Codex"), and the new `SessionEnd` entry is a new hook. Until it is approved a Codex session has a Session item and never an Ended item.
 
 ## The read
 `python -m gatekeeper.sessions DIR` reads the copy's graph through Relate's read-only server (`pagedata.ReadOnlyConnection`). It takes no copy lock and works while `up` runs. One line per session that has a `Session` item and no `Ended` item:
@@ -37,6 +39,36 @@ Flags:
 - `--show-query`: the Cypher of each read (the `--version` sorting's queries are `sorting.sort_version`'s).
 
 The last line says that a session that crashed leaves no `Ended` record. A copy whose kinds have no `Session` says so in one line and exits 0.
+
+## Nested sessions
+A `claude -p` helper started from inside another Claude Code session inherits that session's environment, so a variable can name the parent. Checked on 2026-12-05 (Claude Code 2.1.314, `claude -p --model haiku "reply with the word ok"` run from a desktop-app session, in a throwaway git folder with a project `SessionStart` hook that wrote only true or false to a file; the token variable was never read). The hook's file, verbatim:
+
+```
+{"event": "SessionStart", "SESSION_ID_set": true, "SESSION_ID_equals_input_session_id": true, "SESSION_ID_equals_OUTER_SESSION": false, "input_session_id_equals_OUTER_SESSION": false, "HOST_SESSION_ID_set": true, "HOST_equals_OUTER_HOST": true, "SOCKET_set": true, "SOCKET_equals_OUTER_SOCKET": false, "SOCKET_basename_contains_CLAUDE_PID": true, "CLAUDE_PID_set": true, "CLAUDE_PID_equals_hook_parent_pid": true, "CLAUDE_PID_equals_OUTER_PID": false, "CHILD_SESSION_set": true}
+```
+
+(`OUTER_*` are the outer session's values, passed in by the test.) A second run added: `"ENTRYPOINT": "claude-desktop"` (the outer session's is the same), `"CHILD_SESSION_value": "1"`, `"DESKTOP_APP_VERSION_set": true`, `"ATTENDED": "0"` (the outer session's `CLAUDE_CODE_SESSION_ATTENDED` is `1`), and `HOST_equals_OUTER_HOST` was true again.
+
+So in the nested helper: `CLAUDE_CODE_SESSION_ID` is its own and equals the hook input's `session_id`; `CLAUDE_CODE_MESSAGING_SOCKET` is its own (different from the parent's, named for its own `CLAUDE_PID`, which is the hook's parent process); but `CLAUDE_CODE_HOST_SESSION_ID` is the parent's. The entry point and child flag do not tell them apart; `CLAUDE_CODE_SESSION_ATTENDED` does. The rule in `hooks.reach_of`: no reach unless `CLAUDE_CODE_SESSION_ID` equals the hook's `session_id`; the host id only when `CLAUDE_CODE_SESSION_ATTENDED` is `1`; the socket only when its file name's first part (before the first dot) is this session's `CLAUDE_PID`. A nested helper therefore records its own socket, never its parent's address. A session whose host id is genuinely its own but is unattended (a desktop session running with no person present) records its socket instead. Only two runs were made, so `CLAUDE_CODE_SESSION_ATTENDED` as the sign rests on a single pair of values (outer `1`, nested `0`).
+
+## A laptop admitted before this change
+`join invite` signs a helper slip once, when it admits a machine, and never again; `start` re-signs only the owner laptop's own helper slip. So a laptop admitted with `join` before this change keeps a helper slip without the four session lines, and the hooks there write no Session or Ended item (they work as before, "Only when allowed"). The fix is a newer version of that machine's helper slip, signed by the owner and installed in the owner's copy; the machine gets it through the shared folder (its running `up` installs the slips others published). On the owner's laptop, in the repo, with `NAME-helper` the machine's helper name and `COPY` the owner's copy folder:
+
+```
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python - <<'PYEOF'
+from pathlib import Path
+from gatekeeper import copy, hooks, keys, start
+cp = copy.Copy.open("COPY")
+book, _ = copy.load_slipbook(cp)
+cur = book.current("NAME-helper")
+Path("NAME-helper.toml").write_bytes(start.helper_slip_text(
+    cur.helper, keys.public_key_b64(cur.key), cur.copy, hooks.SLIP_LINES, cur.version + 1))
+PYEOF
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper slip-sign NAME-helper.toml --kinds kinds/team.toml
+PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper slip-install COPY NAME-helper.toml
+```
+
+`slip-sign` asks the owner key's passphrase. The owner's copy must hold the newer kinds first (`start` offers the upgrade), and the machine's copy too, or the slip is refused there. `join invite` was not changed to do this itself. `tests/test_sessions.py` runs the first step against a test copy.
 
 ## Limits
 - **A crashed session leaves no Ended record**, so it shows as running until something ends it. A session that is closed by killing the program, or whose computer loses power, never runs its `SessionEnd` moment. Both programs cut `SessionEnd` short, so a slow gatekeeper can lose the end.
