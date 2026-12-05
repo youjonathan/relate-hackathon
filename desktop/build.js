@@ -43,6 +43,10 @@ async function main() {
     dir: stage, out: pack, name, platform: 'darwin', arch: process.arch, electronVersion, asar: true,
     appBundleId: `local.${name}.desktop`, appVersion: version, overwrite: true, prune: false, quiet: true,
     osxSign: false,
+    // LSUIElement: macOS never registers the app as a Dock app at launch; main.js turns the Dock icon on for a person's launch
+    extendInfo: { LSUIElement: true },
+    // the packager's Electron download goes where `npm ci`'s electron install step puts its own (electron_config_cache)
+    ...(process.env.electron_config_cache ? { download: { cacheRoot: process.env.electron_config_cache } } : {}),
   });
   const app = path.join(built, `${name}.app`);
   const exe = path.join(app, 'Contents', 'MacOS', name);

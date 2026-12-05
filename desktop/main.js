@@ -37,10 +37,14 @@ let homes = [];
 let quitting = false;
 let selfTestPath = process.env.RELATE_DESKTOP_SELFTEST || null;
 // The self-test is hidden: no dock icon, no visible window, nothing takes focus from the person at the screen.
+// Info.plist says LSUIElement, so macOS starts the app without a Dock icon; a person's launch turns it on here.
 if (selfTestPath) {
   app.setActivationPolicy('accessory');
   if (app.dock) app.dock.hide();
+} else {
+  app.setActivationPolicy('regular');
 }
+const startedAt = Date.now();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
@@ -182,7 +186,9 @@ function fail(message) {
 async function show() {
   if (!win) return;
   try {
+    const t0 = Date.now();
     homes = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']));
+    if (selfTestPath) process.stderr.write(`selftest timing: homes took ${Date.now() - t0} ms, ${Date.now() - startedAt} ms after start\n`);
   } catch (e) { return fail(e.message); }
   const choice = lib.chooseHome(homes, (readJson(CHOICE_FILE) || {}).copy_dir);
   if (choice.kind === 'none') {
@@ -207,7 +213,7 @@ async function selfTest() {
   const image = await win.webContents.capturePage();
   fs.writeFileSync(selfTestPath, image.toPNG());
   const [cw, ch] = win.getContentSize();
-  process.stderr.write(`selftest window isVisible() = ${win.isVisible()}, content ${cw}x${ch}, zoom ${win.webContents.getZoomFactor().toFixed(4)}, picture ${image.getSize().width}x${image.getSize().height}\n`);
+  process.stderr.write(`selftest first load done ${Date.now() - startedAt} ms after start\nselftest window isVisible() = ${win.isVisible()}, content ${cw}x${ch}, zoom ${win.webContents.getZoomFactor().toFixed(4)}, picture ${image.getSize().width}x${image.getSize().height}\n`);
   process.stdout.write(`selftest port=${server ? server.port : 'none'} pid=${server ? server.pid : 'none'}\n`);
   app.quit();
 }
@@ -235,6 +241,8 @@ if (!app.requestSingleInstanceLock()) {
       { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
     ]));
     makeWindow();
+    // a person sees the window at once; the team page replaces this when the page server answers
+    if (!selfTestPath) win.loadFile(path.join(__dirname, 'pages', 'starting.html'));
     if (selfTestPath) win.webContents.once('did-finish-load', () => selfTest().catch((e) => { process.stderr.write(String(e) + '\n'); app.quit(); }));
     await show();
   });
