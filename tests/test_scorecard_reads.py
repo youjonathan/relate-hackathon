@@ -373,10 +373,19 @@ def test_the_command_and_try_print_each_line_with_its_tag_and_never_a_score_for_
         block = text.split(name, 1)[1].split("\n")[1:3]
         assert not any(re.search(r"\d+ of \d+", b) for b in block), (name, block)
     assert "Total" not in text
-    # `./try` prints the saved example's scorecard the same way (its event carries no tags: every line is a judgment line)
+    # `./try` prints the saved example's scorecard the same way; its event is tagged, so each line carries its tag
+    # (the untagged case, `[judgment, not tagged]`, is the Polish line above)
     out = "\n".join(trycmd.run([]))
-    assert "How would we score right now?" in out and "[judgment, not tagged]" in out and "waiting for a person's answer" in out
-    assert not re.search(r"\d+ of \d+, found", out) and "Total:" not in out
+    card = out.split("How would we score right now?", 1)[1].split('\n  "', 1)[0]   # up to the first note
+    assert "[checkable]" in card and "[judgment]" in card and "[mixed]" in card
+    assert "not tagged" not in card
+    assert "maya answered yes:" in card and "waiting for a person's answer" in card
+    for tag in ("judgment", "mixed"):
+        for block in card.split("[%s]" % tag)[1:]:
+            first_lines = block.split("\n")[1:3]
+            assert not any(re.search(r"\d+ of \d+", b) for b in first_lines), (tag, first_lines)
+    assert "[checkable]\n      18 of 25, found:" in card
+    assert "Total:" not in out
 
 
 def test_the_graph_leaves_out_the_crews_agents_and_their_links(world):

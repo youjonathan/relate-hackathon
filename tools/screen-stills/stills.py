@@ -253,7 +253,8 @@ def run(args):
     out = os.path.abspath(args.out_dir)
     os.makedirs(out, exist_ok=True)
     errors = []
-    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "event", "product-event", "newchange-breaks"]
+    names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "event", "product-event", "newchange-breaks",
+             "research", "research-card", "change-based-on", "event-write-up"]
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         exe, why = pick_browser(pw, args.browser)
@@ -355,6 +356,50 @@ def run(args):
             path = os.path.join(out, "newchange-breaks.png")
             page.screenshot(path=path)
             say("Took %s (#/new, step 2 with a drafted cut of Dashboard; not signed)." % path)
+            context.close()
+            stop_children_of(up, "gatekeeper (up)")
+
+            # ---- the research stills: the same played copy, a page server with the research switch on ----
+            port4 = free_port()
+            iso_home = tempfile.mkdtemp(prefix="screen-stills-home-", dir=os.environ.get("TMPDIR") or "/tmp")
+            folders.append(iso_home)
+            server3.terminate()   # the third page server, by its process id (it holds the copy's folder open no longer than needed)
+            server3.wait(timeout=20)
+            server4 = start("research page server on port %d (RELATE_SWITCHES_ON=research)" % port4,
+                            ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
+                                   "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % DEMO_CLOCK,
+                             os.path.join(folder3, "maya"), "--port", str(port4), "--person", "maya"],
+                            log_path=os.path.join(folder3, "pageserver-research.log"),
+                            extra_env={"RELATE_SWITCHES_ON": "research", "HOME": iso_home, "RELATE_NO_BROWSER": "1"})
+            def answers4():
+                if server4.poll() is not None:
+                    raise Failure("The research page server stopped early.")
+                try:
+                    get_json(port4, "/api/changes")
+                    return True
+                except Exception:
+                    return False
+            wait_until(answers4, "the research page server to answer /api/changes", 40, 0.2)
+            if get_json(port4, "/api/switches").get("research") is not True:
+                raise Failure("The research switch is not on in /api/switches.")
+            v2b = [c for c in get_json(port4, "/api/changes")["changes"] if c["current"]][0]
+            context, page = new_page(port4)
+            take(page, out, "research", "#/research", {"sel": ["#rs-sc", ".rs-sc .rs-ct", "#rs-crew", ".jc-card"]}, port4, errors)
+            page.evaluate("(h) => { location.hash = h; }", "#/research")
+            settled(page, {"sel": [".jc-card[data-line]"]}, "research (for the card)")
+            page.evaluate("() => { const c = [...document.querySelectorAll('.jc-card')].find(x => !x.classList.contains('jc-done')) || document.querySelector('.jc-card');"
+                          " c.scrollIntoView({block: 'center'}); }")
+            settled(page, {"sel": [".jc-card[data-line]"]}, "research card")
+            page.screenshot(path=os.path.join(out, "research-card.png"))
+            say("Took %s (#/research, one waiting judgment card in view; nothing typed or sent)." % os.path.join(out, "research-card.png"))
+            take(page, out, "change-based-on", "#/change/" + enc(v2b["id"]), {"sel": [".ch-task", ".ch-based"]}, port4, errors)
+            page.evaluate("() => document.querySelector('.ch-based').scrollIntoView({block: 'center'})")
+            nap(0.4)
+            page.screenshot(path=os.path.join(out, "change-based-on.png"))
+            take(page, out, "event-write-up", "#/event", {"sel": [".ev-row[data-line]", "#ev-write", ".jc-card"]}, port4, errors)
+            page.evaluate("() => document.getElementById('ev-write').scrollIntoView({block: 'start'})")
+            nap(0.4)
+            page.screenshot(path=os.path.join(out, "event-write-up.png"))
             context.close()
         finally:
             browser.close()
