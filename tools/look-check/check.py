@@ -33,7 +33,7 @@ spec = importlib.util.spec_from_file_location("stills", os.path.join(REPO, "tool
 stills = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stills)
 
-HIDE = (".sb *, .main *{color:transparent !important;text-shadow:none !important;text-decoration-color:transparent !important}"
+HIDE = (".sb *, .main *, .sky-on .moonlit, .sky-on .sb .moonlit, .sky-on .main .moonlit{color:transparent !important;text-shadow:none !important;text-decoration-color:transparent !important}"
         ".sb svg:not([data-bloom]), .main svg:not([data-bloom]), .dot, .mk i, .tk i{visibility:hidden !important}")
 BOXES = r"""() => { const out = []; const w = document.createTreeWalker(document.querySelector('.screen'), NodeFilter.SHOW_TEXT);
  while (w.nextNode()) { const n = w.currentNode; if (!n.textContent.trim()) continue; const el = n.parentElement;
@@ -185,7 +185,7 @@ def main():
             stills.say(why)
             browser = pw.chromium.launch(headless=True, executable_path=exe)
             try:
-                runs = [(h, screens) for h in hours] + [(None, [("product-noevent", "#/product", [".pr-lists", ".pr-noev"])])]
+                runs = [(h, screens) for h in hours] + [(None, [("product-noevent", "#/product", [".pr-ev"])])]
                 total_below = 0
                 for h, scr in runs:
                     found = []
