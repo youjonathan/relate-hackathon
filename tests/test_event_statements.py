@@ -345,6 +345,9 @@ EVENT_LINKS = [("SUPERSEDES", "Event", "Event"), ("SUPERSEDES", "Answers", "Answ
                ("MARK_TARGET", "Mark", "RequiredItem")]
 
 
+NOTE_LINKS = {"SUPPORTS", "CONTRADICTS", "CONCERNS"}
+
+
 def test_every_kind_and_link_the_event_writes_is_signed_and_no_slip_line_grants_any():
     kinds = load_kinds(TEAM_FILE)
     for kind, fields in EVENT_KINDS.items():
@@ -358,6 +361,8 @@ def test_every_kind_and_link_the_event_writes_is_signed_and_no_slip_line_grants_
     # every link pair that touches a new kind is one of those listed, and all are signed
     for link, pairs in kinds.links.items():
         for a, b in pairs:
+            if link in NOTE_LINKS:  # a note's links to a scoring line are a helper's (docs/research.md)
+                continue
             if a in EVENT_KINDS or b in EVENT_KINDS:
                 assert (link, a, b) in EVENT_LINKS
     slips.parse_grant("link Choice NEEDS Choice", kinds)  # NEEDS stays grantable
@@ -383,7 +388,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_event():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert not kindsupgrade.problems(new, old) == []  # and the other way it is more than adds
-    assert set(new.fields) - set(old.fields) == set(EVENT_KINDS)
+    assert set(new.fields) - set(old.fields) == set(EVENT_KINDS) | {"ResearchNote"}
     for kind in old.fields:  # nothing on an existing kind (the demo's included) changes
         assert new.fields[kind] == old.fields[kind]
 
@@ -674,6 +679,7 @@ def test_a_copy_on_the_demo_only_kinds_refuses_the_event_and_still_takes_a_demo(
     cut = cut.replace('"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark"]',
                       '"Run"]')
     cut = cut[:cut.index('  ["SUPERSEDES", "Event", "Event"],')] + "]\n"
+    cut = cut.replace(', ["ResearchNote", "ResearchNote"]]', ']')
     path = tmp_path / "demo-only.toml"
     path.write_text(cut)
     demo_only = load_kinds(path)

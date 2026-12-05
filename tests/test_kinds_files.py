@@ -109,12 +109,13 @@ TEAM_KINDS = {
     "RequiredItem": ["words", "source"],
     "Answers": ["at"],
     "Mark": ["at"],
+    "ResearchNote": ["title", "summary", "address", "sha256", "read", "at"],
 }
 
 TEAM_LINKS = {
     "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
            ("Run", "DemoStep")},
-    "REPLACES": {("Version", "Version"), ("Demo", "Demo")},
+    "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
     "DROPS": {("Version", "Choice")},
     "NEEDS": {("Choice", "Choice")},
@@ -135,6 +136,10 @@ TEAM_LINKS = {
     "MARK_IN": {("Mark", "Answers")},
     "MARK_THING": {("Mark", "Choice"), ("Mark", "DemoStep")},
     "MARK_TARGET": {("Mark", "ScoringLine"), ("Mark", "RequiredItem")},
+    "NOTED": {("Agent", "ResearchNote"), ("Person", "ResearchNote")},
+    **{stance: {("ResearchNote", t) for t in ("ScoringLine", "Choice", "Version", "Idea")}
+       for stance in ("SUPPORTS", "CONTRADICTS", "CONCERNS")},
+    "BASED_ON": {("Version", "ResearchNote")},
 }
 
 
@@ -147,7 +152,7 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 17 and len(data["links"]) == 22
+    assert len(data["kinds"]) == 18 and len(data["links"]) == 27
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
@@ -165,7 +170,7 @@ TEAM_SIGNED_LINKS = {
     ("ANSWERS_IDEA", "Answers", "Idea"), ("ANSWERS_EVENT", "Answers", "Event"),
     ("MARK_IN", "Mark", "Answers"), ("MARK_THING", "Mark", "Choice"),
     ("MARK_THING", "Mark", "DemoStep"), ("MARK_TARGET", "Mark", "ScoringLine"),
-    ("MARK_TARGET", "Mark", "RequiredItem"),
+    ("MARK_TARGET", "Mark", "RequiredItem"), ("BASED_ON", "Version", "ResearchNote"),
 }
 
 
