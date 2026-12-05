@@ -41,14 +41,16 @@ TOOL = "claude-code"
 CODEX_TOOL = "codex"
 PROGRAMS = (TOOL, CODEX_TOOL)
 CALL_WAIT = 5.0  # seconds to wait for the gatekeeper's answer
+END_WAIT = 2.0  # the same at a session's end, which both programs cut short (Codex: 1 s by default, 3 s at most)
 HOOK_TIMEOUT = 30  # seconds Claude Code lets a hook run
+END_TIMEOUT = 3  # the limit installed for SessionEnd, in both programs
 STATE_DIR = Path(".claude") / "relate-hooks"
 SETTINGS = Path(".claude") / "settings.local.json"
 EXCLUDES = ("/.claude/settings.local.json", "/.claude/relate-hooks/")
 CODEX_STATE_DIR = Path(".codex") / "relate-hooks"
 CODEX_SETTINGS = Path(".codex") / "hooks.json"
 CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
-CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
+CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
 PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
 SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
@@ -72,7 +74,7 @@ GIT_WAIT = 5.0  # seconds a `git status` for a shell call's changed files may ta
 CODEX_CONTEXT_MAX = 6000  # Codex shows only about 2,500 tokens of one hook's text and cuts the rest
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # the events this program is installed for; PreToolUse only in stop mode
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd")
 
 
 # the slip lines the laptop's helper needs for everything the hooks record
@@ -80,7 +82,9 @@ SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
-    "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version")
+    "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
+    "add Session (session, reach, folder)", "link Agent REGISTERED Session",
+    "add Ended (at)", "link Agent ENDED Ended")
 
 
 def kinds_allow_say_back(kinds) -> bool:
@@ -102,6 +106,46 @@ def may_say_back(kinds, slip) -> bool:
     """Whether the laptop's helper identity may record a line: the copy's kinds have SaidBack and
     its slip grants `add SaidBack (line, at)`, `link Agent SAID SaidBack`, `link SaidBack OF Version`."""
     return kinds_allow_say_back(kinds) and slip_allows_say_back(slip)
+
+
+def kinds_allow_sessions(kinds) -> bool:
+    """True when the kinds file has the Session and Ended kinds with their two links."""
+    return ({"session", "reach", "folder"} <= set(kinds.fields.get("Session", ()))
+            and "at" in kinds.fields.get("Ended", ())
+            and ("Agent", "Session") in kinds.links.get("REGISTERED", ())
+            and ("Agent", "Ended") in kinds.links.get("ENDED", ()))
+
+
+def slip_allows_sessions(slip) -> bool:
+    """True when the helper's slip grants the four lines registering a session and its end need."""
+    if slip is None:
+        return False
+    adds = {g.kind: set(g.fields) for g in slip.grants if g.verb == "add"}
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return ({"session", "reach", "folder"} <= adds.get("Session", set()) and "at" in adds.get("Ended", set())
+            and {("Agent", "REGISTERED", "Session"), ("Agent", "ENDED", "Ended")} <= links)
+
+
+def may_register_sessions(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record sessions and their ends: the copy's kinds
+    in force have Session and Ended and its slip grants the four lines of `SLIP_LINES` for them."""
+    return kinds_allow_sessions(kinds) and slip_allows_sessions(slip)
+
+
+def sessions_allowed(copy_dir) -> bool:
+    """`may_register_sessions` for the copy at `copy_dir`, read from its folder (the kinds in force
+    from the change log, the newest slip of the helper `state.json` names); False when anything
+    cannot be read, so a copy with older kinds or slip behaves as it did."""
+    try:
+        from .copy import Copy, load_slipbook
+        copy = Copy.open(copy_dir)
+        if not kinds_allow_sessions(copy.kinds):
+            return False
+        helper = json.loads(copy.state_path.read_text(encoding="utf-8")).get("helper")
+        book, _ = load_slipbook(copy)
+        return slip_allows_sessions(book.current(helper))
+    except Exception:
+        return False
 
 
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
@@ -159,6 +203,37 @@ def heard_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
 def said_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
     """One line per helper per version: the id is worked out from both."""
     return f"{actions.id_prefix('SaidBack', copy_name)}{sha16(agent_id, version_id)}"
+
+
+def session_item_id(copy_name: str, agent_id: str) -> str:
+    """The session's record, worked out from its Agent: one per session."""
+    return f"{actions.id_prefix('Session', copy_name)}{sha16(agent_id)}"
+
+
+def ended_item_id(copy_name: str, agent_id: str) -> str:
+    return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id)}"
+
+
+def reach_of(program: str, session: str) -> str:
+    """How a program on this laptop reaches the session. Claude Code: the desktop app's session id
+    (`CLAUDE_CODE_HOST_SESSION_ID`, which Claude Code's session messaging takes as an address), else
+    `uds:` and the messaging socket's path, else empty. Codex: `codex-thread:` and the thread id
+    (what `codex queue --thread` takes). It reads only these names, never the messaging token or any
+    variable that may hold a key."""
+    if program == CODEX_TOOL:
+        return f"codex-thread:{session}" if session else ""
+    host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "").strip()
+    if host:
+        return clean_reach(host)
+    sock = os.environ.get("CLAUDE_CODE_MESSAGING_SOCKET", "").strip()
+    if sock:
+        return clean_reach(sock if sock.startswith("uds:") else f"uds:{sock}")
+    return ""
+
+
+def clean_reach(text: str) -> str:
+    """One line of text for the graph: control characters become spaces, cut to 500 characters."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", text)[:500].strip()
 
 
 def said_line(text) -> str:
@@ -292,8 +367,9 @@ class Gate:
     request is noted and nothing else is sent; after a `NoAnswer` the run is abandoned and the
     request is never noted (it may have been applied)."""
 
-    def __init__(self, copy_dir):
+    def __init__(self, copy_dir, wait: float = CALL_WAIT):
         self.copy = Path(copy_dir)
+        self.wait = wait
         self.down = False
         self.noted = 0
 
@@ -301,7 +377,7 @@ class Gate:
         if self.down:
             return None
         try:
-            return client.call(self.copy, request, timeout=CALL_WAIT)
+            return client.call(self.copy, request, timeout=self.wait)
         except GatekeeperDown:
             self.down = True
             return None
@@ -576,7 +652,7 @@ class Run:
         else:
             self.folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()).resolve()
             self.cwd = self.folder
-        self.gate = Gate(self.copy)
+        self.gate = Gate(self.copy, END_WAIT if self.event == "SessionEnd" else CALL_WAIT)
         self.copy_name = client.copy_name(self.copy) or "copy"
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
         self.key = self.inner or "main"
@@ -608,6 +684,77 @@ class Run:
             # an inner helper works on the session's current task, which several Agents may take
             add_link(self.gate, "TOOK", self.agent_id, work["id"])
             ag["took"].append(work["id"])  # when down it is noted, once
+        self.register_session(ag)
+
+    def register_session(self, ag: dict) -> None:
+        """The session's own record (a Session item and the REGISTERED link), once per session and
+        only for a session's main Agent, and only when the copy's kinds and the laptop's helper slip
+        allow it; else nothing is written and the hooks work as they did. The decision is made at the
+        session's first moment and again at each session start, in case the copy was upgraded since."""
+        state = ag.get("session")
+        if self.inner or state in ("done", "noted"):
+            return
+        if state == "no" and self.event != "SessionStart":
+            return
+        if not (ag.get("registered") or ag.get("noted")):
+            return  # the Agent is not in the graph (or noted) yet
+        if state in (None, "no"):
+            if not sessions_allowed(self.copy):
+                ag["session"] = "no"
+                return
+            state = ag["session"] = "start"
+        sid = session_item_id(self.copy_name, self.agent_id)
+        add = {"action": "add_item", "kind": "Session", "item_id": sid,
+               "fields": {"session": self.session[:500], "reach": reach_of(self.program, self.session),
+                          "folder": str(self.folder)[:1000]}}
+        link = {"action": "add_link", "link": "REGISTERED", "from_id": self.agent_id, "to_id": sid}
+        if state == "start":
+            outcome = self.gate.submit(add, note=False)
+            if settled(outcome) or (outcome and "taken" in outcome.get("reason", "")):
+                state = ag["session"] = "item"
+            elif outcome is None:  # the gatekeeper is down: both are noted, once
+                client.note(self.copy, {"op": "submit", "request": add})
+                client.note(self.copy, {"op": "submit", "request": link})
+                self.gate.noted += 2
+                ag["session"] = "noted"
+                return
+            else:
+                ag["session"] = "no"  # refused: not asked again until the next session start
+                return
+        outcome = self.gate.submit(link, note=False)
+        if settled(outcome):
+            ag["session"] = "done"
+        elif outcome is None:
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 1
+            ag["session"] = "noted"
+        else:
+            ag["session"] = "no"
+
+    def end_session(self) -> None:
+        """A session's end: an Ended item and the ENDED link, only for a session whose own record was
+        made (or noted); nothing else, and no output. Noted when the gatekeeper is down."""
+        ag = self.st.agent(self.key)
+        if self.inner or ag.get("session") not in ("item", "done", "noted") or ag.get("ended"):
+            return
+        eid = ended_item_id(self.copy_name, self.agent_id)
+        add = {"action": "add_item", "kind": "Ended", "item_id": eid, "fields": {}}
+        link = {"action": "add_link", "link": "ENDED", "from_id": self.agent_id, "to_id": eid}
+        outcome = self.gate.submit(add, note=False)
+        if outcome is None:
+            client.note(self.copy, {"op": "submit", "request": add})
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 2
+            ag["ended"] = True
+            return
+        if not (settled(outcome) or "taken" in outcome.get("reason", "")):
+            return
+        outcome = self.gate.submit(link, note=False)
+        if outcome is None:
+            client.note(self.copy, {"op": "submit", "request": link})
+            self.gate.noted += 1
+        if outcome is None or settled(outcome):
+            ag["ended"] = True
 
     def link_person(self, view: dict) -> None:
         ag = self.st.agent(self.key)
@@ -1034,6 +1181,10 @@ def handle(run: Run) -> dict | None:
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
+    if ev == "SessionEnd":  # nothing but the end record, and never any output
+        with contextlib.suppress(Abandon):
+            run.end_session()
+        return None
     if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse") and not (ev == "Stop" and run.codex):
         return None
     with contextlib.suppress(Abandon):
@@ -1346,13 +1497,18 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
     for event in EVENTS:
         if event == "PreToolUse" and mode != "stop":
             continue
-        group = {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]}
-        if event in ("SessionStart", "UserPromptSubmit"):
+        group = {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
+        if event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
             group = {"hooks": group["hooks"]}
         hooks.setdefault(event, []).append(group)
     write_settings(path, data, text)
     add_excludes(folder, EXCLUDES)
     return f"{folder}: hooks installed ({mode} mode)"
+
+
+def event_timeout(event: str) -> int:
+    """The limit installed for a moment: a session's end is cut short by both programs."""
+    return END_TIMEOUT if event == "SessionEnd" else HOOK_TIMEOUT
 
 
 def add_excludes(folder: Path, lines) -> None:
@@ -1391,7 +1547,7 @@ def install_codex_one(folder: Path, copy_dir, person: str, mode: str) -> list[st
     command = hook_command(copy_dir, mode, person, CODEX_TOOL)
     for event in CODEX_EVENTS:  # PreToolUse in every mode: it runs the helper's claim and say-back
         hooks.setdefault(event, []).append(
-            {"hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT}]})
+            {"hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]})
     write_settings(path, data, text)
     add_excludes(folder, CODEX_EXCLUDES)
     lines = [f"{folder}: Codex hooks installed ({mode} mode)"]
@@ -1513,9 +1669,9 @@ def shared_groups(codex: bool) -> list[tuple[str, dict]]:
     out = []
     for event in (CODEX_EVENTS if codex else EVENTS):
         command = SHARED_CODEX_COMMAND if codex else (SHARED_CLAUDE_PRE_COMMAND if event == "PreToolUse" else SHARED_CLAUDE_COMMAND)
-        handler = {"type": "command", "command": command, "timeout": HOOK_TIMEOUT}
+        handler = {"type": "command", "command": command, "timeout": event_timeout(event)}
         group = {"matcher": "*", "hooks": [dict(handler)]}
-        if codex or event in ("SessionStart", "UserPromptSubmit"):
+        if codex or event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
             group = {"hooks": [dict(handler)]}
         out.append((event, group))
     return out

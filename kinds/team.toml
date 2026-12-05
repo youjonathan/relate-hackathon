@@ -43,6 +43,18 @@ named_by = "name"
 [kinds.Agent]
 fields = ["name", "tool"]
 
+# a running AI coding session on one laptop, recorded at its first moment: `session` is the program's
+# own session id (Claude Code's `session_id`, Codex's thread id), `reach` how a program on that
+# laptop reaches it (Claude Code: the desktop app's session id, else `uds:` and the messaging socket's
+# path; Codex: `codex-thread:` and the thread id; empty when unknown) and `folder` the working
+# folder's absolute path on that laptop. Never a token or key.
+[kinds.Session]
+fields = ["session", "reach", "folder"]
+
+# a session's end, recorded by its SessionEnd moment; a session that crashed has none
+[kinds.Ended]
+fields = ["at"]
+
 # the team's demo: a short ordered list of steps, signed by a person; a Demo replaces the one before
 # it (the newest is the demo), and `order` holds a JSON list of step ids as text (the format has no
 # list type). `deadline` is a UTC time as text, or empty.
@@ -96,6 +108,8 @@ TOOK      = [["Agent", "Work"]]
 CHANGED   = [["Work", "File"]]
 HEARD     = [["Agent", "Heard"]]
 SAID      = [["Agent", "SaidBack"]]
+REGISTERED = [["Agent", "Session"]]
+ENDED     = [["Agent", "Ended"]]
 STEP_OF   = [["DemoStep", "Demo"]]
 SHOWS     = [["DemoStep", "Choice"]]
 SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]
