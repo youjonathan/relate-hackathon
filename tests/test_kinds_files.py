@@ -98,6 +98,8 @@ TEAM_KINDS = {
     "Work": ["title", "at"],
     "File": ["path"],
     "Heard": ["at"],
+    "Session": ["session", "reach", "folder"],
+    "Ended": ["at"],
     "SaidBack": ["line", "at"],
     "Person": ["name"],
     "Agent": ["name", "tool"],
@@ -123,6 +125,8 @@ TEAM_LINKS = {
     "CHANGED": {("Work", "File")},
     "HEARD": {("Agent", "Heard")},
     "SAID": {("Agent", "SaidBack")},
+    "REGISTERED": {("Agent", "Session")},
+    "ENDED": {("Agent", "Ended")},
     "STEP_OF": {("DemoStep", "Demo")},
     "SHOWS": {("DemoStep", "Choice")},
     "SIGNED_BY": {("Version", "Person"), ("Demo", "Person"), ("Run", "Person")},
@@ -147,7 +151,7 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 17 and len(data["links"]) == 22
+    assert len(data["kinds"]) == 19 and len(data["links"]) == 24
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
