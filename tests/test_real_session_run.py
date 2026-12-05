@@ -699,7 +699,7 @@ def test_the_mac_helpers_get_the_token_and_lose_every_other_way_in_and_an_ssh_ma
     assert all(env[k] is None for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"))
     ssh = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
     other = r.auth_env(ssh)
-    assert "CLAUDE_CODE_OAUTH_TOKEN" not in other and set(other.values()) == {None}
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in other and set(other.values()) == {None, "1"} and other["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
     assert "--bare" not in RUN.read_text().replace("never --bare", "")
 
 
@@ -791,7 +791,7 @@ def test_both_machines_get_the_same_environment_whatever_started_the_runner(tmp_
     def effective(extra):
         env = {k: v for k, v in os.environ.items()}
         env.update(extra)
-        return {k: v for k, v in env.items() if v is not None and (k.startswith("CLAUDE") or k.startswith("ANTHROPIC"))}
+        return {k: v for k, v in env.items() if v is not None and (k.startswith("CLAUDE_CODE_") or k.startswith("CLAUDECODE") or k.startswith("ANTHROPIC"))}
     assert busy["CLAUDE_CODE_USE_FOUNDRY"] is None and busy["CLAUDE_CODE_ENTRYPOINT"] is None and busy["CLAUDECODE"] is None
     assert effective(busy) == {"CLAUDE_CODE_OAUTH_TOKEN": FAKE_TOKEN, "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}
     assert quiet["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"

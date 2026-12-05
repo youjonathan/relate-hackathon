@@ -484,8 +484,6 @@ def test_the_wrapper_leaves_the_token_as_the_only_way_in_and_turns_on_the_subpro
     probe.write_text('#!/bin/sh\necho "token=${CLAUDE_CODE_OAUTH_TOKEN:-none} key=${ANTHROPIC_API_KEY:-none} foundry=${CLAUDE_CODE_USE_FOUNDRY:-none} '
                      'cc=${CLAUDECODE:-none} entry=${CLAUDE_CODE_ENTRYPOINT:-none} scrub=${CLAUDE_CODE_SUBPROCESS_ENV_SCRUB:-none}"\n')
     probe.chmod(0o755)
-    wrapper = (local_sb.R / "usr/local/bin/claude").read_text().replace("/root/", f"{local_sb.R}/root/")
-    (local_sb.R / "usr/local/bin/claude").write_text(wrapper)
     out = subprocess.run([str(local_sb.R / "usr/local/bin/claude")], capture_output=True, text=True, timeout=10,
                          env={**os.environ, "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_USE_FOUNDRY": "1", "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "desktop",
                               "CLAUDE_CODE_OAUTH_TOKEN": "someone-elses"})
