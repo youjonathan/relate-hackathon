@@ -34,7 +34,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/research/crew", "/api/research/crew/stop"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/research/crew", "/api/research/crew/stop"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
@@ -152,6 +152,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("event_draft", None)
         if path == "/api/answers/drafts":
             return ("answers_draft", None)
+        if path == "/api/judgments/drafts":
+            return ("judgment_draft", None)
         if path == "/api/research/crew":
             return ("crew_start", None)
         if path == "/api/research/crew/stop":
@@ -217,6 +219,7 @@ class Handler(BaseHTTPRequestHandler):
                  "demo_draft": lambda: w.make_demo_draft(body), "demo_run": lambda: w.make_demo_run(body),
                  "event_suggest": lambda: w.make_event_suggestion(body),
                  "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
+                 "judgment_draft": lambda: w.make_judgment_draft(body),
                  "crew_start": lambda: self.server.crew.start(body), "crew_stop": lambda: self.server.crew.stop(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}

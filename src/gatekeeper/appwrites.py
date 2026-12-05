@@ -32,12 +32,13 @@ FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add",
 # a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
 # event, an answers list), not a change of mind: it is signed on the `person_statement` operation
 # and is not counted in New change's "N of M"
-PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-")
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
-EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items"}
+EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items", "line_kinds"}
+JUDGMENT_DRAFT_FIELDS = {"line", "answer", "words", "evidence", "replaces", "card"}
 EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
-EVENT_LINE_FIELDS = {"id", "source", "name", "points", "words"}
+EVENT_LINE_FIELDS = {"id", "source", "name", "points", "words", "kind"}
 EVENT_ITEM_FIELDS = {"id", "source", "words"}
 SOURCE_KEY = re.compile(r"[a-z0-9]{1,20}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -722,6 +723,14 @@ class AppWrites:
         raw_sources = rows("sources", EVENT_SOURCE_FIELDS, 1, event.MAX_SOURCES)
         raw_lines = rows("lines", EVENT_LINE_FIELDS, 0, eventtext.LINES_MAX)
         raw_items = rows("items", EVENT_ITEM_FIELDS, 0, eventtext.ITEMS_MAX)
+        by_id = body.get("line_kinds", {})
+        if not isinstance(by_id, dict) or not all(isinstance(k, str) and isinstance(v, str)
+                                                  for k, v in by_id.items()):
+            raise WriteError(400, "line_kinds must be an object of line id to tag, each text")
+        for tag in (*by_id.values(), *(e["kind"] for e in raw_lines if "kind" in e)):
+            if tag not in event.LINE_KIND_VALUES:
+                raise WriteError(422, f"a line's tag is one of {', '.join(event.LINE_KIND_VALUES)}, "
+                                      f"not {self._shown(str(tag))!r}")
 
         pastes: dict[str, str] = {}   # source key -> the page
         sources = []
@@ -772,7 +781,10 @@ class AppWrites:
                 raise WriteError(422, f"{what}: its name is not inside its words: {self._shown(lname)}")
             if not re.fullmatch(r"[1-9]\d{0,3}", points) or int(points) not in eventtext.points_in(lwords):
                 raise WriteError(422, f"{what}: its points ({self._shown(points)}) are not a number in its words")
-            lines.append([e.get("id"), source, points, lname, lwords])
+            tag, given = e.get("kind"), e.get("id")
+            if given is not None and given in by_id and tag is not None and by_id[given] != tag:
+                raise WriteError(400, f"{what} is tagged {tag} in its row and {by_id[given]} in line_kinds")
+            lines.append([given, source, points, lname, lwords, tag if tag is not None else by_id.get(given)])
         items = []
         for n, e in enumerate(raw_items, 1):
             what = f"required item {n}"
@@ -792,7 +804,8 @@ class AppWrites:
             held_lines = {l["id"]: l for l in (now["lines"] if now else [])}
             held_items = {i["id"]: i for i in (now["items"] if now else [])}
             out_lines, out_items = [], []
-            for n, (lid, source, points, lname, lwords) in enumerate(lines, 1):
+            tags = {}
+            for n, (lid, source, points, lname, lwords, tag) in enumerate(lines, 1):
                 if lid is None:
                     lid = actions.new_item_id("Line", copy_name)
                 else:
@@ -803,6 +816,11 @@ class AppWrites:
                     if (h["source"], str(h["points"]), h["name"], h["words"]) != (source, points, lname, lwords):
                         lid = actions.new_item_id("Line", copy_name)
                 out_lines.append((lid, source, points, lname, lwords))
+                if tag is not None:
+                    tags[lid] = tag
+            unused = sorted(set(by_id) - {e[0] for e in lines})
+            if unused:
+                raise WriteError(422, f"line_kinds names {unused[0]}, which is not one of the lines given")
             for n, (iid, source, iwords) in enumerate(items, 1):
                 if iid is None:
                     iid = actions.new_item_id("Item", copy_name)
@@ -817,7 +835,7 @@ class AppWrites:
             try:
                 return event.build_event(person, copy_name, actions.new_item_id("Event", copy_name), name,
                                          sources, out_lines, out_items, replaces=current or "",
-                                         deadline=deadline, deadline_words=words)
+                                         deadline=deadline, deadline_words=words, line_kinds=tags)
             except changes.ChangeError as e:  # a DemoError is one
                 raise WriteError(422, str(e)) from None
         text = self._read_with(build)
@@ -869,6 +887,35 @@ class AppWrites:
         self._check_text(text)
         self._save_demo_draft(text, st.answers)
         return 201, {"ok": True, "id": st.answers, "statement": text,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
+
+    def make_judgment_draft(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/judgments/drafts`: a person's judgment on one scoring line, saved unsigned as `judgment-...`."""
+        person = self._need_person()
+        unknown = sorted(set(body) - JUDGMENT_DRAFT_FIELDS)
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are "
+                                  + ", ".join(sorted(JUDGMENT_DRAFT_FIELDS)))
+        for need in ("line", "answer", "words", "evidence"):
+            if need not in body:
+                raise WriteError(400, f"give {need}")
+        line, answer, words = _text(body, "line"), _text(body, "answer"), _text(body, "words")
+        replaces = _text(body, "replaces", "")
+        card = body.get("card")
+        if card is not None and not isinstance(card, str):
+            raise WriteError(400, "card must be a card's id as text")
+        evidence = _strings(body["evidence"], "evidence")
+        copy_name = self.copy.name
+        try:
+            text = event.build_judgment(person, copy_name, actions.new_item_id("Judgment", copy_name), line,
+                                        answer, words, evidence, replaces, card)
+        except changes.ChangeError as e:  # a DemoError is one
+            raise WriteError(422, str(e)) from None
+        st = event.parse_judgment(text)
+        self._check_text(text)
+        self._save_demo_draft(text, st.judgment)
+        return 201, {"ok": True, "id": st.judgment, "statement": text,
                      "note": "a draft is not a team record; it is saved unsigned in the copy's "
                              "drafts folder"}
 
