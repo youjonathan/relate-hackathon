@@ -130,8 +130,31 @@ class Check(unittest.TestCase):
     def test_rejected(self):
         put(self.run, 1, "claude-rejected.txt")
         got = usage.check(self.run, {"cap": {"kind": "percent", "value": 99}}, [rec(1)], NOW)
-        self.assertTrue(got["over"])
-        self.assertIn("limit was reached", got["line"])
+        self.assertTrue(got["over"])  # the week reading is 100%, past the cap
+        self.assertEqual(got["claude_limit"], "week")
+        self.assertIn("Claude's week limit was reached", got["line"])
+
+    def test_rejected_five_hour_reading_under_an_hours_cap(self):
+        helper = self.run.helper(1)
+        helper.root.mkdir(parents=True)
+        helper.stream.write_text('2026-12-05T18:00:00.000Z\t' + json.dumps({"type": "rate_limit_event", "rate_limit_info": {
+            "status": "rejected", "resetsAt": 1796446800, "rateLimitType": "five_hour", "utilization": 1.0}}) + "\n")
+        got = usage.check(self.run, {"cap": {"kind": "hours", "value": 6}}, [rec(1)], NOW)
+        self.assertFalse(got["over"])
+        self.assertEqual(got["claude_limit"], "5-hour")
+        self.assertIn("Claude's 5-hour limit was reached", got["line"])
+
+    def test_only_new_lines_are_read(self):
+        put(self.run, 1, "claude-readings.txt")
+        settings = {"cap": {"kind": "percent", "value": 99}}
+        usage.check(self.run, settings, [rec(1)], NOW)
+        state = usage._SEEN[str(self.run.helper(1).stream)]
+        before = state["offset"]
+        self.assertEqual(before, self.run.helper(1).stream.stat().st_size)
+        with open(self.run.helper(1).stream, "a") as handle:  # a half line is left until it is whole
+            handle.write('2026-12-05T19:00:00.000Z\t{"type": "rate_li')
+        usage.check(self.run, settings, [rec(1)], NOW)
+        self.assertEqual(state["offset"], before)
 
     def test_hours_cap(self):
         records = [rec(1, end="2026-12-05T20:00:00Z", start="2026-12-05T15:00:00Z"),

@@ -240,6 +240,16 @@ def test_taken_part_unless_the_session_is_tonights(copy):
     assert [x["id"] for x in agree(p, picked, tonight(sessions={"s1"}))] == [SHIFTS, DASH]
 
 
+def test_a_part_taken_by_a_stale_session_from_an_earlier_run_is_not_taken(copy):
+    start_session(copy, part=SHIFTS)
+    p = read_plan(copy)
+    picked, _ = pick(p, [SHIFTS, DASH])
+    session_id = p["parts"][[x["id"] for x in p["parts"]].index(SHIFTS)]["taken_by"]["session"]
+    assert why_not(p, picked[0], tonight(stale_sessions={"another"})).startswith("taken")
+    assert why_not(p, picked[0], tonight(stale_sessions={session_id})) is None
+    assert [x["id"] for x in agree(p, picked, tonight(stale_sessions={session_id}))] == [SHIFTS, DASH]
+
+
 def test_waits_for_a_needed_live_part(copy):
     write(copy, ("MATCH (a:Choice {id: $a}), (b:Choice {id: $b}) CREATE (a)-[:NEEDS]->(b)", {"a": TEXTS, "b": SHIFTS}))
     p = read_plan(copy)

@@ -114,11 +114,11 @@ def ensure_hooks(kit: Kit, worktree: Path, program: str) -> tuple[bool, str]:
 
 def remove_worktree(kit: Kit, worktree: Path) -> tuple[bool, str]:
     """Removes a worktree (never with --force; the branch stays). A worktree with changes is left and
-    named. Returns (removed, one plain line)."""
+    named. No `git worktree prune` follows: it would drop the records of the person's own worktrees whose
+    folders are missing (an unplugged drive). Returns (removed, one plain line)."""
     worktree = Path(worktree)
     done = subprocess.run(["git", "-C", str(kit.project), "worktree", "remove", str(worktree)],
                           capture_output=True, text=True)
-    subprocess.run(["git", "-C", str(kit.project), "worktree", "prune"], capture_output=True, text=True)
     if done.returncode == 0:
         return True, f"removed the working folder {worktree.name}; its branch is kept"
     text = (done.stderr or done.stdout).strip()

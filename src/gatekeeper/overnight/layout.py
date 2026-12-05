@@ -3,7 +3,7 @@
 A run lives in `<kit home>/overnight/<run id>/` (the run id is the UTC start time, `YYYYMMDD-HHMMSS`):
 
     run.json            settings and state of the run
-    heartbeat.jsonl     one line every 30 seconds while the run lives
+    heartbeat.jsonl     one line every 30 seconds while the run lives (a thread of its own, so a long step leaves no gap)
     log.txt             one line per thing the run did: `<UTC> <line>`
     merges.jsonl        one line per merge tried
     usage.jsonl         one line per usage reading
@@ -27,7 +27,10 @@ run.json:
      "started_at", "runner_pid", "caffeinate_pid", "base_branch", "base_commit",
      "integration_branch", "integration_worktree", "stopped_at",
      "stop_reason" (null|"stop-time"|"cap"|"no-parts"|"stopped"|"error"), "notes": [str],
-     "usage_line" (the newest cap reading, for `status`), "usage_at" (when it changed)}
+     "usage_line" (the newest cap reading, for `status`), "usage_at" (when it changed),
+     "not_started": {part id: {"title", "reason" (the latest `plan.why_not` line, or the fork line),
+                    "at" (when that reason was first seen)}} (each picked part no helper has started on;
+                    rewritten each time the runner looks, an entry goes when a helper starts on the part)}
 
 helpers/<nn>/record.json:
     {"n", "part": {"id","title"}, "program": "claude"|"codex", "session", "branch", "worktree",
@@ -35,6 +38,7 @@ helpers/<nn>/record.json:
      "end_reason" (null|"finished"|"needs-person"|"error"|"max-turns"|"stopped"|"cap"|"stop-time"
                    |"dropped"|"claim-missing"|"checklist-failed"),
      "exit_code", "argv", "wip_commit", "merge": null|{"commit","at","tests_passed"},
+     "hooks_check_failed" (true on a Codex helper the hooks check refused: Codex is off for the night, the part is not skipped),
      "done_when" (only when the part had an accepted list and the helper finished):
          {"all_passed": bool, "items": [{"k", "item", "passed": true|false|null (no line), "proof"}]},
      "drafted_done_when" (true when the helper's draft list was saved)}

@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,7 +23,7 @@ from pathlib import Path
 from gatekeeper import hooks
 from gatekeeper import start as gk_start
 
-from . import cards, claude, codex, donewhen, merge, plan, power, procs, summary, usage, workspace
+from . import cards, claude, codex, donewhen, merge, plan, power, procs, prompt, summary, usage, workspace
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
@@ -32,6 +33,8 @@ STOP_WAIT = 60          # seconds `stop` waits for the runner to finish
 LIVE_EVERY = 60         # seconds between checks that a running helper's part is still in the plan
 DEFAULT_TICK = 5.0
 HEARTBEAT_EVERY = 30.0
+FORK_LINE = "the idea has two current versions: a person must pick a version first"
+SCRIPT = Path(__file__).resolve().parents[3] / "all-nighter"
 GROUP_WAIT = 15.0       # seconds to wait for a stopped helper's group to be empty
 START_WAIT = 20.0       # seconds the detached start waits for the runner to say it is alive
 
@@ -225,6 +228,9 @@ def cmd_start(args) -> int:
             raise OvernightError(line)
     if want_codex and not _command_ok(codex_cmd):
         raise OvernightError(f"`{codex_cmd} --version` could not be run; is codex installed?")
+    if not use_claude and cap["kind"] == "percent":
+        raise OvernightError("a percent cap reads Claude's week, and no Claude helper can start; "
+                             "give an hours cap such as 6h")
 
     # notes for the summary
     if not hooks.decide_allowed(kit.copy):
@@ -269,10 +275,12 @@ def cmd_start(args) -> int:
     for line in notes:
         print(f"Note: {line}.")
     print(f"The run's folder: {root}")
-    where = f" --home {kit.home}" if getattr(args, "home", None) else ""
-    print(f"See how it stands: all-nighter status{where}")
-    print(f"Stop it: all-nighter stop{where}")
-    print(f"Read the morning summary: all-nighter summary{where}")
+    where = "".join(f" --{flag} {shlex.quote(str(getattr(args, flag)))}"
+                    for flag in ("project", "home") if getattr(args, flag, None))
+    script = shlex.quote(str(SCRIPT))
+    print(f"See how it stands: {script} status{where}")
+    print(f"Stop it: {script} stop{where}")
+    print(f"Read the morning summary: {script} summary{where}")
     sys.stdout.flush()
 
     if getattr(args, "foreground", False):
@@ -329,9 +337,33 @@ class Night:
         self.stop_reason: str | None = None
         self.skipped: set[str] = set()
         self.claim_ok: set[int] = set()
-        self.no_codex = False
+        self.no_codex = False           # no Codex helper starts tonight: its limit, or its hooks check failed
+        self.codex_limit = False        # Codex said its usage limit was reached
+        self.claude_limit = False       # Claude said a limit was reached (any window)
+        self.no_program_line = "no helper program can start"
+        self.skip_lines: dict[str, str] = {}
         self.last_live = time.monotonic()
         self.usage_line = None
+        self.stale_sessions = self._stale_sessions()
+
+    def _stale_sessions(self) -> set[str]:
+        """Session ids of helpers in earlier runs whose process groups are gone: the run that stopped them may
+        never have written an Ended record, and the plan would show their parts as taken for good."""
+        out: set[str] = set()
+        try:
+            found = sorted((self.kit.home / "overnight").glob("*/helpers/*/record.json"))
+        except OSError:
+            return out
+        for path in found:
+            if self.run.root in path.parents:
+                continue
+            record = read_json(path)
+            if not isinstance(record, dict) or not record.get("session"):
+                continue
+            pid = record.get("pid")
+            if not isinstance(pid, int) or not procs.any_left(pid):
+                out.add(record["session"])
+        return out
 
     # -- run.json
 
@@ -357,16 +389,16 @@ class Night:
             elif record.get("merge"):
                 merged.add(pid)
                 finished.add(pid)
-            elif record.get("ended_at"):
+            elif record.get("ended_at") and not record.get("hooks_check_failed"):
                 skipped.add(pid)
                 if record.get("end_reason") in ("finished", "needs-person"):
                     finished.add(pid)
         return {"running": running, "finished": finished, "merged": merged, "skipped": skipped,
-                "sessions": sessions}
+                "sessions": sessions, "stale_sessions": self.stale_sessions}
 
     def programs(self) -> list[str]:
         out = []
-        if self.settings.get("claude", True):
+        if self.settings.get("claude", True) and not self.claude_limit:
             out.append("claude")
         if self.settings.get("codex") and not self.no_codex:
             out.append("codex")
@@ -391,6 +423,7 @@ class Night:
 
     def skip(self, part: dict, line: str) -> None:
         self.skipped.add(part["id"])
+        self.skip_lines[part["id"]] = line
         self.note(f"{part['title']} is skipped tonight: {line}")
 
     def start_helper(self, the_plan: dict, part: dict, program: str) -> dict | None:
@@ -425,19 +458,42 @@ class Night:
             log(self.run, f"helper {n:02d} ({part['title']}): not started: {line}")
             ok, text = workspace.remove_worktree(self.kit, worktree)
             log(self.run, text)
+            self.skip_lines[part["id"]] = line
+            if program == "codex" and not record.get("pid") and "claim command" not in line:
+                return self.codex_hooks_failed(the_plan, part, record, line)
         else:
             log(self.run, f"helper {n:02d} ({part['title']}): started {program}, process {record['pid']}")
         return record
+
+    def codex_hooks_failed(self, the_plan: dict, part: dict, record: dict, line: str) -> dict | None:
+        """The hooks check refused a Codex helper: Codex is off for the rest of the night and the part is not
+        lost. It starts with Claude when Claude may start; else it waits in `not_started` with the reason."""
+        why = line.removeprefix("did not start: ")
+        self.no_codex = True
+        self.skipped.discard(part["id"])
+        self.skip_lines.pop(part["id"], None)
+        record["hooks_check_failed"] = True
+        write_json(self.run.helper(int(record["n"])).record, record)
+        self.note(f"Codex helpers are off for the rest of the night: {why}")
+        if "claude" in self.programs():
+            log(self.run, f"{part['title']} starts with Claude instead")
+            return self.start_helper(the_plan, part, "claude")
+        self.no_program_line = f"Codex's hooks check failed ({why}) and no Claude helper can start"
+        return None
 
     def stop_group_of(self, record: dict) -> None:
         pid = record.get("pid")
         if not isinstance(pid, int):
             return
-        procs.stop_group(pid, STAMP)
+        matched = procs.stop_group(pid, STAMP)
         end = time.monotonic() + GROUP_WAIT
         while time.monotonic() < end and procs.any_left(pid):
             time.sleep(0.1)
-        if procs.any_left(pid):  # the leader is gone but the group is not: stop it by the id noted at its start
+        if procs.any_left(pid):
+            if not matched:  # the leader's command line was not the stamp wrapper's: the id may be another program's
+                log(self.run, f"helper {int(record['n']):02d}: process group {pid} was left running: its leader is "
+                              "gone or is not this helper's wrapper, so it was not signalled")
+                return
             try:
                 os.killpg(pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
@@ -463,8 +519,15 @@ class Night:
         except Exception as error:  # cards are a help; a stream that cannot be read must not stop the night
             log(self.run, f"helper {n:02d}: cards could not be made: {error}")
         worktree = Path(record["worktree"])
+        held: list[str] = []
         record["wip_commit"] = merge.commit_wip(
-            worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})") if worktree.is_dir() else None
+            worktree, f"{DISPLAY}: {part.get('title', '')} (helper {n}, {reason})", held) if worktree.is_dir() else None
+        if held:
+            names = ", ".join(sorted(set(held)))
+            log(self.run, f"helper {n:02d}: files holding the Claude token were not committed: {names}")
+            cards.save(self.run, [cards._card(
+                part, n, f"Helper {n} wrote the Claude token into {names}; they were not committed. Delete them.",
+                f"files left uncommitted in {worktree}: {names}", prompt.PERSON_LIST[10], "refused-call", None)])
         reason = self.check_done_when(record, reason)
         write_json(paths.record, record)
         log(self.run, f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
@@ -576,26 +639,70 @@ class Night:
                     self.stop_group_of(record)
                     self.end_helper(record, "dropped")
 
+    def note_not_started(self, the_plan: dict, picked: list[dict], tonight: dict, records: list[dict],
+                         about_to_start: bool) -> None:
+        """Writes `not_started` in run.json: each picked part no helper has started on, with the latest line
+        saying why (`plan.why_not`, or the fork line). A part about to start is left out."""
+        started = {(r.get("part") or {}).get("id") for r in records if r.get("pid")}
+        by_id = {p["id"]: p for p in picked}
+        old = self.data.get("not_started") or {}
+        found: dict[str, dict] = {}
+        for item in self.settings["parts"]:
+            pid = item["id"]
+            if pid in started:
+                continue
+            part = by_id.get(pid)
+            if the_plan["fork"]:
+                why = FORK_LINE
+            elif part is None:
+                why = "it is no longer in the current plan"
+            else:
+                why = plan.why_not(the_plan, part, tonight, picked)
+                if why is not None and why.startswith("skipped"):
+                    detail = self.skip_lines.get(pid) or next(
+                        (str(r.get("claim_line")) for r in records if (r.get("part") or {}).get("id") == pid
+                         and r.get("claim_line")), "")
+                    why = f"skipped: {detail}" if detail else why
+                elif why is None:
+                    if about_to_start:
+                        continue
+                    why = self.no_program_line if not self.programs() else "waits for a free helper"
+            title = item.get("title") or (part or {}).get("title") or pid
+            same = old.get(pid) if isinstance(old.get(pid), dict) and old[pid].get("reason") == why else None
+            found[pid] = {"title": title, "reason": why, "at": (same or {}).get("at") or utc_now()}
+        if found != self.data.get("not_started"):
+            self.data["not_started"] = found
+            self.save()
+
     def fill(self) -> str | None:
         """Starts helpers while fewer than `helpers` run. Returns "no-parts" when nothing can start and
-        nothing runs."""
+        nothing runs, "cap" when a usage limit left no program to start. Writes `not_started` each time it
+        looks."""
         while self.stop_reason is None:
             records = _records(self.run)
             running = [r for r in records if _is_running(r)]
-            if len(running) >= self.settings["helpers"]:
-                return None
             try:
                 the_plan = plan.read_plan(self.kit.copy, self.settings.get("idea"))
             except OvernightError as error:
                 self.note(f"the plan could not be read: {error}")
                 return None
             picked, _ = plan.pick(the_plan, [p["id"] for p in self.settings["parts"]])
-            ready = plan.next_parts(the_plan, picked, self.tonight(records))
+            tonight = self.tonight(records)
+            ready = plan.next_parts(the_plan, picked, tonight)
             programs = self.programs()
-            if not ready or not programs:
+            free = len(running) < self.settings["helpers"]
+            self.note_not_started(the_plan, picked, tonight, records, free and bool(programs))
+            if not free:
+                return None
+            if not programs and (self.claude_limit or self.codex_limit):
                 if running:
                     return None
-                return "cap" if (not programs and self.no_codex) else "no-parts"
+                done = tonight["merged"] | tonight["finished"]  # a usage limit left parts undone: the run ends on the cap
+                return "cap" if any(p["id"] not in done for p in picked) else "no-parts"
+            if not ready:
+                return None if running else "no-parts"
+            if not programs:
+                return None if running else "no-parts"
             n = (records[-1]["n"] if records else 0) + 1
             self.start_helper(the_plan, ready[0], programs[(n - 1) % len(programs)])
         return None
@@ -613,11 +720,20 @@ class Night:
             self.usage_line = check["line"]
             self.data["usage_line"], self.data["usage_at"] = check["line"], utc_now()
             self.save()
-        if check["codex_limit"] and not self.no_codex:
-            self.no_codex = True
-            log(self.run, "Codex has reached its usage limit: no more Codex helpers tonight")
+        if check["codex_limit"] and not self.codex_limit:
+            self.codex_limit = True
+            if not self.no_codex:
+                self.no_codex = True
+                log(self.run, "Codex has reached its usage limit: no more Codex helpers tonight")
         if check["over"]:
             return "cap"
+        if check.get("claude_limit") and not self.claude_limit:
+            self.claude_limit = True
+            self.note(f"Claude's {check['claude_limit']} limit was reached: no more Claude helpers start tonight "
+                      "and the running ones stop")
+            for record in [r for r in records if _is_running(r) and r.get("program") != "codex"]:
+                self.stop_and_end(record, "cap")
+            records = _records(self.run)
         self.watch(records)
         if self.stop_reason is not None:
             return self.stop_reason
@@ -689,28 +805,37 @@ def run_loop(run_root: Path) -> int:
         tick = DEFAULT_TICK
     beat_every = tick if tick < HEARTBEAT_EVERY and os.environ.get("RELATE_OVERNIGHT_TICK") else HEARTBEAT_EVERY
     reason, error = None, None
-    try:
-        power.heartbeat(run)
-        last_beat = time.monotonic()
-        while reason is None:
-            reason = night.stop_reason or night.tick()
-            if reason is not None:
-                break
-            end = time.monotonic() + tick
-            while time.monotonic() < end and night.stop_reason is None:
-                time.sleep(min(0.1, max(0.0, end - time.monotonic())))
-            if night.stop_reason is not None:
-                reason = night.stop_reason
-            if time.monotonic() - last_beat >= beat_every:
+    power.heartbeat(run)
+    beat_stop = threading.Event()
+
+    def beats():  # its own thread: a test command, a claim or a hooks install must not leave a gap
+        while not beat_stop.wait(beat_every):
+            try:
                 power.heartbeat(run)
-                last_beat = time.monotonic()
-    except Exception as problem:
-        reason = "error"
-        error = " ".join(f"{type(problem).__name__}: {problem}".split())[:300]
+            except Exception:
+                pass
+
+    beater = threading.Thread(target=beats, name="heartbeat", daemon=True)
+    beater.start()
     try:
+        try:
+            while reason is None:
+                reason = night.stop_reason or night.tick()
+                if reason is not None:
+                    break
+                end = time.monotonic() + tick
+                while time.monotonic() < end and night.stop_reason is None:
+                    time.sleep(min(0.1, max(0.0, end - time.monotonic())))
+                if night.stop_reason is not None:
+                    reason = night.stop_reason
+        except Exception as problem:
+            reason = "error"
+            error = " ".join(f"{type(problem).__name__}: {problem}".split())[:300]
         night.stop_reason = night.stop_reason or reason
         night.finish(reason, error)
     finally:
+        beat_stop.set()
+        beater.join(5)
         for sig, handler in saved.items():
             signal.signal(sig, handler)
     return 1 if reason == "error" else 0
@@ -798,6 +923,53 @@ def cmd_status(args) -> int:
     return 0
 
 
+def _stop_orphans(run: RunPaths, kit: Kit) -> bool:
+    """For a run whose process is gone: stops each helper still recorded as running (only a group whose
+    leader's command line holds the stamp module and that helper's own folder), commits its work in
+    progress, ends its record "stopped", writes the stop record when it is missing and the summary. Says
+    what it did. Returns False, having done nothing, when no helper was recorded as running."""
+    running = [r for r in _records(run) if _is_running(r)]
+    if not running:
+        return False
+    print("The run's process is not running, so stop is ending its helpers itself.")
+    night = Night(run)
+    for record in running:
+        n, pid = int(record["n"]), record["pid"]
+        title = (record.get("part") or {}).get("title", "")
+        command = procs.command_of(pid)
+        if STAMP in command and str(run.helper(n).root) in command:
+            procs.stop_group(pid, STAMP)
+            end = time.monotonic() + GROUP_WAIT
+            while time.monotonic() < end and procs.any_left(pid):
+                time.sleep(0.1)
+            said = f"Stopped helper {n:02d} ({title})."
+        elif procs.any_left(pid):
+            said = (f"Helper {n:02d} ({title}): process group {pid} is still there but its leader is not this "
+                    "helper's wrapper, so it was left alone.")
+        else:
+            said = f"Helper {n:02d} ({title}) had already gone."
+        log(run, said)
+        try:
+            night.end_helper(record, "stopped")
+            if record.get("wip_commit"):
+                said += " Its work in progress is committed on its branch."
+        except Exception as problem:
+            said += f" Its record could not be closed: {problem}"
+        print(said)
+    data = read_json(run.run_json) or {}
+    if not data.get("stopped_at"):
+        data["stopped_at"] = utc_now()
+    if not data.get("stop_reason"):
+        data["stop_reason"] = "stopped"
+    write_json(run.run_json, data)
+    try:
+        summary.write(run)
+        print("The morning summary is written.")
+    except Exception as problem:
+        print(f"The morning summary could not be written: {problem}")
+    return True
+
+
 def cmd_stop(args) -> int:
     """`all-nighter stop [RUN] [--home DIR] [--project DIR]`: stops a run, or writes stop-request.json
     when its process is not answering."""
@@ -808,13 +980,19 @@ def cmd_stop(args) -> int:
     if data.get("stopped_at"):
         print(f"The run had already ended ({data.get('stop_reason')}).")
     elif _runner_alive(data):
-        os.kill(data["runner_pid"], signal.SIGTERM)
-        print("Asked the run to stop; it stops its helpers and writes the summary.")
+        try:
+            os.kill(data["runner_pid"], signal.SIGTERM)
+            print("Asked the run to stop; it stops its helpers and writes the summary.")
+        except ProcessLookupError:  # it ended between the check and the signal
+            print("The run's process had just ended.")
         sys.stdout.flush()
         end = time.monotonic() + STOP_WAIT
         while time.monotonic() < end:
             if (read_json(run.run_json) or {}).get("stopped_at"):
                 print("The run has stopped.")
+                break
+            if not procs.alive(data["runner_pid"]):
+                _stop_orphans(run, kit)  # it ended without the stop steps
                 break
             time.sleep(0.5)
         else:
@@ -822,8 +1000,9 @@ def cmd_stop(args) -> int:
                   "Look again with `all-nighter status`.")
     else:
         write_json(run.stop_request, {"at": utc_now(), "by": "all-nighter stop"})
-        print("The run's process is not running, so there is nothing to stop; "
-              "the summary says where each helper stopped.")
+        if not _stop_orphans(run, kit):
+            print("The run's process is not running, so there is nothing to stop; "
+                  "the summary says where each helper stopped.")
     if run.summary_txt.is_file():
         print(f"The summary: {run.summary_txt}")
     else:

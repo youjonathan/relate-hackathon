@@ -43,9 +43,9 @@ def parse_cap(text: str) -> dict:
     raise OvernightError("the cap is a percent of Claude's week such as 80%, or helper-hours such as 6h")
 
 
-def _json_lines(stream: Path):
-    """(stamp, parsed object) for each line of a stamped stream that is a JSON object."""
-    for when, line in read_stamped(stream):
+def _json_pairs(pairs):
+    """(stamp, parsed object) for each (stamp, line) pair that is a JSON object."""
+    for when, line in pairs:
         line = line.strip()
         if not line.startswith("{"):
             continue
@@ -55,6 +55,11 @@ def _json_lines(stream: Path):
             continue
         if isinstance(obj, dict):
             yield when, obj
+
+
+def _json_lines(stream: Path):
+    """(stamp, parsed object) for each line of a stamped stream that is a JSON object."""
+    return _json_pairs(read_stamped(stream))
 
 
 def _iso(epoch) -> str | None:
@@ -75,8 +80,12 @@ def claude_readings(stream: Path) -> list[dict]:
     is `rejected` (the status word is Claude's own), or, best effort since no real example was found, a
     `result` line that is an error (`is_error`, or `api_error_status` 429) whose text mentions a usage or
     rate limit; that reading has window "unknown" and percent 100."""
+    return _readings_of(_json_lines(stream))
+
+
+def _readings_of(objects) -> list[dict]:
     out = []
-    for when, obj in _json_lines(stream):
+    for when, obj in objects:
         kind = obj.get("type")
         if kind == "rate_limit_event":
             info = obj.get("rate_limit_info")
@@ -102,7 +111,11 @@ def codex_limit_hit(stream: Path) -> bool:
     was found, so this is an `error` or `turn.failed` event (or an error item) whose message mentions a
     usage or rate limit, or a reached limit. Codex's startup warnings, which are also error items, do not
     mention one."""
-    for _when, obj in _json_lines(stream):
+    return _codex_hit_of(_json_lines(stream))
+
+
+def _codex_hit_of(objects) -> bool:
+    for _when, obj in objects:
         kind = obj.get("type")
         text = ""
         if kind == "error":
@@ -165,35 +178,79 @@ def _shown(value: float) -> str:
     return f"{value:g}" if value == int(value) else f"{value:.1f}"
 
 
+# What `check` has read of each stream so far, in this process: path -> {"offset", "readings", "codex",
+# "codex_row"}. Each tick reads only the lines written since.
+_SEEN: dict[str, dict] = {}
+
+
+def _new_pairs(stream: Path, state: dict) -> list[tuple[str, str]]:
+    """The stamped lines written to `stream` since `state["offset"]` (whole lines only); the offset moves on."""
+    try:
+        found = Path(stream).stat()
+        size = found.st_size
+        if size < state["offset"] or state.get("ino", found.st_ino) != found.st_ino:
+            state.update(offset=0, readings=[], codex=False)  # the file was replaced: read it again from the start
+        state["ino"] = found.st_ino
+        if size == state["offset"]:
+            return []
+        with open(stream, "rb") as handle:
+            handle.seek(state["offset"])
+            data = handle.read(size - state["offset"])
+    except OSError:
+        return []
+    end = data.rfind(b"\n")
+    if end < 0:
+        return []
+    state["offset"] += end + 1
+    out = []
+    for line in data[:end].decode("utf-8", errors="replace").splitlines():
+        when, tab, rest = line.partition("\t")
+        out.append((when, rest) if tab else ("", line))
+    return out
+
+
+def _window_name(window: str) -> str:
+    return {"five_hour": "5-hour", "seven_day": "week", "unknown": "usage"}.get(window, window.replace("_", " "))
+
+
 def check(run: RunPaths, settings: dict, records: list[dict], now: datetime) -> dict:
-    """Returns {"over": bool, "line": str, "reading": dict|None, "codex_limit": bool}.
+    """Returns {"over": bool, "line": str, "reading": dict|None, "codex_limit": bool, "claude_limit": str|None}.
 
     A percent cap: the newest reading of the week window (`seven_day`) across every Claude helper's
-    stream; the cap is reached when it is at or past the cap, or when any reading of any window is
-    "rejected". Readings of other windows (such as five_hour) are recorded in usage.jsonl and never
-    compared with the cap. An hours cap: `helper_hours` at or past it. A Codex limit is said in `line`
-    and in "codex_limit" and does not by itself make `over` true. Each new reading is added once to
-    usage.jsonl."""
+    stream; the cap is reached when it is at or past the cap. Readings of other windows (such as
+    five_hour) are recorded in usage.jsonl and never compared with the cap. An hours cap: `helper_hours`
+    at or past it. Under either cap kind a "rejected" reading of any window is Claude's own word that a
+    limit was reached: "claude_limit" then holds that window's name (such as "5-hour") and `line` says so;
+    it does not by itself make `over` true (other helpers may go on). A Codex limit is said in `line` and
+    in "codex_limit" and does not by itself make `over` true. Each new reading is added once to
+    usage.jsonl. Each stream is read only from where the last call stopped."""
     cap = settings.get("cap") or {}
     rows, claude, codex_hit = [], [], False
     for rec in records:
         n = int(rec.get("n") or 0)
         stream = run.helper(n).stream
+        state = _SEEN.setdefault(str(stream), {"offset": 0, "readings": [], "codex": False})
+        pairs = _new_pairs(stream, state)
+        if pairs:
+            objects = list(_json_pairs(pairs))
+            if rec.get("program") == "codex":
+                if not state["codex"] and _codex_hit_of(objects):
+                    state["codex"] = True
+                    rows.append({"at": pairs[-1][0], "source": "codex", "kind": "limit-reached", "value": 1, "n": n})
+            else:
+                for reading in _readings_of(objects):
+                    reading["n"] = n
+                    state["readings"].append(reading)
+                    if reading["status"] == "rejected":
+                        rows.append({"at": reading["at"], "source": "claude", "kind": "rejected",
+                                     "value": reading["percent"], "n": n})
+                    elif reading["percent"] is not None:
+                        rows.append({"at": reading["at"], "source": "claude", "kind": reading["window"],
+                                     "value": reading["percent"], "n": n})
         if rec.get("program") == "codex":
-            if codex_limit_hit(stream):
-                codex_hit = True
-                rows.append({"at": _last_stamp(stream), "source": "codex", "kind": "limit-reached",
-                             "value": 1, "n": n})
-            continue
-        for reading in claude_readings(stream):
-            reading["n"] = n
-            claude.append(reading)
-            if reading["status"] == "rejected":
-                rows.append({"at": reading["at"], "source": "claude", "kind": "rejected",
-                             "value": reading["percent"], "n": n})
-            elif reading["percent"] is not None:
-                rows.append({"at": reading["at"], "source": "claude", "kind": reading["window"],
-                             "value": reading["percent"], "n": n})
+            codex_hit = codex_hit or state["codex"]
+        else:
+            claude.extend(state["readings"])
     hours = helper_hours(records, now)
     rows.append({"at": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "source": "hours",
                  "kind": "helper-hours", "value": round(hours, 2), "n": 0})
@@ -205,27 +262,29 @@ def check(run: RunPaths, settings: dict, records: list[dict], now: datetime) -> 
 
     week = sorted((r for r in claude if r["window"] == WEEK and r["percent"] is not None),
                   key=lambda r: r["at"])
-    rejected = [r for r in claude if r["status"] == "rejected"]
-    latest = week[-1] if week else (rejected[-1] if rejected else None)
+    rejected = sorted((r for r in claude if r["status"] == "rejected"), key=lambda r: r["at"])
+    limit_window = _window_name(rejected[-1]["window"]) if rejected else None
     value = cap.get("value", 0)
     tail = "; Codex has reached its usage limit" if codex_hit else ""
+    out = {"over": False, "line": "", "reading": None, "codex_limit": codex_hit, "claude_limit": limit_window}
+    limit_text = f"Claude's {limit_window} limit was reached" if limit_window else ""
     if cap.get("kind") == "hours":
         over = hours >= value
-        line = f"{hours:.1f} helper-hours of {_shown(value)}" + (", at or past the cap" if over else "") + tail
-        return {"over": over, "line": line, "reading": {"kind": "hours", "value": round(hours, 2)},
-                "codex_limit": codex_hit}
-    if rejected:
-        reading = rejected[-1]
-        return {"over": True, "line": "Claude says its usage limit was reached" + tail, "reading": reading,
-                "codex_limit": codex_hit}
-    if latest is None:
-        line = f"no reading from Claude yet: it reports only past {MIN_REPORTED_PERCENT}%"
-        return {"over": False, "line": line + tail, "reading": None, "codex_limit": codex_hit}
-    percent = latest["percent"]
-    over = percent >= value
-    line = (f"Claude's week is at {_shown(round(percent))}%, "
-            + (f"at or past the cap of {_shown(value)}%" if over else f"under the cap of {_shown(value)}%"))
-    return {"over": over, "line": line + tail, "reading": latest, "codex_limit": codex_hit}
+        line = f"{hours:.1f} helper-hours of {_shown(value)}" + (", at or past the cap" if over else "")
+        out.update(over=over, reading={"kind": "hours", "value": round(hours, 2)})
+    elif week:
+        percent = week[-1]["percent"]
+        over = percent >= value
+        line = (f"Claude's week is at {_shown(round(percent))}%, "
+                + (f"at or past the cap of {_shown(value)}%" if over else f"under the cap of {_shown(value)}%"))
+        out.update(over=over, reading=week[-1])
+    else:
+        line = "" if limit_text else f"no reading from Claude yet: it reports only past {MIN_REPORTED_PERCENT}%"
+        out["reading"] = rejected[-1] if rejected else None
+    if limit_text:
+        line = f"{line}; {limit_text}" if line else limit_text
+    out["line"] = line + tail
+    return out
 
 
 def _last_stamp(stream: Path) -> str:
