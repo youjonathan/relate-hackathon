@@ -534,3 +534,43 @@ def test_a_newer_commit_replaces_the_old_repo_copy_without_leaving_stale_files(t
     assert m.prepare_repo(commit) is True
     assert not (m.repo / "removed-in-newer-commit.txt").exists() and (m.repo / ".venv" / "keep").read_text() == "k"
     assert (m.repo / "join").exists() and (m.repo / ".commit").read_text().strip() == commit and not (m.root / "repo.new").exists()
+
+
+# ---- ssh options (a port, an identity file, a known_hosts file: a Modal tunnel) ----------------------------------
+
+OPTS = ["Port=2222", "IdentityFile=/k k/key", "IdentitiesOnly=yes", "UserKnownHostsFile=/k k/known", "StrictHostKeyChecking=accept-new"]
+
+
+def test_ssh_base_adds_each_option_after_the_fixed_ones():
+    assert machines.ssh_base() == machines.SSH_BASE
+    got = machines.ssh_base(OPTS)
+    assert got[:len(machines.SSH_BASE)] == machines.SSH_BASE
+    assert got[len(machines.SSH_BASE):] == [x for o in OPTS for x in ("-o", o)]
+
+
+def test_ssh_machine_uses_the_same_options_for_ssh_and_rsync(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(machines.subprocess, "run", lambda argv, **kw: seen.append(list(argv)) or subprocess.CompletedProcess(argv, 0, "", ""))
+    m = machines.SshMachine("other", "root@h.example", tmp_path / "base", ssh_options=OPTS)
+    m.exists("/x")
+    m.fetch("/x", tmp_path / "d")
+    ssh_calls = [c for c in seen if c[0] == "ssh"]
+    rsync_calls = [c for c in seen if c[0] == "rsync"]
+    assert ssh_calls and rsync_calls
+    for c in ssh_calls:
+        assert c[:len(m.ssh_argv)] == m.ssh_argv and "IdentityFile=/k k/key" in c
+    e = rsync_calls[0][rsync_calls[0].index("-e") + 1]
+    import shlex
+    assert shlex.split(e) == m.ssh_argv
+
+
+def test_run_py_passes_ssh_options_to_the_bridge_and_refuses_them_for_local(tmp_path):
+    out = run_py(*base_args(tmp_path), "--ssh-option", "Port=22", "--dry")
+    assert out.returncode == 1 and "--ssh-option is for an ssh: other machine" in out.stderr
+    out = run_py(tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@h:/base", "--ssh-option", "nonsense", "--dry")
+    assert out.returncode == 1 and "Key=Value" in out.stderr
+    out = run_py(tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@h:/base", "--ssh-option", "Port=22", "--dry")
+    assert out.returncode == 0
+    args = runner.build_parser().parse_args([str(tmp_path / "r"), "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@h:/b",
+                                             "--ssh-option", "Port=22", "--ssh-option", "IdentityFile=/a b/k"])
+    assert args.ssh_option == ["Port=22", "IdentityFile=/a b/k"]
