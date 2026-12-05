@@ -285,3 +285,12 @@ def test_the_event_screens_cards_are_escaped():
     evil = line("l-use", BAD, "judgment", waiting=True, question=BAD, words=BAD)
     s = event_run([evil])["screen"]
     assert "<img" not in s and "&lt;img" in s
+
+
+def test_change_my_answer_opens_the_card_with_the_old_answer_and_confirm_replaces_it(stub):
+    cur = dict(YES, id="judgment-old", answer="no", words="Not really.")
+    folded = line("l-cre", "Creativity", "judgment", points=10, judgment=cur)
+    out = event_run([folded], [{"click": {"attrs": {"data-jc": "reopen", "data-line": "l-cre"}}}, pick("l-cre", "yes"), confirm("l-cre")],
+                    extra=drafted(line_id="l-cre", answer="yes", w="Not really.", evidence=(), replaces="judgment-old"), files=[stub])
+    assert 'data-jf="l-cre"' in out["steps"][0]["screen"] and "Not really.</textarea>" in out["steps"][0]["screen"]
+    assert posts(out)[0][1]["replaces"] == "judgment-old"
