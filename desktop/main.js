@@ -12,6 +12,12 @@ const github = require('./github.js');
 const { createKeyStore } = require('./keystore.js');
 const confirm = require('./confirm.js');
 
+// A self-test is hidden: an uncaught error in it goes to stderr and quits, never into Electron's error dialog.
+if (process.env.RELATE_DESKTOP_SELFTEST) {
+  process.on('uncaughtException', (e) => { process.stderr.write(`selftest error: ${e && e.stack || e}\n`); process.exit(3); });
+  process.on('unhandledRejection', (e) => { process.stderr.write(`selftest error: ${e && e.stack || e}\n`); process.exit(3); });
+}
+
 // ---- the command line: refused before anything else -------------------------------------
 const refused = lib.refusedArgument(process.argv, process.defaultApp);
 if (refused) {
