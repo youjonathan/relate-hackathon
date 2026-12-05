@@ -524,6 +524,18 @@ def test_the_default_name_is_the_person_m2_then_m3(world):
     inv.finish(timeout=60)
 
 
+def test_a_default_name_that_would_be_too_long_stops_and_asks_for_name(world):
+    world.make_owner()
+    state = json.loads(world.oh.state.read_text())
+    state["person"] = "p" * 23   # "<person>-m2" is then 26 characters
+    world.oh.state.write_text(json.dumps(state))
+    before = tree(world.oh.root)
+    code, out = world.invite(name=None).finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and "too long" in flat and "--name NAME" in flat and "at most 23 characters" in flat, out
+    assert tree(world.oh.root) == before
+
+
 @pytest.mark.parametrize("how", ["jsonl", "request", "shared slip", "copy slip", "too long", "own copy", "bad chars"])
 def test_a_name_in_use_or_too_long_stops_invite(world, how):
     world.make_owner()

@@ -255,6 +255,9 @@ def pick_name(args, home: JoinHome, saved: dict, copy: Copy, state: dict) -> str
     k = 2
     while True:
         name = f"{saved['person']}-m{k}"
+        if len(name) > NAME_MAX:
+            raise JoinError(f"the name it would have used, {name}, is too long: give --name NAME (at most "
+                            f"{NAME_MAX} characters). Nothing was made")
         entry = state["invites"].get(name)
         if entry is not None and not entry.get("admitted") and not helper_slip_in(copy, name + HELPER_SUFFIX):
             return check_name(name)
