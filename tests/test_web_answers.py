@@ -6,6 +6,7 @@ equal `labels.labels_of` on the inputs `tests/test_labels.py` builds."""
 import importlib.util
 import json
 import random
+from datetime import datetime, timedelta
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,7 +23,6 @@ REPLAY = ROOT / "web" / "sessions" / "example" / "replay.json"
 QUERIES = ROOT / "web" / "queries.json"
 CHECK_JS = ROOT / "tests" / "js" / "web_answers_check.mjs"
 NODE = shutil.which("node")
-CUT_AT = "2026-11-28T11:03:00Z"  # after version 2 is signed (11:02:00), before the last helper hears it (11:08:00)
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="node is not on the PATH")
 
@@ -35,6 +35,24 @@ def _node(*args) -> dict:
     proc = subprocess.run([NODE, str(CHECK_JS), *map(str, args)], capture_output=True, text=True, timeout=600, cwd=ROOT)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def _part_way(replay: dict) -> tuple[str, int]:
+    """A time part-way through the newest version that replaces another, worked out from the replay: one
+    minute after that version is signed, when some helper has heard it and some has not. Skips when the
+    session has no such moment."""
+    steps = replay["steps"]
+    signed = [(s["n"], s["at"], x["p"]["from_id"]) for s in steps for x in s["statements"]
+              if "`REPLACES`" in x["q"]]
+    if not signed:
+        pytest.skip("no version in this session replaces another")
+    n, at, version = signed[-1]
+    heard = [s["at"] for s in steps for x in s["statements"]
+             if "`Heard`" in x["q"] and "`OF`" in x["q"] and x["p"]["to_id"] == version]
+    cut = (datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ") + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not heard or not min(heard) <= cut < max(heard):
+        pytest.skip(f"{version} is not heard by some helpers and not yet by others one minute after it is signed")
+    return cut, n
 
 
 def _python_answers(copy_dir: Path) -> dict:
@@ -143,20 +161,22 @@ def test_the_answers_at_the_end_of_the_example_equal_the_page_servers(home, repl
     py = _python_answers(_play(SESSION, tmp_path))
     js = _node(REPLAY, QUERIES)
     assert js["step"] == len(replay["steps"]) - 1
-    assert len(js["change"]) == 2  # the example holds version 1 and version 2
+    versions = sum(1 for s in replay["steps"] for x in s["statements"] if x["q"].startswith("CREATE (n:`Version`"))
+    assert len(js["change"]) == versions > 0
     _same_but_wall_clock(js, py, replay)
     _compare(js, py)
 
 
 def test_the_answers_between_the_signing_and_the_last_hearing_equal_the_page_servers(home, replay, tmp_path):
-    cut = _cut_session(tmp_path / "cut", CUT_AT)
+    cut_at, signed = _part_way(replay)
+    cut = _cut_session(tmp_path / "cut", cut_at)
     py = _python_answers(_play(cut, tmp_path / "root"))
-    js = _node(REPLAY, QUERIES, CUT_AT)
-    assert 58 <= js["step"] < len(replay["steps"]) - 1  # version 2 is signed (step 58) and helpers are still to hear it
-    assert replay["steps"][js["step"]]["at"] <= CUT_AT < replay["steps"][js["step"] + 1]["at"]
+    js = _node(REPLAY, QUERIES, cut_at)
+    assert signed <= js["step"] < len(replay["steps"]) - 1  # the version is signed and helpers are still to hear it
+    assert replay["steps"][js["step"]]["at"] <= cut_at < replay["steps"][js["step"] + 1]["at"]
     _same_but_wall_clock(js, py, replay)
     _compare(js, py)
-    # the point is a real one: helpers have heard version 2 and not all of them
+    # the point is a real one: helpers have heard the version and not all of them
     heard = [h["heard"][-1]["heard"] for h in py["helpers"]["helpers"]]
     assert any(heard) and not all(heard)
 

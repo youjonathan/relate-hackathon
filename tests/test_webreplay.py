@@ -24,6 +24,7 @@ REPLAY = ROOT / "web" / "sessions" / "example" / "replay.json"
 VENDOR = ROOT / "web" / "vendor" / "relate-wasm"
 CHECK_JS = ROOT / "tests" / "js" / "web_replay_check.mjs"
 NODE = shutil.which("node")
+REMAKE = webreplay.REMAKE
 
 
 def _make_store():
@@ -105,7 +106,9 @@ def test_the_wasm_build_in_node_gives_the_same_graph(committed):
     for key in ("back", "fresh"):
         assert _norm((_sorted(out[key]["items"]), _sorted(out[key]["links"]))) == _norm(middle), key
     assert _norm((_sorted(out["again"]["items"]), _sorted(out["again"]["links"]))) == _norm(last)
-    assert out["stepAtTime"] == [out["count"] - 1, 0, out["middle"]]
+    at = committed["steps"][out["middle"]]["at"]  # steps that share a time: the last of them
+    same_time = max(i for i, st in enumerate(committed["steps"]) if st["at"] is not None and st["at"] <= at)
+    assert out["stepAtTime"] == [out["count"] - 1, 0, same_time]
     assert out["entries"] == sum(1 for s in committed["steps"] if s["entry"])
     assert out["runError"] and out["rowsThrew"] is True and out["seekThrew"] is True
 
@@ -131,10 +134,28 @@ def test_step_times_never_go_backwards_and_entries_parse(committed):
             assert step["entry"]["at"] == step["at"]
 
 
-def test_the_committed_files_equal_a_fresh_export(committed, fresh):
-    assert REPLAY.read_text(encoding="utf-8") == webreplay.dumps(fresh)
-    assert (ROOT / "web" / "queries.json").read_text(encoding="utf-8") == webreplay.dumps(webreplay.queries())
-    assert committed["source_sha256"] == webreplay.source_hash(SESSION)
+def _stale(path: str) -> None:
+    """The one-line failure of a stale file, as tests/test_committed_store.py gives for the store."""
+    pytest.fail(f"{path} is stale (the session or the exporter changed): remake it with {REMAKE} and commit it",
+                pytrace=False)
+
+
+def test_the_committed_files_are_not_stale():
+    """Quick: each listed session's replay was made from the session folder as it is now (its source hash),
+    and the queries file holds the modules' Cypher. The full byte comparison is the next test."""
+    index = json.loads((ROOT / "web" / "sessions" / "index.json").read_text(encoding="utf-8"))
+    for entry in index["sessions"]:
+        path = f"web/sessions/{entry['name']}/replay.json"
+        saved = json.loads((ROOT / path).read_text(encoding="utf-8"))
+        if saved["source_sha256"] != webreplay.source_hash(webreplay._folder_of(ROOT, entry["name"])):
+            _stale(path)
+    if (ROOT / "web" / "queries.json").read_text(encoding="utf-8") != webreplay.dumps(webreplay.queries()):
+        _stale("web/queries.json")
+
+
+def test_the_committed_files_equal_a_fresh_export(fresh):
+    if REPLAY.read_text(encoding="utf-8") != webreplay.dumps(fresh):
+        _stale("web/sessions/example/replay.json")
 
 
 def test_two_exports_are_byte_identical(fresh):
@@ -236,6 +257,60 @@ def test_add_writes_the_replay_and_the_index_line(tmp_path, capsys):
     assert index["sessions"][0]["copy"] == "theo" and index["sessions"][0]["title"] == "Other"
     assert json.loads((repo / "web/sessions/other/replay.json").read_text())["copy"] == "theo"
     assert not (repo / "web" / "queries.json").exists()
+
+
+def test_add_refuses_a_session_with_no_records(tmp_path, capsys):
+    repo = _tmp_repo(tmp_path)
+    folder = repo / "demo" / "sessions" / "quiet"
+    shutil.copytree(SESSION, folder)
+    for f in (folder / "records").glob("*.jsonl"):
+        f.write_text("", encoding="utf-8")
+    before = _tree(repo)
+    assert webreplay.main(["--root", str(repo), "add", "--session", str(folder), "--copy", "maya"]) == 1
+    out = capsys.readouterr().out
+    assert len(out.splitlines()) == 1 and "no records" in out
+    assert _tree(repo) == before
+
+
+# ---- writes between two receive calls -----------------------------------------------
+
+def test_a_write_between_two_receive_calls_goes_on_the_step_just_received():
+    """The slips read again after a kinds upgrade are written after that record's step is taken and before
+    the next record arrives; they belong to the upgrade's step, not the next one."""
+    committed: list = []
+    book = webreplay._Book(committed)
+    committed.append({"q": "made", "p": None})
+    book.steps.append({"n": 0, "statements": book.drain()})
+    for n, (own, late) in enumerate([("upgrade", "slip-write"), ("next", None), ("last", None)], start=1):
+        book.settle()                      # what the wrapped receive does first
+        committed.append({"q": own, "p": None})
+        book.steps.append({"n": n, "statements": book.drain()})
+        if late:                           # reload_slips after the step
+            committed.append({"q": late, "p": None})
+    committed.append({"q": "close", "p": None})   # the gatekeeper's close, after the last record
+    book.settle()
+    assert [[s["q"] for s in st["statements"]] for st in book.steps] == [
+        ["made"], ["upgrade", "slip-write"], ["next"], ["last", "close"]]
+    assert committed == []
+
+
+def test_a_late_slip_write_in_a_real_play_lands_on_the_upgrade_step(monkeypatch):
+    """No saved session has a kinds upgrade with a late slip, so both are made up: one record counts as
+    the upgrade, and the play then makes a write where `_install_late_slips` writes."""
+    def is_upgrade(item):
+        return isinstance(item, dict) and item.get("copy") == "maya" and item.get("seq") == 3
+
+    def install(late, dest, gk):
+        gk._call(lambda: gk._store._conn.execute("CREATE (n:`LateWrite` {id: 'late'})"))
+        late.clear()
+    monkeypatch.setattr(session, "_late_slips", lambda s, d: [Path("late.toml")])
+    monkeypatch.setattr(session, "_install_late_slips", install)
+    monkeypatch.setattr(session, "is_upgrade", is_upgrade)
+    steps = webreplay.record_session(SESSION, "maya")["steps"]
+    upgrade = [s["n"] for s in steps if s["entry"] and is_upgrade(s["entry"]["record"])]
+    wrote = [s["n"] for s in steps if any("LateWrite" in x["q"] for x in s["statements"])]
+    assert len(upgrade) == 1 and wrote == upgrade
+    assert "LateWrite" in steps[upgrade[0]]["statements"][-1]["q"]
 
 
 @pytest.mark.parametrize("what", ["empty folder", "unknown copy", "not under demo/sessions", "unclean play"])
