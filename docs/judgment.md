@@ -36,6 +36,9 @@ What one statement writes, in one transaction with `created_by` on the Judgment:
 
 The line is checked against every Event the copy holds, not only the current one, so a copy decides the same whichever newer event it has also taken in.
 
+## The sibling record
+An overturn of a helper's logged line is a statement beside the judgment with the same checks (`docs/decided.md`, "Overturn").
+
 ## The draft
 `POST /api/judgments/drafts` (`docs/app-writes.md`) saves an unsigned draft with the id `judgment-...`. It is challenged and signed through `/api/drafts/<id>/challenge` and `/sign` exactly as an answers draft is, so the desktop app's one-click Confirm and a passkey person's prompt both sign it. A "no" is only an answer: New change is a separate, signed step the person takes.
 

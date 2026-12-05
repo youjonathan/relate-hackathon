@@ -562,7 +562,7 @@ class PageData:
         said, overturned = self._said_back(), self._overturned()
         for h in helpers:
             h["said"], h["said_at"], h["said_id"] = said.get((h["id"], version_id), (None, None, None))
-            h["overturned"] = overturned.get(h["said_id"])
+            h["said_overturned"] = overturned.get(h["said_id"])
         c = res["coverage"]
         return {
             "found": True, "current": True, "version": res["version"], "fork": res["fork"],
@@ -662,7 +662,7 @@ class PageData:
                            "said": said.get((a["id"], v), (None, None, None))[0],
                            "said_at": said.get((a["id"], v), (None, None, None))[1],
                            "said_id": said.get((a["id"], v), (None, None, None))[2],
-                           "overturned": overturned.get(said.get((a["id"], v), (None, None, None))[2])}
+                           "said_overturned": overturned.get(said.get((a["id"], v), (None, None, None))[2])}
                           for v in current for h in [heard[v].get(a["id"])]],
                 "last_seen": seen.get(a["id"])})
         counts = ", ".join(

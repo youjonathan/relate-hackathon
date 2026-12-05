@@ -127,7 +127,7 @@ fields = ["at", "question"]
 [kinds.Judgment]
 fields = ["at", "answer", "words"]
 
-# a person's words on one line a helper wrote (a Decided choice or a SaidBack line): what the person
+# a person's words on one line a helper wrote (a logged choice or a said-back line): what the person
 # wants instead, one line, signed. A helper never writes one (docs/decided.md, "Overturn")
 [kinds.Overturn]
 fields = ["at", "words"]
