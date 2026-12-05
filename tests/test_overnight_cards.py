@@ -76,7 +76,8 @@ class FromClaudeSandbox(unittest.TestCase):
 
     def test_a_sandbox_refusal_that_is_not_a_permission_denial_is_a_card_with_the_command(self):
         with TemporaryDirectory() as tmp:
-            for text in ("touch: /etc/x: Operation not permitted", "the command was denied by sandbox",
+            for text in ("touch: /etc/x: Operation not permitted", "Sandbox: curl(4242) deny(1) network-outbound example.com:443",
+                         "curl: (7) Failed to connect to example.com port 443: Connection refused",
                          "curl: (6) Could not resolve host: example.com"):
                 got = cards.from_claude(self.stream(tmp, "curl https://example.com -o /etc/x", text), PART, 2)
                 self.assertEqual([c["source"] for c in got], ["refused-call"], text)
@@ -85,7 +86,10 @@ class FromClaudeSandbox(unittest.TestCase):
 
     def test_a_registry_failure_and_a_plain_error_are_no_card(self):
         with TemporaryDirectory() as tmp:
-            for text in ("curl: (6) Could not resolve host: registry.npmjs.org", "1 test failed: assert 1 == 2"):
+            for text in ("curl: (6) Could not resolve host: registry.npmjs.org", "1 test failed: assert 1 == 2",
+                         "curl: (7) Failed to connect to localhost port 3000: Connection refused",
+                         "curl: (7) Failed to connect to 127.0.0.1 port 8000 after 0 ms: Connection refused",
+                         "FAILED tests/test_sandbox_mode.py::test_it - AssertionError"):
                 self.assertEqual(cards.from_claude(self.stream(tmp, "npm install", text), PART, 2), [], text)
             self.assertEqual(cards.from_claude(
                 self.stream(tmp, "ls", "Operation not permitted", error=False), PART, 2), [])

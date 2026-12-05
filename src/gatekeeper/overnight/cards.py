@@ -95,20 +95,34 @@ def _result_text(block: dict) -> str:
 
 
 # Best effort: what a Bash `tool_result` says when Claude Code's sandbox refused the command (not a
-# permission denial: a write outside the folder, a network call). No real refusal was seen; a network
-# refusal counts only when it names no package registry, since those hosts are allowed.
-_SANDBOX_TEXT = re.compile(r"operation not permitted|denied by (?:the )?sandbox|sandbox", re.IGNORECASE)
-_NETWORK_TEXT = re.compile(r"could not resolve host|failed to connect to|network is unreachable|"
-                           r"connection (?:refused|blocked)|blocked by (?:the )?(?:network|proxy)|"
-                           r"unable to access|name or service not known|nodename nor servname", re.IGNORECASE)
+# permission denial: a write outside the folder, a network call). No real refusal was seen. Only three
+# signs count: "Operation not permitted", a Seatbelt line ("deny(1)", or "Sandbox: ... deny"), and a
+# refused or unresolved connection to a host that is neither this computer nor a package registry. A test
+# name that holds "sandbox" or a refused connection to localhost is an ordinary failure, not a refusal.
+_SANDBOX_TEXT = re.compile(r"operation not permitted|\bdeny\(\d+\)|^\s*sandbox:.*\bdeny\b", re.IGNORECASE | re.MULTILINE)
+_HOST_TEXT = re.compile(r"failed to connect to\s+\[?([^\s\]:]+)|could not resolve host:?\s*([^\s:]+)|"
+                        r"unable to access\s+'?(?:\w+://)?\[?([^\s/'\]:]+)|"
+                        r"connect(?:ion)? (?:to|refused:?)\s+(?:\w+://)?\[?([a-z0-9][a-z0-9.-]*\.[a-z]{2,})", re.IGNORECASE)
 _REGISTRIES = ("registry.npmjs.org", "pypi.org", "files.pythonhosted.org")
+
+
+def _local_host(host: str) -> bool:
+    host = host.strip("[]").lower()
+    return (host in ("localhost", "::1", "0.0.0.0") or host.startswith("127.") or host.endswith(".localhost")
+            or host.endswith(".local"))
 
 
 def sandbox_refused(text: str) -> bool:
     """True when a tool result's error text shows the sandbox refused the command."""
     if _SANDBOX_TEXT.search(text):
         return True
-    return bool(_NETWORK_TEXT.search(text)) and not any(host in text for host in _REGISTRIES)
+    if any(host in text for host in _REGISTRIES):
+        return False
+    for found in _HOST_TEXT.finditer(text):
+        host = next((g for g in found.groups() if g), "")
+        if host and not _local_host(host):
+            return True
+    return False
 
 
 def _denial_command(tool: str, given: dict) -> str:
@@ -126,7 +140,7 @@ def from_claude(stream: Path, part: dict, n: int) -> list[dict]:
     `tool_input`). Best effort: real runs so far had no denial, so both shapes are Claude Code's
     documented ones and the denied text is matched on its documented wordings. A call a hook blocked is
     not a card. A Bash result that is an error and whose text shows the sandbox refused the command (an
-    operation not permitted, the sandbox named, a network refusal to a host that is not a package registry)
+    operation not permitted, a Seatbelt deny line, a network refusal to a host that is not a package registry)
     is a card too, best effort: no real refusal was seen, so the words are matched plainly. The command is
     shown, never run."""
     uses: dict[str, tuple[str, dict]] = {}
