@@ -194,7 +194,7 @@
     var out = '<div class="hd">Laptops that have it<span class="n"></span></div>';
     (a.laptops || []).forEach(function (l) {
       var v;
-      if (l.signed_here) v = 'signed here';
+      if (l.signed_here) v = 'made here';
       else {
         var t = ms(l.has_it_at);
         v = t != null && at != null ? '<span class="secs">' + esc(U.dur((t - at) / 1000)) + '</span>' : '';
@@ -216,7 +216,7 @@
     if (before) {
       out += '<div class="pr"><span class="k">Replaces</span><span class="v">' + linkTag(ctx, before.id) +
         (before.signer ? '<span class="t2">by ' + esc(U.personName(before.signer)) + '</span>' : '') + '</span></div>' +
-        '<div class="ch-was">' + esc(before.sentence) + (before.at ? ' Signed at ' + esc(U.clockTime(before.at)) + '.' : '') + '</div>';
+        '<div class="ch-was">' + esc(before.sentence) + (before.at ? ' Confirmed at ' + esc(U.clockTime(before.at)) + '.' : '') + '</div>';
     }
     var after = (ctx.versions || []).filter(function (v) { return (v.replaces || []).indexOf(ver.id) >= 0; })[0];
     out += '<div class="pr"><span class="k">Replaced by</span>' + (after ?
@@ -249,7 +249,7 @@
       '<span class="grow"></span><span class="ib inert">' + U.ico(DOTS) + '</span></div>';
     h += '<h1 class="d-title">' + esc(ver.sentence) + '</h1>';
     h += '<div class="d-meta">' + (signer ? U.avatar(U.first(signer)) : '') + '<span>' +
-      (signer ? '<b class="ch-who">' + esc(signer) + '</b> signed' : 'Signed') + ' this' +
+      (signer ? '<b class="ch-who">' + esc(signer) + '</b> made' : 'Confirmed') + ' this' +
       (at != null ? ' at ' + esc(U.clockTime(ver.at)) : '') + (elapsed != null ? ', <span class="ch-tick" id="ch-ago"></span> ago' : '') +
       (before && linkTag(ctx, before.id) ? ', replacing' : '') + '</span>' + (before ? linkTag(ctx, before.id) : '') + '</div>';
     if (ver.reason) h += '<div class="ch-said">' + (signer ? esc(signer) + ': ' : '') + '“' + esc(ver.reason) + '”</div>';

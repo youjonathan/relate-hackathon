@@ -38,7 +38,7 @@ Every answer carries this list; the command shows it, and the Demo screen shows 
 - Working folders of the project that this laptop's git does not list (for example a worktree on another laptop).
 - Files no task recorded: no `claim`, OpenCode helpers (no hooks), and Bash edits that neither Claude Code reported nor git showed changed during a Codex helper's call.
 - Code a part depends on that is not recorded under it.
-- A NEEDS link added through a helper's slip is never named as a change since the run (a need added by a signed change is). A helper's link does still count for "broken by a cut".
+- A NEEDS link added through a helper's slip is never named as a change since the run (a need added by a change is). A helper's link does still count for "broken by a cut".
 - Whether the demo really still works.
 - A file's time can move for a checkout or a rebase, which errs towards "run it again".
 

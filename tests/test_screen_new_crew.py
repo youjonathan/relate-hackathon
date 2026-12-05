@@ -89,7 +89,7 @@ def test_the_person_edits_and_signs_through_the_same_review(tmp_path):
     spec = crew(0, [click("review")])
     spec["posts"] = posts
     s = run(spec, tmp_path)["screen"]
-    assert "You are about to sign" in s and "First note" in s and "Second note" in s
+    assert "You are about to confirm" in s and "First note" in s and "Second note" in s
 
 
 def test_an_unknown_suggestion_or_report_is_said_plainly_and_the_form_is_blank(tmp_path):

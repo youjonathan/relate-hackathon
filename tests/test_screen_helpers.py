@@ -248,7 +248,7 @@ def test_the_panel_for_a_helper_that_has_not_heard():
             "Nothing for you to do: if it has stopped, its owner starts it again.") in t
     assert "Copy a message for its owner" in t and 'class="btn sm inert"' in p
     assert 'data-go="#/change/' + VER + '">Open the change' in p
-    assert t.endswith("Timeline 11:00 Last reported step 11:02 The change was signed. It has not heard.")
+    assert t.endswith("Timeline 11:00 Last reported step 11:02 The change was confirmed. It has not heard.")
 
 
 def test_the_panel_leaves_out_the_step_line_without_last_seen_and_says_its_owner_without_a_person():
@@ -257,7 +257,7 @@ def test_the_panel_leaves_out_the_step_line_without_last_seen_and_says_its_owner
     t = text(p)
     assert "No step since" not in t and t.startswith("T theo-codex-1 Program Codex, on theo") and "Last reported step" not in t
     assert "Nothing for you to do: if it has stopped, its owner starts it again." in t and "Copy a message for its owner" in t
-    assert t.endswith("11:02 The change was signed. It has not heard.")
+    assert t.endswith("11:02 The change was confirmed. It has not heard.")
 
 
 def test_the_panel_for_a_heard_helper_has_the_pill_the_seconds_and_the_heard_line():
@@ -266,7 +266,7 @@ def test_the_panel_for_a_heard_helper_has_the_pill_the_seconds_and_the_heard_lin
     t = text(p)
     assert t.startswith("P priya-claude Program Claude Code, on priya Task Drag-to-swap Last change Stopped 7 s")
     assert "No step since" not in t and "Copy a message" not in t and "Nothing for you" not in t
-    assert t.endswith("Open the change Timeline 11:02 The change was signed. 11:02 It heard.")
+    assert t.endswith("Open the change Timeline 11:02 The change was confirmed. 11:02 It heard.")
     assert "Last reported step" not in t
 
 
@@ -274,7 +274,7 @@ def test_a_heard_helper_with_a_step_before_the_signing_lists_it():
     early = helper("agent-maya-opencode", "maya-opencode", "opencode", "maya", "maya", ["Reminders"], "2026-11-28T10:59:00Z", "2026-11-28T11:02:09Z")
     s = spec(helpers=[early]); s["hash"] = "#/helpers/agent-maya-opencode"
     t = text(panel(go(s)))
-    assert t.endswith("Timeline 10:59 Last reported step 11:02 The change was signed. 11:02 It heard.")
+    assert t.endswith("Timeline 10:59 Last reported step 11:02 The change was confirmed. 11:02 It heard.")
 
 
 def test_every_link_is_a_data_go_and_leads_where_the_design_says():
@@ -443,7 +443,7 @@ def test_the_panel_timeline_has_the_line_after_it_heard():
     s = with_lines({"agent-priya-claude1": LINE}); s["hash"] = "#/helpers/agent-priya-claude1"
     out = go(s)
     t = text(panel(out))
-    assert t.endswith("Timeline 11:02 The change was signed. 11:02 It heard. 11:03 Said back: “" + LINE + "”")
+    assert t.endswith("Timeline 11:02 The change was confirmed. 11:02 It heard. 11:03 Said back: “" + LINE + "”")
 
 
 def test_a_line_for_another_version_is_not_shown():

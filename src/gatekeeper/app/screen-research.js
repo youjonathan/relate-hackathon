@@ -177,7 +177,7 @@
     var t = turnLines(a);
     if (!t) return '';
     return '<div class="rs-cp rs-turn" id="rs-turn"><div class="rs-ct">' + (t.waiting ? 'Your turn: ' + esc(U.plural(t.waiting, 'question', 'questions')) : 'Your turn: all answered') + '</div>' +
-      '<div class="rs-cs s12 t2">The crew gathered the evidence. Whether it is actually useful or creative is yours to say; your answer is signed as yours.</div>' +
+      '<div class="rs-cs s12 t2">The crew gathered the evidence. Whether it is actually useful or creative is yours to say; your answer is confirmed as yours.</div>' +
       S.jc.cards(t.shown) + '</div>';
   }
 
@@ -268,7 +268,7 @@
     h += '<div class="rs-rt">' + esc(rep.text) + '</div>';
     var sug = rep.suggestions || [];
     if (sug.length) {
-      h += '<div class="rs-cs t2">Suggested changes. A person checks each one and signs it.</div>';
+      h += '<div class="rs-cs t2">Suggested changes. A person checks each one and confirms it.</div>';
       sug.forEach(function (s, i) {
         var goes = (s.goes || []).map(function (g) { return g.title || g.id; });
         var based = (s.based_on || []).length;
@@ -292,7 +292,7 @@
   function startHtml(c, runs) {
     var h = '<div class="rs-cp"><div class="rs-ct">Research and challenge this idea</div>';
     h += '<div class="rs-cs s12 t2">A small crew of AI helpers researches the idea on its own and argues against it. Every finding is saved as a research note. ' +
-      'They stop at a set point and hand over a short report with suggested changes. Helpers draft; only people sign.</div>';
+      'They stop at a set point and hand over a short report with suggested changes. Helpers draft; only people confirm.</div>';
     if (!c.can_start) {
       return h + '<div class="note rs-cwarn">' + esc(c.why_not || 'The crew cannot start on this laptop.') + '</div></div>';
     }

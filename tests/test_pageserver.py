@@ -778,17 +778,17 @@ def test_sign_draft_gives_a_plain_reason_when_the_server_refuses_the_challenge(p
 
 def test_sign_draft_signs_nothing_when_the_statement_is_not_the_one_shown_or_not_its_fingerprint(passkey):
     out = run_app(sign_spec(shown='{"what":"demo run","step":"s2"}'), passkey)
-    assert out["values"][0] == {"ok": False, "reason": "Not signed: the server’s statement is not the one shown.", "passkey": False}
+    assert out["values"][0] == {"ok": False, "reason": "Not confirmed: the server’s statement is not the one shown.", "passkey": False}
     assert out["values"][1] == [] and len(out["posted"]) == 1
     wrong = {"ok": True, "statement": STATEMENT, "challenge": "AAAA", "credential": CREDENTIAL}
     out = run_app(sign_spec(challenge=wrong), passkey)
-    assert out["values"][0]["reason"] == "Not signed: the statement does not match its fingerprint."
+    assert out["values"][0]["reason"] == "Not confirmed: the statement does not match its fingerprint."
     assert out["values"][1] == [["digest", "SHA-256", STATEMENT]] and len(out["posted"]) == 1   # the passkey was never asked
 
 
 def test_sign_draft_says_when_the_passkey_was_not_used_or_the_signature_is_refused(passkey):
     out = run_app(sign_spec(pre="window.deny = true"), passkey)
-    assert out["values"][1] == {"ok": False, "reason": "Not signed: the passkey was not used.", "passkey": False}
+    assert out["values"][1] == {"ok": False, "reason": "Not confirmed: the passkey was not used.", "passkey": False}
     assert len(out["posted"]) == 1   # nothing was sent to /sign
     refused = {"$status": 409, "$body": {"ok": False, "reason": "the passkey signature does not match this demo step or run"}}
     out = run_app(sign_spec(sign=refused), passkey)
@@ -797,11 +797,11 @@ def test_sign_draft_says_when_the_passkey_was_not_used_or_the_signature_is_refus
 
 def test_sign_draft_never_throws_without_a_passkey_api_or_a_server(passkey):
     out = run_app(sign_spec(pre="delete window.navigator.credentials"), passkey)
-    assert out["values"][1]["reason"] == "Not signed: this browser cannot use a passkey here." and len(out["posted"]) == 1
+    assert out["values"][1]["reason"] == "Not confirmed: this browser cannot use a passkey here." and len(out["posted"]) == 1
     bare = run_app(sign_spec())   # no browser stand-ins at all: no crypto, no passkey
-    assert bare["values"][0]["ok"] is False and bare["values"][0]["reason"].startswith("Not signed:")
+    assert bare["values"][0]["ok"] is False and bare["values"][0]["reason"].startswith("Not confirmed:")
     down = run_app(sign_spec(challenge={"$fail": True}), passkey)
-    assert down["values"][0] == {"ok": False, "reason": "Not signed: network down", "passkey": False}
+    assert down["values"][0] == {"ok": False, "reason": "Not confirmed: network down", "passkey": False}
 
 
 DESKTOP_JS = """
@@ -829,16 +829,16 @@ def test_sign_draft_in_the_desktop_app_maps_a_refusal_and_a_failure_to_its_own_s
     spec = sign_spec(pre=DESKTOP_JS + 'window.confirmAnswer = {ok: false, reason: "no person slip for maya on this copy"}')
     assert run_app(spec, passkey)["values"][1]["passkey"] is True
     spec = sign_spec(pre=DESKTOP_JS + "window.confirmAnswer = null")
-    assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not signed: the app did not confirm the change.", "passkey": False}
+    assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not confirmed: the app did not confirm the change.", "passkey": False}
     spec = sign_spec(pre=DESKTOP_JS + "window.confirmThrows = true")   # confirm never rejects, but the page does not trust that
-    assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not signed: the bridge is gone", "passkey": False}
+    assert run_app(spec, passkey)["values"][1] == {"ok": False, "reason": "Not confirmed: the bridge is gone", "passkey": False}
 
 
 def test_sign_draft_in_a_browser_for_a_github_person_says_to_use_the_desktop_app(passkey):
     github = {"ok": True, "person": "ann", "state": "github", "github": "ann-gh", "fingerprint": "1a2b 3c4d 5e6f 7a8b"}
     out = run_app(sign_spec(answers={"/api/passkey": github}), passkey)
     assert out["values"][0] == {"ok": False, "passkey": False,
-                                "reason": "Not signed: this person confirms changes in the desktop app, not in a browser."}
+                                "reason": "Not confirmed: this person confirms changes in the desktop app, not in a browser."}
     assert out["posted"] == [] and out["values"][1] == []   # no challenge asked, no passkey asked
     admitted = {"ok": True, "person": "maya", "state": "admitted", "fingerprint": "x"}
     out = run_app(sign_spec(answers={"/api/passkey": admitted}), passkey)
@@ -850,7 +850,7 @@ def test_the_signing_words_are_the_apps_in_the_desktop_app_the_passkeys_in_a_bro
             "steps": [{"eval": "App.signWords()"}, {"eval": "App.signWords()"}, {"eval": DESKTOP_JS + "App.signWords()"}]}
     out = run_app(spec, passkey)
     first, second, desktop = out["values"]
-    assert first["will"] == "Your passkey will sign exactly this text" and first["none"].startswith("You have no admitted passkey")
+    assert first["will"] == "Your passkey will confirm exactly this text" and first["none"].startswith("You have no admitted passkey")
     assert second["github"] is True and "desktop app" in second["will"] and "desktop app" in second["none"]   # once the page has asked
     assert desktop == {"desktop": True, "will": "You will confirm exactly this text in the app",
                        "none": "You are not admitted on this page yet, so nothing can be confirmed. Ask the team\u2019s owner to admit you with your GitHub login."}

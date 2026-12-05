@@ -206,7 +206,7 @@
     var notes = researchNotes();
     if (!notes.length) return '';
     var h = '<div class="hd" style="height:28px">Based on<span class="n">' + basedIds().length + '</span></div>' +
-      '<div class="note nw-bnote">Tick the research notes this change rests on. The signed change cites them.</div>';
+      '<div class="note nw-bnote">Tick the research notes this change rests on. The change cites them.</div>';
     notes.forEach(function (n) {
       var on = !!S.based[n.id];
       h += '<div class="srow nw-based" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" data-nw="based" data-id="' + esc(n.id) + '">' +
@@ -245,7 +245,7 @@
     if (!crewActive()) return '';
     if (c.missing) return '<div class="note nw-warn nw-bnote">That suggestion is not in the crew\u2019s report any more. Write the change yourself.</div>';
     if (!c.filled) return '';
-    var h = '<div class="note nw-bnote">Drafted from the crew\u2019s report. Check each line, change what you like, then review and sign it yourself.</div>';
+    var h = '<div class="note nw-bnote">Drafted from the crew\u2019s report. Check each line, change what you like, then review and confirm it yourself.</div>';
     var gone = c.left.filter(function (x) { return !x.parent; }), nested = c.left.filter(function (x) { return x.parent; });
     if (gone.length) {
       var gt = gone.map(function (x) { return x.title; });
@@ -282,7 +282,7 @@
     if (!judgmentActive()) return '';
     if (d.missing) return '<div class="note nw-warn nw-bnote">That answer is not in the research record any more. Write the change yourself.</div>';
     if (!d.filled) return '';
-    return '<div class="note nw-bnote">Started from your \u201cno\u201d on ' + esc(d.line) + '. The reason is your own words and the notes you weighed are ticked under Based on. Say the change, then review and sign it yourself.</div>';
+    return '<div class="note nw-bnote">Started from your \u201cno\u201d on ' + esc(d.line) + '. The reason is your own words and the notes you weighed are ticked under Based on. Say the change, then review and confirm it yourself.</div>';
   }
 
   // ---- step 2: "Before the cut" (the judgment cards; they never block signing) ----
@@ -298,7 +298,7 @@
     if (!asked.some(function (l) { return l.waiting || jc.st.done[l.id]; })) return '';
     return '<div class="gapv"></div><div class="jc-sec" id="nw-cut"><div class="hd nw-quiet">Before the cut<span class="n">' +
       jc.waiting(asked).length + '</span></div>' +
-      '<div class="note">This change drops a part. Your answers on the scoring lines are yours; none of this stops you signing.</div>' + jc.cards(asked) + '</div>';
+      '<div class="note">This change drops a part. Your answers on the scoring lines are yours; none of this stops you confirming.</div>' + jc.cards(asked) + '</div>';
   }
 
   function basedReview(st) {   // step 2: the titles of the notes the statement cites
@@ -354,7 +354,7 @@
   }
   function signingAs(ctx) {
     if (!ctx.person) return '';
-    return '<span class="s12 t3" style="display:flex;align-items:center;gap:6px">Signing as ' + U.avatar(U.first(U.personName(ctx.person))) +
+    return '<span class="s12 t3" style="display:flex;align-items:center;gap:6px">Confirming as ' + U.avatar(U.first(U.personName(ctx.person))) +
       '<span class="t2">' + esc(U.personName(ctx.person)) + '</span></span>';
   }
   function footText(plain) {
@@ -402,7 +402,7 @@
     h += basedPicker();
     h += '<div class="gapv"></div></div></div>';
     h += '<div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
-      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
+      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
 
@@ -525,7 +525,7 @@
       '<span class="btn sm ghost" data-nw="sg-self">Write the sentence myself</span>';
   }
   function offFoot(ctx) {
-    return '<span class="grow"></span>' + signingAs(ctx) + '<span class="btn pri off">Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
+    return '<span class="grow"></span>' + signingAs(ctx) + '<span class="btn pri off">Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span>';
   }
 
   function suggested(ctx) {
@@ -549,7 +549,7 @@
     if (m.first || m.ver.id !== d.version) {
       var idea = m.first ? '' : m.ver.idea;
       return sgShell(pasteHtml(lines, null), sgHead() + sgFailBox('This suggestion is out of date.', 'It was written for an earlier version' +
-        (idea ? ' of ' + idea : '') + '. A newer one has been signed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
+        (idea ? ' of ' + idea : '') + '. A newer one has been confirmed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
     }
     var X = numbering(m, lines), t = sgTotals(m);
     var h = sgHead() + passkeyFirst(ctx) + fieldBlocks(m, m.ver.idea);
@@ -558,8 +558,8 @@
     m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
     h += sgAddRows(m, X);
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div><div class="gapv"></div>';
-    var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Signing accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
-      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and sign<kbd>⌘</kbd><kbd>↵</kbd></span>';
+    var foot = footText({ text: t.done + ' of ' + t.rows + ' accepted. Confirming accepts the rest.' }) + '<span class="grow"></span>' + signingAs(ctx) +
+      '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span>';
     return sgShell(pasteHtml(lines, X), h, foot);
   }
 
@@ -653,7 +653,7 @@
     var kinds = [['stop', 'stop', 'Will stop'], ['warned', 'warning', 'Will be warned'], ['go', 'carry on', 'Will carry on']];
     var agents = (S.preview && S.preview.agents) || [], helpers = (ctx.helpers && ctx.helpers.helpers) || [];
     function rec(a) { return helpers.filter(function (x) { return x.id === a.id; })[0] || null; }
-    var h = '<div class="gapv"></div><div class="hd">On signing<span class="n"></span></div><div style="height:4px"></div>' +
+    var h = '<div class="gapv"></div><div class="hd">On confirming<span class="n"></span></div><div style="height:4px"></div>' +
       '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px">';
     var stopped = [];
     kinds.forEach(function (k) {
@@ -760,7 +760,7 @@
       }).join(' ');
     }
 
-    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to sign</div>';
+    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to confirm</div>';
     h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + '</div>';
     if (st.idea_title) h += '<div class="s12 t2" style="margin-bottom:6px"><span class="t3">Name</span> ' + esc(st.idea_title) + '</div>';
     if (nonEmpty(st.reason)) h += '<div class="s12 t2" style="margin-bottom:10px"><span class="t3">Why</span> ' + esc(st.reason) + '</div>';
@@ -800,10 +800,10 @@
     h += '</div></div>';
     var name = U.personName(ctx.person || st.person);
     var blocked = githubInBrowser();
-    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : { text: 'Signed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
+    h += '<div class="np-f">' + footText(blocked ? { text: App.BROWSER_GITHUB, cls: 'nw-warn' } : { text: 'Confirmed changes can’t be edited, only replaced.', cls: 't2' }) + '<span class="grow"></span>' +
       (ctx.person && !(S.pass && S.pass.state === 'github') ? '<span class="btn sm ghost" data-nw="pk-open">Make a passkey for this laptop</span>' : '') +
       '<span class="btn ghost" data-nw="back">Back<kbd>Esc</kbd></span>' +
-      '<span class="btn pri' + (S.working || blocked ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Sign as ' + esc(name) +
+      '<span class="btn pri' + (S.working || blocked ? ' off' : '') + '" data-nw="sign">' + (S.working ? SPIN : '') + 'Confirm as ' + esc(name) +
       '<kbd>⌘</kbd><kbd>⇧</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
@@ -820,12 +820,12 @@
       return App.inDesktop() ? '' : '<div class="note nw-warn">' + esc(App.signWords().none) + '</div>';
     }
     if (a.state === 'admitted') {
-      return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and sign it.</span></div>' : '';
+      return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and confirm it.</span></div>' : '';
     }
     var p = S.pk || {}, h = '<div class="box nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
     // with a fingerprint to show, the why sits under the compare line and is the same size as it (s12)
     var withFp = a.state === 'waiting' && p.mine && p.mine.fingerprint;
-    var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are signed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
+    var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are confirmed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
     if (!withFp) h += intro;   // with a fingerprint to show, that comes first
     if (a.state === 'waiting') {
       var mine = p.mine ? p.mine.fingerprint : '', who = esc(U.personName(ctx.person));
@@ -843,14 +843,14 @@
         if (p.result && p.result.owner_commands) {
           h += '<details class="nw-team"' + (S.teamOpen ? ' open' : '') + '><summary data-nw="team-toggle">On a team, the owner admits you with three commands.</summary>';
           p.result.owner_commands.forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div></details>';
+          h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm.</div></details>';
         }
       } else {
         h += '<div class="note nw-warn">This page cannot show which key is yours: it did not make one in this visit (for example, it was reloaded), and a fingerprint from the server could belong to anyone’s request. Make a passkey again here, and compare the fingerprint this page then shows.</div>';
         h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
       }
     } else {
-      if (a.slip_origin) h += '<div class="s12 t2">Your admitted passkey is for ' + esc(a.slip_origin) + ', not this page, so it cannot sign here. Make one on this page.</div>';
+      if (a.slip_origin) h += '<div class="s12 t2">Your admitted passkey is for ' + esc(a.slip_origin) + ', not this page, so it cannot confirm here. Make one on this page.</div>';
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
     if (p.error) h += '<div class="note nw-warn">' + esc(p.error) + '</div>';
@@ -876,7 +876,7 @@
     if (p.result) {
       h += '<div class="s12 t2">Fingerprint: <b>' + esc(p.mine ? p.mine.fingerprint : '') + '</b></div>';
       (p.result.owner_commands || []).forEach(function (c) { h += '<div class="nw-code">' + esc(c) + '</div>'; });
-      h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can sign.</div>';
+      h += '<div class="s12 t2">The owner runs the first command once on this laptop, the second once where the owner key is, and the third on every laptop, then restarts the gatekeeper on each; then you can confirm.</div>';
     } else {
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
@@ -961,10 +961,10 @@
         return null;
       }
       got = r.body;
-      if (got.statement !== text) { S.foot = { text: 'Not signed: the server’s statement is not the one shown.' }; return null; }
+      if (got.statement !== text) { S.foot = { text: 'Not confirmed: the server’s statement is not the one shown.' }; return null; }
       return digest(text).then(function (hash) {
-        if (b64u(hash) !== got.challenge) { S.foot = { text: 'Not signed: the statement does not match its fingerprint.' }; return null; }
-        if (typeof navigator === 'undefined' || !navigator.credentials) { S.foot = { text: 'Not signed: this browser cannot use a passkey here.' }; return null; }
+        if (b64u(hash) !== got.challenge) { S.foot = { text: 'Not confirmed: the statement does not match its fingerprint.' }; return null; }
+        if (typeof navigator === 'undefined' || !navigator.credentials) { S.foot = { text: 'Not confirmed: this browser cannot use a passkey here.' }; return null; }
         return navigator.credentials.get({ publicKey: {
           rpId: 'localhost', challenge: hash, userVerification: 'required',
           allowCredentials: [{ type: 'public-key', id: unb64u(got.credential) }]
@@ -975,7 +975,7 @@
           } });
         }, function (e) {
           if (!S) return null;
-          S.foot = { text: e && e.name === 'NotAllowedError' ? 'Not signed: the passkey was not used.' : 'Not signed: ' + (e && e.message ? e.message : 'the passkey was not used.') };
+          S.foot = { text: e && e.name === 'NotAllowedError' ? 'Not confirmed: the passkey was not used.' : 'Not confirmed: ' + (e && e.message ? e.message : 'the passkey was not used.') };
           return null;
         });
       });
@@ -984,7 +984,7 @@
       if (r.status === 200 && r.body && r.body.ok) { App.go('#/graph'); return; }
       refuse(r);
     }, function (e) {
-      if (S) S.foot = { text: 'Not signed: ' + (e && e.message ? e.message : 'the server could not be reached.') };
+      if (S) S.foot = { text: 'Not confirmed: ' + (e && e.message ? e.message : 'the server could not be reached.') };
     }).then(function () { if (S) { S.working = false; render(); } });
   }
 

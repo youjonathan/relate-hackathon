@@ -30,7 +30,7 @@ CANNOT_SEE = (
     "Code reported nor git showed changed during a Codex helper's call.",
     "Code a part depends on that is not recorded under it.",
     "A NEEDS link added through a helper's slip is never named as a change since the run (a need "
-    "added by a signed change is). A helper's link does still count for \"broken by a cut\".",
+    "added by a change is). A helper's link does still count for \"broken by a cut\".",
     "Whether the demo really still works.",
     "A file's time can move for a checkout or a rebase, which errs towards \"run it again\".",
 )
@@ -287,7 +287,7 @@ class _Graph:
         rows = self.reader(demo.CURRENT_DEMOS, {"i": self.idea["id"]})
         demo_id = demo.pick_current(rows)
         if demo_id is None:
-            raise DemoStateError(f"idea {self.idea['id']} has no demo: no demo steps have been signed for it")
+            raise DemoStateError(f"idea {self.idea['id']} has no demo: no demo steps have been confirmed for it")
         self.demo = self.reader(DEMO_FACTS, {"d": demo_id})[0]
         self.steps = self._steps(demo_id)
         self._under: dict[str, list[dict]] = {}
@@ -763,7 +763,7 @@ def _state(graph: _Graph, changes_path, now, project) -> dict:
     folders = working_folders(project) if project is not None else []
     file_times = _FileTimes(graph, folders) if project is not None else None
     read = ("no new work and no file touched for the first time under this step, and, in the change log "
-            "since the run, no signed change that drops a part under it, adds a part under its parts or "
+            "since the run, no change that drops a part under it, adds a part under its parts or "
             "adds a need from a part under it")
     worked_means = (f"{read}; and no recorded file under it newer than the run in the project's working "
                     f"folders on this laptop (in a linked working folder, newer than that folder's own "
@@ -844,7 +844,7 @@ def resolve_parts(graph: _Graph, wanted: list[str]) -> list[str]:
             hit = hits[0]
         if hit not in graph.top:
             raise DemoStateError(f"{graph.title(hit)!r} is nested under {graph.title(graph.parent[hit])!r}: "
-                                 f"cut {graph.title(graph.parent[hit])!r}, the part a signed change can drop")
+                                 f"cut {graph.title(graph.parent[hit])!r}, the part a change can drop")
         out.append(hit)
     return list(dict.fromkeys(out))
 

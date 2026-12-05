@@ -134,7 +134,7 @@
     list.forEach(function (v) {
       var n = U.versionNumber(ctx.versions, v.id);
       var signer = v.signer ? personName(v.signer) : '';
-      var how = 'the change' + (signer ? ' ' + signer : '') + ' signed' + (v.at ? ' at ' + clockTime(v.at) : '');
+      var how = 'the change' + (signer ? ' ' + signer : '') + (signer ? ' made' : ' confirmed') + (v.at ? ' at ' + clockTime(v.at) : '');
       h += '<div class="nt-src">' + (n != null ? '<span class="tag">v' + n + '</span>' : '') +
         '<span class="lk" data-go="#/change/' + enc(v.id) + '">' + esc(how) + '</span></div>';
     });
@@ -143,9 +143,9 @@
 
   function docHtml(ctx, ver) {
     var n = U.versionNumber(ctx.versions, ver.id);
-    var tag = 'signed' + (n != null ? ', v' + n : '');
+    var tag = 'confirmed' + (n != null ? ', v' + n : '');
     var h = '<div class="nt-col"><div class="nt-ro">' + ico(ICON.notes) +
-      '<span>Notes shows what has been signed. ' + (connected() ? 'The assistant suggests changes; it writes nothing here.' : 'Nothing else writes here yet.') + '</span><span class="grow"></span>' +
+      '<span>Notes shows what has been confirmed. ' + (connected() ? 'The assistant suggests changes; it writes nothing here.' : 'Nothing else writes here yet.') + '</span><span class="grow"></span>' +
       (ver.at ? '<span>Updated ' + esc(clockTime(ver.at)) + '</span>' : '') + '</div>';
     h += '<div class="nt-t">' + esc(ver.idea || '') + '</div>';
     if (ver.product != null && ver.product !== '') {
@@ -179,7 +179,7 @@
         '<div><span class="btn sm" data-go="#/new">' + ico(ICON.plus) + 'New change<kbd>C</kbd></span></div></div></aside>';
     }
     h += '<div class="note">What you paste is sent to Anthropic\u2019s Claude' + (source === 'relay' ? ', through Jonathan\u2019s relay,' : '') +
-      ' to write a suggestion.</div><div class="note">A suggestion can be wrong: you check every line before you sign.</div>';
+      ' to write a suggestion.</div><div class="note">A suggestion can be wrong: you check every line before you confirm.</div>';
     if (sendError) h += '<div class="note nt-warn">' + esc(sendError) + '</div>';
     return h + '</div><div class="asst-in"><textarea class="nt-in" rows="4" data-nt-f="paste" placeholder="' + esc(BOX_HINT) + '">' + esc(pasted) +
       '</textarea><div class="acts" style="gap:8px"><span class="grow"></span><span class="btn sm' + (sendOff() ? ' off' : '') +

@@ -92,7 +92,7 @@
   // `eventstate.CANNOT_SEE`
   var CANNOT_SEE = [
     'Whether a part really answers a line, or a step really shows an item: a mark says what the ' +
-      'person who signed it thinks.',
+      'person who made it thinks.',
     'Whether the words of a line or an item are on the event\'s page: that is checked when the draft ' +
       'is made, against the paste the laptop saved.',
     'A part that is live under the idea but has no mark: it answers nothing, whatever it is for.',
@@ -411,7 +411,7 @@
     self.versions = reader(texts.IDEA_VERSIONS, { i: self.idea.id }).map(function (r) { return r.id; });
     var demoId = pickCurrent(reader(texts.CURRENT_DEMOS, { i: self.idea.id }));
     if (demoId === null) {
-      throw Object.assign(new Error('idea ' + self.idea.id + ' has no demo: no demo steps have been signed for it'),
+      throw Object.assign(new Error('idea ' + self.idea.id + ' has no demo: no demo steps have been confirmed for it'),
         { name: 'DemoStateError' });
     }
     self.demo = reader(texts.DEMO_FACTS, { d: demoId })[0];
@@ -849,13 +849,21 @@
 
   // `eventstate._why`: why a marked part does not count, in one plain line
   function why(part, cuts) {
-    if (!cuts.length) return 'it is not under any current version of the idea, and no version of the idea drops it';
+    if (!cuts.length) return 'it is not in any current version of the idea';
     var c = sortedBy(cuts, function (r) { return [r.distance, r.at || '', r.version]; })[0];
-    var who = c.signer ? ' by ' + c.signer : '';
     var when = c.at ? ' at ' + c.at : '';
-    if (c.cut_part === part) return 'it was cut' + who + when + ' (version ' + c.version + ' drops it)';
-    return 'the part it is nested under, ' + (c.cut_title || c.cut_part) + ', was cut' + who + when +
-      ' (version ' + c.version + ' drops it)';
+    var cut = c.signer ? personName(c.signer) + ' cut' : null;   // hooks.person_name
+    if (c.cut_part === part) return cut ? cut + ' it' + when : 'it was cut' + when;
+    var title = c.cut_title || c.cut_part;
+    return cut ? cut + ' ' + title + when + ', the part it is nested under'
+      : title + ' was cut' + when + ', the part it is nested under';
+  }
+
+  // `hooks.person_name`: a name stored all in lower case starts with a capital
+  function personName(name) {
+    var n = String(name == null || name === '' ? 'someone' : name).replace(/[\x00-\x1f\x7f\s]+/g, ' ').trim();
+    if (n.length > 60) n = n.slice(0, 59).replace(/\s+$/, '') + '\u2026';
+    return n === n.toLowerCase() && n !== n.toUpperCase() && n ? n.charAt(0).toUpperCase() + n.slice(1) : n;
   }
 
   function push(map, key, value) {

@@ -101,7 +101,7 @@ def test_the_review_names_each_lines_tag_from_the_statement():
              click("it-add"), type_into("iwords:2", "☐ A short video."), click("ed-review")]
     body = {"ok": True, "id": "event-laptop-1", "statement": json.dumps(st, sort_keys=True), "deadline": "2026-12-12T02:00:00Z", "deadline_words": "x"}
     out = run_app(spec(answer(event_=None), steps, extra={**SWITCH, "/api/event/drafts": {"$status": 201, "$body": body}}), SCREEN)
-    assert "Judgment" in text(out["steps"][-1]["screen"]) and "You are about to sign" in out["steps"][-1]["screen"]
+    assert "Judgment" in text(out["steps"][-1]["screen"]) and "You are about to confirm" in out["steps"][-1]["screen"]
 
 
 def test_a_suggested_lines_kind_prefills_the_choice():

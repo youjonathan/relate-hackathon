@@ -77,7 +77,7 @@ ITEMS = "MATCH (i:RequiredItem) WHERE i.id IN $ids RETURN i.id AS id, labels(i)[
 QUERIES = [
     {"name": "the notes, with who added each", "cypher": NOTES},
     {"name": "what each note supports, contradicts or is about", "cypher": LINKS},
-    {"name": "the signed changes that cite a note", "cypher": CITED_BY},
+    {"name": "the changes that cite a note", "cypher": CITED_BY},
     {"name": "which note replaces which", "cypher": REPLACED},
     {"name": "who dropped a part a note links to", "cypher": CUT_OF},
     {"name": "the crew's runs", "cypher": RUNS},
