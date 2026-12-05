@@ -11,10 +11,10 @@ script gives that job in that round, and ends with the checklist line and a `res
 
 Behaviour comes from a JSON script named by `CREW_STANDIN_SCRIPT`:
   {"jobs": {"<job>": {"<round>" or "default": {"notes": [{"title", "summary", "address" | "argument",
-                                                          "supports": [...], "contradicts": [...], "concerns": [...]}],
+                                                          "supports": [...], "contradicts": [...], "concerns": [...], "extra_args": [...]}],
                                                 "done": [checklist words] | "all", "left": [...], "marks": [...],
                                                 "cost": 0.5, "no_cost": true, "sleep": seconds, "ignore_term": true, "fail": true}}},
-   "editor": {"text", "valid": N, "bad_note": N, "bad_part": N, "bad_mark": N, "no_marks_key": true, "fail": true}}
+   "editor": {"text", "valid": N, "nested_part": N, "bad_note": N, "bad_part": N, "bad_mark": N, "no_marks_key": true, "fail": true}}
 Every call is appended to the file named by `CREW_STANDIN_LOG` (its arguments, folder, process id and
 the result of each tool call)."""
 
@@ -62,6 +62,7 @@ def note_command(note: dict) -> str:
         parts += ["--argument", note["argument"]]
     else:
         parts += ["--address", note.get("address", "https://example.org/" + re.sub(r"\W+", "-", note["title"]))]
+    parts += list(note.get("extra_args", []))  # what a job might add: flags the wrapper must not let it override
     for stance in ("supports", "contradicts", "concerns"):
         if note.get(stance):
             parts += [f"--{stance}", *note[stance]]
@@ -71,7 +72,7 @@ def note_command(note: dict) -> str:
 def editor_report(spec: dict, input_path: str) -> str:
     data = json.loads(Path(input_path).read_text(encoding="utf-8"))
     notes = [n["id"] for n in data["notes"]]
-    parts = [p["id"] for p in data["parts"]]
+    parts = data.get("top_level_parts") or [p["id"] for p in data["parts"]]
     suggestions = []
     for i in range(int(spec.get("valid", 0))):
         suggestions.append({"sentence": f"Change {i + 1}: do the one thing well.", "reason": "the notes back it",
@@ -79,6 +80,10 @@ def editor_report(spec: dict, input_path: str) -> str:
     for i in range(int(spec.get("bad_note", 0))):
         suggestions.append({"sentence": "Rests on a note nobody saved.", "reason": "invented", "goes": parts[:1],
                             "based_on": ["researchnote-nobody-0000000000000000"]})
+    for i in range(int(spec.get("nested_part", 0))):
+        nested = [p["id"] for p in data["parts"] if p["id"] not in parts]
+        suggestions.append({"sentence": "Drops a part inside another part.", "reason": "nested", "goes": nested[:1],
+                            "based_on": notes[:1]})
     for i in range(int(spec.get("bad_part", 0))):
         suggestions.append({"sentence": "Drops a part that is not there.", "reason": "invented", "goes": ["choice-nobody-nothing"],
                             "based_on": notes[:1]})
@@ -103,6 +108,8 @@ def main(argv=None) -> int:
     ap.add_argument("--include-hook-events", action="store_true")
     ap.add_argument("--no-session-persistence", action="store_true")
     ap.add_argument("--setting-sources")
+    ap.add_argument("--restricted", action="store_true")
+    ap.add_argument("--settings")
     ap.add_argument("--strict-mcp-config", action="store_true")
     ap.add_argument("--disable-slash-commands", action="store_true")
     ap.add_argument("--tools", nargs="*")
@@ -125,7 +132,8 @@ def main(argv=None) -> int:
     if os.environ.get("CREW_STANDIN_LOG"):
         with open(os.environ["CREW_STANDIN_LOG"], "a", encoding="utf-8") as f:
             f.write(json.dumps({"argv": sys.argv[1:], "cwd": s.cwd, "pid": os.getpid(), "job": job, "round": round_no,
-                                "session": s.session, "prompt": args.prompt}) + "\n")
+                                "session": s.session, "prompt": args.prompt,
+                                "env": sorted(k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE_CODE_", "CLAUDECODE")))}) + "\n")
     if entry.get("ignore_term"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     t0 = time.monotonic()

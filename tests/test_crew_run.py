@@ -49,7 +49,8 @@ FULL = {
                                               note("Polish", summary="4 of 10 - rough edges", argument="Little polish yet.", contradicts=[LN2])],
                         "marks": [{"thing": CAL, "target": LN1, "why": "the calendar is the idea"},
                                   {"thing": "choice-laptop-nothing", "target": LN1, "why": "not a part"}]}}},
-    "editor": {"text": "The notes mostly back the idea; the rival is close.", "valid": 4, "bad_note": 1, "bad_part": 1, "bad_mark": 1}}
+    "editor": {"text": "The notes mostly back the idea; the rival is close.", "valid": 4, "nested_part": 1, "bad_note": 1, "bad_part": 1,
+               "bad_mark": 1}}
 
 
 def stand_in_env(world, script):
@@ -146,6 +147,10 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
                         "p.name AS person", r=run["id"])
     assert len(found) == 8 and {f["person"] for f in found} == {"maya"}
     assert len({f["agent"] for f in found}) == 6
+    # the runner made each job's Agent before the job started: tool `crew`, named for the job, so the hooks found it taken
+    agents = rows(world, "MATCH (a:Agent)-[:WORKS_FOR]->(:Person {name: 'maya'}) RETURN a.id AS id, a.name AS name, a.tool AS tool")
+    assert {a["tool"] for a in agents} == {"crew"} and sorted(a["name"] for a in agents) == sorted(f"crew {j}" for j in crew.JOBS)
+    assert len(rows(world, "MATCH (a:Agent) RETURN a.id AS id")) == 6
     st = state(world)
     for name, j in st["jobs"].items():
         assert hooks.agent_item_id("laptop", j["session"]) in {f["agent"] for f in found}, name
@@ -175,6 +180,9 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     for c in got:
         argv = c["argv"]
         assert "--dangerously-skip-permissions" not in argv and argv[argv.index("--permission-mode") + 1] == "dontAsk"
+        assert "--restricted" in argv and "--max-budget-usd" in argv and c["env"] == []  # file tools confined; a sign-in name never reaches a job
+        if c["job"] != "editor":
+            assert argv[argv.index("--settings") + 1] == str(folder / c["job"] / hooks.SETTINGS)
         assert ("--add-dir" in argv) == (c["job"] == "judge")
         if c["job"] == "judge":
             assert argv[argv.index("--add-dir") + 1] == str(project)
@@ -185,18 +193,79 @@ def test_a_whole_run_records_notes_of_every_stance_under_each_jobs_own_agent_and
     assert p1.split("\n", 1)[1] == p2.replace("/review-2/", "/review-1/").split("\n", 1)[1]  # apart: only their folders differ
     assert not any(r["is_error"] for c in calls(world) if "tool_results" in c for r in c["tool_results"])
 
+    # nothing a job may read holds another job's session: the run's shared files are outside every job's folder
+    sessions = {name: j["session"] for name, j in st["jobs"].items()}
+    assert (folder / "state.json").is_file() and not any((folder / j) in (folder / "state.json").parents for j in crew.JOBS)
+    for job in crew.JOBS:
+        text = "".join(f.read_text(errors="replace") for f in (folder / job).rglob("*") if f.is_file())
+        assert sessions[job] in text
+        assert not [other for other, s in sessions.items() if other != job and s in text], job
+
     # the report: stopped by the checklists, invalid ids dropped and counted, at most 3 suggestions, the judge's marks checked
     report = one_report(world, "checklists done")
     assert report["text"].startswith("The notes mostly back the idea")
-    assert report["text"].splitlines()[-1] == ("Checked by the runner: 3 suggestions and 1 mark kept; 5 dropped "
+    assert report["text"].splitlines()[-1] == ("Checked by the runner: 3 suggestions and 1 mark kept; 6 dropped "
                                                 "(an id not in this run, or not valid).")
     suggestions = json.loads(report["suggestions"])
-    assert len(suggestions) == 3 and all(s["based_on"] and set(s["goes"]) <= {CAL, SIGNIN, CHOICE_DRAG, "choice-laptop-matching"} for s in suggestions)
+    assert len(suggestions) == 3 and all(s["based_on"] and set(s["goes"]) <= {CAL, SIGNIN, "choice-laptop-matching"} for s in suggestions)  # top-level parts only
     note_ids = {r["id"] for r in rows(world, "MATCH (n:ResearchNote) RETURN n.id AS id")}
     assert all(set(s["based_on"]) <= note_ids for s in suggestions)
     assert json.loads(report["marks"]) == [{"thing": CAL, "target": LN1, "why": "the calendar is the idea"}]
-    assert json.loads((folder / "report.json").read_text())["dropped"] == 5
+    assert json.loads((folder / "report.json").read_text())["dropped"] == 6
     stopped(world)
+
+
+# ---- the cap, the editor's time, the wrapper's fixed flags -----------------------------------------------------
+
+def test_a_rounds_calls_are_given_in_total_no_more_than_the_cap_and_the_editor_gets_what_is_left(world, ups):
+    ready(world, ups)
+    run_ok(world, FULL, "--cap-usd", "0.5")
+    one_report(world, "usage cap")
+    budgets = [float(c["argv"][c["argv"].index("--max-budget-usd") + 1]) for c in starts(world) if c["job"] != "editor"]
+    assert len(budgets) == 6 and sum(budgets) <= 0.5 and min(budgets) >= 0.01
+    [editor] = starts(world, "editor")
+    assert float(editor["argv"][editor["argv"].index("--max-budget-usd") + 1]) == 0.01  # nothing was left: the least a call gets
+
+
+def test_no_round_starts_when_the_cap_cannot_give_every_job_a_cent(world, ups):
+    ready(world, ups)
+    run_ok(world, FULL, "--cap-usd", "0.05")
+    one_report(world, "usage cap")
+    assert [c["job"] for c in starts(world)] == ["editor"]
+
+
+def test_an_editor_that_runs_past_its_time_limit_is_stopped_by_its_pid_and_the_report_still_comes(world, ups):
+    ready(world, ups)
+    script = {"jobs": {"problem": {"default": {**ALL_DONE, "notes": [note("A voice", supports=[IDEA])]}}}, "editor": {"sleep": 60}}
+    run_ok(world, script, "--jobs", "problem", "--editor-seconds", "1")
+    report = one_report(world, "checklists done")
+    assert report["text"].startswith("The crew stopped (checklists done). The editor gave no report")
+    assert state(world)["editor_timed_out"] is True
+    [editor] = starts(world, "editor")
+    assert not alive(editor["pid"])
+
+
+def test_a_job_cannot_override_the_wrappers_fixed_flags(world, ups):
+    ready(world, ups)
+    script = {"jobs": {"problem": {"default": {**ALL_DONE, "notes": [
+        note("A voice", supports=[IDEA], extra_args=["--session", "other-session", "--folder", "/tmp", "--copy", "/nowhere"])]}}}}
+    run_ok(world, script, "--jobs", "problem")
+    st = state(world)
+    mine = hooks.agent_item_id("laptop", st["jobs"]["problem"]["session"], "")
+    found = rows(world, "MATCH (a:Agent)-[:NOTED]->(n:ResearchNote)-[:FOUND_IN]->(:ResearchRun) RETURN a.id AS agent")
+    assert [f["agent"] for f in found] == [mine]
+    assert rows(world, "MATCH (a:Agent {id: $a}) RETURN a.id AS id", a=hooks.agent_item_id("laptop", "other-session", "")) == []
+    assert not any(r["is_error"] for c in calls(world) if "tool_results" in c for r in c["tool_results"])
+
+
+def test_a_job_started_from_a_terminal_with_an_api_key_does_not_get_it(world, ups):
+    ready(world, ups)
+    script = {"jobs": {"problem": {"default": {**ALL_DONE, "notes": [note("A voice", supports=[IDEA])]}}}}
+    env = {**stand_in_env(world, script), "ANTHROPIC_API_KEY": "not-a-key", "CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_OAUTH_TOKEN": "tok"}
+    done = crew_cli(world, "--jobs", "problem", env=env)
+    assert done.returncode == 0, done.stderr
+    [c] = starts(world, "problem")
+    assert c["env"] == ["CLAUDE_CODE_OAUTH_TOKEN"]
 
 
 # ---- each stop rule ------------------------------------------------------------------------------------

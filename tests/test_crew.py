@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import crew, hooks, keys, research, slips
+from gatekeeper import changes, crew, hooks, keys, research, slips
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.kinds import load as load_kinds
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
@@ -72,7 +72,9 @@ def refused_by_crew(done, *words):
 def sample_context():
     return {"idea": {"id": IDEA, "title": "Shift Match", "text": ""},
             "version": {"id": V1, "sentence": "volunteers use an app", "product": ""},
-            "parts": [{"id": CAL, "title": "Calendar view"}, {"id": "choice-laptop-signin", "title": "Google sign-in"}],
+            "parts": [{"id": CAL, "title": "Calendar view"}, {"id": "choice-laptop-signin", "title": "Google sign-in"},
+                      {"id": "choice-laptop-drag", "title": "Drag-to-swap"}],
+            "top_parts": [CAL, "choice-laptop-signin"],
             "steps": [{"id": "step-1", "title": "open the app"}],
             "event": {"id": "event-1", "name": "A Contest", "deadline": "2026-12-12T02:00:00Z", "deadline_words": "Dec 11",
                       "sources": [{"key": "rules", "address": "https://example.org/rules", "read": "2026-12-03", "sha256": "ab" * 32}],
@@ -162,12 +164,23 @@ def test_a_report_drops_what_does_not_check_out_and_counts_it_in_the_last_line()
                         {"thing": "step-1", "target": IT1, "why": "the step shows the video"}, {"thing": CAL, "target": LN2, "why": ""}]}
     out = crew.build_report(editor, ctx, notes_of("n1"), [], "time box")
     assert len(json.loads(out["suggestions"])) == 3
+    nested = crew.build_report({"text": "x", "suggestions": [{"sentence": "s", "reason": "r", "goes": ["choice-laptop-drag"], "based_on": ["n1"]},
+                                                              {"sentence": "t", "reason": "r", "goes": [CAL, "choice-laptop-drag"], "based_on": ["n1"]},
+                                                              {"sentence": "u", "reason": "r", "goes": [CAL], "based_on": ["n1"]}]},
+                               ctx, notes_of("n1"), [], "time box")
+    assert [s["sentence"] for s in json.loads(nested["suggestions"])] == ["u"] and nested["dropped"] == 2  # a nested part is a drop that cannot be signed
     assert json.loads(out["marks"]) == [{"thing": CAL, "target": LN1, "why": "the calendar is the answer"},
                                         {"thing": "step-1", "target": IT1, "why": "the step shows the video"}]
     last = out["text"].splitlines()[-1]
     # 8 suggestions asked: 3 kept, 5 dropped (one past the third, three invalid, one not even an entry); 6 marks: 2 kept, 4 dropped
     assert last.startswith("Checked by the runner: 3 suggestions and 2 marks kept; 9 dropped"), last
     assert out["text"].startswith("Mostly good.\n")
+
+
+def test_a_suggestion_cites_at_most_as_many_notes_as_a_signed_change_may():
+    ids = [f"n{i}" for i in range(30)]
+    good = crew.valid_suggestion({"sentence": "s", "reason": "r", "goes": [CAL], "based_on": ids}, {CAL}, set(ids))
+    assert len(good["based_on"]) == changes.MAX_BASED_ON == 20 and good["based_on"] == ids[:20]
 
 
 def test_every_field_of_a_report_stays_inside_the_text_limit_by_dropping_whole_entries():
@@ -197,7 +210,8 @@ def test_a_report_with_no_editor_still_says_how_the_run_ended_and_falls_back_to_
 # ---- a call is limited to the tools a job may use, and is stopped only by its pid ------------------------
 
 def test_a_jobs_call_allows_only_the_note_wrapper_and_never_skips_permission_checks():
-    argv = crew.tools_argv("claude", "PROMPT", model="sonnet", session="s-1", resume=False, budget=1.5, add_dir="/p")
+    argv = crew.tools_argv("claude", "PROMPT", model="sonnet", session="s-1", resume=False, budget=1.5, add_dir="/p",
+                           settings="/run/job/.claude/settings.local.json")
     text = " ".join(argv)
     assert "dangerously" not in text and "bypass" not in text.lower()
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk" and argv[argv.index("--permission-prompts") + 1] == "none"
@@ -205,10 +219,15 @@ def test_a_jobs_call_allows_only_the_note_wrapper_and_never_skips_permission_che
     assert allowed == ["WebSearch", "WebFetch", "Read", "Grep", "Glob", "Bash(./note *)", "Bash(./note-link *)"]
     assert "Write" not in argv[argv.index("--tools") + 1] and argv[argv.index("--session-id") + 1] == "s-1"
     assert argv[argv.index("--add-dir") + 1] == "/p" and "--resume" not in argv
+    # the file tools stay in the working folder (and the project the judge is given): `--restricted`, which also makes
+    # Claude Code ignore the folder's settings files, so the job's hooks come in through `--settings`
+    assert "--restricted" in argv and "--setting-sources" not in argv and argv.count("--add-dir") == 1
+    assert argv[argv.index("--settings") + 1] == "/run/job/.claude/settings.local.json"
     later = crew.tools_argv("claude", "PROMPT", model="sonnet", session="s-1", resume=True, budget=None)
     assert "--resume" in later and "--session-id" not in later and "--add-dir" not in later and "--max-budget-usd" not in later
     editor = crew.tools_argv("claude", "PROMPT", model="sonnet", session="", resume=False, budget=None, read_only=True)
     assert editor[editor.index("--tools") + 1] == "Read" and editor[editor.index("--allowedTools") + 1:] == ["Read"]
+    assert "--restricted" in editor and "--add-dir" not in editor
 
 
 def test_a_process_that_ignores_the_first_stop_is_killed_by_its_pid_after_the_wait(tmp_path):
@@ -249,10 +268,13 @@ def test_a_result_without_a_cost_counts_one_twentieth_of_the_cap_and_the_cap_end
 
 def test_the_wrapper_runs_the_hooks_note_command_with_the_copy_run_and_session(tmp_path):
     text = crew.wrapper_text(tmp_path / "copy", "researchrun-laptop-abcd1234", "sess-1", "note", "review-1")
-    assert text.startswith("#!/bin/sh\n") and "-m gatekeeper.hooks note --copy" in text
+    assert text.startswith("#!/bin/sh\n") and "-m gatekeeper.hooks note \"$@\" --copy" in text
     assert "--run researchrun-laptop-abcd1234 --session sess-1" in text and '"$@"' in text and "--argument" in text
+    # the fixed flags come after the job's own arguments, so argparse keeps ours
+    last = text.splitlines()[-1]
+    assert last.index('"$@"') < last.index("--copy") < last.index("--run") < last.index("--session") < last.index("--folder")
     link = crew.wrapper_text(tmp_path / "copy", "researchrun-laptop-abcd1234", "sess-1", "note-link", "review-1")
-    assert "-m gatekeeper.hooks note-link --copy" in link and "--run" not in link
+    assert "-m gatekeeper.hooks note-link \"$@\" --copy" in link and "--run" not in link
 
 
 def test_a_note_found_in_a_run_is_linked_to_it_and_a_run_id_that_is_no_run_is_refused(world, ups):
@@ -378,3 +400,83 @@ def test_the_stop_rule_does_not_stop_a_process_that_is_not_the_runner(world, tmp
         sleeper.kill()
         sleeper.wait()
     assert os.path.exists(folder / "state.json")
+
+
+# ---- the environment a job gets --------------------------------------------------------------------------
+
+def helper_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("real_session_helper", REPO / "tools" / "real-session" / "helper.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_crews_sign_in_names_are_the_real_session_helpers_and_a_jobs_environment_has_none():
+    helper = helper_module()  # the helper stays standard-library only: it is compared here, never imported by the crew
+    assert crew.AUTH_NAMES == helper.AUTH_NAMES and crew.KEEP_ENV == helper.KEEP
+    environ = {**{n: "x" for n in helper.AUTH_NAMES}, "CLAUDE_CODE_OAUTH_TOKEN": "t", "CLAUDE_CODE_ENTRYPOINT": "desktop",
+               "CLAUDE_CODE_SSE_PORT": "1", "ANTHROPIC_MODEL": "m", "HOME": "/h", "PATH": "/bin"}
+    assert crew.dropped_names(environ) == helper.dropped_names(environ)
+    env = crew.child_env(environ, PYTHONPATH="/src")
+    assert env == {**helper.child_env(environ, scrub_auth=True), "PYTHONPATH": "/src"}
+    assert "ANTHROPIC_API_KEY" not in env and "CLAUDE_CODE_ENTRYPOINT" not in env and env["CLAUDE_CODE_OAUTH_TOKEN"] == "t"
+    assert env["ANTHROPIC_MODEL"] == "m" and env["HOME"] == "/h" and env["DO_NOT_TRACK"] == "1"
+
+
+def test_every_call_of_the_crew_scrubs_the_sign_in_names(monkeypatch, tmp_path):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
+    monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+    seen = []
+    real = subprocess.Popen
+
+    class Spy(real):
+        def __init__(self, *a, **kw):
+            seen.append(kw.get("env"))
+            super().__init__(*a, **kw)
+    monkeypatch.setattr(crew.subprocess, "Popen", Spy)
+    call = crew.Call([sys.executable, "-c", "print('{}')"], tmp_path, tmp_path / "t.jsonl", tmp_path / "e.log")
+    call.start()
+    call.proc.wait()
+    assert seen and "ANTHROPIC_API_KEY" not in seen[0] and "CLAUDE_CODE_USE_BEDROCK" not in seen[0] and seen[0]["DO_NOT_TRACK"] == "1"
+
+
+# ---- the cap -----------------------------------------------------------------------------------------------
+
+def test_the_calls_of_a_round_never_get_more_than_what_is_left_of_the_cap_in_total():
+    assert crew.split_budget(10.0, 6) == 1.66 and 6 * 1.66 <= 10.0
+    assert crew.split_budget(0.5, 6) == 0.08 and crew.split_budget(0.07, 6) == 0.01
+    assert crew.split_budget(0.05, 6) == 0.0 and crew.split_budget(0.0, 2) == 0.0 and crew.split_budget(-1, 2) == 0.0 and crew.split_budget(5, 0) == 0.0
+    for left in (0.06, 0.37, 1.0, 3.33, 7.77):
+        for n in range(1, 7):
+            assert crew.split_budget(left, n) * n <= left + 1e-9
+
+
+def bare_runner(cap, minutes=30.0, cost=0.0, spent=0.0, jobs=("rules", "field")):
+    r = object.__new__(crew.Runner)
+    r.rules = {"cap_usd": cap, "minutes": minutes, "rounds": 9}
+    r.cost, r.reason, r.stop_flag, r.quiet, r.round = cost, None, crew.threading.Event(), 0, 1
+    r._reason_lock = crew.threading.Lock()
+    r.jobs = [crew.Job(n, []) for n in jobs]
+    for j in r.jobs:
+        j.status = "waiting"
+    r.t0 = time.monotonic() - spent
+    return r
+
+
+def test_no_round_starts_that_the_cap_or_the_time_box_would_end_at_once():
+    r = bare_runner(cap=0.5, cost=0.49)  # two jobs need at least 0.02
+    r.decide()
+    assert r.reason == crew.USAGE_CAP
+    r = bare_runner(cap=0.5, cost=0.4)
+    r.decide()
+    assert r.reason is None
+    r = bare_runner(cap=10, minutes=1.0, spent=55.0)  # 5 seconds of a minute left, under the ten a round needs
+    r.decide()
+    assert r.reason == crew.TIME_BOX
+    r = bare_runner(cap=10, minutes=1.0, spent=30.0)
+    r.decide()
+    assert r.reason is None
+    r = bare_runner(cap=10, minutes=0.1, spent=0.5)  # a short box: half of it is the least
+    r.decide()
+    assert r.reason is None

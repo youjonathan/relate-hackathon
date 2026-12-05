@@ -5,8 +5,8 @@ Reading: `crew_state` says whether this copy can start a run (and, if not, why, 
 `crew` command itself uses), `runs_view` puts this laptop's own state file (`crew.py`'s reader) over each
 run the graph holds. A run made on another copy and synced is shown from the graph alone (`here` false).
 
-Writing: `CrewWrites.start` runs `python -m gatekeeper crew DIR --detach` for this copy and never waits for
-the run to end; `CrewWrites.stop` sends the stop rule's SIGTERM to this laptop's running run and never
+Writing: `CrewWrites.start` starts `python -m gatekeeper crew DIR` for this copy and answers at once, never
+waiting for the run to appear or to end; `CrewWrites.stop` sends the stop rule's SIGTERM to this laptop's running run and never
 stops anything by name. The page server holds no key and the crew writes through the running gatekeeper.
 """
 
@@ -24,7 +24,6 @@ from .client import GatekeeperDown, NoAnswer
 from .schema import ITEM_ID
 
 CLAUDE_ENV = "RELATE_CREW_CLAUDE"   # the command that runs `claude`, for tests (the stand-in); default `claude`
-START_WAIT = 25.0                   # seconds the start route waits for the run to appear before answering
 CLAUDE_TTL = 60.0                   # seconds a look at `claude` is kept (it runs two programs)
 MINUTES = (0.05, 720.0)
 CAP_USD = (0.01, 1000.0)
@@ -195,52 +194,42 @@ class CrewWrites:
         self.person = person
         self.project = Path(project) if project is not None else None
         self._lock = threading.Lock()
-        self._starting: threading.Thread | None = None
+        self._starting: subprocess.Popen | None = None
 
     def start(self, body: dict) -> tuple[int, dict]:
-        """`POST /api/research/crew`: 202 `{"run", "pid"}` once the runner has written the run (`run` null with the
-        pid of the process starting it when that takes longer than START_WAIT); 409 when a run of this copy is
-        running (or being started); 422 with `crew`'s own plain reason when it cannot start."""
+        """`POST /api/research/crew`: starts `python -m gatekeeper crew DIR` for this copy and answers 202 `{"run": null,
+        "pid": n}` as soon as the runner's process is started (n is the runner's own process id); it never waits for
+        the run to appear, and the screen reads `GET /api/research`. 409 when a run of this copy is running (or just
+        started); 422 when the page server has no person. Every other refusal is the runner's own, written to its log
+        and shown by `GET /api/research`'s `crew.why_not` before a person starts."""
         if self.person is None:
             raise WriteError(422, "this page server was started without --person, so the crew does not know whose "
                                   "Claude Code login to use; start the page server with --person NAME")
         flags = overrides(body)
         copy = self.root.resolve()
         with self._lock:
-            if self._starting is not None and self._starting.is_alive():
+            starting = self._starting
+            if starting is not None and starting.poll() is None and not any(st.get("pid") == starting.pid for _, st in crew.runs_of(copy)):
                 raise WriteError(409, "a crew run of this copy is being started; wait a moment")
             found = crew.running_run(copy)
             if found is not None:
                 raise WriteError(409, f"a crew run of this copy is already running ({found[0].name}); stop it or wait for it to end")
-            argv = [sys.executable, "-m", "gatekeeper", "crew", str(self.root), "--detach", "--person", self.person,
+            argv = [sys.executable, "-m", "gatekeeper", "crew", str(self.root), "--person", self.person,
                     "--claude", claude_command(), *flags]
             if self.project is not None:
                 argv += ["--project", str(self.project)]
             src = str(Path(__file__).resolve().parents[1])
-            env = {**os.environ, "PYTHONPATH": src + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else "")}
+            env = crew.child_env(PYTHONPATH=src + (os.pathsep + os.environ["PYTHONPATH"] if os.environ.get("PYTHONPATH") else ""))
+            logs = crew.runs_dir(copy)
             try:
-                proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                        text=True, env=env, start_new_session=True)
+                logs.mkdir(parents=True, exist_ok=True)
+                with open(logs / f"runner-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log", "w", encoding="utf-8") as out:
+                    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, env=env)
             except OSError as e:
                 raise WriteError(500, f"the crew could not be started ({e})") from None
-            result: dict = {}
-
-            def finish():
-                out, err = proc.communicate()
-                result.update(code=proc.returncode, out=out, err=err)
-            thread = threading.Thread(target=finish, daemon=True)
-            thread.start()
-            self._starting = thread
-        thread.join(START_WAIT)
-        if thread.is_alive():
-            return 202, {"run": None, "pid": proc.pid}
-        if result["code"] != 0:
-            lines = (result["err"] or "").strip().splitlines()
-            raise WriteError(422, (lines[-1].removeprefix("error: ") if lines else "the crew could not be started"))
-        found = re.search(r"process id (\d+)", result["out"] or "")
-        pid = int(found.group(1)) if found else proc.pid
-        run = next((st.get("run") for _, st in crew.runs_of(copy) if st.get("pid") == pid), None)
-        return 202, {"run": run, "pid": pid}
+            self._starting = proc
+            threading.Thread(target=proc.wait, daemon=True).start()  # reaped when it ends
+        return 202, {"run": None, "pid": proc.pid}
 
     def stop(self, body: dict) -> tuple[int, dict]:
         """`POST /api/research/crew/stop`: this laptop's running run is asked to stop by `crew.request_stop` (the
