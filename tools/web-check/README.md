@@ -22,8 +22,15 @@ From the repo root:
 3. Counts any console error, page error, failed request or 4xx/5xx answer as a failure, except the Google Fonts request the app's page makes (it fails offline).
 4. Stops both servers by their process handles and removes the temporary folder (the link only, never the repo).
 
+## The newer checks
+- Opening: the page stands just before the newest signed change, plays through it by itself, and the 350 ms opening light runs (counted through `Element.animate`); it runs again after a drag back and forward, a drag from the end onto the signing, and Play.
+- After a jump, no frame shown to the judge (a frame counted once per animation frame, with the veil not showing) says a helper is late by minutes.
+- The whole Graph at 1440 x 900, 1440 x 800 and 1280 x 720: every helper's mark and label inside the visible frame and clear of the legend.
+- The shim's edge answers (blank query values, trailing slashes, HEAD), Product without its dangling sentence, and a session with no records (a throwaway copy of `web/sessions/` in a temporary folder).
+- The example's facts (step numbers, times, helper names, stopped helpers) are read from its `replay.json` and the app's own answers, not written in the check.
+
 ## Pictures
-`control-bar.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`.
+`control-bar.png`, `drawer-query.png`, `drawer-typed.png`, `drawer-reset.png`; with the answers also `graph-end.png`, `product.png`, `change.png`, `helpers.png` and `graph-mid-light.png`, `graph-opening-light.png`, `graph-1440x900.png`, `graph-1440x800.png`, `graph-1280x720.png` and `product-1440x800.png`, `change-1440x800.png`, `helpers-1440x800.png`.
 
 ## What it needs
 `/opt/miniconda3/bin/python` with Playwright (the repo's `.venv` does not have it) and a Chromium headless shell in `~/Library/Caches/ms-playwright/`.

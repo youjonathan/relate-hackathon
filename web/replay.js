@@ -51,6 +51,9 @@ export function openReplay(relateModule, replay) {
 
   const replayer = {
     count: steps.length,
+    close() {   // frees the database; the replay is not used after this
+      db.free();
+    },
     position: () => pos,
     seek(n) {
       if (!Number.isInteger(n) || n < 0 || n >= steps.length) {

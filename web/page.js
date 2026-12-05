@@ -6,11 +6,17 @@ import { openReplay, loadRelateBrowser } from './replay.js';
 
 const FAST = 40;              // quiet stretches run this many times faster than real time (tools/graph-recording PACE)
 const BEFORE_MS = 30 * 1000;  // real time from this long before a signed change of mind ...
-const AFTER_MS = 40 * 1000;   // ... to this long after it
+const AFTER_MS = 60 * 1000;   // ... to this long after it
+const LEAD_MS = 3 * 1000;     // the page opens this long before the newest signed change and plays on by itself
+const LIGHT_MS = 30 * 1000;   // a signed change shows its opening light for this long after it is signed
+const DRAG_PAUSE_MS = 150;    // a drag of the slider moves the database once it has paused this long
+const LIFT_MS = 120;          // the app draws what it was given within this long of the last answer
+const VEIL_MAX_MS = 5000;     // the veil never stays longer than this
+const APP_W = 1440, APP_H = 900;   // the app is drawn for exactly this frame (look.css)
 const TICK_MS = 100;
 const ROW_CAP = 200;
 const DOCS_PAGE = '../docs/look-at-the-graph.md';
-const DOCS_VERSION = 'version-maya-2';   // the version id the docs' queries are written for
+const DOCS_VERSION_AT = /Version \{id: '([^']+)'\}/;   // the docs' queries name the version they are written for
 const NEWEST_REPLACING = 'MATCH (v:Version)-[:REPLACES]->(:Version) RETURN v.id AS id ORDER BY v.at DESC, v.id DESC LIMIT 1';
 const NEWEST_ANY = 'MATCH (v:Version) RETURN v.id AS id ORDER BY v.at DESC, v.id DESC LIMIT 1';
 const LOCAL_RUN = 'To run it from a folder on your laptop: `python3 -m http.server 8000` in the repo\'s top folder, then open http://localhost:8000/web/ (browsers do not load WebAssembly from file://).';
@@ -23,10 +29,17 @@ let replayer = null;    // openReplay(...): the database and its position
 let queries = null;     // web/queries.json
 let first = 0, last = 0;       // the session's first and last step times (ms)
 let times = [];                // the distinct step times (ms), ascending
+let signs = [];                // the times (ms) of the signed changes of mind
 let windows = [];              // [start, end] ms around each signed change of mind
+let docVersion = null;         // the version id the docs' queries are written for
+let wipePending = false;       // the Graph starts fresh at the next chance, so a version's opening light plays
+let veilToken = 0, veilTimer = null, afterLift = null;
+let dragging = false, dragTimer = null;
+let autoPending = false;       // the page plays by itself once the first drawing is up, unless the judge acts first
+let statusLocked = false;      // an error line is showing
 let clock = 0;                 // the page's clock (ms)
 let playing = false, timer = null, lastWall = 0;
-let versionId = DOCS_VERSION;  // the id the drawer's queries use
+let versionId = null;          // the id the drawer's queries use
 let docQueries = [];           // [{label, text}] read from the docs page
 
 // ---- small helpers ----
@@ -41,9 +54,16 @@ function setStatus(text, bad) {
   const el = $('rp-status');
   el.textContent = text;
   el.classList.toggle('rp-error', !!bad);
+  if (bad) statusLocked = true;
+}
+function refreshStatus() {   // the one line of what is going on
+  if (statusLocked || document.body.dataset.rpState !== 'ready') return;
+  setStatus('Relate is running in this page: the saved session’s signed records were replayed into it. ' +
+    (playing ? 'Play is running; pause it, drag the slider or step at any time.' : 'Drag the slider or press Play.'));
 }
 function fail(text) {
   document.body.dataset.rpState = 'failed';
+  $('rp-veil').hidden = true;
   setStatus(text, true);
   if (window.RelateShim) window.RelateShim.fail(text);
 }
@@ -56,8 +76,12 @@ async function getJson(url, what) {
 
 // ---- the clock and the database ----
 function stepNumber() { return replayer.stepAtTime(iso(clock)); }
-function setClock(ms) {
+// Moves the clock. `jump` is a move the judge made (a drag, a step, Reset, a start): a signed change it
+// lands on within its opening light's time starts the Graph fresh, as does any move across a signing.
+function setClock(ms, jump) {
+  const was = clock;
   clock = Math.min(last, Math.max(first, ms));
+  if (signs.some((t) => (was < t && clock >= t) || (jump && clock >= t && clock < t + LIGHT_MS))) wipePending = true;
   const n = stepNumber();
   if (n !== replayer.position()) {
     try { replayer.seek(n); } catch (e) { stop(); setStatus(`The replay stopped: ${e.message}`, true); }
@@ -66,7 +90,7 @@ function setClock(ms) {
 }
 function draw() {
   const s = replay.steps[Math.max(0, replayer.position())];
-  $('rp-slider').value = String(Math.round((clock - first) / 1000));
+  if (!dragging) $('rp-slider').value = String(Math.round((clock - first) / 1000));
   $('rp-time').textContent = whenText(clock);
   $('rp-time').title = `${iso(clock)} (UTC)`;
   const who = s.origin ? `${s.origin}: ` : '';
@@ -79,6 +103,59 @@ function context() {
   const c = replayer.context(queries);
   c.now = iso(clock);
   return c;
+}
+
+// ---- the Graph's opening light, the veil, and the fit of the app's frame ----
+function wipeGraph() {   // Bloom marks a version's opening light done when it first draws it and forgets when its area is emptied
+  const w = document.getElementById('gwrap');
+  if (!w) return false;
+  w.replaceChildren();
+  wipePending = false;
+  return true;
+}
+function needed() {   // the answers the app asks for that the shown screen draws from
+  const need = ['copies', 'changes', 'graph'];
+  if (/^#\/change\//.test(location.hash)) need.push('change');
+  if (/^#\/helpers/.test(location.hash)) need.push('helpers');
+  return need;
+}
+// After a jump the app still shows the old clock until its next poll (1 s for changes and the graph, 2 s
+// for copies). The veil covers the frame until the shim has answered each for the new clock.
+function veilOn() {
+  const token = ++veilToken;
+  $('rp-veil').hidden = false;
+  document.body.dataset.rpVeil = 'on';
+  window.RelateShim.expect(needed(), () => liftSoon(token));
+  clearTimeout(veilTimer);
+  veilTimer = setTimeout(() => liftSoon(token), VEIL_MAX_MS);
+}
+function liftSoon(token) {
+  setTimeout(() => {
+    if (token !== veilToken) return;   // a newer jump has its own veil
+    clearTimeout(veilTimer);
+    window.RelateShim.cancel();
+    if (wipePending && wipeGraph() && window.App) window.App.redraw();   // the light plays in view
+    $('rp-veil').hidden = true;
+    document.body.dataset.rpVeil = 'off';
+    const f = afterLift;
+    afterLift = null;
+    if (f) f();
+  }, LIFT_MS);
+}
+function jump(ms) {
+  stop();
+  autoPending = false;
+  veilOn();
+  setClock(ms, true);
+}
+function fit() {   // the app's frame keeps its own size and is scaled as a whole to the room under the bar
+  const root = $('root');
+  const w = root.clientWidth, h = root.clientHeight;
+  if (!w || !h) return;
+  const k = Math.min(1, w / APP_W, h / APP_H);
+  root.style.setProperty('--fs', String(k));
+  root.style.setProperty('--fx', ((w - APP_W * k) / 2) + 'px');
+  root.style.setProperty('--fy', ((h - APP_H * k) / 2) + 'px');
 }
 
 // ---- Play ----
@@ -104,38 +181,45 @@ function setPlaying(on) {
   $('rp-play').setAttribute('aria-label', on ? 'Pause' : 'Play');
   $('rp-play').firstElementChild.innerHTML = on ? '<path d="M4.5 3h2v8h-2zM8 3h2v8H8z"/>' : '<path d="M4.5 3v8l6-4z"/>';
   clearInterval(timer);
+  refreshStatus();
   if (on) {
     lastWall = performance.now();
     timer = setInterval(() => {
       const now = performance.now();
       const wall = now - lastWall;
       lastWall = now;
-      setClock(advance(wall));
+      setClock(advance(wall), false);
       if (clock >= last) setPlaying(false);
     }, TICK_MS);
   }
 }
-function stop() { if (playing) setPlaying(false); }
+function stop() { autoPending = false; if (playing) setPlaying(false); }
 function togglePlay() {
-  if (playing) { setPlaying(false); return; }
-  if (clock >= last) setClock(first);
+  if (playing) { stop(); return; }
+  autoPending = false;
+  if (clock >= last) jump(first);
   setPlaying(true);
 }
 function stepTo(dir) {
-  stop();
   if (dir < 0) {
     const t = times.filter((x) => x < clock).pop();
-    setClock(t === undefined ? first : t);
+    jump(t === undefined ? first : t);
   } else {
     const t = times.find((x) => x > clock);
-    setClock(t === undefined ? last : t);
+    jump(t === undefined ? last : t);
   }
+}
+function commitSlider() {   // the drag has paused or been let go
+  clearTimeout(dragTimer);
+  if (!dragging) return;
+  dragging = false;
+  jump(first + Number($('rp-slider').value) * 1000);
 }
 
 // ---- the control bar ----
 function buildTicks() {
   const span = Math.max(1, last - first);
-  const sign = new Set(windows.map((w) => w[0] + BEFORE_MS));
+  const sign = new Set(signs);
   $('rp-ticks').innerHTML = times.map((t) =>
     `<i class="rp-tick${sign.has(t) ? ' sign' : ''}" style="left:${((t - first) / span * 100).toFixed(3)}%"></i>`).join('');
 }
@@ -161,6 +245,8 @@ async function readDocQueries() {
     }
   }
   if (!out.length) throw new Error('no queries found');
+  const named = DOCS_VERSION_AT.exec(out.map((q) => q.text).join('\n'));
+  docVersion = named ? named[1] : null;
   return out;
 }
 function findVersion() {
@@ -179,7 +265,7 @@ function drawQueryList() {
 }
 function queryText(i) {
   const t = docQueries[i].text;
-  return versionId ? t.split(DOCS_VERSION).join(versionId) : t;
+  return versionId && docVersion ? t.split(docVersion).join(versionId) : t;
 }
 function cell(v) {
   if (v === null || v === undefined) return '<span class="t3">null</span>';
@@ -213,16 +299,28 @@ function openDrawer(on) {
 function reset() {   // the database again from step 0 to the clock's step; whatever a judge wrote is gone
   stop();
   const n = stepNumber();
+  const old = replayer;
   replayer = openReplay(relate, replay);
+  old.close();
   try { replayer.seek(n); } catch (e) { setStatus(`The replay stopped: ${e.message}`, true); }
   $('rp-d-out').innerHTML = `<div class="note">Reset: the database was replayed from step 0 to step ${n}.</div>`;
-  draw();
+  jump(clock);
 }
 function wire() {
   $('rp-play').addEventListener('click', togglePlay);
   $('rp-back').addEventListener('click', () => stepTo(-1));
   $('rp-fwd').addEventListener('click', () => stepTo(1));
-  $('rp-slider').addEventListener('input', (e) => { stop(); setClock(first + Number(e.target.value) * 1000); });
+  $('rp-slider').addEventListener('input', (e) => {   // the time shows at once; the database moves when the drag pauses or ends
+    stop();
+    dragging = true;
+    $('rp-time').textContent = whenText(first + Number(e.target.value) * 1000);
+    clearTimeout(dragTimer);
+    dragTimer = setTimeout(commitSlider, DRAG_PAUSE_MS);
+  });
+  $('rp-slider').addEventListener('change', commitSlider);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe($('root'));
+  window.addEventListener('resize', fit);
+  window.addEventListener('hashchange', () => setTimeout(() => { if (wipePending && wipeGraph() && window.App) window.App.redraw(); }, 0));
   $('rp-queries-btn').addEventListener('click', () => openDrawer($('rp-drawer').hidden));
   $('rp-d-close').addEventListener('click', () => openDrawer(false));
   $('rp-d-list').addEventListener('click', (e) => {
@@ -260,29 +358,43 @@ async function main() {
   try {
     replay = await getJson(`sessions/${encodeURIComponent(entry.name)}/replay.json`, 'The saved session');
   } catch (e) { fail(e.message); return; }
+  const stamped = replay.steps.filter((s) => s.at);
+  if (!stamped.length || !(Date.parse(replay.first_at) <= Date.parse(replay.last_at))) {
+    fail(`The saved session “${entry.title || entry.name}” has no records, so there is nothing to replay.`);
+    return;
+  }
   try {
     relate = await loadRelateBrowser();
   } catch (e) { fail(`Relate's WebAssembly build did not load (${e.message || e}). ${LOCAL_RUN}`); return; }
   try {
     replayer = openReplay(relate, replay);
-    replayer.seek(replay.steps.length - 1);
+    replayer.seek(replay.steps.length - 1);   // the whole replay runs once here, so a broken one shows before anything else
   } catch (e) { fail(`The saved session did not replay: ${e.message}. ${LOCAL_RUN}`); return; }
 
   first = Date.parse(replay.first_at);
   last = Date.parse(replay.last_at);
-  times = [...new Set(replay.steps.filter((s) => s.at).map((s) => Date.parse(s.at)))].sort((a, b) => a - b);
-  windows = replay.steps.filter((s) => s.at && s.entry && s.entry.record && s.entry.record.action &&
-    s.entry.record.action.action === 'change_of_mind').map((s) => [Date.parse(s.at) - BEFORE_MS, Date.parse(s.at) + AFTER_MS]);
+  times = [...new Set(stamped.map((s) => Date.parse(s.at)))].sort((a, b) => a - b);
+  signs = [...new Set(stamped.filter((s) => s.entry && s.entry.record && s.entry.record.action &&
+    s.entry.record.action.action === 'change_of_mind').map((s) => Date.parse(s.at)))].sort((a, b) => a - b);
+  windows = signs.map((t) => [t - BEFORE_MS, t + AFTER_MS]);
   versionId = findVersion();
   try { docQueries = await readDocQueries(); } catch (e) { docQueries = []; setStatus(`The queries did not load from ${DOCS_PAGE} (${e.message}).`, true); }
   drawQueryList();
   $('rp-slider').max = String(Math.round((last - first) / 1000));
   buildTicks();
-  clock = last;
+  // opens a few seconds before the newest signed change, and plays on by itself once the app has drawn
+  clock = signs.length ? Math.max(first, signs[signs.length - 1] - LEAD_MS) : last;
+  try { replayer.seek(stepNumber()); } catch (e) { fail(`The saved session did not replay: ${e.message}. ${LOCAL_RUN}`); return; }
   draw();
-  window.RelateShim.ready(context);
+  fit();
   document.body.dataset.rpState = 'ready';
-  if (!docQueries.length) return;
-  setStatus('Relate is running in this page: the saved session’s signed records were replayed into it. Drag the slider or press Play.');
+  window.RelateShim.onAnswer((name, phase) => {   // a Graph answer after the clock crossed a signing: start the drawing fresh
+    if (name === 'graph' && phase === 'before' && wipePending && document.body.dataset.rpVeil !== 'on') wipeGraph();
+  });
+  autoPending = signs.length > 0;
+  afterLift = () => { if (autoPending && !playing) { autoPending = false; setPlaying(true); } };
+  veilOn();
+  window.RelateShim.ready(context);
+  refreshStatus();
 }
 main();
