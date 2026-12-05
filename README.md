@@ -102,6 +102,8 @@ The research notes are in the same store. This query lists the notes a signed ch
 +-----------------------------------------------------------+------------------+--------------------+------------------+
 ```
 
+The same store holds one scripted research crew run with its checks and questions, Maya's signed answer to one question, and twelve notes about this repository's own entry, each titled "This entry:" and kept apart from the made-up team (what is scripted, made up and real is in [docs/example.md](docs/example.md)).
+
 On a real laptop each copy's store is `<copy folder>/graph` ([docs/gatekeeper.md](docs/gatekeeper.md)). The browser page replays the same session from `web/sessions/`, one file of Cypher statements per saved session, into an in-memory database.
 
 ## Try it
