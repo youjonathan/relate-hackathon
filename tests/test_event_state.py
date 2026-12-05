@@ -401,9 +401,17 @@ def test_get_api_event_answers_through_the_real_page_server(page_world, ups):
         assert a["answers"]["id"] == "answers-laptop-d1"
         assert sorted(a["answers"]["marks"]) == sorted([[calendar, "line-laptop-d1"], [step, IT1]])
         assert all(q["cypher"].startswith("MATCH") and q["what"] for q in a["queries"])
-        # the same state as GET /api/demo, and the same deadline line
+        # the same state as GET /api/demo, and the same deadline line; the two requests read the real
+        # clock a moment apart, so the time left may differ by a tick (the seconds, and the minutes,
+        # hours and words made from them), and nothing else
         d = page.get("/api/demo")[1]["demo"]
-        assert d["deadline"] == a["clock"]
+        ticking = {"seconds_left", "minutes_left", "hours_left", "span", "line"}
+        assert {k: v for k, v in d["deadline"].items() if k not in ticking} == \
+            {k: v for k, v in a["clock"].items() if k not in ticking}
+        assert abs(d["deadline"]["seconds_left"] - a["clock"]["seconds_left"]) <= 1
+        assert abs(d["deadline"]["minutes_left"] - a["clock"]["minutes_left"]) <= 1
+        assert abs(d["deadline"]["hours_left"] - a["clock"]["hours_left"]) <= 0.1 + 1e-9
+        assert d["deadline"]["line"].rsplit(": ", 1)[0] == a["clock"]["line"].rsplit(": ", 1)[0]
         assert [s["state"] for s in d["steps"]] == [demostate.NEVER_RUN]
         # an idea that is not here is 404; nothing can be posted to the route
         assert page.get("/api/event?idea=idea-nope")[0] == 404
