@@ -565,6 +565,7 @@
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
       ico(ICON.chevron) + '<span class="grow"></span><span class="ib inert">' + ico(ICON.search) +
       '</span><span class="ib inert">' + ico(ICON.pencil) + '</span></div>';
+    if (window.App && window.App.queue) h += window.App.queue.row(nav);   // "Your turn" (queue.js), only while its switch is on
     h += navItem('event', ICON.event, 'Event', '', nav === 'event');
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
     h += navItem('demo', ICON.demo, 'Demo', '', nav === 'demo');
@@ -603,8 +604,8 @@
     var root = document.getElementById('root');
     root.innerHTML =
       '<section class="screen"><aside class="sb" id="sb"></aside><div class="main">' +
-      '<header class="tb" id="tb"></header><div class="scr" id="scr"></div></div></section>';
-    ['sb', 'tb', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
+      '<header class="tb" id="tb"></header><div id="qp"></div><div class="scr" id="scr"></div></div></section>';
+    ['sb', 'tb', 'qp', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
     root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
       var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
       if (n) go(n.getAttribute('data-go'));
@@ -636,6 +637,7 @@
     var ctx = makeCtx(r);
     if (current.name !== r.name) enter(r.name, ctx);
     setHtml(els.sb, sidebarHtml(ctx, def ? def.nav : ''));
+    if (window.App && window.App.queue) guard('queue', function () { window.App.queue.draw(els.qp, ctx); });
     setHtml(els.tb, def && def.topbar ? guard(r.name + '.topbar', function () { return def.topbar(ctx); }) || '' : '');
     if (!def) return;
     if (!def.built) { setHtml(els.scr, NOT_BUILT); return; }
@@ -662,7 +664,9 @@
   function pollSlow() {
     Promise.all([
       get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
-        function () { state.switches = {}; }),   // a failed request switches every screen off
+        function () { state.switches = {}; }).then(function () {   // a failed request switches every screen off
+          return window.App && window.App.queue ? window.App.queue.refresh() : null;   // the queue is read only while its switch is on
+        }),
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {

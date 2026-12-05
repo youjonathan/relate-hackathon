@@ -1,0 +1,13 @@
+/* The queue panel and its side bar row: only q- and qp-/qi- names and the design's own classes (docs/app-screens.md). */
+.q-row{cursor:pointer}
+.q-amber .cnt{color:var(--attn)}
+.qp{flex:none;max-height:40%;overflow-y:auto;border-bottom:1px solid var(--line);background:var(--raised);padding:12px 16px;display:flex;flex-direction:column;gap:8px}
+.qp-h{display:flex;align-items:center;gap:8px;min-width:0}
+.qp-l{display:flex;flex-direction:column;gap:8px}
+.qi{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:8px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.qi-t{font:590 13px/18px Inter,system-ui,sans-serif;overflow-wrap:anywhere;text-wrap:pretty}
+.qi-w{overflow-wrap:anywhere;text-wrap:pretty}
+.qi-h{display:flex;align-items:center;gap:6px;color:var(--attn)}
+.qi-a{margin-top:2px}
+.qi-none{padding:4px 0}
+.qp-f{font-variant-numeric:tabular-nums}

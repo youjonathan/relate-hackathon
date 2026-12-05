@@ -17,7 +17,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from .appwrites import WriteError
 
 STATE_DIR = "queue"
 KEY_MAX = 300             # characters in a moment's key or an item id
@@ -218,6 +217,7 @@ class QueueWrites:
         `{"dismiss": id}` (leave the item for good), `{"opened": id}` (they opened where it is answered), or
         `{"moment": name, "key": text}` (the moment opened the panel: `event` and `report` keep the newest event or
         report id, `cut` and `writeup` add a draft or an event id). Answers 200 with the queue's new answer."""
+        from .appwrites import WriteError   # here, not at the top: appwrites reads through pagedata, which imports this module
         if self.person is None:
             raise WriteError(422, "this page server was started without --person, so the queue does not know whose "
                                   "answers to keep; start the page server with --person NAME")
