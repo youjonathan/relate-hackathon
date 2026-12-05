@@ -1,12 +1,47 @@
 'use strict';
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 // A sandboxed preload cannot read files, so the app's version comes in as a start argument.
 const version = (process.argv.find((a) => a.startsWith('--relate-desktop-version=')) || '').split('=')[1] || '';
 
-// The only thing the page can reach. The later piece (GitHub sign-in and one-click confirm) adds
-// here, and only here: `signIn` state and `confirm(draftId, shownText)`. Nothing else is exposed.
+// What the team's page (served by the app's own page server) can reach. Nothing here signs arbitrary
+// bytes: `confirm(draftId, shownText)` asks main to fetch the change, show it in a native dialog and
+// sign only after the person clicks Confirm there. Main refuses any caller that is not the page server.
+//   relateDesktop.signedIn    boolean, read when the page loads
+//   relateDesktop.login       the GitHub login, or null
+//   relateDesktop.fingerprint the key's fingerprint (four groups of four), or null
+//   relateDesktop.state()     Promise of {signedIn, login, fingerprint}, read now
+//   relateDesktop.confirm(draftId, shownText)  Promise of {ok: true, outcome, ...} or {ok: false, reason}; never rejects
+const read = () => { try { return ipcRenderer.sendSync('relate:state') || {}; } catch { return {}; } };
+const first = read();
 contextBridge.exposeInMainWorld('relateDesktop', {
   isDesktop: true,
   version,
+  signedIn: first.signedIn === true,
+  login: typeof first.login === 'string' ? first.login : null,
+  fingerprint: typeof first.fingerprint === 'string' ? first.fingerprint : null,
+  state: async () => {
+    const s = read();
+    return { signedIn: s.signedIn === true, login: typeof s.login === 'string' ? s.login : null, fingerprint: typeof s.fingerprint === 'string' ? s.fingerprint : null };
+  },
+  confirm: async (draftId, shownText) => {
+    try {
+      const answer = await ipcRenderer.invoke('relate:confirm', String(draftId), String(shownText));
+      return answer && typeof answer === 'object' && typeof answer.ok === 'boolean' ? answer : { ok: false, reason: 'Not signed: the app gave no answer.' };
+    } catch {
+      return { ok: false, reason: 'Not signed: the app could not be reached.' };
+    }
+  },
 });
+
+// The app's own bundled pages (file:) also get the sign-in screens' few controls. Main checks the
+// sender again on every call. The team's page never sees these.
+if (location.protocol === 'file:') {
+  contextBridge.exposeInMainWorld('relateSetup', {
+    state: () => ipcRenderer.invoke('relate:setup-state'),
+    start: () => ipcRenderer.invoke('relate:setup-start'),
+    openGitHub: () => ipcRenderer.invoke('relate:setup-open'),
+    continueWithout: () => ipcRenderer.invoke('relate:setup-skip'),
+    recheck: () => ipcRenderer.invoke('relate:setup-recheck'),
+  });
+}

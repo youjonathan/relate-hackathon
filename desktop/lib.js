@@ -100,5 +100,13 @@ function productNameFrom(text) {
   return m[1];
 }
 
-module.exports = { FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+// The person of a copy whose GitHub key is the app's own: `people` is what `gatekeeper.desktop people`
+// printed, `publicKey` the app's `ssh-ed25519 ...` text. The name of that person, or null.
+function ownPerson(people, publicKey) {
+  if (!Array.isArray(people) || typeof publicKey !== 'string' || !publicKey) return null;
+  const mine = people.find((p) => p && p.form === 'github' && p.github_key === publicKey && typeof p.person === 'string' && p.person);
+  return mine ? mine.person : null;
+}
+
+module.exports = { ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, windowTitle, dataDir, productNameFrom };

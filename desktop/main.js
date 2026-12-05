@@ -1,12 +1,16 @@
 'use strict';
-const { app, BrowserWindow, Menu, shell, session, screen } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, screen, dialog, ipcMain, safeStorage } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const lib = require('./lib.js');
+const github = require('./github.js');
+const { createKeyStore } = require('./keystore.js');
+const confirm = require('./confirm.js');
 
 // ---- the command line: refused before anything else -------------------------------------
 const refused = lib.refusedArgument(process.argv, process.defaultApp);
@@ -17,7 +21,11 @@ if (refused) {
 
 // build-info.json sits next to the app's code in Resources, outside the asar; the build writes
 // {name, version, repo, commit}.
-const info = JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'build-info.json'), 'utf8'));
+// An unpackaged dev run (electron <app path>) has no build-info.json: it takes the name from name.py and the repo it sits in.
+const info = app.isPackaged
+  ? JSON.parse(fs.readFileSync(path.join(process.resourcesPath, 'build-info.json'), 'utf8'))
+  : { name: lib.productNameFrom(fs.readFileSync(path.join(__dirname, '..', 'src', 'gatekeeper', 'name.py'), 'utf8')),
+      version: require('./package.json').version, repo: path.resolve(__dirname, '..') };
 const PRODUCT = info.name;
 const REPO = info.repo;
 
@@ -27,6 +35,18 @@ fs.mkdirSync(DATA, { recursive: true });
 for (const name of ['userData', 'sessionData', 'logs', 'crashDumps', 'cache']) {
   app.setPath(name, path.join(DATA, name === 'userData' ? '' : name));
 }
+// ---- GitHub: the two addresses and the key store (test overrides work only unpackaged) ---------------
+const GH = github.addresses(process.env, app.isPackaged);
+const TEST_STORE = github.testStore(process.env, app.isPackaged);
+// the test store never touches the login Keychain: Chromium's own cookie store gets a mock one too
+if (TEST_STORE) app.commandLine.appendSwitch('use-mock-keychain');
+const store = createKeyStore({ dir: DATA, safeStorage: TEST_STORE ? null : safeStorage, plain: TEST_STORE });
+const oauth = (() => {
+  let id = '';
+  try { id = String(JSON.parse(fs.readFileSync(path.join(__dirname, 'github-oauth.json'), 'utf8')).client_id || ''); } catch { id = ''; }
+  if (!app.isPackaged && process.env.RELATE_GITHUB_CLIENT_ID) id = process.env.RELATE_GITHUB_CLIENT_ID;
+  return /^[A-Za-z0-9._-]{1,100}$/.test(id) ? id : '';
+})();
 const SERVER_FILE = path.join(DATA, 'server.json');
 const CHOICE_FILE = path.join(DATA, 'choice.json');
 const LOG_FILE = path.join(DATA, 'pageserver.log');
@@ -36,6 +56,13 @@ let server = null;        // {child, pid, port, copy}
 let homes = [];
 let quitting = false;
 let selfTestPath = process.env.RELATE_DESKTOP_SELFTEST || null;
+// The self-test's picture is taken once this bundled page (a file name in pages/) has loaded; without it, after the
+// first page, with the GitHub sign-in skipped (the app as it was before sign-in).
+const selfTestUntil = selfTestPath ? (process.env.RELATE_DESKTOP_SELFTEST_UNTIL || null) : null;
+let identity = store.identity();   // who the app is signed in as, or null
+let appPerson = null;              // the team person whose GitHub key is the app's own, once admitted
+let skipped = Boolean(selfTestPath && !selfTestUntil); // "continue without GitHub", for this run only
+const setup = { phase: 'idle', code: '', notice: '', message: '', verification: '', cancelled: false, running: false, admitNote: '' };
 // The self-test is hidden: no dock icon, no visible window, nothing takes focus from the person at the screen.
 // Info.plist says LSUIElement, so macOS starts the app without a Dock icon; a person's launch turns it on here.
 if (selfTestPath) {
@@ -152,7 +179,7 @@ function makeWindow() {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, offscreen: Boolean(selfTestPath),
       preload: path.join(__dirname, 'preload.js'), additionalArguments: [`--relate-desktop-version=${info.version}`] },
   });
-  if (!selfTestPath) win.once('ready-to-show', () => win && win.show());
+  if (!selfTestPath) win.once('ready-to-show', () => { if (!win) return; win.show(); app.focus({ steal: true }); });
   win.on('resize', applyZoom);
   win.webContents.on('did-finish-load', applyZoom);
   win.on('page-title-updated', (e) => e.preventDefault());
@@ -183,8 +210,16 @@ function fail(message) {
   });
 }
 
-async function show() {
+// show() calls run one after another, so a "check again" never overlaps the run before it
+let showChain = Promise.resolve();
+function show() { showChain = showChain.then(doShow, doShow); return showChain; }
+
+async function doShow() {
   if (!win) return;
+  if (!skipped) {
+    identity = store.identity();
+    if (!identity) return showSignIn();
+  }
   try {
     const t0 = Date.now();
     homes = JSON.parse(await python(['-m', 'gatekeeper.desktop', 'homes']));
@@ -201,15 +236,28 @@ async function show() {
     win.setTitle(PRODUCT);
     return win.loadFile(path.join(__dirname, 'pages', 'pick.html'), { query: { homes: JSON.stringify(homes) } });
   }
+  let home = choice.home;
+  appPerson = null;
+  if (identity && !skipped) {
+    try {
+      appPerson = lib.ownPerson(JSON.parse(await python(['-m', 'gatekeeper.desktop', 'people', home.copy_dir])), identity.public_key);
+    } catch (e) { return fail(e.message); }
+    if (!appPerson) {
+      await stopServer();
+      win.setTitle(PRODUCT);
+      return win.loadFile(path.join(__dirname, 'pages', 'notadmitted.html'));
+    }
+    home = { ...home, person: appPerson };
+  }
   try {
-    const s = await startServer(choice.home);
-    win.setTitle(lib.windowTitle(PRODUCT, choice.home.project));
+    const s = await startServer(home);
+    win.setTitle(lib.windowTitle(PRODUCT, home.project));
     await win.loadURL(`http://localhost:${s.port}/`);
   } catch (e) { fail(e.message); }
 }
 
 async function selfTest() {
-  await sleep(2000);
+  await sleep(selfTestUntil ? 1500 : 2000);
   const image = await win.webContents.capturePage();
   fs.writeFileSync(selfTestPath, image.toPNG());
   const [cw, ch] = win.getContentSize();
@@ -217,6 +265,90 @@ async function selfTest() {
   process.stdout.write(`selftest port=${server ? server.port : 'none'} pid=${server ? server.pid : 'none'}\n`);
   app.quit();
 }
+
+// ---- GitHub sign-in (once per Mac) ---------------------------------------------------------------------
+async function showSignIn() {
+  await stopServer();
+  appPerson = null;
+  Object.assign(setup, { code: '', notice: '', message: '', cancelled: false });
+  setup.phase = !oauth ? 'unconfigured' : !store.available() ? 'noencrypt' : 'idle';
+  win.setTitle(PRODUCT);
+  return win.loadFile(path.join(__dirname, 'pages', 'signin.html'));
+}
+
+async function runSignIn() {
+  if (setup.running || !oauth || !store.available()) return;
+  setup.running = true;
+  setup.cancelled = false;
+  setup.message = '';
+  try {
+    let token = null;
+    while (!token) {
+      setup.phase = 'starting';
+      try {
+        const code = await github.requestDeviceCode({ fetch, base: GH.base, clientId: oauth });
+        if (setup.cancelled) return;
+        setup.code = code.userCode;
+        setup.verification = `${GH.base}/login/device`;
+        setup.phase = 'code';
+        token = await github.pollForToken({ fetch, base: GH.base, clientId: oauth, code, sleep, isCancelled: () => setup.cancelled });
+      } catch (e) {
+        if (e.code === 'expired' || e.code === 'denied') { setup.notice = e.message; continue; }
+        throw e;
+      }
+    }
+    setup.phase = 'registering';
+    setup.code = '';
+    setup.notice = '';
+    identity = await github.finishSignIn({ fetch, api: GH.api, token, productName: PRODUCT, hostname: os.hostname(), date: new Date(),
+      saveKey: (der) => store.saveKey(der), saveIdentity: (id) => store.saveIdentity(id), forgetKey: () => store.forgetKey() });
+    token = null;
+    setup.phase = 'done';
+    await show();
+  } catch (e) {
+    if (setup.cancelled) return;
+    setup.phase = 'error';
+    setup.code = '';
+    setup.message = e instanceof github.SignInError ? e.message : 'Signing in failed on this Mac, and nothing was kept. Try again.';
+  } finally {
+    setup.running = false;
+  }
+}
+
+// ---- what the pages may ask of main --------------------------------------------------------------------
+const PAGES_URL = pathToFileURL(path.join(__dirname, 'pages')).href + '/';
+const fromBundledPage = (e) => Boolean(e.senderFrame && e.senderFrame.url.startsWith(PAGES_URL));
+const fromTeamPage = (e) => Boolean(server && e.senderFrame && e.senderFrame.url.startsWith(`http://localhost:${server.port}/`));
+
+ipcMain.on('relate:state', (e) => {
+  const ok = (fromTeamPage(e) || fromBundledPage(e)) && identity;
+  e.returnValue = ok ? { signedIn: Boolean(appPerson), login: identity.login, fingerprint: identity.fingerprint } : { signedIn: false };
+});
+ipcMain.handle('relate:setup-state', (e) => {
+  if (!fromBundledPage(e)) return null;
+  return { phase: setup.phase, code: setup.code, notice: setup.notice, message: setup.message, admitNote: setup.admitNote,
+    identity: identity ? { login: identity.login, fingerprint: identity.fingerprint } : null };
+});
+ipcMain.handle('relate:setup-start', (e) => { if (fromBundledPage(e)) runSignIn(); });
+ipcMain.handle('relate:setup-open', (e) => {
+  if (!fromBundledPage(e) || setup.phase !== 'code' || setup.verification !== `${GH.base}/login/device`) return;
+  if (selfTestPath) process.stderr.write(`selftest: would open ${setup.verification}\n`);
+  else shell.openExternal(setup.verification);
+});
+ipcMain.handle('relate:setup-skip', (e) => { if (!fromBundledPage(e)) return; setup.cancelled = true; skipped = true; show(); });
+ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); });
+
+let confirming = false;
+ipcMain.handle('relate:confirm', async (e, draftId, shownText) => {
+  if (!fromTeamPage(e)) return { ok: false, reason: 'Not signed: the request did not come from the team\u2019s page.' };
+  if (confirming) return { ok: false, reason: 'Not signed: another confirmation is already open.' };
+  confirming = true;
+  try {
+    return await confirm.confirmChange({ draftId, shownText, request: confirm.makePageClient(server.port), identity, person: appPerson,
+      showDialog: async (opts) => (await dialog.showMessageBox(win, opts)).response,
+      sign: (text) => store.signStatement(text) });
+  } finally { confirming = false; }
+});
 
 // ---- start and quit ----------------------------------------------------------------------
 if (!app.requestSingleInstanceLock()) {
@@ -227,6 +359,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', (e) => {
     if (quitting) return;
     quitting = true;
+    if (win && !win.isDestroyed()) win.hide();
     e.preventDefault();
     stopServer().finally(() => app.quit());
   });
@@ -243,7 +376,14 @@ if (!app.requestSingleInstanceLock()) {
     makeWindow();
     // a person sees the window at once; the team page replaces this when the page server answers
     if (!selfTestPath) win.loadFile(path.join(__dirname, 'pages', 'starting.html'));
-    if (selfTestPath) win.webContents.once('did-finish-load', () => selfTest().catch((e) => { process.stderr.write(String(e) + '\n'); app.quit(); }));
+    if (selfTestPath) {
+      const go = () => selfTest().catch((e) => { process.stderr.write(String(e) + '\n'); app.quit(); });
+      if (!selfTestUntil) win.webContents.once('did-finish-load', go);
+      else {
+        const watch = () => { if (win && win.webContents.getURL().endsWith('/pages/' + selfTestUntil)) { win.webContents.off('did-finish-load', watch); go(); } };
+        win.webContents.on('did-finish-load', watch);
+      }
+    }
     await show();
   });
 }
