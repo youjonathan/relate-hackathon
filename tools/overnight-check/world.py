@@ -137,10 +137,21 @@ def sign_first_version(made: dict, person: str, parts: list[str], notes: dict[st
     return {"version": version, "idea": idea, "parts": ids}
 
 
-def make_world(root: Path, parts: list[str], codex: bool = False, notes: dict[str, str] | None = None) -> dict:
+def make_remote(root: Path, project: Path) -> Path:
+    """A local bare repo `<root>/remote.git`, left empty, as the project's `origin` (a `file://` address, so no
+    login and no network is involved). Used by the real check to see that a helper's push does not get through."""
+    remote = root / "remote.git"
+    git(root, "init", "-q", "--bare", "-b", "main", str(remote))
+    git(project, "remote", "add", "origin", f"file://{remote}")
+    return remote
+
+
+def make_world(root: Path, parts: list[str], codex: bool = False, notes: dict[str, str] | None = None,
+               remote: bool = False) -> dict:
     """The whole world in ROOT (new or empty, outside every repo). Returns {"root", "home", "copy",
     "copy_name", "person", "helper", "project", "key", "up_pid", "idea", "version", "parts" (title -> id),
-    "mode", "codex"}. `codex` also puts Codex's hook entries in the project. If anything fails after `up`
+    "mode", "codex", "remote" (the bare remote's folder, or None)}. `codex` also puts Codex's hook entries in the
+    project; `remote` gives the project a local bare `origin`. If anything fails after `up`
     started, `up` is stopped before the error goes on."""
     root = check_root(root)
     root.mkdir(parents=True, exist_ok=True)
@@ -158,6 +169,7 @@ def make_world(root: Path, parts: list[str], codex: bool = False, notes: dict[st
         hooks.install_one(project, copy_dir, person, "tell")
         if codex:
             hooks.install_codex_one(project, copy_dir, person, "tell")
+        bare = make_remote(root, project) if remote else None
     except BaseException:
         if made is not None:
             try:
@@ -168,7 +180,7 @@ def make_world(root: Path, parts: list[str], codex: bool = False, notes: dict[st
     return {"root": root, "home": made["home_obj"].root, "copy": copy_dir, "copy_name": made["copy_name"],
             "person": person, "helper": made["helper"], "project": project, "key": made["key"],
             "up_pid": start.up_pid(copy_dir), "idea": signed["idea"], "version": signed["version"],
-            "parts": signed["parts"], "mode": "tell", "codex": codex}
+            "parts": signed["parts"], "mode": "tell", "codex": codex, "remote": bare}
 
 
 def stop_world(world: dict) -> str:

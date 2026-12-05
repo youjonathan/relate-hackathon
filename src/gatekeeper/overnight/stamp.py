@@ -24,10 +24,19 @@ def stamp() -> str:
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
 
 
+def token_in_environment() -> str | None:
+    """The Claude token this process holds, when it is a real one (20 characters or more)."""
+    value = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or ""
+    return value if len(value) >= 20 else None
+
+
 def pump(source, path: str) -> None:
+    token = token_in_environment()
     with open(path, "a", encoding="utf-8", errors="replace") as out:
         for raw in iter(source.readline, b""):
             line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            if token:
+                line = line.replace(token, "[token]")
             out.write(f"{stamp()}\t{line}\n")
             out.flush()
 
