@@ -15,6 +15,7 @@ Rules for notes:
 - Be strict and specific. If the scoring lines are not signed, say so and do nothing else.
 - Never count work that is only described as work that exists.
 - A note that names a person is added with --about-people (it is then kept on this laptop only).
+- A fact and a question never name a person (a judge, a rival entry's maker, anyone): they are recorded for the whole team and nothing can keep a name out of them. Write "a rival entry", "the panel" or "the team" instead.
 - Your closing line is where checks, facts and questions go; the runner checks each one and drops what is not valid: a check for a line that is not tagged checkable, a number outside the line's points, a check with no found or no proof, a fact for a line that is not mixed, and a question for a checkable line.
 {{NOTE_USAGE}}
 

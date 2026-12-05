@@ -145,7 +145,7 @@ def refusal_of(world, *args):
 def test_the_crew_block_has_the_contracts_shape_and_crews_own_defaults(world, ups, page):
     ready(world, ups)
     r = page().research()
-    assert r["crew"] == {"can_start": True, "why_not": None, "dropped": [],
+    assert r["crew"] == {"can_start": True, "why_not": None, "dropped": [], "last_error": None,
                          "defaults": {"minutes": crew.DEFAULT_MINUTES, "cap_usd": crew.DEFAULT_CAP_USD, "rounds": crew.DEFAULT_ROUNDS,
                                       "saturation": crew.SATURATION_ROUNDS, "model": crew.DEFAULT_MODEL},
                          "jobs": ["rules", "field", "problem", "review-1", "review-2", "judge"]}
@@ -240,6 +240,11 @@ def test_a_start_the_runner_refuses_answers_202_at_once_and_writes_nothing_and_a
     why = refusal_of(world, "--claude", "/nonexistent/claude")
     wait_for(lambda: not crew.command_of(answer["pid"]), "the runner to give up")
     assert why in next((world.tmp / "crew").glob("runner-*.log")).read_text()
+    # the dead runner's refusal is the crew block's `last_error`; the screen shows it in place of "The crew has started."
+    crew_block = p.research()["crew"]
+    assert crew_block["last_error"] == why, crew_block
+    shown = screen_text(crew_screen(p.research(), [])["screen"])
+    assert why in shown and "The crew has started." not in shown
     nobody = page(person=None)
     status, answer = nobody.call("POST", "/api/research/crew", {})
     assert status == 422 and "--person" in answer["reason"]
@@ -287,6 +292,7 @@ def test_a_run_through_the_routes_is_read_while_it_runs_and_then_as_a_report(wor
         assert all(c["done"] for c in by["rules"]["checklist"]) and not any(c["done"] for c in by["field"]["checklist"])
         assert set(by["field"]["checklist"][0]) == {"item", "done"}
         assert live["crew"]["can_start"] is False and "already running" in live["crew"]["why_not"]
+        assert live["crew"]["last_error"] is None   # this start made a run
         # a second start while it runs
         status, again = p.call("POST", "/api/research/crew", {})
         assert status == 409 and "already running" in again["reason"]
@@ -378,3 +384,28 @@ def test_stop_never_stops_a_process_that_is_not_this_copys_runner(world, ups, pa
     finally:
         other.kill()
         other.wait()
+
+
+def test_last_error_is_null_while_the_runner_still_starts_and_for_a_start_that_made_a_run(world, tmp_path):
+    runs = world.tmp / "crew"
+    runs.mkdir(parents=True, exist_ok=True)
+    copy = world.laptop
+    older = runs / "runner-20260101-000001-1.log"
+    older.write_text("error: the old refusal\n")
+    assert crewwrites.last_error(copy) == "the old refusal"             # a start from the command line that died
+    newer = runs / "runner-20260101-000002-1.log"
+    newer.write_text("crew run researchrun-x: 6 jobs (rules); folder /x\n")
+    os.utime(newer, (time.time() + 5, time.time() + 5))
+    assert crewwrites.last_error(copy) is None                          # the newest start made a run
+    third = runs / "runner-20260101-000003-1.log"
+    third.write_text("")
+    third.with_name(third.name + ".pid").write_text("999999")
+    os.utime(third, (time.time() + 10, time.time() + 10))
+    assert crewwrites.last_error(copy) == "The crew's runner stopped before it started a run."   # gone with nothing said
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "gatekeeper crew"])
+    try:
+        third.with_name(third.name + ".pid").write_text(str(sleeper.pid))
+        assert crewwrites.last_error(copy) is None                      # still starting
+    finally:
+        sleeper.kill()
+        sleeper.wait()

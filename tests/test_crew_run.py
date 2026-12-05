@@ -225,8 +225,8 @@ def test_a_rounds_calls_are_given_in_total_no_more_than_the_cap_and_the_editor_g
     one_report(world, "usage cap")
     budgets = [float(c["argv"][c["argv"].index("--max-budget-usd") + 1]) for c in starts(world) if c["job"] != "editor"]
     assert len(budgets) == 6 and sum(budgets) <= 0.5 and min(budgets) >= 0.01
-    [editor] = starts(world, "editor")
-    assert float(editor["argv"][editor["argv"].index("--max-budget-usd") + 1]) == 0.01  # nothing was left: the least a call gets
+    assert starts(world, "editor") == []  # the calls reported more than the cap: nothing was left, so no editor runs
+    assert "No summary: the cap was used up." in reports(world)[0]["text"]
 
 
 def test_no_round_starts_when_the_cap_cannot_give_every_job_a_cent(world, ups):
@@ -291,6 +291,35 @@ def test_the_usage_cap_stops_the_run_and_the_jobs_still_working(world, ups):
     one_report(world, "usage cap")
     assert state(world)["cost_usd"] >= 5 and state(world)["jobs"]["judge"]["status"] == "stopped"
     stopped(world)
+
+
+def test_jobs_stopped_by_the_time_box_count_their_whole_share_so_the_cap_is_never_passed_and_the_editor_is_skipped(world, ups):
+    ready(world, ups)
+    script = {"jobs": {"problem": {"default": {"sleep": 60}}, "field": {"default": {"sleep": 60}}}}
+    run_ok(world, script, "--jobs", "problem,field", "--minutes", "0.1", "--cap-usd", "2")
+    one_report(world, "time box")
+    st = state(world)
+    # two stopped calls, each allowed a dollar: a dollar each, not a twentieth (0.10) each
+    assert st["jobs"]["problem"]["cost_usd"] == 1.0 and st["jobs"]["field"]["cost_usd"] == 1.0 and st["cost_usd"] == 2.0
+    assert starts(world, "editor") == []
+    [report] = reports(world)
+    assert "It found 0 notes, 0 checks and 0 cards." in report["text"] and "No summary: the cap was used up." in report["text"]
+    assert "time box" in report["text"]
+    stopped(world)
+
+
+def test_a_call_with_a_real_cost_counts_that_figure_and_a_stopped_one_its_share_then_the_editor_is_skipped(world, ups):
+    ready(world, ups)
+    script = {"jobs": {"rules": {"default": {"done": "all", "cost": 3}}, "field": {"default": {"done": "all", "cost": 3}},
+                       "problem": {"default": {"done": "all", "cost": 3}}, "judge": {"default": {"sleep": 60}}}}
+    run_ok(world, script, "--jobs", "rules,field,problem,judge", "--cap-usd", "5")
+    one_report(world, "usage cap")
+    st = state(world)
+    assert st["jobs"]["rules"]["cost_usd"] == 3.0 and st["jobs"]["judge"]["cost_usd"] == 1.25  # 5 dollars over 4 jobs
+    assert st["cost_usd"] == 10.25
+    assert starts(world, "editor") == []
+    [report] = reports(world)
+    assert report["text"].startswith("The crew stopped (usage cap). It found 0 notes") and "No summary: the cap was used up." in report["text"]
 
 
 def test_saturation_stops_after_two_rounds_in_a_row_with_no_new_link(world, ups):
@@ -382,3 +411,15 @@ def test_detach_starts_the_runner_in_the_background_and_prints_its_pid(world, up
     assert state(world)["pid"] == pid
     status = crew_cli(world, "--status").stdout
     assert "ended, stopped by checklists done" in status and "Report: researchreport-" in status and "problem: done (round 1), checklist 2 of 2" in status
+
+
+def test_the_editor_gets_only_what_is_left_of_the_cap(world, ups):
+    ready(world, ups)
+    script = {"jobs": {"problem": {"default": {**ALL_DONE, "cost": 1.5, "notes": [note("A voice", supports=[IDEA])]}}},
+              "editor": {"text": "All good.", "valid": 0}}
+    run_ok(world, script, "--jobs", "problem", "--cap-usd", "2")
+    [report] = reports(world)
+    [editor] = starts(world, "editor")
+    argv = editor["argv"]
+    assert argv[argv.index("--max-budget-usd") + 1] == "0.50", argv
+    assert "All good." in report["text"] and "No summary" not in report["text"]

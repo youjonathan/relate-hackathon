@@ -337,7 +337,8 @@ def valid_mark(m, ctx: dict) -> dict | None:
     return {"thing": m["thing"], "target": m["target"], "why": why[:WHY_MAX]} if ok else None
 
 
-def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: str, judged: dict | None = None) -> dict:
+def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: str, judged: dict | None = None,
+                 capped: bool = False) -> dict:
     """What the report holds, from the editor's object: `{"text", "suggestions", "marks"}` where the two
     lists are JSON texts, every id checked. What does not check out is dropped and counted in the
     text's last line. `editor` is None when the editor gave nothing usable. `judged` is `Runner.write_judged`'s
@@ -365,7 +366,12 @@ def build_report(editor, ctx: dict, notes: dict, judge_marks: list, stopped_by: 
     dropped += lost
     kept_s, kept_m = len(json.loads(suggestions_json)), len(json.loads(marks_json))
     body = clean(obj.get("text")) if isinstance(obj.get("text"), str) else ""
-    if not body:
+    if capped:  # no editor ran: the runner's own counts, never an AI summary
+        n_checks, n_cards = (len(judged["checked"]), len(judged["waiting"])) if judged else (0, 0)
+        counts = ", ".join(f"{n} {word}{'s' if n != 1 else ''}" for n, word in ((len(notes), "note"), (n_checks, "check")))
+        body = (f"The crew stopped ({stopped_by}). It found {counts} and {n_cards} card{'s' if n_cards != 1 else ''}. "
+                "No summary: the cap was used up.")
+    elif not body:
         body = f"The crew stopped ({stopped_by}). The editor gave no report, so this is the runner's note: read the notes."
     last = (f"Checked by the runner: {kept_s} suggestion{'s' if kept_s != 1 else ''} and {kept_m} "
             f"mark{'s' if kept_m != 1 else ''} kept; {dropped} dropped (an id not in this run, or not valid).")
@@ -740,6 +746,7 @@ class Job:
         self.session = str(uuid.uuid4())
         self.done = [False] * len(checklist)
         self.status, self.round, self.fails, self.cost = "waiting", 0, 0, 0.0
+        self.budget = 0.0                     # what the job's current call was allowed to spend
         self.call: Call | None = None
         self.marks: list = []
         self.checks: list = []                # what the judge's closing lines said, in order (`Runner.write_judged` checks each)
@@ -859,9 +866,12 @@ class Runner:
         self.state.update(fill)
 
     # -- one call of one job
-    def count_cost(self, j: Job, call: Call) -> None:
+    def count_cost(self, j: Job, call: Call, stopped: bool = False) -> None:
+        """A call with a real `total_cost_usd` counts that figure; a call stopped by the time box, the cap or a person
+        counts its whole allowed share (what it could have spent); any other call without a figure counts a twentieth."""
         cost = call.cost()
-        cost = cost if cost is not None else self.rules["cap_usd"] / 20
+        if cost is None:
+            cost = j.budget if stopped else self.rules["cap_usd"] / 20
         j.cost += cost
         self.cost += cost
         if self.cost >= self.rules["cap_usd"]:
@@ -869,6 +879,7 @@ class Runner:
 
     def start_call(self, j: Job, budget: float) -> None:
         j.round += 1
+        j.budget = budget
         titles = [n["title"] for n in self.notes.values() if n["adder"] == hooks.agent_item_id(self.plan["name"], j.session)]
         prompt = render_prompt(j.name, j.round, self.rules["rounds"], self.ctx, self.pages_for(j), j.checklist, j.done, titles)
         (self.dir / j.name / "prompts").mkdir(exist_ok=True)
@@ -884,7 +895,7 @@ class Runner:
 
     def end_call(self, j: Job, stopped: bool) -> None:
         call = j.call
-        self.count_cost(j, call)
+        self.count_cost(j, call, stopped)
         said = final_json(call.text())
         if stopped:
             j.status = "stopped"
@@ -1060,12 +1071,15 @@ class Runner:
         prompt = (PROMPTS / "editor.md").read_text(encoding="utf-8").replace("{{STOPPED}}", str(self.reason)).replace(
             "{{INPUT_FILE}}", str(input_path))
         prompt = f"Job: editor\nRound: 1 of 1\n\n{prompt}"
-        left = max(self.rules["cap_usd"] - self.cost, MIN_CALL_USD)
+        left = round(self.rules["cap_usd"] - self.cost, 4)
+        capped = left < MIN_CALL_USD  # nothing (or under a cent) is left: the runner writes the report itself
         argv = tools_argv(self.opts["claude"], prompt, model=self.rules["model"], session="", resume=False, budget=left, read_only=True)
         call = Call(argv, input_path.parent, input_path.parent / "transcript.jsonl", input_path.parent / "stderr")
         editor, stops_before = None, self.stops
         limit = time.monotonic() + self.opts.get("editor_seconds", EDITOR_SECONDS)
         try:
+            if capped:
+                raise OSError("the cap was used up")
             call.start()
             while not call.finished():
                 if self.stops > stops_before:
@@ -1078,11 +1092,11 @@ class Runner:
                 stop_processes([call.proc], KILL_AFTER)
             elif call.thread:
                 call.thread.join(timeout=5)
-            self.count_cost_only(call)
+            self.count_cost_only(call, left)
             editor = object_in(call.text())
         except OSError:
             editor = None
-        report = build_report(editor, self.ctx, notes, judge_marks, str(self.reason), judged)
+        report = build_report(editor, self.ctx, notes, judge_marks, str(self.reason), judged, capped=capped)
         (self.dir / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
         report_id = actions.new_item_id("ResearchReport", self.plan["name"])
         self.submit({"action": "add_item", "kind": "ResearchReport", "item_id": report_id,
@@ -1091,9 +1105,10 @@ class Runner:
         self.submit({"action": "add_link", "link": "REPORTS_ON", "from_id": report_id, "to_id": self.run_id}, "REPORTS_ON link of the report")
         return report_id
 
-    def count_cost_only(self, call: Call) -> None:
+    def count_cost_only(self, call: Call, share: float) -> None:
+        """The editor's call: its reported figure, else the whole of what it was allowed (`share`)."""
         cost = call.cost()
-        self.cost += cost if cost is not None else self.rules["cap_usd"] / 20
+        self.cost += cost if cost is not None else share
 
     def run(self) -> int:
         self.write_run()
