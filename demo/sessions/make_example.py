@@ -293,12 +293,12 @@ ENTRY_NOTES = [
      "knowing in a second held only on one Mac, and that a helper's pause can be walked round with a shell command.",
      ENTRY_REVIEW.format("first hostile review"), SHA_REVIEW1, [("CONCERNS", LINE2)]),
     ("e-review2-relate", "priya-claude-2", "This entry: a second hostile review said Relate sits beside the decisions",
-     ABOUT + "It found the signed log decides and Relate only shows the answers, few of Relate's own features are used and a "
+     ABOUT + "It found the log of records decides and Relate only shows the answers, few of Relate's own features are used and a "
      "judge has nothing to click; it said the strongest entries make the check itself a query.",
      ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, [("CONCERNS", LINE1)]),
     ("e-review2-shape", "priya-claude-2", "This entry: the same review said its idea has the gallery's most common shape",
      ABOUT + "It said \"what breaks if this changes\" is the gallery's most common idea, and named the one distinct part: "
-     "which work was built before and after each helper heard a change, which only this entry's signed records can answer.",
+     "which work was built before and after each helper heard a change, which only this entry's own records can answer.",
      ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, [("CONCERNS", LINE5)]),
     ("e-review2-scope", "priya-claude-2", "This entry: the same review said there were too many pieces for the days left",
      ABOUT + "It counted fourteen build pieces in six days, none used by a person before the freeze, and said the video "

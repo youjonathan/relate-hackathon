@@ -109,7 +109,7 @@ def test_the_demo_story_is_in_the_saved_example_and_signed_by_maya():
     records = [json.loads(l) for l in (ROOT / "demo/sessions/example/records/maya.jsonl").read_text().splitlines()]
     people = [r for r in records if r["action"]["action"] == "person_statement"]
     assert [r["at"] for r in people] == ["2026-11-28T10:58:00Z", "2026-11-28T11:20:00Z", "2026-11-28T11:22:30Z",
-                                         "2026-11-28T11:24:10Z", "2026-11-28T11:28:00Z"]
+                                         "2026-11-28T11:24:10Z", "2026-11-28T11:28:00Z", "2026-11-28T11:29:00Z"]
     event, answers = (json.loads(people[i]["action"]["statement"]) for i in (0, 4))
     assert event["what"] == "event" and event["name"] == "Relate by Neo4j Hackathon"
     assert event["deadline"] == "2026-12-12T02:00:00Z" and event["deadline_words"] == "Dec 11, 2026 @ 6:00pm PST"
@@ -175,9 +175,9 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 134 of 134 saved records")
-    assert head.count("\n") == 134 and "accepted" in head
-    assert "134 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 230 of 230 saved records")
+    assert head.count("\n") == 230 and "accepted" in head
+    assert "230 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
 
@@ -185,8 +185,8 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
 def test_try_with_a_stretch_pace_ends_on_the_event_story():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 134 of 134")[0].splitlines()
-    assert [r for r in records if r.startswith("11:08:00  theo")] and records[-1].startswith("11:28:00  maya")
+    records = paced.stdout.partition("Played 230 of 230")[0].splitlines()
+    assert [r for r in records if r.startswith("11:08:00  theo")] and records[-1].startswith("11:29:00  maya")
     assert all("accepted" in r for r in records)
 
 
@@ -218,15 +218,15 @@ def test_the_said_back_section_cleans_a_line_and_prints_nobody_only_for_a_copy_w
 
 
 def test_try_with_an_event_and_no_answers_list_says_nothing_answers_each_line(tmp_path, monkeypatch, capsys):
-    """A small copy of the saved example without its last record (maya's answers list): `./try` must not crash."""
+    """A small copy of the saved example without its last two records (maya's answers list and her judgment): `./try` must not crash."""
     import shutil
     from gatekeeper import trycmd
     small = tmp_path / "example"
     shutil.copytree(ROOT / "demo" / "sessions" / "example", small)
     maya = small / "records" / "maya.jsonl"
     lines = maya.read_text().splitlines()
-    assert '"person_statement"' in lines[-1]
-    maya.write_text("\n".join(lines[:-1]) + "\n")
+    assert '"person_statement"' in lines[-1] and '"person_statement"' in lines[-2]
+    maya.write_text("\n".join(lines[:-2]) + "\n")
     monkeypatch.setattr(trycmd, "EXAMPLE", small)
     out = "\n".join(trycmd.run([]))
     event = out.partition("\nEVENT (Relate by Neo4j Hackathon)")[2].partition("\nRESEARCH")[0]
