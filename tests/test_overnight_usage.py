@@ -50,7 +50,6 @@ class Readings(unittest.TestCase):
         self.assertEqual(got[0]["window"], "seven_day")
         self.assertEqual(got[0]["status"], "allowed_warning")
         self.assertEqual(got[0]["at"], "2026-12-05T18:04:12.250Z")
-        self.assertEqual(got[0]["resets_at"], "2026-12-05T21:00:00Z"[:0] + got[0]["resets_at"])
         self.assertTrue(got[0]["resets_at"].endswith("Z"))
 
     def test_rejected_event_and_result(self):
