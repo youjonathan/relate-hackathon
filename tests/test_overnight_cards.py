@@ -44,7 +44,30 @@ class FromClaude(unittest.TestCase):
             self.assertEqual(len(got[0]["call"]), 120)
 
 
+class FromClaudeWhole(unittest.TestCase):
+    def test_needs_line_in_a_middle_message_and_a_refused_result_with_no_result_line(self):
+        got = cards.from_claude(FIX / "claude-stopped.txt", PART, 2)
+        self.assertEqual(sorted(c["source"] for c in got), ["helper-asked", "refused-call"])
+        refused = [c for c in got if c["source"] == "refused-call"][0]
+        self.assertEqual(refused["call"], "git push origin overnight/x/drag")
+        self.assertEqual(refused["why_person"], PERSON_LIST[8])
+        asked = [c for c in got if c["source"] == "helper-asked"][0]
+        self.assertEqual(asked["question"], "Which colour is the handle?")
+
+    def test_the_same_call_in_both_places_is_one_card(self):
+        got = cards.from_claude(FIX / "claude-denied-twice.txt", PART, 2)
+        self.assertEqual([c["source"] for c in got].count("refused-call"), 1)
+
+    def test_a_failed_call_that_was_not_refused_is_no_card(self):
+        got = cards.from_claude(FIX / "claude-stopped.txt", PART, 2)
+        self.assertFalse(any("npm test" in (c["call"] or "") for c in got))
+
+
 class FromCodex(unittest.TestCase):
+    def test_needs_line_in_an_early_message(self):
+        got = cards.from_codex(FIX / "codex-early-needs.txt", PART, 3)
+        self.assertEqual([c["question"] for c in got], ["Which name goes on the poster?"])
+
     def test_refusals_and_needs_line(self):
         got = cards.from_codex(FIX / "codex-refused.txt", PART, 3)
         self.assertEqual([c["source"] for c in got], ["refused-call", "refused-call", "helper-asked"])

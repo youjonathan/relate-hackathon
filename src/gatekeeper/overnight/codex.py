@@ -16,6 +16,7 @@ from gatekeeper import hooks
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
 from . import procs, prompt
+from .cards import _unwrap as cards_unwrap
 from .layout import HelperContext, HelperPaths, Kit, log, read_json, utc_now, write_json
 
 EXTRA_ENV = {"DO_NOT_TRACK": "1", "RELATE_NO_BROWSER": "1"}
@@ -61,7 +62,7 @@ def verify_hooks(kit: Kit, worktree: Path) -> tuple[bool, str]:
     Two forms are accepted. Shared: the six entries `install --shared --codex` writes, `.relate-hook`
     byte for byte the launcher's text, and a kit file for this clone naming this kit's copy. Local: the
     six entries `install --codex` writes, whose command lines name this kit's copy, mode and person.
-    Anything else in the file, a changed entry, a missing one, or a Codex config that mentions hooks
+    Anything else in the file, a changed entry, a missing one, or a project Codex config of its own
     means no Codex helper: the hook-trust bypass would run it too."""
     worktree = Path(worktree)
     path = worktree / hooks.CODEX_SETTINGS
@@ -103,12 +104,8 @@ def verify_hooks(kit: Kit, worktree: Path) -> tuple[bool, str]:
                     or not _local_command_ok(handler["command"], kit)):
                 return False, f".codex/hooks.json holds an entry that is not the kit's ({event}), so no Codex helper"
         form = "local"
-    config = worktree / ".codex" / "config.toml"
-    try:
-        if config.is_file() and "hook" in config.read_text(encoding="utf-8", errors="replace").lower():
-            return False, ".codex/config.toml in the worktree mentions hooks, so no Codex helper"
-    except OSError:
-        return False, ".codex/config.toml cannot be read, so no Codex helper"
+    if (worktree / ".codex" / "config.toml").exists():  # the folder is trusted inline: it could undo the sandbox
+        return False, "this project has its own .codex/config.toml, which the run does not trust overnight"
     return True, f"the worktree's Codex hooks are exactly the kit's ({form} form)"
 
 
@@ -136,6 +133,7 @@ def build_argv(codex_cmd: str, prompt: str, worktree: Path, model: str | None,
         argv = shlex.split(codex_cmd) or ["codex"]
     argv += ["exec", "--json", "-s", "workspace-write", "-C", here,
              "--ignore-user-config", "-c", "check_for_update_on_startup=false",
+             "-c", "sandbox_workspace_write.network_access=false",
              "-c", "projects={" + _toml_string(here) + "={trust_level=\"trusted\"}}",
              "--dangerously-bypass-hook-trust", "--disable", "plugins"]  # no plugin: its hooks would be trusted too
     if model:
@@ -199,7 +197,8 @@ def start_with(ctx: HelperContext, model: str | None = None, extra: list[str] | 
               "end_reason": None, "exit_code": None, "argv": [], "wip_commit": None, "merge": None}
 
     def refuse(line: str) -> dict:
-        record.update(end_reason="claim-missing", ended_at=utc_now())
+        # `claim_line` carries the reason the summary shows as "did not start: <why>"
+        record.update(end_reason="claim-missing", ended_at=utc_now(), claim_line=f"did not start: {line}")
         write_json(paths.record, record)
         log(ctx.run, f"helper {ctx.n:02d} ({part['title']}): not started: {line}")
         return record
@@ -241,6 +240,24 @@ def _agent_took(copy: Path, session: str, part_id: str) -> bool:
     return bool(found)
 
 
+def _worked_unclaimed(paths: HelperPaths, ctx: HelperContext, record: dict) -> bool:
+    """Whether an `item.completed` of a command execution (other than the claim command itself) or a
+    file change has finished in the stream."""
+    claim = claim_text(ctx.kit, record.get("part") or ctx.part)
+    for event in _events(paths.stream):
+        item = event.get("item")
+        if event.get("type") != "item.completed" or not isinstance(item, dict):
+            continue
+        if item.get("type") == "file_change":
+            return True
+        if item.get("type") == "command_execution":
+            command = cards_unwrap(item.get("command"))
+            if (claim and claim in command) or hooks.helper_form(command):
+                continue
+            return True
+    return False
+
+
 def claim_seen(ctx: HelperContext, record: dict) -> tuple[bool | None, str]:
     """Whether a Work for the helper's thread serves the part: (True, line), (False, line), or
     (None, line) while it is not yet known. Reads the thread id from the stream's `thread.started`
@@ -259,6 +276,8 @@ def claim_seen(ctx: HelperContext, record: dict) -> tuple[bool | None, str]:
         return None, f"the graph could not be read yet: {e}"
     if taken:
         return True, "the helper recorded a task that serves its part"
+    if _worked_unclaimed(paths, ctx, record):
+        return False, "the helper ran a command or changed a file with no task recorded for its part"
     done = any(e.get("type") in EVENTS_DONE for e in _events(paths.stream)) or paths.exit.is_file()
     if done:
         return False, "the helper's first turn ended with no task recorded for its part"

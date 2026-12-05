@@ -74,27 +74,77 @@ def _refused_card(part: dict, n: int, command: str, evidence: str, at: str | Non
     return _card(part, n, question, evidence, why_for(command), "refused-call", shown, at)
 
 
+# The text Claude Code gives back for a call it refused for want of permission (headless, no one to
+# ask). No real example was seen; these are the documented forms: "Claude requested permissions to use
+# Bash, but you haven't granted it yet.", "Permission to use Bash has been denied.", "Permission denied:
+# ...", "... requires approval".
+_DENIED_TEXT = re.compile(r"requested permissions? to use|haven.t granted it|permission to use .{0,60}?(?:has been )?denied|"
+                          r"permission denied|requires? (?:approval|permission)|not allowed to use|was denied", re.IGNORECASE)
+
+
+def _blocks(message) -> list[dict]:
+    content = message.get("content") if isinstance(message, dict) else None
+    return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
+
+
+def _result_text(block: dict) -> str:
+    content = block.get("content")
+    if isinstance(content, list):
+        content = " ".join(str(b.get("text") or "") for b in content if isinstance(b, dict))
+    return str(content or "")
+
+
+def _denial_command(tool: str, given: dict) -> str:
+    return str(given.get("command") or " ".join(
+        [tool] + [str(v) for v in given.values() if isinstance(v, (str, int))][:1]))
+
+
 def from_claude(stream: Path, part: dict, n: int) -> list[dict]:
-    """Cards (the `cards/<id>.json` shape in layout) from a Claude helper's stream: each refused call
-    (the final `result` line's `permission_denials`, entries of `tool_name`, `tool_use_id`, `tool_input`)
-    and each NEEDS A PERSON line of its text. The command is shown, never run. Real runs so far had
-    no denial (the list was empty), so the entry shape is Claude Code's documented one: best effort."""
-    result, stamp = None, None
+    """Cards (the `cards/<id>.json` shape in layout) from the whole of a Claude helper's stream, so a
+    helper the run stopped (no `result` line) still gives its cards: every NEEDS A PERSON line of every
+    assistant message's text blocks, and every refused call. A refused call is read from two places,
+    counted once by its `tool_use_id`: a `user` message's `tool_result` block with `is_error` true and a
+    permission-denied text (matched to its `tool_use` block in an earlier assistant message for the
+    command), and the final `result` line's `permission_denials` (entries of `tool_name`, `tool_use_id`,
+    `tool_input`). Best effort: real runs so far had no denial, so both shapes are Claude Code's
+    documented ones and the denied text is matched on its documented wordings. A call a hook blocked is
+    not a card. The command is shown, never run."""
+    uses: dict[str, tuple[str, dict]] = {}
+    refused: dict[str, dict] = {}
+    asked: list[dict] = []
+    result_text = ""
     for when, obj in _stream_objects(stream):
-        if obj.get("type") == "result":
-            result, stamp = obj, when
-    if result is None:
-        return []
-    cards = []
-    for denial in result.get("permission_denials") or []:
-        if not isinstance(denial, dict):
-            continue
-        tool = str(denial.get("tool_name") or "a tool")
-        given = denial.get("tool_input") if isinstance(denial.get("tool_input"), dict) else {}
-        command = given.get("command") or " ".join(
-            [tool] + [str(v) for v in given.values() if isinstance(v, (str, int))][:1])
-        cards.append(_refused_card(part, n, str(command), f"{tool} {json.dumps(given, sort_keys=True)}", stamp))
-    cards += from_final_text(str(result.get("result") or ""), part, n)
+        kind = obj.get("type")
+        if kind == "assistant":
+            for block in _blocks(obj.get("message")):
+                if block.get("type") == "tool_use" and block.get("id"):
+                    given = block.get("input") if isinstance(block.get("input"), dict) else {}
+                    uses[str(block["id"])] = (str(block.get("name") or "a tool"), given)
+                elif block.get("type") == "text":
+                    asked += from_final_text(str(block.get("text") or ""), part, n)
+        elif kind == "user":
+            for block in _blocks(obj.get("message")):
+                if (block.get("type") == "tool_result" and block.get("is_error") is True
+                        and _DENIED_TEXT.search(_result_text(block))):
+                    tid = str(block.get("tool_use_id") or "")
+                    tool, given = uses.get(tid, ("a tool", {}))
+                    key = tid or f"line-{len(refused)}"
+                    refused.setdefault(key, _refused_card(
+                        part, n, _denial_command(tool, given),
+                        f"{tool} {json.dumps(given, sort_keys=True)}: {_result_text(block)}", when))
+        elif kind == "result":
+            result_text = str(obj.get("result") or "")
+            for i, denial in enumerate(obj.get("permission_denials") or []):
+                if not isinstance(denial, dict):
+                    continue
+                tool = str(denial.get("tool_name") or "a tool")
+                given = denial.get("tool_input") if isinstance(denial.get("tool_input"), dict) else {}
+                key = str(denial.get("tool_use_id") or f"denial-{i}")
+                refused.setdefault(key, _refused_card(
+                    part, n, _denial_command(tool, given), f"{tool} {json.dumps(given, sort_keys=True)}", when))
+    cards = list(refused.values()) + asked
+    if result_text:
+        cards += from_final_text(result_text, part, n)  # the same line as in a message: one card in `save`
     return cards
 
 
@@ -111,18 +161,18 @@ def _unwrap(command: str) -> str:
 
 
 def from_codex(stream: Path, part: dict, n: int) -> list[dict]:
-    """Cards from a Codex helper's stream: each command the sandbox refused and each NEEDS A PERSON line
-    of its last agent message. Best effort: no real refusal was seen. A refused command is a finished
+    """Cards from a Codex helper's whole stream: each command the sandbox refused and each NEEDS A PERSON
+    line of every agent message (a question asked mid-run is kept). Best effort: no real refusal was seen. A refused command is a finished
     `command_execution` item whose status is `declined` or `rejected`, or whose status is `failed` and
     whose output says the sandbox stopped it (operation not permitted, permission denied, read-only
     file system, no network). Real failed commands that only returned an error (exit 1) are not cards."""
-    cards, last_message = [], ""
+    cards, asked = [], []
     for when, obj in _stream_objects(stream):
         item = obj.get("item") if isinstance(obj.get("item"), dict) else None
         if not item or obj.get("type") != "item.completed":
             continue
         if item.get("type") == "agent_message":
-            last_message = str(item.get("text") or "")
+            asked += from_final_text(str(item.get("text") or ""), part, n)
         elif item.get("type") == "command_execution":
             status = str(item.get("status") or "")
             output = str(item.get("aggregated_output") or "")
@@ -130,7 +180,7 @@ def from_codex(stream: Path, part: dict, n: int) -> list[dict]:
                     status == "failed" and _REFUSED_OUTPUT.search(output)):
                 evidence = f"command {status}, exit {item.get('exit_code')}: {output}"
                 cards.append(_refused_card(part, n, _unwrap(item.get("command")), evidence, when))
-    return cards + from_final_text(last_message, part, n)
+    return cards + asked
 
 
 def from_final_text(text: str, part: dict, n: int) -> list[dict]:
