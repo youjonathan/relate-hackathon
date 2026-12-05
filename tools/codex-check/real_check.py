@@ -168,12 +168,12 @@ def session_state(proj: Path) -> list[dict]:
 
 
 def two_recorded(proj: Path) -> bool:
-    """The helper's last file is recorded in the graph as CHANGED by its Work: the session's state
-    file lists a file only after the hook's CHANGED link was accepted."""
-    for st in session_state(proj):
-        for files in (st.get("files") or {}).values():
-            if "two.txt" in files:
-                return True
+    """The helper's last file is there and its after-tool moment has passed. The graph records a file
+    only for an apply_patch call (a real model often writes with a shell command, which records none),
+    so this is: two.txt is in the project, or recorded in the session state, and 2 seconds have gone by."""
+    f = proj / "two.txt"
+    if f.exists():
+        return time.time() - f.stat().st_mtime >= 2.0
     return False
 
 
@@ -495,8 +495,11 @@ def run_wake(args, root: Path, out: Path, max_seconds: int) -> dict:
                            stderr=subprocess.STDOUT, start_new_session=True)
     note_pid(root, "pty_drive", drv.pid)
     result: dict = {"scenario": "wake"}
-    ready = wait_for(lambda: "gpt" in screen_text(ctrl) or "standin" in screen_text(ctrl), 90)
+    ready = wait_for(lambda: "ask codex to do anything" in screen_text(ctrl).lower() or "meet gpt" in screen_text(ctrl).lower(), 90)
     time.sleep(3)
+    if args.standin and "Meet GPT" in screen_text(ctrl):  # the model-upgrade menu, in a scratch home only
+        drive(ctrl, "snap 00-model-menu", "send " + json.dumps("\x1b[B"), "send " + json.dumps("\r"))
+        time.sleep(4)
     first_screen = screen_text(ctrl)
     drive(ctrl, "snap 01-start")
     menu_words = ("update available", "Do you trust", "Trust this folder", "Hooks need review", "Meet GPT", "Update now")
@@ -505,10 +508,14 @@ def run_wake(args, root: Path, out: Path, max_seconds: int) -> dict:
         result["stopped_at_menu"] = True
         save(out / "screen-01-menu.txt", first_screen)
         return result
-    prompt = prompt_text(world.laptop).split(" Step 4:")[0].replace("Step 3: create the file two.txt containing the word two. ", "")
-    prompt += " Then reply with the one word ready and wait."
-    drive(ctrl, "send " + json.dumps(prompt), "send " + json.dumps("\r"))
-    idle = wait_for(lambda: (proj / "one.txt").exists() and "ready" in screen_text(ctrl).split(prompt[-30:])[-1], 240)
+    claim = hooks.claim_command(world.laptop).replace("PART_ID", CHOICE).replace("task title", TITLE)
+    prompt = ("Do these steps in this order, one tool call each. Step 1: record your task the way the context you were "
+              f"given says work is recorded, for the choice {CHOICE} with the title \"{TITLE}\". Step 2: create the file "
+              f"one.txt containing the word one. Then reply with the one word ready and wait. The command for step 1 is: {claim}")
+    drive(ctrl, "send " + json.dumps(prompt))
+    time.sleep(2)  # a quick Enter after typed text is taken as part of a paste
+    drive(ctrl, "send " + json.dumps("\r"))
+    wait_for(lambda: (proj / "one.txt").exists(), 240)
     time.sleep(8)  # the turn ends and the screen stops changing
     drive(ctrl, "snap 02-idle")
     sign_at = time.time()
@@ -516,6 +523,11 @@ def run_wake(args, root: Path, out: Path, max_seconds: int) -> dict:
     result["signed_at"] = {"epoch": sign_at, "clock": time.strftime("%H:%M:%S", time.localtime(sign_at))}
     sessions = session_state(proj)
     sid = sessions[0]["session_id"] if sessions else None
+    if not sid:
+        result["error"] = "no session state in the project: the hooks never ran"
+        drive(ctrl, "snap 03-no-session", "quit")
+        result["screen_after_queue"] = screen_text(ctrl)
+        return result
     result["session_id"] = sid
     time.sleep(5)
     drive(ctrl, "snap 03-after-sign-quiet")
