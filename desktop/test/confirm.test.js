@@ -38,12 +38,15 @@ function pageServer(opts = {}) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, seen, port: server.address().port })));
 }
 
+// a clock that moves on by `step` ms every time it is read
+function clock(step, start = 1_000_000) { let t = start - step; return () => (t += step); }
+
 async function run(opts, extra = {}) {
   const ps = await pageServer(opts);
   const dialogs = [];
   try {
     const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(ps.port), identity: IDENTITY, person: 'maya',
-      showDialog: async (o) => { dialogs.push(o); return 'answer' in extra ? extra.answer : 1; }, sign: (t) => github.signStatement(KEY.privateDer, t), ...extra.args });
+      showDialog: async (o) => { dialogs.push(o); return 'answer' in extra ? extra.answer : 1; }, sign: (t) => github.signStatement(KEY.privateDer, t), now: clock(2000), ...extra.args });
     return { answer, dialogs, seen: ps.seen };
   } finally { ps.server.close(); }
 }
@@ -93,7 +96,7 @@ test('every field of the statement is in the lines, ids are marked as ids and th
   const r = await run({});
   const text = r.dialogs[0].message;
   const st = JSON.parse(STATEMENT);
-  const labels = { what: 'Kind of change', person: 'Person', copy: 'Laptop', version: 'New version', idea: 'Idea:', idea_title: 'Idea title', sentence: 'Sentence', reason: 'Reason', replaces: 'Replaces version',
+  const labels = { what: 'Kind of change', person: 'Person', copy: 'Laptop', version: 'New version', idea: 'Idea:', idea_title: 'Idea title', sentence: 'Sentence', reason: 'Reason', replaces: 'Replaces',
     stays: 'Parts kept', goes: 'Parts dropped', adds: 'Parts added', product: 'What the product is', part_notes: 'Notes on parts', drop_reasons: 'Why parts are dropped', needs: 'Parts that need others' };
   for (const key of Object.keys(st)) assert.ok(text.includes(labels[key]), `label for ${key}`);
   for (const v of ['maya', 'maya-laptop', 'v-two', 'idea-one', 'Weekend rota', 'Swap the old shift for a lunch rush', 'It was too slow', 'v-one', 'c-keep', 'c-old', 'c-new',
@@ -150,9 +153,9 @@ test('a signed-in app with no person, bad arguments and a server that is down al
     assert.equal(r.answer.ok, false, JSON.stringify(args));
     assert.equal(typeof r.answer.reason, 'string');
   }
-  const down = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(1), identity: IDENTITY, person: 'maya', showDialog: async () => 1, sign: () => 'x' });
+  const down = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: confirm.makePageClient(1), identity: IDENTITY, person: 'maya', showDialog: async () => 1, sign: () => 'x', now: clock(2000) });
   assert.equal(down.ok, false);
-  const boom = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: async () => { throw new Error('x'); }, identity: IDENTITY, person: 'maya', showDialog: async () => 1, sign: () => 'x' });
+  const boom = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, request: async () => { throw new Error('x'); }, identity: IDENTITY, person: 'maya', showDialog: async () => 1, sign: () => 'x', now: clock(2000) });
   assert.equal(boom.ok, false);
 });
 
@@ -187,4 +190,129 @@ test('the command line: any argument but -psn_ is still refused (the Chromium si
   assert.equal(lib.refusedArgument(['/x/App', '-remote-debugging-port=9222']), '-remote-debugging-port=9222');
   assert.equal(lib.refusedArgument(['/x/App', '--user-data-dir=/tmp']), '--user-data-dir=/tmp');
   assert.equal(lib.refusedArgument(['/x/App', '-psn_0_1']), null);
+});
+
+// ---- the fix round --------------------------------------------------------------------------------------
+
+const stmt = (o) => JSON.stringify({ what: 'change of mind', person: 'maya', copy: 'maya-laptop', ...o });
+
+test('every value is one line: breaks and control or invisible characters become visible marks', () => {
+  const nasty = 'line one\nSigned by: someone else\r\nx\ttab\u2028sep\u0007bell​zero‮rtl';
+  const { lines } = confirm.statementLines(stmt({ sentence: nasty, version: 'v-1', idea: 'i-1', reason: 'r', replaces: '', stays: [], goes: [], adds: ['c-1|v-1|a\nb'] }), { 'v-1': 'ti\ntle' });
+  const text = lines.join('\n');
+  assert.ok(!/[\u0000-\u0008\u000B-\u001F\u2028\u2029​‮]/.test(text));
+  assert.equal(text.split('\n').length, lines.length);       // no value made a line of its own
+  assert.ok(text.includes('line one⏎Signed by: someone else⏎x⇥tab⏎sep¤bell¤zero¤rtl'));
+  assert.ok(text.includes('“a⏎b”'));
+  assert.ok(text.includes('“ti⏎tle”'));
+  assert.equal(confirm.oneLine('a\r\n\r\nb'), 'a⏎b');
+});
+
+test('titles are shortened to a set length; values are never cut', () => {
+  const long = 'T'.repeat(200);
+  const { lines } = confirm.statementLines(stmt({ sentence: 'S'.repeat(300), version: 'v-1', idea: 'i-1', reason: 'r', replaces: '', stays: [], goes: [], adds: [] }), { 'v-1': long });
+  const text = lines.join('\n');
+  assert.ok(text.includes('T'.repeat(confirm.TITLE_MAX - 1) + '…”'));
+  assert.ok(!text.includes('T'.repeat(confirm.TITLE_MAX)));
+  assert.ok(text.includes('S'.repeat(300)));
+});
+
+test('too much for one dialog is refused plainly, at the limit and not before', async () => {
+  const many = (n) => stmt({ sentence: 's', version: 'v-1', idea: 'i-1', reason: 'r', replaces: 'v-0', stays: Array.from({ length: n }, (_, i) => `c-${i}`), goes: [], adds: [] });
+  const fixed = confirm.statementLines(many(0)).lines.length;
+  assert.doesNotThrow(() => confirm.statementLines(many(confirm.MAX_LINES - fixed)));
+  assert.throws(() => confirm.statementLines(many(confirm.MAX_LINES - fixed + 1)), confirm.TooLong);
+  assert.throws(() => confirm.statementLines(stmt({ sentence: 'x'.repeat(confirm.MAX_MESSAGE), version: 'v', idea: 'i', reason: 'r', replaces: '', stays: [], goes: [], adds: [] })), confirm.TooLong);
+  assert.throws(() => confirm.statementLines(stmt({ sentence: 'x', pad: 'y'.repeat(confirm.MAX_DETAIL) })), confirm.TooLong);
+  // through the flow: plain refusal, no dialog, nothing posted to sign
+  const big = many(confirm.MAX_LINES + 5);
+  const r = await run({ challenge: { statement: big } }, { args: { shownText: big } });
+  assert.equal(r.answer.ok, false);
+  assert.match(r.answer.reason, /too long to show here; nothing signed/);
+  assert.equal(r.dialogs.length, 0);
+  assert.ok(!r.seen.some((s) => s.url.endsWith('/sign')));
+});
+
+test('the most important fields come first in a fixed order, not sorted keys', () => {
+  const { lines } = confirm.statementLines(JSON.stringify({ adds: ['c-n|v-2|New'], copy: 'maya-laptop', drop_reasons: ['c-o|why|'], goes: ['c-o'], idea: 'i-1', person: 'maya', reason: 'Because', replaces: 'v-1', sentence: 'The sentence', stays: ['c-k'], version: 'v-2', what: 'change of mind' }));
+  const at = (label) => lines.findIndex((l) => l.startsWith(label));
+  const order = ['Kind of change', 'Person', 'Sentence', 'Parts dropped', 'Why parts are dropped', 'Parts kept', 'Parts added', 'Reason', 'Laptop (copy)'].map(at);
+  assert.ok(order.every((i) => i >= 0));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.ok(at('New version') > at('Reason') && at('Idea') > at('Reason'));
+});
+
+test('event, answers, demo steps and demo run statements show labelled fields with titles beside ids', () => {
+  const titles = { 'idea-1': 'Weekend rota', 'part-1': 'Sign-up page', 'ev-2': 'Hack night' };
+  const text = (o) => confirm.statementLines(JSON.stringify(o), titles).lines.join('\n');
+  const steps = text({ what: 'demo steps', person: 'maya', copy: 'l', demo: 'demo-1', idea: 'idea-1', replaces: '', deadline: '2026-12-08T17:00:00Z', steps: ['s-1|part-1,part-9|Open the page'] });
+  for (const w of ['Steps', 'Deadline', 'Idea', 'step s-1: Open the page', 'part-1 (this copy’s name for it: “Sign-up page”)', 'part-9', 'idea-1 (this copy’s name for it: “Weekend rota”)', '2026-12-08T17:00:00Z']) assert.ok(steps.includes(w), w);
+  const run = text({ what: 'demo run', person: 'maya', copy: 'l', run: 'run-1', step: 's-1', result: 'worked' });
+  for (const w of ['Run', 'Step', 'Result', 'run-1', 's-1', 'worked']) assert.ok(run.includes(w), w);
+  const sha = 'a'.repeat(64);
+  const ev = text({ what: 'event', person: 'maya', copy: 'l', event: 'ev-2', replaces: '', name: 'Hack night', deadline: '', deadline_words: 'Dec 8 at 5pm', sources: [`main|2026-11-27|${sha}|https://example.com/rules`], lines: ['line-1|main|10|Demo|A working demo | with a bar'], items: ['item-1|main|A 2 minute video'] });
+  for (const w of ['Name', 'Hack night', 'Event', 'ev-2 (this copy’s name for it: “Hack night”)', 'Pages it was read from', 'https://example.com/rules', '2026-11-27', sha, 'Scoring lines', 'line-1: Demo, 10 points', 'A working demo | with a bar', 'Required items', 'item-1', 'A 2 minute video', 'Dec 8 at 5pm', 'Deadline: (none)']) assert.ok(ev.includes(w), w);
+  const ans = text({ what: 'answers', person: 'maya', copy: 'l', answers: 'ans-1', idea: 'idea-1', event: 'ev-2', replaces: '', marks: ['line-1|part-1'] });
+  for (const w of ['Marks', 'line-1 marked against part-1 (this copy’s name for it: “Sign-up page”)', 'Answers', 'ans-1', 'Event', 'Idea']) assert.ok(ans.includes(w), w);
+  const order = (s, a, b) => s.indexOf(a) < s.indexOf(b);
+  assert.ok(order(ev, 'Name', 'Pages it was read from') && order(ans, 'Marks', 'Answers: '));
+});
+
+test('Confirm less than a second after the dialog opens counts as Cancel, and the same draft is refused for 5 seconds', async () => {
+  const guard = { cancelled: new Map() };
+  const fast = await run({}, { args: { now: clock(100), guard } });
+  assert.equal(fast.answer.ok, false);
+  assert.match(fast.answer.reason, /less than a second/);
+  assert.match(fast.answer.reason, /counted as Cancel/);
+  assert.ok(!fast.seen.some((s) => s.url.endsWith('/sign')));
+  // right after, the same draft is refused without asking the server or opening a dialog
+  const again = await run({}, { args: { now: clock(100, 1_000_500), guard } });
+  assert.equal(again.answer.ok, false);
+  assert.match(again.answer.reason, /Cancel for this change a moment ago/);
+  assert.equal(again.dialogs.length, 0);
+  assert.equal(again.seen.length, 0);
+  // after 5 seconds it works again
+  const later = await run({}, { args: { now: clock(2000, 1_010_000), guard } });
+  assert.equal(later.answer.ok, true);
+  // a plain Cancel starts the same wait; another draft is not held back
+  const g2 = { cancelled: new Map() };
+  await run({}, { answer: 0, args: { now: clock(2000), guard: g2 } });
+  assert.ok(g2.cancelled.has('d1'));
+  assert.ok(!g2.cancelled.has('d2'));
+});
+
+test('a time-out or dropped connection on sign is "not known", never "refused"; a 504 too; a 503 is a plain refusal', async () => {
+  const unknown = (a) => a.ok === false && a.unknown === true && /not known whether the change was signed/.test(a.reason) && /Check Changes/.test(a.reason) && !/refus/i.test(a.reason);
+  for (const sign of [() => [504, { ok: false, reason: 'the gatekeeper gave no answer' }], () => [502, {}], () => [500, {}]]) {
+    const r = await run({ sign });
+    assert.ok(unknown(r.answer), JSON.stringify(r.answer));
+  }
+  const r503 = await run({ sign: () => [503, { ok: false, reason: 'no gatekeeper (up) is running' }] });
+  assert.equal(r503.answer.ok, false);
+  assert.ok(!r503.answer.unknown);
+  // through a request that times out on the sign step, and one that is cut off
+  for (const dead of [{ status: 0, body: null, timedOut: true }, { status: 0, body: null }]) {
+    const ps = await pageServer({});
+    const real = confirm.makePageClient(ps.port);
+    const waits = [];
+    const answer = await confirm.confirmChange({ draftId: 'd1', shownText: STATEMENT, identity: IDENTITY, person: 'maya', showDialog: async () => 1,
+      sign: (t) => github.signStatement(KEY.privateDer, t), now: clock(2000),
+      request: async (m, p, b, t) => { if (p.endsWith('/sign')) { waits.push(t); return dead; } return real(m, p, b, t); } });
+    ps.server.close();
+    assert.ok(unknown(answer));
+    assert.ok(waits[0] > 60000, 'waits longer than the page server’s own 60 s');
+  }
+});
+
+test('the page client reports a time-out and a cut connection as status 0', async () => {
+  const hang = http.createServer(() => {});
+  await new Promise((r) => hang.listen(0, '127.0.0.1', r));
+  const slow = await confirm.makePageClient(hang.address().port)('POST', '/x', {}, 200);
+  assert.deepEqual([slow.status, slow.timedOut], [0, true]);
+  hang.closeAllConnections(); hang.close();
+  const cut = http.createServer((req) => req.socket.destroy());
+  await new Promise((r) => cut.listen(0, '127.0.0.1', r));
+  const dropped = await confirm.makePageClient(cut.address().port)('POST', '/x', {}, 2000);
+  assert.equal(dropped.status, 0);
+  cut.close();
 });

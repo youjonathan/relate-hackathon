@@ -1,4 +1,17 @@
 'use strict';
+// A hidden run (a self-test, or an unpackaged dev run) never shows Electron's error box: an uncaught error goes to
+// stderr, the page server child is stopped and the process exits. These come before every require, so an error
+// in loading the app's own files is caught too. A person's packaged run keeps Electron's normal behaviour.
+const live = { pid: null };   // the page server child's pid, set by startServer
+if (process.env.RELATE_DESKTOP_SELFTEST || process.defaultApp) {
+  const crash = (e) => {
+    try { process.stderr.write(`error: ${(e && e.stack) || e}\n`); } catch { /* nothing to say it to */ }
+    if (live.pid) { try { process.kill(live.pid, 'SIGTERM'); } catch { /* already gone */ } }
+    process.exit(3);
+  };
+  process.on('uncaughtException', crash);
+  process.on('unhandledRejection', crash);
+}
 const { app, BrowserWindow, Menu, shell, session, screen, dialog, ipcMain, safeStorage } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
@@ -11,12 +24,7 @@ const lib = require('./lib.js');
 const github = require('./github.js');
 const { createKeyStore } = require('./keystore.js');
 const confirm = require('./confirm.js');
-
-// A self-test is hidden: an uncaught error in it goes to stderr and quits, never into Electron's error dialog.
-if (process.env.RELATE_DESKTOP_SELFTEST) {
-  process.on('uncaughtException', (e) => { process.stderr.write(`selftest error: ${e && e.stack || e}\n`); process.exit(3); });
-  process.on('unhandledRejection', (e) => { process.stderr.write(`selftest error: ${e && e.stack || e}\n`); process.exit(3); });
-}
+const { createSignIn } = require('./signin.js');
 
 // ---- the command line: refused before anything else -------------------------------------
 const refused = lib.refusedArgument(process.argv, process.defaultApp);
@@ -45,8 +53,9 @@ for (const name of ['userData', 'sessionData', 'logs', 'crashDumps', 'cache']) {
 const GH = github.addresses(process.env, app.isPackaged);
 const TEST_STORE = github.testStore(process.env, app.isPackaged);
 // the test store never touches the login Keychain: Chromium's own cookie store gets a mock one too
-if (TEST_STORE) app.commandLine.appendSwitch('use-mock-keychain');
-const store = createKeyStore({ dir: DATA, safeStorage: TEST_STORE ? null : safeStorage, plain: TEST_STORE });
+// (a self-test, packaged or not, never reaches the real Keychain or safeStorage either)
+if (TEST_STORE || process.env.RELATE_DESKTOP_SELFTEST) app.commandLine.appendSwitch('use-mock-keychain');
+const store = createKeyStore({ dir: DATA, safeStorage: TEST_STORE || process.env.RELATE_DESKTOP_SELFTEST ? null : safeStorage, plain: TEST_STORE });
 const oauth = (() => {
   let id = '';
   try { id = String(JSON.parse(fs.readFileSync(path.join(__dirname, 'github-oauth.json'), 'utf8')).client_id || ''); } catch { id = ''; }
@@ -64,11 +73,21 @@ let quitting = false;
 let selfTestPath = process.env.RELATE_DESKTOP_SELFTEST || null;
 // The self-test's picture is taken once this bundled page (a file name in pages/) has loaded; without it, after the
 // first page, with the GitHub sign-in skipped (the app as it was before sign-in).
-const selfTestUntil = selfTestPath ? (process.env.RELATE_DESKTOP_SELFTEST_UNTIL || null) : null;
+// It works only in an unpackaged run: a packaged self-test never signs in, so it never reaches GitHub or safeStorage.
+const selfTestUntil = lib.selfTestUntil(process.env, app.isPackaged);
+if (selfTestPath && app.isPackaged && process.env.RELATE_DESKTOP_SELFTEST_UNTIL) process.stderr.write('selftest: RELATE_DESKTOP_SELFTEST_UNTIL is ignored in a packaged run\n');
+// A self-test has an overall time limit (RELATE_DESKTOP_SELFTEST_LIMIT seconds, default 120): then it stops its server and quits.
+if (selfTestPath) {
+  setTimeout(() => { process.stderr.write('selftest: time limit reached\n'); stopServer().finally(() => process.exit(4)); },
+    (Number(process.env.RELATE_DESKTOP_SELFTEST_LIMIT) || 120) * 1000);
+}
 let identity = store.identity();   // who the app is signed in as, or null
 let appPerson = null;              // the team person whose GitHub key is the app's own, once admitted
 let skipped = Boolean(selfTestPath && !selfTestUntil); // "continue without GitHub", for this run only
-const setup = { phase: 'idle', code: '', notice: '', message: '', verification: '', cancelled: false, running: false, admitNote: '' };
+// a packaged self-test never signs in: it gets no client id, so no run ever starts
+const signIn = createSignIn({ fetch, base: GH.base, api: GH.api, clientId: selfTestPath && app.isPackaged ? '' : oauth, productName: PRODUCT, store,
+  onSignedIn: async (id) => { identity = id; await show(); } });
+const setup = signIn.state;
 // The self-test is hidden: no dock icon, no visible window, nothing takes focus from the person at the screen.
 // Info.plist says LSUIElement, so macOS starts the app without a Dock icon; a person's launch turns it on here.
 if (selfTestPath) {
@@ -139,7 +158,7 @@ async function stopServer() {
   if (!server) return;
   const { pid } = server;
   server = null;
-  if (await stopPid(pid)) fs.rmSync(SERVER_FILE, { force: true });
+  if (await stopPid(pid)) { fs.rmSync(SERVER_FILE, { force: true }); live.pid = null; }
 }
 
 async function startServer(home) {
@@ -153,6 +172,7 @@ async function startServer(home) {
     env: { ...process.env, PYTHONPATH: path.join(REPO, 'src'), DO_NOT_TRACK: '1' } });
   fs.closeSync(log);
   server = { child, pid: child.pid, port, copy: home.copy_dir };
+  live.pid = child.pid;
   writeJson(SERVER_FILE, { pid: child.pid, port, copy: home.copy_dir });
   let exited = false;
   child.on('exit', () => { exited = true; });
@@ -276,49 +296,10 @@ async function selfTest() {
 async function showSignIn() {
   await stopServer();
   appPerson = null;
-  Object.assign(setup, { code: '', notice: '', message: '', cancelled: false });
-  setup.phase = !oauth ? 'unconfigured' : !store.available() ? 'noencrypt' : 'idle';
+  // choosing another copy (or any new show) during sign-in: the running one stops polling and a fresh one starts
+  signIn.reset(!oauth ? 'unconfigured' : !store.available() ? 'noencrypt' : 'idle');
   win.setTitle(PRODUCT);
   return win.loadFile(path.join(__dirname, 'pages', 'signin.html'));
-}
-
-async function runSignIn() {
-  if (setup.running || !oauth || !store.available()) return;
-  setup.running = true;
-  setup.cancelled = false;
-  setup.message = '';
-  try {
-    let token = null;
-    while (!token) {
-      setup.phase = 'starting';
-      try {
-        const code = await github.requestDeviceCode({ fetch, base: GH.base, clientId: oauth });
-        if (setup.cancelled) return;
-        setup.code = code.userCode;
-        setup.verification = `${GH.base}/login/device`;
-        setup.phase = 'code';
-        token = await github.pollForToken({ fetch, base: GH.base, clientId: oauth, code, sleep, isCancelled: () => setup.cancelled });
-      } catch (e) {
-        if (e.code === 'expired' || e.code === 'denied') { setup.notice = e.message; continue; }
-        throw e;
-      }
-    }
-    setup.phase = 'registering';
-    setup.code = '';
-    setup.notice = '';
-    identity = await github.finishSignIn({ fetch, api: GH.api, token, productName: PRODUCT, hostname: os.hostname(), date: new Date(),
-      saveKey: (der) => store.saveKey(der), saveIdentity: (id) => store.saveIdentity(id), forgetKey: () => store.forgetKey() });
-    token = null;
-    setup.phase = 'done';
-    await show();
-  } catch (e) {
-    if (setup.cancelled) return;
-    setup.phase = 'error';
-    setup.code = '';
-    setup.message = e instanceof github.SignInError ? e.message : 'Signing in failed on this Mac, and nothing was kept. Try again.';
-  } finally {
-    setup.running = false;
-  }
 }
 
 // ---- what the pages may ask of main --------------------------------------------------------------------
@@ -332,16 +313,16 @@ ipcMain.on('relate:state', (e) => {
 });
 ipcMain.handle('relate:setup-state', (e) => {
   if (!fromBundledPage(e)) return null;
-  return { phase: setup.phase, code: setup.code, notice: setup.notice, message: setup.message, admitNote: setup.admitNote,
+  return { phase: setup.phase, code: setup.code, notice: setup.notice, message: setup.message,
     identity: identity ? { login: identity.login, fingerprint: identity.fingerprint } : null };
 });
-ipcMain.handle('relate:setup-start', (e) => { if (fromBundledPage(e)) runSignIn(); });
+ipcMain.handle('relate:setup-start', (e) => { if (fromBundledPage(e)) signIn.start(); });
 ipcMain.handle('relate:setup-open', (e) => {
   if (!fromBundledPage(e) || setup.phase !== 'code' || setup.verification !== `${GH.base}/login/device`) return;
   if (selfTestPath) process.stderr.write(`selftest: would open ${setup.verification}\n`);
   else shell.openExternal(setup.verification);
 });
-ipcMain.handle('relate:setup-skip', (e) => { if (!fromBundledPage(e)) return; setup.cancelled = true; skipped = true; show(); });
+ipcMain.handle('relate:setup-skip', (e) => { if (!fromBundledPage(e)) return; signIn.cancel(); skipped = true; show(); });
 ipcMain.handle('relate:setup-recheck', (e) => { if (fromBundledPage(e)) show(); });
 
 let confirming = false;

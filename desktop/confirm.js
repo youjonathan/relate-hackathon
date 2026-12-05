@@ -11,13 +11,15 @@ const MAX_TEXT = 1_000_000;
 // `localhost:N` too.
 function makePageClient(port) {
   const origin = `http://localhost:${port}`;
-  return function request(method, path, body) {
+  // `timeoutMs`: how long to wait for the answer; on a time-out or a dropped connection the answer is
+  // {status: 0, timedOut} (the caller decides what that means).
+  return function request(method, path, body, timeoutMs = 30000) {
     return new Promise((resolve) => {
       const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
       const headers = { Host: `localhost:${port}`, Accept: 'application/json' };
       if (method !== 'GET') headers.Origin = origin;
       if (data) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = data.length; }
-      const req = http.request({ host: '127.0.0.1', port, method, path, headers, timeout: 30000 }, (res) => {
+      const req = http.request({ host: '127.0.0.1', port, method, path, headers, timeout: timeoutMs }, (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {
@@ -26,8 +28,9 @@ function makePageClient(port) {
           resolve({ status: res.statusCode, body: parsed });
         });
       });
-      req.on('error', () => resolve({ status: 0, body: null }));
-      req.on('timeout', () => { req.destroy(); });
+      req.on('error', () => resolve({ status: 0, body: null, timedOut: timedOut }));
+      let timedOut = false;
+      req.on('timeout', () => { timedOut = true; req.destroy(); });
       if (data) req.write(data);
       req.end();
     });
@@ -35,65 +38,106 @@ function makePageClient(port) {
 }
 
 // ---- the statement as plain labelled lines ----------------------------------------------------------
+// Every value and every title is one line: line breaks and other control or invisible characters become
+// visible marks, so a value can never pass for two lines of the dialog. What one dialog can show is limited
+// (MAX_LINES lines, MAX_MESSAGE characters of lines, MAX_DETAIL characters of exact text); past that the change
+// is refused plainly, never cut.
+
+const MAX_LINES = 30;
+const MAX_MESSAGE = 3000;
+const MAX_DETAIL = 8000;
+const TITLE_MAX = 50;
+const BREAK_MARK = '⏎';   // a line break
+const TAB_MARK = '⇥';     // a tab
+const OTHER_MARK = '¤';   // any other control or invisible character
+
+class TooLong extends Error {}
+
+function oneLine(text) {
+  return String(text).replace(/[\r\n\u0085\u2028\u2029]+/gu, BREAK_MARK).replace(/\t/gu, TAB_MARK)
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, OTHER_MARK);
+}
+function shorten(text, max) {
+  const chars = [...text];
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text;
+}
 
 const LABELS = {
   what: 'Kind of change', person: 'Person', copy: 'Laptop (copy)', version: 'New version', idea: 'Idea',
-  idea_title: 'Idea title', sentence: 'Sentence', reason: 'Reason', replaces: 'Replaces version',
+  idea_title: 'Idea title', sentence: 'Sentence', reason: 'Reason', replaces: 'Replaces',
   stays: 'Parts kept', goes: 'Parts dropped', adds: 'Parts added', product: 'What the product is',
   part_notes: 'Notes on parts', drop_reasons: 'Why parts are dropped', needs: 'Parts that need others',
-  demo: 'Demo', deadline: 'Deadline', steps: 'Steps',
+  demo: 'Demo', deadline: 'Deadline', steps: 'Steps', run: 'Run', step: 'Step', result: 'Result',
+  event: 'Event', name: 'Name', deadline_words: 'The page’s words for the deadline', sources: 'Pages it was read from',
+  lines: 'Scoring lines', items: 'Required items', answers: 'Answers', marks: 'Marks',
 };
-const ID_KEYS = new Set(['version', 'idea', 'replaces', 'demo']);
+// The most important fields first, in this order; any other field follows in the statement's own order.
+const FIRST = {
+  'change of mind': ['what', 'person', 'sentence', 'goes', 'drop_reasons', 'stays', 'adds', 'reason'],
+  'demo steps': ['what', 'person', 'steps', 'deadline'],
+  'demo run': ['what', 'person', 'step', 'result'],
+  event: ['what', 'person', 'name', 'deadline', 'lines', 'items'],
+  answers: ['what', 'person', 'marks'],
+};
+const FALLBACK_FIRST = ['what', 'person'];
+const ID_KEYS = new Set(['version', 'idea', 'replaces', 'demo', 'run', 'step', 'event', 'answers']);
 const ID_LISTS = new Set(['stays', 'goes']);
 
-// An id shown as an id; when the page server's read routes give the id a title, the title follows,
+// An id shown as an id; when the page server's read routes give the id a title, the (shortened) title follows,
 // marked as this copy's name for it (it is the copy's text, not part of what is signed).
 function withTitle(id, titles) {
   const t = titles && Object.prototype.hasOwnProperty.call(titles, id) ? titles[id] : null;
-  return t ? `${id} (this copy’s name for it: “${t}”)` : id;
+  const shownId = oneLine(id);
+  return t ? `${shownId} (this copy’s name for it: “${shorten(oneLine(t), TITLE_MAX)}”)` : shownId;
 }
 
 function entryLine(key, entry, titles) {
-  if (typeof entry !== 'string') return JSON.stringify(entry);
-  if (ID_LISTS.has(key)) return withTitle(entry, titles);
-  const bar = (n) => entry.split('|', n);
-  if (key === 'adds') {
-    const [id, parent, ...title] = entry.split('|');
-    return `new part ${id}, under ${withTitle(parent, titles)}: “${title.join('|')}”`;
+  if (typeof entry !== 'string') return oneLine(JSON.stringify(entry));
+  const t = (id) => withTitle(id, titles);
+  const o = oneLine;
+  const split = (n) => { const p = entry.split('|'); return [...p.slice(0, n - 1), p.slice(n - 1).join('|')]; };
+  switch (key) {
+    case 'stays': case 'goes': return t(entry);
+    case 'adds': { const [id, parent, title] = split(3); return `new part ${o(id)}, under ${t(parent)}: “${o(title)}”`; }
+    case 'part_notes': { const [part, text] = split(2); return `${t(part)}: ${o(text)}`; }
+    case 'drop_reasons': { const [part, reason, words] = split(3); return `${t(part)}: ${o(reason)}${words ? ` (the team’s words: “${o(words)}”)` : ''}`; }
+    case 'needs': { const [part, needed] = split(2); return `${t(part)} needs ${t(needed)}`; }
+    case 'steps': { const [id, parts, text] = split(3);
+      return `step ${o(id)}: ${o(text)} (shows: ${parts ? parts.split(',').map(t).join(', ') : 'no parts'})`; }
+    case 'sources': { const [k, date, sha, address] = split(4); return `${o(k)}: ${o(address)} (read ${o(date)}, sha256 ${o(sha)})`; }
+    case 'lines': { const [id, source, points, name, words] = split(5); return `${o(id)}: ${o(name)}, ${o(points)} points (from page ${o(source)}): “${o(words)}”`; }
+    case 'items': { const [id, source, words] = split(3); return `${o(id)} (from page ${o(source)}): “${o(words)}”`; }
+    case 'marks': { const [thing, target] = split(2); return `${t(thing)} marked against ${t(target)}`; }
+    default: return o(entry);
   }
-  if (key === 'part_notes') {
-    const i = entry.indexOf('|');
-    return i < 0 ? entry : `${withTitle(entry.slice(0, i), titles)}: ${entry.slice(i + 1)}`;
-  }
-  if (key === 'drop_reasons') {
-    const [part, reason, ...words] = entry.split('|');
-    return `${withTitle(part, titles)}: ${reason}${words.length && words.join('|') ? ` (the team’s words: “${words.join('|')}”)` : ''}`;
-  }
-  if (key === 'needs') {
-    const [part, needed] = bar(2);
-    return needed === undefined ? entry : `${withTitle(part, titles)} needs ${withTitle(needed, titles)}`;
-  }
-  return entry;
 }
 
-// The labelled lines of every field of a statement, in the statement's own order. `titles` maps an id to
-// the copy's title for it. Throws when the text is not a statement object.
+// The labelled lines of every field of a statement: the important ones first in a fixed order, then the rest
+// in the statement's own order. `titles` maps an id to the copy's title for it. Throws TooLong when one dialog
+// cannot show it all, and an Error when the text is not a statement object.
 function statementLines(statementText, titles = {}) {
   let st;
   try { st = JSON.parse(statementText); } catch { st = null; }
   if (!st || typeof st !== 'object' || Array.isArray(st)) throw new Error('the statement is not something this app can show');
+  const first = FIRST[st.what] || FALLBACK_FIRST;
+  const keys = [...first.filter((k) => Object.prototype.hasOwnProperty.call(st, k)), ...Object.keys(st).filter((k) => !first.includes(k))];
   const lines = [];
-  for (const [key, value] of Object.entries(st)) {
-    const label = LABELS[key] || key;
+  for (const key of keys) {
+    const value = st[key];
+    const label = oneLine(LABELS[key] || key);
     if (Array.isArray(value)) {
       if (value.length === 0) { lines.push(`${label}: none`); continue; }
       lines.push(`${label}:`);
       for (const entry of value) lines.push(`    • ${entryLine(key, entry, titles)}`);
     } else if (typeof value === 'string') {
-      lines.push(`${label}: ${ID_KEYS.has(key) && value ? withTitle(value, titles) : (value === '' ? '(none)' : value)}`);
+      lines.push(`${label}: ${value === '' ? '(none)' : ID_KEYS.has(key) ? withTitle(value, titles) : oneLine(value)}`);
     } else {
-      lines.push(`${label}: ${JSON.stringify(value)}`);
+      lines.push(`${label}: ${oneLine(JSON.stringify(value))}`);
     }
+  }
+  const size = lines.reduce((n, l) => n + l.length + 1, 0);
+  if (lines.length > MAX_LINES || size > MAX_MESSAGE || statementText.length > MAX_DETAIL) {
+    throw new TooLong('this change is too long to show here');
   }
   return { lines, person: typeof st.person === 'string' ? st.person : null };
 }
@@ -107,7 +151,7 @@ function dialogOptions({ person, login, statementText, titles }) {
     defaultId: 0,
     cancelId: 0,
     noLink: true,
-    message: `Sign this change as ${person} (GitHub @${login})?\n\n${lines.join('\n')}`,
+    message: `Sign this change as ${oneLine(person)} (GitHub @${oneLine(login)})?\n\n${lines.join('\n')}`,
     detail: statementText,
   };
 }
@@ -128,17 +172,30 @@ async function fetchTitles(request) {
   } catch { return {}; }
 }
 
-// Resolves {ok: true, ...server's answer} or {ok: false, reason}; never rejects.
-//   request(method, path, body) -> {status, body}   the page server (makePageClient)
+const MIN_DIALOG_MS = 1000;     // a Confirm sooner than this after the dialog opened counts as Cancel
+const AFTER_CANCEL_MS = 5000;   // after a Cancel, the same draft is refused for this long
+const SIGN_WAIT_MS = 150000;    // longer than the page server's own 60 s wait for the gatekeeper
+// answers of the sign route that do not say whether the change was signed
+const UNKNOWN_STATUS = new Set([0, 500, 502, 504]);
+const UNKNOWN = { ok: false, unknown: true, reason: 'It is not known whether the change was signed: the page server did not answer in time or the connection dropped. Check Changes before trying again.' };
+
+// Resolves {ok: true, ...server's answer} or {ok: false, reason}; never rejects. `unknown: true` marks "not
+// known whether it was signed" (a time-out or dropped connection on the sign step), never a refusal.
+//   request(method, path, body, timeoutMs) -> {status, body}   the page server (makePageClient)
 //   identity {login, fingerprint}                    who the app is signed in as
 //   person                                           the person the app's page server runs as
 //   showDialog(options) -> Promise<index>            0 Cancel, 1 Confirm
 //   sign(statementText) -> github_sig                signs with the app's key
-async function confirmChange({ draftId, shownText, request, identity, person, showDialog, sign }) {
+//   guard {cancelled: Map}                           drafts just cancelled (kept by the caller)
+//   now() -> ms                                      the clock
+async function confirmChange({ draftId, shownText, request, identity, person, showDialog, sign, guard = { cancelled: new Map() }, now = Date.now }) {
   try {
     if (typeof draftId !== 'string' || !/^[A-Za-z0-9_.-]{1,200}$/.test(draftId) || /^\.+$/.test(draftId)) return refuse('Not signed: the change’s id is not one this app can use.');
     if (typeof shownText !== 'string' || !shownText || shownText.length > MAX_TEXT) return refuse('Not signed: the text shown is missing.');
     if (!identity || !person) return refuse('Not signed: this app is not signed in as a person of this team.');
+    const cancelledAt = guard.cancelled.get(draftId);
+    if (cancelledAt !== undefined && now() - cancelledAt < AFTER_CANCEL_MS) return refuse('Not signed: you chose Cancel for this change a moment ago. Wait a few seconds before asking again.');
+    guard.cancelled.delete(draftId);
     const path = `/api/drafts/${encodeURIComponent(draftId)}`;
     const ch = await request('POST', `${path}/challenge`, {});
     if (ch.status !== 200 || !ch.body || ch.body.ok !== true) return refuse(`Not signed: ${reasonOf(ch, 'the page server did not answer.')}`);
@@ -147,21 +204,31 @@ async function confirmChange({ draftId, shownText, request, identity, person, sh
     if (typeof c.statement !== 'string' || c.statement !== shownText) return refuse('Not signed: the server’s statement is not the one shown.');
     if (c.id !== draftId) return refuse('Not signed: the server answered about another change.');
     let lines;
-    try { lines = statementLines(c.statement); } catch (e) { return refuse(`Not signed: ${e.message}.`); }
+    try { lines = statementLines(c.statement); } catch (e) {
+      if (e instanceof TooLong) return refuse('Not signed: this change is too long to show here; nothing signed.');
+      return refuse(`Not signed: ${e.message}.`);
+    }
     if (lines.person !== person || c.person !== person) return refuse('Not signed: the statement is not for the person this app is signed in as.');
     if (typeof c.github !== 'string' || c.github.toLowerCase() !== identity.login.toLowerCase()
       || c.github_key_fingerprint !== identity.fingerprint) return refuse('Not signed: the server names another GitHub account or key than this app’s.');
     const titles = await fetchTitles(request);
-    const answer = await showDialog(dialogOptions({ person, login: identity.login, statementText: c.statement, titles }));
-    if (answer !== 1) return refuse('Not signed: you chose Cancel.');
+    const options = dialogOptions({ person, login: identity.login, statementText: c.statement, titles });
+    const opened = now();
+    const answer = await showDialog(options);
+    if (answer !== 1) { guard.cancelled.set(draftId, now()); return refuse('Not signed: you chose Cancel.'); }
+    if (now() - opened < MIN_DIALOG_MS) {
+      guard.cancelled.set(draftId, now());
+      return refuse('Not signed: Confirm was pressed less than a second after the dialog opened, so it was counted as Cancel (a stray click must not sign). Read the change and press Confirm again.');
+    }
     let github_sig;
     try { github_sig = sign(c.statement); } catch { return refuse('Not signed: the key could not be opened on this Mac.'); }
-    const s = await request('POST', `${path}/sign`, { statement: c.statement, github_sig });
+    const s = await request('POST', `${path}/sign`, { statement: c.statement, github_sig }, SIGN_WAIT_MS);
     if (s.status === 200 && s.body && s.body.ok === true) return s.body;
+    if (UNKNOWN_STATUS.has(s.status)) return { ...UNKNOWN };
     return { ...(s.body && typeof s.body === 'object' ? s.body : {}), ok: false, reason: reasonOf(s, 'the page server refused the change.') };
   } catch (e) {
     return refuse('Not signed: something went wrong in the app.');
   }
 }
 
-module.exports = { makePageClient, statementLines, dialogOptions, confirmChange, fetchTitles, withTitle };
+module.exports = { makePageClient, statementLines, dialogOptions, confirmChange, fetchTitles, withTitle, oneLine, TooLong, MAX_LINES, MAX_MESSAGE, MAX_DETAIL, TITLE_MAX, MIN_DIALOG_MS, AFTER_CANCEL_MS, SIGN_WAIT_MS };

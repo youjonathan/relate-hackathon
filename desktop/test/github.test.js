@@ -68,10 +68,10 @@ test('a made key signs relate-statement-v1 + the text, as unpadded base64url, an
   assert.ok(github.signedBytes('é').equals(Buffer.concat([Buffer.from('relate-statement-v1\n'), Buffer.from('é', 'utf8')])));
 });
 
-test('the key title is Relate, the product, a short host and UTC time', () => {
-  const t = github.keyTitle('relate-hackathon', "Maya's-MacBook.local", new Date('2026-12-05T09:07:59Z'));
-  assert.equal(t, 'Relate relate-hackathon Maya-s-MacBook 2026-12-05 09:07');
-  assert.ok(github.keyTitle('x', '', new Date(0)).startsWith('Relate x mac '));
+test('the key title is Relate, the product and UTC time, with no host name', () => {
+  const title = github.keyTitle('relate-hackathon', new Date('2026-12-05T09:07:59Z'));
+  assert.equal(title, 'Relate relate-hackathon 2026-12-05 09:07');
+  assert.ok(title.startsWith('Relate '));
 });
 
 test('device code request: form body, client id and scope, Accept and User-Agent', async () => {
@@ -127,14 +127,14 @@ test('polling: expired_token, access_denied and running out of time each end wit
 test('finishing: who she is, a key made, registered with the right title, and the token goes nowhere else', async () => {
   const s = standIn([{ status: 200, json: { login: 'Maya-GH', id: 4242 } }, { status: 201, json: { id: 1 } }]);
   const saved = {};
-  const id = await github.finishSignIn({ fetch: s.fetch, api: 'https://api.github.com', token: 'SECRET-TOKEN', productName: 'relate-hackathon', hostname: 'mayas-mac.local',
+  const id = await github.finishSignIn({ fetch: s.fetch, api: 'https://api.github.com', token: 'SECRET-TOKEN', productName: 'relate-hackathon',
     date: new Date('2026-12-05T10:20:00Z'),
     saveKey: (der) => { saved.der = der; }, saveIdentity: (i) => { saved.identity = i; }, forgetKey: () => { saved.forgot = true; } });
   assert.equal(s.calls[0].url, 'https://api.github.com/user');
   assert.equal(s.calls[0].headers.Authorization, 'Bearer SECRET-TOKEN');
   assert.equal(s.calls[1].url, 'https://api.github.com/user/ssh_signing_keys');
   const body = JSON.parse(s.calls[1].body);
-  assert.equal(body.title, 'Relate relate-hackathon mayas-mac 2026-12-05 10:20');
+  assert.equal(body.title, 'Relate relate-hackathon 2026-12-05 10:20');
   assert.equal(body.key, id.public_key);
   assert.deepEqual(Object.keys(id).sort(), ['fingerprint', 'id', 'login', 'public_key', 'title']);
   assert.equal(id.login, 'Maya-GH');
@@ -148,9 +148,9 @@ test('finishing: who she is, a key made, registered with the right title, and th
 test('finishing: when GitHub refuses the key, the private key kept for it is forgotten and no identity is saved', async () => {
   const s = standIn([{ status: 200, json: { login: 'maya-gh', id: 1 } }, { status: 422, json: { message: 'key is already in use' } }]);
   const saved = {};
-  await assert.rejects(github.finishSignIn({ fetch: s.fetch, api: 'a', token: 't', productName: 'p', hostname: 'h', date: new Date(),
+  await assert.rejects(github.finishSignIn({ fetch: s.fetch, api: 'a', token: 't', productName: 'p', date: new Date(),
     saveKey: () => { saved.key = true; }, saveIdentity: () => { saved.identity = true; }, forgetKey: () => { saved.forgot = true; } }), /already in use/);
   assert.deepEqual(saved, { key: true, forgot: true });
   const bad = standIn([{ status: 401, json: {} }]);
-  await assert.rejects(github.finishSignIn({ fetch: bad.fetch, api: 'a', token: 't', productName: 'p', hostname: 'h', date: new Date(), saveKey() { throw new Error('not reached'); }, saveIdentity() {}, forgetKey() {} }), (e) => e.code === 'github');
+  await assert.rejects(github.finishSignIn({ fetch: bad.fetch, api: 'a', token: 't', productName: 'p', date: new Date(), saveKey() { throw new Error('not reached'); }, saveIdentity() {}, forgetKey() {} }), (e) => e.code === 'github');
 });

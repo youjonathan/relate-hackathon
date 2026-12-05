@@ -76,11 +76,11 @@ function signStatement(privateDer, statement) {
 
 // ---- the title and the host name -----------------------------------------------------------
 
-// `Relate <PRODUCT_NAME> <short host name> <UTC yyyy-mm-dd HH:MM>`; the owner's tool reads only keys titled `Relate `.
-function keyTitle(productName, hostname, date) {
-  const host = String(hostname || 'mac').split('.')[0].replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 30) || 'mac';
+// `Relate <PRODUCT_NAME> <UTC yyyy-mm-dd HH:MM>`: the owner's tool reads only keys titled `Relate `. The Mac's
+// host name is not in it (the title is on the person's public GitHub account).
+function keyTitle(productName, date) {
   const iso = date.toISOString();
-  return `Relate ${productName} ${host} ${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  return `Relate ${productName} ${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
 }
 
 // ---- GitHub calls ----------------------------------------------------------------------------
@@ -156,10 +156,10 @@ async function registerKey({ fetch, api, token, title, publicKey }) {
 // private half) -> registered on GitHub -> `saveIdentity`. The token is a local variable of this function.
 // Returns the identity {login, id, public_key, fingerprint, title}. `forgetKey()` undoes `saveKey` if the
 // registration fails.
-async function finishSignIn({ fetch, api, token, productName, hostname, date, saveKey, saveIdentity, forgetKey }) {
+async function finishSignIn({ fetch, api, token, productName, date, saveKey, saveIdentity, forgetKey }) {
   const who = await readUser({ fetch, api, token });
   const key = makeKey();
-  const title = keyTitle(productName, hostname, date);
+  const title = keyTitle(productName, date);
   await saveKey(key.privateDer);
   try {
     await registerKey({ fetch, api, token, title, publicKey: key.publicKey });

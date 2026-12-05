@@ -108,5 +108,11 @@ function ownPerson(people, publicKey) {
   return mine ? mine.person : null;
 }
 
-module.exports = { ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
+// The bundled page a self-test waits for before it takes its picture (`RELATE_DESKTOP_SELFTEST_UNTIL`), or null.
+// Only an unpackaged self-test signs in: a packaged one never reaches GitHub or safeStorage.
+function selfTestUntil(env, isPackaged) {
+  return env.RELATE_DESKTOP_SELFTEST && !isPackaged && /^[a-z]+\.html$/.test(env.RELATE_DESKTOP_SELFTEST_UNTIL || '') ? env.RELATE_DESKTOP_SELFTEST_UNTIL : null;
+}
+
+module.exports = { selfTestUntil, ownPerson, FIRST_PORT, NEVER_PORT, MIN_WIDTH, MIN_HEIGHT, PAGE_WIDTH, PAGE_HEIGHT, firstFreePort, refusedArgument, contentSizeFor, zoomFor, leftoverPid,
   classifyNavigation, pickFromUrl, chooseHome, windowTitle, dataDir, productNameFrom };

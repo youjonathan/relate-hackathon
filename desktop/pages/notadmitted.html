@@ -31,7 +31,6 @@
     const b = document.createElement('span'); b.id = 'fp'; b.textContent = id.fingerprint || '';
     document.getElementById('who').append(a, b);
     document.getElementById('login1').textContent = id.login || 'LOGIN';
-    if (s.admitNote) document.getElementById('msg').textContent = s.admitNote;
   });
   document.getElementById('asbefore').onclick = () => api.continueWithout();
   document.getElementById('check').onclick = () => { document.getElementById('msg').textContent = 'Checking…'; api.recheck(); };
