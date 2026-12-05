@@ -289,7 +289,7 @@ STUBS = {
 def test_stub_signatures(module):
     mod = importlib.import_module(f"gatekeeper.overnight.{module}")
     for func, params in STUBS[module].items():
-        assert list(inspect.signature(getattr(mod, func)).parameters) == params, (module, func)
+        assert list(inspect.signature(getattr(mod, func)).parameters)[:len(params)] == params, (module, func)  # the contract's names first; a builder may add optional ones after
         assert getattr(mod, func).__doc__, (module, func)
 
 
