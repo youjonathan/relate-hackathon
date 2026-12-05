@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keep two machines' shared folders in step (see README.md next to this file).
 
-Standard library only, plus the system `rsync` and `ssh`. Nothing that travels is trusted: every copy
+Standard library only, plus the system `rsync` and `ssh` (or `git`, in git mode). Nothing that travels is trusted: every copy
 re-checks every record and slip it receives. Only file names, sizes and times are ever logged.
 """
 import argparse
@@ -26,6 +26,7 @@ JOIN = re.compile(r"([a-z][a-z0-9-]{0,63})\.json")
 FORBIDDEN = ("copy.toml", "keys", "start.json")
 HASH_LIMIT = 1_000_000  # slips and joins are small; bigger ones are not hashed (and so never compared)
 CLOCK_EVERY = 30.0
+HOME_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 
 # One listing routine for both sides: run here in local mode, and through `python3 -` on the remote machine.
 # Prints one JSON object: whether the path is a folder, which forbidden names it holds, and the files that
@@ -112,7 +113,11 @@ def parse_args(argv):
     p.add_argument("local")
     p.add_argument("remote")
     p.add_argument("--mine", required=True, help="comma-separated copies whose .jsonl lives on the local side")
-    p.add_argument("--every", type=float, default=2.0)
+    p.add_argument("--every", type=float, default=None, help="seconds between rounds (default 2; 5 in git mode)")
+    p.add_argument("--git-store", metavar="DIR", help="git mode: the bare repository this bridge keeps (no working folder)")
+    p.add_argument("--home-id", metavar="ID", help="git mode: this home's random id, kept by the caller")
+    p.add_argument("--owner-pub", metavar="PATH", help="git mode: the team's owner public key, to check slips with")
+    p.add_argument("--python", metavar="PATH", help="git mode: the Python that runs the slip check (default: the kit's .venv)")
     p.add_argument("--log")
     p.add_argument("--once", action="store_true")
     p.add_argument("--ssh-option", action="append", default=[], metavar="OPT")
@@ -121,8 +126,18 @@ def parse_args(argv):
     bad = [c for c in a.mine if not COPY_NAME.fullmatch(c)]
     if not a.mine or bad:
         p.error("--mine needs copy names (lowercase letters, digits, hyphens, starting with a letter)")
+    a.git = a.remote.startswith("git:")
+    if a.every is None:
+        a.every = 5.0 if a.git else 2.0
     if a.every <= 0:
         p.error("--every must be above 0")
+    if a.git:
+        if not (a.git_store and a.home_id and a.owner_pub):
+            p.error("git mode needs --git-store, --home-id and --owner-pub")
+        if not HOME_ID.fullmatch(a.home_id):
+            p.error("--home-id must be 8 to 64 letters, digits, hyphens or underscores")
+    elif a.git_store or a.home_id or a.owner_pub or a.python:
+        p.error("--git-store, --home-id, --owner-pub and --python go only with a git: REMOTE_SHARED")
     ssh_opts = []
     for o in a.ssh_option:
         ssh_opts += ["-o", o] if "=" in o and not o.startswith("-") else shlex.split(o)
@@ -277,10 +292,469 @@ class Bridge:
             return False
 
 
+# ---- git mode (one branch per copy, `relate/<copy>`, in a repo the team already shares; README.md, "Git mode")
+
+GIT_SLIP = SLIP  # slips/<helper>.v<n>.<hex>.toml and .toml.sig
+MAX_JSONL = 64 * 1024 * 1024
+MAX_JOIN = 64 * 1024
+MAX_SLIP = 64 * 1024  # as sync.MAX_SLIP_BYTES
+MAX_SIG = 1024
+MAX_SLIP_FILES = 1000
+REMOTE_REFS = "refs/relate-remote/"  # where the fetched relate/* branches land in the store
+OWN_REFS = "refs/relate-own/"  # the last commit this home pushed for each of its copies
+HOME_LINE = re.compile(r"relate-home ([A-Za-z0-9_-]{8,64})")
+SRC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "src")
+SLIPCHECK = "import sys; sys.path.insert(0, sys.argv.pop(1)); from gatekeeper.slipcheck import main; sys.exit(main(sys.argv[1:]))"
+_GIT_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+             "GIT_NAMESPACE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES")
+
+
+def blob_id(data):
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def read_regular(path, cap):
+    """The bytes of a plain file (never through a link, never blocking), or None when it is not one or is over `cap`."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if (st.st_mode & 0o170000) != 0o100000 or st.st_size > cap:
+            return None
+        data = f.read(cap + 1)
+    return data if len(data) <= cap else None
+
+
+def shown(name):
+    return json.dumps(name)[:90]
+
+
+class GitBridge:
+    """Keeps a shared folder in step with the `relate/*` branches of one git repository."""
+
+    def __init__(self, args, log):
+        self.args, self.log = args, log
+        self.url = args.remote[4:]
+        self.root = os.path.abspath(args.local)
+        self.store = os.path.abspath(args.git_store)
+        self.mine = list(dict.fromkeys(args.mine))
+        self.home = args.home_id
+        self.owner_pub = os.path.abspath(args.owner_pub)
+        venv = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".venv", "bin", "python")
+        self.python = args.python or (venv if os.path.exists(venv) else sys.executable)
+        self.state_path = os.path.join(self.store, "relate-state.json")
+        self.state = {"home_id": self.home, "rounds": 0, "pushes": 0, "unchanged_skips": 0, "overwritten_rounds": 0,
+                      "overwritten_by_copy": {}, "deleted_rounds": 0, "last_error": None}
+        self.warned, self.said, self.badpairs, self.idcache = set(), {}, set(), {}
+        self.last_error = None
+        self.fetched = False
+        self.stop = threading.Event()
+        self.env = {k: v for k, v in os.environ.items() if k not in _GIT_DROP}
+        self.env.update(GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file:https:http:ssh:git", GIT_NO_REPLACE_OBJECTS="1",
+                        GIT_OPTIONAL_LOCKS="0", GIT_AUTHOR_NAME="relate-bridge", GIT_AUTHOR_EMAIL="noreply@relate.invalid",
+                        GIT_COMMITTER_NAME="relate-bridge", GIT_COMMITTER_EMAIL="noreply@relate.invalid")
+        self.env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=10")
+
+    # ---- small helpers
+    def warn(self, key, msg):
+        if key not in self.warned:
+            self.warned.add(key)
+            self.log.line(event="warning", warning=msg)
+
+    def say(self, key, msg):
+        """A problem that may last: said when it first appears or changes; 'recovered' when it ends."""
+        if msg is None:
+            if self.said.pop(key, None):
+                self.log.line(event="recovered", what=key)
+        elif self.said.get(key) != msg:
+            self.said[key] = msg
+            self.log.line(event="warning", warning=msg)
+
+    def git(self, *a, input=None, timeout=60, env=None):
+        cmd = ["git", "--git-dir", self.store, "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+               "-c", "commit.gpgsign=false", *a]
+        return subprocess.run(cmd, input=input, capture_output=True, env=env or self.env, timeout=timeout,
+                              stdin=None if input is not None else subprocess.DEVNULL)
+
+    @staticmethod
+    def err(r):
+        lines = [x.strip() for x in r.stderr.decode("utf-8", "replace").splitlines() if x.strip()]
+        keep = [x for x in lines if x.startswith(("remote:", "!", "error:", "fatal:"))] or lines
+        return (keep[-1] if keep else f"exit {r.returncode}")[:200]
+
+    # ---- start
+    def check_start(self):
+        if not shutil.which("git"):
+            raise SystemExit("refused: git is not installed here (not found on the PATH)")
+        url = self.url
+        if not url or url.startswith("-") or re.search(r"[\s\x00-\x1f]", url):
+            raise SystemExit("refused: the repo address after git: is not usable")
+        if re.match(r"(?i)(https?|git|ftp)://[^/]*@", url) or re.match(r"(?i)ssh://[^/@]*:[^/@]*@", url):
+            raise SystemExit("refused: the repo address holds a login or password; the bridge uses your own git login")
+        if not os.path.isdir(self.root):
+            raise SystemExit(f"refused: {self.args.local} is not a folder")
+        bad = [n for n in FORBIDDEN if os.path.lexists(os.path.join(self.root, n))]
+        if bad:
+            raise SystemExit(f"refused: {self.args.local} holds {', '.join(bad)}: that is a copy or a home, not a shared folder")
+        if not os.path.isfile(self.owner_pub):
+            raise SystemExit(f"refused: cannot read the owner key {self.args.owner_pub}")
+        if not os.path.isdir(os.path.join(self.store, "objects")):
+            os.makedirs(self.store, exist_ok=True)
+            r = subprocess.run(["git", "init", "--bare", "-q", "--template=", "--object-format=sha1", self.store],
+                               capture_output=True, env=self.env, stdin=subprocess.DEVNULL)
+            if r.returncode != 0:
+                raise SystemExit(f"refused: cannot make the git store {self.args.git_store}: {self.err(r)}")
+        r = self.git("rev-parse", "--is-bare-repository")
+        if r.returncode != 0 or r.stdout.strip() != b"true":
+            raise SystemExit(f"refused: {self.args.git_store} is not a bare git repository")
+        for k, v in (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false")):
+            self.git("config", k, v)
+        try:
+            with open(self.state_path) as f:
+                old = json.load(f)
+            if old.get("home_id") == self.home:
+                for k in ("rounds", "pushes", "unchanged_skips", "overwritten_rounds", "overwritten_by_copy", "deleted_rounds"):
+                    if k in old:
+                        self.state[k] = old[k]
+        except (OSError, ValueError):
+            pass
+
+    def save_state(self):
+        self.state["last_error"] = self.last_error
+        tmp = self.state_path + ".tmp"
+        try:
+            with open(tmp, "w") as f:
+                json.dump(self.state, f, indent=1)
+            os.replace(tmp, self.state_path)
+        except OSError:
+            pass
+
+    # ---- reading the store
+    def refs(self, prefix):
+        r = self.git("for-each-ref", "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(tree)%00%(contents:subject)", prefix)
+        out = {}
+        for line in r.stdout.decode("utf-8", "replace").splitlines():
+            f = line.split("\0")
+            if len(f) == 5:
+                out[f[0][len(prefix):]] = {"commit": f[1], "type": f[2], "tree": f[3], "subject": f[4]}
+        return out
+
+    def ls(self, treeish):
+        """The entries of one tree level: (mode, type, id, size, name)."""
+        r = self.git("ls-tree", "-z", "--long", treeish)
+        if r.returncode != 0:
+            return []
+        out = []
+        for rec in r.stdout.split(b"\0"):
+            if not rec or b"\t" not in rec:
+                continue
+            head, name = rec.split(b"\t", 1)
+            f = head.decode("ascii", "replace").split()
+            if len(f) != 4:
+                continue
+            try:
+                name = name.decode("utf-8")
+            except UnicodeDecodeError:
+                name = None
+            out.append((f[0], f[1], f[2], int(f[3]) if f[3].isdigit() else -1, name))
+        return out
+
+    def blob(self, oid, cap):
+        r = self.git("cat-file", "blob", oid)
+        return r.stdout if r.returncode == 0 and len(r.stdout) <= cap and blob_id(r.stdout) == oid else None
+
+    def tree_of(self, name, info):
+        """What is read from a fetched branch: only the three exact name patterns, plain files (100644), under the size caps."""
+        tag = f"relate/{name}"
+        found = {"jsonl": None, "join": None, "slips": {}}
+        for mode, typ, oid, size, n in self.ls(info["commit"]):
+            if n == f"{name}.jsonl":
+                if mode == "100644" and typ == "blob" and size <= MAX_JSONL:
+                    found["jsonl"] = oid
+                else:
+                    self.warn((tag, n, oid), f"{tag}: {n} is not a plain file under {MAX_JSONL // 1048576} MB; not taken")
+            elif n in ("joins", "slips") and mode == "040000" and typ == "tree":
+                for m2, t2, o2, s2, n2 in self.ls(oid)[: MAX_SLIP_FILES * 2]:
+                    ok = m2 == "100644" and t2 == "blob"
+                    if n == "joins" and n2 == f"{name}.json":
+                        if ok and 0 <= s2 <= MAX_JOIN:
+                            found["join"] = o2
+                        else:
+                            self.warn((tag, n2, o2), f"{tag}: joins/{n2} is not a plain small file; not taken")
+                    elif n == "slips" and n2 and GIT_SLIP.fullmatch(n2):
+                        if ok and 0 <= s2 <= (MAX_SIG if n2.endswith(".sig") else MAX_SLIP):
+                            found["slips"][n2] = o2
+                        else:
+                            self.warn((tag, n2, o2), f"{tag}: slips/{n2} is not a plain small file; not taken")
+                    else:
+                        self.warn((tag, n, n2, o2), f"{tag}: {n}/{shown(n2)} is not a name the bridge reads; not taken")
+            else:
+                self.warn((tag, n, oid), f"{tag}: {shown(n)} is not a name the bridge reads; not taken")
+        return found
+
+    # ---- writing the local folder
+    def local_id(self, path, cap):
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return None
+        sig = (st.st_size, st.st_mtime_ns, st.st_ino)
+        hit = self.idcache.get(path)
+        if hit and hit[0] == sig:
+            return hit[1]
+        data = read_regular(path, cap)
+        oid = blob_id(data) if data is not None else None
+        self.idcache[path] = (sig, oid)
+        return oid
+
+    def write_local(self, rel, data):
+        d = os.path.dirname(os.path.join(self.root, rel))
+        if os.path.islink(d) or (os.path.lexists(d) and not os.path.isdir(d)):
+            self.warn(("dir", d), f"{os.path.relpath(d, self.root)} is a link or not a folder here; {rel} not written")
+            return False
+        target = os.path.join(d, os.path.basename(rel))
+        if os.path.isdir(target) and not os.path.islink(target):
+            self.warn(("isdir", rel), f"{rel} here is a folder; not replaced")
+            return False
+        os.makedirs(d, exist_ok=True)
+        tmp = os.path.join(d, f".bridge-{os.getpid()}-{os.path.basename(rel)}.tmp")
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, target)
+        return True
+
+    def slipcheck(self, name, toml, sig):
+        with tempfile.TemporaryDirectory(prefix="bridge-slip-") as d:
+            tp, sp = os.path.join(d, name), os.path.join(d, name + ".sig")
+            with open(tp, "wb") as f:
+                f.write(toml)
+            with open(sp, "wb") as f:
+                f.write(sig)
+            try:
+                r = subprocess.run([self.python, "-I", "-c", SLIPCHECK, SRC_DIR, "--owner-pub", self.owner_pub, tp, sp],
+                                   capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL, cwd=d)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                return None, f"the slip check could not run ({type(e).__name__}); slips are not taken in"
+            out = r.stdout.strip().splitlines()
+            if r.returncode == 0 and out == ["ok"]:
+                return True, None
+            if r.returncode == 1 and out and out[-1].startswith("refused: "):
+                return False, out[-1][9:]
+            return None, "the slip check did not answer: " + (r.stderr.strip().splitlines() or ["no output"])[-1][:120]
+
+    def take_slips(self, branches):
+        cands = {}
+        for x, f in sorted(branches.items()):
+            for n, oid in f["slips"].items():
+                if not n.endswith(".sig") and n + ".sig" in f["slips"]:
+                    cands.setdefault(n, []).append((x, oid, f["slips"][n + ".sig"]))
+        taken = 0
+        for n, lst in sorted(cands.items()):
+            local = os.path.join(self.root, "slips", n)
+            if os.path.lexists(local):
+                have = self.local_id(local, MAX_SLIP)
+                if have is not None and any(o != have for _, o, _ in lst):
+                    self.warn(("slipdiff", n), f"slips/{n} differs between this folder and a branch; left as it is")
+                continue
+            for x, toid, soid in lst:
+                if (toid, soid) in self.badpairs:
+                    continue
+                toml, sig = self.blob(toid, MAX_SLIP), self.blob(soid, MAX_SIG)
+                if toml is None or sig is None:
+                    continue
+                ok, why = self.slipcheck(n, toml, sig)
+                if ok is None:
+                    self.say("slipcheck", why)
+                    continue
+                self.say("slipcheck", None)
+                if not ok:
+                    self.badpairs.add((toid, soid))  # remembered by content only: the real pair under this name is still taken
+                    self.warn(("badslip", toid, soid), f"relate/{x}: slips/{n} not taken: {why}")
+                    continue
+                if self.write_local(f"slips/{n}.sig", sig) and self.write_local(f"slips/{n}", toml):
+                    taken += 1
+                break
+        return taken
+
+    def take_files(self, branches):
+        taken = 0
+        for x, f in sorted(branches.items()):
+            for rel, oid, cap in ((f"{x}.jsonl", f["jsonl"], MAX_JSONL), (f"joins/{x}.json", f["join"], MAX_JOIN)):
+                if oid is None or self.local_id(os.path.join(self.root, rel), cap) == oid:
+                    continue
+                data = self.blob(oid, cap)
+                if data is not None and self.write_local(rel, data):
+                    taken += 1
+        return taken
+
+    # ---- building and pushing our own branches
+    def own_files(self, copy):
+        """rel path -> (blob id, local path, size cap): this copy's records and request, and every whole slip pair."""
+        files = {}
+        for rel, cap in ((f"{copy}.jsonl", MAX_JSONL), (f"joins/{copy}.json", MAX_JOIN)):
+            p = os.path.join(self.root, rel)
+            oid = self.local_id(p, cap)
+            if oid:
+                files[rel] = (oid, p, cap)
+        d = os.path.join(self.root, "slips")
+        try:
+            names = [] if os.path.islink(d) else sorted(os.listdir(d))
+        except OSError:
+            names = []
+        names = [n for n in names if GIT_SLIP.fullmatch(n)]
+        for n in names[: MAX_SLIP_FILES * 2]:
+            if n.endswith(".sig") or n + ".sig" not in names:
+                continue
+            pair = {}
+            for m, cap in ((n, MAX_SLIP), (n + ".sig", MAX_SIG)):
+                oid = self.local_id(os.path.join(d, m), cap)
+                if oid:
+                    pair[f"slips/{m}"] = (oid, os.path.join(d, m), cap)
+            if len(pair) == 2:
+                files.update(pair)
+        return files
+
+    def make_tree(self, files):
+        r = self.git("cat-file", "--batch-check", input=("\n".join(v[0] for v in files.values()) + "\n").encode())
+        missing = {ln.split()[0] for ln in r.stdout.decode().splitlines() if ln.endswith(" missing")}
+        for rel, (oid, p, cap) in list(files.items()):
+            if oid in missing:
+                data = read_regular(p, cap)
+                if data is None:
+                    files.pop(rel)
+                    continue
+                w = self.git("hash-object", "-w", "--stdin", "--no-filters", input=data)
+                files[rel] = (w.stdout.decode().strip(), p, cap)
+        idx = os.path.join(self.store, f"relate-index-{os.getpid()}")
+        env = dict(self.env, GIT_INDEX_FILE=idx)
+        try:
+            lines = "".join(f"100644 {oid}\t{rel}\n" for rel, (oid, _, _) in sorted(files.items()))
+            r = self.git("update-index", "--add", "--index-info", input=lines.encode(), env=env)
+            if r.returncode != 0:
+                raise RuntimeError(f"could not build the tree: {self.err(r)}")
+            r = self.git("write-tree", env=env)
+            if r.returncode != 0:
+                raise RuntimeError(f"could not build the tree: {self.err(r)}")
+            return r.stdout.decode().strip()
+        finally:
+            for x in (idx, idx + ".lock"):
+                try:
+                    os.unlink(x)
+                except OSError:
+                    pass
+
+    @staticmethod
+    def push_failure(copy, r):
+        why = GitBridge.err(r)
+        text = r.stderr.decode("utf-8", "replace")
+        if re.search(r"protected|rule|force|forbid|denied|declined|non-fast|rejected|hook|archived|read-only", text, re.I):
+            return (f"the remote refused the push of relate/{copy} ({why}); a branch rule, an organisation rule against "
+                    "force-pushes, or a repo frozen as read-only can do this; the next round tries again")
+        if re.search(r"Could not resolve|unable to access|Connection|Could not read from remote|unreachable|early EOF|"
+                     r"timed out|No route|does not appear to be a git repository", text, re.I):
+            return f"cannot reach the remote ({why}); work stays local and catches up when it is back"
+        return f"push of relate/{copy} failed ({why}); the next round tries again"
+
+    def sync_own(self, remote, own):
+        """Per own copy: count an overwrite, then push only when the tree differs and the branch is not another home's."""
+        pushed, overwritten = 0, False
+        for copy in self.mine:
+            files = self.own_files(copy)
+            if f"{copy}.jsonl" not in files and f"joins/{copy}.json" not in files:
+                continue  # nothing of this copy to share yet
+            tree = self.make_tree(files)
+            rem, mine_ref = remote.get(copy), own.get(copy)
+            if self.fetched and mine_ref and rem and rem["commit"] != mine_ref["commit"]:
+                overwritten = True
+                self.state["overwritten_by_copy"][copy] = self.state["overwritten_by_copy"].get(copy, 0) + 1
+                self.log.line(event="warning", warning=f"relate/{copy} was overwritten by someone else; this laptop puts its own files back")
+            if self.fetched and mine_ref and not rem:
+                self.state["deleted_rounds"] += 1
+                self.log.line(event="warning", warning=f"relate/{copy} was deleted on the remote; this laptop pushes it again")
+            m = HOME_LINE.fullmatch(rem["subject"]) if rem else None
+            if rem and rem["tree"] == tree:
+                self.state["unchanged_skips"] += 1
+                if not mine_ref and m and m.group(1) == self.home:
+                    self.git("update-ref", OWN_REFS + copy, rem["commit"])
+                self.say(f"push {copy}", None)
+                continue
+            if rem and not mine_ref and m and m.group(1) != self.home:
+                self.say(f"push {copy}", f"relate/{copy} on the remote belongs to another home; not overwritten "
+                                         "(use another copy name)")
+                continue
+            if not self.fetched:
+                continue  # no answer from the remote this round: nothing to compare with, so no push; the next round catches up
+            c = self.git("commit-tree", tree, "-m", f"relate-home {self.home}\n\nrelate/{copy}\n")
+            if c.returncode != 0:
+                raise RuntimeError(f"could not make the commit: {self.err(c)}")
+            commit = c.stdout.decode().strip()
+            try:
+                r = self.git("push", "--force", "-q", "--no-verify", "--", self.url, f"{commit}:refs/heads/relate/{copy}", timeout=120)
+            except subprocess.TimeoutExpired:
+                self.say(f"push {copy}", "cannot reach the remote (the push timed out); work stays local and catches up when it is back")
+                continue
+            if r.returncode != 0:
+                self.say(f"push {copy}", self.push_failure(copy, r))
+                continue
+            self.say(f"push {copy}", None)
+            self.git("update-ref", OWN_REFS + copy, commit)
+            self.state["pushes"] += 1
+            pushed += 1
+        if overwritten:
+            self.state["overwritten_rounds"] += 1
+        return pushed
+
+    # ---- one round
+    def round(self):
+        t0 = time.time()
+        self.fetched = False
+        try:
+            self.state["rounds"] += 1
+            if os.path.islink(self.root) or not os.path.isdir(self.root):
+                raise RuntimeError("the shared folder is gone; nothing copied")
+            if any(os.path.lexists(os.path.join(self.root, n)) for n in FORBIDDEN):
+                raise RuntimeError("the folder now holds copy.toml, keys or start.json; nothing copied")
+            try:
+                r = self.git("fetch", "--no-tags", "--prune", "--no-write-fetch-head", "--no-recurse-submodules", "-q", "--",
+                             self.url, f"+refs/heads/relate/*:{REMOTE_REFS}*", timeout=120)
+                if r.returncode == 0:
+                    self.fetched = True
+                    self.say("fetch", None)
+                else:
+                    self.say("fetch", f"cannot reach the remote ({self.err(r)}); work stays local and catches up when it is back")
+            except subprocess.TimeoutExpired:
+                self.say("fetch", "cannot reach the remote (the fetch timed out); work stays local and catches up when it is back")
+            remote = self.refs(REMOTE_REFS)
+            branches = {}
+            for name, info in sorted(remote.items()):
+                if not COPY_NAME.fullmatch(name):
+                    self.warn(("odd", name, info["commit"]), f"relate/{shown(name)} is not a copy name; skipped")
+                elif name in self.mine:
+                    continue
+                elif info["type"] != "commit" or not info["tree"]:
+                    self.warn(("notcommit", name, info["commit"]), f"relate/{name} is not a commit; skipped")
+                else:
+                    branches[name] = self.tree_of(name, info)
+            taken = self.take_slips(branches) + self.take_files(branches)  # slips before records
+            pushed = self.sync_own(remote, self.refs(OWN_REFS))
+            self.log.line(event="round", pulled=taken, pushed=pushed, fetched=self.fetched, seconds=round(time.time() - t0, 3))
+            problems = [v for k, v in self.said.items() if k == "fetch" or k.startswith("push ")]
+            self.last_error = problems[0] if problems else None
+            return not problems
+        except Exception as e:
+            self.last_error = f"round failed: {type(e).__name__}: {str(e)[:200]}"
+            self.log.line(event="warning", warning=self.last_error, seconds=round(time.time() - t0, 3))
+            return False
+        finally:
+            self.save_state()
+
+
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
     log = Logger(args.log)
-    bridge = Bridge(args, log)
+    bridge = (GitBridge if args.git else Bridge)(args, log)
     bridge.check_start()
     print(f"pid {os.getpid()}", flush=True)
     for sig in (signal.SIGTERM, signal.SIGINT):
