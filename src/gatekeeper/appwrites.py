@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import (actions, assistant, changes, client, demo, demostate, event, eventstate, eventtext, passkeys,
-               slips, sorting)
+               researchstate, slips, sorting)
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
 from .pagedata import PageData, PageDataError
@@ -805,6 +805,7 @@ class AppWrites:
             held_items = {i["id"]: i for i in (now["items"] if now else [])}
             out_lines, out_items = [], []
             tags = {}
+            held_tags = researchstate.read_line_kinds(reader, None, current)   # a tag a person gave stays
             for n, (lid, source, points, lname, lwords, tag) in enumerate(lines, 1):
                 if lid is None:
                     lid = actions.new_item_id("Line", copy_name)
@@ -815,6 +816,8 @@ class AppWrites:
                                               "leave its id out")
                     if (h["source"], str(h["points"]), h["name"], h["words"]) != (source, points, lname, lwords):
                         lid = actions.new_item_id("Line", copy_name)
+                    elif tag is None and lid in held_tags:
+                        tag = held_tags[lid]   # a reused line the request does not tag keeps its tag
                 out_lines.append((lid, source, points, lname, lwords))
                 if tag is not None:
                     tags[lid] = tag

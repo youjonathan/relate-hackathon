@@ -403,8 +403,15 @@ class Store:
                     "MATCH (:Card {id: $c})-[:ASKS_ABOUT]->(l:ScoringLine) RETURN l.id AS id",
                     {"c": st.card}).fetchall()
                 card = rows[0]["id"] if len(rows) == 1 else None
+            absent = [n for n in (*st.evidence, *([st.card] if st.card else []))
+                      if kind_of.get(n) is None]
+            refused: frozenset[str] = frozenset()
+            if absent:  # a named note or card this copy does not hold, but refused when it arrived
+                refused = frozenset(r["id"] for r in conn.execute(
+                    "MATCH (r:Refusal) WHERE r.target_id IN $ids RETURN DISTINCT r.target_id AS id",
+                    {"ids": absent}).fetchall())
             return event.EventFacts(kind_of, line_in_current=in_current, replaced_line=replaced,
-                                    card_line=card)
+                                    card_line=card, refused=refused)
         idea = None
         if st.replaces:
             rows = conn.execute(
@@ -594,7 +601,9 @@ class Store:
                     {e.id for e in st.items if facts.kind_of[e.id] is None}, person_id, at,
                     self.kinds)
             elif isinstance(st, event.JudgmentStatement):
-                steps = statements_for_judgment(st, person_id, at, self.kinds)
+                steps = statements_for_judgment(
+                    st, person_id, at, self.kinds,
+                    absent=frozenset(n for n in (*st.evidence, st.card) if n and facts.kind_of.get(n) is None))
             elif isinstance(st, event.AnswersStatement):
                 steps = statements_for_answers(
                     st, {t: facts.kind_of[t] for t, _ in st.marks},
