@@ -282,7 +282,7 @@ def test_a_person_name_already_in_use_is_refused_before_anything_is_signed(world
     ({"github": "-not a login"}, "not a GitHub login"),
     ({"github": 7}, "not all of them as text"),
     ({"person_key": "AAAA"}, "person_key that is not usable"),
-    ({"person_key": ""}, "person_key that is not usable"),
+    ({"person_key": " "}, "person_key that is not usable"),
     ({"person": "Maya M"}, "not a name a person can have"),
     ({"person": NEW_COPY}, "same as the copy or its helper"),
 ])
@@ -320,7 +320,7 @@ def test_a_bad_login_stops_join_and_without_github_the_request_is_todays(world_o
     world = world_of()
     world.public = keys.generate_keypair()[1]
     code = join.make_code(world.public, KINDS_SHA, NEW_COPY, "ab" * 8)
-    out_code, out = world.gjoin(code, login="-no").finish(timeout=60)
+    out_code, out = world.gjoin(code, login="bad login").finish(timeout=60)
     assert out_code == 1 and "is not a GitHub login" in " ".join(out.split()) and "Traceback" not in out
     assert not world.jh.root.exists() or not list(world.jh.root.rglob("*.key"))
     out_code, out = world.run([code, "--home", str(world.jh.root), "--person", "maya", "--wait-seconds", "2"],
