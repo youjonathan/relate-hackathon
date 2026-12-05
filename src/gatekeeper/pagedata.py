@@ -351,18 +351,24 @@ class PageData:
         """True when `sources/<sha>.txt` is in this copy folder and is the page that hash names."""
         return researchstate.page_saved(self.root, sha)
 
-    def research(self) -> dict:
+    def research(self, person: str | None = None) -> dict:
         """`GET /api/research`: the research notes (`researchstate.read_notes`, docs/research.md), each
         with `saved` (this laptop holds the page, as for the event's sources), `kinds`, `command` (the
-        note command for this copy, with placeholders) and `queries`. A copy whose kinds have no
-        ResearchNote answers `kinds: false` and an empty list."""
+        note command for this copy, with placeholders) and `queries`; and the crew (docs/crew.md):
+        `crew` (whether a run can start here, with the defaults) and `runs` (the stored runs with this
+        laptop's own state file over each one it started). `person` is the page server's `--person`. A
+        copy whose kinds have no ResearchNote answers `kinds: false`, an empty list and no run."""
         def ask():
+            from . import crewwrites
             from . import research as research_mod
-            state = researchstate.read_notes(demostate.Reader(self.conn), self.kinds)
+            reader = demostate.Reader(self.conn)
+            state = researchstate.read_notes(reader, self.kinds)
             for n in state["notes"]:
                 n["saved"] = self._source_saved(n["sha256"])
+            runs = crewwrites.runs_view(self.root, researchstate.read_runs(reader, self.kinds, state["notes"]))
             return {"kinds": state["kinds"], "command": research_mod.note_command(self.root),
-                    "notes": state["notes"], "queries": [dict(q) for q in researchstate.QUERIES]}
+                    "notes": state["notes"], "queries": [dict(q) for q in researchstate.QUERIES],
+                    "crew": crewwrites.crew_state(self.root, self.kinds, reader, person, runs), "runs": runs}
         return self._read(ask)
 
     def close(self) -> None:
