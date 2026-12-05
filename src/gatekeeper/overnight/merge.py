@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,7 +19,7 @@ NOT_A_HELPER_CALL = "a call the run does not let a helper make"
 NO_TEST = "no test command was given, so nothing merges"
 CHANGED_STATE_QUESTION = "The test command changed the integration branch's git state, so nothing was merged."
 REFUSED_MARKS = ("Operation not permitted", "deny(1)")  # what the sandbox's refusal looks like in a test log
-FALLBACK_IDENTITY = ("-c", f"user.name={layout.DISPLAY}", "-c", "user.email=all-nighter@localhost")
+FALLBACK_IDENTITY = {"user.name": layout.DISPLAY, "user.email": "all-nighter@localhost"}
 
 
 COMMITTING = ("commit", "merge", "revert", "cherry-pick", "rebase", "am", "pull", "stash")
@@ -31,9 +33,10 @@ def _git(folder: Path, *args: str, identity: bool = False) -> subprocess.Complet
     pre = ()
     verbs = [a for a in args if not a.startswith("-") and "=" not in a][:1]
     if identity or (verbs and verbs[0] in COMMITTING):
-        have = all(subprocess.run(safety.git_args("-C", str(folder), "config", key), capture_output=True,
-                                  text=True, env=env).stdout.strip() for key in ("user.name", "user.email"))
-        pre = () if have else FALLBACK_IDENTITY
+        missing = [key for key in FALLBACK_IDENTITY if not subprocess.run(
+            safety.git_args("-C", str(folder), "config", key), capture_output=True, text=True,
+            env=env).stdout.strip()]
+        pre = tuple(part for key in missing for part in ("-c", f"{key}={FALLBACK_IDENTITY[key]}"))
     return subprocess.run(["git", *safety.GIT_SAFE, *pre, "-C", str(folder), *args], capture_output=True,
                           text=True, env=env)
 
@@ -111,12 +114,12 @@ def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
 
 
 def temp_folder_for(log_path: Path) -> Path:
-    """The temporary folder of one test command: `tmp` beside its log, made here. The sandbox allows writes
-    and Unix sockets only there and in the worktree, so none of the person's other programs' sockets
-    (Chrome, VS Code, Discord) are in reach."""
-    temp = Path(log_path).parent / "tmp"
-    temp.mkdir(parents=True, exist_ok=True)
-    return temp
+    """The temporary folder of one test command: a short one (`an-` and random letters) under the system's
+    temporary folder, made here and removed after the command ends. Short because a Unix socket's path may not
+    pass 103 characters on macOS, and one under the kit home does. The sandbox allows writes and Unix sockets
+    only there and in the worktree, so none of the person's other programs' sockets (Chrome, VS Code,
+    Discord) are in reach. `log_path` is unused: the folder is not beside the log."""
+    return Path(tempfile.mkdtemp(prefix="an-"))
 
 
 def command_env(temp: Path, boxed: bool) -> dict:
@@ -137,11 +140,21 @@ def _run_tests(test_cmd: str, cwd: Path, timeout_min, log_path: Path, argv: list
     With `argv` (`safety.sandboxed_command`) that list runs instead of the bare shell command."""
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    own = temp is None
+    temp = temp or temp_folder_for(log_path)
+    try:
+        return _run_in(test_cmd, cwd, timeout_min, log_path, argv, temp)
+    finally:
+        if own:
+            shutil.rmtree(temp, ignore_errors=True)
+
+
+def _run_in(test_cmd: str, cwd: Path, timeout_min, log_path: Path, argv: list | None, temp: Path) -> bool | None:
     with open(log_path, "ab") as log:
         log.write(f"$ {test_cmd}\n".encode())
         log.flush()
         # the helpers' code runs here: with no git or GitHub login, as for the helpers themselves
-        env = command_env(temp or temp_folder_for(log_path), bool(argv))
+        env = command_env(temp, bool(argv))
         proc = subprocess.Popen(argv or test_cmd, shell=argv is None, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
         pgid = proc.pid
@@ -265,7 +278,10 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
         log_start = Path(log_path).stat().st_size
     except OSError:
         log_start = 0
-    result = _run_tests(test_cmd, tree, timeout_min, log_path, argv, temp)
+    try:
+        result = _run_tests(test_cmd, tree, timeout_min, log_path, argv, temp)
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
     if not _git_state_kept(tree, branch_ref, before, merge_head, tip, staged):
         _restore(tree, branch_ref, before)
         return {**_refused("the test command changed the integration branch's git state", CHANGED_STATE_QUESTION,

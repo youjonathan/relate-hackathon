@@ -189,10 +189,9 @@ def test_a_command_that_runs_past_the_limit_is_stopped_with_its_whole_group(tmp_
     repo = make_repo(tmp_path)
     branch_with(repo, "h1", {"b.txt": "b\n"})
     before = git("rev-parse", "HEAD", cwd=repo)
-    (tmp_path / "tmp").mkdir()
-    pidfile = tmp_path / "tmp" / "pids"  # the sandbox allows writes in the command's own temporary folder (`tmp` beside the log)
+    pidfile = tmp_path / "t.log"  # the pids go to the command's output, the log
     # the command and a child it starts both sleep; the child writes its pid first
-    cmd = f"(sleep 60 & echo $! > {pidfile}; wait) & echo $! >> {pidfile}; sleep 60"
+    cmd = f"(sleep 60 & echo $!; wait) & echo $!; sleep 60"
     start = time.time()
     got = merge.try_merge(repo, "h1", cmd, 0.03, tmp_path / "t.log")
     assert time.time() - start < 30
@@ -200,7 +199,7 @@ def test_a_command_that_runs_past_the_limit_is_stopped_with_its_whole_group(tmp_
     assert git("rev-parse", "HEAD", cwd=repo) == before
     assert git("status", "--porcelain", cwd=repo).strip() == ""
     time.sleep(0.3)
-    pids = [int(p) for p in pidfile.read_text().split()]
+    pids = [int(p) for p in pidfile.read_text().split() if p.isdigit()]
     assert pids
     for pid in pids:
         with pytest.raises(ProcessLookupError):
@@ -456,7 +455,7 @@ def test_a_test_command_using_the_projects_own_venv_and_a_cache_folder_runs_in_t
            "print('cache', c)\"")
     got = merge.try_merge(repo, "h1", cmd, 5, tmp_path / "t.log")
     assert got["merged"], (got, (tmp_path / "t.log").read_text())
-    assert str(tmp_path / "tmp") in (tmp_path / "t.log").read_text()  # the caches sit in the command's own temporary folder
+    assert str(tmp_path / "sbtmp" / "an-") in (tmp_path / "t.log").read_text()  # the caches sit in the command's own temporary folder
 
 
 # ---- the test command's environment, its own temporary folder, the index and the leftovers --------
@@ -501,12 +500,14 @@ def test_the_test_command_environment_drops_the_runs_own_python_paths(monkeypatc
     assert "PYTHONSAFEPATH" not in env and "PYTHONPATH" not in env and env["TMPDIR"] == str(tmp_path)
 
 
-def test_each_test_command_gets_a_temporary_folder_of_its_own_beside_its_log(tmp_path, monkeypatch):
+def test_each_test_command_gets_a_short_temporary_folder_of_its_own_under_the_system_s(tmp_path, monkeypatch):
     monkeypatch.setattr(merge.safety, "sandboxed_command", lambda *a, **k: None)
     repo = make_repo(tmp_path)
     branch_with(repo, "h1", {"b.txt": "b\n"})
     got = merge.try_merge(repo, "h1", f"echo $TMPDIR > {tmp_path}/seen", 5, tmp_path / "logs" / "t.log")
-    assert got["merged"] and (tmp_path / "seen").read_text().strip() == str(tmp_path / "logs" / "tmp")
+    seen = Path((tmp_path / "seen").read_text().strip())
+    assert got["merged"] and seen.name.startswith("an-") and seen.parent == Path(tempfile.gettempdir())
+    assert not seen.exists()  # removed after the command
 
 
 @NEEDS_SANDBOX
@@ -522,17 +523,27 @@ def test_a_socket_in_the_old_temporary_folder_is_refused_one_in_the_commands_own
         repo = make_repo(short)
         branch_with(repo, "h1", {"b.txt": "b\n"})
         branch_with(repo, "h2", {"c.txt": "c\n"})  # a second branch: h1 has nothing new once merged
-        own = logs / "tmp"
-        own.mkdir()
-        for path in (old_temp / "s", own / "s"):
+        own = short / "own"
+
+        def made(log_path):  # a fresh folder for each command, as the real one is; removed after it
+            own.mkdir(exist_ok=True)
+            return own
+
+        monkeypatch.setattr(merge, "temp_folder_for", made)
+
+        def serve(path):
             server = socket.socket(socket.AF_UNIX)
             server.bind(str(path))
             server.listen(4)
             servers.append(server)
+
+        serve(old_temp / "s")
         probe = ("import socket, sys\ns = socket.socket(socket.AF_UNIX); s.settimeout(5)\n"
                  "try:\n    s.connect(sys.argv[1])\nexcept PermissionError:\n    sys.exit(7)\n")
         refused = merge.try_merge(repo, "h1", f"{sys.executable} -c \"{probe}\" {old_temp}/s; test $? = 7", 5, logs / "t1.log")
         assert refused["merged"] is True, (refused, (logs / "t1.log").read_text())  # the connect was refused: exit 7
+        own.mkdir(exist_ok=True)
+        serve(own / "s")  # the folder the next command gets is this one: its socket is in reach
         connected = merge.try_merge(repo, "h2", f"{sys.executable} -c \"{probe}\" {own}/s", 5, logs / "t2.log")
         assert connected["merged"] is True, (connected, (logs / "t2.log").read_text())
     finally:
@@ -562,3 +573,42 @@ def test_files_a_passing_test_leaves_do_not_reach_the_next_merge(tmp_path):
     assert git("status", "--porcelain", "-uall", cwd=repo).strip() == "" and not (repo / "leftover.txt").exists()
     got = merge.try_merge(repo, "h2", "test ! -e leftover.txt && test ! -e leftdir", 5, tmp_path / "t2.log")
     assert got["merged"] is True, (got, (tmp_path / "t2.log").read_text())
+
+
+def test_the_test_command_s_temporary_folder_is_short_and_a_socket_works_in_it_under_the_sandbox(tmp_path):
+    from gatekeeper.overnight import safety
+    long_log = tmp_path / ("x" * 60) / ("y" * 60) / "overnight" / "run" / "helpers" / "01" / "t.log"
+    temp = merge.temp_folder_for(long_log)
+    try:
+        assert len(str(temp / "pymp-abcdefgh" / "listener-abcdefgh")) < 100
+        assert not str(temp).startswith(str(tmp_path))
+        cmd = f"{sys.executable} -c 'import multiprocessing as m; mg = m.Manager(); mg.shutdown(); print(\"ok\")'"
+        argv = safety.sandboxed_command(cmd, tmp_path, temp=temp)
+        if argv is None:
+            pytest.skip("no sandbox-exec on this Mac")
+        done = subprocess.run(argv, cwd=tmp_path, env=merge.command_env(temp, True), capture_output=True, text=True)
+        assert done.returncode == 0 and "ok" in done.stdout, done.stderr
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def test_the_temporary_folder_is_removed_after_the_test_command(tmp_path):
+    seen = tmp_path / "seen"
+    merge._run_tests(f'echo "$TMPDIR" > {seen}', tmp_path, 1, tmp_path / "t.log")
+    assert not Path(seen.read_text().strip()).exists()
+
+
+def test_with_only_an_email_configured_the_commit_keeps_it_and_takes_the_fallback_name(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    git("config", "--unset", "user.name", cwd=repo, check=False)
+    empty = tmp_path / "empty-config"
+    empty.write_text("[user]\n\tuseConfigOnly = true\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
+        monkeypatch.delenv(key, raising=False)
+    git("config", "user.email", "maya@example.com", cwd=repo)
+    (repo / "b.txt").write_text("b\n")
+    assert merge.commit_wip(repo, "wip")
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "All-Nighter <maya@example.com>"

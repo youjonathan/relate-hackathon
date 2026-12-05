@@ -64,6 +64,8 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
     if claim_command:
         lines += ["", "First, before anything else, run this command exactly as written. It records that you are working on this part:",
                   claim_command]
+    if program != "codex":
+        lines += ["", "If this folder has a CLAUDE.md at its top (or .claude/CLAUDE.md), read it first: it holds the project's own instructions."]
     if program == "codex":
         limits = ("Your commands have no network at all, and you cannot write outside this folder. "
                   "Pushing, deploying, sending anything, spending money and signing in are refused. "
