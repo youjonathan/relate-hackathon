@@ -1,0 +1,260 @@
+"""The All-Nighter's Claude helper (src/gatekeeper/overnight/claude.py): its environment, command line, login
+check, claim and start. Temporary folders only; the Keychain is never read; no model is called (a stand-in
+`claude` and a small fake one stand in). `claim` and `start` run against a real `up`, stopped by its process id."""
+import json
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import sessions
+from gatekeeper.overnight import claude, layout, procs
+from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
+from test_changes import MAYA, first
+from test_hooks import CHOICE_MATCH, agent_id, rows, sign, start as start_up, world  # noqa: F401
+
+ROOT = Path(__file__).resolve().parents[1]
+STANDIN = f"{sys.executable} {ROOT / 'tools' / 'real-session' / 'standin_claude.py'}"
+TOKEN = "tok-AAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+COMMIT = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+
+
+def git(*args, cwd):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+
+@pytest.fixture
+def token(monkeypatch):
+    monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: TOKEN)
+
+
+@pytest.fixture
+def no_token(monkeypatch):
+    monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)
+
+
+# ---- the environment ----------------------------------------------------------------------
+
+def test_helper_env_drops_every_way_in_and_sets_the_token(token):
+    dirty = {"PATH": "/bin", "ANTHROPIC_API_KEY": "k", "ANTHROPIC_AUTH_TOKEN": "t", "ANTHROPIC_BASE_URL": "u",
+             "CLAUDECODE": "1", "CLAUDE_CODE_USE_BEDROCK": "1", "CLAUDE_CODE_ENTRYPOINT": "x",
+             "CLAUDE_CODE_OAUTH_TOKEN": "the-mac-login"}
+    env = claude.helper_env(dirty, "claude")
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] == TOKEN
+    assert env["DO_NOT_TRACK"] == "1" and env["RELATE_NO_BROWSER"] == "1" and env["PATH"] == "/bin"
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE",
+                 "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_ENTRYPOINT"):
+        assert name not in env
+    assert "ANTHROPIC_API_KEY" in dirty  # a new dict: the one given is not changed
+
+
+def test_helper_env_with_no_token_says_so_in_one_line(no_token):
+    with pytest.raises(layout.OvernightError) as error:
+        claude.helper_env({"PATH": "/bin"}, "claude")
+    assert str(error.value) == ("no Claude token is stored, so no Claude helper can start "
+                                "(python3 tools/real-session/claude_token.py store)")
+
+
+def test_a_stand_in_needs_no_token(no_token):
+    env = claude.helper_env({"PATH": "/bin", "ANTHROPIC_API_KEY": "k"}, STANDIN)
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in env and "ANTHROPIC_API_KEY" not in env
+    assert env["RELATE_NO_BROWSER"] == "1"
+
+
+# ---- the command line ---------------------------------------------------------------------
+
+def test_build_argv_holds_the_deny_list_and_no_token(token):
+    argv = claude.build_argv("claude", "do the part", "sess-1", "claude-sonnet-5-5")
+    assert argv[:3] == ["claude", "-p", "do the part"]
+    for flag in ("--output-format", "--include-hook-events", "--verbose", "--disable-slash-commands"):
+        assert flag in argv
+    assert argv[argv.index("--model") + 1] == "claude-sonnet-5-5"
+    assert argv[argv.index("--session-id") + 1] == "sess-1"
+    assert argv[argv.index("--setting-sources") + 1] == "local,project"
+    assert argv[argv.index("--max-turns") + 1] == "200"
+    assert "--bare" not in argv and "--dangerously-skip-permissions" not in argv
+    denied = argv[argv.index("--disallowedTools") + 1].split(",")
+    for rule in ("Bash(git push:*)", "Bash(git remote:*)", "Bash(gh:*)", "Bash(vercel:*)", "Bash(modal:*)",
+                 "Bash(docker push:*)", "Bash(stripe:*)", "Bash(npm publish:*)", "Bash(twine:*)", "Bash(mail:*)",
+                 "Bash(ssh:*)", "Bash(sudo:*)", "Bash(security:*)", "Bash(open:*)", "Bash(osascript:*)",
+                 "Bash(git branch -D:*)", "Bash(git push --force:*)"):
+        assert rule in denied, rule
+    allowed = argv[argv.index("--allowedTools") + 1].split(",")
+    assert set(allowed) == set(claude.ALLOWED_TOOLS) and "Bash" in allowed
+    assert TOKEN not in " ".join(argv)
+    assert all(reason for _, reason in claude.DENIED)
+
+
+def test_a_command_of_several_words_is_split():
+    assert claude.build_argv("python3 /x/standin.py", "p", "s", "m")[:3] == ["python3", "/x/standin.py", "-p"]
+
+
+# ---- the login check ----------------------------------------------------------------------
+
+def fake_claude(folder, status: dict, version_code=0):
+    folder.mkdir(exist_ok=True)
+    script = folder / "fakeclaude"
+    script.write_text("#!/bin/sh\n"
+                      f'if [ "$1" = "--version" ]; then echo 9.9.9; exit {version_code}; fi\n'
+                      f"if [ \"$1\" = \"auth\" ]; then echo '{json.dumps(status)}'; fi\n")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return str(script)
+
+
+def test_preflight_ok_and_not_ok(token, tmp_path):
+    good = fake_claude(tmp_path / "a", {"loggedIn": True, "authMethod": "oauth_token", "apiProvider": "firstParty"})
+    ok, line = claude.preflight(good, {"PATH": "/usr/bin:/bin"})
+    assert ok and "stored token" in line
+    for n, status in enumerate(({"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty"},
+                                {"loggedIn": True, "authMethod": "oauth_token", "apiProvider": "bedrock"},
+                                {"loggedIn": False})):
+        ok, line = claude.preflight(fake_claude(tmp_path / f"b{n}", status), {"PATH": "/usr/bin:/bin"})
+        assert not ok and line and "\n" not in line and TOKEN not in line
+    ok, line = claude.preflight(fake_claude(tmp_path / "c", {}, version_code=1), {})
+    assert not ok and "--version" in line
+
+
+def test_preflight_without_a_token_and_with_a_stand_in(no_token):
+    ok, line = claude.preflight("claude", {})
+    assert not ok and line.startswith("no Claude token is stored")
+    ok, line = claude.preflight(STANDIN, {})
+    assert ok and "stand-in" in line
+
+
+def test_the_token_reaches_the_login_check_only_through_the_environment(token, tmp_path):
+    tmp_path.mkdir(exist_ok=True)
+    script = tmp_path / "echoenv"
+    script.write_text('#!/bin/sh\nif [ "$1" = "auth" ]; then\n'
+                      '  if [ "$CLAUDE_CODE_OAUTH_TOKEN" = "' + TOKEN + '" ] && [ -z "$ANTHROPIC_API_KEY" ]; then\n'
+                      '    echo \'{"loggedIn": true, "authMethod": "oauth_token", "apiProvider": "firstParty"}\'\n'
+                      '  else echo \'{"loggedIn": false}\'; fi\nfi\n')
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    assert claude.preflight(str(script), {"PATH": "/usr/bin:/bin", "ANTHROPIC_API_KEY": "k"})[0]
+
+
+# ---- claim and start, against a real `up` -------------------------------------------------
+
+def make_world_project(world, ups):
+    """`up` running, version 1 signed, a git project with a worktree that has the hooks (tell mode)."""
+    up = start_up(world, ups)
+    sign(world, up, first())
+    repo = world.tmp / "proj"
+    repo.mkdir()
+    git("init", "-q", "-b", "main", cwd=repo)
+    (repo / "a.txt").write_text("x\n")
+    git(*COMMIT, "add", ".", cwd=repo)
+    git(*COMMIT, "commit", "-qm", "one", cwd=repo)
+    wt = world.tmp / "wt"
+    git("worktree", "add", "-q", "-b", "overnight/r/part", str(wt), cwd=repo)
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "install", str(repo), "--copy", str(world.laptop),
+                           "--person", MAYA, "--mode", "tell"], capture_output=True, text=True, cwd=repo, env=ENV,
+                          timeout=120)
+    assert done.returncode == 0, done.stderr
+    return up, repo, wt
+
+
+def context_for(world, wt, run_root, claude_cmd=STANDIN):
+    kit = layout.Kit(project=world.tmp / "proj", home=world.tmp, copy=world.laptop, mode="tell", person=MAYA,
+                     python=sys.executable, src=str(ROOT / "src"), relate=None)
+    settings = {"claude_cmd": claude_cmd, "model": "claude-sonnet-5-5", "test": None}
+    return layout.HelperContext(kit=kit, run=layout.RunPaths(run_root), n=1,
+                                part={"id": CHOICE_MATCH, "title": "Shift tables", "note": ""},
+                                version={"id": "version-laptop-v1", "sentence": "volunteers use an app", "signer": MAYA},
+                                worktree=wt, branch="overnight/r/part", settings=settings,
+                                environ={**ENV, "STANDIN_PAUSE": "0", "PATH": os.environ["PATH"]})
+
+
+def work_serving(world, session):
+    return rows(world, "MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) "
+                       "RETURN w.title AS title, c.id AS choice", a=agent_id(world, session))
+
+
+def test_claim_records_the_task_and_a_wrong_part_is_not_recorded(world, ups, tmp_path):
+    up, repo, wt = make_world_project(world, ups)
+    ctx = context_for(world, wt, tmp_path / "run")
+    session = "22222222-aaaa-bbbb-cccc-333333333333"
+    ok, line = claude.claim(ctx, session)
+    assert ok, line
+    assert work_serving(world, session) == [{"title": "Shift tables", "choice": CHOICE_MATCH}]
+    ctx.part = {"id": "choice-laptop-nope", "title": "x"}
+    ok, line = claude.claim(ctx, "44444444-aaaa-bbbb-cccc-555555555555")
+    assert not ok and "choice-laptop-nope" in line and "\n" not in line
+
+
+def test_start_runs_the_stand_in_and_the_graph_shows_its_task(world, ups, tmp_path):
+    up, repo, wt = make_world_project(world, ups)
+    ctx = context_for(world, wt, tmp_path / "run")
+    record = claude.start(ctx)
+    paths = ctx.run.helper(1)
+    try:
+        assert record["program"] == "claude" and record["end_reason"] is None and isinstance(record["pid"], int)
+        assert json.loads(paths.record.read_text()) == record
+        assert record["branch"] == "overnight/r/part" and record["worktree"] == str(wt)
+        assert TOKEN not in json.dumps(record) and "Shift tables" in paths.prompt.read_text()
+        wait_for(lambda: paths.exit.exists(), "the stand-in to end")
+    finally:
+        procs.stop_group(record["pid"], "gatekeeper.overnight.stamp", grace=2)
+    stamped = procs.read_stamped(paths.stream)
+    assert stamped and all(when.endswith("Z") for when, _ in stamped)
+    kinds = [json.loads(text).get("type") for _, text in stamped]
+    assert "system" in kinds and kinds[-1] == "result"
+    assert json.loads(paths.exit.read_text())["code"] == 0
+    assert claude.end_reason(paths) == "finished"
+    assert work_serving(world, record["session"]) == [{"title": "Shift tables", "choice": CHOICE_MATCH}]
+    mine = [s for s in sessions.show(world.laptop)["sessions"] if record["session"] in json.dumps(s)]
+    assert mine and "Shift tables" in json.dumps(mine), mine
+
+
+def test_a_failed_claim_starts_nothing(world, ups, tmp_path):
+    up, repo, wt = make_world_project(world, ups)
+    ctx = context_for(world, wt, tmp_path / "run")
+    ctx.part = {"id": "choice-laptop-nope", "title": "Nothing"}
+    record = claude.start(ctx)
+    paths = ctx.run.helper(1)
+    assert record["end_reason"] == "claim-missing" and record["pid"] is None and record["argv"] == []
+    assert json.loads(paths.record.read_text())["end_reason"] == "claim-missing"
+    assert not paths.stream.exists() and not paths.prompt.exists()
+
+
+def test_start_without_a_token_ends_with_error_and_starts_nothing(world, ups, tmp_path, no_token):
+    up, repo, wt = make_world_project(world, ups)
+    ctx = context_for(world, wt, tmp_path / "run", claude_cmd="claude")
+    record = claude.start(ctx)
+    assert record["pid"] is None and record["end_reason"] == "error"
+    assert not ctx.run.helper(1).stream.exists()
+
+
+# ---- end_reason ---------------------------------------------------------------------------
+
+def stream_of(paths, *lines):
+    paths.root.mkdir(parents=True, exist_ok=True)
+    paths.stream.write_text("".join(f"2026-12-05T10:00:00.000Z\t{x if isinstance(x, str) else json.dumps(x)}\n"
+                                    for x in lines))
+
+
+def test_end_reason_reads_exit_and_the_last_result(tmp_path):
+    paths = layout.RunPaths(tmp_path).helper(1)
+    stream_of(paths, {"type": "system"})
+    assert claude.end_reason(paths) is None  # no exit.json: still running
+
+    def done(code):
+        layout.write_json(paths.exit, {"code": code, "at": "2026-12-05T10:00:01Z"})
+
+    done(0)
+    assert claude.end_reason(paths) == "error"  # ended with no result line
+    stream_of(paths, {"type": "result", "subtype": "success", "is_error": False, "result": "done"}, "not json")
+    assert claude.end_reason(paths) == "finished"
+    stream_of(paths, {"type": "result", "subtype": "success", "is_error": False,
+                      "result": "I did the rest.\nNEEDS A PERSON: should the page say Maya or Team?"})
+    assert claude.end_reason(paths) == "needs-person"
+    stream_of(paths, {"type": "result", "subtype": "error_max_turns", "is_error": True})
+    done(1)
+    assert claude.end_reason(paths) == "max-turns"
+    stream_of(paths, {"type": "result", "subtype": "error_during_execution", "is_error": True,
+                      "result": "NEEDS A PERSON: why"})
+    assert claude.end_reason(paths) == "error"
+    done(-15)  # a stop by the run: the run sets "stopped" itself
+    assert claude.end_reason(paths) != "stopped"
