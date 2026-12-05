@@ -984,6 +984,40 @@ def cmd_event(args) -> int:
     return 0
 
 
+def cmd_research(args) -> int:
+    """Read-only, as `event` is: an embedded read-only connection, no lock, so it works while `up`
+    runs. Prints what `GET /api/research` answers, with `--show-query` the Cypher of each read."""
+    from . import demostate, researchstate
+    copy = Copy.open(args.dir)
+    if not researchstate.kinds_have_notes(copy.kinds):
+        print(f"No research notes: {copy.name}'s kinds have no ResearchNote, so it cannot hold one; "
+              "take the newer kinds file.")
+        return 0
+    import relate
+    conn = _open_read_only(copy)
+    try:
+        try:
+            notes = researchstate.read_notes(demostate.Reader(conn), copy.kinds)["notes"]
+        except relate.Error as e:
+            raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                           "is something else using it?") from None
+    finally:
+        conn.close()
+    for n in notes:
+        n["saved"] = researchstate.page_saved(copy.root, n["sha256"])
+    if not notes:
+        print("No research notes yet.")
+    for n in notes:
+        print("\n".join(researchstate.note_lines(n)))
+    if args.show_query:
+        print("Cypher of each graph read:")
+        for q in researchstate.QUERIES:
+            print(f"-- {q['name']}")
+            print(q["cypher"])
+        print("Not read from the graph: whether a page is saved on this laptop (the sources/ folder).")
+    return 0
+
+
 # ---- demo-setup -----------------------------------------------------------------------
 
 def _slip_text_with_key(src: Path, helper_pub: Path, copy_name: str) -> str:
@@ -1150,7 +1184,7 @@ def cmd_change_draft(args) -> int:
             text = changes.build_statement(
                 args.person, copy.name, version, idea, args.sentence, args.reason,
                 args.replaces or "", stays, goes, adds, args.idea_title or None,
-                args.product, notes, drops)
+                args.product, notes, drops, based_on=sorted(args.based_on or []))
             st = changes.parse_statement(text)
             changes.require_fields(st, copy.kinds)
             changes.check_facts(st, store.change_facts(st), copy.name)
@@ -1367,6 +1401,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "follow it with --words to give the team's words it came from")
     sp.add_argument("--words", metavar="TEXT", action=_Words, dest="drop_reason",
                     help="the team's words behind the --drop-reason just before it")
+    sp.add_argument("--based-on", action="append", metavar="NOTE_ID",
+                    help="a research note this change cites (repeat for more; at most 20)")
 
     sp = add("demo", cmd_demo,
              "can we demo right now? each step's state, what changed since its run, what a cut breaks")
@@ -1385,6 +1421,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--idea", metavar="ID", help="the idea (not needed when the copy has only one)")
     sp.add_argument("--show-query", action="store_true",
                     help="also print the Cypher of each graph read and name the other sources")
+
+    sp = add("research", cmd_research,
+             "the research notes: who added each, what it supports or contradicts, which changes cite it")
+    sp.add_argument("dir")
+    sp.add_argument("--show-query", action="store_true", help="also print the Cypher of each graph read")
 
     sp = add("demo-setup", cmd_demo_setup,
              "make the two-copy demo (laptop, cloud, shared); makes an owner key if there is none")

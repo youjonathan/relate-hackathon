@@ -9,7 +9,6 @@ read only. Every answer says how much it covers.
 import asyncio
 import json
 import os
-import re
 import shutil
 import threading
 import tomllib
@@ -18,7 +17,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import demostate, eventstate, eventtext, saidback
+from . import demostate, eventstate, researchstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -350,13 +349,21 @@ class PageData:
 
     def _source_saved(self, sha: str) -> bool:
         """True when `sources/<sha>.txt` is in this copy folder and is the page that hash names."""
-        if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
-            return False
-        try:
-            text = (self.root / "sources" / f"{sha}.txt").read_text(encoding="utf-8")
-        except (OSError, ValueError):
-            return False
-        return eventtext.sha256_text(text) == sha
+        return researchstate.page_saved(self.root, sha)
+
+    def research(self) -> dict:
+        """`GET /api/research`: the research notes (`researchstate.read_notes`, docs/research.md), each
+        with `saved` (this laptop holds the page, as for the event's sources), `kinds`, `command` (the
+        note command for this copy, with placeholders) and `queries`. A copy whose kinds have no
+        ResearchNote answers `kinds: false` and an empty list."""
+        def ask():
+            from . import research as research_mod
+            state = researchstate.read_notes(demostate.Reader(self.conn), self.kinds)
+            for n in state["notes"]:
+                n["saved"] = self._source_saved(n["sha256"])
+            return {"kinds": state["kinds"], "command": research_mod.note_command(self.root),
+                    "notes": state["notes"], "queries": [dict(q) for q in researchstate.QUERIES]}
+        return self._read(ask)
 
     def close(self) -> None:
         self._closed = True
@@ -492,6 +499,9 @@ class PageData:
         taken = [e["record"] for e in entries if e.get("kind") in ("own", "received")]
         found["laptops"], laptops_note = _laptops_of(taken, version_id, mine[0]["at"] if mine else None)
         built_note = self._add_built(found, entries, version_id)
+        notes = researchstate.read_notes(demostate.Reader(self.conn), self.kinds)["notes"]
+        found["based_on"] = researchstate.based_on(notes, version_id)
+        found["linked_by_helpers"] = researchstate.linked_by_helpers(notes, version_id)
         if entries:  # an empty log has nothing to cover
             found["coverage"] += f"; {laptops_note}; {built_note}"
         return found

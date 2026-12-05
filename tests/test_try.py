@@ -78,8 +78,8 @@ def test_try_prints_the_demo_section_after_the_others():
 
 def test_try_prints_the_event_section_after_the_demo_section():
     out = try_cmd().stdout
-    event = out.partition("\nEVENT (Relate by Neo4j Hackathon)")[2]
-    assert event and out.rstrip().endswith("nothing here judges whether it does.")
+    event = out.partition("\nEVENT (Relate by Neo4j Hackathon)")[2].partition("\nRESEARCH")[0]
+    assert event and event.rstrip().endswith("nothing here judges whether it does.")
     assert "Signed by maya at 11:27:00; its rules came from https://relate.devpost.com/rules (read 2026-11-27), " \
            "https://relate.devpost.com/ (read 2026-11-27)." in event
     assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in event
@@ -101,7 +101,7 @@ def test_try_prints_the_event_section_after_the_demo_section():
 
 def test_try_whatif_has_no_demo_or_event_section():
     out = try_cmd("whatif", "--drop", "dashboard", "--sentence", "x").stdout
-    assert "DEMO" not in out and "EVENT" not in out
+    assert "DEMO" not in out and "EVENT" not in out and "RESEARCH" not in out
 
 
 def test_the_demo_story_is_in_the_saved_example_and_signed_by_maya():
@@ -229,7 +229,7 @@ def test_try_with_an_event_and_no_answers_list_says_nothing_answers_each_line(tm
     maya.write_text("\n".join(lines[:-1]) + "\n")
     monkeypatch.setattr(trycmd, "EXAMPLE", small)
     out = "\n".join(trycmd.run([]))
-    event = out.partition("\nEVENT (Relate by Neo4j Hackathon)")[2]
+    event = out.partition("\nEVENT (Relate by Neo4j Hackathon)")[2].partition("\nRESEARCH")[0]
     assert event.count("nothing answers it") == 5 and "Scoring lines (5):" in event
     assert event.count("nothing in the record shows it yet") == 11 and "Required items (11):" in event
     assert "does not count" not in event and "step '" not in event
