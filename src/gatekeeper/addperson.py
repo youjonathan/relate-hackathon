@@ -197,7 +197,7 @@ def add_github(args, saved: dict, copy: Copy, key_path: Path, name: str, slip) -
         raise AddPersonError(f"{login!r} is not a GitHub login (1 to 39 letters, digits and single "
                              "hyphens); nothing was made")
     if slip is not None:
-        if slip.form == "github" and slip.is_github(login):
+        if slip.form == "github" and slip.is_login(login):
             say(f"{name} is already admitted with the GitHub account {slip.github}; no new slip was made.")
             for line in github_ready_words(name, slip.github, up_pid(copy.root)):
                 say(line)

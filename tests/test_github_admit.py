@@ -159,7 +159,7 @@ def test_start_github_with_no_recent_key_stops_with_a_plain_line(world, github):
 
 
 def test_start_github_that_is_not_a_login_stops_before_anything_is_made(world, github):
-    code, out = world.run(extra=["--github", "-bad-"], env_extra=gh_env(world, github)).finish(timeout=60)
+    code, out = world.run(extra=["--github", "bad--login"], env_extra=gh_env(world, github)).finish(timeout=60)
     assert code == 1 and "not a GitHub login" in out and not world.home.exists()
 
 

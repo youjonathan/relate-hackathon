@@ -701,7 +701,7 @@ def github_slip_job(copy: Copy, project: Path, person: str, login: str, current)
     login: nothing; another login: a StartError). Reads GitHub and asks only when a slip is to
     be made."""
     if current is not None and current.form == "github":
-        if current.is_github(login):
+        if current.is_login(login):
             return None
         raise StartError(f"{person} is already admitted with the GitHub account {current.github}, so "
                          f"{login} cannot be used; nothing was changed")
