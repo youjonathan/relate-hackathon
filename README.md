@@ -91,7 +91,7 @@ That is one link followed, from Maya's signed version to the parts it drops (a t
 
 ### Open it in your browser, nothing to install
 
-`https://youjonathan.github.io/relate-hackathon/web/` replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
+[https://youjonathan.github.io/relate-hackathon/web/](https://youjonathan.github.io/relate-hackathon/web/) opens once the repo is public and GitHub Pages is switched on. It replays the saved example in the page: Relate's WebAssembly build runs in your browser, and you watch Maya's change run out on the Graph, each helper light up as it hears, and run the five queries yourself. To open it from a clone, run `python3 -m http.server 8000` in the repo's top folder and open `http://localhost:8000/web/`. How it works and what it leaves out: [docs/web-page.md](docs/web-page.md).
 
 ### In the terminal
 
@@ -188,9 +188,9 @@ On a hackathon team some people write code and some do not, and each person's AI
 - **Tests:** quick set `.venv/bin/python -m pytest -m quick` (1007 tests, 118.07 seconds at commit `17733e8`, [checks/output/quick-2026-12-03.txt](checks/output/quick-2026-12-03.txt)); every test `.venv/bin/python -m pytest`, or on Modal `modal run checks/modal_tests.py` (1612 passed, 245 skipped (they need `node`; they run on the Mac), 0 failed, 118 seconds at commit `e94b852`, [checks/output/full-suite-modal-2026-12-03-171632Z.txt](checks/output/full-suite-modal-2026-12-03-171632Z.txt)).
 - **Every claim and its evidence:** [docs/evidence.md](docs/evidence.md). Limits: [docs/limits.md](docs/limits.md).
 - **One document for each part:** [gatekeeper](docs/gatekeeper.md), [slips](docs/slips.md), [permissions](docs/permissions.md), [sync](docs/sync.md), [refusals](docs/refusals.md), [clashes](docs/clashes.md), [changes](docs/changes.md), [passkeys](docs/passkeys.md), [hooks](docs/hooks.md), [always on](docs/always-on.md), [labels](docs/labels.md), [dark line](docs/darkline.md), [replay](docs/replay.md), [app screens](docs/app-screens.md), [the Graph's drawing](docs/bloom.md), [app writes](docs/app-writes.md).
-- **Outside tools:** Relate (the graph database, run on each laptop), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (switched off: not deployed and not used by the app). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).
-- **Licence:** MIT ([LICENSE](LICENSE)).
-- **AI use and reused code:** Claude Code (Anthropic) was used to plan, build and review this project; the app also calls Anthropic's Claude at run time, only for the Notes assistant's suggestions. Details, and what was and was not reused: [DISCLOSURES.md](DISCLOSURES.md).
+- **Outside tools:** Relate (the graph database, run on each laptop, and its WebAssembly build `@relate/relate-wasm` 1.3.0, copied unmodified into `web/vendor/relate-wasm/` for the browser page), Python packages from PyPI, Node for the app's screen tests, Chromium for the tools that take pictures and check signing, and, for the Notes assistant only, Anthropic's API (the model named in `src/gatekeeper/assistant_contract.json`) and Cloudflare Workers for the relay (switched off: not deployed and not used by the app). The assistant sends what a person pastes, with the product's signed state, to Anthropic. [docs/assistant.md](docs/assistant.md).
+- **Licence:** MIT ([LICENSE](LICENSE)). `web/vendor/relate-wasm/` is Apache-2.0 ([LICENSE](web/vendor/relate-wasm/LICENSE)).
+- **AI use and reused code:** Claude Code (Anthropic) was used to plan, build and review this project; the app also calls Anthropic's Claude at run time, only for the Notes assistant's suggestions. Details, and what was and was not reused (one vendored package, Apache-2.0): [DISCLOSURES.md](DISCLOSURES.md).
 
 
 ## 5. Creativity
