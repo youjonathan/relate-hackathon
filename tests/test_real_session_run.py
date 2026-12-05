@@ -538,7 +538,7 @@ def test_a_newer_commit_replaces_the_old_repo_copy_without_leaving_stale_files(t
 
 # ---- ssh options (a port, an identity file, a known_hosts file: a Modal tunnel) ----------------------------------
 
-OPTS = ["Port=2222", "IdentityFile=/k k/key", "IdentitiesOnly=yes", "UserKnownHostsFile=/k k/known", "StrictHostKeyChecking=accept-new"]
+OPTS = ["Port=2222", "IdentityFile=/k/key", "IdentitiesOnly=yes", "UserKnownHostsFile=/k/known", "StrictHostKeyChecking=accept-new"]
 
 
 def test_ssh_base_adds_each_option_after_the_fixed_ones():
@@ -558,19 +558,45 @@ def test_ssh_machine_uses_the_same_options_for_ssh_and_rsync(tmp_path, monkeypat
     rsync_calls = [c for c in seen if c[0] == "rsync"]
     assert ssh_calls and rsync_calls
     for c in ssh_calls:
-        assert c[:len(m.ssh_argv)] == m.ssh_argv and "IdentityFile=/k k/key" in c
+        assert c[:len(m.ssh_argv)] == m.ssh_argv and "IdentityFile=/k/key" in c
     e = rsync_calls[0][rsync_calls[0].index("-e") + 1]
     import shlex
     assert shlex.split(e) == m.ssh_argv
 
 
-def test_run_py_passes_ssh_options_to_the_bridge_and_refuses_them_for_local(tmp_path):
+def test_run_py_refuses_bad_ssh_options(tmp_path):
     out = run_py(*base_args(tmp_path), "--ssh-option", "Port=22", "--dry")
     assert out.returncode == 1 and "--ssh-option is for an ssh: other machine" in out.stderr
-    out = run_py(tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@h:/base", "--ssh-option", "nonsense", "--dry")
+    ssh = [tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@h:/base"]
+    out = run_py(*ssh, "--ssh-option", "nonsense", "--dry")
     assert out.returncode == 1 and "Key=Value" in out.stderr
-    out = run_py(tmp_path / "run", "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@h:/base", "--ssh-option", "Port=22", "--dry")
-    assert out.returncode == 0
+    out = run_py(*ssh, "--ssh-option", "IdentityFile=/a b/k", "--dry")
+    assert out.returncode == 1 and "whitespace" in out.stderr
+    assert run_py(*ssh, "--ssh-option", "Port=22", "--dry").returncode == 0
+
+
+def test_the_bridge_the_runner_starts_gets_every_ssh_option(tmp_path, monkeypatch):
     args = runner.build_parser().parse_args([str(tmp_path / "r"), "--mode", "tell", "--signer", "stand-in", "--other", "ssh:me@h:/b",
-                                             "--ssh-option", "Port=22", "--ssh-option", "IdentityFile=/a b/k"])
-    assert args.ssh_option == ["Port=22", "IdentityFile=/a b/k"]
+                                             "--ssh-option", "Port=22", "--ssh-option", "IdentityFile=/a/k"])
+    r = runner.Runner(args)
+    r.run_dir.mkdir()
+    r.copy_name = "me-laptop"
+    for m in (r.mac, r.other):
+        monkeypatch.setattr(m, "mkdirs", lambda *a, **k: None)
+    seen = {}
+
+    class FakePopen:
+        pid = 1
+
+        def __init__(self, argv, **kw):
+            seen["argv"] = argv
+
+        def poll(self):
+            return None
+    monkeypatch.setattr(runner.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+    r.start_bridge()
+    argv = seen["argv"]
+    assert "me@h:" + str(r.other.shared) in argv
+    pairs = [argv[i + 1] for i, a in enumerate(argv) if a == "--ssh-option"]
+    assert pairs == ["Port=22", "IdentityFile=/a/k"]

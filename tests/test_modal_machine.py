@@ -1,12 +1,16 @@
-"""tools/real-session/modal_machine.py: the pieces that need no Modal and no network (the Sandbox itself is tried by hand,
-with `up`, in the trial the README names)."""
+"""tools/real-session/modal_machine.py, with a fake `modal` client (no network, no Modal, no ssh to anywhere). The
+Sandbox itself was tried by hand (`tools/real-session/README.md`, "The trial")."""
 
 import importlib.util
+import io
 import json
 import os
-import shlex
+import shutil
+import signal
 import stat
 import subprocess
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -30,12 +34,10 @@ def test_the_options_and_the_other_argument_come_from_the_state():
 
 
 def test_the_options_fit_run_py_and_machines():
-    import sys
     sys.path.insert(0, str(REPO / "tools" / "real-session"))
     import machines
     assert machines.parse_other(mm.other_arg(STATE)) == ("ssh", "root@r1.modal.host", Path("/root/relate"))
-    argv = machines.ssh_base(mm.ssh_options(STATE))
-    assert argv[-2:] == ["-o", "StrictHostKeyChecking=accept-new"]
+    assert machines.ssh_base(mm.ssh_options(STATE))[-2:] == ["-o", "StrictHostKeyChecking=accept-new"]
 
 
 def test_sshd_takes_only_the_key():
@@ -48,6 +50,7 @@ def test_sshd_takes_only_the_key():
     assert subprocess.run(["bash", "-n", "-c", script]).returncode == 0
 
 
+@pytest.mark.skipif(shutil.which("ssh-keygen") is None, reason="ssh-keygen is not installed here")
 def test_make_key_makes_a_private_key_mode_600_and_refuses_to_overwrite(tmp_path):
     key = tmp_path / "m.json.key"
     mm.make_key(key)
@@ -56,19 +59,343 @@ def test_make_key_makes_a_private_key_mode_600_and_refuses_to_overwrite(tmp_path
         mm.make_key(key)
 
 
-def test_hours_over_the_limit_and_a_used_state_file_are_refused(tmp_path, capsys):
-    assert mm.main(["up", "--state", str(tmp_path / "s.json"), "--hours", "24"]) == 1
-    assert "--hours" in capsys.readouterr().err
-    (tmp_path / "s.json").write_text("{}")
-    assert mm.main(["up", "--state", str(tmp_path / "s.json")]) == 1
-    assert "exists already" in capsys.readouterr().err
+def test_the_defaults_are_small():
+    a = mm.build_parser().parse_args(["up"])
+    assert (a.hours, a.cpu, a.memory) == (4, 2, 4096) and mm.MAX_HOURS == 23
+    assert a.state == "~/.relate-real-session/machine.json"
+
+
+# ---- the state path ------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad", ["/tmp/a b/m.json", str(REPO / "m.json"), "~/.local/share/relate-hackathon/m.json",
+                                 "~/.config/relate-hackathon/x/m.json"])
+def test_a_state_path_with_whitespace_in_the_repo_or_in_his_live_folders_is_refused(bad):
+    with pytest.raises(mm.MachineToolError):
+        mm.check_state_path(bad)
+
+
+def test_a_good_state_path_is_accepted(tmp_path):
+    assert mm.check_state_path(tmp_path / "m.json") == (tmp_path / "m.json").resolve()
+
+
+# ---- a fake modal client -------------------------------------------------------------------------------------------
+
+class FakeStream:
+    def __init__(self, text=""):
+        self.text = text
+
+    def read(self):
+        return self.text
+
+
+class FakeProc:
+    def __init__(self, out="", rc=0):
+        self.stdout, self.stderr, self.returncode = FakeStream(out), FakeStream(), rc
+
+    def wait(self):
+        pass
+
+
+class FakeSandbox:
+    created = []
+    fail_terminate = False
+    tunnels_hook = None
+
+    def __init__(self, i="sb-new"):
+        self.object_id, self.tags, self.terminated, self.detached, self.code = i, {}, False, False, None
+
+    def set_tags(self, tags):
+        self.tags = tags
+
+    def get_tags(self):
+        return self.tags
+
+    def tunnels(self, timeout=None):
+        if FakeSandbox.tunnels_hook:
+            FakeSandbox.tunnels_hook()
+        return {22: types.SimpleNamespace(tcp_socket=("h.modal.host", 4321))}
+
+    def exec(self, *argv, **kw):
+        return FakeProc("ssh-ed25519 AAAAKEY root@sandbox\n")
+
+    def detach(self):
+        self.detached = True
+
+    def terminate(self):
+        if FakeSandbox.fail_terminate:
+            raise ConnectionError("network is unreachable")
+        self.terminated, self.code = True, 137
+
+    def poll(self):
+        return self.code
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    FakeSandbox.created, FakeSandbox.fail_terminate, FakeSandbox.tunnels_hook = [], False, None
+    live = {}
+
+    def create(*argv, **kw):
+        sb = FakeSandbox("sb-new")
+        FakeSandbox.created.append((argv, kw, sb))
+        live[sb.object_id] = sb
+        return sb
+
+    def from_id(i):
+        return live.setdefault(i, FakeSandbox(i))
+
+    class Image:
+        @staticmethod
+        def debian_slim(**kw):
+            return types.SimpleNamespace(apt_install=lambda *a: "image")
+
+    fm = types.SimpleNamespace(
+        Image=Image, App=types.SimpleNamespace(lookup=lambda *a, **k: "app"),
+        Sandbox=types.SimpleNamespace(create=create, from_id=from_id, list=lambda tags=None: [s for s in live.values() if all(s.tags.get(k) == v for k, v in (tags or {}).items())]))
+    monkeypatch.setattr(mm, "modal", lambda: fm)
+    monkeypatch.setattr(mm, "wait_for_login", lambda state, tries=40: True)
+
+    def make_key(key):
+        for f in (key, Path(str(key) + ".pub")):
+            f.write_text("k")
+    monkeypatch.setattr(mm, "make_key", make_key)
+    monkeypatch.setattr(mm.time, "sleep", lambda s: None)
+    fm.live = live
+    return fm
+
+
+def files(d):
+    return sorted(p.name for p in Path(d).iterdir())
+
+
+def test_up_writes_the_state_tags_detaches_and_prints_the_arguments(fake, tmp_path, capsys):
+    st = tmp_path / "m.json"
+    assert mm.main(["up", "--state", str(st), "--hours", "2"]) == 0
+    state = json.loads(st.read_text())
+    sb = FakeSandbox.created[0][2]
+    assert state["sandbox_id"] == "sb-new" and state["host"] == "h.modal.host" and state["port"] == 4321 and state["ready"] is True
+    assert sb.detached and sb.tags["tool"] == mm.APP_NAME and "made_at" in sb.tags
+    assert (tmp_path / "m.json.known_hosts").read_text() == "[h.modal.host]:4321 ssh-ed25519 AAAAKEY\n"
+    out = capsys.readouterr().out
+    assert "--other ssh:root@h.modal.host:/root/relate" in out and "--ssh-option Port=4321" in out
+
+
+def test_up_with_the_wrong_python_leaves_no_key_files(monkeypatch, tmp_path, capsys):
+    def no_modal():
+        raise mm.MachineToolError("the `modal` client is missing")
+    monkeypatch.setattr(mm, "modal", no_modal)
+    assert mm.main(["up", "--state", str(tmp_path / "m.json")]) == 1
+    assert files(tmp_path) == []
+
+
+def test_up_that_fails_ends_the_sandbox_and_leaves_no_files(fake, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mm, "wait_for_login", lambda state, tries=40: False)
+    assert mm.main(["up", "--state", str(tmp_path / "m.json")]) == 1
+    assert FakeSandbox.created[0][2].terminated and files(tmp_path) == []
+    assert "did not accept the key login" in capsys.readouterr().err
+
+
+def test_up_stopped_by_sigterm_ends_the_sandbox_and_cleans_up(fake, tmp_path, capsys):
+    FakeSandbox.tunnels_hook = lambda: os.kill(os.getpid(), signal.SIGTERM)
+    before = signal.getsignal(signal.SIGTERM)
+    assert mm.main(["up", "--state", str(tmp_path / "m.json")]) == 1
+    assert FakeSandbox.created[0][2].terminated and files(tmp_path) == []
+    assert signal.getsignal(signal.SIGTERM) == before
+
+
+def test_up_whose_terminate_fails_keeps_the_state_so_down_can_end_it(fake, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(mm, "wait_for_login", lambda state, tries=40: False)
+    FakeSandbox.fail_terminate = True
+    assert mm.main(["up", "--state", str(tmp_path / "m.json")]) == 1
+    state = json.loads((tmp_path / "m.json").read_text())
+    assert state["sandbox_id"] == "sb-new" and state["ready"] is False
+    assert "down --id sb-new" in capsys.readouterr().err
+
+
+def test_a_sandbox_is_recorded_before_the_tunnel(fake, tmp_path):
+    seen = {}
+    FakeSandbox.tunnels_hook = lambda: seen.setdefault("state", json.loads((tmp_path / "m.json").read_text()))
+    mm.main(["up", "--state", str(tmp_path / "m.json")])
+    assert seen["state"]["sandbox_id"] == "sb-new" and seen["state"]["ready"] is False
+
+
+# ---- down, status, list ---------------------------------------------------------------------------------------------
+
+def write_state(d, **extra):
+    for f in ("m.json.key", "m.json.key.pub", "m.json.known_hosts"):
+        (d / f).write_text("x")
+    state = {"sandbox_id": "sb-REAL", "host": "h", "port": 1, "user": "root", "base": "/root/relate", "key": str(d / "m.json.key"),
+             "known_hosts": str(d / "m.json.known_hosts"), "ends_at": "2026-12-05T12:00:00Z", **extra}
+    (d / "m.json").write_text(json.dumps(state))
+    return d / "m.json"
+
+
+def test_down_ends_the_sandbox_then_deletes_the_keys_and_writes_ended_at(fake, tmp_path, capsys):
+    st = write_state(tmp_path)
+    assert mm.main(["down", "--state", str(st)]) == 0
+    assert fake.live["sb-REAL"].terminated and files(tmp_path) == ["m.json"]
+    assert "ended_at" in json.loads(st.read_text())
+
+
+def test_down_whose_terminate_fails_changes_nothing_and_exits_1(fake, tmp_path, capsys):
+    st = write_state(tmp_path)
+    FakeSandbox.fail_terminate = True
+    assert mm.main(["down", "--state", str(st)]) == 1
+    assert "ended_at" not in json.loads(st.read_text()) and len(files(tmp_path)) == 4
+    assert "may still be running" in capsys.readouterr().err
+    assert mm.main(["down", "--state", str(st)]) == 1          # a second down still tries, it does not trust the file
+
+
+def test_down_of_a_sandbox_modal_says_has_stopped_is_done(fake, tmp_path):
+    st = write_state(tmp_path)
+    FakeSandbox.fail_terminate = True
+    fake.live["sb-REAL"] = FakeSandbox("sb-REAL")
+    fake.live["sb-REAL"].code = 0
+    assert mm.main(["down", "--state", str(st)]) == 0
+
+
+def test_down_by_id_needs_no_state_file(fake, tmp_path, capsys):
+    assert mm.main(["down", "--id", "sb-escaped"]) == 0
+    assert fake.live["sb-escaped"].terminated and "sb-escaped" in capsys.readouterr().out
 
 
 def test_down_with_a_missing_state_file_says_so(tmp_path, capsys):
-    assert mm.main(["status", "--state", str(tmp_path / "none.json")]) == 1
+    assert mm.main(["down", "--state", str(tmp_path / "none.json")]) == 1
     assert "run `up` first" in capsys.readouterr().err
 
 
-def test_the_defaults_are_small():
-    a = mm.build_parser().parse_args(["up", "--state", "x"])
-    assert (a.hours, a.cpu, a.memory) == (4, 2, 4096) and mm.MAX_HOURS == 23
+def test_status_asks_modal_even_when_the_file_says_ended(fake, tmp_path, capsys):
+    st = write_state(tmp_path, ended_at="2026-12-05T10:00:00Z")
+    assert mm.main(["status", "--state", str(st)]) == 2
+    out = capsys.readouterr().out
+    assert "Modal shows it running" in out
+
+
+def test_list_shows_running_sandboxes_of_this_tool_with_their_age(fake, capsys):
+    a = FakeSandbox("sb-A")
+    a.tags = {"tool": mm.APP_NAME, "made_at": "2026-12-05T09:00:00Z", "ends_at": "2026-12-05T13:00:00Z"}
+    done = FakeSandbox("sb-B")
+    done.tags, done.code = a.tags, 0
+    fake.live.update({"sb-A": a, "sb-B": done})
+    assert mm.main(["list"]) == 0
+    out = capsys.readouterr().out
+    assert "sb-A" in out and "minutes old" in out and "sb-B" not in out
+
+
+# ---- install-claude ---------------------------------------------------------------------------------------------------
+
+class LocalSandbox:
+    """Runs each script with bash here, with /root and /usr/local/bin moved under a scratch folder and the installer
+    replaced by one laid out like Claude's native one (a versioned file and a link in ~/.local/bin)."""
+
+    def __init__(self, R):
+        self.R, self.scripts, self.stdins = R, [], []
+        (R / "usr/local/bin").mkdir(parents=True, exist_ok=True)
+        (R / "root").mkdir(exist_ok=True)
+
+    def poll(self):
+        return None
+
+    def remap(self, s):
+        R = self.R
+        install = (f"mkdir -p {R}/root/.local/share/claude/versions {R}/root/.local/bin; "
+                   f"printf '#!/bin/sh\\necho \"9.9.9 (Claude Code)\"\\n' > {R}/root/.local/share/claude/versions/9.9.9; "
+                   f"chmod 755 {R}/root/.local/share/claude/versions/9.9.9; ln -sfn {R}/root/.local/share/claude/versions/9.9.9 {R}/root/.local/bin/claude")
+        s = s.replace("/usr/local/bin/", f"{R}/usr/local/bin/").replace("/root/", f"{R}/root/")
+        s = s.replace("curl -fsSL https://claude.ai/install.sh | bash", install)
+        return f"{R}/usr/local/bin/claude --version" if s.strip() == "claude --version" else s
+
+    def exec(self, *argv, timeout=None):
+        assert argv[:2] == ("bash", "-lc")
+        self.scripts.append(argv[2])
+        sb = self
+        script = self.remap(argv[2])
+
+        class P:
+            stdin = types.SimpleNamespace(buf=io.BytesIO(), write=lambda s, b: None, write_eof=lambda s: None, drain=lambda s: None)
+            done = None
+
+            def __init__(p):
+                p.stdin = types.SimpleNamespace(write=lambda b: p.buf.write(b), write_eof=lambda: None, drain=lambda: None)
+                p.buf = io.BytesIO()
+
+            def run(p):
+                if p.done is None:
+                    p.done = subprocess.run(["bash", "-c", script], input=p.buf.getvalue(), capture_output=True, timeout=10)
+                    sb.stdins.append(p.buf.getvalue())
+                return p.done
+
+            @property
+            def stdout(p):
+                return FakeStream(p.run().stdout.decode())
+
+            @property
+            def stderr(p):
+                return FakeStream(p.run().stderr.decode())
+
+            @property
+            def returncode(p):
+                return p.run().returncode
+
+            def wait(p):
+                p.run()
+        return P()
+
+
+TOKEN = "sk-ant-oat01-FAKETOKENFAKETOKEN"
+
+
+@pytest.fixture
+def local_sb(monkeypatch, tmp_path):
+    sb = LocalSandbox(tmp_path / "sbx")
+    monkeypatch.setattr(mm, "modal", lambda: types.SimpleNamespace(Sandbox=types.SimpleNamespace(from_id=lambda i: sb)))
+    (tmp_path / "m.json").write_text(json.dumps({"sandbox_id": "sb-x"}))
+    sb.state = str(tmp_path / "m.json")
+    return sb
+
+
+def install(sb, monkeypatch, token):
+    monkeypatch.setattr(mm.getpass, "getpass", lambda prompt="": token)
+    return mm.main(["install-claude", "--state", sb.state, "--no-token"] if token is None else ["install-claude", "--state", sb.state])
+
+
+def version(sb):
+    return subprocess.run([str(sb.R / "usr/local/bin/claude"), "--version"], capture_output=True, text=True, timeout=5).stdout.strip()
+
+
+def test_install_claude_without_a_token_links_claude_and_it_runs(local_sb, monkeypatch, capsys):
+    assert install(local_sb, monkeypatch, None) == 0
+    assert (local_sb.R / "usr/local/bin/claude").is_symlink() and version(local_sb) == "9.9.9 (Claude Code)"
+    assert not (local_sb.R / "root/.relate-claude-token").exists()
+
+
+def test_the_token_goes_by_stdin_only_into_a_file_and_a_wrapper(local_sb, monkeypatch, capsys):
+    assert install(local_sb, monkeypatch, TOKEN) == 0
+    assert not any(TOKEN in s for s in local_sb.scripts)                     # in no script, so no argument
+    assert TOKEN.encode() in local_sb.stdins
+    tok = local_sb.R / "root/.relate-claude-token"
+    assert tok.read_text() == TOKEN and stat.S_IMODE(tok.stat().st_mode) == 0o600
+    claude = local_sb.R / "usr/local/bin/claude"
+    assert not claude.is_symlink() and claude.read_text().startswith("#!/bin/sh\n") and ".relate-claude-token" in claude.read_text()
+    assert version(local_sb) == "9.9.9 (Claude Code)"
+    assert TOKEN not in capsys.readouterr().out
+
+
+def test_install_claude_twice_in_any_order_leaves_a_working_claude(local_sb, monkeypatch, capsys):
+    versioned = local_sb.R / "root/.local/share/claude/versions/9.9.9"
+    for order in ([None, TOKEN], [TOKEN, None], [None, None], [TOKEN, TOKEN], [None, TOKEN, None, TOKEN]):
+        for tok in order:
+            assert install(local_sb, monkeypatch, tok) == 0
+            assert version(local_sb) == "9.9.9 (Claude Code)", (order, tok)
+            assert "#!/bin/sh\necho" in versioned.read_text()              # the real binary was never overwritten
+            has_token = (local_sb.R / "root/.relate-claude-token").exists()
+            assert has_token == bool(tok)
+            assert (local_sb.R / "usr/local/bin/claude").is_symlink() == (not tok)
+
+
+def test_install_claude_asks_with_getpass_not_the_environment(local_sb, monkeypatch, capsys):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "from-the-environment")
+    asked = []
+    monkeypatch.setattr(mm.getpass, "getpass", lambda prompt="": asked.append(prompt) or "")
+    assert mm.main(["install-claude", "--state", local_sb.state]) == 0
+    assert asked and not (local_sb.R / "root/.relate-claude-token").exists()

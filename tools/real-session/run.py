@@ -130,6 +130,8 @@ def check_args(args):
     for opt in args.ssh_option:
         if "=" not in opt or opt.startswith("-") or opt.startswith("="):
             return f"--ssh-option takes Key=Value (as `Port=2222`), not {opt!r}."
+        if any(c.isspace() for c in opt):
+            return f"--ssh-option {opt!r} has whitespace; ssh needs quotes for it. Use a path without spaces."
     if args.save_session:
         wanted.append(("--save-session", args.save_session))
     for what, path in wanted:

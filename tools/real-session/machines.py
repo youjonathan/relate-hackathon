@@ -165,8 +165,9 @@ class LocalMachine(Machine):
 
 
 class SshMachine(Machine):
-    """The other machine over ssh. Never tried against a real host on the Mac that wrote it (macOS refuses ssh to
-    itself); `tests/test_real_session_run.py` runs it through a stand-in `ssh` that runs the command here."""
+    """The other machine over ssh. macOS refuses ssh to itself, so `tests/test_real_session_run.py` runs it through a
+    stand-in `ssh` that runs the command here; it has also been run over real ssh to a Modal sandbox
+    (`modal_machine.py`, `tools/real-session/README.md`)."""
 
     kind = "ssh"
 

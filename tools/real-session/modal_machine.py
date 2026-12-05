@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The other machine of a real-session run, as a Sandbox in Jonathan's own Modal workspace.
 
-  modal_machine.py up --state FILE [--hours H] [--cpu N] [--memory MiB]   make the machine, print the run.py arguments
-  modal_machine.py status --state FILE                                    running or not, and until when
-  modal_machine.py install-claude --state FILE                            Claude Code in it (Anthropic's installer, no login)
-  modal_machine.py down --state FILE                                      end that one sandbox and delete the key files
+  modal_machine.py up [--state FILE] [--hours H] [--cpu N] [--memory MiB]  make the machine, print the run.py arguments
+  modal_machine.py status [--state FILE]                                  asks Modal: running or not, and until when
+  modal_machine.py install-claude [--state FILE] [--no-token]             Claude Code in it (Anthropic's installer); asks for a token (hidden) unless --no-token
+  modal_machine.py down [--state FILE | --id SANDBOX_ID]                  end that one sandbox (then delete the key files)
+  modal_machine.py list                                                   every sandbox this tool made that is still running
 
 Run it with `/opt/miniconda3/bin/python` (the Python that has the `modal` client, already signed in; no new account, no
 secret, no browser). One Debian Sandbox runs `sshd` as its main program and opens its port 22 as a raw TCP tunnel; the
@@ -15,9 +16,11 @@ tunnel accepts connections from any address, so sshd takes only key login with a
 """
 
 import argparse
+import getpass
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -30,6 +33,9 @@ BASE = "/root/relate"          # the `--other` base folder: BASE/repo and BASE/r
 MAX_HOURS = 23                 # Modal ends a Sandbox after at most 24 hours
 APT = ["openssh-server", "rsync", "git", "curl", "ca-certificates", "procps", "bash", "tar", "xz-utils"]
 TOKEN_FILE = "/root/.relate-claude-token"
+DEFAULT_STATE = "~/.relate-real-session/machine.json"   # outside the repo and /tmp, so it survives a reboot
+REPO = Path(__file__).resolve().parents[2]
+LIVE_FOLDERS = ("~/.local/share/relate-hackathon", "~/.config/relate-hackathon")
 SSH_FIXED = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
 
 
@@ -98,25 +104,66 @@ def modal():
     return m
 
 
+def check_state_path(raw) -> Path:
+    """The state file's full path, or a refusal: no whitespace (ssh would need quotes), not inside the repo, not under
+    Jonathan's live copy's folders."""
+    if any(c.isspace() for c in str(raw)):
+        raise MachineToolError(f"--state {raw!r} has whitespace; ssh options cannot carry it. Pick a path without spaces.")
+    path = Path(os.path.expanduser(str(raw))).resolve()
+    for folder in [REPO, *(Path(os.path.expanduser(f)).resolve() for f in LIVE_FOLDERS)]:
+        if path == folder or folder in path.parents:
+            raise MachineToolError(f"--state {path} is under {folder}; the key files must live outside the repo and "
+                                   "outside Jonathan's live copy's folders.")
+    return path
+
+
+def wait_for_login(state, tries=40):
+    for _ in range(tries):
+        if subprocess.run(ssh_argv(state, "true"), capture_output=True, timeout=60).returncode == 0:
+            return True
+        time.sleep(2)
+    return False
+
+
+class Stopped(KeyboardInterrupt):
+    """SIGTERM or SIGHUP, handled like Ctrl-C."""
+
+
+def _raise_stopped(signum, frame):
+    raise Stopped(f"signal {signum}")
+
+
 def cmd_up(a):
-    state_path = Path(a.state).resolve()
+    state_path = check_state_path(a.state)
     if state_path.exists():
         raise MachineToolError(f"{state_path} exists already; `down` it first or pick another --state")
     if not 0 < a.hours <= MAX_HOURS:
         raise MachineToolError(f"--hours must be above 0 and at most {MAX_HOURS}")
+    m = modal()                                  # first: a wrong Python must leave nothing behind
     key = Path(str(state_path) + ".key")
     known = Path(str(state_path) + ".known_hosts")
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    make_key(key)
-    m = modal()
+    state_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    old = {s: signal.signal(s, _raise_stopped) for s in (signal.SIGTERM, signal.SIGHUP)}
     sb = None
+    state = None
     try:
+        make_key(key)
         public = Path(str(key) + ".pub").read_text().strip()
         image = m.Image.debian_slim(python_version="3.12").apt_install(*APT)
         app = m.App.lookup(APP_NAME, create_if_missing=True)
         made = now()
         sb = m.Sandbox.create(*sshd_command(public), app=app, image=image, timeout=int(a.hours * 3600),
                               unencrypted_ports=[22], cpu=a.cpu, memory=a.memory)
+        # written at once, so a sandbox is never unrecorded; `down` can end it from this file whatever happens next
+        state = {"sandbox_id": sb.object_id, "app": APP_NAME, "host": None, "port": None, "user": USER, "base": BASE,
+                 "key": str(key), "known_hosts": str(known), "made_at": iso(made),
+                 "ends_at": iso(made + timedelta(hours=a.hours)), "cpu": a.cpu, "memory_mib": a.memory, "ready": False}
+        state_path.write_text(json.dumps(state, indent=2) + "\n")
+        os.chmod(state_path, 0o600)
+        try:
+            sb.set_tags({"tool": APP_NAME, "made_at": iso(made), "ends_at": state["ends_at"]})
+        except Exception as e:
+            print(f"warning: could not tag the sandbox ({type(e).__name__}); `list` will not show it, `down` still ends it")
         print(f"sandbox {sb.object_id} created; waiting for its tunnel")
         host = port = None
         for _ in range(60):
@@ -127,9 +174,7 @@ def cmd_up(a):
                 time.sleep(2)
         if host is None:
             raise MachineToolError("the tunnel for port 22 did not come up in 2 minutes")
-        state = {"sandbox_id": sb.object_id, "app": APP_NAME, "host": host, "port": port, "user": USER, "base": BASE,
-                 "key": str(key), "known_hosts": str(known), "made_at": iso(made),
-                 "ends_at": iso(made + timedelta(hours=a.hours)), "cpu": a.cpu, "memory_mib": a.memory}
+        state.update(host=host, port=port)
         # the host key straight from the sandbox, so the first ssh checks it instead of trusting whoever answers
         hk = None
         for _ in range(60):
@@ -144,26 +189,27 @@ def cmd_up(a):
             raise MachineToolError("could not read the sandbox's host key (sshd not started?)")
         known.write_text(f"[{host}]:{port} {hk}\n")
         os.chmod(known, 0o600)
-        # wait until sshd answers a real key login
-        for _ in range(40):
-            if subprocess.run(ssh_argv(state, "true"), capture_output=True, timeout=60).returncode == 0:
-                break
-            time.sleep(2)
-        else:
+        if not wait_for_login(state):
             raise MachineToolError("sshd did not accept the key login in 80 seconds")
+        state["ready"] = True
         state_path.write_text(json.dumps(state, indent=2) + "\n")
-        os.chmod(state_path, 0o600)
         sb.detach()
     except BaseException:
+        ended = sb is None
         if sb is not None:
             try:
                 sb.terminate()
-                print(f"sandbox {sb.object_id} ended because `up` failed")
+                ended = True
+                print(f"sandbox {sb.object_id} ended because `up` failed or was stopped")
             except Exception as e:     # say it, never hide a machine that may still be running
-                print(f"WARNING: could not end sandbox {sb.object_id}: {e}", file=sys.stderr)
-        for f in (key, Path(str(key) + ".pub"), known):
-            f.unlink(missing_ok=True)
+                print(f"WARNING: could not end sandbox {sb.object_id}: {e}. Run `down --id {sb.object_id}`.", file=sys.stderr)
+        if ended:
+            for f in (key, Path(str(key) + ".pub"), known, state_path):
+                f.unlink(missing_ok=True)
         raise
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
     print(f"up: sandbox {state['sandbox_id']} on {host}:{port}, until {state['ends_at']} (state in {state_path})")
     print_arguments(state)
     return 0
@@ -177,41 +223,67 @@ def print_arguments(state):
 
 def cmd_status(a):
     state = load_state(a.state)
-    if state.get("ended_at"):
-        print(f"ended at {state['ended_at']}")
-        return 1
     m = modal()
     try:
-        sb = m.Sandbox.from_id(state["sandbox_id"])
-        code = sb.poll()
+        code = m.Sandbox.from_id(state["sandbox_id"]).poll()
     except Exception as e:
         print(f"not found or not reachable ({type(e).__name__}): {str(e)[:200]}")
         return 1
     if code is None:
         left = (datetime.strptime(state["ends_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) - now()).total_seconds()
-        print(f"running: sandbox {state['sandbox_id']} on {state['host']}:{state['port']}, until {state['ends_at']} ({max(0, int(left // 60))} minutes left)")
-        return 0
+        extra = f"; the state file says it ended at {state['ended_at']}, but Modal shows it running: run `down`" if state.get("ended_at") else ""
+        print(f"running: sandbox {state['sandbox_id']} on {state['host']}:{state['port']}, until {state['ends_at']} ({max(0, int(left // 60))} minutes left){extra}")
+        return 2 if extra else 0
     print(f"stopped (exit code {code})")
     return 1
 
 
+def terminate(m, sandbox_id):
+    """End one sandbox. Returns when it is ended (or Modal says it had already stopped); raises MachineToolError otherwise."""
+    try:
+        m.Sandbox.from_id(sandbox_id).terminate()
+        return
+    except Exception as e:
+        first = f"{type(e).__name__}: {str(e)[:200]}"
+    try:
+        if m.Sandbox.from_id(sandbox_id).poll() is not None:
+            return
+    except Exception:
+        pass
+    raise MachineToolError(f"sandbox {sandbox_id} could not be ended ({first}); it may still be running and billing. Try `down` again.")
+
+
 def cmd_down(a):
+    if a.id:
+        terminate(modal(), a.id)
+        print(f"down: sandbox {a.id} terminated")
+        return 0
     state = load_state(a.state)
-    m = modal()
-    note = ""
-    if not state.get("ended_at"):
-        try:
-            m.Sandbox.from_id(state["sandbox_id"]).terminate()
-            note = f"sandbox {state['sandbox_id']} terminated"
-        except Exception as e:
-            note = f"sandbox {state['sandbox_id']} could not be terminated ({type(e).__name__}: {str(e)[:200]}); it may already be gone"
-    else:
-        note = f"sandbox {state['sandbox_id']} was already ended"
+    terminate(modal(), state["sandbox_id"])
     for f in (state["key"], state["key"] + ".pub", state["known_hosts"]):
         Path(f).unlink(missing_ok=True)
     state["ended_at"] = iso(now())
     Path(a.state).write_text(json.dumps(state, indent=2) + "\n")
-    print(f"down: {note}; the throwaway key files are deleted")
+    print(f"down: sandbox {state['sandbox_id']} terminated; the throwaway key files are deleted")
+    return 0
+
+
+def cmd_list(a):
+    m = modal()
+    found = 0
+    for sb in m.Sandbox.list(tags={"tool": APP_NAME}):
+        if sb.poll() is not None:
+            continue
+        found += 1
+        tags = sb.get_tags()
+        try:
+            age = int((now() - datetime.strptime(tags["made_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).total_seconds() // 60)
+            age = f"{age} minutes old, ends {tags.get('ends_at', '?')}"
+        except (KeyError, ValueError):
+            age = "age unknown"
+        print(f"{sb.object_id}  {age}")
+    if not found:
+        print("no running sandbox of this tool")
     return 0
 
 
@@ -226,29 +298,35 @@ def sb_run(sb, script, timeout=1500, stdin=None):
     return p.returncode, out, err
 
 
+WRAPPER = ("#!/bin/sh\n"
+           "CLAUDE_CODE_OAUTH_TOKEN=$(cat " + TOKEN_FILE + ") && export CLAUDE_CODE_OAUTH_TOKEN\n"
+           "exec /root/.local/bin/claude \"$@\"\n")
+
+
 def cmd_install_claude(a):
     state = load_state(a.state)
+    token = "" if a.no_token else getpass.getpass("Claude token (from `claude setup-token`; typed hidden; Enter for none): ").strip()
     m = modal()
     sb = m.Sandbox.from_id(state["sandbox_id"])
     if sb.poll() is not None:
         raise MachineToolError("the sandbox is not running")
-    rc, out, err = sb_run(sb, "curl -fsSL https://claude.ai/install.sh | bash")
+    # the earlier /usr/local/bin/claude (a link or a wrapper) goes first, so nothing is ever written through a link
+    rc, out, err = sb_run(sb, "rm -f /usr/local/bin/claude && curl -fsSL https://claude.ai/install.sh | bash")
     if rc != 0:
         raise MachineToolError(f"Anthropic's installer failed ({rc}): {(err or out).strip()[-400:]}")
-    token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "")
     if token:
-        # `claude` becomes a small wrapper that reads the token from a file (mode 600) the sandbox alone holds, so
-        # every way of starting it (ssh, bash -lc, the runner's `command -v claude`) finds it logged in
         rc, _, err = sb_run(sb, f"umask 077; cat > {TOKEN_FILE}", stdin=token.encode())
-        wrapper = ("#!/bin/sh\\nCLAUDE_CODE_OAUTH_TOKEN=$(cat " + TOKEN_FILE + ") && export CLAUDE_CODE_OAUTH_TOKEN\\n"
-                   "exec /root/.local/bin/claude \"$@\"\\n")
-        rc2, _, err2 = sb_run(sb, f"printf '{wrapper}' > /usr/local/bin/claude && chmod 755 /usr/local/bin/claude")
+        # the wrapper is made beside its place and moved in, so it replaces whatever was there (never writes through it)
+        rc2, _, err2 = sb_run(sb, "umask 022; cat > /usr/local/bin/.claude.new <<'WRAPPER_END'\n" + WRAPPER +
+                              "WRAPPER_END\nchmod 755 /usr/local/bin/.claude.new && mv -f /usr/local/bin/.claude.new /usr/local/bin/claude")
         if rc or rc2:
             raise MachineToolError(f"could not put the token in place: {(err or err2).strip()[-300:]}")
-        print(f"claude installed; CLAUDE_CODE_OAUTH_TOKEN from this Mac's environment ({len(token)} characters) stored in {TOKEN_FILE}")
+        print(f"claude installed; the token ({len(token)} characters) is in {TOKEN_FILE} (mode 600) and a wrapper uses it")
     else:
-        rc, _, err = sb_run(sb, "ln -sf /root/.local/bin/claude /usr/local/bin/claude")
-        print("claude installed; no CLAUDE_CODE_OAUTH_TOKEN in this Mac's environment, so it is not logged in")
+        rc, _, err = sb_run(sb, f"rm -f {TOKEN_FILE} && ln -sfn /root/.local/bin/claude /usr/local/bin/claude")
+        if rc:
+            raise MachineToolError(f"could not link claude: {err.strip()[-300:]}")
+        print("claude installed with no token (not logged in); any earlier token file and wrapper are gone")
     rc, out, err = sb_run(sb, "claude --version")
     print("claude --version:", out.strip() or err.strip()[-200:])
     return 0
@@ -258,21 +336,29 @@ def build_parser():
     p = argparse.ArgumentParser(prog="modal_machine.py", description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     up = sub.add_parser("up")
-    up.add_argument("--state", required=True, metavar="FILE")
     up.add_argument("--hours", type=float, default=4)
     up.add_argument("--cpu", type=float, default=2)
     up.add_argument("--memory", type=int, default=4096, metavar="MiB")
-    for name in ("status", "down", "install-claude"):
-        sub.add_parser(name).add_argument("--state", required=True, metavar="FILE")
+    for name in ("up", "status", "down", "install-claude"):
+        sp = up if name == "up" else sub.add_parser(name)
+        sp.add_argument("--state", default=DEFAULT_STATE, metavar="FILE", help=f"default {DEFAULT_STATE}")
+    sub.choices["down"].add_argument("--id", metavar="SANDBOX_ID", help="end a sandbox by its id, without a state file (see `list`)")
+    sub.choices["install-claude"].add_argument("--no-token", action="store_true", help="install without a login (the stand-in)")
+    sub.add_parser("list")
     return p
 
 
 def main(argv=None) -> int:
     a = build_parser().parse_args(argv)
+    if hasattr(a, "state"):
+        a.state = os.path.expanduser(a.state)
     try:
-        return {"up": cmd_up, "status": cmd_status, "down": cmd_down, "install-claude": cmd_install_claude}[a.cmd](a)
+        return {"up": cmd_up, "status": cmd_status, "down": cmd_down, "install-claude": cmd_install_claude, "list": cmd_list}[a.cmd](a)
     except MachineToolError as e:
         print(f"modal_machine.py stopped: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("modal_machine.py stopped (interrupted); what `up` had made was cleaned up where it could be.", file=sys.stderr)
         return 1
 
 
