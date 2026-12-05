@@ -1,6 +1,7 @@
 """The shared-folder bridge (tools/shared-bridge/bridge.py): local mode, plus ssh when this machine allows it."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -66,28 +67,47 @@ def test_slip_pair_travels_both_ways_and_is_never_replaced(sides, tmp_path):
     assert any("differs" in x.get("warning", "") for x in lines(log))
 
 
-def test_join_travels_and_its_update_from_its_own_side_travels(sides):
+def test_join_travels_from_its_copys_side_and_a_rewrite_replaces_it(sides):
     a, b = sides
     put(a, "joins/alpha.json", '{"v": 1}')
+    put(b, "joins/beta.json", '{"b": 1}')
     assert run(a, b).returncode == 0
     assert (b / "joins" / "alpha.json").read_text() == '{"v": 1}'
-    # a persistent bridge remembers the state; one process runs two rounds
-    proc = subprocess.Popen([sys.executable, str(BRIDGE), str(a), str(b), "--mine", "alpha", "--every", "0.2",
-                             "--log", str(a.parent / "l2")], stdout=subprocess.PIPE, text=True)
-    try:
-        proc.stdout.readline()
-        import time
-        time.sleep(0.8)
-        put(a, "joins/alpha.json", '{"v": 2}')
-        time.sleep(1.2)
-        assert (b / "joins" / "alpha.json").read_text() == '{"v": 2}'
-        put(b, "joins/gamma.json", '{"g": 1}')
-        put(b, "joins/gamma.json", '{"g": 2}')
-        time.sleep(1.2)
-        assert (a / "joins" / "gamma.json").read_text() == '{"g": 2}'
-    finally:
-        proc.terminate()
-        assert proc.wait(timeout=10) == 0
+    assert (a / "joins" / "beta.json").read_text() == '{"b": 1}'
+    put(a, "joins/alpha.json", '{"v": 2}')
+    put(b, "joins/beta.json", '{"b": 2}')
+    assert run(a, b).returncode == 0
+    assert (b / "joins" / "alpha.json").read_text() == '{"v": 2}'
+    assert (a / "joins" / "beta.json").read_text() == '{"b": 2}'
+
+
+def test_planted_join_on_the_other_side_does_not_travel_back(sides):
+    a, b = sides
+    put(a, "joins/alpha.json", '{"real": 1}')
+    put(b, "joins/alpha.json", '{"planted": 1}')
+    put(b, "joins/beta.json", '{"real": 1}')
+    put(a, "joins/beta.json", '{"planted": 1}')
+    assert run(a, b).returncode == 0
+    assert (a / "joins" / "alpha.json").read_text() == '{"real": 1}'
+    assert (b / "joins" / "alpha.json").read_text() == '{"real": 1}'  # the real one replaces the planted one
+    assert (b / "joins" / "beta.json").read_text() == '{"real": 1}'
+    assert (a / "joins" / "beta.json").read_text() == '{"real": 1}'
+
+
+def test_missing_rsync_is_said_plainly(sides, tmp_path):
+    a, b = sides
+    put(a, "alpha.jsonl", "mine\n")
+    fake = tmp_path / "bin"
+    fake.mkdir()
+    (fake / "ssh").write_text('#!/bin/sh\nwhile [ "$1" = "-o" ]; do shift 2; done\nshift\nexec /bin/sh -c "$*"\n')
+    (fake / "ssh").chmod(0o755)
+    (fake / "python3").symlink_to(sys.executable)
+    env = {**os.environ, "PATH": str(fake)}  # a PATH with no rsync on it
+    log = tmp_path / "log"
+    cmd = [sys.executable, str(BRIDGE), str(a), f"fakehost:{b}", "--mine", "alpha", "--once", "--log", str(log)]
+    r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 1 and "rsync is not installed" in r.stderr
+    assert any("rsync is not installed" in x.get("warning", "") for x in lines(log))
 
 
 def test_other_files_folders_and_symlinks_do_not_travel(sides, tmp_path):
@@ -194,6 +214,7 @@ def test_over_ssh_to_localhost(sides, tmp_path):
     assert abs(clk["offset_s"]) < 5 and clk["rtt_s"] > 0
 
 
+@pytest.mark.skipif(not shutil.which("rsync"), reason="rsync is not on the PATH here (the Modal image has none)")
 def test_rsync_path_with_a_stand_in_ssh(sides, tmp_path):
     """No ssh server needed: a stand-in `ssh` runs the remote command on this machine, so the rsync path is checked."""
     a, b = sides

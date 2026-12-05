@@ -11,7 +11,7 @@ python3 tools/shared-bridge/bridge.py LOCAL_SHARED REMOTE_SHARED --mine COPY[,CO
 ## What travels
 - `<copy>.jsonl`: only from the side where that copy lives to the other side.
 - `slips/<helper>.v<version>.<digest>.toml` and `.toml.sig`: both ways, add-only. A file the other side already has is never replaced; if the bytes differ, a warning is logged once.
-- `joins/<copy>.json`: both ways. A new file travels. If one side changes a file both sides had in step, the changed one replaces the other (the bridge remembers what it last saw). After a restart, if the two differ and it has no memory, the newer file (clocks allowed for) wins.
+- `joins/<copy>.json`: like `<copy>.jsonl`, only from the side where that copy lives (the side `--mine` names for the Mac's copies; every other copy lives on the remote side) to the other side, replacing the other side's file when its bytes differ. A request on the far side is never copied back over the side where its copy lives, so a file planted there changes nothing. A machine that joins again with a new key rewrites its own request on its own side, and the new one travels. The bridge keeps no memory of earlier rounds.
 
 ## What never travels
 Anything else: other file names, other folders, folders inside `slips/` or `joins/`, symlinks (never followed, and a symlinked `slips` or `joins` folder is skipped), copy folders (`copy.toml`, `keys/`, `start.json`). Nothing is ever deleted. The bridge refuses to start if either path is not a folder or holds `copy.toml`, `keys/` or `start.json`, and stops copying if one appears later. Each file lands whole (rsync's temporary file, then rename; in local mode a temporary file, then `os.replace`), so a reader never sees half a file.
@@ -28,7 +28,7 @@ ssh -o BatchMode=yes user@host true   # must succeed with no password prompt
 The bridge always passes `-o BatchMode=yes -o ConnectTimeout=10`; add more with `--ssh-option` (for example `--ssh-option "IdentityFile=~/.ssh/relate"` or `--ssh-option "-p 2222"`).
 
 ## What the other machine needs
-`rsync`, `python3` (3.8 or later, standard library only) and ssh access. The shared folder must exist there already. The bridge uses only rsync flags that Apple's `openrsync` and Linux rsync 3.x both accept (`-t`, `--files-from`, `-e`).
+`rsync` (the bridge says so on stderr and in its log when it is missing, and exits 1), `python3` (3.8 or later, standard library only) and ssh access. The shared folder must exist there already. The bridge uses only rsync flags that Apple's `openrsync` and Linux rsync 3.x both accept (`-t`, `--files-from`, `-e`).
 
 ## The delay
 A record waits for its own copy's `up` round (about 5 seconds to write the file), then the bridge's interval (default 2 seconds, plus the time to copy), then the other `up`'s round (about 5 seconds to read it): roughly 12 seconds end to end at the defaults.
