@@ -101,3 +101,5 @@
 .rs-lmark{font-size:12px;line-height:16px;color:var(--attn)}
 .rs-lask{font-size:13px;line-height:18px}
 .rs-lbtns{display:flex;gap:8px}
+.rs-loose{margin-top:22px}
+.rs-loosehead{font-weight:600;color:var(--text2)}

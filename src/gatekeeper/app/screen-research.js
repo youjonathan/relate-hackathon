@@ -419,8 +419,16 @@
     if (!notes.length) h += emptyHtml(a);
     else {
       h += '<div class="s12 t3 rs-note">' + esc(U.plural(notes.length, 'note', 'notes')) + ', newest first.</div><div class="rs-list">';
-      notes.forEach(function (n) { h += cardHtml(n, open === n.id); });
+      var tied = notes.filter(function (n) { return (n.links || []).length; });
+      var loose = notes.filter(function (n) { return !(n.links || []).length; });
+      tied.forEach(function (n) { h += cardHtml(n, open === n.id); });
       h += '</div>';
+      if (loose.length) {   // notes that link to nothing: their own group, after the others
+        h += '<div class="rs-loose" id="rs-loose"><div class="rs-loosehead">Not linked to the plan</div>' +
+          '<div class="s12 t3 rs-note">Saved for the team but not tied to a part, a scoring line or a change.</div><div class="rs-list">';
+        loose.forEach(function (n) { h += cardHtml(n, open === n.id); });
+        h += '</div></div>';
+      }
     }
     return h + seeHtml(a.queries) + '</div></div>';
   }

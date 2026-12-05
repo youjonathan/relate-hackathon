@@ -154,3 +154,13 @@ def test_a_link_with_a_note_id_highlights_it():
 def test_the_fold_stays_open_across_a_redraw():
     out = run(steps=[{"click": {"attrs": {"data-rs": "see-toggle"}}}, {"interval": True}])
     assert "<details class=\"rs-see\" open>" in out["steps"][-1]["screen"]
+
+
+def test_notes_linked_to_nothing_are_their_own_group_after_the_others():
+    loose = dict(copy.deepcopy(NOTE), id="note-9", title="This entry: a loose one", links=[], cited_by=[], flags=[])
+    ans = dict(ANS, notes=[loose, NOTE])   # the server sends the loose one first
+    out = run(ans)["screen"]
+    assert out.index("One thing working beat") < out.index("Not linked to the plan") < out.index("This entry: a loose one")
+    assert "Saved for the team but not tied to a part, a scoring line or a change." in text(out)
+    assert out.count("Not linked to the plan") == 1
+    assert "Not linked to the plan" not in run(ANS)["screen"]   # every note linked: no group
