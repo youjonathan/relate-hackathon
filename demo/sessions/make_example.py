@@ -20,6 +20,8 @@ reasons for dropping a part are the design's.
 
 import argparse
 import hashlib
+import json
+import re
 import shutil
 import sys
 import tempfile
@@ -30,7 +32,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from gatekeeper import actions, changes, demo, event, eventtext, hooks, gatekeeper as gk_module, keys, passkeys, research, saidback, session, slips, team_example as ex
+from gatekeeper import actions, changes, crew, demo, event, eventtext, hooks, gatekeeper as gk_module, keys, passkeys, research, saidback, session, slips, team_example as ex
 from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from gatekeeper.gatekeeper import Gatekeeper
 from gatekeeper.kinds import load as load_kinds
@@ -51,6 +53,7 @@ HELPER_ALLOW = [
     "link Work SERVES Choice", "link Work CHANGED File", "link Heard OF Version",
     "link Agent HEARD Heard", "link Agent TOOK Work", "link Choice NEEDS Choice",
     "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
+    "link Agent WORKS_FOR Person",
     *research.SLIP_LINES,
 ]
 IDEA_TITLE = ex.IDEA_TITLE
@@ -143,6 +146,10 @@ EVENT_SOURCES = [
 # the five scoring lines of the rules page's section 5, in its order: (name, points)
 EVENT_LINES = [("Relate and connected context", 30), ("Functionality and completeness", 25),
                ("Usefulness", 20), ("Documentation and reproducibility", 15), ("Creativity", 10)]
+# How Maya tags the five scoring lines (docs/judgment.md): facts a helper can check with proof, taste
+# the person decides, or facts a helper lists and the person judges.
+LINE_KINDS = {"Relate and connected context": "mixed", "Functionality and completeness": "checkable",
+              "Usefulness": "judgment", "Documentation and reproducibility": "checkable", "Creativity": "judgment"}
 # Maya's marks. A scoring line is answered by a part: Functionality by two live parts, Documentation by
 # Groundwork; Usefulness by Texts and by Google sign-in, which version 2 cut at 11:02 (shown as not
 # counting); Relate and connected context by Shift tables (where shifts and sign-ups are kept, and which
@@ -214,8 +221,8 @@ REAL_NOTES = [
      "reading of the entries' own pages, not a rule.",
      GALLERY, "", "2026-12-04", [("CONCERNS", LINE5)]),
     ("judges", "theo-codex-2", "11:10:00", "The eight judges all work at Neo4j: their public work",
-     "Hunger, Kollegger, Lyon, Hane, Lin, Smith, Reif and Chin. Their public work covers agent memory and context "
-     "graphs, GraphRAG and developer advocacy; nothing was found for Yaru Lin. Compiled from public sources.",
+     "The panel's eight judges all work at Neo4j. Their public work covers agent memory and context graphs, GraphRAG "
+     "and developer advocacy; for one of the eight nothing was found. Compiled from public sources.",
      "https://neo4j.com/blog/news/meet-relate-by-neo4j-an-embedded-database-for-ai-agents/", "", "2026-11-16",
      [("CONCERNS", line) for line in ALL_LINES]),
     ("rules-setup", "maya", "11:10:20", "Rules: setup instructions, and where a judge enters an API key",
@@ -232,9 +239,152 @@ REAL_NOTES = [
      [("CONCERNS", LINE1), ("CONCERNS", LINE4)]),
 ]
 
+# The notes about THIS repository's own entry (docs/example.md, "Research about this entry"): real research read
+# from the entry author's own files (never written to), each titled "This entry:", each saying it is about the
+# entry and not the example team, each linked only to the contest's scoring lines. A note on Usefulness or
+# Creativity gives the judges' reasons and holds no number; figures appear only on notes about checkable lines
+# (Functionality, Documentation). A source's address is a plain label, with the file's own sha256.
+ABOUT = "About this repo's entry, not the example team. "
+ENTRY_ROUND = "this entry's own notes: AI judging round 2026-12-03, {} (not in this repo)"
+ENTRY_REVIEW = "this entry's own notes: plan review 2026-11-27, {} (not in this repo)"
+SHA_REPORT = "f7aa77f5bab89f611f8fab985d0001f3b03367935ee99e3c983971699f479255"
+SHA_RERUN = "e031f7e3acf595c9883db07697a4741ad1a6b08cbcef60c6ec3b2a0e546d0089"
+SHA_RECORDS = "41ef5217f378b44390e8bb5ab77b6881a6a63288c34f929ddb5cbfba4d8b30b0"
+SHA_REVIEW1 = "5869a257361456ea508831163d8978609219e2a4c8cbad83cc14a563fa7667f8"
+SHA_REVIEW2 = "4167422f69db49e883317407a05e0b04901e7162921891cec673836ecb220354"
+ENTRY_READ = "2026-12-05"
+ENTRY_NOTES_AT = "11:16:00"  # the first; each later one a few seconds after the one before
+# (key, adder, title, summary, address, sha256, [(stance, target)])
+ENTRY_NOTES = [
+    ("e-useful", "theo-codex-2", "This entry: stand-in judges said the real user and problem were not shown",
+     ABOUT + "Stand-in AI judges (12/3) took usefulness points off because the example team is invented and the problem was "
+     "asserted, not shown; one quick skim read only the README's top and found no user named.",
+     ENTRY_ROUND.format("REPORT"), SHA_REPORT, [("CONCERNS", LINE3)]),
+    ("e-creative", "theo-codex-2", "This entry: stand-in judges called its graph part ordinary reachability",
+     ABOUT + "Most stand-in judges (12/3) said the graph part is ordinary reachability; one added that the most original "
+     "output, the \"built before it heard\" labels, is worked out without Relate.",
+     ENTRY_ROUND.format("REPORT"), SHA_REPORT, [("CONCERNS", LINE5)]),
+    ("e-figures", "theo-codex-2", "This entry: stand-in judges' figures on functionality and documentation, 12/3",
+     ABOUT + "Six stand-in judgments gave functionality 17 to 20 of 25 and documentation 11 to 13 of 15. Points were lost for "
+     "scripted helpers, controls that do nothing, no real model call, stale figures and missing README template headings.",
+     ENTRY_ROUND.format("REPORT"), SHA_REPORT, [("CONCERNS", LINE2), ("CONCERNS", LINE4)]),
+    ("e-ran", "theo-codex-2", "This entry: a stand-in judge installed and ran it from the README",
+     ABOUT + "In the 12/3 round the full-run judge installed the entry and ran it from its README in clean clones: install "
+     "took 3.8 s, ./try about 6 s, and the quick tests passed in 171 s. The setup instructions worked.",
+     ENTRY_ROUND.format("REPORT"), SHA_REPORT, [("SUPPORTS", LINE4), ("SUPPORTS", LINE2)]),
+    ("e-store", "theo-codex-2", "This entry: after the file fixes judges no longer called the store or template missing",
+     ABOUT + "After the committed store and README template headings were added, no judge named either as missing; they then "
+     "looked at what the store shows and called the graph small and filled by scripted helpers.",
+     ENTRY_ROUND.format("RERUN-1"), SHA_RERUN, [("CONCERNS", LINE1), ("CONCERNS", LINE4)]),
+    ("e-moved", "theo-codex-2", "This entry: judges moved their deductions; who-it-is-for was called unclear",
+     ABOUT + "After the file fixes the totals barely moved: each judge found new reasons as old ones went. Both stronger "
+     "judges called the who-it-is-for sentence unclear and asked for one plain sentence naming the user and the pain.",
+     ENTRY_ROUND.format("RERUN-1"), SHA_RERUN, [("CONCERNS", LINE3)]),
+    ("e-records", "priya-claude-2", "This entry: its own records show the situation often and the damage rarely",
+     ABOUT + "In the author's own month of work, a change of plan while helpers were working happened often, but helpers "
+     "building on the old plan were rare: a partner session passed changes on soon after. One person, one unusual month.",
+     "this entry's own notes: own-records count 2026-12-05 (not in this repo)", SHA_RECORDS, [("CONCERNS", LINE3)]),
+    ("e-review1-user", "priya-claude-2", "This entry: a hostile review said its problem was not shown for a real user",
+     ABOUT + "A hostile review of the entry's plan (11/27) said the problem was picked first and the evidence gathered after, "
+     "and that the example team is invented, so usefulness has no real user; it asked for one real recorded session.",
+     ENTRY_REVIEW.format("first hostile review"), SHA_REVIEW1, [("CONCERNS", LINE3)]),
+    ("e-review1-script", "priya-claude-2", "This entry: a hostile review said the example is a script a judge only replays",
+     ABOUT + "The same review said a printed replay of committed logs does not show the core use working, that every laptop "
+     "knowing in a second held only on one Mac, and that a helper's pause can be walked round with a shell command.",
+     ENTRY_REVIEW.format("first hostile review"), SHA_REVIEW1, [("CONCERNS", LINE2)]),
+    ("e-review2-relate", "priya-claude-2", "This entry: a second hostile review said Relate sits beside the decisions",
+     ABOUT + "It found the log of records decides and Relate only shows the answers, few of Relate's own features are used and a "
+     "judge has nothing to click; it said the strongest entries make the check itself a query.",
+     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, [("CONCERNS", LINE1)]),
+    ("e-review2-shape", "priya-claude-2", "This entry: the same review said its idea has the gallery's most common shape",
+     ABOUT + "It said \"what breaks if this changes\" is the gallery's most common idea, and named the one distinct part: "
+     "which work was built before and after each helper heard a change, which only this entry's own records can answer.",
+     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, [("CONCERNS", LINE5)]),
+    ("e-review2-scope", "priya-claude-2", "This entry: the same review said there were too many pieces for the days left",
+     ABOUT + "It counted fourteen build pieces in six days, none used by a person before the freeze, and said the video "
+     "would claim things the build does not show (every laptop in a second, nobody types); it urged cutting to one sentence.",
+     ENTRY_REVIEW.format("second hostile review"), SHA_REVIEW2, [("CONCERNS", LINE2)]),
+]
+
+# The scripted crew run (docs/example.md, "The crew run in the example"): written the way `crew.py` writes a run,
+# its job Agents, its notes (FOUND_IN the run), a Check on each checkable line, a Card on each judgment or mixed
+# line and a report, and by the same laptop's helper, as Maya's crew. The ids are fixed words, the texts written here.
+CREW_AT = "11:17:00"
+CREW_RUN = "researchrun-maya-5c1e0a42"
+CREW_REPORT = "researchreport-maya-9d3b7f10"
+CREW_KEYS = {job: f"crew-{job}" for job in crew.JOBS}
+# (key, job, time, title, summary, address, page, read, [(stance, target)]); `crew:<job>` is the address of a note
+# whose source is the job's own argument, as the runner's `--argument` makes it
+CREW_NOTES = [
+    ("c-problem", "problem", "11:17:30", "Volunteers over 60 answer texts and ignore app updates",
+     "A coordinator's post: her older volunteers never installed the sign-up app or ignored its updates, but nearly all answered a text "
+     "within the hour; sent as a text asking for YES, the Saturday shifts filled by evening.",
+     f"{RAW}/posts/volunteers-answer-texts", "problem-volunteers-text.txt", "2026-11-28",
+     [("SUPPORTS", LINE3), ("SUPPORTS", "texts")]),
+    ("c-field", "field", "11:17:40", "TextRota: texts a weekly rota; no swaps and no organizer screen",
+     "A rival entry: it texts each volunteer a weekly rota and takes YES or NO, with no way to swap a shift and no screen "
+     "for the organizer, who reads replies in the phone's messages.",
+     f"{RAW}/entries/textrota", "rival-textrota.txt", "2026-11-28",
+     [("CONCERNS", LINE3), ("CONCERNS", LINE5)]),
+    ("c-cancel", "review-1", "11:17:50", "Reviewer: a text path needs a way to hand a shift back",
+     "A reviewer's argument: a volunteer who replied YES cannot give the shift back, so one who cannot come just does not "
+     "show up and the organizer finds out at the door; a CANCEL reply that offers the shift on would close the gap.",
+     "crew:review-1", "reviewer-text-cancel.txt", "2026-11-28",
+     [("CONTRADICTS", LINE3), ("CONCERNS", "texts")]),
+    ("c-numbers", "review-2", "11:18:00", "Reviewer: a reminder to a passed-on phone number reaches a stranger",
+     "A reviewer's argument: volunteers are known by phone number, so when a number changes hands the reminder for the old "
+     "volunteer's shift reaches someone else; the reminder should ask for a YES before it counts the shift as taken.",
+     "crew:review-2", "reviewer-phone-numbers.txt", "2026-11-28",
+     [("CONCERNS", "reminders")]),
+    ("c-facts", "judge", "11:18:10", "Relate features Shift Match uses: a directory store, sign-up links, two saved queries",
+     "Facts for the mixed line, read from the team's own project notes: a directory store with shifts and volunteers as items "
+     "and sign-ups as links, saved queries for open shifts and who is coming. Not used: search by meaning, the MCP server, the browser build.",
+     "crew:judge", "shiftmatch-relate-use.txt", "2026-11-28",
+     [("CONCERNS", LINE1)]),
+]
+# (line name, whole points given as text, what the helper found, its proof: the page, the line it starts at, the line it ends at)
+CREW_CHECKS = [
+    ("Functionality and completeness", "18",
+     "Three reply tests pass: YES takes the open shift, a second YES is refused, a reply to a full shift says so. The reminder "
+     "text has no test, and demo step 3 is broken by version 2's cut of Google sign-in.",
+     "shiftmatch-reply-test.txt", "$ python", "There is no test file"),
+    ("Documentation and reproducibility", "11",
+     "The README has all four of the contest's template headings (use case, how it uses Relate with the mode, setup and run, "
+     "where the data lives). Its setup steps were never run on a fresh laptop: demo step 4 has no run.",
+     "shiftmatch-readme.txt", "## Use case", "The store is the directory"),
+]
+# (line name, the card's one plain question: it holds no number)
+CREW_CARDS = [
+    ("Usefulness", "Would a volunteer who never installs an app still use this, and does the missing way to hand a shift back matter?"),
+    ("Creativity", "Is signing up by replying to a text a new way to fill a shift, or what the other texting entries already do?"),
+    ("Relate and connected context", "Do the sign-up links change what the team can ask, or could a spreadsheet answer the same?"),
+]
+# what the editor said; the runner's own `build_report` checks every id and counts what it drops
+CREW_REPORT_TEXT = (
+    "The crew checked the two lines it can check with proof. Functionality and completeness: the reply tests pass, the reminder "
+    "text has no test and demo step 3 is broken by the cut. Documentation and reproducibility: the README has the template's "
+    "headings, but its setup steps were never run. It listed the facts for Relate and connected context. Usefulness, Creativity "
+    "and the Relate line wait for the team: each has one question, and no helper scored them.")
+CREW_SUGGESTIONS = [
+    {"sentence": "Volunteers sign up by text message, and give a shift back by replying CANCEL.",
+     "reason": "A volunteer who replied YES has no way to hand the shift back, so the organizer finds out at the door.",
+     "goes": [], "based_on": ["c-cancel", "c-problem"]},
+    {"sentence": "Volunteers sign up by text message, and the dashboard shows who has not replied.",
+     "reason": "The dashboard repeats the organizer's spreadsheet unless it shows something the spreadsheet cannot.",
+     "goes": [], "based_on": ["reviewer"]},
+]
+CREW_MARKS = [{"thing": "reminders", "target": LINE3, "why": "A reminder the day before a shift keeps the volunteers who said YES."}]
+# Maya answers the Usefulness card (her own made-up words); the Creativity card stays waiting
+JUDGMENT_AT = "11:29:00"
+JUDGMENT_ID = "judgment-maya-j1"
+JUDGMENT_ANSWER = "yes"
+JUDGMENT_WORDS = ("Yes: the people we are building for answer texts and will not install an app, and handing a shift back "
+                  "is one more reply to add, not a reason to change the idea.")
+JUDGMENT_EVIDENCE = ["c-problem", "c-cancel", "c-field"]
+
 # who runs which agent's work, and the id each laptop gives the ids it makes
 OWNER_OF_AGENT = {"priya-claude-1": "priya", "priya-claude-2": "priya", "theo-codex-1": "theo",
-                  "theo-codex-2": "theo", "maya-opencode": "maya"}
+                  "theo-codex-2": "theo", "maya-opencode": "maya", **{key: "maya" for key in CREW_KEYS.values()}}
 
 
 def _fixed(label: str) -> bytes:
@@ -379,9 +529,10 @@ def event_statements() -> tuple[str, str]:
         assert eventtext.found(pages[key], words)
         items.append((f"item-maya-i{n}", key, words))
     sources = [(k, read, sha, address) for k, _name, read, address, sha in EVENT_SOURCES]
-    ev = event.build_event("maya", "maya", EVENT_ID, EVENT_NAME, sources, lines, items,
-                           deadline=EVENT_DEADLINE, deadline_words=EVENT_DEADLINE_WORDS)
     line_id = {name: lid for lid, _k, _p, name, _w in lines}
+    ev = event.build_event("maya", "maya", EVENT_ID, EVENT_NAME, sources, lines, items,
+                           deadline=EVENT_DEADLINE, deadline_words=EVENT_DEADLINE_WORDS,
+                           line_kinds={line_id[name]: kind for name, kind in LINE_KINDS.items()})
     marks = [(_cid(c), line_id[name]) for c, name in LINE_MARKS]
     for step, key, begins in ITEM_MARKS:
         hit = [iid for iid, k, words in items if k == key and words.startswith(begins)]
@@ -406,7 +557,7 @@ def _target_id(s: "Script", target: str, notes: dict) -> str:
 
 
 def record_note(s: "Script", ids: dict, notes: dict, key: str, adder: str, hms: str, title: str, summary: str,
-                address: str, sha: str, read: str, links, replaces=None) -> str:
+                address: str, sha: str, read: str, links, replaces=None, run: str = "") -> str:
     """Record one research note the way `research.note` does: the ResearchNote item, the NOTED link from its
     adder (an Agent, or Maya as a Person), one link for each stance, and REPLACES. The adder's laptop's
     helper writes each step. The title and summary are held to the command's limits."""
@@ -424,6 +575,8 @@ def record_note(s: "Script", ids: dict, notes: dict, key: str, adder: str, hms: 
         s.do(copy, {"action": "add_link", "link": stance, "from_id": note_id, "to_id": _target_id(s, target, notes)})
     if replaces:
         s.do(copy, {"action": "add_link", "link": "REPLACES", "from_id": note_id, "to_id": notes[replaces]})
+    if run:
+        s.do(copy, {"action": "add_link", "link": "FOUND_IN", "from_id": note_id, "to_id": run})
     notes[key] = note_id
     return note_id
 
@@ -436,6 +589,84 @@ def _page(name: str) -> tuple[str, str]:
     """(the made-up page's text, its fingerprint), from demo/research/."""
     text = (RESEARCH_DIR / name).read_text(encoding="utf-8")
     return text, eventtext.sha256_text(text)
+
+
+def record_entry_notes(s: "Script", ids: dict, notes: dict) -> None:
+    """11:16:00 on: the notes about this repository's own entry, a few seconds apart."""
+    for n, (key, adder, title, summary, address, sha, links) in enumerate(ENTRY_NOTES):
+        assert not re.search(r"\d", re.sub(r"\d{1,2}/\d{1,2}", "", summary + title)) or all(
+            _target_id(s, target, notes) in {_line_id(EVENT_LINES[1][0]), _line_id(EVENT_LINES[3][0])}
+            for _stance, target in links), f"a figure on a judgment or mixed line: {title}"
+        record_note(s, ids, notes, key, adder, f"{ENTRY_NOTES_AT[:6]}{n * 4:02d}", title, summary, address, sha,
+                    ENTRY_READ, links)
+
+
+def _proof(name: str, first: str, last: str, sha: str, text: str) -> str:
+    """What a reader can test: the file, the lines the finding rests on, and its fingerprint."""
+    lines = text.splitlines()
+    start = next(i for i, l in enumerate(lines, 1) if l.startswith(first))
+    stop = next(i for i, l in enumerate(lines, 1) if l.startswith(last))
+    return f"demo/research/{name}, lines {start} to {stop}; its sha256 is {sha}"
+
+
+def record_crew_run(s: "Script", ids: dict, notes: dict, idea: str, version: str) -> dict:
+    """11:17:00 on: one crew run on Maya's laptop, written the way `crew.py` writes it: the run (`write_run`), each job's
+    Agent (`register_agents`), the jobs' notes FOUND_IN the run, a Check on each checkable line, a Card on each judgment
+    or mixed line (the questions) and the report, which the runner's own `build_report` checks. Returns the card ids."""
+    person = _person_id(s)
+    lines_of = {name: _line_id(name) for name, _ in EVENT_LINES}
+    parts = [{"id": _cid(c), "title": dict(ex.CHOICES)[c]} for c in ("texts", "shift-matching", "dashboard", "reminders", "groundwork")]
+    ctx = {"event": {"lines": [{"id": lines_of[name], "name": name} for name, _ in EVENT_LINES]}, "parts": parts}
+    rules = crew.rules_of({"minutes": crew.DEFAULT_MINUTES, "cap_usd": crew.DEFAULT_CAP_USD, "rounds": crew.DEFAULT_ROUNDS,
+                           "model": crew.DEFAULT_MODEL})
+    rules_json = json.dumps({**rules, "stop_rules": crew.rules_words(rules)}, ensure_ascii=False, separators=(",", ":"))
+    jobs_json, lost = crew.fit_json([{"job": j, "checklist": [c["item"] for c in crew.checklist_of(j, ctx)]} for j in crew.JOBS])
+    assert not lost and len(rules_json) <= 2000
+    s.at(CREW_AT)
+    s.do("maya", {"action": "add_item", "kind": "ResearchRun", "item_id": CREW_RUN, "fields": {"rules": rules_json, "jobs": jobs_json}})
+    for target in (idea, version):
+        s.do("maya", {"action": "add_link", "link": "RUN_OF", "from_id": CREW_RUN, "to_id": target})
+    s.do("maya", {"action": "add_link", "link": "STARTED_BY", "from_id": CREW_RUN, "to_id": person})
+    s.tick(5)
+    for job in crew.JOBS:  # `register_agents`: the id the job's hooks work out from its session
+        agent = hooks.agent_item_id("maya", f"example-crew-session-{job}")
+        ids[CREW_KEYS[job]] = agent
+        s.do("maya", {"action": "add_item", "kind": "Agent", "item_id": agent,
+                      "fields": {"name": f"crew {job}", "tool": research.CREW_TOOL}})
+        s.do("maya", {"action": "add_link", "link": "WORKS_FOR", "from_id": agent, "to_id": person})
+    for key, job, hms, title, summary, address, page, read, links in CREW_NOTES:
+        text, sha = _page(page)
+        record_note(s, ids, notes, key, CREW_KEYS[job], hms, title, summary, address, sha, read, links, run=CREW_RUN)
+    s.at("11:18:20")
+    for name, given, found, page, first, last in CREW_CHECKS:
+        text, sha = _page(page)
+        proof = _proof(page, first, last, sha, text)
+        assert len(found) <= crew.SENTENCE_MAX and len(proof) <= 500 and 0 <= int(given) <= dict(EVENT_LINES)[name], name
+        check = f"{actions.id_prefix('Check', 'maya')}{hooks.sha16(CREW_RUN, lines_of[name])}"
+        s.do("maya", {"action": "add_item", "kind": "Check", "item_id": check, "fields": {"found": found, "proof": proof, "given": given}})
+        s.do("maya", {"action": "add_link", "link": "CHECKS", "from_id": check, "to_id": lines_of[name]})
+        s.do("maya", {"action": "add_link", "link": "CHECKED_IN", "from_id": check, "to_id": CREW_RUN})
+    s.at("11:18:30")
+    cards = {}
+    for name, question in CREW_CARDS:
+        assert saidback.clean(question) == question and len(question) <= 300 and not any(ch.isdigit() for ch in question)
+        card = f"{actions.id_prefix('Card', 'maya')}{hooks.sha16(CREW_RUN, lines_of[name])}"
+        s.do("maya", {"action": "add_item", "kind": "Card", "item_id": card, "fields": {"question": question}})
+        s.do("maya", {"action": "add_link", "link": "ASKS_ABOUT", "from_id": card, "to_id": lines_of[name]})
+        s.do("maya", {"action": "add_link", "link": "CARD_IN", "from_id": card, "to_id": CREW_RUN})
+        cards[name] = card
+    s.at("11:18:50")
+    ctx.update({"top_parts": [p["id"] for p in parts], "steps": []})
+    editor = {"text": CREW_REPORT_TEXT,
+              "suggestions": [{**sg, "based_on": [notes[k] for k in sg["based_on"]]} for sg in CREW_SUGGESTIONS],
+              "marks": [{**m, "thing": _cid(m["thing"]), "target": _target_id(s, m["target"], notes)} for m in CREW_MARKS]}
+    report = crew.build_report(editor, ctx, {n: {} for n in notes.values()}, [], crew.CHECKLISTS_DONE)
+    assert report["dropped"] == 0, report
+    s.do("maya", {"action": "add_item", "kind": "ResearchReport", "item_id": CREW_REPORT,
+                  "fields": {"stopped_by": crew.CHECKLISTS_DONE, "text": report["text"], "suggestions": report["suggestions"],
+                             "marks": report["marks"]}})
+    s.do("maya", {"action": "add_link", "link": "REPORTS_ON", "from_id": CREW_REPORT, "to_id": CREW_RUN})
+    return cards
 
 
 def build(work: Path, target: Path) -> Path:
@@ -555,6 +786,12 @@ def build(work: Path, target: Path) -> Path:
                     text, sha = _page(page)
                     record_note(s, ids, notes, key, adder, hms, title, summary, address, sha, read, links, replaces)
             s.swap()
+            # 11:16:00 on, the notes about this repository's own entry (real research, labelled as such)
+            record_entry_notes(s, ids, notes)
+            s.swap()
+            # 11:17:00 on, one scripted crew run on Maya's laptop, with its notes, checks, cards and report
+            cards = record_crew_run(s, ids, notes, idea, v2)
+            s.swap()
             # 11:20:00 Maya signs the demo steps, with a deadline; 11:22:30 and 11:24:10 she runs steps 1
             # and 2 and signs "it worked" for each (the example's own software passkey, as for a version)
             s.at(DEMO_AT)
@@ -579,6 +816,13 @@ def build(work: Path, target: Path) -> Path:
             # 11:28:00 Maya signs her marks (the event was signed first, at 10:58:00)
             s.at(ANSWERS_AT)
             s.sign_demo(answers)
+            s.swap()
+            # 11:29:00 Maya answers the crew's Usefulness card, in her own words, citing three notes; the Creativity
+            # card stays waiting
+            s.at(JUDGMENT_AT)
+            s.sign_demo(event.build_judgment("maya", "maya", JUDGMENT_ID, _line_id("Usefulness"), JUDGMENT_ANSWER,
+                                             JUDGMENT_WORDS, [notes[k] for k in JUDGMENT_EVIDENCE],
+                                             card=cards["Usefulness"]))
             s.swap()
     finally:
         s.close()
