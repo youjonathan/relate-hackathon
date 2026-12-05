@@ -240,6 +240,25 @@ def test_join_in_a_clone_of_another_repo_is_one_plain_line_and_nothing_is_made(w
     assert not world.jh.root.exists() and out.strip().count("\n") == 0
 
 
+def test_join_with_the_same_owner_and_repo_at_another_host_shows_both_and_goes_on_only_on_a_typed_yes(world):
+    _private, public = keys.generate_keypair()
+    sha = join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest()
+    code = join.make_code(public, sha, NEW_COPY, "ab" * 8, "https://github.com/team/pantry-weekend.git")
+    git("remote", "set-url", "origin", "git@work-alias:team/pantry-weekend.git", cwd=world.joiner_project)
+    r = world.join(code)
+    r.expect("Are they the same repo? Type yes to carry on:", timeout=60)
+    flat = r.flat()
+    assert "https://github.com/team/pantry-weekend.git" in flat and "git@work-alias:team/pantry-weekend.git" in flat
+    r.send("no")
+    code_, out = r.finish(timeout=60)
+    assert code_ == 1 and "were not confirmed to be one repo" in " ".join(out.split()) and not world.jh.root.exists()
+    r = world.join(code)   # a yes carries on to the next check (the alias host cannot be reached here: nothing is made)
+    r.expect("Are they the same repo? Type yes to carry on:", timeout=60)
+    r.send("yes")
+    code_, out = r.finish(timeout=120)
+    assert code_ == 1 and "cannot reach" in out and not world.jh.root.exists(), out
+
+
 def test_join_shows_a_copy_name_another_home_claims_and_a_no_makes_nothing(world):
     _private, public = keys.generate_keypair()
     code = join.make_code(public, join.hashlib.sha256(join.TEAM_KINDS.read_bytes()).hexdigest(), NEW_COPY, "ab" * 8, world.url)

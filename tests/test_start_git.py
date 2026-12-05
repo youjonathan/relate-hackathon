@@ -593,3 +593,13 @@ def test_the_projects_own_git_settings_for_reaching_its_remote_are_given_to_the_
     git("config", "core.hooksPath", "/x", cwd=project)
     assert sorted(start.project_git_config(project)) == sorted([
         "core.sshcommand=ssh -i /k/key", "url.file:///v/.insteadof=alias:", "credential.helper=store", "http.sslverify=false"])
+
+
+def test_two_addresses_are_the_same_repo_by_owner_and_name_and_differing_hosts_are_told_apart():
+    r = start.repo_relation
+    https, scp, alias = "https://github.com/team/Pantry-Weekend.git", "git@github.com:team/pantry-weekend.git", "git@work-alias:team/pantry-weekend"
+    assert r(https, scp) == r(https, "ssh://git@github.com/team/pantry-weekend/") == r(https, "https://maya@github.com/team/pantry-weekend") == "same"
+    assert r(https, alias) == r(scp, "work-alias:team/pantry-weekend.git") == r("ssh://git@alias.example:2222/team/pantry-weekend", https) == "other-host"
+    assert r(https, "https://github.com/team/other-repo.git") == r(https, "git@github.com:other/pantry-weekend.git") == "different"
+    assert r(https, "not an address") == r("", https) == "different"
+    assert r("file:///a/b/remote.git", "/a/b/remote") == "same"   # local paths: by the folder

@@ -761,6 +761,27 @@ def same_repo(a: str, b: str) -> bool:
     return repo_key(a) == repo_key(b)
 
 
+def host_owner_repo(url: str) -> tuple[str, str, str] | None:
+    """(host, owner, repo), lowercase, of an address: `https://[user@]host[:port]/owner/repo[.git]`,
+    `[user@]host:owner/repo[.git]` (an ssh alias too), `ssh://...`; the last two path parts are the owner and
+    the repo. None when the address has no such shape."""
+    text = re.sub(r"(?:\.git)?/*\Z", "", url.strip())
+    m = (re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@]*@)?([^/:@]*)(?::\d+)?/(?:.*/)?([^/]+)/([^/]+)", text)
+         or re.fullmatch(r"(?:[^/@:\s]+@)?([^/:@\s]+):(?:.*/)?([^/:]+)/([^/:]+)", text))
+    return tuple(x.lower() for x in m.groups()) if m else None
+
+
+def repo_relation(a: str, b: str) -> str:
+    """`same` (the same repo by `repo_key`, or the same host, owner and repo), `other-host` (the same owner and
+    repo name on different hosts: an ssh alias that only `~/.ssh/config` knows can look like this), or `different`."""
+    if same_repo(a, b):
+        return "same"
+    x, y = host_owner_repo(a), host_owner_repo(b)
+    if x is None or y is None or x[1:] != y[1:]:
+        return "different"
+    return "same" if x[0] == y[0] else "other-host"
+
+
 def project_origin(project: Path) -> str:
     """The project folder's `origin` address, read once; a StartError when there is none."""
     try:

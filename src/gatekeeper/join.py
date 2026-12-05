@@ -752,9 +752,16 @@ def cmd_join(args) -> int:
             origin = start.project_origin(project)
         except StartError:
             origin = None
-        if origin is None or not start.same_repo(origin, code["repo"]):
+        relation = start.repo_relation(origin, code["repo"]) if origin is not None else "different"
+        if relation == "different":
             raise JoinError(f"this code is for the repo {code['repo']}, but this project folder's origin is "
                             f"{origin or 'not set'}; run join in a clone of that repo. Nothing was made")
+        if relation == "other-host":   # the same owner and repo name behind two addresses: only the person can tell
+            need_terminal("answer whether these two addresses are the same repo")
+            say(f"The code's repo is {code['repo']} and this project folder's origin is {origin}: the same owner and "
+                "repo name at different hosts (an ssh alias set up only in ~/.ssh/config looks like this).")
+            if ask("Are they the same repo? Type yes to carry on: ").lower() != "yes":
+                raise JoinError("Not carried on: the two addresses were not confirmed to be one repo. Nothing was made")
         git_url = origin   # after the check, this machine's own form of the address is the one it uses
     home = joiner_home(args, project)
     saved = read_json(home.join)
