@@ -326,31 +326,27 @@
     return h;
   }
 
-  // ---- the event at the top: the hours left, each scoring line with what answers it ----
-  function localTimes(text) {   // a UTC time in the server's words ("at 2026-11-28T11:02:00Z") is shown as the page shows times: HH:MM, local
-    return String(text).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/g, function (iso) { return clockTime(iso) || iso; });
+  // ---- the event at the top: one quiet line, the time left and how many scoring lines are answered ----
+  function timeLeft(clock) {   // "13 days left" from the server's seconds, "" when there is no deadline it can read
+    var sec = clock && clock.seconds_left;
+    if (typeof sec !== 'number') return '';
+    if (sec < 0) return 'The deadline has passed.';
+    var h = sec / 3600;
+    if (h >= 48) return plural(Math.floor(h / 24), 'day', 'days') + ' left.';
+    if (h >= 1) return plural(Math.floor(h), 'hour', 'hours') + ' left.';
+    return plural(Math.max(1, Math.floor(sec / 60)), 'minute', 'minutes') + ' left.';
   }
 
-  function eventHtml() {
+  function eventHtml() {   // one quiet line above the statement; the event's full detail is on the Event screen
     var st = watched && watched.event;
     if (!st || (!st.json && !st.failed)) return '';   // nothing before the first answer
-    if (st.failed) return '<div class="pr-ev"><div class="s12 t3 pr-evq">The event could not be read just now.</div></div>';
-    var j = st.json, h = '<div class="pr-ev">';
-    h += '<div class="pr-evdl">' + esc((j.clock && j.clock.line) || 'No deadline is set.') + '</div>';
-    if (!j.event) {
-      return h + '<div class="s12 t2">No event is confirmed yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
-    }
-    h += '<div class="o1h pr-evh"><span class="c1">' + esc(j.event.name || 'The event') + '</span></div>';
-    (j.lines || []).forEach(function (l) {
-      var by = (l.answered_by || []).map(function (p) { return esc(p.title || p.id); });
-      var gone = (l.not_counting || []).map(function (p) {
-        return '<span class="t3">' + esc(p.title || p.id) + ' does not count' + (p.why ? ': ' + esc(localTimes(p.why)) : '') + '</span>';
-      });
-      h += '<div class="pr-evl"><span class="pr-evn">' + esc(l.name) + '<span class="n">' + esc(plural(l.points, 'point', 'points')) + '</span></span>' +
-        '<span class="pr-evp">' + (by.length ? by.join(', ') : '<span class="t3">nothing answers it</span>') +
-        gone.map(function (g) { return '<br>' + g; }).join('') + '</span></div>';
-    });
-    return h + '<div class="s12"><span class="lk" data-go="#/event">See the event</span></div></div>';
+    if (st.failed) return '<div class="pr-ev pr-evq s12 t3">The event could not be read just now.</div>';
+    var j = st.json;
+    if (!j.event) return '<div class="pr-ev s12 t3">No event yet. <span class="lk" data-go="#/event">Set the event</span></div>';
+    var lines = j.lines || [], done = lines.filter(function (l) { return (l.answered_by || []).length; }).length;
+    var parts = [timeLeft(j.clock)];
+    if (lines.length) parts.push(done + ' of ' + plural(lines.length, 'scoring line', 'scoring lines') + ' answered.');
+    return '<div class="pr-ev s12 t3">' + parts.filter(Boolean).map(esc).join(' ') + ' <span class="lk" data-go="#/event">See the event.</span></div>';
   }
 
   function pollEvent(w, idea) {   // asked for one idea; a poll for an idea no longer shown stops itself

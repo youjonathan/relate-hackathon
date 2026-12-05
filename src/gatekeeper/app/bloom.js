@@ -978,6 +978,7 @@
     function f4(n) { return Math.round(n); }
     sync(L.ring, rings, st);
     var dim = [], wait = [], glow = [], core = [], late = [], dots = [];
+    var focusKind = focus ? kindOf(m, view, focus) : null, notHeardFocus = focusKind === 'soon' || focusKind === 'late';
     specs.forEach(function (sp) {
       var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role } : {};   // a helper's own last-step line says whose and which
       if (sp.role === 'dim') dim.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.dim, 'stroke-width': 1.4 } });
@@ -985,8 +986,10 @@
       else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
       else {   // route, heard, half: lit
         var strong = !focus || sp.focus;
-        if (strong) glow.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.glow, 'stroke-opacity': 0.7, 'stroke-width': 6, 'stroke-linecap': 'round' }, sp: sp });
-        core.push({ key: sp.key, attrs: assign(strong ? { d: sp.d, stroke: COL.core, 'stroke-width': focus ? 1.8 : 1.6, 'stroke-linecap': 'round' }
+        // a focus on a helper that has not heard keeps the heard helpers' lines lit, a little dimmer than the selected path
+        var keep = !strong && notHeardFocus;
+        if (strong || keep) glow.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.glow, 'stroke-opacity': strong ? 0.7 : 0.4, 'stroke-width': 6, 'stroke-linecap': 'round' }, sp: sp });
+        core.push({ key: sp.key, attrs: assign(strong || keep ? { d: sp.d, stroke: COL.core, 'stroke-width': focus && strong ? 1.8 : 1.6, 'stroke-linecap': 'round' }
                                                 : { d: sp.d, stroke: COL.core, 'stroke-opacity': 0.5, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, who), sp: sp });
         if (sp.role === 'half') dots.push({ key: 'dot:' + sp.helper, tag: 'circle', attrs: { cx: f1(sp.dot.x), cy: f1(sp.dot.y), r: 3.2, fill: COL.dot } });
       }
@@ -1052,7 +1055,7 @@
       } else {
         var k = kindOf(m, view, n.id), cls = 'bh';
         if (k === 'soon') cls += ' soon'; else if (k === 'late') cls += ' late' + (focus === n.id ? ' sel' : '');
-        else if (focus && focus !== n.id) cls += ' dim';
+        else if (focus && focus !== n.id && !notHeardFocus) cls += ' dim';
         if (k !== 'soon' && k !== 'late') litN++; else darkN++;
         if (k === 'late') lateN++;
         put('mk:' + n.id, cls, 'left:' + Math.round(n.x - 12) + 'px;top:' + Math.round(n.y - 12) + 'px', esc((n.name.match(/[A-Za-z0-9]/) || [''])[0].toUpperCase()), n.id);
