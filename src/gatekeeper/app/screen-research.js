@@ -10,7 +10,6 @@
   var esc = U.esc, ico = U.ico, ICON = U.ICON;
 
   var EVERY_MS = 3000;       // the answer is read again this often while the screen is shown
-  var FINGERPRINT_SHOWN = 12;
   var KIND_WORD = { ScoringLine: 'scoring line', Choice: 'part', Version: 'change', Idea: 'idea' };
 
   var S = null;              // the shown screen's state; null when it is not shown
@@ -38,17 +37,12 @@
     return 'Added by ' + h + '.';
   }
 
-  function sourceHtml(n) {
-    var bits = [], link = safeLink(n.address);
-    if (n.address) {
-      bits.push(link ? '<a class="lk" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + esc(n.address) + '</a>' : esc(n.address));
-    }
+  function sourceHtml(n) {   // the source as a short name and when it was read; the full address, fingerprint and page state sit behind "Show proof"
+    var bits = [], name = U.sourceName(n.address, n.sha256);
+    if (name) bits.push(esc(name));
     if (n.read) bits.push('read on ' + esc(n.read));
-    if (n.sha256) {
-      bits.push('fingerprint <span class="rs-fp">' + esc(String(n.sha256).slice(0, FINGERPRINT_SHOWN)) + '</span>');
-      bits.push(n.saved ? 'page saved on this laptop' : 'page not on this laptop');
-    }
-    return bits.length ? '<div class="rs-src">' + bits.join('<span class="rs-sep">\u00b7</span>') + '</div>' : '';
+    var line = bits.length ? '<div class="rs-src">' + bits.join('<span class="rs-sep">\u00b7</span>') + '</div>' : '';
+    return line + U.proofHtml('note:' + n.id, U.noteProofRows(n));
   }
 
   var STANCES = [['supports', 'Supports'], ['contradicts', 'Contradicts'], ['concerns', 'About']];
@@ -164,10 +158,9 @@
     if (kind === 'checkable') {
       var c = l.check;
       if (c && c.given != null) {
-        var pr = c.proof ? (safeLink(c.proof) ? '<a class="lk" href="' + esc(safeLink(c.proof)) + '" target="_blank" rel="noopener noreferrer">' + esc(c.proof) + '</a>' : esc(c.proof)) : '';
+        var pf = U.proofHtml('check:' + l.id, [['Proof', c.proof ? (safeLink(c.proof) ? '<a class="lk" href="' + esc(safeLink(c.proof)) + '" target="_blank" rel="noopener noreferrer">' + esc(c.proof) + '</a>' : esc(c.proof)) : ''], ['Check', c.id ? '<span class="pf-mono">' + esc(c.id) + '</span>' : '']]);
         h += '<div class="rs-sa"><b>' + esc(c.given) + ' of ' + esc(l.points) + '</b><span class="s12 t3 rs-ai">' + aiBy(c) + '</span>' +
-          (c.found ? '<div class="t2 rs-fs">Found: ' + esc(c.found) + '</div>' : '') +
-          (pr ? '<div class="t2 rs-fs">Proof: ' + pr + '</div>' : '') + '</div>';
+          (c.found ? '<div class="t2 rs-fs">Found: ' + esc(c.found) + '</div>' : '') + pf + '</div>';
       } else if (c && c.unreadable) {
         h += '<div class="rs-sa t2">a check that could not be read</div>';
       } else {
@@ -291,7 +284,9 @@
     var rep = run.report, h = '<div class="rs-cp"><div class="rs-ct">The crew’s report</div><div class="rs-cs s12 t2">';
     var at = U.clockTime(rep.at);
     h += 'Written' + (at ? ' at ' + esc(at) : '') + '. It stopped on: ' + esc(rep.stopped_by || 'unknown') + '. ' + esc(U.plural(run.notes || 0, 'note', 'notes')) + ' found.</div>';
-    h += '<div class="rs-rt">' + esc(rep.text) + '</div>';
+    var lines = String(rep.text == null ? '' : rep.text).split('\n'), runner = [], told = [];   // the runner's own counts sit behind "Show proof"
+    lines.forEach(function (t) { (/^Checked by the runner/.test(t) ? runner : told).push(t); });
+    h += '<div class="rs-rt">' + esc(told.join('\n').trim()) + '</div>' + U.proofHtml('report:' + rep.id, runner.length ? [['Runner', esc(runner.join(' '))]] : []);
     var sug = rep.suggestions || [];
     if (sug.length) {
       h += '<div class="rs-cs t2">Suggested changes. A person checks each one and confirms it.</div>';

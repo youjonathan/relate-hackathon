@@ -75,13 +75,17 @@ def test_other_routes_still_open():
     assert out["hash"] == "#/graph" and 'class="ni act" data-go="#/graph"' in out["sb"]
 
 
+def proof(ans=ANS, key="note:note-1"):   # the screen after "Show proof" of one note is pressed
+    return run(ans, steps=[{"click": {"attrs": {"data-pf": key}, "tag": "BUTTON"}}])["screen"]
+
+
 def test_the_card_shows_everything():
-    s = run()["screen"]
+    s = proof()
     t = text(s)
     assert "One thing working beat a pile of features" in t and "A judge said so in a talk." in t
     assert '<a class="lk" href="https://example.com/talk" target="_blank" rel="noopener noreferrer">' in s
-    assert "read on 2026-12-05" in t and "0123456789ab" in t and SHA[:13] not in t
-    assert "page saved on this laptop" in t
+    assert "read on 2026-12-05" in t and SHA in t
+    assert "saved on this laptop" in t
     assert "theo-claude, Theo’s helper" in t
     assert 'data-go="#/change/version-2"' in s and "Maya at 11:02" in t and "Cut Google sign-in" in t
     assert s.count('class="rs-flag"') == 2 and "dropped by Maya at 11:02." in t
@@ -103,10 +107,10 @@ def test_links_are_grouped_by_stance():
 
 def test_page_not_on_laptop_and_no_fingerprint():
     note = dict(NOTE, saved=False)
-    assert "page not on this laptop" in text(run(dict(ANS, notes=[note]))["screen"])
+    assert "not on this laptop" in text(proof(dict(ANS, notes=[note])))
     note = dict(NOTE, sha256="", saved=False)
-    t = text(run(dict(ANS, notes=[note]))["screen"])
-    assert "page saved" not in t and "page not on" not in t and "fingerprint" not in t
+    t = text(proof(dict(ANS, notes=[note])))
+    assert "saved on this" not in t and "not on this laptop" not in t and "Fingerprint" not in t
 
 
 def test_a_person_added_it():
@@ -133,17 +137,17 @@ def test_kinds_false_is_one_plain_line():
 def test_everything_from_the_server_is_escaped():
     bad = "<img src=x onerror=alert(1)>"
     note = dict(NOTE, title=bad, summary=bad, address="javascript:alert(1)")
-    s = run(dict(ANS, notes=[note]))["screen"]
+    s = proof(dict(ANS, notes=[note]))
     assert "<img" not in s and "&lt;img src=x onerror=alert(1)&gt;" in s
-    assert "href=" not in s.split('class="rs-src"')[1].split("</div>")[0]
+    assert "href=" not in s.split('class="pf-body"')[1].split("</div></div>")[0]
     assert "javascript:alert(1)" in s
 
 
 def test_only_http_and_https_addresses_are_links():
     for addr in ("ftp://x.example/a", "data:text/html,hi", "http://a b", "//x.example"):
-        s = run(dict(ANS, notes=[dict(NOTE, address=addr)]))["screen"]
+        s = proof(dict(ANS, notes=[dict(NOTE, address=addr)]))
         assert "<a " not in s, addr
-    assert "<a " in run(dict(ANS, notes=[dict(NOTE, address="http://x.example/a")]))["screen"]
+    assert "<a " in proof(dict(ANS, notes=[dict(NOTE, address="http://x.example/a")]))
 
 
 def test_a_link_with_a_note_id_highlights_it():
