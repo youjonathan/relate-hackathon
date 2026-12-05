@@ -20,6 +20,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -921,6 +922,8 @@ def codex_found(project: Path) -> str | None:
     for f in folders:
         if (f / hooks.CODEX_SETTINGS.parent).is_dir():
             return f"a .codex folder in {f}"
+    if shutil.which(CODEX_PROGRAM) is None:   # no codex program here: no process to look for, and no scan
+        return None
     mine = {os.getpid(), os.getppid()}
     for pid, name, cmd in processes_in(folders) or []:
         if pid not in mine and looks_like_helper(cmd, name) and (

@@ -94,12 +94,25 @@ def test_codex_found_when_our_hooks_are_already_installed(tmp_path):
 
 def test_codex_found_by_a_codex_process_and_not_by_another_program(tmp_path, monkeypatch):
     project, _second = git_project(tmp_path)
+    monkeypatch.setattr(start.shutil, "which", lambda name: "/usr/bin/codex")
     monkeypatch.setattr(start, "processes_in", lambda folders: [(99001, "node", "node /usr/lib/bin/codex --x")])
     assert "Codex process" in start.codex_found(project)
     monkeypatch.setattr(start, "processes_in", lambda folders: [(99002, "claude", "claude -p hi")])
     assert start.codex_found(project) is None
     monkeypatch.setattr(start, "processes_in", lambda folders: None)
     assert start.codex_found(project) is None
+
+
+def test_no_codex_program_on_the_path_means_no_process_scan_and_a_kept_answer_means_no_search(tmp_path, monkeypatch):
+    project, _second = git_project(tmp_path)
+    home = fake_copy(tmp_path)
+    scans = []
+    monkeypatch.setattr(start, "processes_in", lambda folders: scans.append(folders) or [(9, "codex", "codex")])
+    monkeypatch.setattr(start.shutil, "which", lambda name: None)
+    assert start.codex_found(project) is None and scans == []
+    monkeypatch.setattr(start.shutil, "which", lambda name: "/usr/bin/codex")
+    monkeypatch.setattr(start, "codex_found", lambda p: pytest.fail("searched although an answer was kept"))
+    start.hooks_step(project, home, {"codex_hooks": "no"}, "maya", "tell")
 
 
 # ---- the question and what it installs ------------------------------------------------------------
