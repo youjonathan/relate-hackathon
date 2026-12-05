@@ -66,6 +66,9 @@ When the pull takes in a record that puts newer kinds in force, it stops there, 
 
 Checks, before anything is installed or published: the name is a slip file name (`<helper>.v<number>.<12 hex>.toml` or that plus `.sig`); each file is a regular file (opened without following links or blocking; a link, folder or pipe is refused) of at most 64 KB (`sync.MAX_SLIP_BYTES`; the `.sig` at most 1 KB); the signature verifies against the owner's key; the slip parses under this copy's kinds; and the name is the one `install_slip` would give those bytes (helper, version and the first 12 hex characters of the SHA-256). A file that fails is named once, with the reason, in the warning (`up`'s log; stderr of `sync`) and in `state.json`'s `slips_refused`, and is not looked at again until its type, size, modification time or inode changes, or the kinds in force change (a slip that names a kind only a kinds upgrade adds is refused until the upgrade arrives, then read again). Temporary files (names ending `.tmp` or starting with `.`) are ignored. The newest-slip rule (below) is unchanged: installing an older or equal slip changes nothing. `SHARED/joins/` is not read here.
 
+## The order the bridge copies
+`tools/shared-bridge/bridge.py` copies `slips/` files before any copy's `.jsonl` file in each round, in both directions, so a helper's newer slip reaches a copy before the records written under it. A record still refused for want of a slip it reached the copy too early for stays refused (the refusal is in the log). A person's signed change that cites a note refused that way is not held by it (`docs/research.md`, `docs/changes.md`).
+
 ## The newest-slip rule
 Checks use the newest slip this copy knows, not the one the sender had. If a newer slip takes a right away, records that used it arrive as refused.
 

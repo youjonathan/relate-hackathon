@@ -443,6 +443,9 @@ class ChangeFacts:
     # only worked out when the statement has part notes or drop reasons
     kept_parts: frozenset[str] = frozenset()  # live under the new version, from the replaced one
     dropped_parts: frozenset[str] = frozenset()  # dropped by the new version, nested ones too
+    # the cited ids this copy does not hold as items but refused on arrival (a Refusal touching
+    # the id): a person's change citing one is taken, and BASED_ON is written to the notes present
+    refused_notes: frozenset[str] = frozenset()
 
 
 def ids_named(st: Statement) -> list[str]:
@@ -524,6 +527,8 @@ def check_facts(st: Statement, facts: ChangeFacts, copy_name: str) -> None:
             raise ChangeError(f"part {part} is not in this version (it is dropped, or "
                               "was never part of it), so it cannot be in a need")
     for note in st.based_on:
+        if kind_of.get(note) is None and note in facts.refused_notes:
+            continue  # a helper's note this copy refused is not a reason to hold a person's change
         if kind_of.get(note) != "ResearchNote":
             raise ChangeError(f"{note} is not a research note here, so the change cannot be "
                               "based on it")

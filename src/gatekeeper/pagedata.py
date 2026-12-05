@@ -40,15 +40,15 @@ CHANGES = (
 PART_NAMES = "MATCH (c:Choice) WHERE c.id IN $ids RETURN c.id AS id, c.title AS title"
 
 AGENTS = (
-    "MATCH (a:Agent) OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
+    f"MATCH (a:Agent) WHERE {sorting.NOT_CREW} OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
     "RETURN a.id AS id, a.name AS name, a.tool AS tool, p.name AS person ORDER BY id")
 
-WORK_TIMES = "MATCH (a:Agent)-[:TOOK]->(w:Work) RETURN a.id AS agent, w.id AS work, w.at AS at ORDER BY agent, work"
+WORK_TIMES = f"MATCH (a:Agent)-[:TOOK]->(w:Work) WHERE {sorting.NOT_CREW} RETURN a.id AS agent, w.id AS work, w.at AS at ORDER BY agent, work"
 
-HEARD_TIMES = "MATCH (a:Agent)-[:HEARD]->(h:Heard) RETURN a.id AS agent, h.at AS at ORDER BY agent"
+HEARD_TIMES = f"MATCH (a:Agent)-[:HEARD]->(h:Heard) WHERE {sorting.NOT_CREW} RETURN a.id AS agent, h.at AS at ORDER BY agent"
 
 SAID_BACK = (
-    "MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) "
+    f"MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) WHERE {sorting.NOT_CREW} "
     "RETURN a.id AS agent, v.id AS version, s.line AS line, s.at AS at ORDER BY agent, version, at")
 
 GRAPH_ITEMS = (

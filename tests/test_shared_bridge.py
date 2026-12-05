@@ -237,3 +237,31 @@ def test_rsync_path_with_a_stand_in_ssh(sides, tmp_path):
     assert subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60).returncode == 0
     last = [x for x in lines(log) if x["event"] == "round"][-1]
     assert last["pushed"] == 0 and last["pulled"] == 0
+
+
+def test_slips_are_copied_before_the_copies_jsonl_files_in_each_round(sides, monkeypatch):
+    """A newer slip reaches a copy before the records written under it, both ways."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("shared_bridge_under_test", BRIDGE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    a, b = sides
+    put(a, "alpha.jsonl", "mine\n")
+    put(a, f"slips/{SLIP}", "one")
+    put(b, "beta.jsonl", "theirs\n")
+    put(b, "slips/helper-b.v2.00ff.toml", "two")
+    seen = []
+    real = mod.Bridge.local_copy
+
+    def record(self, src_root, dst_root, names):
+        seen.append(list(names))
+        return real(self, src_root, dst_root, names)
+
+    monkeypatch.setattr(mod.Bridge, "local_copy", record)
+    assert mod.main([str(a), str(b), "--mine", "alpha", "--once"]) == 0
+    flat = [n for names in seen for n in names]
+    assert sorted(flat) == sorted(["alpha.jsonl", f"slips/{SLIP}", "beta.jsonl", "slips/helper-b.v2.00ff.toml"])
+    last_slip = max(i for i, n in enumerate(flat) if n.startswith("slips/"))
+    first_jsonl = min(i for i, n in enumerate(flat) if n.endswith(".jsonl"))
+    assert last_slip < first_jsonl
+    assert (b / "alpha.jsonl").read_text() == "mine\n" and (a / "beta.jsonl").read_text() == "theirs\n"

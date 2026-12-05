@@ -5,7 +5,6 @@ Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): the tests
 work, not that a real passkey protects anyone. The command is tested in `test_research_command.py`."""
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -27,7 +26,7 @@ from test_demo_statements import sign as sign_statement
 from test_three_copies import Trio
 
 REPO = Path(__file__).resolve().parent.parent
-OLD_COMMIT = "1f7e2bf"  # the team kinds before research notes
+OLD_FILE = REPO / "tests" / "fixtures" / "team-before-research-notes.toml"  # the team kinds before research notes
 V1, V2, IDEA = "version-laptop-v1", "version-laptop-v2", "idea-laptop-i1"
 NOTE1, NOTE2 = "researchnote-laptop-n1", "researchnote-cloud-n2"
 FIRST_TEXT = ('{"adds":["choice-laptop-calendar|version-laptop-v1|Calendar view","choice-laptop-signin|'
@@ -39,16 +38,7 @@ FIRST_TEXT = ('{"adds":["choice-laptop-calendar|version-laptop-v1|Calendar view"
 
 
 def old_team_toml() -> bytes:
-    return subprocess.run(["git", "show", f"{OLD_COMMIT}:kinds/team.toml"], cwd=REPO,
-                          capture_output=True, check=True).stdout
-
-
-def have_old_commit() -> bool:
-    return subprocess.run(["git", "cat-file", "-e", f"{OLD_COMMIT}^{{commit}}"], cwd=REPO,
-                          capture_output=True).returncode == 0
-
-
-needs_old = pytest.mark.skipif(not have_old_commit(), reason=f"the old commit {OLD_COMMIT} is not in this checkout")
+    return OLD_FILE.read_bytes()
 
 
 def helper_slip_text(name, copy, public, lines, version=2) -> bytes:
@@ -95,7 +85,6 @@ def log_entries(root):
 
 # ---- the kinds file --------------------------------------------------------------------------
 
-@needs_old
 def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     old = kinds_mod.loads(old_team_toml())
     new = load_kinds(TEAM_FILE)
@@ -158,9 +147,8 @@ def test_the_may_note_checks_follow_the_kinds_and_the_slip(world):
     assert research.may_note(kinds, with_lines)
     assert not research.slip_allows_notes(without) and not research.slip_allows_notes(None)
     assert not research.may_note(kinds, without)
-    if have_old_commit():
-        old = kinds_mod.loads(old_team_toml())
-        assert not research.kinds_allow_notes(old) and not research.may_note(old, with_lines)
+    old = kinds_mod.loads(old_team_toml())
+    assert not research.kinds_allow_notes(old) and not research.may_note(old, with_lines)
 
 
 # ---- based_on in the statement ---------------------------------------------------------------
@@ -334,7 +322,6 @@ def test_agents_and_stances_never_change_the_plan(world):
 
 # ---- a copy made with the kinds before the notes ----------------------------------------------
 
-@needs_old
 def test_an_older_copy_refuses_based_on_in_one_plain_line_and_takes_it_after_the_upgrade(tmp_path):
     old_file = tmp_path / "old-team.toml"
     old_file.write_bytes(old_team_toml())

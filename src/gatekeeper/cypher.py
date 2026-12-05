@@ -102,10 +102,12 @@ def statement_for(action: Action, helper: str, facts: Facts, kinds: Kinds = SHOP
 
 
 def statements_for_change(st: Statement, person: str, person_id: str, at: str,
-                          kinds: Kinds) -> list[tuple[str, dict, int]]:
+                          kinds: Kinds, notes: set[str] | None = None) -> list[tuple[str, dict, int]]:
     """The statements that write one change of mind, in order, each as `(statement,
     parameters, items and links it must create)`. The caller runs them in one transaction.
-    Names go in backticks after the kinds file's own check; every value is a parameter."""
+    Names go in backticks after the kinds file's own check; every value is a parameter. `notes` are
+    the cited research notes this copy holds (all of them when None); BASED_ON is written to those
+    only, since a note this copy refused is not there to link."""
     kind = {k: _kind(k, kinds) for k in ("Idea", "Version", "Choice", "Person")}
     out: list[tuple[str, dict, int]] = []
 
@@ -156,6 +158,8 @@ def statements_for_change(st: Statement, person: str, person_id: str, at: str,
             raise InvalidAction(BASED_ON_NO_KINDS)
         note_kind = _kind("ResearchNote", kinds)
         for note in sorted(st.based_on):
+            if notes is not None and note not in notes:
+                continue
             out.append((f"MATCH (a:{kind['Version']} {{id: $from_id}}), (b:{note_kind} {{id: $to_id}}) "
                         f"CREATE (a)-[r:{_link('BASED_ON', kinds)}]->(b)",
                         {"from_id": st.version, "to_id": note}, 1))

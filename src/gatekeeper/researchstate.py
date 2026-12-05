@@ -16,7 +16,7 @@ import json
 import re
 from pathlib import Path
 
-from . import eventtext, sorting
+from . import eventtext, hooks, sorting
 from .demostate import Reader
 
 STANCES = ("supports", "contradicts", "concerns")
@@ -121,7 +121,7 @@ def _added_by(r: dict) -> dict | None:
 def _dropped_words(name: str, cut: dict | None, part: str) -> str:
     if cut is None:
         return f"{name}, which this note supports, is no longer part of the idea."
-    who = f" by {cut['signer']}" if cut["signer"] else ""
+    who = f" by {hooks.person_name(cut['signer'])}" if cut["signer"] else ""
     nested = "" if cut["cut_part"] == part else f" with {cut['cut_title'] or cut['cut_part']}"
     return f"{name}, which this note supports, was dropped{nested}{who}."
 
