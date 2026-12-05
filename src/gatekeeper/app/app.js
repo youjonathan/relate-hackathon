@@ -364,6 +364,47 @@
     });
   }
 
+  // ---- "Show proof" (shared: Research, the Event screen, New change, a change's "Based on"; docs/app-screens.md) ----
+  // What a person reads at a glance stays on the screen; every proof detail (full address, file paths, fingerprints, ids,
+  // whether the page is saved) sits behind one small button per item, closed until it is pressed. The open ones are
+  // kept here by key, so a redraw keeps them open. Every text from the server is set as text.
+  var proofOpen = {};
+  function proofHtml(key, rows) {   // rows: [[label, html]]; the button and, when open, the rows; '' when there are none
+    rows = (rows || []).filter(function (r) { return r && r[1] !== '' && r[1] != null; });
+    if (!rows.length) return '';
+    var on = !!proofOpen[key];
+    return '<div class="pf"><button type="button" class="pf-btn" data-pf="' + esc(key) + '" aria-expanded="' + (on ? 'true' : 'false') + '">' + (on ? 'Hide proof' : 'Show proof') + '</button>' +
+      (on ? '<div class="pf-body">' + rows.map(function (r) { return '<div class="pf-row"><span class="t3">' + esc(r[0]) + '</span><span class="pf-v">' + r[1] + '</span></div>'; }).join('') + '</div>' : '') + '</div>';
+  }
+  function hostOf(address) {   // "example.com" of an http or https address, else ''
+    var m = /^https?:\/\/([^\/?#:\s]+)/i.exec(String(address == null ? '' : address).trim());
+    return m ? m[1] : '';
+  }
+  function sourceName(address, sha) {   // the source as a short name: the address's host, "pasted page" or "the crew's own argument", else ''
+    var a = String(address == null ? '' : address).trim();
+    if (hostOf(a)) return hostOf(a);
+    if (/^crew:/i.test(a)) return 'the crew\u2019s own argument';
+    return sha ? 'pasted page' : '';
+  }
+  function noteProofRows(n) {   // a research note's proof: address, fingerprint, whether the page is saved, the note's id
+    var a = String(n.address == null ? '' : n.address).trim(), link = /^https?:\/\/[^\s]+$/i.test(a) ? a : null;
+    return [['Address', !a ? '' : (link ? '<a class="lk" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + esc(a) + '</a>' : esc(a))],
+      ['Fingerprint (sha256)', n.sha256 ? '<span class="pf-mono">' + esc(n.sha256) + '</span>' : ''],
+      ['Page', n.sha256 && n.saved != null ? (n.saved ? 'saved on this laptop' : 'not on this laptop') : ''],
+      ['Note', n.id ? '<span class="pf-mono">' + esc(n.id) + '</span>' : '']];
+  }
+  function toggleProof(e) {   // true when the press was a "Show proof" button; the open state flips and the screen is drawn again
+    var n = e && e.target && e.target.closest ? e.target.closest('[data-pf]') : null;
+    if (!n) return false;
+    var key = n.getAttribute('data-pf');
+    proofOpen[key] = !proofOpen[key];
+    redraw();
+    var root = document.getElementById ? document.getElementById('root') : null;   // the button is new after the redraw: its focus stays
+    var all = root && root.querySelectorAll ? root.querySelectorAll('[data-pf]') : [];
+    for (var i = 0; i < all.length; i++) { if (all[i].getAttribute('data-pf') === key) { if (all[i].focus) all[i].focus(); break; } }
+    return true;
+  }
+
   // ---- the judgment cards (shared: Research, New change's review, the Event screen; docs/app-screens.md) ----
   // One card asks a person one question about one scoring line the AI may not score: the line in the contest's own
   // words, the evidence, Yes / No / Unsure, their own words, and Confirm, which drafts the judgment and signs it by the
@@ -405,9 +446,10 @@
         var list = ((l.evidence || {})[g[0]]) || [];
         if (!list.length) return;
         h += '<div class="jc-eg"><span class="jc-egn">' + g[1] + '</span><span class="jc-egl">';
-        list.forEach(function (n) {
-          h += '<span class="jc-ev" role="link" tabindex="0" data-go="#/research/' + esc(encodeURIComponent(n.id)) + '"><span class="jc-et">' + esc(n.title || n.id) + '</span>' +
-            (n.summary ? '<span class="jc-es t2">' + esc(n.summary) + '</span>' : '') + '</span>';
+        list.forEach(function (n) {   // an item's source details, when the answer has any, sit behind its "Show proof" button
+          var src = sourceName(n.address, n.sha256), pf = proofHtml('ev:' + l.id + ':' + n.id, noteProofRows(n).slice(0, 3));
+          h += '<span class="jc-evw"><span class="jc-ev" role="link" tabindex="0" data-go="#/research/' + esc(encodeURIComponent(n.id)) + '"><span class="jc-et">' + esc(n.title || n.id) + '</span>' +
+            (n.summary ? '<span class="jc-es t2">' + esc(n.summary) + '</span>' : '') + (src ? '<span class="jc-es t3">' + esc(src) + '</span>' : '') + '</span>' + pf + '</span>';
         });
         h += '</span></div>';
       });
@@ -607,6 +649,7 @@
       '<header class="tb" id="tb"></header><div id="qp"></div><div class="scr" id="scr"></div></div></section>';
     ['sb', 'tb', 'qp', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
     root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
+      if (toggleProof(e)) return;   // a "Show proof" button sits inside cards that are links: it opens its proof and goes nowhere
       var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
       if (n) go(n.getAttribute('data-go'));
     });
@@ -753,7 +796,7 @@
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
-      topRight: topRight, flagWords: flagWords, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
+      topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }
   };
 

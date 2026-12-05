@@ -147,22 +147,18 @@
 
   // The research notes the signed change cites (`based_on`) and, apart and smaller, the ones helpers linked to it
   // (`supported_by`). A missing or empty list leaves its section out.
-  function hostOf(address) {   // "example.com" of an http or https address, else ''
-    var m = /^https?:\/\/([^\/?#:\s]+)/i.exec(String(address == null ? '' : address).trim());
-    return m ? m[1] : '';
-  }
   function researchLink(id) { return '#/research/' + encodeURIComponent(id); }
   function basedOnHtml(list) {
     if (!Array.isArray(list) || !list.length) return '';
     var h = '<div class="ch-based"><div class="hd">Based on<span class="n">' + list.length + '</span></div>';
     list.forEach(function (n) {
-      var host = hostOf(n.address);
-      h += '<div class="ch-note" data-go="' + esc(researchLink(n.id)) + '"><div class="ch-nt">' + esc(n.title) + '</div>' +
+      var name = U.sourceName(n.address, n.sha256);
+      h += '<div class="ch-notew"><div class="ch-note" data-go="' + esc(researchLink(n.id)) + '"><div class="ch-nt">' + esc(n.title) + '</div>' +
         (n.summary ? '<div class="ch-ns t2">' + esc(n.summary) + '</div>' : '') +
-        (host || n.read ? '<div class="ch-nm2 t3">' + esc([host, n.read ? 'read on ' + n.read : ''].filter(Boolean).join(', ')) + '</div>' : '') +
+        (name || n.read ? '<div class="ch-nm2 t3">' + esc([name, n.read ? 'read on ' + n.read : ''].filter(Boolean).join(', ')) + '</div>' : '') +
         (n.flags || []).map(function (f) {
           return '<div class="ch-nf"><span class="dot hollow attn"></span><span>' + esc(U.flagWords(f)) + '</span></div>';
-        }).join('') + '</div>';
+        }).join('') + '</div>' + U.proofHtml('based:' + n.id, U.noteProofRows(n)) + '</div>';
     });
     return h + '</div>';
   }
