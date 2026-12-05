@@ -12,11 +12,14 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
-from . import (kindsupgrade, actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
+from . import (githubkeys, kindsupgrade, actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
                passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
@@ -159,6 +162,10 @@ def cmd_slip_sign(args) -> int:
         if person.is_person:
             print(f"  {person.helper}'s passkey fingerprint: {person.passkey_fingerprint} "
                   "(compare it with the one the person's page shows)")
+        elif person.form == "github":
+            print(f"  {person.helper}'s GitHub login: {person.github}; key fingerprint: "
+                  f"{person.github_fingerprint} (compare it with the one the person's app shows, "
+                  "by voice, video or in person)")
     return 1 if failed else 0
 
 
@@ -184,11 +191,145 @@ def _person_lines(args) -> tuple[str, str, str]:
     return data["passkey"], data["credential"], data["origin"]
 
 
+RECENT_KEY_MINUTES = 30
+FINGERPRINT_QUESTION = ("Read this fingerprint to {name} by voice, video or in person and check "
+                        "it matches the one in {name}'s app (never from a chat or email "
+                        "message). Same? (yes/no) ")
+
+
+def _key_age_minutes(created_at: str) -> float | None:
+    try:
+        made = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if made.tzinfo is None:
+        made = made.replace(tzinfo=timezone.utc)
+    return (time.time() - made.timestamp()) / 60
+
+
+def _chosen_relate_key(login: str, found: list, fingerprint: str | None):
+    """The key the owner is asked about: the one whose fingerprint is `fingerprint`, else the
+    newest made in the last 30 minutes (`found` is newest first). A CliError says why not."""
+    if fingerprint is not None:
+        want = githubkeys.normal_fingerprint(fingerprint)
+        if want is None:
+            raise CliError("--key-fingerprint must be 16 hex characters, such as "
+                           "\"1a2b 3c4d 5e6f 7a8b\"")
+        for k in found:
+            if k.fingerprint == want:
+                return k
+        raise CliError(f"none of {login}'s Relate keys on GitHub has the fingerprint {want}")
+    for k in found:
+        age = _key_age_minutes(k.created_at)
+        if age is not None and age <= RECENT_KEY_MINUTES:
+            return k
+    raise CliError(f"none of {login}'s Relate keys on GitHub was made in the last "
+                   f"{RECENT_KEY_MINUTES} minutes; ask {login} to sign in again in the app, or "
+                   "give the key's fingerprint with --key-fingerprint")
+
+
+def _project_repo(args) -> str | None:
+    """OWNER/REPO of the project: `--repo`, else the origin remote of the folder the command
+    runs in when that is on github.com."""
+    if args.repo:
+        return args.repo
+    try:
+        done = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True,
+                              text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return githubkeys.repo_of_remote(done.stdout) if done.returncode == 0 else None
+
+
+def _github_carrier(copy: Copy, name: str):
+    """(carrier public key text, copy name, version, switching) for NAME's GitHub slip: a
+    person who already has a carrier key in the copy gets the next version with the same `key`
+    and `copy`; a new one gets a new key (made by the caller) and version 1."""
+    if not (copy.keys_dir / f"{name}.key").exists():
+        return None, copy.name, 1, False
+    book, _ = copy_mod.load_slipbook(copy)
+    latest = book.history(name)
+    current = book.current(name)
+    if not latest or current is None or current.key is None or current.copy is None:
+        raise CliError(f"{name} already has a key in this copy but no slip with a key; not "
+                       "making another")
+    if not current.is_person:
+        raise CliError(f"{name} is a helper in this copy, not a person; not switching it")
+    return keys.public_key_b64(current.key), current.copy, latest[-1].version + 1, True
+
+
+def _person_slip_github(args, copy: Copy, out: Path) -> int:
+    given = (args.passkey, args.credential, args.origin, args.from_file)
+    if any(g is not None for g in given):
+        raise CliError("give --github LOGIN or the passkey options, not both")
+    if not githubkeys.is_login(args.github):
+        raise CliError(f"{args.github!r} is not a GitHub login (1 to 39 letters, digits and "
+                       "single hyphens)")
+    user = githubkeys.read_user(args.github)
+    found = githubkeys.read_relate_keys(user.login)
+    if not found:
+        raise CliError(f"{user.login} has no Relate key on GitHub; they sign in with GitHub in "
+                       "the app first")
+    print(f"{user.login} has {len(found)} Relate key{'s' if len(found) != 1 else ''} on GitHub "
+          "(newest first):")
+    for k in found:
+        print(f"  {k.title}  made {k.created_at}  fingerprint {k.fingerprint}")
+    chosen = _chosen_relate_key(user.login, found, args.key_fingerprint)
+    print(f"key for {args.name}: {chosen.title}, fingerprint {chosen.fingerprint}")
+    try:
+        said = input(FINGERPRINT_QUESTION.format(name=args.name))
+    except EOFError:
+        said = ""
+    if said.strip().lower() not in ("yes", "y"):
+        raise CliError("not confirmed; no slip written")
+    if (repo := _project_repo(args)) is not None:
+        reach = githubkeys.check_repo_access(user.login, repo)
+        if reach is False:
+            print(f"warning: GitHub says {user.login} cannot reach {repo}; "
+                  "check you mean this person", file=sys.stderr)
+        elif reach is None:
+            print(f"note: could not check whether {user.login} can reach {repo}",
+                  file=sys.stderr)
+    key_b64, copy_name, version, switching = _github_carrier(copy, args.name)
+    private = None
+    if key_b64 is None:
+        private, public = keys.generate_keypair()
+        key_b64 = keys.public_key_b64(public)
+    # check the whole slip before any key is kept, so a refusal leaves nothing behind
+    text = slips.github_slip_text(args.name, key_b64, copy_name, user.login, user.id,
+                                  chosen.key, version, copy.kinds)
+    if private is not None:
+        copy_mod.store_helper_key(copy, args.name, private)
+    try:
+        with open(out, "x", encoding="utf-8") as f:
+            f.write(text)
+    except OSError:
+        if private is not None:
+            (copy.keys_dir / f"{args.name}.key").unlink(missing_ok=True)
+        raise
+    print(f"{args.name}'s slip (unsigned, version {version}) is at {out}"
+          + ("" if switching else f"; the carrier key is in {copy.keys_dir}"))
+    print(f"GitHub login {user.login}, key fingerprint {chosen.fingerprint}")
+    if switching:
+        print(f"switch only after every copy shows {args.name}'s last passkey change: a "
+              "passkey change still travelling when this version is installed is refused for "
+              "good on a copy that had not read it; and every copy must run the code that "
+              "knows GitHub slips first (docs/github-signin.md)")
+    print(f"next: 1. python -m gatekeeper slip-sign {out} --kinds {copy.kinds_path}")
+    print(f"      2. python -m gatekeeper slip-install DIR {out} on one copy (a running `up` "
+          "shares it with the others through the shared folder and takes it in)")
+    return 0
+
+
 def cmd_person_slip(args) -> int:
     copy = Copy.open(args.dir)
     out = Path(args.out)
     if out.exists():
         raise CliError(f"{out} already exists; not overwriting")
+    if args.github is not None:
+        return _person_slip_github(args, copy, out)
+    if args.key_fingerprint is not None or args.repo is not None:
+        raise CliError("--key-fingerprint and --repo go with --github")
     args.passkey, args.credential, args.origin = _person_lines(args)
     try:
         der = passkeys.b64u_decode(args.passkey, "passkey")
@@ -1251,6 +1392,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--from", dest="from_file", metavar="FILE",
                     help="a JSON file holding passkey, credential and origin (the page writes "
                          "one at admission), instead of the three options")
+    sp.add_argument("--github", metavar="LOGIN",
+                    help="admit the person by their GitHub login: reads the Relate keys their "
+                         "app registered there (instead of the passkey options); a person who "
+                         "already has a carrier key in the copy gets the next version")
+    sp.add_argument("--key-fingerprint", metavar="FP",
+                    help="with --github: the key whose fingerprint this is, in place of the "
+                         "newest one made in the last 30 minutes")
+    sp.add_argument("--repo", metavar="OWNER/REPO",
+                    help="with --github: the project's GitHub repo, to warn if the login cannot "
+                         "reach it (default: this folder's origin, when it is on github.com)")
     sp.add_argument("out", metavar="OUT", help="where to write the unsigned slip")
 
     sp = add("slip-install", cmd_slip_install, "install signed slips (FILE and FILE.sig) in a copy")
@@ -1397,7 +1548,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)
-    except (CliError, CopyError, GatekeeperError, SlipError) as e:
+    except (CliError, CopyError, GatekeeperError, SlipError, githubkeys.GitHubError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except OSError as e:
