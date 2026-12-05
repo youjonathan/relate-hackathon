@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import actions, client, saidback
+from .launcher import KIT_NAME, LAUNCHER
 from .client import GatekeeperDown, NoAnswer
 
 MODES = ("record", "tell", "stop")
@@ -50,6 +51,11 @@ CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
 CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
 PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
+SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
+LAUNCHER_PATH = Path(".relate") / "hook"
+SHARED_MARK = ".relate/hook"  # what marks a shared hook command as this program's own
+SHARED_CLAUDE_COMMAND = '"$CLAUDE_PROJECT_DIR"/.relate/hook claude-code'
+SHARED_CODEX_COMMAND = '"$(git rev-parse --show-toplevel)/.relate/hook" codex'
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
                  "the mode, copy or person needs approving again.")
@@ -1295,9 +1301,15 @@ def is_ours(handler) -> bool:
     return isinstance(handler, dict) and RUN_MARK in str(handler.get("command", ""))
 
 
-def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
+def is_shared_ours(handler) -> bool:
+    return isinstance(handler, dict) and SHARED_MARK in str(handler.get("command", ""))
+
+
+def strip_ours(hooks: dict, copy_dir: str | None = None, ours=None) -> int:
     """Remove this program's handlers from a `hooks` object, leaving every other handler, group
-    and event as it was. Returns how many handlers went."""
+    and event as it was. Returns how many handlers went. `ours` says which handlers are ours
+    (`is_ours`, the local entries, unless the shared ones are meant: `is_shared_ours`)."""
+    ours = ours or is_ours
     removed = 0
     for event in list(hooks):
         groups = hooks[event]
@@ -1308,7 +1320,7 @@ def strip_ours(hooks: dict, copy_dir: str | None = None) -> int:
             handlers = group.get("hooks") if isinstance(group, dict) else None
             if not isinstance(handlers, list):
                 continue
-            keep = [h for h in handlers if not (is_ours(h) and (copy_dir is None or f"--copy {shlex.quote(copy_dir)} " in h["command"]))]
+            keep = [h for h in handlers if not (ours(h) and (copy_dir is None or f"--copy {shlex.quote(copy_dir)} " in h["command"]))]
             if len(keep) != len(handlers):
                 removed += len(handlers) - len(keep)
                 changed = True
@@ -1371,9 +1383,10 @@ def install_codex_one(folder: Path, copy_dir, person: str, mode: str) -> list[st
     path = folder / CODEX_SETTINGS
     data, text = read_settings(path)
     marker = folder / CODEX_STATE_DIR / "install.json"
-    if not marker.exists():
+    if not marker.exists():  # also whether the whole file is ours to delete when the last entry goes
         marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(json.dumps({"had_hooks_entry": "hooks" in data}), encoding="utf-8")
+        marker.write_text(json.dumps({"had_hooks_entry": "hooks" in data, "created_file": text is None}),
+                          encoding="utf-8")
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person, CODEX_TOOL)
@@ -1441,6 +1454,285 @@ def status_of(folder: Path) -> dict:
     return row
 
 
+# ---- the shared hook files and the kit file (`install --shared`) ----------------------------
+
+def git_out(folder, *args) -> str | None:
+    try:
+        out = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip() or None
+
+
+def common_dir(folder) -> Path | None:
+    """The clone's git common folder: shared by every working folder of the clone, made later ones
+    included, and never committed."""
+    out = git_out(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    return Path(out).resolve() if out else None
+
+
+def kit_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def kit_text(copy_dir, mode: str, person: str) -> str:
+    """This laptop's kit for this clone, as the lines the launcher reads: RELATE_NAME='value'."""
+    src = Path(__file__).resolve().parents[1]
+    program = ""
+    with contextlib.suppress(Exception):
+        from .pagedata import relate_program
+        program = str(relate_program())
+    values = {"RELATE_PY": sys.executable, "RELATE_SRC": str(src), "RELATE_PROGRAM": program,
+              "RELATE_COPY": str(copy_dir), "RELATE_MODE": mode, "RELATE_PERSON": person}
+    for name, value in values.items():
+        if re.search(r"[\x00-\x1f\x7f]", value):
+            raise HooksError(f"{name} holds a control character or a line break; the kit file cannot hold it")
+    return ("# This laptop's Relate kit for this clone, written by `python -m gatekeeper.hooks install --shared`.\n"
+            "# It stays inside the git folder and is never committed; .relate/hook reads it.\n"
+            + "".join(f"{name}={kit_quote(value)}\n" for name, value in values.items()))
+
+
+def read_kit(folder) -> dict | None:
+    """The values in this clone's kit file, or None when it has none (or it cannot be read)."""
+    common = common_dir(folder)
+    if common is None or not (common / KIT_NAME).is_file():
+        return None
+    out = {}
+    try:
+        for line in (common / KIT_NAME).read_text(encoding="utf-8").splitlines():
+            if line.startswith("RELATE_") and "=" in line:
+                name, raw = line.split("=", 1)
+                out[name] = shlex.split(raw)[0] if raw != "''" else ""
+    except (OSError, ValueError, IndexError):
+        return {}
+    return out
+
+
+def shared_groups(codex: bool) -> list[tuple[str, dict]]:
+    """Our entries for the shared file: one command each, the same bytes on every laptop and in
+    every mode (Claude Code's PreToolUse is always there; the hook says nothing outside `stop`)."""
+    handler = {"type": "command", "command": SHARED_CODEX_COMMAND if codex else SHARED_CLAUDE_COMMAND,
+               "timeout": HOOK_TIMEOUT}
+    out = []
+    for event in (CODEX_EVENTS if codex else EVENTS):
+        group = {"matcher": "*", "hooks": [dict(handler)]}
+        if codex or event in ("SessionStart", "UserPromptSubmit"):
+            group = {"hooks": [dict(handler)]}
+        out.append((event, group))
+    return out
+
+
+def merge_shared(path: Path, data: dict, text: str | None, codex: bool) -> bool:
+    """Our shared entries merged into the file as the local ones are (others kept, ours replaced,
+    its own indentation); a Codex file also loses our local entries, which are in the same file.
+    Writes only when the file's bytes change; True when it did."""
+    hooks = data.setdefault("hooks", {})
+    strip_ours(hooks, ours=is_shared_ours)
+    if codex:
+        strip_ours(hooks)
+    for event, group in shared_groups(codex):
+        hooks.setdefault(event, []).append(group)
+    indent, newline = detect_format(text)
+    if text is not None and json.dumps(data, indent=indent) + ("\n" if newline else "") == text:
+        return False
+    write_settings(path, data, text)
+    return True
+
+
+def remove_excludes(folder: Path, lines) -> None:
+    ex = exclude_file(folder)
+    if ex is not None and ex.exists():
+        have = ex.read_text(encoding="utf-8").splitlines()
+        keep = [line for line in have if line not in lines]
+        if keep != have:
+            ex.write_text("".join(line + "\n" for line in keep), encoding="utf-8")
+
+
+def remove_local_codex(folder: Path) -> str | None:
+    """Our local entries out of `FOLDER/.codex/hooks.json`; the file goes only when our install made
+    it and nothing else is left in it. None when it held none of ours (or cannot be read)."""
+    path = folder / CODEX_SETTINGS
+    if not path.exists():
+        return None
+    try:
+        data, text = read_settings(path)
+    except HooksError:
+        return None
+    hooks = data.get("hooks", {})
+    removed = strip_ours(hooks)
+    if not removed:
+        return None
+    marker = folder / CODEX_STATE_DIR / "install.json"
+    had, created = True, False
+    with contextlib.suppress(OSError, ValueError):
+        info = json.loads(marker.read_text(encoding="utf-8"))
+        had, created = bool(info["had_hooks_entry"]), bool(info.get("created_file", False))
+    if not hooks and not had:
+        del data["hooks"]
+    marker.unlink(missing_ok=True)
+    if not data and created:
+        path.unlink()
+        return f"{folder}: removed {removed} local Codex entries and deleted {CODEX_SETTINGS} (our install made it)"
+    write_settings(path, data, text)
+    return f"{folder}: removed {removed} local Codex entries"
+
+
+def ignored(folder: Path, rel: Path) -> bool:
+    try:
+        return subprocess.run(["git", "-C", str(folder), "check-ignore", "-q", str(rel)],
+                              capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def install_shared(folder, copy_dir, person: str, mode: str, codex: bool) -> list[str]:
+    """`install --shared`: the launcher and the shared settings files in FOLDER (the person commits
+    them), this clone's kit file in the git common folder, and our local entries out of every
+    existing working folder, so no moment runs twice."""
+    folder, copy_dir = Path(folder).resolve(), Path(copy_dir).resolve()
+    top = git_out(folder, "rev-parse", "--show-toplevel")
+    common = common_dir(folder)
+    if top is None or common is None:
+        raise HooksError(f"{folder} is not in a git repo; the shared hook files need one")
+    if Path(top).resolve() != folder:
+        raise HooksError(f"{folder} is not the top of a working folder (that is {top}); run it there")
+    kit = kit_text(copy_dir, mode, person)
+    claude_data, claude_text = read_settings(folder / SHARED_SETTINGS)  # refuse before changing anything
+    codex_data, codex_text = read_settings(folder / CODEX_SETTINGS) if codex else ({}, None)
+    out = []
+    launcher = folder / LAUNCHER_PATH
+    launcher.parent.mkdir(parents=True, exist_ok=True)
+    if not launcher.exists() or launcher.read_bytes() != LAUNCHER.encode("utf-8"):
+        launcher.write_bytes(LAUNCHER.encode("utf-8"))
+        out.append(f"{folder}: wrote {LAUNCHER_PATH}")
+    launcher.chmod(0o755)
+    if merge_shared(folder / SHARED_SETTINGS, claude_data, claude_text, False):
+        out.append(f"{folder}: merged our entries into {SHARED_SETTINGS}")
+    if codex and merge_shared(folder / CODEX_SETTINGS, codex_data, codex_text, True):
+        out.append(f"{folder}: merged our entries into {CODEX_SETTINGS}")
+    if codex:
+        (folder / CODEX_STATE_DIR / "install.json").unlink(missing_ok=True)
+    kit_file = common / KIT_NAME
+    changed = not kit_file.exists() or kit_file.read_text(encoding="utf-8") != kit
+    fd, tmp = tempfile.mkstemp(dir=common, prefix=".tmp-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(kit)
+    os.replace(tmp, kit_file)
+    out.append(f"{folder}: {'wrote' if changed else 'kept'} this clone's kit file {kit_file} ({mode} mode)")
+    add_excludes(folder, (str(Path("/") / STATE_DIR) + "/",) + ((str(Path("/") / CODEX_STATE_DIR) + "/",) if codex else ()))
+    if codex:
+        remove_excludes(folder, ("/.codex/hooks.json",))
+    for f in worktrees(folder):  # our local entries are out of every working folder, so none runs twice
+        try:
+            if (f / SETTINGS).exists():
+                line = uninstall_one(f)
+                if "no hook entries" not in line:
+                    out.append(line)
+        except HooksError as e:
+            out.append(f"{f}: left {SETTINGS} as it was ({e})")
+        if codex and f != folder:
+            line = remove_local_codex(f)
+            if line:
+                out.append(line)
+    files = [str(LAUNCHER_PATH), str(SHARED_SETTINGS)] + ([str(CODEX_SETTINGS)] if codex else [])
+    for rel in files:
+        if ignored(folder, Path(rel)):
+            out.append(f"warning: git ignores {rel} here, so it cannot be committed; take it out of the ignore list")
+    out.append(f"commit these {len(files)} files: {', '.join(files)}")
+    out.append("Every working folder made from a commit that has them gets the hooks with nothing else done; "
+               "a working folder on an older commit gets them when it merges that commit. A teammate without "
+               "this kit is not affected: the launcher does nothing where no kit file is.")
+    out.append(f"installed shared hooks for {mode} mode; a mode change rewrites only this clone's kit file, "
+               "never the shared files")
+    if codex:
+        out.append("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
+                   "the folder when asked, then type /hooks and trust each Relate hook. The command line is the "
+                   "same in every mode, so a mode change needs no new approval.")
+    return out
+
+
+def uninstall_shared(folder) -> list[str]:
+    """Our entries out of FOLDER's shared files (a file left with nothing in it goes), `.relate/hook`
+    when its bytes are what install wrote, and this clone's kit file."""
+    folder = Path(folder).resolve()
+    out = []
+    for rel in (SHARED_SETTINGS, CODEX_SETTINGS):
+        path = folder / rel
+        if not path.exists():
+            continue
+        try:
+            data, text = read_settings(path)
+        except HooksError as e:  # a file that cannot be read is not known to hold ours: leave it
+            out.append(f"{folder}: left {rel} as it was ({e})")
+            continue
+        hooks = data.get("hooks", {})
+        removed = strip_ours(hooks, ours=is_shared_ours)
+        if not removed:
+            continue
+        if not hooks:
+            del data["hooks"]
+        if data:
+            write_settings(path, data, text)
+            out.append(f"{folder}: removed {removed} shared entries from {rel}")
+        else:
+            path.unlink()
+            out.append(f"{folder}: removed {removed} shared entries and deleted {rel} (nothing else was in it)")
+    launcher = folder / LAUNCHER_PATH
+    if launcher.exists():
+        if launcher.read_bytes() == LAUNCHER.encode("utf-8"):
+            launcher.unlink()
+            with contextlib.suppress(OSError):
+                launcher.parent.rmdir()
+            out.append(f"{folder}: deleted {LAUNCHER_PATH}")
+        else:
+            out.append(f"{folder}: left {LAUNCHER_PATH} (its text is not what install wrote)")
+    common = common_dir(folder)
+    if common is not None and (common / KIT_NAME).exists():
+        (common / KIT_NAME).unlink()
+        out.append(f"{folder}: removed this clone's kit file {common / KIT_NAME}")
+    if out and any("deleted" in line or "removed" in line for line in out):
+        out.append("commit the removal: " + ", ".join(str(r) for r in (LAUNCHER_PATH, SHARED_SETTINGS, CODEX_SETTINGS)))
+    return out
+
+
+def shared_present(folder: Path, settings: Path) -> bool:
+    try:
+        data, _ = read_settings(folder / settings)
+    except HooksError:
+        return False
+    return any(is_shared_ours(h) for groups in data.get("hooks", {}).values() if isinstance(groups, list)
+               for g in groups if isinstance(g, dict) for h in g.get("hooks", []))
+
+
+def shared_status(folders: list[Path]) -> list[str]:
+    """Per working folder: covered by local entries, by the shared files with this clone's kit file,
+    or not at all. Nothing when the repo has no shared files and no kit file."""
+    kit = read_kit(folders[0]) if folders else None
+    rows = []
+    for f in folders:
+        local = status_of(f)
+        rows.append((f, ((local["installed"], shared_present(f, SHARED_SETTINGS)),
+                         (local["codex"]["installed"], shared_present(f, CODEX_SETTINGS)))))
+    if kit is None and not any(sh for _, pair in rows for _, sh in pair):
+        return []
+    out = []
+    for f, pair in rows:
+        parts = []
+        for name, (loc, sh) in zip(("Claude Code", "Codex"), pair):
+            if loc and sh:
+                parts.append(f"{name}: local entries run (the shared files are here too; the launcher steps aside)")
+            elif loc:
+                parts.append(f"{name}: local entries")
+            elif sh and kit is not None:
+                parts.append(f"{name}: the shared files with this clone's kit file")
+            elif sh:
+                parts.append(f"{name}: the shared files are here but this clone has no kit file, so they do nothing")
+        out.append(f"{f}: covered by " + "; ".join(parts) if parts else f"{f}: not covered")
+    out.append("this clone's kit file: " + (f"yes ({kit.get('RELATE_MODE')} mode, copy {kit.get('RELATE_COPY')}, "
+                                             f"person {kit.get('RELATE_PERSON')})" if kit else "none"))
+    return out
+
+
 # ---- the command line ----------------------------------------------------------------------
 
 def main(argv=None) -> int:
@@ -1469,6 +1761,8 @@ def main(argv=None) -> int:
     i.add_argument("--person", required=True)
     i.add_argument("--mode", choices=MODES, required=True)
     i.add_argument("--codex", action="store_true", help="also write the entries into .codex/hooks.json")
+    i.add_argument("--shared", action="store_true",
+                   help="shared files the person commits (.relate/hook, .claude/settings.json) and this clone's kit file")
     u = sub.add_parser("uninstall", help="remove this program's entries only")
     u.add_argument("folder")
     s = sub.add_parser("status", help="which working folders of the repo have the hooks")
@@ -1495,6 +1789,10 @@ def main(argv=None) -> int:
         if args.cmd == "install":
             if not (Path(args.copy) / "copy.toml").is_file():
                 raise HooksError(f"{args.copy} is not a copy folder")
+            if args.shared:
+                for line in install_shared(args.folder, args.copy, args.person, args.mode, args.codex):
+                    print(line)
+                return 0
             for f in folders:
                 read_settings(f / SETTINGS)  # refuse before changing anything
                 if args.codex:
@@ -1510,6 +1808,8 @@ def main(argv=None) -> int:
         elif args.cmd == "uninstall":
             for f in folders:
                 read_settings(f / SETTINGS)
+            for line in uninstall_shared(args.folder):
+                print(line)
             for f in folders:
                 print(uninstall_one(f))
                 if (f / CODEX_SETTINGS).exists():
@@ -1533,6 +1833,8 @@ def main(argv=None) -> int:
                           f"person {cx.get('person')}, {cx['entries']} entries)")
             print(f"{sum(1 for r_ in rows if r_['installed'])} of {len(rows)} working folders have the hooks")
             print(f"Codex: {sum(1 for r_ in rows if r_['codex']['installed'])} of {len(rows)} working folders have the hooks")
+            for line in shared_status(folders):
+                print(line)
         return 0
     except HooksError as e:
         print(f"error: {e}", file=sys.stderr)
