@@ -68,3 +68,6 @@
 .ev-ck{position:relative}
 .ev-ck.on::after{content:"\2713";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;line-height:1;color:var(--bg)}
 .ev-tickrow[aria-disabled="true"]{opacity:.55;cursor:default}
+/* the scoring lines' tags */
+.ev-kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ev-kind.on{border-color:var(--accent);background:var(--accentbg)}

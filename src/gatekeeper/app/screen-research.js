@@ -17,7 +17,7 @@
   var listeners = null;
 
   function fresh() {
-    return { ans: null, watch: null, seeOpen: false, scrolled: null,
+    return { ans: null, watch: null, seeOpen: false, scrolled: null, jc: null,
       crew: { confirm: false, busy: false, foot: null, edit: {} } };   // the crew panel: the one confirmation, a call running, a plain line, rule overrides typed
   }
 
@@ -113,6 +113,73 @@
       (a.command ? '<div class="rs-code">' + esc(a.command) + '</div>' : '') + '</div>';
   }
 
+
+  // ---- the scorecard and the judgment cards (docs/app-screens.md): shown only with the research switch on ----
+  function scorecard(a) {   // the lines to show, or null: no switch, no scorecard or no event
+    var sc = a && a.scorecard;
+    return App.switchOn('research') && sc && Array.isArray(sc.lines) && sc.lines.length ? sc : null;
+  }
+  function noteLink(id, label) {
+    return '<span class="lk rs-go" data-go="' + esc(noteRoute(id)) + '">' + label + '</span>';
+  }
+  function byAt(x) {   // " by Maya at 12:00"
+    var by = x && x.by ? U.personName(x.by) : '', at = x && x.at ? U.clockTime(x.at) : '';
+    return (by ? ' by ' + esc(by) : '') + (at ? (by ? ' at ' : ' at ') + esc(at) : '');
+  }
+  function personAnswerHtml(l) {   // a judgment or mixed line: the person's answer, or that it is needed; never a number
+    var j = l.judgment;
+    if (!j) return '<div class="rs-sa rs-need"><span aria-hidden="true">!</span> Your answer is needed</div>';
+    var h = '<div class="rs-sa"><span class="jc-ans"><span aria-hidden="true">' + esc(U.ANSWER_MARK[j.answer] || '') + '</span> ' + esc(U.ANSWER_WORD[j.answer] || j.answer) + '</span>' +
+      (j.words ? '<span class="rs-sw"> “' + esc(j.words) + '”</span>' : '') + '<span class="s12 t3">' + byAt(j) + '</span></div>';
+    if (l.waiting) h += '<div class="s12 t3 rs-sa">There is newer evidence since this answer.</div>';
+    return h;
+  }
+  function scoreLineHtml(l) {
+    var kind = U.judgeKind(l), h = '<div class="rs-sl"><div class="rs-slh"><span class="rs-sn">' + esc(l.name) + '</span><span class="tag">' + esc(l.points) + ' points</span>' +
+      '<span class="tag">' + esc(U.KIND_WORD[kind]) + '</span></div>';
+    if (l.tagged === false) h += '<div class="s12 t3 rs-sa">No tag was set for this line, so it is treated as a judgment line.</div>';
+    if (kind === 'checkable') {
+      var c = l.check;
+      if (c && c.given != null) {
+        var pr = c.proof ? (safeLink(c.proof) ? '<a class="lk" href="' + esc(safeLink(c.proof)) + '" target="_blank" rel="noopener noreferrer">' + esc(c.proof) + '</a>' : esc(c.proof)) : '';
+        h += '<div class="rs-sa"><b>' + esc(c.given) + ' of ' + esc(l.points) + '</b><span class="s12 t3">' + byAt(c) + '</span>' +
+          (c.found ? '<div class="t2 rs-fs">Found: ' + esc(c.found) + '</div>' : '') +
+          (pr ? '<div class="t2 rs-fs">Proof: ' + pr + '</div>' : '') + '</div>';
+      } else {
+        h += '<div class="rs-sa t2">not checked yet</div>';
+      }
+    } else {
+      if (kind === 'mixed') {
+        var f = l.facts;
+        h += f ? '<div class="rs-sa"><span class="t3">Facts</span> ' + (f.note ? noteLink(f.note, esc(f.title || f.note)) : esc(f.title || '')) +
+          (f.summary ? '<div class="t2 rs-fs">' + esc(f.summary) + '</div>' : '') + '</div>' : '<div class="rs-sa t2">No facts listed yet.</div>';
+      }
+      h += personAnswerHtml(l);
+    }
+    return h + '</div>';
+  }
+  function scorecardHtml(a) {
+    var sc = scorecard(a);
+    if (!sc) return '';
+    var h = '<div class="rs-cp rs-sc" id="rs-sc"><div class="rs-ct">How would we score right now?</div>';
+    sc.lines.forEach(function (l) { if (l && l.id) h += scoreLineHtml(l); });
+    if (sc.total && sc.total.given != null) h += '<div class="rs-st"><b>Total ' + esc(sc.total.given) + ' of ' + esc(sc.total.points) + '</b></div>';
+    return h + '</div>';
+  }
+  function turnLines(a) {   // the cards of moment 1: the newest run has a report and a line waits (answered this visit stay, folded)
+    var sc = scorecard(a), runs = (a && a.runs) || [];
+    if (!sc || !runs[0] || !runs[0].report) return null;
+    var asked = U.askedLines(sc), waiting = asked.filter(function (l) { return l.waiting; });
+    var shown = asked.filter(function (l) { return l.waiting || S.jc.st.done[l.id] || S.jc.st.reopen[l.id]; });
+    return waiting.length || shown.length ? { waiting: waiting.length, shown: shown } : null;
+  }
+  function turnHtml(a) {
+    var t = turnLines(a);
+    if (!t) return '';
+    return '<div class="rs-cp rs-turn" id="rs-turn"><div class="rs-ct">' + (t.waiting ? 'Your turn: ' + esc(U.plural(t.waiting, 'question', 'questions')) : 'Your turn: all answered') + '</div>' +
+      '<div class="rs-cs s12 t2">The crew gathered the evidence. Whether it is actually useful or creative is yours to say; your answer is signed as yours.</div>' +
+      S.jc.cards(t.shown) + '</div>';
+  }
 
   // ---- the crew panel (docs/app-screens.md): shown only with the research switch on ----
   var JOB_WORD = { rules: 'Rules and judges', field: 'Rival entries', problem: 'First-hand accounts',
@@ -300,7 +367,8 @@
   function html(ctx) {
     var a = S.ans;
     if (!a) return '<div class="rs-wrap"></div>';
-    var h = '<div class="rs-wrap" id="rs-wrap"><div class="rs-col"><div class="rs-name">Research</div><div id="rs-crew">' + crewHtml(a) + '</div>';
+    var h = '<div class="rs-wrap" id="rs-wrap"><div class="rs-col"><div class="rs-name">Research</div>' +
+      scorecardHtml(a) + turnHtml(a) + '<div id="rs-crew">' + crewHtml(a) + '</div>';
     if (a.kinds === false) {
       h += '<div class="rs-plain">This copy\u2019s kinds have no research notes yet. Run ./start: it offers the newer kinds file.</div>';
       return h + '</div></div>';
@@ -325,8 +393,9 @@
   }
 
   function onClick(e) {
+    if (!S || S.jc.click(e)) return;
     var n = e.target && e.target.closest ? e.target.closest('[data-rs]') : null;
-    if (!n || !S) return;
+    if (!n) return;
     var a = n.getAttribute('data-rs');
     if (a === 'see-toggle') S.seeOpen = !S.seeOpen;
     else if (a === 'crew-ask') { S.crew.confirm = true; S.crew.foot = null; App.redraw(); }
@@ -335,6 +404,7 @@
     else if (a === 'crew-stop') stopRun();
   }
   function onInput(e) {   // a stop rule typed over its default; only what differs from the default is sent
+    if (S && S.jc.input(e)) return;
     var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-rf') : null;
     if (f == null || !S) return;
     S.crew.edit[f] = String(t.value == null ? '' : t.value);
@@ -347,6 +417,7 @@
     topbar: function () { return '<div class="crumb"><span>Research</span></div><span class="grow"></span>' + U.topRight('Search'); },
     mount: function (el, ctx) {
       S = fresh();
+      S.jc = App.judgeCards({ lines: function () { var sc = S && scorecard(S.ans); return sc ? sc.lines : []; }, redraw: App.redraw, refresh: refreshNow });
       var mine = S;
       S.watch = App.watch('/api/research', EVERY_MS, function (json) { if (S === mine) S.ans = json; });
       S.ans = S.watch.last();
@@ -361,7 +432,7 @@
         var act = typeof document !== 'undefined' ? document.activeElement : null;
         var key = act && act.getAttribute ? act.getAttribute('data-rf') : null, s0, s1;
         if (key != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
-        U.setHtml(el, out);
+        App.keepJudgeFocus(el, function () { U.setHtml(el, out); });
         var again = el.querySelector ? el.querySelector('.rs-wrap') : null;
         if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
         if (key != null && el.querySelector) {
