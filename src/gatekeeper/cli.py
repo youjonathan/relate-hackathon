@@ -248,8 +248,13 @@ def _show_new_slips_in_graph(copy: Copy) -> None:
             pass
     except GatekeeperError as e:
         if "another gatekeeper or rebuild is using this copy" in str(e):
-            print("a gatekeeper is running on this copy: it takes the new slip in, and shows it in "
-                  "the graph, within one sync round (no restart)")
+            from . import start as start_mod  # start imports this module
+            if start_mod.up_pid(Path(copy.root)) is not None:
+                print("a gatekeeper is running on this copy: it takes the new slip in, and shows "
+                      "it in the graph, within one sync round (no restart)")
+            else:
+                print("a gatekeeper is running on this copy: it reads slips only when it starts, "
+                      "so restart it for the new slip to count and show in the graph")
         else:
             print(f"the slips are installed, but the graph was not updated ({e})",
                   file=sys.stderr)

@@ -74,11 +74,30 @@ def test_slip_install_while_a_gatekeeper_holds_the_copy_says_so(two, home, tmp_p
         r = run(home, "slip-install", two / "laptop", f)
         assert r.returncode == 0, r.stderr
         lines = [ln for ln in r.stdout.splitlines() if "gatekeeper" in ln]
-        assert lines == ["a gatekeeper is running on this copy: it takes the new slip in, and shows it in "
-                         "the graph, within one sync round (no restart)"]
+        assert lines == ["a gatekeeper is running on this copy: it reads slips only when it starts, "
+                         "so restart it for the new slip to count and show in the graph"]
         gk.reload_slips()
     assert "cloud-helper (slip version 2) may:" in run(home, "may", two / "laptop",
                                                         "cloud-helper").stdout
+
+
+def test_slip_install_while_up_holds_the_copy_says_no_restart(two, home, tmp_path):
+    f = v2_cloud_slip(two, tmp_path, home)
+    copy_root = two / "laptop"
+    # a stand-in process whose command line reads `gatekeeper up <copy> --shared ...`
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                             "gatekeeper", "up", str(copy_root), "--shared", str(two / "shared")])
+    try:
+        (copy_root / "state.json").write_text(json.dumps({"up": True, "pid": proc.pid}))
+        with Gatekeeper.open(copy_root, lock_attempts=2, lock_wait=0.05):
+            r = run(home, "slip-install", copy_root, f)
+        assert r.returncode == 0, r.stderr
+        lines = [ln for ln in r.stdout.splitlines() if "gatekeeper" in ln]
+        assert lines == ["a gatekeeper is running on this copy: it takes the new slip in, and shows "
+                         "it in the graph, within one sync round (no restart)"]
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 # ---- 2. who-may names a remover only if the real check would allow it ----------------------

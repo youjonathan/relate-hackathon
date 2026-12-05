@@ -12,7 +12,6 @@ import re
 import stat
 import sys
 import tempfile
-from os import replace as _replace  # slips only: a test breaks `os.replace` to fail the export
 from pathlib import Path
 
 from . import keys, slips
@@ -86,10 +85,11 @@ def _read_file(path: Path, cap: int) -> bytes:
         os.close(fd)
 
 
-def _fingerprint(*paths: Path) -> tuple:
-    """What a retry depends on: each file's type, size, modification time and inode (None if
-    the file is not there). A refused file is looked at again only when this changes."""
-    out = []
+def _fingerprint(copy, *paths: Path) -> tuple:
+    """What a retry depends on: the sha256 of the kinds in force (a slip is read against
+    them) and each file's type, size, modification time and inode (None if the file is not
+    there). A refused file is looked at again only when this changes."""
+    out = [copy.kinds.sha256]
     for p in paths:
         try:
             st = os.lstat(p)
@@ -138,7 +138,7 @@ def _write_new(path: Path, data: bytes) -> None:
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, 0o644)
-        _replace(tmp, path)
+        os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -207,7 +207,7 @@ def exchange_slips(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing,
         theirs_ok = False
     if theirs_ok:
         for name, path in mine.items():
-            fp = _fingerprint(path, path.with_name(name + ".sig"))
+            fp = _fingerprint(copy, path, path.with_name(name + ".sig"))
             if state._skip("copy", name, fp):
                 continue
             try:
@@ -243,7 +243,7 @@ def exchange_slips(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing,
                 continue  # a file being written, or a publisher's leftover
             base = entry[:-4] if entry.endswith(".sig") else entry
             path = shared_slips / entry
-            fp = _fingerprint(path)
+            fp = _fingerprint(copy, path)
             if not SLIP_FILE.fullmatch(base):
                 if entry != base and base in listing:
                     continue  # named with its .toml
@@ -254,7 +254,7 @@ def exchange_slips(gatekeeper: Gatekeeper, shared_dir, state: SlipSharing,
             sig_path = shared_slips / (entry + ".sig")
             if not os.path.lexists(sig_path):
                 continue  # wait for the pair
-            fp = _fingerprint(path, sig_path)
+            fp = _fingerprint(copy, path, sig_path)
             if state._skip("shared folder", entry, fp):
                 continue
             if entry in mine:

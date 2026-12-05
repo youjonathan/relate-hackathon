@@ -646,6 +646,9 @@ def test_a_failed_export_is_named_by_its_real_file_and_the_pull_still_runs(world
     submit_all(cloud, C)
     export_records(cloud, world.shared)
 
+    for gk in (laptop, cloud, laptop):  # slips are exchanged first, so only the export is left to fail
+        sync_mod.exchange_slips(gk, world.shared, sync_mod.SlipSharing(), lambda m: None)
+
     def boom(*a, **k):
         raise PermissionError(13, "Permission denied")
     monkeypatch.setattr(sync_mod.os, "replace", boom)
