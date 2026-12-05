@@ -167,14 +167,14 @@ def test_the_event_answer_carries_the_tags_as_line_kinds(world):
         ("line-laptop-z1", "devpost", "5", "Zest", "Zest (5 points): fun")], [I1], EV1, *DEADLINE)).outcome == "accepted"
     with PageData(world.laptop) as data:
         a = data.event()
-        assert a["line_kinds"] == {} and [l["id"] for l in a["lines"]] == ["line-laptop-z1"]   # the newest event, with no tags
+        assert "line_kinds" not in a and [l["id"] for l in a["lines"]] == ["line-laptop-z1"]   # the newest event, with no tags
 
 
 def test_no_event_answer_has_line_kinds_empty(world):
     gk = world.open(world.laptop)
     assert world.submit(gk, first()).outcome == "accepted"
     with PageData(world.laptop) as data:
-        assert data.event()["line_kinds"] == {}
+        assert "line_kinds" not in data.event()
 
 
 # ---- checkable lines -------------------------------------------------------------------------
@@ -344,7 +344,7 @@ def test_a_copy_made_before_the_judgment_kinds_still_answers_with_every_line_a_j
     with PageData(root) as d:
         sc = d.research()["scorecard"]
         assert [(l["kind"], l["tagged"], l["check"], l["judgment"]) for l in sc["lines"]] == [("judgment", False, None, None)] * 2
-        assert d.event()["line_kinds"] == {}
+        assert "line_kinds" not in d.event()
 
 
 def test_the_command_and_try_print_each_line_with_its_tag_and_never_a_score_for_a_judgment_line(world):

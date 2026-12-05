@@ -346,7 +346,7 @@ class PageData:
             reader = demostate.Reader(self.conn)
             tags = researchstate.read_line_kinds(reader, self.kinds, state["event"]["id"]) if state["event"] else {}
             return {"ok": True, "idea": state["idea"], "person": person, **{
-                k: v for k, v in state.items() if k != "idea"}, "line_kinds": tags}
+                k: v for k, v in state.items() if k != "idea"}, **({"line_kinds": tags} if tags else {})}
         return self._read(ask)
 
     def _source_saved(self, sha: str) -> bool:
