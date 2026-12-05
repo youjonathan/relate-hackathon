@@ -64,7 +64,7 @@ def _run_into_empty(replay: dict, upto: int | None = None) -> tuple[list, list]:
 
 @pytest.fixture(scope="module")
 def committed() -> dict:
-    return json.loads(REPLAY.read_text(encoding="utf-8"))
+    return require_fresh()
 
 
 @pytest.fixture(scope="module")
@@ -140,6 +140,15 @@ def _stale(path: str) -> None:
                 pytrace=False)
 
 
+def require_fresh(replay_path: Path = REPLAY, folder: Path = SESSION) -> dict:
+    """The committed replay, after the cheap freshness check: a replay made from an older session folder
+    fails with the one stale line instead of the diff of the test that reads it. Other test files use it too."""
+    saved = json.loads(replay_path.read_text(encoding="utf-8"))
+    if saved["source_sha256"] != webreplay.source_hash(folder):
+        _stale(replay_path.relative_to(ROOT).as_posix())
+    return saved
+
+
 def test_the_committed_files_are_not_stale():
     """Quick: each listed session's replay was made from the session folder as it is now (its source hash),
     and the queries file holds the modules' Cypher. The full byte comparison is the next test."""
@@ -192,10 +201,18 @@ def test_source_md_hashes_match_the_vendored_files():
 # ---- the commands -------------------------------------------------------------------
 
 def _tmp_repo(tmp_path, *, with_web=True) -> Path:
-    """A repo-shaped folder: a copy of the example session and (optionally) the committed web files."""
+    """A repo-shaped folder: a copy of the example session and (optionally) the committed web files with
+    every session the committed index lists."""
+    if with_web:
+        require_fresh()
     repo = tmp_path / "repo"
     shutil.copytree(SESSION, repo / "demo" / "sessions" / "example")
     if with_web:
+        index = json.loads((ROOT / "web" / "sessions" / "index.json").read_text(encoding="utf-8"))
+        for entry in index["sessions"]:
+            folder = webreplay._folder_of(ROOT, entry["name"])
+            if not (repo / "demo" / "sessions" / folder.name).exists():
+                shutil.copytree(folder, repo / "demo" / "sessions" / folder.name)
         shutil.copytree(ROOT / "web" / "sessions", repo / "web" / "sessions")
         shutil.copy(ROOT / "web" / "queries.json", repo / "web" / "queries.json")
     return repo
@@ -239,11 +256,14 @@ def test_check_names_a_stale_queries_file(tmp_path, capsys):
 
 
 def test_make_with_no_index_makes_the_example(tmp_path):
+    committed = require_fresh()
     repo = _tmp_repo(tmp_path, with_web=False)
     assert webreplay.main(["--root", str(repo), "make"]) == 0
+    index = {"format": 1, "default": "example", "sessions": [
+        {"name": "example", "copy": "maya", "title": webreplay.EXAMPLE[2], "note": committed["note"]}]}
     assert _tree(repo / "web") == {
         "sessions/example/replay.json": REPLAY.read_bytes(),
-        "sessions/index.json": (ROOT / "web" / "sessions" / "index.json").read_bytes(),
+        "sessions/index.json": webreplay.dumps(index).encode("utf-8"),
         "queries.json": (ROOT / "web" / "queries.json").read_bytes()}
 
 

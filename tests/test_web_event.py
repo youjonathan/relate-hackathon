@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import demo, demostate, event, eventstate, pagedata, session
+from test_webreplay import require_fresh
 
 ROOT = Path(__file__).resolve().parents[1]
 SESSION = ROOT / "demo" / "sessions" / "example"
@@ -105,7 +106,7 @@ def _page_answers(copy_dir: Path, now: str, ideas: list) -> list[dict]:
 
 @pytest.fixture(scope="module")
 def replay() -> dict:
-    return json.loads(REPLAY.read_text(encoding="utf-8"))
+    return require_fresh(REPLAY, SESSION)
 
 
 @pytest.fixture(scope="module")

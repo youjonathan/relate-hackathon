@@ -16,6 +16,7 @@ import pytest
 from gatekeeper import labels
 from gatekeeper.pagedata import NotFound, PageData
 from test_labels import AGENT, V1, V2, base, hearing, v2, work_records, link, rec
+from test_webreplay import require_fresh
 
 ROOT = Path(__file__).resolve().parents[1]
 SESSION = ROOT / "demo" / "sessions" / "example"
@@ -131,7 +132,7 @@ def home(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def replay() -> dict:
-    return json.loads(REPLAY.read_text(encoding="utf-8"))
+    return require_fresh(REPLAY, SESSION)
 
 
 def _make_store():
