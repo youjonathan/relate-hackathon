@@ -371,7 +371,11 @@ def test_start_share_git_makes_the_kit_and_the_bridge_a_second_run_changes_nothi
     assert code == 0 and "Started the bridge" in again and "claimed" not in again, again
     assert "git settings for reaching its remote changed since the first run (http.extraheader)" in " ".join(again.split())
     assert "changed-later" not in again and "s3cr3t-value" not in again   # no value is printed
-    assert "changed-later" not in start.command_of(start.bridge_pid(home))   # the kept settings are used, not the new ones
+    cmd = start.command_of(start.bridge_pid(home))
+    assert "changed-later" not in cmd and "s3cr3t-value" not in cmd and "--git-config " not in cmd   # nothing on the command line
+    conf = world.home / "bridge-git.conf"
+    assert f"--git-config-file {conf}" in cmd and (conf.stat().st_mode & 0o777) == 0o600
+    assert sorted(conf.read_text().splitlines()) == sorted(state["git_config"])   # the kept settings, not the new ones
     new = start.bridge_pid(home)
     assert new is not None and new != pid and start.page_pid(home) == page_pid and start.up_pid(home.copy) == up_pid
     assert json.loads((world.home / "start.json").read_text()) == state
@@ -585,8 +589,10 @@ def test_start_waits_for_an_earlier_bridge_that_is_still_exiting_before_it_start
         start.start_bridge(home, OWNER_COPY, "a" * 24, "file:///x/remote.git", ["core.sshcommand=ssh -i k", "url.file:///v/.insteadof=alias:"])
     assert seen["old_gone"] is True and time.monotonic() - began >= 1.0   # it waited for the old one
     argv = seen["argv"]
-    pairs = [argv[i + 1] for i, a in enumerate(argv) if a == "--git-config"]
-    assert pairs == ["core.sshcommand=ssh -i k", "url.file:///v/.insteadof=alias:"]
+    assert "--git-config" not in argv and "ssh -i k" not in " ".join(argv)   # never on the command line
+    conf = home.root / "bridge-git.conf"
+    assert argv[argv.index("--git-config-file") + 1] == str(conf) and (conf.stat().st_mode & 0o777) == 0o600
+    assert conf.read_text().splitlines() == ["core.sshcommand=ssh -i k", "url.file:///v/.insteadof=alias:"]
 
 
 def test_the_projects_own_git_settings_for_reaching_its_remote_are_given_to_the_bridge_and_nothing_else(tmp_path):

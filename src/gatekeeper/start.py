@@ -946,7 +946,7 @@ def git_settings_step(project: Path, saved: dict | None) -> list[str]:
 
 def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config: list[str] = ()) -> int:
     """Start the bridge in git mode (`tools/shared-bridge/bridge.py`, with the kit's `.venv` Python) for this
-    home's copy; its process id is kept at once in `bridge.json`. An earlier bridge of this home that is
+    home's copy (the kept git settings go in a private file of mode 0600, `--git-config-file`); its process id is kept at once in `bridge.json`. An earlier bridge of this home that is
     still exiting is waited for first (up to 30 seconds), so two never run together. A StartError, with the
     log's last lines, when it does not come up."""
     with contextlib.suppress(StartError):
@@ -958,10 +958,19 @@ def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config:
     log_path = home.logs / "bridge-out.log"
     offset = log_path.stat().st_size if log_path.exists() else 0
     py = str(kit_python())
+    config_file = home.root / "bridge-git.conf"
+    if git_config:   # the private way: a file of mode 0600 (nothing of it on the bridge's command line)
+        fd = os.open(config_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("".join(f"{kv}\n" for kv in git_config))
+        os.chmod(config_file, 0o600)
+    else:
+        with contextlib.suppress(OSError):
+            config_file.unlink()
     proc = spawn([py, "-u", str(BRIDGE_SCRIPT), str(home.shared), f"git:{url}", "--mine", copy_name,
                   "--git-store", str(home.plan), "--home-id", home_id, "--owner-pub", str(home.copy / "owner.pub"),
                   "--python", py, "--log", str(home.logs / "bridge.log"),
-                  *[x for kv in git_config for x in ("--git-config", kv)]], log_path, home.root)
+                  *(["--git-config-file", str(config_file)] if git_config else [])], log_path, home.root)
     record = {"up": True, "pid": proc.pid, "store": str(home.plan), "url": url, "log": str(log_path)}
     write_json(home.bridge, record)
 
