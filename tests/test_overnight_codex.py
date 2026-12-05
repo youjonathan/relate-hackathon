@@ -190,6 +190,15 @@ def test_helper_env_uses_the_login_not_a_key():
     assert "OPENAI_API_KEY" in before  # the argument is not changed
 
 
+def test_helper_env_has_no_git_github_or_registry_login():
+    before = {"PATH": "/bin", "SSH_AUTH_SOCK": "/a", "GH_TOKEN": "g", "NPM_TOKEN": "n", "TWINE_PASSWORD": "t"}
+    env = codex.helper_env(before)
+    for name in ("SSH_AUTH_SOCK", "GH_TOKEN", "NPM_TOKEN", "TWINE_PASSWORD"):
+        assert name not in env
+    assert env["GIT_TERMINAL_PROMPT"] == "0" and env["NPM_CONFIG_USERCONFIG"] == "/dev/null"
+    assert env["GIT_CONFIG_KEY_0"] == "credential.helper" and env["PATH"] == "/bin"
+
+
 def test_claim_text_is_the_form_the_hook_performs(world):
     kit = Kit(project=world.tmp, home=world.tmp, copy=world.laptop, mode="tell", person=MAYA,
               python=sys.executable, src=str(ROOT / "src"), relate=None)

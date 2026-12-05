@@ -9,6 +9,8 @@ import sys
 import uuid
 from pathlib import Path
 
+from gatekeeper import client
+
 from . import procs, prompt, safety
 from .layout import HelperContext, OvernightError, read_json, utc_now, write_json
 
@@ -25,7 +27,10 @@ MAX_TURNS = 200
 CLAIM_OK = "3 of 3 steps accepted"
 NO_TOKEN = "no Claude token is stored, so no Claude helper can start (python3 tools/real-session/claude_token.py store)"
 
-ALLOWED_TOOLS = ("Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "Bash", "TodoWrite", "WebFetch", "WebSearch")
+# No bare `Write`, `Edit` or `MultiEdit`: a bare name pre-approves paths outside the working folder
+# (https://code.claude.com/docs/en/permissions, "Allow a file tool outside the working directories"). File
+# edits are allowed by a path rule for the worktree only (`sandbox_settings`).
+ALLOWED_TOOLS = ("Read", "Glob", "Grep", "Bash", "TodoWrite", "WebFetch", "WebSearch")
 
 # What a helper may never run: each is a person's action, refused by code. (rule, one-line reason)
 # These patterns match only the start of a command, so a reworded one (`sh -c 'git push'`, a python script)
@@ -77,23 +82,48 @@ DENIED = (
 )
 DENIED_TOOLS = tuple(rule for rule, _ in DENIED)
 
-# Claude Code's own sandbox, passed with `--settings` (settings keys on https://code.claude.com/docs/en/sandboxing
-# and https://code.claude.com/docs/en/settings-reference#sandbox-settings, read for Claude Code 2.1.314): on, Bash
-# runs without a prompt only inside it, no retry outside it, writes only in the worktree (the default write scope
-# is the working folder and $TMPDIR; nothing is added), network only to package registries, and the gatekeeper's
-# Unix socket so the helper's own `decide` and `say-back` work.
+# Claude Code's own sandbox and permission settings, passed with `--settings` (keys on
+# https://code.claude.com/docs/en/sandboxing, https://code.claude.com/docs/en/settings-reference#sandbox-settings
+# and https://code.claude.com/docs/en/permissions, read for Claude Code 2.1.314): the sandbox is on, Bash runs
+# without a prompt only inside it, no retry outside it, shell writes only in the worktree and $TMPDIR (the
+# default scope), network only to package registries, the gatekeeper's Unix socket so the helper's own
+# `decide` and `say-back` work, and the person's logins on disk cannot be read. The sandbox covers shell
+# commands only; the file tools are held to the worktree by `permissions.blockWritesOutsideWorkingDirectories`
+# (v2.1.314 and later) and one `Edit(//<worktree>/**)` allow rule (Edit rules cover Write and MultiEdit too).
+# The hooks' own files in the worktree are denied to both.
 REGISTRIES = ("registry.npmjs.org", "pypi.org", "files.pythonhosted.org")
+HOOK_PATHS = (".relate-hook", ".claude/settings.json", ".claude/settings.local.json", ".codex")  # not `.claude/relate-hooks/`
+SOCKET_LINK_FOLDERS = ("/tmp", "/private/tmp")  # where `client.socket_address` makes its link (`gk-<hex>`) for a long path
 
 
-def sandbox_settings(socket: str | None) -> dict:
-    """The `--settings` object: the sandbox, with the gatekeeper's socket when given. Holds no token."""
-    return {"sandbox": {
+def sandbox_settings(socket: str | None, worktree: Path | None = None) -> dict:
+    """The `--settings` object: the sandbox and the permission limits, with the gatekeeper's socket and the
+    helper's `worktree` when given. Holds no token."""
+    unix = [socket] if socket else []
+    allow_write: list[str] = []
+    if socket and len(str(socket).encode()) > client._SHORT_PATH:
+        # a long socket path is reached through a short-lived link `/tmp/gk-<hex>` the client makes and removes
+        name = Path(socket).name
+        for folder in SOCKET_LINK_FOLDERS:
+            allow_write.append(f"{folder}/gk-*")
+            unix.append(f"{folder}/gk-*/{name}")
+    box: dict = {
         "enabled": True,
         "autoAllowBashIfSandboxed": True,
         "allowUnsandboxedCommands": False,
         "failIfUnavailable": True,
-        "network": {"allowedDomains": list(REGISTRIES), "allowUnixSockets": [socket] if socket else []},
-    }}
+        "network": {"allowedDomains": list(REGISTRIES), "allowUnixSockets": unix},
+        "filesystem": {"denyRead": [f"~/{rel}" for rel in safety.SECRET_HOME_PATHS], "allowWrite": allow_write,
+                       "denyWrite": []},
+    }
+    settings: dict = {"sandbox": box, "permissions": {"blockWritesOutsideWorkingDirectories": True}}
+    if worktree is not None:
+        root = str(Path(worktree).resolve())
+        guarded = [f"{root}/{rel}" for rel in HOOK_PATHS]
+        box["filesystem"]["denyWrite"] = guarded
+        settings["permissions"]["allow"] = [f"Edit(/{root}/**)"]  # `//` + the absolute path, as an Edit rule writes it
+        settings["permissions"]["deny"] = [f"Edit(/{path}{'/**' if path.endswith('.codex') else ''})" for path in guarded]
+    return settings
 
 
 def is_standin(claude_cmd: str) -> bool:
@@ -185,14 +215,15 @@ def claim(ctx: HelperContext, session: str) -> tuple[bool, str]:
     return False, f"the claim for {part.get('id')} was not recorded: {last}"[:300]
 
 
-def build_argv(claude_cmd: str, prompt: str, session: str, model: str, socket: str | None = None) -> list[str]:
+def build_argv(claude_cmd: str, prompt: str, session: str, model: str, socket: str | None = None,
+               worktree: Path | None = None) -> list[str]:
     """The helper's command line (stream-json output, hook events, the session id, the model, the
-    deny-list, the sandbox with the gatekeeper's `socket`). Holds no token."""
+    deny-list, the sandbox with the gatekeeper's `socket`, file writes held to `worktree`). Holds no token."""
     return [*shlex.split(claude_cmd), "-p", prompt, "--model", model, "--session-id", session,
             "--output-format", "stream-json", "--verbose", "--include-hook-events",
             "--setting-sources", "local,project", "--disable-slash-commands", "--max-turns", str(MAX_TURNS),
             "--allowedTools", ",".join(ALLOWED_TOOLS), "--disallowedTools", ",".join(DENIED_TOOLS),
-            "--settings", json.dumps(sandbox_settings(socket), separators=(",", ":"))]
+            "--settings", json.dumps(sandbox_settings(socket, worktree), separators=(",", ":"))]
 
 
 def start(ctx: HelperContext) -> dict:
@@ -221,7 +252,7 @@ def start(ctx: HelperContext) -> dict:
         return record
     text = prompt.helper_prompt(ctx.part, ctx.version, "claude", None, settings.get("test"))
     paths.prompt.write_text(text, encoding="utf-8")
-    argv = build_argv(claude_cmd, text, session, model, str(ctx.kit.copy / "gatekeeper.sock"))
+    argv = build_argv(claude_cmd, text, session, model, str(ctx.kit.copy / "gatekeeper.sock"), ctx.worktree)
     record["pid"] = procs.spawn_stamped(argv, ctx.worktree, env, paths)
     record["argv"] = argv
     write_json(paths.record, record)

@@ -84,6 +84,7 @@ def test_build_argv_holds_the_deny_list_and_no_token(token):
         assert rule in denied, rule
     allowed = argv[argv.index("--allowedTools") + 1].split(",")
     assert set(allowed) == set(claude.ALLOWED_TOOLS) and "Bash" in allowed
+    assert not {"Write", "Edit", "MultiEdit"} & set(allowed)  # a bare file tool reaches outside the worktree
     assert TOKEN not in " ".join(argv)
     assert all(reason for _, reason in claude.DENIED)
 
@@ -270,8 +271,59 @@ def test_build_argv_passes_the_sandbox_with_the_socket_and_no_fallback(token):
     assert box["allowUnsandboxedCommands"] is False and box["failIfUnavailable"] is True
     assert box["network"]["allowUnixSockets"] == ["/copy/gatekeeper.sock"]
     assert box["network"]["allowedDomains"] == ["registry.npmjs.org", "pypi.org", "files.pythonhosted.org"]
-    assert "filesystem" not in box  # writes stay at the default: the worktree and the temp folder
+    assert box["filesystem"]["allowWrite"] == [] and box["filesystem"]["denyWrite"] == []  # writes stay at the default
     assert TOKEN not in " ".join(argv)
+
+
+def settings_of(argv):
+    return json.loads(argv[argv.index("--settings") + 1])
+
+
+def test_file_writes_are_held_to_the_worktree(token, tmp_path):
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    root = str(wt.resolve())
+    argv = claude.build_argv("claude", "p", "s", "m", "/copy/gatekeeper.sock", wt)
+    settings = settings_of(argv)
+    assert settings["permissions"]["blockWritesOutsideWorkingDirectories"] is True
+    assert settings["permissions"]["allow"] == [f"Edit(/{root}/**)"]  # `//` + the absolute path
+    assert not {"Write", "Edit", "MultiEdit"} & set(argv[argv.index("--allowedTools") + 1].split(","))
+    assert not {"Write", "Edit", "MultiEdit"} & set(settings["permissions"]["allow"])
+    deny = settings["permissions"]["deny"]
+    for rel in (".relate-hook", ".claude/settings.json", ".claude/settings.local.json", ".codex/**"):
+        assert f"Edit(/{root}/{rel})" in deny, rel
+    assert not any("relate-hooks" in rule for rule in deny)  # the helper's own `decide` and `say-back` write there
+    fs = settings["sandbox"]["filesystem"]
+    assert fs["denyWrite"] == [f"{root}/.relate-hook", f"{root}/.claude/settings.json",
+                               f"{root}/.claude/settings.local.json", f"{root}/.codex"]
+    assert not any("relate-hooks" in path for path in fs["denyWrite"])
+    assert TOKEN not in " ".join(argv)
+
+
+def test_the_logins_on_disk_cannot_be_read_by_the_helper(token):
+    deny_read = settings_of(claude.build_argv("claude", "p", "s", "m"))["sandbox"]["filesystem"]["denyRead"]
+    assert deny_read == ["~/.ssh", "~/.npmrc", "~/.netrc", "~/.config/gh", "~/.codex", "~/.aws",
+                         "~/.config/gcloud", "~/.docker/config.json", "~/Library/Keychains"]
+
+
+def test_a_long_socket_path_allows_the_link_the_client_makes(token):
+    short = settings_of(claude.build_argv("claude", "p", "s", "m", "/c/gatekeeper.sock"))["sandbox"]
+    assert short["filesystem"]["allowWrite"] == [] and short["network"]["allowUnixSockets"] == ["/c/gatekeeper.sock"]
+    long_path = "/c/" + "d" * 100 + "/gatekeeper.sock"
+    box = settings_of(claude.build_argv("claude", "p", "s", "m", long_path))["sandbox"]
+    assert box["filesystem"]["allowWrite"] == ["/tmp/gk-*", "/private/tmp/gk-*"]
+    assert long_path in box["network"]["allowUnixSockets"]
+    assert "/tmp/gk-*/gatekeeper.sock" in box["network"]["allowUnixSockets"]
+
+
+def test_helper_env_has_no_registry_login(token):
+    dirty = {"PATH": "/bin", "NPM_TOKEN": "n", "NODE_AUTH_TOKEN": "n", "YARN_NPM_AUTH_TOKEN": "n",
+             "TWINE_PASSWORD": "t", "PYPI_TOKEN": "p", "CARGO_REGISTRY_TOKEN": "c"}
+    env = claude.helper_env(dirty, "claude")
+    for name in dirty:
+        if name != "PATH":
+            assert name not in env
+    assert env["NPM_CONFIG_USERCONFIG"] == "/dev/null"
 
 
 def test_the_deny_list_holds_the_rewordings():

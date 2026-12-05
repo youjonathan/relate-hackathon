@@ -8,19 +8,27 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import layout, safety
+from . import layout, prompt, safety
 
+# What a helper's branch may not change: the hooks' own files. A change makes a card, never a merge.
+HOOK_FILES = (".relate-hook", ".claude/settings.json", ".claude/settings.local.json")
+HOOK_FOLDERS = (".codex/",)
+NOT_A_HELPER_CALL = "a call the run does not let a helper make"
 NO_TEST = "no test command was given, so nothing merges"
 FALLBACK_IDENTITY = ("-c", f"user.name={layout.DISPLAY}", "-c", "user.email=all-nighter@localhost")
 
 
 def _git(folder: Path, *args: str, identity: bool = False) -> subprocess.CompletedProcess:
+    """A git command in `folder`, with no hook of the folder's running (`core.hooksPath=/dev/null`: a
+    helper can write its own) and no login in the environment."""
+    env = safety.git_env()
     pre = ()
     if identity:
-        have = all(subprocess.run(["git", "-C", str(folder), "config", key], capture_output=True, text=True)
-                   .stdout.strip() for key in ("user.name", "user.email"))
+        have = all(subprocess.run(safety.git_args("-C", str(folder), "config", key), capture_output=True,
+                                  text=True, env=env).stdout.strip() for key in ("user.name", "user.email"))
         pre = () if have else FALLBACK_IDENTITY
-    return subprocess.run(["git", *pre, "-C", str(folder), *args], capture_output=True, text=True)
+    return subprocess.run(["git", *safety.GIT_SAFE, *pre, "-C", str(folder), *args], capture_output=True,
+                          text=True, env=env)
 
 
 def _head(folder: Path) -> str | None:
@@ -95,8 +103,9 @@ def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
             return
 
 
-def _run_tests(test_cmd: str, cwd: Path, timeout_min, log_path: Path) -> bool | None:
-    """True passed, False failed, None ran past the limit. Its own process group; the output goes to the log."""
+def _run_tests(test_cmd: str, cwd: Path, timeout_min, log_path: Path, argv: list | None = None) -> bool | None:
+    """True passed, False failed, None ran past the limit. Its own process group; the output goes to the log.
+    With `argv` (`safety.sandboxed_command`) that list runs instead of the bare shell command."""
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "ab") as log:
@@ -104,7 +113,7 @@ def _run_tests(test_cmd: str, cwd: Path, timeout_min, log_path: Path) -> bool | 
         log.flush()
         # the helpers' code runs here: with no git or GitHub login, as for the helpers themselves
         env = {**safety.scrub_logins(os.environ), "DO_NOT_TRACK": "1"}
-        proc = subprocess.Popen(test_cmd, shell=True, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
+        proc = subprocess.Popen(argv or test_cmd, shell=argv is None, cwd=cwd, stdout=log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
         pgid = proc.pid
         try:
@@ -117,14 +126,51 @@ def _run_tests(test_cmd: str, cwd: Path, timeout_min, log_path: Path) -> bool | 
         return code == 0
 
 
+def _hook_files_changed(tree: Path, branch: str) -> list[str]:
+    """The hooks' own files the branch changes since it left the integration branch."""
+    done = _git(tree, "diff", "--name-only", "-z", f"HEAD...{branch}")
+    names = [n for n in done.stdout.split("\0") if n]
+    return sorted(n for n in names if n in HOOK_FILES or n.startswith(HOOK_FOLDERS))
+
+
+def _person_line(number: int) -> str:
+    try:
+        return prompt.PERSON_LIST[number - 1]
+    except (AttributeError, IndexError):
+        return f"line {number} of the list of what only a person decides"
+
+
+def _refused(reason: str, question: str, why: str) -> dict:
+    return {"merged": False, "commit": None, "tests_passed": None, "reason": reason,
+            "card_question": question, "card_why": why}
+
+
 def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path) -> dict:
     """Merges `branch` with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
-    group, with the time limit; output to `log_path`), commits only if it passes, else aborts. With no
-    test command nothing merges. The integration branch is as it was whenever nothing merges.
-    Returns {"merged","commit","tests_passed","reason"}."""
+    group, with the time limit, under macOS's `sandbox-exec` when this Mac has it; output to `log_path`),
+    commits only if it passes, else aborts. With no test command nothing merges. The integration branch is
+    as it was whenever nothing merges.
+
+    Before anything is merged the branch is refused (no merge, no tests) when it changes the hooks' own
+    files (`.relate-hook`, `.claude/settings.json`, `.claude/settings.local.json`, anything under `.codex/`)
+    or when a commit since the integration branch holds the stored Claude token.
+    Returns {"merged","commit","tests_passed","reason"}, plus "tests_sandboxed": False when the test
+    command ran without `sandbox-exec` (then the reason says so), plus "card_question" and "card_why" when
+    the refusal is one a person must look at: "card_why" is the line of `prompt.PERSON_LIST` that applies
+    (the token in the history: line 11) or "a call the run does not let a helper make" (the hooks' own
+    files changed), and "card_question" is one plain question."""
     tree = Path(integration_worktree)
     if not test_cmd or not str(test_cmd).strip():
         return {"merged": False, "commit": None, "tests_passed": None, "reason": NO_TEST}
+    changed = _hook_files_changed(tree, branch)
+    if changed:
+        return _refused("it changes the hooks' own files: " + ", ".join(changed),
+                        f"{branch} changes {', '.join(changed)}; may that stay out of the merge?", NOT_A_HELPER_CALL)
+    token = safety.stored_token()
+    if token and safety.history_holds(tree, "HEAD", branch, token):
+        return _refused("a commit of it holds the stored Claude token",
+                        f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?",
+                        _person_line(11))
     done = _git(tree, "merge", "--no-ff", "--no-commit", branch)
     if done.returncode != 0:
         text = done.stdout + done.stderr
@@ -137,26 +183,29 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
         return {"merged": False, "commit": None, "tests_passed": None, "reason": reason}
     if _git(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode != 0:
         return {"merged": False, "commit": None, "tests_passed": None, "reason": "it has nothing new to merge"}
-    result = _run_tests(test_cmd, tree, timeout_min, log_path)
+    argv = safety.sandboxed_command(str(test_cmd), tree)
+    unboxed = {} if argv else {"tests_sandboxed": False}
+    note = "" if argv else " (the test command ran without sandbox-exec, which this Mac does not have)"
+    result = _run_tests(test_cmd, tree, timeout_min, log_path, argv)
     if result is None:
         _abort(tree)
         _clean(tree)
         return {"merged": False, "commit": None, "tests_passed": None,
-                "reason": f"the tests ran past {timeout_min} minutes"}
+                "reason": f"the tests ran past {timeout_min} minutes" + note, **unboxed}
     if not result:
         _abort(tree)
         _clean(tree)
-        return {"merged": False, "commit": None, "tests_passed": False, "reason": "the tests failed"}
+        return {"merged": False, "commit": None, "tests_passed": False, "reason": "the tests failed" + note, **unboxed}
     made = _git(tree, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m",
                 f"{layout.DISPLAY}: merge {branch} (tests passed)", identity=True)
     if made.returncode != 0:
         _abort(tree)
         lines = (made.stderr or made.stdout).strip().splitlines()
-        return {"merged": False, "commit": None, "tests_passed": True,
+        return {"merged": False, "commit": None, "tests_passed": True, **unboxed,
                 "reason": "the tests passed but the merge could not be saved: " + (lines[-1] if lines else "git failed")}
     commit = _head(tree)
     _git(tree, "reset", "-q", "--hard", "HEAD")  # drop anything the tests changed in tracked files
-    return {"merged": True, "commit": commit, "tests_passed": True, "reason": "the tests passed"}
+    return {"merged": True, "commit": commit, "tests_passed": True, "reason": "the tests passed" + note, **unboxed}
 
 
 def undo_line(integration_branch: str, merge_commit: str) -> str:

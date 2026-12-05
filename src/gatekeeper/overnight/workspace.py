@@ -11,7 +11,9 @@ import subprocess
 from pathlib import Path
 
 from gatekeeper import hooks
+from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
+from . import safety
 from .layout import Kit, OvernightError, RunPaths
 
 SLUG_MAX = 40
@@ -31,8 +33,10 @@ INSTALL_ONE = (
 
 
 def git(folder: Path, *args: str) -> str:
-    """The output of a git command in `folder`; an OvernightError with git's own first line when it fails."""
-    done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
+    """The output of a git command in `folder`; an OvernightError with git's own first line when it fails.
+    No hook runs (`core.hooksPath=/dev/null`: a helper can write its own) and no login is in the environment."""
+    done = subprocess.run(safety.git_args("-C", str(folder), *args), capture_output=True, text=True,
+                          env=safety.git_env())
     if done.returncode != 0:
         lines = (done.stderr or done.stdout).strip().splitlines()
         raise OvernightError("git " + args[0] + " failed: " + (lines[0] if lines else f"exit {done.returncode}"))
@@ -76,12 +80,21 @@ def make_helper_worktree(kit: Kit, run: RunPaths, run_id: str, integration_branc
     return {"branch": branch, "worktree": worktree}
 
 
+def launcher_is_ours(worktree: Path) -> bool:
+    """Whether `.relate-hook` in the worktree is byte for byte the launcher's own text. The launcher runs
+    outside the helper's sandbox, so an edited one is never run."""
+    try:
+        return (Path(worktree) / LAUNCHER_PATH).read_bytes() == LAUNCHER.encode("utf-8")
+    except OSError:
+        return False
+
+
 def covered(worktree: Path, program: str) -> bool:
     """Whether the kit's hooks run in this worktree for `program`: per-folder entries, or the committed
-    shared files, the launcher and this clone's kit file."""
+    shared files, the launcher (byte for byte the launcher's own text) and this clone's kit file."""
     worktree = Path(worktree)
     local = hooks.status_of(worktree)
-    shared_ready = (worktree / ".relate-hook").is_file() and bool(hooks.read_kit(worktree))
+    shared_ready = launcher_is_ours(worktree) and bool(hooks.read_kit(worktree))
     claude = local["installed"] or (shared_ready and hooks.shared_present(worktree, hooks.SHARED_SETTINGS))
     if program != "codex":
         return bool(claude)
@@ -94,10 +107,12 @@ def ensure_hooks(kit: Kit, worktree: Path, program: str) -> tuple[bool, str]:
     installs them. A covered worktree is left alone; else the per-folder install runs for this folder
     (with the kit's own python and `src`) and the check is made again. Returns (ok, one plain line)."""
     worktree = Path(worktree)
+    if (worktree / LAUNCHER_PATH).exists() and not launcher_is_ours(worktree):
+        return False, ".relate-hook in this working folder is not the launcher's own text, so no helper starts here"
     if covered(worktree, program):
         return True, "the hooks already cover this working folder"
     codex = program == "codex"
-    env = {**os.environ, "PYTHONPATH": kit.src, "DO_NOT_TRACK": "1"}
+    env = {**safety.scrub_logins(os.environ), "PYTHONPATH": kit.src, "DO_NOT_TRACK": "1"}
     try:
         done = subprocess.run([kit.python, "-c", INSTALL_ONE, str(worktree), str(kit.copy), kit.person, kit.mode,
                                "1" if codex else "0"], capture_output=True, text=True, env=env, cwd=worktree,
