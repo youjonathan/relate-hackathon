@@ -1,12 +1,17 @@
-"""Remake demo/store/graph: the Relate store of the played example, for judges to open.
+"""Remake a committed Relate store of a played saved session, for judges to open.
 
     PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/store/make_store.py
+    PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python demo/store/make_store.py --session FOLDER --copy NAME --to FOLDER
 
-Plays demo/sessions/example/ the way `./try` does (gatekeeper.trycmd) into a temporary folder and
-copies the Relate store of the `maya` copy to demo/store/graph/, replacing what is there. Nothing
-else in the repo is written. Commit the result; tests/test_committed_store.py fails until you do.
+With no arguments: plays demo/sessions/example/ the way `./try` does (gatekeeper.trycmd) into a
+temporary folder and copies the Relate store of the `maya` copy to demo/store/graph/, replacing what
+is there. With `--session`, `--copy` and `--to` (all three or none): plays that saved session and
+writes that copy's store to the `--to` folder, replacing it. Nothing else is written. Commit the
+result; tests/test_committed_store.py fails until you do. A bad session folder or copy name prints
+one line and exits 1, writing nothing.
 """
 
+import argparse
 import json
 import shutil
 import sys
@@ -15,7 +20,7 @@ from pathlib import Path
 
 import relate
 
-from gatekeeper import sorting, trycmd
+from gatekeeper import session, sorting, trycmd
 
 STORE = Path(__file__).resolve().parent / "graph"
 
@@ -23,6 +28,16 @@ STORE = Path(__file__).resolve().parent / "graph"
 def play_example(root: Path) -> Path:
     """Play the example into `root`, the way `./try` does; the played copy's graph folder."""
     return trycmd._play_example(root, "instant")
+
+
+def play_session(folder: Path, copy: str, root: Path) -> Path:
+    """Play the saved session at `folder` into `root` (instant pace); the played `copy`'s graph folder.
+    Raises session.SessionError for a folder that is not a saved session, a copy it does not hold, or
+    a play with a refused record."""
+    summary = session.play(folder, root, copy=copy, pace="instant")
+    if not summary.ok:
+        raise session.SessionError(f"{folder} did not play cleanly: " + " ".join(summary.lines()))
+    return summary.path / "graph"
 
 
 def dump(graph: Path) -> tuple[list[dict], list[dict]]:
@@ -40,20 +55,44 @@ def dump(graph: Path) -> tuple[list[dict], list[dict]]:
     return sorted(items, key=key), sorted(links, key=key)
 
 
-def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="make-store-") as tmp:
-        graph = play_example(Path(tmp))
-        if STORE.exists():
-            shutil.rmtree(STORE)
-        shutil.copytree(graph, STORE)
-    items, links = dump(STORE)
+def write_store(graph: Path, to: Path) -> int:
+    """Copy a played graph folder to `to`, replacing it; print the path and the counts."""
+    if to.exists():
+        shutil.rmtree(to)
+    shutil.copytree(graph, to)
+    items, links = dump(to)
     # The writer's lock files are not part of the store. The `.cypherlite.lock` files stay: Relate
     # refuses a read-only open of a folder without them.
-    for writer in STORE.rglob(".cypherlite.writer"):
+    for writer in to.rglob(".cypherlite.writer"):
         writer.unlink()
-    print(f"wrote {STORE}")
+    print(f"wrote {to}")
     print(f"{len(items)} items, {len(links)} links")
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="make_store.py", add_help=True)
+    ap.add_argument("--session")
+    ap.add_argument("--copy")
+    ap.add_argument("--to")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return 1 if e.code else 0
+    given = [a for a in (args.session, args.copy, args.to) if a is not None]
+    if given and len(given) != 3:
+        print("--session, --copy and --to go together: give all three or none")
+        return 1
+    with tempfile.TemporaryDirectory(prefix="make-store-") as tmp:
+        try:
+            if given:
+                graph = play_session(Path(args.session), args.copy, Path(tmp))
+            else:
+                graph = play_example(Path(tmp))
+        except session.SessionError as e:
+            print(str(e))
+            return 1
+        return write_store(graph, Path(args.to) if given else STORE)
 
 
 if __name__ == "__main__":
