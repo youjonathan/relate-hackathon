@@ -1,4 +1,4 @@
-"""The shared hook files (`install --shared`, docs/hooks.md): the launcher `.relate/hook`, the settings
+"""The shared hook files (`install --shared`, docs/hooks.md): the launcher `.relate-hook`, the settings
 files the person commits, and this clone's kit file inside the git common folder.
 
 A working folder made after the install, from a commit that has the files, is covered with nothing else
@@ -21,8 +21,9 @@ from test_codex_hooks import CS, agent as codex_agent
 
 BARE_ENV = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "DO_NOT_TRACK", "CLAUDE_PROJECT_DIR")}
 COMMIT = ("-c", "user.name=t", "-c", "user.email=t@example.com")
-CLAUDE_CMD = '"$CLAUDE_PROJECT_DIR"/.relate/hook claude-code'
-CODEX_CMD = '"$(git rev-parse --show-toplevel)/.relate/hook" codex'
+CLAUDE_CMD = '"$CLAUDE_PROJECT_DIR"/.relate-hook claude-code'
+CLAUDE_PRE = CLAUDE_CMD + " pre-tool"
+CODEX_CMD = '"$(git rev-parse --show-toplevel)/.relate-hook" codex'
 
 
 def repo_with_commit(tmp, name="repo"):
@@ -79,28 +80,28 @@ def test_a_working_folder_made_after_the_install_runs_both_programs_hooks(world,
     done = install(repo, world, "tell", "--shared", "--codex")
     assert done.returncode == 0, done.stderr
     # the three files, the same on every laptop: the launcher's own text, one command per entry
-    assert (repo / ".relate" / "hook").read_text() == LAUNCHER
-    assert os.access(repo / ".relate" / "hook", os.X_OK)
+    assert (repo / ".relate-hook").read_text() == LAUNCHER
+    assert os.access(repo / ".relate-hook", os.X_OK)
     claude = commands(repo, ".claude/settings.json")
     codex = commands(repo, ".codex/hooks.json")
-    assert set(claude) == set(hooks.EVENTS) and set(claude.values()) == {CLAUDE_CMD}
+    assert set(claude) == set(hooks.EVENTS) and set(claude.values()) == {CLAUDE_CMD, CLAUDE_PRE} and claude["PreToolUse"] == CLAUDE_PRE
     assert set(codex) == set(hooks.CODEX_EVENTS) and set(codex.values()) == {CODEX_CMD}
-    for rel in (".relate/hook", ".claude/settings.json", ".codex/hooks.json"):
+    for rel in (".relate-hook", ".claude/settings.json", ".codex/hooks.json"):
         text = (repo / rel).read_text()
-        for private in (str(world.laptop), sys.executable, str(repo), str(hooks.Path(hooks.__file__).parent), MAYA, "tell") + (() if rel == ".relate/hook" else ("--mode",)):
+        for private in (str(world.laptop), sys.executable, str(repo), str(hooks.Path(hooks.__file__).parent), MAYA, "tell") + (() if rel == ".relate-hook" else ("--mode",)):
             assert private not in text, (rel, private)
     # the kit file is in the git common folder and is not in git's list of changes
     kit = repo / ".git" / KIT_NAME
     assert kit.is_file() and f"RELATE_MODE='tell'" in kit.read_text() and f"RELATE_PERSON='{MAYA}'" in kit.read_text()
     status = git("status", "--porcelain", "--untracked-files=all", cwd=repo)
-    assert sorted(line[3:] for line in status.splitlines()) == [".claude/settings.json", ".codex/hooks.json", ".relate/hook"]
+    assert sorted(line[3:] for line in status.splitlines()) == [".claude/settings.json", ".codex/hooks.json", ".relate-hook"]
     assert "commit these 3 files" in done.stdout and "older commit" in done.stdout and "no new approval" in done.stdout
     commit_all(repo)
     assert git("status", "--porcelain", cwd=repo).strip() == ""
     # THEN a working folder is made, as `git worktree add` does
     later = world.tmp / "later"
     git("worktree", "add", "-q", "-b", "later", str(later), cwd=repo)
-    assert os.access(later / ".relate" / "hook", os.X_OK) and not (later / ".claude" / "relate-hooks").exists()
+    assert os.access(later / ".relate-hook", os.X_OK) and not (later / ".claude" / "relate-hooks").exists()
     # Claude Code: the exact string from the new folder's settings file, run as sh -c
     ran = run_command(commands(later, ".claude/settings.json")["SessionStart"], later, claude_start(SESSION, later))
     assert ran.returncode == 0 and ran.stderr == "", ran.stderr
@@ -130,7 +131,7 @@ def test_a_clone_with_no_kit_file_does_nothing_and_says_nothing(world, ups):
     commit_all(repo)
     other = world.tmp / "other-laptop"
     git("clone", "-q", str(repo), str(other), cwd=world.tmp)  # another laptop's clone: no kit file in its .git
-    assert (other / ".relate" / "hook").is_file() and not (other / ".git" / KIT_NAME).exists()
+    assert (other / ".relate-hook").is_file() and not (other / ".git" / KIT_NAME).exists()
     for command, claude, data, prog in ((CLAUDE_CMD, True, claude_start("22222222-aaaa-bbbb-cccc-333333333333", other), "claude"),
                                          (CODEX_CMD, False, codex_start("cdx00009-aaaa-bbbb-cccc-333333333333", other), "codex")):
         ran = run_command(command, other, data, claude=claude)
@@ -139,9 +140,9 @@ def test_a_clone_with_no_kit_file_does_nothing_and_says_nothing(world, ups):
     assert not (other / ".claude" / "relate-hooks").exists() and not (other / ".codex" / "relate-hooks").exists()
     # a folder that is no git repo at all is not affected either
     bare = world.tmp / "bare"
-    (bare / ".relate").mkdir(parents=True)
-    (bare / ".relate" / "hook").write_text(LAUNCHER)
-    (bare / ".relate" / "hook").chmod(0o755)
+    bare.mkdir()
+    (bare / ".relate-hook").write_text(LAUNCHER)
+    (bare / ".relate-hook").chmod(0o755)
     ran = run_command(CLAUDE_CMD, bare, claude_start(SESSION, bare))
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
 
@@ -186,7 +187,7 @@ def test_reinstalling_with_another_mode_changes_only_the_kit_file(world):
     repo = repo_with_commit(world.tmp)
     assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
     commit_all(repo)
-    files = [repo / ".relate" / "hook", repo / ".claude" / "settings.json", repo / ".codex" / "hooks.json"]
+    files = [repo / ".relate-hook", repo / ".claude" / "settings.json", repo / ".codex" / "hooks.json"]
     before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in files]
     kit = repo / ".git" / KIT_NAME
     kit_before = kit.read_text()
@@ -225,19 +226,19 @@ def test_install_keeps_others_entries_and_indentation_and_uninstall_leaves_the_f
     assert gone.returncode == 0, gone.stderr
     assert (repo / ".claude" / "settings.json").read_text() == text
     assert json.loads((repo / ".codex" / "hooks.json").read_text()) == {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo cx"}]}]}}
-    assert not (repo / ".relate").exists() and not (repo / ".git" / KIT_NAME).exists()
-    assert "commit the removal" in gone.stdout and "deleted .relate/hook" in gone.stdout
+    assert not (repo / ".relate-hook").exists() and not (repo / ".git" / KIT_NAME).exists()
+    assert "commit the removal" in gone.stdout and "deleted .relate-hook" in gone.stdout
 
 
 def test_uninstall_deletes_a_file_with_nothing_left_keeps_a_launcher_that_is_not_ours_and_says_so(world):
     repo = repo_with_commit(world.tmp)
     assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
-    (repo / ".relate" / "hook").write_text(LAUNCHER + "# my own line\n")
+    (repo / ".relate-hook").write_text(LAUNCHER + "# my own line\n")
     gone = cli("uninstall", str(repo), cwd=repo)
     assert gone.returncode == 0, gone.stderr
     assert not (repo / ".claude" / "settings.json").exists() and not (repo / ".codex" / "hooks.json").exists()
-    assert (repo / ".relate" / "hook").read_text().endswith("# my own line\n")
-    assert "left .relate/hook" in gone.stdout and not (repo / ".git" / KIT_NAME).exists()
+    assert (repo / ".relate-hook").read_text().endswith("# my own line\n")
+    assert "left .relate-hook" in gone.stdout and not (repo / ".git" / KIT_NAME).exists()
     again = cli("uninstall", str(repo), cwd=repo)  # nothing more to do, and no error
     assert again.returncode == 0
 
@@ -248,13 +249,13 @@ def test_a_settings_file_that_is_not_an_object_stops_everything_before_any_write
     (repo / ".codex" / "hooks.json").write_text("[]")
     done = install(repo, world, "tell", "--shared", "--codex")
     assert done.returncode == 1 and "not a JSON object" in done.stderr and "nothing was changed" in done.stderr
-    assert not (repo / ".relate").exists() and not (repo / ".claude").exists() and not (repo / ".git" / KIT_NAME).exists()
+    assert not (repo / ".relate-hook").exists() and not (repo / ".claude").exists() and not (repo / ".git" / KIT_NAME).exists()
     assert (repo / ".codex" / "hooks.json").read_text() == "[]"
     (repo / ".claude").mkdir()
     (repo / ".claude" / "settings.json").write_text('"x"')
     (repo / ".codex" / "hooks.json").write_text("{}")
     done = install(repo, world, "tell", "--shared", "--codex")
-    assert done.returncode == 1 and not (repo / ".relate").exists() and (repo / ".codex" / "hooks.json").read_text() == "{}"
+    assert done.returncode == 1 and not (repo / ".relate-hook").exists() and (repo / ".codex" / "hooks.json").read_text() == "{}"
 
 
 def test_an_earlier_local_install_is_migrated_and_no_moment_runs_twice(world, ups):
@@ -273,8 +274,9 @@ def test_an_earlier_local_install_is_migrated_and_no_moment_runs_twice(world, up
     assert done.returncode == 0, done.stderr
     # our local entries are gone from every working folder; the file our install made is deleted, theirs kept
     for f in (repo, second):
-        assert not hooks.status_of(f)["installed"] and not hooks.status_of(f)["codex"]["installed"]
-        assert json.loads((f / ".claude" / "settings.local.json").read_text()) == {}
+        assert not hooks.status_of(f)["codex"]["installed"]
+    assert not hooks.status_of(repo)["installed"] and json.loads((repo / ".claude" / "settings.local.json").read_text()) == {}
+    assert hooks.status_of(second)["installed"]  # on an older commit, with no shared files: its local entries stay
     assert not (second / ".codex" / "hooks.json").exists()
     shared = json.loads((repo / ".codex" / "hooks.json").read_text())
     assert [g["hooks"][0]["command"] for g in shared["hooks"]["Stop"]] == ["echo cx", CODEX_CMD]
@@ -285,6 +287,10 @@ def test_an_earlier_local_install_is_migrated_and_no_moment_runs_twice(world, up
     # a later checkout of the committed hooks file in the folder that had the local one is not blocked
     git("merge", "-q", "main", cwd=second)
     assert (second / ".codex" / "hooks.json").is_file() and git("status", "--porcelain", cwd=second).strip() == ""
+    # the folder now has the shared files; install again and its local entries go too
+    assert hooks.status_of(second)["installed"]
+    assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
+    assert not hooks.status_of(second)["installed"]
     # one moment, one run: shared only
     ran = run_command(CLAUDE_CMD, second, claude_start(SESSION, second))
     assert ran.returncode == 0 and agents(world, agent_id(world)) == [{"name": f"repo-second {SESSION[:8]}", "tool": "claude-code"}]
@@ -356,13 +362,13 @@ def test_the_local_install_without_shared_is_as_it_was(world):
     done = install(repo, world, "stop", "--codex")
     assert done.returncode == 0, done.stderr
     assert "installed in 1 of 1 working folders" in done.stdout and "kit file" not in done.stdout
-    assert not (repo / ".relate").exists() and not (repo / ".claude" / "settings.json").exists()
+    assert not (repo / ".relate-hook").exists() and not (repo / ".claude" / "settings.json").exists()
     assert not (repo / ".git" / KIT_NAME).exists()
     assert "-m gatekeeper.hooks run" in (repo / ".claude" / "settings.local.json").read_text()
     assert set(json.loads((repo / ".codex" / "hooks.json").read_text())["hooks"]) == set(hooks.CODEX_EVENTS)
     assert git("status", "--porcelain", cwd=repo).strip() == ""
     marker = json.loads((repo / ".codex" / "relate-hooks" / "install.json").read_text())
-    assert marker == {"had_hooks_entry": False, "created_file": True}
+    assert marker == {"had_hooks_entry": False}
     gone = cli("uninstall", str(repo), cwd=repo)
     assert gone.returncode == 0 and "commit" not in gone.stdout and "kit file" not in gone.stdout
     assert json.loads((repo / ".codex" / "hooks.json").read_text()) == {}  # never deleted by a plain uninstall
@@ -373,8 +379,120 @@ def test_shared_install_needs_the_top_of_a_working_folder_in_a_git_repo(world):
     sub = repo / "sub"
     sub.mkdir()
     done = install(sub, world, "tell", "--shared")
-    assert done.returncode == 1 and "not the top of a working folder" in done.stderr and not (sub / ".relate").exists()
+    assert done.returncode == 1 and "not the top of a working folder" in done.stderr and not (sub / ".relate-hook").exists()
     plain = world.tmp / "plain"
     plain.mkdir()
     done = install(plain, world, "tell", "--shared")
-    assert done.returncode == 1 and "not in a git repo" in done.stderr and not (plain / ".relate").exists()
+    assert done.returncode == 1 and "not in a git repo" in done.stderr and not (plain / ".relate-hook").exists()
+
+
+def stub_python(tmp):
+    """A python that does nothing but leave a mark: it shows whether the launcher started one."""
+    mark = tmp / "python-started"
+    stub = tmp / "stub-python"
+    stub.write_text(f"#!/bin/sh\ntouch '{mark}'\n")
+    stub.chmod(0o755)
+    return stub, mark
+
+
+def test_claude_codes_before_a_tool_call_starts_no_python_unless_the_mode_is_stop(world):
+    repo = repo_with_commit(world.tmp)
+    assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
+    assert commands(repo, ".claude/settings.json")["PreToolUse"] == CLAUDE_PRE
+    stub, mark = stub_python(world.tmp)
+    kit = repo / ".git" / KIT_NAME
+    kit.write_text(kit.read_text().replace(f"RELATE_PY='{sys.executable}'", f"RELATE_PY='{stub}'"))
+    pre = {"session_id": SESSION, "cwd": str(repo), "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {}}
+    for mode in ("record", "tell"):
+        kit.write_text(kit.read_text().replace("RELATE_MODE='record'", f"RELATE_MODE='{mode}'").replace("RELATE_MODE='tell'", f"RELATE_MODE='{mode}'"))
+        ran = run_command(CLAUDE_PRE, repo, pre)
+        assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "") and not mark.exists(), mode
+    ran = run_command(CLAUDE_CMD, repo, claude_start(SESSION, repo, "PostToolUse"))  # any other moment starts it
+    assert ran.returncode == 0 and mark.exists()
+    mark.unlink()
+    ran = run_command(CODEX_CMD, repo, codex_start(CS, repo, "PreToolUse"), claude=False)  # Codex's always does
+    assert ran.returncode == 0 and mark.exists()
+    mark.unlink()
+    kit.write_text(kit.read_text().replace("RELATE_MODE='tell'", "RELATE_MODE='stop'"))
+    assert run_command(CLAUDE_PRE, repo, pre).returncode == 0 and mark.exists()  # stop mode: the hook runs
+
+
+def test_a_broken_local_entry_does_not_silence_the_launcher(world, ups):
+    up = start(world, ups)
+    sign(world, up, first())
+    repo = repo_with_commit(world.tmp)
+    assert install(repo, world, "tell", "--shared").returncode == 0
+    commit_all(repo)
+    later = world.tmp / "later"
+    git("worktree", "add", "-q", "-b", "later", str(later), cwd=repo)
+    assert install(repo, world, "tell").returncode == 0  # a local entry too, in every folder
+    local = later / ".claude" / "settings.local.json"
+    assert "-m gatekeeper.hooks run" in local.read_text()
+    good = local.read_text()
+    for broken in (good.replace(sys.executable, "/gone/python"), good.replace("PYTHONPATH=", "PYTHONPATH=/gone")):
+        local.write_text(broken)
+        ran = run_command(CLAUDE_CMD, later, claude_start(SESSION, later))
+        assert ran.returncode == 0 and ran.stderr == "" and "additionalContext" in ran.stdout  # it ran: the first time it also heard v1
+        assert agents(world, agent_id(world)) == [{"name": f"later {SESSION[:8]}", "tool": "claude-code"}]
+    local.write_text(good)  # a working local entry: the launcher steps aside again
+    ran = run_command(CLAUDE_CMD, later, claude_start("55555555-aaaa-bbbb-cccc-666666666666", later))
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
+
+
+def test_a_kit_whose_source_folder_is_missing_says_one_line_and_does_nothing(world):
+    repo = repo_with_commit(world.tmp)
+    assert install(repo, world, "tell", "--shared").returncode == 0
+    kit = repo / ".git" / KIT_NAME
+    src = str(Path(hooks.__file__).resolve().parents[1])
+    kit.write_text(kit.read_text().replace(f"RELATE_SRC='{src}'", "RELATE_SRC='/no/such/src'"))
+    ran = run_command(CLAUDE_CMD, repo, claude_start(SESSION, repo))
+    assert ran.returncode == 0 and ran.stdout == "" and len(ran.stderr.strip().splitlines()) == 1 and "source folder" in ran.stderr
+
+
+def test_local_claude_entries_stay_in_a_folder_on_an_older_commit(world):
+    repo = repo_with_commit(world.tmp)
+    old = world.tmp / "old-checkout"
+    git("worktree", "add", "-q", "-b", "old", str(old), cwd=repo)
+    assert install(repo, world, "tell").returncode == 0
+    done = install(repo, world, "tell", "--shared")
+    assert done.returncode == 0, done.stderr
+    assert hooks.status_of(old)["installed"] and not hooks.status_of(repo)["installed"]
+    out = cli("status", str(repo), cwd=repo).stdout
+    assert f"{old.resolve()}: covered by Claude Code: local entries" in out
+
+
+def test_a_codex_file_left_empty_by_an_old_install_is_deleted_and_a_person_own_file_is_warned_about(world):
+    repo = repo_with_commit(world.tmp)
+    old = world.tmp / "wt-old"
+    own = world.tmp / "wt-own"
+    git("worktree", "add", "-q", "-b", "old", str(old), cwd=repo)
+    git("worktree", "add", "-q", "-b", "own", str(own), cwd=repo)
+    (own / ".codex").mkdir()
+    (own / ".codex" / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo cx"}]}]}}))
+    assert install(repo, world, "tell", "--codex").returncode == 0
+    (old / ".codex" / "relate-hooks" / "install.json").write_text('{"had_hooks_entry": false}')  # an install from before
+    done = install(repo, world, "tell", "--shared", "--codex")
+    assert done.returncode == 0, done.stderr
+    assert not (old / ".codex" / "hooks.json").exists()
+    assert (own / ".codex" / "hooks.json").exists()
+    warned = [line for line in done.stdout.splitlines() if line.startswith("warning:")]
+    assert len(warned) == 1 and str(own.resolve()) in warned[0] and "merge" in warned[0] and str(old.resolve()) not in warned[0]
+    commit_all(repo)
+    git("merge", "-q", "main", cwd=old)  # not blocked
+    assert (old / ".codex" / "hooks.json").is_file()
+    refused = subprocess.run(["git", "merge", "-q", "main"], cwd=own, capture_output=True, text=True)
+    assert refused.returncode != 0 and "untracked" in refused.stderr  # what the warning is about
+
+
+def test_uninstall_from_a_subfolder_is_refused_and_changes_nothing(world):
+    repo = repo_with_commit(world.tmp)
+    assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
+    commit_all(repo)
+    sub = repo / "sub"
+    sub.mkdir()
+    done = cli("uninstall", str(sub), cwd=sub)
+    assert done.returncode == 1 and "not the top of a working folder" in done.stderr
+    assert (repo / ".git" / KIT_NAME).exists() and (repo / ".relate-hook").exists()
+    assert hooks.shared_present(repo, hooks.SHARED_SETTINGS)
+    assert cli("uninstall", str(repo), cwd=repo).returncode == 0
+    assert not (repo / ".git" / KIT_NAME).exists()
