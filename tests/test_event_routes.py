@@ -177,7 +177,15 @@ def test_the_demo_route_always_carries_the_deadline_line_the_events_once_one_is_
     app.signed_event()
     clock = app.event()["clock"]
     d = app.demo()                                    # no idea at all, an event: the event's deadline
-    assert d["idea"] is None and d["demo"] is None and d["deadline"] == clock and clock["source"] == "event"
+    assert d["idea"] is None and d["demo"] is None and clock["source"] == "event"
+    # the two requests read the real clock a moment apart: the time left may differ by a tick, nothing else
+    ticking = {"seconds_left", "minutes_left", "hours_left", "span", "line"}
+    assert {k: v for k, v in d["deadline"].items() if k not in ticking} == \
+        {k: v for k, v in clock.items() if k not in ticking}
+    assert abs(d["deadline"]["seconds_left"] - clock["seconds_left"]) <= 1
+    assert abs(d["deadline"]["minutes_left"] - clock["minutes_left"]) <= 1
+    assert abs(d["deadline"]["hours_left"] - clock["hours_left"]) <= 0.1 + 1e-9
+    assert d["deadline"]["line"].rsplit(": ", 1)[0] == clock["line"].rsplit(": ", 1)[0]
     assert "2026-12-12T02:00:00Z" in d["deadline"]["line"]
     app.with_idea()
     d = app.demo()                                    # an idea and no demo yet
