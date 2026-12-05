@@ -254,20 +254,23 @@ def test_a_record_of_the_other_form_or_both_forms_is_refused_on_arrival(gworld):
     assert kinds_in(cloud, "Version") == []
 
 
-def test_a_passkey_change_still_in_transit_at_the_switch_is_refused_by_the_newest_slip(gworld):
+def test_a_passkey_change_still_in_transit_at_the_switch_is_taken_in_by_the_cut_off(gworld):
     w = gworld
     laptop = w.open(w.laptop)
-    assert w.submit(laptop, first()).outcome == "accepted"  # signed by the passkey
+    assert w.submit(laptop, first()).outcome == "accepted"  # record 1, signed by the passkey
     record = laptop.own_records()[0]
     laptop.close()
     maya_priv, maya_text = new_ssh_key()
-    slip = switch_slip(w, maya_text)
+    slip = switch_slip(w, maya_text, github_from=2)  # written when record 1 was the last
     install_slip(Copy.open(w.cloud), slip, keys.sign(w.owner, slip))
     cloud = w.open(w.cloud)  # this copy had not read the change before the switch
     out = cloud.receive(record)
-    assert out.outcome == "refused", out
-    assert refusal_of(cloud, out)["headline"] == "this person signs with GitHub"
-    assert kinds_in(cloud, "Version") == []
+    assert out.outcome == "received", out
+    assert kinds_in(cloud, "Version") == ["version-laptop-v1"]
+    # a passkey record numbered at the cut-off is refused
+    late = cloud.receive(w.forge(2, second()))
+    assert late.outcome == "refused"
+    assert refusal_of(cloud, late)["headline"] == "this person signs with GitHub"
 
 
 # ---- replay and rebuild ----------------------------------------------------------------------

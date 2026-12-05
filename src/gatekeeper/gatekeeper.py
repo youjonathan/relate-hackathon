@@ -27,7 +27,7 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, changes, demo, githubkeys, keys, kindsupgrade, labels as labels_mod, passkeys
+from . import actions, changes, demo, keys, kindsupgrade, labels as labels_mod, passkeys, sshkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
@@ -312,8 +312,16 @@ def _replay_change(rec: dict, store: Store, book) -> None:
     st = _parse_person_statement(action)
     if st.person != rec["helper"]:
         raise GatekeeperError(f"the statement names {st.person}, not {rec['helper']}")
+    newest = book.current(rec["helper"])
+    cut = _cut_off(newest, rec["copy"], rec["seq"])  # None, "before" or "after" the switch
     for slip in book.history(rec["helper"]):
-        if slip.is_person and not slip.blocked and _form_problem(action, slip) is None:
+        if not slip.is_person or slip.blocked:
+            continue
+        if cut == "before" and not _same_carrier_passkey(slip, newest):
+            continue  # a record before the cut-off was signed by the passkey
+        if cut == "after" and slip.form != "github":
+            continue
+        if _form_problem(action, slip) is None:
             break
     else:
         if action.github_sig is not None:
@@ -331,6 +339,32 @@ def _item_of(st) -> str:
     return st.version if isinstance(st, changes.Statement) else st.item_id
 
 
+def _cut_off(newest, copy_name, seq) -> str | None:
+    """For a person switched from a passkey to GitHub, whether the record numbered `seq` from
+    `copy_name` is "before" or "after" the newest slip's `github_from` cut-off; None when the
+    slip has none or the record is from another copy."""
+    if newest is None or newest.form != "github" or newest.github_from is None \
+            or copy_name != newest.copy:
+        return None
+    return "before" if seq < newest.github_from else "after"
+
+
+def _same_carrier_passkey(slip, newest) -> bool:
+    return slip.form == "passkey" and slip.key_id == newest.key_id and slip.copy == newest.copy
+
+
+def _slip_for_record(book, helper, copy_name, seq):
+    """The slip that backs a person's record numbered `seq` from `copy_name` (arrival and local
+    writes): the newest, except that a switched person's record before the `github_from` cut-off
+    is checked against the latest passkey slip of the history with the newest's `key` and `copy`."""
+    newest = book.current(helper)
+    if _cut_off(newest, copy_name, seq) == "before":
+        for slip in reversed(book.history(helper)):
+            if not slip.blocked and _same_carrier_passkey(slip, newest):
+                return slip
+    return newest
+
+
 def _form_problem(action, slip) -> str | None:
     """None if the person's slip, by its own form, backs the record: a GitHub slip needs a
     `github_sig` its key made, a passkey slip its own credential and an assertion over exactly
@@ -338,7 +372,7 @@ def _form_problem(action, slip) -> str | None:
     if slip.form == "github":
         if action.github_sig is None:
             return "the record is signed with a passkey, and this slip holds a GitHub key"
-        return githubkeys.signature_problem(slip.github_key, action.github_sig, action.statement)
+        return sshkeys.signature_problem(slip.github_key, action.github_sig, action.statement)
     if action.github_sig is not None:
         return "the record is signed with a GitHub key, and this slip holds a passkey"
     if action.credential != slip.credential:
@@ -1132,6 +1166,7 @@ class Gatekeeper:
         except Exception as e:
             return out("invalid", helper, "request is not valid", f"{e}.", slip_version=version)
         item = _item_of(st)
+        slip = _slip_for_record(self._book, helper, self.copy.name, self._next_seq)
         problem = self._change_problem(helper, self.copy.name, action, st, slip)
         if problem is not None:
             step, headline, reason = problem
@@ -1176,7 +1211,7 @@ class Gatekeeper:
                 return ("slip", "this person signs with GitHub",
                         f"{helper}'s slip (version {slip.version}) holds a GitHub key, so a "
                         f"{noun} that is not signed with that key is refused.")
-            why = githubkeys.signature_problem(slip.github_key, action.github_sig,
+            why = sshkeys.signature_problem(slip.github_key, action.github_sig,
                                                action.statement)
             if why is not None:
                 return ("slip", f"the GitHub signature does not match this {noun}",
@@ -1390,7 +1425,9 @@ class Gatekeeper:
         except InvalidAction as e:
             return self._refuse(record, at, _verdict(
                 "invalid", "the change is not valid here", f"{e}.", slip_version=version))
-        problem = self._change_problem(helper, origin, action, st, slip)
+        problem = self._change_problem(helper, origin, action, st,
+                                       _slip_for_record(self._book, helper, origin,
+                                                        record["seq"]))
         if problem is not None:
             step, headline, reason = problem
             return self._refuse(record, at, _verdict(step, headline, reason,

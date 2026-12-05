@@ -17,6 +17,7 @@ import pytest
 
 from gatekeeper import githubkeys, keys
 from gatekeeper.githubkeys import GitHubError
+from gatekeeper.sshkeys import SshKeyError
 
 
 def ssh_text(public, comment=None) -> str:
@@ -174,16 +175,16 @@ def test_fingerprints_look_like_the_passkeys_do():
     lambda t: t.replace("AAAA", "AAA*", 1),
 ])
 def test_a_key_text_that_is_not_exactly_a_plain_ed25519_key_is_refused(make):
-    with pytest.raises(GitHubError):
+    with pytest.raises(SshKeyError):
         githubkeys.parse_openssh_ed25519(make(new_ssh_key()[1]))
 
 
 def test_a_key_of_another_type_inside_the_text_is_refused():
     wire = (7).to_bytes(4, "big") + b"ssh-rsa" + (32).to_bytes(4, "big") + bytes(32)
-    with pytest.raises(GitHubError):
+    with pytest.raises(SshKeyError):
         githubkeys.parse_openssh_ed25519("ssh-ed25519 " + base64.b64encode(wire).decode())
     for bad in (None, 5, b"ssh-ed25519 AAAA"):
-        with pytest.raises(GitHubError):
+        with pytest.raises(SshKeyError):
             githubkeys.parse_openssh_ed25519(bad)
 
 
@@ -282,19 +283,33 @@ def test_without_gh_the_requests_carry_no_token(github):
     assert github.requests and all(auth is None for _, auth in github.requests)
 
 
-def test_with_gh_logged_in_the_token_is_sent_and_never_printed(github, tmp_path, monkeypatch,
-                                                              capsys):
+def test_the_token_goes_only_to_githubs_own_address_and_is_never_printed(github, tmp_path,
+                                                                        monkeypatch, capsys):
     token = "ghp_FAKE_TOKEN_FOR_TESTS"
     fake_gh(tmp_path / "empty-bin", token)
     github.add_user("maya", 7, relate_keys=[(new_ssh_key()[1], 1)])
-    github.fail["/users/other"] = 403
     github.add_user("other", 8)
+    github.fail["/users/other"] = 403
+    # a stand-in address (RELATE_GITHUB_API set): no token at all, though `gh` is logged in
+    assert githubkeys.gh_token() is None
     githubkeys.read_user("maya")
     githubkeys.read_relate_keys("maya")
-    assert {auth for _, auth in github.requests} == {f"Bearer {token}"}
+    assert github.requests and all(auth is None for _, auth in github.requests)
     with pytest.raises(GitHubError) as e:
         githubkeys.read_relate_keys("other")
     assert token not in str(e.value) and token not in repr(e.value)
+    # GitHub's own address: the token is found, and goes only as the Authorization header
+    monkeypatch.delenv("RELATE_GITHUB_API")
+    assert githubkeys.gh_token() == token
+    seen = []
+
+    def fake_get(url, tok):
+        seen.append((url, tok))
+        return {"login": "maya", "id": 7}, None
+
+    monkeypatch.setattr(githubkeys, "_get", fake_get)
+    githubkeys.read_user("maya")
+    assert seen == [("https://api.github.com/users/maya", token)]
     out = capsys.readouterr()
     assert token not in out.out + out.err
 
@@ -327,15 +342,6 @@ def test_repo_access_is_unknown_without_gh_or_with_a_bad_name(tmp_path):
     assert githubkeys.check_repo_access("maya", "no-slash") is None
 
 
-@pytest.mark.parametrize("url,repo", [
-    ("https://github.com/acme/thing.git\n", "acme/thing"),
-    ("git@github.com:acme/thing.git", "acme/thing"),
-    ("https://github.com/acme/thing", "acme/thing"),
-    ("https://gitlab.com/acme/thing", None), ("", None)])
-def test_a_repo_from_a_remote_address(url, repo):
-    assert githubkeys.repo_of_remote(url) == repo
-
-
 # ---- the signature -----------------------------------------------------------------------------
 
 def test_the_signed_bytes_are_domain_separated_and_the_check_is_exact():
@@ -356,15 +362,36 @@ def test_the_signed_bytes_are_domain_separated_and_the_check_is_exact():
 
 # ---- nothing else calls GitHub -----------------------------------------------------------------
 
-def test_the_gatekeeper_up_sync_replay_and_saved_sessions_never_call_github():
+def _imports_of(path):
+    """The sibling modules a source file imports (`from . import x`, `from .x import y`)."""
+    import ast
+    found = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom) and node.level == 1:
+            if node.module:
+                found.add(node.module.split(".")[0])
+            else:
+                found.update(a.name for a in node.names)
+    return found
+
+
+def test_no_module_the_gatekeeper_reaches_can_import_githubkeys_or_the_network():
     from pathlib import Path
     src = Path(githubkeys.__file__).parent
-    network = ("read_user", "read_relate_keys", "check_repo_access", "gh_token", "api_base",
-               "api.github.com", "RELATE_GITHUB_API")
-    never = ("gatekeeper.py", "always_on.py", "sync.py", "session.py", "store.py", "copy.py",
-             "slips.py", "records.py", "actions.py", "tampered.py", "client.py", "ledger.py",
-             "changes.py", "demo.py", "clashes.py", "kindsupgrade.py")
-    for name in never:
-        text = (src / name).read_text(encoding="utf-8")
-        for word in network:
-            assert word not in text, (name, word)
+    reached, todo = set(), ["gatekeeper", "always_on", "sync", "session", "slips", "copy",
+                            "tampered", "client", "store"]
+    while todo:
+        name = todo.pop()
+        if name in reached or not (src / f"{name}.py").exists():
+            continue
+        reached.add(name)
+        todo.extend(_imports_of(src / f"{name}.py"))
+    assert "sshkeys" in reached and "slips" in reached
+    assert "githubkeys" not in reached, sorted(reached)
+    # the offline module imports no network code, no program runner
+    import ast
+    tree = ast.parse((src / "sshkeys.py").read_text(encoding="utf-8"))
+    names = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import)
+             for a in n.names} | {n.module.split(".")[0] for n in ast.walk(tree)
+                                  if isinstance(n, ast.ImportFrom) and n.module}
+    assert not names & {"urllib", "http", "socket", "subprocess", "requests", "ssl"}, names
