@@ -70,6 +70,7 @@ Outside the project, in the home, which is `~/.local/share/relate-hackathon/<pro
 | `logs/up.log`, `logs/pageserver.log` | what `up` and the page server print |
 | `start.json` | the project's path, your name, the copy and helper names, the port, the owner key's path, the hook mode, `say_back_sentence` and `note_sentence` (and `say_back_sentence_agents`, `note_sentence_agents`; each `added`, `declined` or `present`) and `codex_hooks` (`yes` or `no`). No secret |
 | `pageserver.json` | the page server's process id, port and whether it is up |
+| `crew/` | the research crew's runs (`docs/crew.md`): one folder `<run id>/` for each run (`state.json`, each job's folder, the editor's, `report.json`) and the runner's output as `runner-<time>-<pid>.log`. Made when the first crew run starts |
 
 Every later run reads `start.json`, so you never retype an option. A run that is given a different name, key or port than `start.json` holds stops with one line.
 
@@ -83,6 +84,8 @@ A second run with everything in place asks nothing, starts nothing, changes no f
 
 ## Stopping
 `start --stop` (with `--home DIR` if you used one). For the page server and for `up` separately, it reads the process id from its file, stops it only if the file says it is up and `ps -p PID -o command=` shows that program with this copy folder, and then sends `kill PID` (SIGTERM; `up` closes cleanly). If a check fails it stops that one not at all and says so. It never stops anything by name or pattern.
+
+`start --stop` leaves a research crew run going: the crew's runner (`docs/crew.md`) is a program of its own, started from the app's "Research and challenge this idea" or by `crew`, and it needs `up` for the whole run (a run whose `up` has stopped can no longer save notes). To stop one, press Stop on the Research screen or run `python -m gatekeeper crew <home>/copy --stop`: it reads the runner's process id from the run's `state.json`, stops it only if `ps -p PID -o command=` shows that runner with this copy, and sends `kill PID` (SIGTERM); the runner stops its jobs, writes the report (`stopped by a person`) and exits. If either check fails nothing is stopped.
 
 ## What a helper does next
 A helper's work is recorded only after it has taken a task. In its working folder it runs the line the closing words print (the real paths are in it):

@@ -12,7 +12,7 @@ Maya first signed "Volunteers pick food-bank shifts on a calendar, in an app." T
 - **Warned (2 of 5):** maya-opencode, because "Reminders" needs "Google sign-in", which is dropped; and priya-claude-2, because its "Dashboard" work changed `app.py`, a file that the dropped "Drag-to-swap" and "Google sign-in" work also changed.
 - **Carries on (1 of 5):** theo-codex-2, working on "Shift tables", which version 2 keeps.
 - **Has not heard (0 of 5):** all five have heard version 2 by the end of the example.
-- **Heard late (1 of 5):** theo-codex-1 heard version 2 at 11:08:00, six minutes after Maya signed it at 11:02:00; the other four heard seven seconds after. A hearing 30 seconds or more after the signing counts as late. The example ends with that one helper hearing six minutes late.
+- **Heard late (1 of 5):** theo-codex-1 heard version 2 at 11:08:00, six minutes after Maya signed it at 11:02:00; the other four heard seven seconds after. A hearing 30 seconds or more after the signing counts as late.
 - **Built before it heard (1 piece of work):** at 11:04:00, after Maya signed version 2 and four minutes before theo-codex-1 hears it, theo-codex-1 takes a second piece of work, "Google sign-in button" (work-theo-googlesigninbutton), and changes `signin.py`, a Google sign-in file. `python -m gatekeeper labels` on a played copy labels it "built before it heard": its copy had read version 2 but had no Heard record for that helper yet. The other pieces keep their labels (`docs/labels.md`). The piece of work is written by the example's script, like the helper.
 
 - **Said back (2 of 5):** two of the helpers that heard version 2 each record one line in their own words saying what it means for their task. priya-claude (11:02:19): "Drag-to-swap went with Calendar view, so my task is gone; I am stopping and leaving its files as they are." priya-claude-2 (11:02:24): "The dashboard stays, but Google sign-in is gone; I am taking the sign-in check out of app.py and listing volunteers by phone number." The two Claude Code helpers on Priya's laptop say back; the Codex and OpenCode helpers say nothing, as the say-back command exists for Claude Code helpers only. A helper that heard and said nothing is not listed.
@@ -125,7 +125,7 @@ STOP: 2 of 5 helpers
     ...
 ```
 
-and its lines from HEARD LATE to the coverage line (the SAID BACK section sits between them; the DEMO section and then the EVENT section follow the coverage line):
+and its lines from HEARD LATE to the coverage line (the SAID BACK section sits between them). After the coverage line `./try` prints three more sections, in this order: DEMO, EVENT and RESEARCH. RESEARCH opens with the scorecard, "How would we score right now?" (each scoring line with its tag: a checkable line shows what the AI found and its proof, a judgment or mixed line shows the team's answer or `waiting for a person's answer` with the question, never a score), then each note with its links, then the queries of the reads, and ends with one line saying a note is a claim until a signed change cites it:
 
 ```
 HEARD LATE version 2: 1 of 5 helpers
