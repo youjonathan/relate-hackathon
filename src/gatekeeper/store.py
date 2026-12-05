@@ -13,9 +13,9 @@ from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, Chang
                       EditField, Facts, InvalidAction, PersonStatement, RemoveItem, RemoveLink,
                       named_item_id, validate, validate_with_facts)
 from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named
-from .cypher import (statement_for, statements_for_change, statements_for_demo_run,
-                     statements_for_demo_steps)
-from . import demo
+from .cypher import (statement_for, statements_for_answers, statements_for_change,
+                     statements_for_demo_run, statements_for_demo_steps, statements_for_event)
+from . import demo, event
 from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
 from .kinds import Kinds
 from . import clashes, permissions, records
@@ -188,6 +188,7 @@ class Store:
     def __init__(self, conn, kinds: Kinds = SHOP):
         self._conn = conn
         self.kinds = kinds
+        self.kinds_history = [kinds.sha256]  # sha256 of every kinds in force on this store, first first
 
     @classmethod
     def open(cls, path: str | os.PathLike, kinds: Kinds = SHOP, *, index: bool = True) -> "Store":
@@ -202,6 +203,14 @@ class Store:
             store._conn.close()
             raise
         return store
+
+    def set_kinds(self, kinds: Kinds) -> None:
+        """From now on this store checks and writes by `kinds`, a newer file that only adds
+        (`kindsupgrade.step` has checked that): the indexes for any new kind are made, and the
+        permission layer is not touched (the caller remakes it, `project_permissions`)."""
+        self.kinds = kinds
+        self.kinds_history.append(kinds.sha256)
+        self.ensure_index()
 
     # ---- the index on item names -------------------------------------------
 
@@ -336,8 +345,71 @@ class Store:
             dropped = frozenset(self._nested(st.goes)) - kept
         return ChangeFacts(kind_of, choices, idea, versions, kept, dropped)
 
+    def event_facts(self, st: event.Statement) -> event.EventFacts:
+        """What the graph says about the items an event or answers statement names, for
+        `event.check_facts`."""
+        from . import sorting  # the live parts are the sorting's own question
+        conn = self._conn
+        ids = event.ids_named(st)
+        kind_of: dict[str, str | None] = {i: None for i in ids}
+        for r in conn.execute("MATCH (n) WHERE n.id IN $ids RETURN n.id AS id, labels(n) AS labels",
+                              {"ids": ids}).fetchall():
+            kind_of[r["id"]] = r["labels"][0]
+        if isinstance(st, event.EventStatement):
+            lines: dict[str, event.LineFact] = {}
+            for e in st.lines:
+                if kind_of[e.id] != "ScoringLine":
+                    continue
+                r = conn.execute(
+                    "MATCH (l:ScoringLine {id: $i}) RETURN l.source AS source, l.points AS points, "
+                    "l.name AS name, l.words AS words", {"i": e.id}).fetchall()[0]
+                listed = bool(conn.execute(
+                    "MATCH (:ScoringLine {id: $i})-[:LISTED_IN]->(x:Event) RETURN x.id AS id",
+                    {"i": e.id}).fetchall())
+                lines[e.id] = event.LineFact(r["source"], r["points"], r["name"], r["words"],
+                                             listed)
+            items: dict[str, event.ItemFact] = {}
+            for e in st.items:
+                if kind_of[e.id] != "RequiredItem":
+                    continue
+                r = conn.execute(
+                    "MATCH (l:RequiredItem {id: $i}) RETURN l.source AS source, l.words AS words",
+                    {"i": e.id}).fetchall()[0]
+                listed = bool(conn.execute(
+                    "MATCH (:RequiredItem {id: $i})-[:LISTED_IN]->(x:Event) RETURN x.id AS id",
+                    {"i": e.id}).fetchall())
+                items[e.id] = event.ItemFact(r["source"], r["words"], listed)
+            return event.EventFacts(kind_of, lines=lines, items=items)
+        idea = None
+        if st.replaces:
+            rows = conn.execute(
+                "MATCH (:Answers {id: $a})-[:ANSWERS_IDEA]->(i:Idea) RETURN i.id AS id",
+                {"a": st.replaces}).fetchall()
+            idea = rows[0]["id"] if len(rows) == 1 else None
+        live: set[str] = set()
+        if any(kind_of[t] == "Choice" for t, _ in st.marks):
+            for r in conn.execute(
+                    "MATCH (v:Version)-[:OF]->(:Idea {id: $i}) RETURN v.id AS id",
+                    {"i": st.idea}).fetchall():
+                live |= set(sorting.live_under(conn, r["id"])[0])
+        steps = [t for t, _ in st.marks if kind_of[t] == "DemoStep"]
+        step_ideas: dict[str, set[str]] = {}
+        for r in conn.execute(
+                "MATCH (s:DemoStep)-[:STEP_OF]->(:Demo)-[:OF]->(i:Idea) WHERE s.id IN $ids "
+                "RETURN s.id AS step, i.id AS idea", {"ids": steps}).fetchall():
+            step_ideas.setdefault(r["step"], set()).add(r["idea"])
+        listed_ids = frozenset(r["id"] for r in conn.execute(
+            "MATCH (x)-[:LISTED_IN]->(:Event {id: $e}) WHERE x.id IN $ids RETURN x.id AS id",
+            {"e": st.event, "ids": [g for _, g in st.marks]}).fetchall())
+        return event.EventFacts(
+            kind_of, replaced_idea=idea, live_parts=frozenset(live),
+            step_ideas={k: frozenset(v) for k, v in step_ideas.items()}, in_event=listed_ids)
+
     def demo_facts(self, st: demo.Statement) -> DemoFacts:
-        """What the graph says about the items a demo statement names, for `demo.check_facts`."""
+        """What the graph says about the items a demo statement names, for `demo.check_facts`.
+        An event or answers statement is read by `event_facts`, which this hands it to."""
+        if demo._is_event_kind(st):
+            return self.event_facts(st)
         from . import sorting  # the live parts are the sorting's own question
         conn = self._conn
         ids = demo.ids_named(st)
@@ -480,7 +552,7 @@ class Store:
         return ApplyResult("applied", f"{st.person} {what}")
 
     def apply_person_statement(self, st: demo.Statement, at: str, origin: str) -> ApplyResult:
-        """Check a person's demo statement (steps or a run) against the graph, then write all of
+        """Check a person's statement (demo steps, a demo run, an event or answers) against the graph, then write all of
         it in one transaction, as `apply_change` does for a change. The statement's signature is
         checked by the caller, never here."""
         try:
@@ -489,7 +561,16 @@ class Store:
             person_id = named_item_id("Person", {"name": st.person}, self.kinds)
             if self._kind(person_id) not in (None, "Person"):
                 raise ChangeError(f"id {person_id} is already taken by something else")
-            if isinstance(st, DemoRun):
+            if isinstance(st, event.EventStatement):
+                steps = statements_for_event(
+                    st, {e.id for e in st.lines if facts.kind_of[e.id] is None},
+                    {e.id for e in st.items if facts.kind_of[e.id] is None}, person_id, at,
+                    self.kinds)
+            elif isinstance(st, event.AnswersStatement):
+                steps = statements_for_answers(
+                    st, {t: facts.kind_of[t] for t, _ in st.marks},
+                    {g: facts.kind_of[g] for _, g in st.marks}, person_id, at, self.kinds)
+            elif isinstance(st, DemoRun):
                 steps = statements_for_demo_run(st, person_id, at, self.kinds)
             else:
                 new = {e.id for e in st.steps if facts.kind_of[e.id] is None}
@@ -498,6 +579,11 @@ class Store:
             return ApplyResult("invalid", str(e))
         if (failed := self._write_batch(steps, "the statement")) is not None:
             return failed
+        if isinstance(st, event.EventStatement):
+            return ApplyResult("applied", f"{st.person} signed the event {st.event}")
+        if isinstance(st, event.AnswersStatement):
+            return ApplyResult("applied", f"{st.person} signed the answers {st.answers} of idea "
+                                          f"{st.idea} for event {st.event}")
         if isinstance(st, DemoRun):
             return ApplyResult("applied", f"{st.person} ran step {st.step}: it worked")
         return ApplyResult("applied", f"{st.person} signed the demo steps {st.demo} of idea "

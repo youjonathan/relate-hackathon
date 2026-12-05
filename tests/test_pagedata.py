@@ -495,7 +495,7 @@ def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
         assert l["signed_here"] is False and l["has_it_at"] == first["at"]
     times = [l["has_it_at"] for l in got["laptops"][1:]]
     assert times == sorted(times)
-    assert "3 laptops found in 87 log records read" in got["coverage"]
+    assert "3 laptops found in 89 log records read" in got["coverage"]
 
 
 def data_changes(d):

@@ -17,6 +17,8 @@ from test_changes import L, MAYA
 
 from gatekeeper import passkeys
 
+NO_DEADLINE = {"at": None, "hours_left": None, "minutes_left": None, "seconds_left": None, "passed": None,
+               "span": None, "line": "No deadline is set.", "source": None, "words": None}
 STARTED = []  # every page server this module started (stopped by process id in each test's finally)
 
 
@@ -78,13 +80,15 @@ def app(world, ups):  # noqa: F811
 
 def test_a_copy_with_no_idea_answers_no_demo_and_no_parts(app):
     answer = app.demo()
-    assert answer == {"ok": True, "idea": None, "demo": None, "parts": [], "person": MAYA}
+    assert answer == {"ok": True, "idea": None, "demo": None, "parts": [], "person": MAYA,
+                      "deadline": NO_DEADLINE}
 
 
 def test_an_idea_with_no_demo_yet_lists_its_parts_for_the_step_editor(app):
     v1, parts = app.with_idea()
     answer = app.demo()
     assert answer["demo"] is None and answer["person"] == MAYA and answer["idea"]
+    assert answer["deadline"] == NO_DEADLINE
     assert answer["parts"] == sorted(
         [{"id": p, "title": t} for p, t in zip(parts, ["Calendar view", "Google sign-in", "Shift tables"])],
         key=lambda p: p["id"])

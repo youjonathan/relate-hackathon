@@ -16,6 +16,7 @@ import os
 import queue
 import shutil
 import tempfile
+import dataclasses
 import threading
 import time
 from concurrent.futures import Future
@@ -26,12 +27,12 @@ from typing import Callable, Literal
 
 import relate
 
-from . import actions, changes, demo, keys, labels as labels_mod, passkeys
+from . import actions, changes, demo, keys, kindsupgrade, labels as labels_mod, passkeys
 from .actions import InvalidAction
 from .copy import Copy, CopyError, load_helper_key, load_slipbook
 from .ledger import Ledger
 from .records import (RecordError, canonical, clash_entry, clash_update_entry, entry_line,
-                      export_size, is_settlement, make_record, own_entry, parse_entry,
+                      export_size, is_settlement, is_upgrade, make_record, own_entry, parse_entry,
                       parse_record, received_entry, refused_entry, stale_entry,
                       superseded_entry, too_big_reason, verify_record)
 from .slips import HELPER_NAME, OWNER, Verdict, slip_views
@@ -235,6 +236,8 @@ def _refusal_item(record: dict, verdict: dict, at: str, kinds) -> RefusalItem:
 def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledger:
     """Replay in log order, and check every entry against what the gatekeeper would decide.
 
+    The store starts with the copy's born kinds; a kinds upgrade record switches the store to the
+    newer kinds from that entry on, so an entry before it is checked by the kinds it was.
     Own and received entries are applied (a settlement with `apply_settlement`, as it was);
     refused ones become Refusal items; and every stale, clash, clash_update and superseded
     entry must be exactly what `Ledger.decide` says about its record at that point in the log
@@ -267,7 +270,8 @@ def _replay(entries: list[dict], store: Store, owner_key_id: str, book) -> Ledge
     return ledger
 
 
-# the record actions a person signs with a passkey: a change of mind and a demo statement
+# the record actions a person signs with a passkey: a change of mind and a person statement
+# (demo steps, a demo run, an event or an answers list)
 PERSON_ACTIONS = ("change_of_mind", "person_statement")
 
 
@@ -325,6 +329,14 @@ def _assertion_problem(action, slip) -> str | None:
 
 def _replay_applied(e: dict, store: Store, ledger: Ledger, owner_key_id: str, book) -> None:
     rec = e["record"]
+    if is_upgrade(rec):  # the kinds in force change here, for every later entry of the log
+        try:
+            new = kindsupgrade.step(store.kinds_history, store.kinds, rec["action"])
+        except kindsupgrade.UpgradeError as ex:
+            raise GatekeeperError(str(ex)) from None
+        if new is not None:
+            store.set_kinds(new)
+        return
     if rec["action"].get("action") in PERSON_ACTIONS:
         _replay_change(rec, store, book)
         return
@@ -555,6 +567,10 @@ class Gatekeeper:
         # the log is read after any other gatekeeper has finished writing to it.
         c = self.copy
         self._copy_lock_fd = _take_copy_lock(c, attempts, wait)
+        try:  # the kinds in force come from the log, so they are worked out with the lock held
+            c = self.copy = Copy.open(c.root)
+        except CopyError as e:
+            raise GatekeeperError(str(e)) from None
         # The marker is written once a start succeeds and removed on a clean close, so finding
         # it now means the last run was killed: the log is the truth and the graph is rebuilt
         # from it if they differ. Without it, a difference still stops the start.
@@ -574,7 +590,7 @@ class Gatekeeper:
                 "the graph folder is missing but the change log has entries; "
                 "not starting. Rebuild the graph from the log.")
         with tempfile.TemporaryDirectory(prefix="gatekeeper-check-") as tmp:
-            with Store.open(Path(tmp) / "graph", c.kinds) as check:
+            with Store.open(Path(tmp) / "graph", c.born) as check:
                 try:
                     ledger = _replay(entries, check, self._owner_key_id, book)
                 except ChangeReplayError as e:
@@ -683,8 +699,7 @@ class Gatekeeper:
         demo.check_facts(st, self._store.demo_facts(st), self.copy.name)
         if (big := demo.size_problem(statement_text, st.person, self.copy.name)) is not None:
             raise demo.DemoError(big)
-        return {"what": demo.WHAT_RUN if isinstance(st, demo.DemoRun) else demo.WHAT_STEPS,
-                "item": st.item_id}
+        return {"what": demo.what_of(st), "item": st.item_id}
 
     def preview_change(self, statement_text: str) -> dict:
         """What a statement would do, without making it: `sorting.what_if` for the statement's
@@ -863,6 +878,78 @@ class Gatekeeper:
             f"{info['field']} on {item_id} is now {winner['value']!r} (from {winner['copy']}).",
             seq=seq, item_id=item_id, current_value=winner["value"])
 
+    def upgrade_kinds(self, kinds_bytes: bytes, owner_private_key) -> Outcome:
+        """Put a newer kinds file in force with the owner's key. Blocks until done; never raises
+        because of its arguments.
+
+        The key must be this copy's owner key; the file must be a readable kinds file that only
+        adds to the kinds in force (`kindsupgrade.problems`; the refusal names the kind, link or
+        field). The record, an `upgrade_kinds` signed as `owner` with the copy's next own seq
+        and carrying the file's whole text, is logged first and then the kinds are put in force, so
+        the other copies re-check it on arrival like any other record (`sync` carries it). Returns
+        `accepted` (with `seq`), `refused` (wrong key) or `invalid` (not a kinds file, does more
+        than add, or already in force). It is not reachable from `submit`, `serve` or a slip."""
+        return self._call(lambda: self._upgrade_kinds(kinds_bytes, owner_private_key))
+
+    def _upgrade_kinds(self, kinds_bytes, owner_private_key) -> Outcome:
+        def no(kind, headline, reason):
+            out = self._outcome(kind, OWNER, headline, reason)
+            self._log_refusal(OWNER, {"action": kindsupgrade.ACTION}, out)
+            return out
+
+        if self._failed:
+            return no("invalid", "gatekeeper stopped", self._failed)
+        try:
+            same_key = keys.key_id(owner_private_key.public_key()) == self._owner_key_id
+        except Exception:
+            same_key = False
+        if not same_key:
+            return no("refused", "not the owner's key",
+                      "Only the key that matches this copy's owner.pub can upgrade the kinds.")
+        if not isinstance(kinds_bytes, bytes):
+            return no("invalid", "not a kinds file", "The newer kinds file must be bytes.")
+        try:
+            text = kinds_bytes.decode("utf-8")
+            new = kindsupgrade.read(kinds_bytes)
+        except (UnicodeDecodeError, kindsupgrade.UpgradeError) as e:
+            return no("invalid", "not a kinds file", f"{e}.")
+        if new.sha256 in self.copy.kinds_history:
+            return no("invalid", "already in force",
+                      "This copy has these kinds in force already; nothing to upgrade.")
+        wrong = kindsupgrade.problems(self.copy.kinds, new)
+        if wrong and kindsupgrade.held(self.copy.kinds, new):
+            return no("invalid", "already in force",
+                      "The kinds in force here hold everything in this file already; nothing to upgrade.")
+        if wrong:
+            return no("invalid", "the newer kinds do more than add",
+                      "Only adding is taken: " + "; ".join(wrong) + ".")
+        old = self.copy.kinds
+        action = kindsupgrade.make_action(text, old.sha256)
+        seq, at = self._next_seq, _now()
+        if (big := too_big_reason(export_size(seq, self.copy.name, OWNER, at, action,
+                                              self._seen()))) is not None:
+            return no("invalid", "the record is too big to share", big)
+        try:
+            record = make_record(seq, self.copy.name, OWNER, at, action, owner_private_key,
+                                 self._seen())
+            self._append(self.copy.changes_path, own_entry(self._next_n, record))
+        except Exception:
+            self._failed = ("A kinds upgrade could not be written to the change log; the "
+                            "gatekeeper has stopped. Restart it.")
+            return self._outcome("invalid", OWNER, "gatekeeper stopped", self._failed)
+        self._next_seq = seq + 1
+        self._next_n += 1
+        self._own_records.append(record)
+        try:
+            self._take_kinds(new)
+        except Exception:
+            self._failed = ("The kinds upgrade was logged but could not be put in force; the "
+                            "gatekeeper has stopped. Restart it.")
+            return self._outcome("invalid", OWNER, "gatekeeper stopped", self._failed, seq=seq)
+        return self._outcome("accepted", OWNER, f"{OWNER}: kinds upgrade",
+                             "The newer kinds are in force: "
+                             + "; ".join(kindsupgrade.additions(old, new)) + ".", seq=seq)
+
     def reload_slips(self) -> None:
         def run():
             self._book, self.slip_errors = load_slipbook(self.copy)
@@ -1035,9 +1122,14 @@ class Gatekeeper:
         for both, so they get the same checks in the same order. Step is `slip` (the person's
         slip does not back it) or `invalid`. (The demo-only tampered gatekeeper overrides this
         for local writes.)"""
-        noun = "demo step or run" if isinstance(action, actions.PersonStatement) else "change"
+        noun, with_article = "change", "a change"
+        if isinstance(action, actions.PersonStatement):
+            if isinstance(st, (demo.DemoSteps, demo.DemoRun)):
+                noun, with_article = "demo step or run", "a demo step or run"
+            else:
+                noun, with_article = "event or answers", "an event or answers list"
         if slip is None or not slip.is_person:
-            return ("slip", f"a helper cannot sign a {noun}",
+            return ("slip", f"a helper cannot sign {with_article}",
                     f"{helper} is not a person: its slip holds no passkey, so nothing it signs "
                     f"can be a person's {noun}.")
         if st.person != helper:
@@ -1142,11 +1234,14 @@ class Gatekeeper:
             return self._stopped(record, headline, reason)
 
         bad_sig = f"bad signature on record {seq} from {origin}"
-        if is_settlement(record):
-            # step 3 for a settlement: the owner's key, no slip and no slip-copy binding
+        if is_settlement(record) or is_upgrade(record):
+            # step 3 for an owner's record: the owner's key, no slip and no slip-copy binding
+            what = "settlement" if is_settlement(record) else "kinds upgrade"
             if not verify_record(record, self.copy.owner_public_key):
-                return forged(bad_sig, "The settlement's signature does not verify with the "
+                return forged(bad_sig, f"The {what}'s signature does not verify with the "
                                        "owner's key: it was changed, or signed with another key.")
+            if is_upgrade(record):
+                return self._waiting(record) or self._arrive_upgrade(record, at, done)
             return self._waiting(record) or self._arrive_settlement(record, at, done)
         slip = self._book.current(helper)
         version = slip.version if slip else None
@@ -1348,6 +1443,43 @@ class Gatekeeper:
                     f"{act['field']} on {act['item_id']} is now {act['value']!r}.",
                     clash_id=act["clash_id"])
 
+    def _arrive_upgrade(self, record: dict, at: str, done) -> ArrivalOutcome:
+        """A kinds upgrade whose owner signature has been checked: it is taken when the file only
+        adds to the kinds in force here, whatever it upgrades from; one the kinds in force already
+        hold is logged and changes nothing; one that each side lacks something of is refused
+        (`kindsupgrade.step`). Records that use the new kinds come after it in its writer's own
+        order, or name it in their signed `seen` and wait for it (`_waiting`)."""
+        try:
+            new = kindsupgrade.step(self.copy.kinds_history, self.copy.kinds, record["action"])
+        except kindsupgrade.UpgradeError as e:
+            return self._refuse(record, at, _verdict(
+                "invalid", "the kinds upgrade is not taken here", f"{e}."))
+        if new is not None:
+            try:
+                self._take_kinds(new)
+            except Exception as e:
+                self._failed = ("The kinds upgrade could not be put in force; the gatekeeper has "
+                                "stopped. Restart it and rebuild the graph.")
+                return self._stopped(record, "gatekeeper stopped", f"{self._failed} ({e})")
+        if not self._log_arrival(received_entry(self._next_n, at, record)):
+            return self._stopped(record, "gatekeeper stopped", self._failed)
+        if new is None:
+            return done("received", f"{OWNER}: kinds upgrade already in force",
+                        "The kinds in force here hold everything in this file already; nothing changed.")
+        return done("received", f"{OWNER}: kinds upgrade taken",
+                    "The newer kinds are in force here from this record on.")
+
+    def _take_kinds(self, new) -> None:
+        """Put newer kinds in force on this running gatekeeper: the store, the copy, the slip
+        book and the permission layer. The slips are the ones already read (slips are read at
+        start and by `reload_slips`, never by an upgrade); their layer gets the new kinds' Kind
+        and Field items."""
+        self._store.set_kinds(new)
+        self.copy = dataclasses.replace(self.copy, kinds=new,
+                                        kinds_history=(*self.copy.kinds_history, new.sha256))
+        self._book = self._book.with_kinds(new)  # the slips this run holds, not the folder again
+        self._store.project_permissions(slip_views(self._book))
+
     def _refuse(self, record: dict, at: str, verdict: dict) -> ArrivalOutcome:
         """Write the Refusal item, then log the refusal. A failure writing the item means
         nothing was logged and the caller stops reading that sender."""
@@ -1415,6 +1547,10 @@ class Gatekeeper:
             raise GatekeeperError(str(e)) from None
         fd = _take_copy_lock(copy, lock_attempts, lock_wait)
         try:
+            try:  # the kinds in force come from the log: worked out again with the lock held
+                copy = Copy.open(copy_dir)
+            except CopyError as e:
+                raise GatekeeperError(str(e)) from None
             return Gatekeeper._rebuild_locked(copy)
         finally:
             _drop_copy_lock(fd)
@@ -1436,7 +1572,7 @@ class Gatekeeper:
         if fresh.exists():
             shutil.rmtree(fresh)  # only ever our own half-built folder
         try:
-            with Store.open(fresh, copy.kinds) as store:
+            with Store.open(fresh, copy.born) as store:
                 _replay(entries, store, keys.key_id(copy.owner_public_key), book)
                 store.project_permissions(slip_views(book))
         except BaseException:

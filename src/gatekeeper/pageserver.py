@@ -21,17 +21,20 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import slips
 from .appwrites import AppWrites, WriteError
+from .eventstate import EventStateError
 from .pagedata import NotFound, PageData, PageDataError
 
 DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
-             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo"]
+             "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
+             "/api/event/suggest/<id>"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
-                   "/api/suggestions", "/api/demo/drafts", "/api/demo/runs"]
+                   "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
+                   "/api/event/drafts", "/api/answers/drafts"]
 APP_DIR = Path(__file__).resolve().parent / "app"
-SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo")
+SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
              "app.js": "text/javascript", "bloom.js": "text/javascript",
              **{f"screen-{n}.js": "text/javascript" for n in SCREENS},
@@ -125,6 +128,12 @@ class Handler(BaseHTTPRequestHandler):
             return ("demo_draft", None)
         if path == "/api/demo/runs":
             return ("demo_run", None)
+        if path == "/api/event/suggest":
+            return ("event_suggest", None)
+        if path == "/api/event/drafts":
+            return ("event_draft", None)
+        if path == "/api/answers/drafts":
+            return ("answers_draft", None)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
@@ -184,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
         calls = {"make": lambda: w.make_draft(body), "admission": lambda: w.admission(body),
                  "suggest": lambda: w.make_suggestion(body),
                  "demo_draft": lambda: w.make_demo_draft(body), "demo_run": lambda: w.make_demo_run(body),
+                 "event_suggest": lambda: w.make_event_suggestion(body),
+                 "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])
@@ -214,6 +225,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/demo":
                 ideas = parse_qs(url.query).get("idea")
                 self._answer(lambda: self.server.writes.demo(ideas[0] if ideas else None))
+            elif path == "/api/event":
+                ideas = parse_qs(url.query).get("idea")
+                self._json(200, data.event(ideas[0] if ideas else None, self.server.person,
+                                           self.server.writes.project))
+            elif path.startswith("/api/event/suggest/"):
+                self._answer(lambda: self.server.writes.get_event_suggestion(path[len("/api/event/suggest/"):]))
             elif path == "/api/passkey":
                 self._answer(self.server.writes.passkey_state)
             elif path == "/api/assistant":
@@ -229,6 +246,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(404, {"ok": False, "reason": "not found"})
         except NotFound as e:
             self._json(404, {"ok": False, "reason": str(e)})
+        except EventStateError as e:
+            self._json(e.status, {"ok": False, "reason": str(e)})
         except PageDataError as e:
             log(f"{self.command} {self.path} could not be answered: {e}")
             self._json(503, {"ok": False, "reason": f"the read-only server could not answer: {e}"})

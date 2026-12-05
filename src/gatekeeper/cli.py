@@ -9,12 +9,13 @@ import base64
 import getpass
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 
-from . import (actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
+from . import (kindsupgrade, actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
                passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
@@ -39,11 +40,32 @@ def default_key_path() -> Path:
 
 # ---- owner keys -----------------------------------------------------------------------
 
+def new_key_example(key_path: Path, name: str | None = None) -> str:
+    """A `--key` value that works for a second owner key: a folder of its own beside `key_path`,
+    named for the person (`new` when none is known), so its public key is not the old `owner.pub`.
+    The path is printed ready to paste (`~` for the home folder); nothing is made."""
+    folder = Path(os.path.abspath(key_path)).parent
+    base = name or "new"
+    candidate, n = base, 1
+    while True:
+        target = folder / candidate
+        if not (target / "owner.key").exists() and not (target / "owner.pub").exists() and not target.is_file():
+            break
+        n += 1
+        candidate = f"{base}-{n}"
+    example = target / "owner.key"
+    try:
+        return "~/" + shlex.quote(example.relative_to(Path.home()).as_posix())
+    except ValueError:
+        return shlex.quote(str(example))
+
+
 def _check_owner_key_free(key_path: Path) -> Path:
     pub_path = key_path.parent / "owner.pub"
     if key_path.exists() or pub_path.exists():
-        raise CliError(f"{key_path if key_path.exists() else pub_path} already exists; "
-                       "not overwriting")
+        raise CliError(f"{key_path if key_path.exists() else pub_path} already exists; not overwriting. "
+                       "A new owner key needs a folder of its own, because its public key is always saved as "
+                       f"owner.pub beside it. For example: --key {new_key_example(key_path)}. Nothing was made or changed.")
     return pub_path
 
 
@@ -382,6 +404,9 @@ def cmd_status(args) -> int:
     print(f"kinds: {copy.kinds.name}, {len(copy.kinds.fields)} kinds "
           f"({', '.join(sorted(copy.kinds.fields))}), {len(copy.kinds.links)} links"
           + ("; records only added" if copy.kinds.add_only else ""))
+    print(f"kinds upgrades in force: {copy.upgrades}"
+          + (f" (made with kinds {copy.born.sha256[:12]}, in force {copy.kinds.sha256[:12]})"
+             if copy.upgrades else ""))
     try:
         kinds, links, layer_items, layer_links = _graph_counts(copy.graph_dir)
     except Exception as e:
@@ -577,6 +602,58 @@ def cmd_settle(args) -> int:
     print(json.dumps(out.to_dict()), flush=True)
     if out.outcome != "accepted":
         raise CliError(f"not settled: {out.headline}: {out.reason}")
+    return 0
+
+
+def read_newer_kinds(copy: Copy, path) -> tuple[bytes, "kinds_mod.Kinds"] | None:
+    """The newer kinds file at `path` and its kinds, checked to only add to the copy's kinds in
+    force; None when the kinds in force already are, once were or hold everything in it; a
+    CliError with the plain reason (which kind, link or field) if it cannot be taken."""
+    p = Path(path)
+    try:
+        data = p.read_bytes()
+    except OSError as e:
+        raise CliError(f"{p}: cannot read the kinds file ({e.strerror})") from None
+    try:
+        new = kindsupgrade.read(data, str(p))
+    except kindsupgrade.UpgradeError as e:
+        raise CliError(str(e)) from None
+    if new.sha256 in copy.kinds_history:
+        return None
+    if wrong := kindsupgrade.problems(copy.kinds, new):
+        if kindsupgrade.held(copy.kinds, new):
+            return None
+        raise CliError(f"{p.name} cannot be taken as an upgrade of {copy.name}'s kinds, since it "
+                       "does more than add: " + "; ".join(wrong))
+    return data, new
+
+
+def cmd_kinds_upgrade(args) -> int:
+    copy = Copy.open(args.dir)
+    found = read_newer_kinds(copy, args.kinds)
+    if found is None:
+        print(f"The kinds in force in {copy.name} already hold everything {Path(args.kinds).name} has: "
+              "already in force, nothing to upgrade.")
+        return 0
+    data, new = found
+    print(f"{Path(args.kinds).name} only adds to the kinds of {copy.name}:")
+    for line in kindsupgrade.additions(copy.kinds, new):
+        print(f"  {line}")
+    try:
+        gk = _open_gatekeeper(args.dir, lock_attempts=4)
+    except GatekeeperError as e:
+        if "another gatekeeper" in str(e):
+            raise CliError(f"{args.dir} is in use by a running up, serve or another gatekeeper; "
+                           "stop it, then upgrade again") from None
+        raise
+    with gk:
+        private = _load_owner_key(Path(args.key) if args.key else default_key_path())
+        out = gk.upgrade_kinds(data, private)
+    print(json.dumps(out.to_dict()), flush=True)
+    if out.outcome != "accepted":
+        raise CliError(f"kinds not upgraded: {out.headline}: {out.reason}")
+    print(f"upgraded: record {out.seq} signed with the owner key; run sync so the other "
+          "copies take it")
     return 0
 
 
@@ -822,6 +899,62 @@ def cmd_demo(args) -> int:
         print("Cypher of each graph read (a read with the same parameters runs once; the one-link reads run again on what they just found):")
         for q in (cut or state)["queries"]:
             print(f"-- {q['name']} (ran {q['times']} {'time' if q['times'] == 1 else 'times'})")
+            print(q["cypher"])
+        print(f"Graph reads run in all: {state['reads']}.")
+        print("Other sources, not read from the graph: " + "; ".join(state["other_sources"]) + ".")
+    return 0
+
+
+def cmd_event(args) -> int:
+    """Read-only, as `demo` is: an embedded read-only connection and the copy's change log; takes no
+    lock, so it works while `up` runs. Prints what `GET /api/event` answers, with `--show-query` the
+    Cypher of each read."""
+    from . import eventstate, demostate
+    copy = Copy.open(args.dir)
+    if "Event" not in copy.kinds.fields:
+        print(f"No event is signed: {copy.name}'s kinds have no Event, so it cannot hold one.")
+        return 0
+    import relate
+    conn = _open_read_only(copy)
+    try:
+        try:
+            state = eventstate.event_state(demostate.Reader(conn), copy.changes_path, idea=args.idea,
+                                           now=demostate.utcnow())
+        except demostate.DemoStateError as e:
+            raise CliError(str(e)) from None
+        except (RecordError, OSError, UnicodeError) as e:
+            raise CliError(f"cannot read the change log of {copy.name}: "
+                           f"{e.strerror or e if isinstance(e, OSError) else e}") from None
+        except relate.Error as e:
+            raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                           "is something else using it?") from None
+        except Exception as e:  # a bug in the read, not something the user can fix: show it as one
+            raise CliError(f"the event read failed on a bug, not on the copy ({type(e).__name__}: {e})") from None
+    finally:
+        conn.close()
+    ev = state["event"]
+    if ev is None:
+        print("No event is signed.")
+    else:
+        print(f"{ev['name']} ({ev['id']}, signed by {ev['signed_by']} at {_when(ev['at'])})")
+        print(state["clock"]["line"])
+        print(f"Scoring lines ({len(state['lines'])}):")
+        for ln in state["lines"]:
+            by = ", ".join(f"{p['title']} ({p['id']})" for p in ln["answered_by"])
+            print(f"  {ln['points']} points, {ln['name']}: " + (by if by else eventstate.NOTHING_ANSWERS))
+            for n in ln["not_counting"]:
+                print(f"    does not count: {n['title']} ({n['id']}): {n['why']}")
+        print(f"Required items ({len(state['items'])}):")
+        for it in state["items"]:
+            by = ", ".join(f"step {s['title']!r} ({s['id']}) [{s['state'] or 'no demo state'}]"
+                           for s in it["shown_by"])
+            print(f"  {it['words']}: " + (by if by else eventstate.NOTHING_SHOWS))
+            for n in it["not_counting"]:
+                print(f"    does not count: step {n['title']!r} ({n['id']}): {n['why']}")
+    if args.show_query:
+        print("Cypher of each graph read (a read with the same parameters runs once):")
+        for q in state["queries"]:
+            print(f"-- {q['what']} (ran {q['times']} {'time' if q['times'] == 1 else 'times'})")
             print(q["cypher"])
         print(f"Graph reads run in all: {state['reads']}.")
         print("Other sources, not read from the graph: " + "; ".join(state["other_sources"]) + ".")
@@ -1163,6 +1296,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="the copy whose value wins")
     sp.add_argument("--key", help="the owner's private key (default as owner-init)")
 
+    sp = add("kinds-upgrade", cmd_kinds_upgrade,
+             "the owner puts a newer kinds file in force, if it only adds to the kinds in force")
+    sp.add_argument("dir")
+    sp.add_argument("--kinds", required=True, metavar="PATH", help="the newer kinds file")
+    sp.add_argument("--key", help="the owner's private key (default as owner-init)")
+
     sp = add("compare", cmd_compare,
              "are two copies' graphs identical? (exit 0 if so, 1 if not)")
     sp.add_argument("dir1", metavar="DIR1")
@@ -1214,6 +1353,13 @@ def build_parser() -> argparse.ArgumentParser:
                     help="part ids or titles a draft would drop: which steps that would break")
     sp.add_argument("--project", metavar="FOLDER",
                     help="the repo's main working folder: also compare recorded files' modification times")
+    sp.add_argument("--show-query", action="store_true",
+                    help="also print the Cypher of each graph read and name the other sources")
+
+    sp = add("event", cmd_event,
+             "the event's deadline, which scoring lines something answers and which required items a step shows")
+    sp.add_argument("dir")
+    sp.add_argument("--idea", metavar="ID", help="the idea (not needed when the copy has only one)")
     sp.add_argument("--show-query", action="store_true",
                     help="also print the Cypher of each graph read and name the other sources")
 
