@@ -80,6 +80,18 @@ test('home choice', () => {
   assert.deepEqual(lib.chooseHome([a, b], '/b/copy'), { kind: 'one', home: b });
 });
 
+test('a copy appeared', () => {
+  assert.equal(lib.copyAppeared([]), false);
+  assert.equal(lib.copyAppeared(null), false);
+  assert.equal(lib.copyAppeared({}), false);
+  assert.equal(lib.copyAppeared([{ copy_dir: '/a/copy' }]), true);
+});
+
+test('the no-copy page’s lines: GitHub forms only when signed in', () => {
+  assert.deepEqual(lib.noCopyCommands('maya-gh'), { owner: '~/Relate/start --github maya-gh', teammate: '~/Relate/join CODE --github maya-gh --person NAME' });
+  for (const none of [null, undefined, '']) assert.deepEqual(lib.noCopyCommands(none), { owner: '~/Relate/start', teammate: '~/Relate/join CODE' });
+});
+
 test('title, data folder, product name', () => {
   assert.equal(lib.windowTitle('x', '/p/my-team'), 'x — my-team');
   assert.equal(lib.windowTitle('x', null), 'x');
