@@ -18,7 +18,8 @@
 
   function fresh() {
     return { ans: null, watch: null, seeOpen: false, scrolled: null, jc: null,
-      crew: { confirm: false, busy: false, foot: null, edit: {} } };   // the crew panel: the one confirmation, a call running, a plain line, rule overrides typed
+      crew: { confirm: false, busy: false, foot: null, edit: {} },
+      share: { ask: null, busy: false, foot: {} } };   // a kept note's one confirmation (its id), a share running, a refusal's plain reason by note id   // the crew panel: the one confirmation, a call running, a plain line, rule overrides typed
   }
 
   // ---- small helpers ----
@@ -88,12 +89,27 @@
     }).join('');
   }
 
+  function localHtml(n) {   // a note kept on this laptop because it names people: the mark and the one way to share it
+    if (!n.local) return '';
+    var sh = S.share, id = esc(n.id), foot = sh.foot[n.id];
+    var h = '<div class="rs-local"><div class="rs-lmark">Kept on this laptop: names people. The team does not see it.</div>';
+    if (sh.ask === n.id) {
+      h += '<div class="rs-lask">This note names people. Share it with everyone on the team?</div><div class="rs-lbtns">' +
+        '<span class="btn pri' + (sh.busy ? ' off' : '') + '" data-rs="share-go" data-note="' + id + '">Share</span>' +
+        '<span class="btn' + (sh.busy ? ' off' : '') + '" data-rs="share-cancel">Cancel</span></div>';
+    } else {
+      h += '<div class="rs-lbtns"><span class="btn' + (sh.busy ? ' off' : '') + '" data-rs="share-ask" data-note="' + id + '">Share with the team</span></div>';
+    }
+    if (foot) h += '<div class="rs-lfoot rs-flag"><span class="dot hollow attn"></span><span>' + esc(foot) + '</span></div>';
+    return h + '</div>';
+  }
+
   function cardHtml(n, hit) {
     return '<div class="rs-card' + (hit ? ' rs-hit' : '') + '" id="rs-n-' + esc(n.id) + '" data-note="' + esc(n.id) + '">' +
       '<div class="rs-title">' + esc(n.title) + '</div>' +
       '<div class="rs-sum">' + esc(n.summary) + '</div>' + sourceHtml(n) +
       '<div class="rs-by s12 t3">' + addedBy(n) + '</div>' +
-      linksHtml(n) + citedHtml(n) + flagsHtml(n) + '</div>';
+      localHtml(n) + linksHtml(n) + citedHtml(n) + flagsHtml(n) + '</div>';
   }
 
   function seeHtml(queries) {
@@ -350,6 +366,19 @@
     }, function () { if (S) c.foot = { text: 'The server could not be reached.', bad: true }; })
       .then(function () { if (S) { c.busy = false; App.redraw(); } });
   }
+  function shareNote(id) {
+    var sh = S && S.share;
+    if (!sh || sh.busy || sh.ask !== id) return;
+    sh.busy = true; delete sh.foot[id];
+    App.redraw();
+    App.post('/api/research/share', { note: id }).then(function (r) {
+      if (!S) return;
+      sh.ask = null;
+      if (r.status === 200 || r.status === 201) refreshNow();
+      else sh.foot[id] = why(r, 'The note was not shared');
+    }, function () { if (S) { sh.ask = null; sh.foot[id] = 'The server could not be reached.'; } })
+      .then(function () { if (S) { sh.busy = false; App.redraw(); } });
+  }
   function stopRun() {
     var c = S && S.crew;
     if (!c || c.busy) return;
@@ -402,6 +431,9 @@
     else if (a === 'crew-cancel') { S.crew.confirm = false; App.redraw(); }
     else if (a === 'crew-go') startRun();
     else if (a === 'crew-stop') stopRun();
+    else if (a === 'share-ask') { S.share.ask = n.getAttribute('data-note'); delete S.share.foot[S.share.ask]; App.redraw(); }
+    else if (a === 'share-cancel') { S.share.ask = null; App.redraw(); }
+    else if (a === 'share-go') shareNote(n.getAttribute('data-note'));
   }
   function onInput(e) {   // a stop rule typed over its default; only what differs from the default is sent
     if (S && S.jc.input(e)) return;

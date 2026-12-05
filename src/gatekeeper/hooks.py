@@ -1037,7 +1037,8 @@ def perform_note(run: Run, sub: str, ns) -> list[str]:
                 raise HooksError("the text file is outside this working folder, so no note was recorded; "
                                  "save the text inside the folder and name it there")
         return research.note(run.copy, title=ns.title, summary=ns.summary, address=ns.address,
-                             text_file=ns.text_file, read=ns.read, replaces=ns.replaces, run=ns.run, **common)
+                             text_file=ns.text_file, read=ns.read, replaces=ns.replaces, run=ns.run,
+                             about_people=ns.about_people, **common)
     except research.ResearchError as e:
         raise HooksError(str(e)) from None
 
