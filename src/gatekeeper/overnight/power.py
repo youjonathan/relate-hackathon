@@ -177,7 +177,7 @@ def _pmset_time(line: str) -> datetime | None:
         return None
 
 
-def sleep_report(run: RunPaths, now: datetime | None = None) -> dict:
+def sleep_report(run: RunPaths, now: datetime | None = None, end: datetime | None = None) -> dict:
     """Returns {"last_heartbeat", "gaps": [{"from","to","seconds","kind": "slept"|"stopped"|"restarted"}],
     "restarted": bool, "pmset": [str]} from the heartbeat file and `pmset -g log`.
 
@@ -186,8 +186,10 @@ def sleep_report(run: RunPaths, now: datetime | None = None) -> dict:
     "stopped". A final gap runs from the last heartbeat to `now` when that is over 90 seconds: "restarted"
     when the boot time is later than the last heartbeat, else "stopped". That final gap cannot tell a
     stopped run from one still running with a late heartbeat; the summary decides with the run's process.
+    `end`, when given, is where the last gap is measured to instead of `now`: the time a run that ended
+    normally stopped, so reading the summary later is not a gap.
     `pmset` holds the log's Sleep, Wake and DarkWake lines that fall inside any gap."""
-    now = now or datetime.now(timezone.utc)
+    now = end or now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     beats = _read_heartbeats(run)
@@ -208,7 +210,7 @@ def sleep_report(run: RunPaths, now: datetime | None = None) -> dict:
             gaps.append({"from": _stamp(last), "to": _stamp(now), "seconds": int(wall), "kind": kind})
             spans.append((last, now))
     kept: list[str] = []
-    if spans:
+    if spans:  # the log is read only when there is a gap to explain
         slack = timedelta(seconds=1)
         for line in _pmset_log_lines():
             if not any(word in line for word in PMSET_WORDS):
@@ -216,7 +218,12 @@ def sleep_report(run: RunPaths, now: datetime | None = None) -> dict:
             if line[26:].lstrip().startswith("Assertions"):
                 continue  # assertion lines mention "Sleep" and "Wake" in their text
             when = _pmset_time(line)
-            if when is not None and any(s - slack <= when <= e + slack for s, e in spans):
-                kept.append(line.strip())
+            if when is None:
+                continue
+            for k, (s, e) in enumerate(spans):
+                if s - slack <= when <= e + slack:
+                    kept.append(line.strip())
+                    gaps[k].setdefault("pmset", []).append({"at": _stamp(when), "line": line.strip()})
+                    break
     return {"last_heartbeat": _stamp(last) if last else None, "gaps": gaps,
             "restarted": any(g["kind"] == "restarted" for g in gaps), "pmset": kept}

@@ -45,7 +45,10 @@ A detached `start` returns 0 as soon as the runner says it is alive; the run goe
 
 ## What a person must decide, and how code catches it
 A helper does not judge what needs a person; code catches it.
-- **Refused calls.** A Claude helper runs with a deny-list: pushing, remotes, `gh`, deploy and cloud commands, mail, `ssh` and `scp`, `sudo`, `security`, `open` and `osascript`, publishing a package, deleting outside its folder. A Codex helper runs in Codex's `workspace-write` sandbox with no network. Each refused call becomes a card.
+- **The sandbox.** A Claude helper runs inside Claude Code's own sandbox, passed with `--settings`: `sandbox.enabled`, `autoAllowBashIfSandboxed`, `allowUnsandboxedCommands` false and `failIfUnavailable` true. Its network reaches only `registry.npmjs.org`, `pypi.org` and `files.pythonhosted.org`, and the gatekeeper's Unix socket is allowed so its own `decide` and `say-back` work. It writes only in its worktree and `$TMPDIR`, and it cannot retry a command outside the sandbox. This is not yet proven with a real model: the real check (`check.py --real`) tries a push to a local bare remote and checks that it does not arrive.
+- **No git or GitHub login.** Helpers and the test command run with no git or GitHub login: no agent, no token, no credential helper and no ssh key. The test command still has the network. The deny list only turns plain forms into cards; the sandbox and the removed login are what stop a push.
+- **Refused calls.** A Claude helper runs with a deny-list: pushing, remotes, `gh`, deploy and cloud commands, mail, `ssh` and `scp`, `sudo`, `security`, `open` and `osascript`, publishing a package. A Codex helper runs in Codex's `workspace-write` sandbox with network access off. Each refused call becomes a card. Cards are read from the whole stream: a question asked mid-run, or a refused call of a helper the run stopped, still becomes a card.
+- **The stored token.** The run never commits a file that holds the stored Claude token. Such a file is left uncommitted in the helper's folder and becomes a card; the stamped stream shows `[token]` in its place.
 - **`NEEDS A PERSON:`.** A helper may end with one line `NEEDS A PERSON: <one question>` (its prompt carries the person-judgment review's list of fourteen in short). That can add a card and never removes one.
 - **Left-out lines.** Every Decided line of the type "left out" (something made smaller than asked) shows as a card at the top of the summary.
 - **Cards.** A card is a file in the run's folder: the part, one question, the evidence, which line of the list made it a person's, and the refused call if there was one. The same question on the same part is one card.
@@ -60,6 +63,14 @@ A part may have a list of things that must be true before its work counts as fin
 - **When an item fails.** A helper that finished with an item failed or not reported ends with the reason `checklist-failed`: its branch is not merged, the part is not tried again that night, and the log and the summary say which items failed and give the proof each line carried (cut to 160 characters). The verdict is in the helper's `record.json` as `done_when`.
 - **The merge rule.** Passing tests stays the rule for a merge. A part with no accepted list merges on its tests alone.
 
+## The runner
+- **Not started tonight.** A picked part that never starts is written under `not_started` in `run.json` with its reason.
+- **`stop`.** On a run whose process is gone, `stop` stops the helpers itself, commits their work and writes the summary.
+- **Claude readings.** Any "rejected" Claude reading stops the Claude helpers under either cap. A percent cap is refused at start when no Claude helper can start.
+- **Earlier runs.** Helpers stopped in an earlier run never block a part.
+- **Start line.** The start line prints the command's full path with `--project` and `--home`.
+- **Worktrees.** `remove_worktree` never prunes other worktrees' records.
+
 ## The cap
 - `--cap 80%` follows the Claude account's week as Claude Code reports it in its own `rate_limit_event` lines. Claude reports its week only past 75%, so a percent cap below 75% is refused at start with one line pointing to an hours cap (`6h`); until Claude reports, the summary says no reading came. Whether Claude reports at all under a stored token is shown by the real check (below).
 - `--cap 6h` counts helper-hours across Claude and Codex.
@@ -69,21 +80,28 @@ A part may have a list of things that must be true before its work counts as fin
 ## Codex unattended
 Codex runs a project's hooks only after a person trusts them in `/hooks`. Overnight no one is there, so the run passes `--dangerously-bypass-hook-trust` (and trusts the one folder inline) only after checking that the worktree's `.codex/hooks.json` holds exactly the kit's entries and `.relate-hook` exactly the launcher's text. If either differs, no Codex helper runs and one line says why. Codex plugins are off, since their hooks would be trusted too. Codex helpers start only with `--codex`.
 
+Codex helpers have four more rules. A helper that finishes a command or a file change before any task is recorded for its part is stopped as unclaimed. A worktree with any `.codex/config.toml` gets no Codex helper, because that file could undo the sandbox. When the Codex hooks check fails, Codex is off for the rest of the night and the part goes to Claude when it can. A start that is refused is shown in the summary as "did not start", with its reason.
+
 ## Power
 At start the run prints one line, "Closing the lid puts a Mac to sleep whatever caffeinate does." The summary does not repeat it.
 
-While the run lasts it keeps the Mac awake with `caffeinate`. On battery it prints one more line before it, "plugged in is safer overnight", and carries on; it never refuses to start. A heartbeat line every 30 seconds goes into the run's folder. If the laptop slept, restarted or died, the morning summary says so and says where each helper stopped (its last output line, its last commit, the files left uncommitted in its folder). Waking after the stop time starts nothing: the helpers are stopped and work in progress is committed.
+While the run lasts it keeps the Mac awake with `caffeinate`. On battery it prints one more line before it, "plugged in is safer overnight", and carries on; it never refuses to start. A heartbeat line every 30 seconds, written from its own thread so a long test command does not stop it, goes into the run's folder. A gap after the time a run ended is not counted; the Mac's log is read only when there is a gap. If the laptop slept, restarted or died, the morning summary says so, adds one line from the Mac's own log under a gap when one falls inside it ("the Mac's own log says it went to sleep at 02:14"), and says where each helper stopped (its last output line, its last commit, the files left uncommitted in its folder). Waking after the stop time starts nothing: the helpers are stopped and work in progress is committed.
 
 ## The morning summary
 `./all-nighter summary` prints, in plain words:
+- what waits for you, the cards, first the left-out ones, then the "done when" drafts to accept; this comes right after how the run ended;
 - what each helper did, its branch, and whether it merged (and the test result); for a part with a "done when" list, which items passed and which failed, with the proof given;
 - the branches that did not merge and why;
 - each helper's Decided lines, grouped by part. **To undo a part:** each part is one merge commit, so `git revert -m 1 <merge commit>` on `overnight/<run id>/merged` takes it out. Overturning a single Decided line is not built (`docs/decided.md`), and the summary says so. A copy made before the Decided kinds were added logs none, and the summary says that too;
-- what waits for you, the cards, first the left-out ones, then the "done when" drafts to accept;
+- the picked parts that never started, under "Not started tonight", each with its reason (the runner writes it under `not_started` in `run.json`; without one the reason is "it never came up"); a helper whose start was refused is listed as "did not start" with the reason, never as having worked on its part;
 - the demo check, read again (`docs/demo-check.md`): the steps whose state changed, and the steps to run again as your morning list. It never runs a demo step; "I ran it and it worked" is a person's signed record.
 
 ## The demo check
 The run reads the demo check, read-only, at the start and at the end and saves both in the run's folder. The summary compares them.
+
+## Test-only settings
+- `RELATE_OVERNIGHT_TICK`: seconds between the loop's rounds.
+- `RELATE_REAL_SESSION_TOKEN_SERVICE`: a made-up Keychain service name, so tests never read the real token.
 
 ## Where the files are
 One folder per run, `<kit home>/overnight/<run id>/` (the run id is the UTC start time):
@@ -95,7 +113,7 @@ One folder per run, `<kit home>/overnight/<run id>/` (the run id is the UTC star
 - The Agents screen in the app (start, watch, review and merge helpers from a screen).
 
 ## Tests and the check
-- Tests: `tests/test_overnight_seam.py`, `_plan`, `_claude`, `_codex`, `_power`, `_workspace`, `_merge`, `_usage`, `_cards`, `_summary`, `_run`, `_donewhen` and `_check`. They use temporary folders and homes and a stand-in `claude`; the Keychain is never read and no model is called.
+- Tests: `tests/test_overnight_seam.py`, `_plan`, `_claude`, `_codex`, `_power`, `_workspace`, `_merge`, `_usage`, `_cards`, `_summary`, `_run`, `_donewhen`, `_safety` and `_check`. They use temporary folders and homes and a stand-in `claude`; the Keychain is never read and no model is called.
 - The check: `.venv/bin/python tools/overnight-check/check.py ROOT` makes a throwaway world in a new empty folder ROOT and runs a short whole night (two small parts, a stop time 6 minutes away, the stand-in Claude), then prints one PASS or FAIL line for each thing it checks and a total (exit 1 on any FAIL). `--dry` prints every step and makes nothing; `--codex` adds Codex helpers (against a stand-in model unless `--real`); `--keep` removes nothing at the end. Its console is saved in `ROOT/check.txt`. See `tools/overnight-check/README.md`.
 - The real check: `--real` runs real Claude helpers under the token kept in the macOS login Keychain (`tools/real-session/claude_token.py`). It waits until a token is stored and costs model use; it is also what shows whether Claude reports its week under that token.
 

@@ -80,7 +80,7 @@ def stand_ins(monkeypatch):
     state = {"report": {"last_heartbeat": STOP, "gaps": [], "restarted": False, "pmset": []},
              "cards": [], "left_cards": [], "decided": {"copy": "c", "since": START, "count": 0, "left_out": 0,
                                                         "decided": [], "no_choices_logged": [], "note": ""}}
-    monkeypatch.setattr(power, "sleep_report", lambda run, now=None: state["report"])
+    monkeypatch.setattr(power, "sleep_report", lambda run, now=None, end=None: state["report"])
     monkeypatch.setattr(merge, "branch_state",
                         lambda wt: {"last_commit": "c0ffee1 tidy", "last_commit_at": "2026-12-05T15:30:00Z", "uncommitted": 2})
     monkeypatch.setattr(merge, "undo_line", lambda branch, commit: f"git revert -m 1 {commit}  (on {branch})")
@@ -335,7 +335,7 @@ def test_decided_show_on_a_real_copy_reads_into_the_summary(world, clock, tmp_pa
     scene(world, clock)
     world.close_all()
     run = make_run(tmp_path, copy=str(world.laptop))
-    for name, fn in (("sleep_report", lambda r, now=None: {"last_heartbeat": STOP, "gaps": [], "restarted": False, "pmset": []}),):
+    for name, fn in (("sleep_report", lambda r, now=None, end=None: {"last_heartbeat": STOP, "gaps": [], "restarted": False, "pmset": []}),):
         monkeypatch.setattr(power, name, fn)
     monkeypatch.setattr(cards, "load", lambda r: [])
     s = summary.build(run)
@@ -424,3 +424,76 @@ def test_a_drafted_list_gets_one_card_until_it_is_accepted(tmp_path, stand_ins):
     assert "  1. it loads" in text and "  2. it saves" in text
     donewhen.accept(home, "p-a")
     assert summary.build(run)["cards"] == []
+
+
+# ---- not started, refused starts, order, the end of the last gap -------------------------------------
+
+def test_picked_parts_with_no_helper_are_named_with_the_runners_reason_or_a_default(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    data = layout.read_json(run.run_json)
+    data["settings"]["parts"] = [CAL, REM, {"id": "p-x", "title": "Third"}]
+    data["not_started"] = {"p-rem": {"title": "Reminder texts", "reason": "the cap came first", "at": STOP}}
+    layout.write_json(run.run_json, data)
+    add_helper(run, 1, CAL)
+    s = summary.build(run)
+    assert [p["id"] for p in s["not_started"]] == ["p-rem", "p-x"]
+    text = summary.as_text(s)
+    assert "Not started tonight" in text
+    assert '- "Reminder texts": the cap came first.' in text
+    assert '- "Third": it never came up.' in text
+    assert '"Calendar view": it never' not in text
+
+
+def test_with_every_part_started_there_is_no_not_started_section(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    data = layout.read_json(run.run_json)
+    data["settings"]["parts"] = [CAL]
+    layout.write_json(run.run_json, data)
+    add_helper(run, 1, CAL)
+    assert "Not started tonight" not in summary.as_text(summary.build(run))
+
+
+def test_a_refused_start_is_said_as_did_not_start_never_worked_on(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, program="codex", end="claim-missing", pid=None,
+               claim_line="did not start: the hooks check failed")
+    add_helper(run, 2, REM, end="claim-missing", pid=None, claim_line="no login is stored")
+    s = summary.build(run)
+    text = summary.as_text(s)
+    assert 'Helper 1 (Codex) did not start: "Calendar view": the hooks check failed.' in text
+    assert 'Helper 2 (Claude Code) did not start: "Reminder texts": no login is stored.' in text
+    assert "worked on" not in text and s["not_merged"] == []
+
+
+def test_waiting_for_you_comes_before_what_got_done(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL)
+    stand_ins["cards"] = [{"id": "c1", "part": CAL, "n": 1, "question": "Send it?", "evidence": "", "call": "mail",
+                           "why_person": "sending", "source": "refused-call", "at": STOP}]
+    stand_ins["report"]["gaps"] = [{"from": "2026-12-05T10:00:00Z", "to": "2026-12-05T10:45:00Z",
+                                    "seconds": 2700, "kind": "slept"}]
+    text = summary.as_text(summary.build(run))
+    assert text.index("The run ended") < text.index("Waiting for you") < text.index("What got done")
+    assert text.index("Send it?") < text.index("What got done")
+
+
+def test_an_ended_run_is_measured_to_its_stop_and_a_live_one_to_now(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(power, "sleep_report", lambda run, now=None, end=None: seen.append((now, end)) or {})
+    monkeypatch.setattr(decided, "show", lambda copy, since=None: {"no_kinds": True})
+    monkeypatch.setattr(summary, "demo_snapshot", lambda kit, idea: {"steps": [], "note": ""})
+    summary.build(make_run(tmp_path))
+    assert seen[-1][0] is None and seen[-1][1] == layout.parse_utc(STOP)
+    summary.build(make_run(tmp_path / "b", stopped=False))
+    assert seen[-1][1] is None and seen[-1][0] is not None
+
+
+def test_a_gap_shows_one_line_from_the_macs_own_log(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    stand_ins["report"]["gaps"] = [{"from": "2026-12-05T10:00:00Z", "to": "2026-12-05T10:45:00Z", "seconds": 2700,
+                                    "kind": "slept", "pmset": [
+        {"at": "2026-12-05T10:14:00Z", "line": "2026-12-05 02:14:00 -0800 Sleep   Entering Sleep state"},
+        {"at": "2026-12-05T10:44:00Z", "line": "2026-12-05 02:44:00 -0800 Wake    Wake from Normal Sleep"}]}]
+    text = summary.as_text(summary.build(run))
+    assert f"  The Mac's own log says it went to sleep at {hhmm(10, 14)}." in text
+    assert text.count("own log") == 1

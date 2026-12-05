@@ -28,6 +28,8 @@ HELPER_ENDS = {
     "checklist-failed": "finished, but not every 'done when' item passed",
 }
 PROOF_CUT = 160
+NEVER_CAME_UP = "it never came up"
+DID_NOT_START = "did not start:"
 RUN_ENDS = {
     "cap": "the usage cap",
     "no-parts": "no parts were left",
@@ -297,7 +299,14 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
     else:
         ended_text = HELPER_ENDS.get(ended, f"ended ({ended})")
     paths = run.helper(int(n)) if isinstance(n, int) else None
+    refused = None
+    if not record.get("pid") and record.get("claim_line"):  # a start that was refused: nothing ever ran
+        refused = " ".join(str(record["claim_line"]).split())
+        if refused.lower().startswith(DID_NOT_START):
+            refused = refused[len(DID_NOT_START):].strip()
+        refused = refused or "no reason was given"
     return {
+        "did_not_start": refused,
         "n": n, "part": record.get("part") or {}, "program": record.get("program"),
         "program_name": PROGRAMS.get(record.get("program"), str(record.get("program") or "a helper")),
         "end_reason": ended, "ended_text": ended_text, "branch": branch,
@@ -424,6 +433,41 @@ def _ended_part(run_json: dict, report: dict) -> dict:
     return {"state": "died", "reason": None, "last_heartbeat": beat, "cause": cause, "text": text}
 
 
+def _not_started(run_json: dict, records: list[dict]) -> list[dict]:
+    """The picked parts that have no helper record, each with the reason the runner wrote under
+    `not_started` in run.json ("it never came up" when it wrote none)."""
+    settings = run_json.get("settings") or {}
+    given = run_json.get("not_started")
+    given = given if isinstance(given, dict) else {}
+    started = {(r.get("part") or {}).get("id") for r in records}
+    out = []
+    for part in settings.get("parts") or []:
+        if not isinstance(part, dict) or part.get("id") in started:
+            continue
+        note = given.get(part.get("id"))
+        note = note if isinstance(note, dict) else {}
+        out.append({"id": part.get("id"), "title": note.get("title") or part.get("title") or part.get("id"),
+                    "reason": " ".join(str(note.get("reason") or "").split()) or NEVER_CAME_UP,
+                    "at": note.get("at")})
+    return out
+
+
+def _pmset_support(gap: dict) -> str | None:
+    """One line from the Mac's own log for a gap: its first Sleep line, else its first line."""
+    found = [f for f in gap.get("pmset") or [] if isinstance(f, dict) and f.get("line")]
+    if not found:
+        return None
+    def kind(line: str) -> str:  # the log's own word for the line, after its time stamp
+        return line[26:].lstrip().split(" ", 1)[0]
+    pick = next((f for f in found if kind(f["line"]) == "Sleep"), found[0])
+    when = _local(pick.get("at"))
+    if not when:
+        return None
+    word = kind(pick["line"])
+    what = "went to sleep" if word == "Sleep" else "woke briefly" if word == "DarkWake" else "woke up"
+    return f"the Mac's own log says it {what} at {when}"
+
+
 def _gap_entries(report: dict) -> list[dict]:
     out = []
     for gap in report.get("gaps") or []:
@@ -436,7 +480,7 @@ def _gap_entries(report: dict) -> list[dict]:
             words += f" from {start}"
         span = _span(gap.get("seconds")) if gap.get("seconds") else ""
         out.append({"kind": kind, "from": gap.get("from"), "to": gap.get("to"), "seconds": gap.get("seconds"),
-                    "text": words + (f" ({span})." if span else ".")})
+                    "text": words + (f" ({span})." if span else "."), "support": _pmset_support(gap)})
     return out
 
 
@@ -449,7 +493,10 @@ def build(run: RunPaths) -> dict:
         raise layout.OvernightError(f"{run.root} has no readable run.json")
     settings = run_json.get("settings") or {}
     integration = run_json.get("integration_branch") or f"overnight/{run_json.get('id')}/merged"
-    report = power.sleep_report(run) or {}
+    if run_json.get("stopped_at"):  # a run that ended is measured to its end, not to when the summary is read
+        report = power.sleep_report(run, end=layout.parse_utc(run_json["stopped_at"])) or {}
+    else:
+        report = power.sleep_report(run, now=datetime.now(timezone.utc)) or {}
     merges = layout.read_jsonl(run.merges)
     records = []
     try:
@@ -463,7 +510,7 @@ def build(run: RunPaths) -> dict:
     records.sort(key=lambda r: (r.get("n") if isinstance(r.get("n"), int) else 10 ** 6))
     helpers = [_helper_entry(run, r, merges, integration, settings.get("test")) for r in records]
     not_merged = [{"n": h["n"], "part": h["part"], "branch": h["branch"], "reason": h["not_merged_reason"]}
-                  for h in helpers if h["branch"] and not h["merged"]]
+                  for h in helpers if h["branch"] and not h["merged"] and not h["did_not_start"]]
     dec = _decided_part(Path(run_json.get("copy") or "."), run_json.get("started_at"), helpers)
     waiting = _cards_part(run, dec) + _draft_cards(run_json, helpers, records)
     demo = _demo_part(run, run_json)
@@ -482,6 +529,7 @@ def build(run: RunPaths) -> dict:
         "ended": ended,
         "gaps": _gap_entries(report),
         "helpers": helpers,
+        "not_started": _not_started(run_json, records),
         "not_merged": not_merged,
         "decided": {k: v for k, v in dec.items() if k not in ("left_out", "parts_by_work")},
         "cards": waiting,
@@ -509,15 +557,31 @@ def as_text(summary: dict) -> str:
     when += f", stopped {run['stopped_local']}." if run.get("stopped_local") else "."
     out.append(f"Run {run.get('id')} on {run.get('project')}. {when}")
     out.append(summary.get("ended", {}).get("text", ""))
+    out += ["", "Waiting for you"]
+    if not summary.get("cards"):
+        out.append("- Nothing is waiting.")
+    for card in summary.get("cards", []):
+        part = (card.get("part") or {}).get("title") or (card.get("part") or {}).get("id") or "no part"
+        out.append(f"- {card.get('question')} (part: {part})")
+        if card.get("why_person"):
+            out.append(f"  Why it is yours: {card['why_person']}")
+        out += [f"  {k}. {item}" for k, item in enumerate(card.get("items") or [], 1)]
+
     if summary.get("gaps"):
         out += ["", "The laptop"]
-        out += [f"- {g['text']}" for g in summary["gaps"]]
+        for g in summary["gaps"]:
+            out.append(f"- {g['text']}")
+            if g.get("support"):
+                out.append(f"  {g['support'][0].upper()}{g['support'][1:]}.")
 
     out += ["", "What got done"]
     if not summary.get("helpers"):
         out.append("- No helper started.")
     for h in summary.get("helpers", []):
         part = h["part"].get("title") or h["part"].get("id") or "a part"
+        if h.get("did_not_start"):
+            out.append(f"- Helper {h['n']} ({h['program_name']}) {DID_NOT_START} \"{part}\": {h['did_not_start']}.")
+            continue
         head = f"- Helper {h['n']} ({h['program_name']}) worked on \"{part}\" and {h['ended_text']}."
         out.append(head)
         if h["branch"]:
@@ -551,6 +615,11 @@ def as_text(summary: dict) -> str:
             if bits:
                 out.append("  In its folder: " + "; ".join(bits) + ".")
 
+    if summary.get("not_started"):
+        out += ["", "Not started tonight"]
+        for p in summary["not_started"]:
+            out.append(f"- \"{p.get('title') or p.get('id')}\": {p['reason']}.")
+
     if summary.get("not_merged"):
         out += ["", "Branches not merged"]
         for b in summary["not_merged"]:
@@ -580,16 +649,6 @@ def as_text(summary: dict) -> str:
                     for w in dec["no_choices_logged"]]
         if dec.get("overturn_note"):
             out.append(dec["overturn_note"])
-
-    out += ["", "Waiting for you"]
-    if not summary.get("cards"):
-        out.append("- Nothing is waiting.")
-    for card in summary.get("cards", []):
-        part = (card.get("part") or {}).get("title") or (card.get("part") or {}).get("id") or "no part"
-        out.append(f"- {card.get('question')} (part: {part})")
-        if card.get("why_person"):
-            out.append(f"  Why it is yours: {card['why_person']}")
-        out += [f"  {k}. {item}" for k, item in enumerate(card.get("items") or [], 1)]
 
     demo = summary.get("demo", {})
     out += ["", "The demo check"]
