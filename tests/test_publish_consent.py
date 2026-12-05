@@ -1,21 +1,27 @@
 """Syncing the team's plan through a public repo is a person's choice, asked once (docs/sync.md "Git mode",
-docs/start.md, docs/join.md): `start --share git` and `join` look at whether a github.com repo is public (an
-unauthenticated GET of `/repos/OWNER/REPO`; 200 public, 404 private, anything else "cannot tell") before the
-bridge first starts, and only a typed yes carries on; a bridge that sees its repo turn public holds its own pushes.
+docs/start.md, docs/join.md): `start --share git` and `join` look, anonymously (`git ls-remote https://github.com/OWNER/REPO`
+with no token and no prompt), whether a github.com repo is public before the bridge first starts, and only a typed yes
+carries on; a bridge that sees its repo public, or has never been able to tell, holds its pushes.
 
-Nothing here calls GitHub: `RELATE_GITHUB_API` points at a stand-in on 127.0.0.1, and the "github.com" repo is a
-local bare repository that a `url.<path>.insteadOf` setting (the project's own git settings, which `start` hands to
-the bridge) answers for. Every process a test starts is stopped by its process id."""
+Nothing here calls GitHub: `RELATE_GITHUB_GIT` replaces `https://github.com` in the look with a stand-in web server on
+127.0.0.1 (it serves a real repository the dumb way when "public", asks for a login when "private", answers 500 when
+"unknown", and hangs when "hang"), and the "github.com" repo the plan is pushed to is a local bare repository that a
+`url.<path>.insteadOf` setting (the project's own git settings, which `start` hands to the bridge) or a fake ssh answers
+for. Every process a test starts is stopped by its process id."""
 
 import contextlib
+import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 from pathlib import Path
 
 import pytest
@@ -28,26 +34,56 @@ PUBLIC_URL = "https://github.com/team/pantry"
 GIT_ENV = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
 
 
-class StandIn:
-    """A stand-in for api.github.com on 127.0.0.1: answers every GET with `status`, and remembers what it was asked."""
+class Look:
+    """A stand-in for github.com's git side on 127.0.0.1: what an anonymous `git ls-remote` of /team/pantry is answered with."""
 
-    def __init__(self, status=200):
-        self.status, self.seen = status, []
+    def __init__(self, mode="public"):
+        self.mode, self.seen = mode, []
+        self.repo = Path(tempfile.mkdtemp(prefix="look-", dir="/tmp")) / "pantry.git"
+        rgit("init", "--bare", "-q", str(self.repo))
+        tree = rgit("mktree", cwd=self.repo).stdout.strip() if False else subprocess.run(
+            ["git", "mktree"], cwd=self.repo, env=GIT_ENV, input="", capture_output=True, text=True, check=True).stdout.strip()
+        commit = subprocess.run(["git", "commit-tree", tree, "-m", "x"], cwd=self.repo, env=dict(
+            GIT_ENV, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"),
+            capture_output=True, text=True, check=True).stdout.strip()
+        rgit("update-ref", "refs/heads/master", commit, cwd=self.repo)
+        rgit("symbolic-ref", "HEAD", "refs/heads/master", cwd=self.repo)
+        rgit("update-server-info", cwd=self.repo)
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                outer.seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
-                body = b"{}"
-                self.send_response(outer.status)
-                self.send_header("Content-Length", str(len(body)))
+                outer.seen.append({k.lower(): v for k, v in self.headers.items()})
+                mode = outer.mode
+                path = urlsplit(self.path).path
+                if mode == "hang":
+                    time.sleep(30)
+                    return
+                if mode == "unknown":
+                    self.send_response(500)
+                elif mode == "private" or not path.startswith("/team/pantry/"):
+                    self.send_response(401 if mode == "private" else 404)
+                    if mode == "private":
+                        self.send_header("WWW-Authenticate", 'Basic realm="github"')
+                else:
+                    f = outer.repo / path[len("/team/pantry/"):]
+                    if f.is_file():
+                        data = f.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/plain")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                        return
+                    self.send_response(404)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
-                self.wfile.write(body)
 
             def log_message(self, *args):
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
         assert self.server.server_address[1] != 8770
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -58,11 +94,12 @@ class StandIn:
     def close(self):
         self.server.shutdown()
         self.server.server_close()
+        shutil.rmtree(self.repo.parent, ignore_errors=True)
 
 
 @pytest.fixture
 def api():
-    s = StandIn()
+    s = Look()
     try:
         yield s
     finally:
@@ -83,7 +120,7 @@ class Net:
         priv, pub = keys.generate_keypair()
         self.pub = self.tmp / "owner.pub"
         keys.save_public_key(pub, self.pub)
-        self.env = dict(GIT_ENV, RELATE_GITHUB_API=api.url)
+        self.env = dict(GIT_ENV, RELATE_GITHUB_GIT=api.url)
 
     def laptop(self, copy):
         d = self.tmp / f"laptop-{copy}"
@@ -158,8 +195,7 @@ def test_a_repo_seen_public_with_no_kept_answer_is_not_pushed_to_but_other_copie
     assert st["pushes"] == 0 and st["repo_visibility"] == "public" and "run ~/Relate/start" in st["publish_blocked"]
     assert "now public" in st["last_error"] and st["publish_blocked_rounds"] == 1
     assert any("now public" in w and "~/Relate/start" in w for w in net.warnings(a))
-    assert api.seen and api.seen[0][0] == "/repos/team/pantry"
-    assert all("authorization" not in h and "cookie" not in h for _p, h in api.seen)   # never a token
+    assert api.seen and all("authorization" not in h and "cookie" not in h for h in api.seen)   # an anonymous look: never a token
 
 
 def test_the_kept_yes_for_a_public_repo_lets_it_push_and_the_state_says_nothing_is_held(net, api):
@@ -181,7 +217,7 @@ def test_an_answer_for_another_address_or_with_loose_permissions_or_a_no_does_no
 
 
 def test_a_private_repo_is_pushed_to_with_no_answer(net, api):
-    api.status = 404
+    api.mode = "private"
     a = net.laptop("alpha")
     (a["shared"] / "alpha.jsonl").write_text("a1\n")
     r = net.once(a)
@@ -189,12 +225,44 @@ def test_a_private_repo_is_pushed_to_with_no_answer(net, api):
     assert net.branch("alpha") and net.state(a)["repo_visibility"] == "private"
 
 
-def test_when_it_cannot_tell_the_bridge_does_not_hold_the_push(net, api):
-    api.status = 500
+def test_a_bridge_that_has_never_had_a_good_look_does_not_push_to_a_github_repo_and_says_so_every_round(net, api):
+    api.mode = "unknown"
     a = net.laptop("alpha")
     (a["shared"] / "alpha.jsonl").write_text("a1\n")
-    assert net.once(a).returncode == 0
-    assert net.branch("alpha") and net.state(a)["repo_visibility"] == "unknown"
+    for _ in range(2):
+        r = net.once(a)
+        assert r.returncode == 1 and "cannot yet tell whether" in r.stderr
+    assert net.branch("alpha") is None
+    st = net.state(a)
+    assert st["repo_visibility"] == "unknown" and st["repo_last_good_look"] is None and st["publish_blocked_rounds"] == 1   # counted per run
+    assert len([w for w in net.warnings(a) if "cannot yet tell" in w]) == 2
+    net.agree(a, seen="unknown")   # a person was asked, said it could not tell, and agreed
+    assert net.once(a).returncode == 0 and net.branch("alpha")
+
+
+def test_a_look_that_cannot_tell_after_a_private_one_keeps_pushing(net, api):
+    api.mode = "private"
+    a = net.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("a1\n")
+    with net.running(a):
+        first = wait_for(lambda: net.branch("alpha"), "alpha's first push", timeout=60)
+        api.mode = "unknown"
+        wait_for(lambda: net.state(a).get("repo_visibility") == "unknown", "the failed look", timeout=60)
+        (a["shared"] / "alpha.jsonl").write_text("a1\na2\n")
+        wait_for(lambda: net.branch("alpha") != first, "a push after a failed look", timeout=60)
+        assert net.state(a)["publish_blocked"] is None and net.state(a)["repo_last_good_look"] == "private"
+
+
+def test_a_look_that_cannot_tell_after_a_public_one_keeps_holding(net, api):
+    a = net.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("a1\n")
+    with net.running(a):
+        wait_for(lambda: "now public" in (net.state(a)["publish_blocked"] or ""), "the public look to hold the bridge", timeout=60)
+        api.mode = "unknown"
+        wait_for(lambda: net.state(a)["repo_visibility"] == "unknown", "the failed look", timeout=60)
+        rounds = net.state(a)["publish_blocked_rounds"]
+        wait_for(lambda: net.state(a)["publish_blocked_rounds"] > rounds, "another held round", timeout=60)
+        assert "now public" in net.state(a)["publish_blocked"] and net.branch("alpha") is None
 
 
 def test_an_address_off_github_is_never_looked_up(net, api):
@@ -208,12 +276,12 @@ def test_an_address_off_github_is_never_looked_up(net, api):
 
 
 def test_a_repo_that_turns_public_while_the_bridge_runs_stops_its_pushes_and_resumes_after_the_person_confirms(net, api):
-    api.status = 404   # private at first: pushed with no answer
+    api.mode = "private"   # private at first: pushed with no answer
     a, b = net.laptop("alpha"), net.laptop("beta")
     (a["shared"] / "alpha.jsonl").write_text("a1\n")
     with net.running(a):
         first = wait_for(lambda: net.branch("alpha"), "alpha's first push", timeout=60)
-        api.status = 200   # the repo is made public
+        api.mode = "public"   # the repo is made public
         wait_for(lambda: (net.state(a)["publish_blocked"] or None), "the bridge to notice", timeout=60)
         (a["shared"] / "alpha.jsonl").write_text("a1\na2\n")   # a new record while held
         (b["shared"] / "beta.jsonl").write_text("b1\n")
@@ -251,7 +319,7 @@ def ask_log(monkeypatch):
 
 
 def seen_as(monkeypatch, seen):
-    monkeypatch.setattr(start, "repo_visibility", lambda url: seen)
+    monkeypatch.setattr(start, "repo_visibility", lambda url, also=(): seen)
 
 
 @pytest.mark.parametrize("typed", ["yes", "y", "YES"])
@@ -265,7 +333,8 @@ def test_a_public_repo_names_what_becomes_readable_and_a_typed_yes_carries_on_an
                  "the demo steps and runs, the event, the research notes", "permission slips with their GitHub logins and key fingerprints"):
         assert part in flat
     assert len(ask_log["asked"]) == 1
-    assert answer["repo"] == PUBLIC_URL and answer["seen"] == "public" and answer["agreed_public"] is True and answer["at"]
+    assert answer["repo"] == PUBLIC_URL and answer["github"] == "team/pantry"
+    assert answer["seen"] == "public" and answer["agreed_public"] is True and answer["at"]
     assert start.publish_step(PUBLIC_URL, answer) == answer and len(ask_log["asked"]) == 1   # not asked again
 
 
@@ -289,17 +358,24 @@ def test_a_repo_it_cannot_tell_is_asked_the_same_question_saying_so(monkeypatch,
         start.publish_step(PUBLIC_URL, None)
 
 
-def test_a_private_repo_is_not_asked_and_one_that_turned_public_is_asked_at_the_next_start(monkeypatch, ask_log):
+def test_a_private_look_asks_nothing_but_public_or_cannot_tell_or_a_held_bridge_always_asks_again(monkeypatch, ask_log):
     seen_as(monkeypatch, "private")
     kept = start.publish_step(PUBLIC_URL, None)
     assert ask_log["asked"] == [] and kept["seen"] == "private" and kept["agreed_public"] is False
     assert start.publish_step(PUBLIC_URL, kept) == kept   # nothing changes while it stays private
+    for seen, blocked in (("public", False), ("unknown", False), ("private", True), ("unknown", True), ("public", True)):
+        seen_as(monkeypatch, seen)
+        ask_log["answers"].append("no")
+        before = len(ask_log["asked"])
+        with pytest.raises(start.StartError):
+            start.publish_step(PUBLIC_URL, kept, blocked)   # kept does not agree to a public repo: asked, whatever was seen before
+        assert len(ask_log["asked"]) == before + 1, (seen, blocked)
     seen_as(monkeypatch, "public")
     ask_log["answers"].append("yes")
-    now = start.publish_step(PUBLIC_URL, kept)
-    assert len(ask_log["asked"]) == 1 and now["agreed_public"] is True and now["seen"] == "public"
-    seen_as(monkeypatch, "unknown")   # cannot tell, with an answer already kept for this repo: not asked at every restart
-    assert start.publish_step(PUBLIC_URL, kept) == kept and len(ask_log["asked"]) == 1
+    now = start.publish_step(PUBLIC_URL, kept, True)
+    assert now["agreed_public"] is True
+    seen_as(monkeypatch, "unknown")   # a kept yes is not asked again, even while blocked
+    assert start.publish_step(PUBLIC_URL, now, True) == now
 
 
 def test_an_answer_kept_for_another_repo_does_not_count(monkeypatch, ask_log):
@@ -310,27 +386,94 @@ def test_an_answer_kept_for_another_repo_does_not_count(monkeypatch, ask_log):
         start.publish_step(PUBLIC_URL, other)
 
 
-def test_off_github_nothing_is_checked_and_it_is_said_once(monkeypatch, ask_log):
-    monkeypatch.setattr(start, "repo_visibility", start.repo_visibility)   # the real one: a local path is not on github.com
-    first = start.publish_step("file:///tmp/some/repo.git", None)
+def test_off_github_nothing_is_checked_and_it_is_said_once(ask_log):
+    first = start.publish_step("file:///tmp/some/repo.git", None)   # the real look: a local path is not on github.com
     assert ask_log["asked"] == [] and first["seen"] == "not-github" and first["agreed_public"] is False
     assert len(ask_log["said"]) == 1 and "not on github.com" in ask_log["said"][0]
+    assert "insteadOf" in ask_log["said"][0]   # a rewrite setting can send pushes elsewhere than the address looked at
     assert start.publish_step("file:///tmp/some/repo.git", first) == first and len(ask_log["said"]) == 1
 
 
-@pytest.mark.parametrize("status,seen", [(200, "public"), (404, "private"), (403, "unknown"), (500, "unknown")])
-def test_the_visibility_look_is_an_unauthenticated_get_and_only_200_is_public(monkeypatch, api, status, seen):
-    api.status = status
-    monkeypatch.setenv("RELATE_GITHUB_API", api.url)
+@pytest.mark.parametrize("address", [
+    "https://github.com/team/pantry", "https://github.com/team/pantry.git", "https://github.com/team/pantry/",
+    "HTTPS://GitHub.COM/team/pantry", "https://user@github.com/team/pantry.git", "https://github.com:443/team/pantry.git",
+    "http://github.com/team/pantry", "https://www.github.com/team/pantry", "git@github.com:team/pantry.git",
+    "git@GitHub.com:team/pantry", "github.com:team/pantry.git", "ssh://git@github.com/team/pantry.git",
+    "ssh://git@github.com:22/team/pantry.git", "git+ssh://git@github.com/team/pantry.git", "ssh://git@ssh.github.com:443/team/pantry.git",
+    "git://github.com/team/pantry.git"])
+def test_every_spelling_of_a_github_address_is_recognised(address):
+    assert start.github_slug(address) == "team/pantry"
+
+
+@pytest.mark.parametrize("address", [
+    "file:///tmp/team/pantry.git", "/tmp/team/pantry.git", "https://gitlab.com/team/pantry", "https://github.com.evil.example/team/pantry",
+    "git@notgithub.com:team/pantry.git", "https://github.com/team", "https://github.com/team/pantry/extra", "", "relative/path"])
+def test_other_addresses_are_not_github(address, monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")   # an ssh alias would be asked of ssh -G: no alias here is github.com
+    assert start.github_slug(address) is None
+
+
+@pytest.fixture
+def fake_ssh(tmp_path, monkeypatch):
+    """A first `ssh` on the PATH whose `-G` answers as a ~/.ssh/config would: the host `work-gh` is github.com."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    ssh = bin_ / "ssh"
+    ssh.write_text('#!/bin/sh\nfor last; do :; done\n'
+                   'if [ "$last" = work-gh ]; then echo "hostname GitHub.com"; else echo "hostname $last"; fi\n')
+    ssh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
+
+
+@pytest.mark.parametrize("address", ["git@work-gh:team/pantry.git", "ssh://git@work-gh/team/pantry.git", "work-gh:team/pantry"])
+def test_an_ssh_alias_that_ssh_dash_G_resolves_to_github_com_is_github(fake_ssh, address):
+    assert start.github_slug(address) == "team/pantry"
+    assert start.github_slug("git@elsewhere:team/pantry.git") is None
+    assert start.github_slug("https://work-gh/team/pantry") is None   # only an ssh or scp host is resolved this way
+
+
+def test_a_joiner_who_answered_yes_to_a_different_host_is_still_asked_about_the_codes_github_address(monkeypatch, ask_log):
+    seen = []
+    monkeypatch.setattr(start, "bridge_module", lambda: type("B", (), {
+        "github_repo": staticmethod(lambda u: "team/pantry" if "github.com" in u else None),
+        "repo_visibility": staticmethod(lambda slug: seen.append(slug) or "public")})())
+    ask_log["answers"].append("yes")
+    answer = start.publish_step("git@work-alias:team/pantry.git", None, also=("https://github.com/team/pantry.git",))
+    assert seen == ["team/pantry"] and len(ask_log["asked"]) == 1 and answer["github"] == "team/pantry"
+    assert answer["repo"] == "git@work-alias:team/pantry.git"
+
+
+@pytest.mark.parametrize("mode,seen", [("public", "public"), ("private", "private"), ("unknown", "unknown")])
+def test_the_look_is_an_anonymous_git_ls_remote_and_only_an_answer_is_public(monkeypatch, api, mode, seen):
+    api.mode = mode
+    monkeypatch.setenv("RELATE_GITHUB_GIT", api.url)
     for address in (PUBLIC_URL, "git@github.com:team/pantry.git", "https://github.com/team/pantry.git"):
         assert start.repo_visibility(address) == seen
-    assert {p for p, _h in api.seen} == {"/repos/team/pantry"}
-    assert all("authorization" not in h for _p, h in api.seen)
+    assert api.seen and all("authorization" not in h and "cookie" not in h for h in api.seen)   # no token, ever
 
 
-def test_no_answer_from_the_network_is_cannot_tell(monkeypatch):
-    monkeypatch.setenv("RELATE_GITHUB_API", "http://127.0.0.1:9")   # nothing listens on the discard port
+def test_a_refused_connection_and_a_time_out_are_cannot_tell(monkeypatch, api):
+    monkeypatch.setenv("RELATE_GITHUB_GIT", "http://127.0.0.1:9")   # nothing listens on the discard port
     assert start.repo_visibility(PUBLIC_URL) == "unknown"
+    spec = importlib.util.spec_from_file_location("bridge_under_test", BRIDGE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    api.mode = "hang"
+    monkeypatch.setenv("RELATE_GITHUB_GIT", api.url)
+    t0 = time.monotonic()
+    assert mod.repo_visibility("team/pantry", timeout=2) == "unknown"
+    assert time.monotonic() - t0 < 15
+
+
+def test_the_look_ignores_the_persons_own_git_settings(monkeypatch, api, tmp_path):
+    """A project's `url.<x>.insteadOf` or `http.extraHeader` must not change what is looked at, or leak a header to the look."""
+    api.mode = "public"
+    monkeypatch.setenv("RELATE_GITHUB_GIT", api.url)
+    conf = tmp_path / "gitconfig"
+    conf.write_text("[http]\n\textraHeader = Authorization: Bearer secret-token\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(conf))
+    assert start.repo_visibility(PUBLIC_URL) == "public"
+    assert all("authorization" not in h for h in api.seen)
 
 
 # ---- the real `start`, under a terminal -----------------------------------------------------------------------
@@ -350,7 +493,7 @@ E2E_URL = "git@github.com:team/pantry.git"   # `git remote get-url` shows an `in
 
 @pytest.fixture
 def world(api, monkeypatch):
-    monkeypatch.setitem(START_ENV, "RELATE_GITHUB_API", api.url)
+    monkeypatch.setitem(START_ENV, "RELATE_GITHUB_GIT", api.url)
     w = World()
     # the project's `origin` is a github.com address; its own `core.sshCommand` (a script of this test) answers for it from the local bare repo
     fake = w.base / "fake-ssh"
@@ -408,7 +551,7 @@ def test_start_on_a_public_repo_asks_before_anything_is_made_and_a_no_pushes_not
 
 
 def test_start_on_a_private_repo_asks_nothing_and_keeps_what_it_saw(world, api):
-    api.status = 404
+    api.mode = "private"
     out = world.first_run(passkeys.SoftwarePasskey())
     assert "Type yes to push" not in out and "public repository" not in out
     wait_for(lambda: world.branches().get("maya-laptop"), "the copy's branch on the remote", timeout=120)
@@ -417,7 +560,7 @@ def test_start_on_a_private_repo_asks_nothing_and_keeps_what_it_saw(world, api):
     # the repo turns public: the bridge holds its pushes and says so; start asks again, and a yes lets it push again
     home = start.Home(world.home)
     pid = start.bridge_pid(home)
-    api.status = 200
+    api.mode = "public"
     # the bridge looks every 10 minutes, so this test starts the question by running start again, which looks now
     r = world.run()
     r.expect("Type yes to push the plan to this repo:", timeout=120)
@@ -432,7 +575,7 @@ def test_start_on_a_private_repo_asks_nothing_and_keeps_what_it_saw(world, api):
 def test_join_on_a_public_repo_asks_first_and_a_no_makes_nothing(api, monkeypatch):
     from gatekeeper import join
     from test_join_git import JoinWorld, NEW_COPY
-    monkeypatch.setitem(START_ENV, "RELATE_GITHUB_API", api.url)
+    monkeypatch.setitem(START_ENV, "RELATE_GITHUB_GIT", api.url)
     w = JoinWorld()
     try:
         fake = w.base / "fake-ssh"

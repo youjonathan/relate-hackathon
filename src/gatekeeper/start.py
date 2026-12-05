@@ -890,19 +890,39 @@ def bridge_module():
     return module
 
 
-def repo_visibility(url: str) -> str:
-    """`not-github` (the address is not on github.com: nothing is looked up), `public` (an unauthenticated look at the repo
-    answers 200), `private` (404) or `unknown` (any other answer). No token is sent (`RELATE_GITHUB_API` replaces the address, tests only)."""
+def github_slug(url: str, also=()) -> str | None:
+    """OWNER/REPO when the address (or, failing that, one of `also`: the code's own address for a joiner) is on github.com, in any
+    spelling the bridge knows (any case, a port, http, git+ssh, www, the scp form, or an ssh alias that `ssh -G` resolves to github.com)."""
     bridge = bridge_module()
-    repo = bridge.github_repo(url)
-    return "not-github" if repo is None else bridge.repo_visibility(repo)
+    for candidate in (url, *also):
+        if (slug := bridge.github_repo(candidate)) is not None:
+            return slug
+    return None
+
+
+def repo_visibility(url: str, also=()) -> str:
+    """`not-github` (nothing is looked up), `public` (an anonymous `git ls-remote https://github.com/OWNER/REPO` answers), `private`
+    (not found, or it asks for a login) or `unknown` (a network failure, a time-out). No token, no ssh, no GitHub API."""
+    slug = github_slug(url, also)
+    return "not-github" if slug is None else bridge_module().repo_visibility(slug)
+
+
+def bridge_blocked(home: Home) -> bool:
+    """Whether the bridge's own state says it is holding its pushes for want of an agreement."""
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return bool(json.loads((home.plan / "relate-state.json").read_text(encoding="utf-8")).get("publish_blocked"))
+    return False
 
 
 def publish_paragraph(url: str, seen: str) -> str:
-    opening = (f"{url} is a public repository: anyone on the internet can read it." if seen == "public" else
-               f"This could not tell whether {url} is public (GitHub did not answer a plain, logged-out look; a private "
-               "repo and a missing one look alike, and so does a network that is down). If it is public, anyone on the "
-               "internet can read it.")
+    if seen == "public":
+        opening = f"{url} is a public repository: anyone on the internet can read it."
+    elif seen == "private":
+        opening = (f"{url} looked private just now, but the bridge is holding its pushes because it saw the repo public, or could not "
+                   "tell. If it is public, anyone on the internet can read it.")
+    else:
+        opening = (f"This could not tell whether {url} is public (a network that is down, a time-out, or an answer it does not "
+                   "know). If it is public, anyone on the internet can read it.")
     return (f"{opening} The team's plan is pushed to it, on branches named relate/<copy>, every few seconds. So all of this "
             "becomes readable by anyone: every signed change with its words and reasons, who signed it and when, which AI "
             "helpers heard it and when, the demo steps and runs, the event, the research notes, and the permission slips "
@@ -911,33 +931,34 @@ def publish_paragraph(url: str, seen: str) -> str:
             "(leave out --share git to use a shared folder instead).")
 
 
-def publish_step(url: str, kept: dict | None) -> dict:
-    """Whether the team's plan may be pushed to this repo, asked once (before the bridge first starts): a public repo,
-    or one this cannot tell, shows what becomes readable and goes on only on a typed yes (or y); anything else is a
-    StartError and nothing is pushed. Returns the answer to keep: `repo`, `seen` (the visibility seen), `agreed_public`
-    and `at`. An agreement kept for this repo is not asked again; a private repo, or an address off github.com (said
-    once), asks nothing; a repo that could not be told, with an answer already kept for it, asks nothing (the bridge
-    itself holds its pushes the moment it sees the repo public without an agreement)."""
-    seen = repo_visibility(url)
+def publish_step(url: str, kept: dict | None, blocked: bool = False, also=()) -> dict:
+    """Whether the team's plan may be pushed to this repo, asked once (before the bridge first starts): whenever the kept answer
+    does not agree to a public repo and the anonymous look says public or cannot tell (or the bridge says it is holding its
+    pushes, `blocked`), it names what becomes readable and goes on only on a typed yes (or y); anything else is a StartError and
+    nothing is pushed. Returns the answer to keep: `repo`, `github` (OWNER/REPO or None), `seen`, `agreed_public` and `at`. An
+    agreement kept for this repo is not asked again; a private look asks nothing; an address off github.com asks nothing (said
+    once)."""
+    seen = repo_visibility(url, also)
     same = isinstance(kept, dict) and kept.get("repo") == url
     if same and kept.get("agreed_public") is True:
         return kept
-    fresh = {"repo": url, "seen": seen, "agreed_public": False, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    fresh = {"repo": url, "github": github_slug(url, also), "seen": seen, "agreed_public": False,
+             "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     if seen == "not-github":
         if not (same and kept.get("seen") == "not-github"):
             say(f"{url} is not on github.com, so whether it is public is not checked; if anyone can read that repo, "
-                "anyone can read the team's plan on it.")
+                "anyone can read the team's plan on it. (A `url.<base>.insteadOf` setting can send pushes somewhere other "
+                "than the address that was looked at.)")
         return kept if same and kept.get("seen") == "not-github" else fresh
-    if seen == "unknown" and same:
-        return kept
-    if seen == "private":
+    if seen == "private" and not blocked:
         return kept if same and kept.get("seen") == "private" else fresh
     need_terminal("answer whether the team's plan may be pushed to a repo anyone can read")
     say(publish_paragraph(url, seen))
     if ask("Type yes to push the plan to this repo: ").lower() not in ("yes", "y"):
-        raise StartError(f"not carried on: the plan was not agreed to be pushed to {url}, which is "
-                         f"{'public' if seen == 'public' else 'of unknown visibility'}. Nothing was pushed and the bridge "
-                         "did not start (a copy may already be made on this laptop; run the same command again to be asked again)")
+        raise StartError(f"not carried on: the plan was not agreed to be pushed to {url}, which looked "
+                         f"{'public' if seen == 'public' else 'private' if seen == 'private' else 'of unknown visibility'}. "
+                         "Nothing was pushed and the bridge did not start (a copy may already be made on this laptop; run the "
+                         "same command again to be asked again)")
     return {**fresh, "agreed_public": True}
 
 
@@ -1038,10 +1059,12 @@ def start_bridge(home: Home, copy_name: str, home_id: str, url: str, git_config:
     else:
         with contextlib.suppress(OSError):
             config_file.unlink()
+    kept = read_json(home.root / "publish.json") or {}
+    slug = kept.get("github") if kept.get("repo") == url and isinstance(kept.get("github"), str) else None
     proc = spawn([py, "-u", str(BRIDGE_SCRIPT), str(home.shared), f"git:{url}", "--mine", copy_name,
                   "--git-store", str(home.plan), "--home-id", home_id, "--owner-pub", str(home.copy / "owner.pub"),
                   "--python", py, "--log", str(home.logs / "bridge.log"),
-                  "--publish-file", str(home.root / "publish.json"),
+                  "--publish-file", str(home.root / "publish.json"), *(["--github-repo", slug] if slug else []),
                   *(["--git-config-file", str(config_file)] if git_config else [])], log_path, home.root)
     record = {"up": True, "pid": proc.pid, "store": str(home.plan), "url": url, "log": str(log_path)}
     write_json(home.bridge, record)
@@ -1755,7 +1778,7 @@ def run(args) -> int:
         if not saved:
             say(f"Git mode: the team's plan will travel on branches named relate/<copy> of the project's own "
                 f"repository, {git_url} (its `origin`, read once and kept). Anyone who can read that repo can read the plan.")
-        publish = publish_step(git_url, (saved or {}).get("publish"))   # public or unknown: asked, once, before anything is pushed
+        publish = publish_step(git_url, (saved or {}).get("publish"), bridge_blocked(home))   # public or unknown: asked, once, before anything is pushed
     page_running = page_pid(home)
     if saved:
         port = saved["port"]

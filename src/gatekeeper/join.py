@@ -783,7 +783,8 @@ def cmd_join(args) -> int:
         if saved is None:   # only the run that makes the copy
             start.check_copy_name_free(git_url, name, home_id,
                                        "If it is not yours, stop here and ask the owner for a new code with another --name.")
-        publish = start.publish_step(git_url, (saved or {}).get("publish"))   # public or unknown: asked, once, before anything is pushed
+        publish = start.publish_step(git_url, (saved or {}).get("publish"), start.bridge_blocked(home),
+                                     also=(code["repo"],))   # public or unknown: asked, once, before anything is pushed
     person = person_for(args, saved, name)
     login = args.github
     if saved and saved.get("github") and login is not None and login.lower() != saved["github"].lower():

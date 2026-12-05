@@ -5,6 +5,7 @@ Standard library only, plus the system `rsync` and `ssh` (or `git`, in git mode)
 re-checks every record and slip it receives. Only file names, sizes and times are ever logged.
 """
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
@@ -19,8 +20,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 
 COPY_NAME = re.compile(r"[a-z][a-z0-9-]{0,63}")
 JSONL = re.compile(r"([a-z][a-z0-9-]{0,63})\.jsonl")
@@ -129,6 +128,8 @@ def parse_args(argv):
     p.add_argument("--publish-file", metavar="PATH",
                    help="git mode: the kept answer to \"may the plan be pushed to a public repo\" (a plain file of yours, mode 0600, "
                         "read every round); with it, a repo seen public without that answer is never pushed to")
+    p.add_argument("--github-repo", metavar="OWNER/REPO",
+                   help="git mode: the github.com repo this address stands for, when the caller already worked it out (an ssh alias)")
     p.add_argument("--visibility-every", type=float, default=600.0, metavar="SECONDS",
                    help="git mode: seconds between looks at whether a github.com repo is public (default 600)")
     p.add_argument("--log")
@@ -151,8 +152,8 @@ def parse_args(argv):
             p.error("--home-id must be 8 to 64 letters, digits, hyphens or underscores")
         if a.visibility_every <= 0:
             p.error("--visibility-every must be above 0")
-    elif a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file or a.publish_file:
-        p.error("--git-store, --home-id, --owner-pub, --python, --git-config, --git-config-file and --publish-file go only with a git: REMOTE_SHARED")
+    elif a.git_store or a.home_id or a.owner_pub or a.python or a.git_config or a.git_config_file or a.publish_file or a.github_repo:
+        p.error("--git-store, --home-id, --owner-pub, --python, --git-config, --git-config-file, --publish-file and --github-repo go only with a git: REMOTE_SHARED")
     if a.git_config_file:
         try:
             st = os.stat(a.git_config_file)
@@ -347,29 +348,87 @@ _GIT_DROP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY
              "GIT_NAMESPACE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES")
 
 
-GITHUB_REPO = re.compile(r"(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
-GITHUB_API_ENV = "RELATE_GITHUB_API"  # tests only: the address of a stand-in GitHub on 127.0.0.1
+GITHUB_HOSTS = ("github.com", "www.github.com", "ssh.github.com")
+GITHUB_PATH = re.compile(r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+URL_FORM = re.compile(r"(?i)(https?|ssh|git\+ssh|ssh\+git|git)://(?:[^/@]*@)?([^/:@]+)(?::\d+)?/(.*)")
+SCP_FORM = re.compile(r"(?:[^/@:\s]+@)?([^/:@\s]+):(?!//)(.*)")
+SSH_SCHEMES = ("ssh", "git+ssh", "ssh+git")
+GIT_LOOK_ENV = "RELATE_GITHUB_GIT"  # tests only: replaces https://github.com in the anonymous look (a local repo or a stand-in server)
+PRIVATE_SIGNS = ("terminal prompts disabled", "authentication failed", "repository not found", "could not read username",
+                 "returned error: 404", "returned error: 401", "does not appear to be a git repository")
 
 
-def github_repo(url):
-    """OWNER/REPO when the address is on github.com, else None (nothing else is ever looked up)."""
-    m = GITHUB_REPO.fullmatch((url or "").strip())
-    return f"{m[1]}/{m[2]}" if m else None
-
-
-def repo_visibility(owner_repo):
-    """`public` (an unauthenticated GET of the repo answers 200), `private` (404: a private repo answers 404 without a token) or
-    `unknown` (anything else, or no answer). No token is ever sent."""
-    base = (os.environ.get(GITHUB_API_ENV) or "https://api.github.com").rstrip("/")
-    req = urllib.request.Request(f"{base}/repos/{owner_repo}", headers={"Accept": "application/vnd.github+json",
-                                                                         "User-Agent": "relate-bridge"})
+def ssh_hostname(host):
+    """The real host name ssh would connect to for `host` (`ssh -G`, which only reads the ssh configuration and connects to nothing)."""
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return "public" if r.status == 200 else "unknown"
-    except urllib.error.HTTPError as e:
-        return "private" if e.code == 404 else "unknown"
-    except (OSError, ValueError):
+        r = subprocess.run(["ssh", "-G", "--", host], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in r.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        if key.lower() == "hostname":
+            return value.strip().lower()
+    return None
+
+
+def github_repo(url, resolve=True):
+    """OWNER/REPO when the address is on github.com, else None (nothing else is ever looked up). The host is matched without case,
+    with a port, `http://`, `git+ssh://`, `www.github.com` and the scp form `github.com:owner/repo`; an ssh or scp host that is
+    not github.com is resolved through `ssh -G` (offline) and counts when its `HostName` is github.com."""
+    text = (url or "").strip()
+    m = URL_FORM.fullmatch(text)
+    if m:
+        host, path, by_ssh = m[2].lower(), m[3], m[1].lower() in SSH_SCHEMES
+    else:
+        m = SCP_FORM.fullmatch(text)
+        if not m:
+            return None
+        host, path, by_ssh = m[1].lower(), m[2].lstrip("/"), True
+    p = GITHUB_PATH.fullmatch(path)
+    if not p:
+        return None
+    if host not in GITHUB_HOSTS and not (by_ssh and resolve and ssh_hostname(host) in GITHUB_HOSTS):
+        return None
+    return f"{p[1]}/{p[2]}"
+
+
+def look_env():
+    """What the anonymous look runs with: no git settings of the person's (an `insteadOf` or a header there would change what is looked at),
+    no token, no prompt, no helper."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in ("SSH_ASKPASS", "SSH_AUTH_SOCK")}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_ASKPASS="true",
+               GIT_ALLOW_PROTOCOL="https:http:file" if os.environ.get(GIT_LOOK_ENV) else "https")
+    return env
+
+
+def run_group(cmd, env, timeout, cwd):
+    """Run a child in its own process group and end the whole group at the time limit (git starts a helper program of its own)."""
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd,
+                         start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
+def repo_visibility(owner_repo, run=None, timeout=20):
+    """The anonymous look at whether a github.com repo is public: `git ls-remote https://github.com/OWNER/REPO` with no token, no prompt,
+    no ssh, a time limit. `public` (it answered), `private` (not found, or it asked for a login) or `unknown` (a network failure, a
+    time-out, anything else). It does not use GitHub's API, so GitHub's 60-an-hour limit never applies."""
+    base = (os.environ.get(GIT_LOOK_ENV) or "https://github.com").rstrip("/")
+    cmd = ["git", "-c", "credential.helper=", "-c", "core.askPass=", "ls-remote", "--", f"{base}/{owner_repo}", "HEAD"]
+    try:
+        r = (run or run_group)(cmd, look_env(), timeout, "/")
+    except (OSError, subprocess.TimeoutExpired):
         return "unknown"
+    if r.returncode == 0:
+        return "public"
+    said = r.stderr.decode("utf-8", "replace").lower()
+    return "private" if any(x in said for x in PRIVATE_SIGNS) else "unknown"
 
 
 def blob_id(data):
@@ -433,7 +492,7 @@ class GitBridge:
                       "overwritten_by_copy": {}, "deleted_rounds": 0, "other_home_rounds": 0, "slow_rounds": 0,
                       "last_round_seconds": 0.0, "skipped_last_round": {}, "last_slow_round": None,
                       "own_files_skipped": [], "fetch_backoff": {}, "last_error": None,
-                      "repo_visibility": None, "publish_blocked": None, "publish_blocked_rounds": 0}
+                      "repo_visibility": None, "repo_last_good_look": None, "publish_blocked": None, "publish_blocked_rounds": 0}
         self.warned, self.said, self.idcache = set(), {}, {}
         self.tree_cache, self.copy_cache, self.skipped, self.checks_left = {}, {}, {}, 0
         self.read_commit, self.last_attempt, self.pending, self.backoff = {}, {}, set(), {}
@@ -443,8 +502,8 @@ class GitBridge:
         self.looked_path = os.path.join(self.store, "relate-looked.json")  # the round each branch was last looked at (kept across restarts)
         self.last_error = None
         self.publish_path = args.publish_file
-        self.github = github_repo(self.url)
-        self.visibility, self.visibility_at = None, 0.0
+        self.github = args.github_repo or github_repo(self.url)
+        self.visibility, self.visibility_at, self.good_look = None, 0.0, None
         self.fetched = False
         self.stop = threading.Event()
         self.child = None
@@ -1074,21 +1133,28 @@ class GitBridge:
         return a if isinstance(a, dict) and a.get("repo") == self.url and a.get("agreed_public") is True else None
 
     def publish_check(self):
-        """Look at the repo's visibility (at start, then every `--visibility-every` seconds) and return why pushing must wait, or None."""
+        """Look at the repo anonymously (at start, then every `--visibility-every` seconds; every 30 seconds while no look has ever
+        succeeded) and return why pushing must wait, or None. Cannot tell keeps the last good look; with none yet it holds."""
         if not self.publish_path or self.github is None:
             return None
         now = time.monotonic()
-        if self.visibility is None or now - self.visibility_at >= self.args.visibility_every:
-            seen = repo_visibility(self.github)
-            if seen != "unknown" or self.visibility is None:
-                self.visibility = seen
+        gap = self.args.visibility_every if self.good_look else min(30.0, self.args.visibility_every)
+        if self.visibility is None or now - self.visibility_at >= gap:
+            self.visibility = repo_visibility(self.github, run=lambda cmd, env, timeout, cwd: self.run(cmd, timeout=timeout, env=env, cwd=cwd))
             self.visibility_at = now
-            self.state["repo_visibility"] = self.visibility
-        if self.visibility != "public" or self.kept_answer() is not None:
+            if self.visibility != "unknown":
+                self.good_look = self.visibility
+            self.state["repo_visibility"], self.state["repo_last_good_look"] = self.visibility, self.good_look
+        if self.kept_answer() is not None or self.good_look == "private":
             self.state["publish_blocked"] = None
             return None
-        why = (f"{self.url} is now public, so this bridge is not pushing the team's plan (it still fetches and reads). "
-               "A person must run ~/Relate/start (or the join line used here) in the project to confirm that the plan may be public")
+        if self.good_look == "public":
+            why = (f"{self.url} is now public, so this bridge is not pushing the team's plan (it still fetches and reads). "
+                   "A person must run ~/Relate/start (or the join line used here) in the project to confirm that the plan may be public")
+        else:
+            why = (f"this bridge cannot yet tell whether {self.url} is public, so it is not pushing the team's plan (it still fetches and "
+                   "reads); it tries again every 30 seconds. A person can run ~/Relate/start (or the join line used here) in the project "
+                   "and agree that the plan may be public")
         self.state["publish_blocked"] = why
         self.state["publish_blocked_rounds"] += 1
         self.log.line(event="warning", warning=why)  # said every round, not once
