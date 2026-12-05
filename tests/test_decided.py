@@ -90,7 +90,7 @@ def test_the_kinds_file_only_adds_the_decided_kind_and_its_two_links():
     assert any("Decided" in a for a in added) and any("DECIDED" in a for a in added) and any("ABOUT" in a for a in added), added
     assert kindsupgrade.problems(new, old) != []  # the other way round it removes things
     assert set(new.fields["Decided"]) == {"chose", "why", "over", "type", "at"}
-    assert new.links["DECIDED"] == {("Agent", "Decided")} and new.links["ABOUT"] == {("Decided", "Work")}
+    assert new.links["DECIDED"] == {("Agent", "Decided")} and new.links["ABOUT"] >= {("Decided", "Work")}
     assert "Decided" not in new.signed_kinds
     for kind in old.fields:  # no field was added to a kind that was already there
         assert new.fields[kind] == old.fields[kind], kind

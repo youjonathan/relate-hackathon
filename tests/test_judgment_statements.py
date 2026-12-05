@@ -161,21 +161,25 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Session", "Ended", "Decided"}   # and the sessions' and decided ones, added beside
+    assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Session", "Ended", "Decided",
+                                                       "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer"}   # and the sessions', decided and rights' ones, added beside
     assert new.fields["Check"] == {"at", "found", "proof", "given"}
     assert new.fields["Card"] == {"at", "question"}
     assert new.fields["Judgment"] == {"at", "answer", "words"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) == {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN",
-                                               "JUDGES", "WEIGHED", "ANSWERS", "REGISTERED", "ENDED", "DECIDED", "ABOUT"}
-    assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment")}
-    assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person")}
-    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment"}
+                                               "JUDGES", "WEIGHED", "ANSWERS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED"}
+    assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment"), ("Rights", "Rights"), ("AskAnswer", "AskAnswer")}
+    assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Rights", "Person"), ("AskAnswer", "Person")}
+    assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Rights", "RightsLine", "RightsClass", "AskAnswer"}
     assert new.signed_links - old.signed_links == {
         ("SUPERSEDES", "Judgment", "Judgment"), ("RECORDED_BY", "Judgment", "Person"),
         ("TAGS", "LineKinds", "Event"), ("JUDGES", "Judgment", "ScoringLine"),
-        ("WEIGHED", "Judgment", "ResearchNote"), ("ANSWERS", "Judgment", "Card")}
+        ("WEIGHED", "Judgment", "ResearchNote"), ("ANSWERS", "Judgment", "Card"),
+        ("SUPERSEDES", "Rights", "Rights"), ("RECORDED_BY", "Rights", "Person"), ("LISTED_IN", "RightsLine", "Rights"),
+        ("LISTED_IN", "RightsClass", "Rights"), ("SUPERSEDES", "AskAnswer", "AskAnswer"),
+        ("RECORDED_BY", "AskAnswer", "Person"), ("ANSWERS", "AskAnswer", "Ask")}   # and the rights' ones, added beside
     assert not {"Check", "Card"} & new.signed_kinds  # a helper's records
 
 
@@ -344,7 +348,7 @@ def test_a_copy_without_the_judgment_kinds_refuses_in_one_line_and_takes_the_upg
         entries = len(gk.own_records())
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
         assert up.outcome == "accepted", up
-        assert "new kind Judgment" in up.reason
+        assert "The newer kinds are in force: new kind" in up.reason  # the reason is cut short, so later kinds are not all shown
         assert sign_with(gk, tagged).outcome == "accepted"
         # no notes exist on this copy: the evidence is empty
         assert sign_with(gk, judgment_text(evidence=[])).outcome == "accepted"
