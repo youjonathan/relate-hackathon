@@ -1104,6 +1104,15 @@ def cmd_research(args) -> int:
     return 0
 
 
+def cmd_crew(args) -> int:
+    """The research crew (docs/crew.md): `crew DIR`, `crew DIR --stop`, `crew DIR --status`."""
+    from . import crew
+    try:
+        return crew.run(args)
+    except crew.CrewError as e:
+        raise CliError(str(e)) from None
+
+
 # ---- demo-setup -----------------------------------------------------------------------
 
 def _slip_text_with_key(src: Path, helper_pub: Path, copy_name: str) -> str:
@@ -1522,6 +1531,11 @@ def build_parser() -> argparse.ArgumentParser:
              "the research notes: who added each, what it supports or contradicts, which changes cite it")
     sp.add_argument("dir")
     sp.add_argument("--show-query", action="store_true", help="also print the Cypher of each graph read")
+
+    sp = add("crew", cmd_crew,
+             "AI helpers research and challenge the idea on their own, stop at set limits and write a report")
+    from . import crew
+    crew.add_arguments(sp)
 
     sp = add("demo-setup", cmd_demo_setup,
              "make the two-copy demo (laptop, cloud, shared); makes an owner key if there is none")

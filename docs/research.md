@@ -29,7 +29,7 @@ The slip lines are `research.SLIP_LINES`, in this order: `add ResearchNote (titl
 
 ## The command
 ```
-python -m gatekeeper.hooks note --copy DIR --title "..." --summary "..." [--address ADDR] [--text-file FILE] [--read YYYY-MM-DD] [--supports ID ...] [--contradicts ID ...] [--concerns ID ...] [--replaces NOTE_ID] [--session S | --person NAME] [--folder F]
+python -m gatekeeper.hooks note --copy DIR --title "..." --summary "..." [--address ADDR] [--text-file FILE] [--read YYYY-MM-DD] [--supports ID ...] [--contradicts ID ...] [--concerns ID ...] [--replaces NOTE_ID] [--run RUN_ID] [--session S | --person NAME] [--folder F]
 python -m gatekeeper.hooks note-link --copy DIR --note NOTE_ID [--supports ID ...] [--contradicts ID ...] [--concerns ID ...] [--session S | --person NAME] [--folder F]
 ```
 `python -m gatekeeper.research` takes the same two sub-commands. Each of the three link flags may be repeated or given several ids; together at most 20; an id is a ScoringLine, a Choice, a Version or an Idea, and an id given under two stances is refused. `note-link` needs at least one id. At least one of `--address` and `--text-file` is needed; the text file is UTF-8 and at most 60,000 characters, the size the event takes for a pasted page.
@@ -40,7 +40,12 @@ python -m gatekeeper.hooks note-link --copy DIR --note NOTE_ID [--supports ID ..
 - Refused, each in one plain line on stderr starting `error: `, with exit code 1 and nothing recorded: an id that is not in the graph or is the wrong kind, `--replaces` that is not a note, neither an address nor a text file, an empty or too long title or summary, a bad date, more than 20 links, the gatekeeper not running, a session whose helper is not in the graph yet, and a helper slip without the note lines (the gatekeeper's own reason).
 - Running it again finishes a half-recorded note: the item that is there stays as it was and the missing links are made. A note whose links are all there says it is already recorded and changes nothing (exit 1, like `say-back`).
 
+`--run RUN_ID` says the note was found in a research run (`docs/crew.md`): the note is linked `FOUND_IN` that `ResearchRun`, and an id that is not a research run in this copy is refused in one line (`... is not a research run here, so nothing was recorded`). The crew's jobs give it through their `./note` wrapper; a person or a helper outside a run leaves it out.
+
 `research.note_command` and `research.note_link_command` give the text a helper is told, with `"title"`, `"one-line summary"`, `ADDRESS` and `ID` as placeholders.
+
+## The research crew
+A small crew of AI helpers can research and challenge the idea on its own, saving what it finds as notes with `--run`, and stop at a set point with a short report and suggested changes. The crew has its own page, `docs/crew.md`: what it is, each job, the stop rules and their defaults, what it costs and whose login it uses, where its files live and what it writes. Its kinds (`ResearchRun`, `ResearchReport` and four links) and the helper slip lines for them (`research.CREW_SLIP_LINES`, which follow the note lines in `research.SLIP_LINES`) are in `docs/kinds.md`.
 
 ## A signed change cites notes
 A person's signed change may carry `based_on`, a sorted list of 1 to 20 ResearchNote ids (`docs/changes.md`). The gatekeeper checks every id is a ResearchNote in this copy's graph and writes one `BASED_ON` link from the new version to each, in the same transaction. `BASED_ON` is in the `[signed]` table: only a person's signed change writes it, and the person's passkey covers the list. A copy whose kinds have no ResearchNote refuses a change carrying `based_on` in one line before any passkey is asked.

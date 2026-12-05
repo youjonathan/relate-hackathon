@@ -110,6 +110,8 @@ TEAM_KINDS = {
     "Answers": ["at"],
     "Mark": ["at"],
     "ResearchNote": ["title", "summary", "address", "sha256", "read", "at"],
+    "ResearchRun": ["at", "rules", "jobs"],
+    "ResearchReport": ["at", "stopped_by", "text", "suggestions", "marks"],
 }
 
 TEAM_LINKS = {
@@ -140,6 +142,10 @@ TEAM_LINKS = {
     **{stance: {("ResearchNote", t) for t in ("ScoringLine", "Choice", "Version", "Idea")}
        for stance in ("SUPPORTS", "CONTRADICTS", "CONCERNS")},
     "BASED_ON": {("Version", "ResearchNote")},
+    "RUN_OF": {("ResearchRun", "Idea"), ("ResearchRun", "Version")},
+    "STARTED_BY": {("ResearchRun", "Person")},
+    "FOUND_IN": {("ResearchNote", "ResearchRun")},
+    "REPORTS_ON": {("ResearchReport", "ResearchRun")},
 }
 
 
@@ -152,7 +158,7 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 18 and len(data["links"]) == 27
+    assert len(data["kinds"]) == 20 and len(data["links"]) == 31
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",

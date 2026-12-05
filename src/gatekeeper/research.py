@@ -30,12 +30,19 @@ STANCES = ("SUPPORTS", "CONTRADICTS", "CONCERNS")
 TARGETS = ("ScoringLine", "Choice", "Version", "Idea")
 NOTE_FIELDS = ("title", "summary", "address", "sha256", "read", "at")
 
-# the slip lines the laptop's helper needs to record notes
+# the slip lines the laptop's helper needs for the research crew's runs and reports (docs/crew.md)
+CREW_SLIP_LINES = (
+    "add ResearchRun (at, rules, jobs)", "link ResearchRun RUN_OF Idea", "link ResearchRun RUN_OF Version",
+    "link ResearchRun STARTED_BY Person", "link ResearchNote FOUND_IN ResearchRun",
+    "add ResearchReport (at, stopped_by, text, suggestions, marks)", "link ResearchReport REPORTS_ON ResearchRun")
+
+# the slip lines the laptop's helper needs to record notes, then the crew's
 SLIP_LINES = (
     "add ResearchNote (title, summary, address, sha256, read, at)",
     "link Agent NOTED ResearchNote", "link Person NOTED ResearchNote",
     *(f"link ResearchNote {stance} {target}" for stance in STANCES for target in TARGETS),
-    "link ResearchNote REPLACES ResearchNote")
+    "link ResearchNote REPLACES ResearchNote",
+    *CREW_SLIP_LINES)
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -286,9 +293,10 @@ def _link_step(link, from_id, to_id):
 # ---- the two commands -----------------------------------------------------------------------
 
 def note(copy_dir, *, title, summary, address="", text_file=None, read=None, supports=(), contradicts=(),
-         concerns=(), replaces=None, session=None, person=None, folder=None) -> list[str]:
+         concerns=(), replaces=None, run=None, session=None, person=None, folder=None) -> list[str]:
     """Record a note: a ResearchNote item, the NOTED link from this session's Agent (or from
-    `person`), one link for each thing it supports, contradicts or is about, and `replaces`. Returns
+    `person`), one link for each thing it supports, contradicts or is about, `replaces`, and
+    `FOUND_IN` the research run `run` (the crew's jobs give it). Returns
     the plain lines to print; raises ResearchError (or `hooks.HooksError` from `find_session`) when
     nothing was recorded. Running it again finishes a half-recorded note."""
     title = _line(title, "title", TITLE_MAX)
@@ -304,11 +312,14 @@ def note(copy_dir, *, title, summary, address="", text_file=None, read=None, sup
     if replaces is not None and replaces == note_id:
         raise ResearchError("a note cannot replace itself, so no note was recorded")
     ctx.check_up()
-    found = read_items(ctx.copy, [ctx.adder, *(i for _, i in links), *([replaces] if replaces else [])])
+    found = read_items(ctx.copy, [ctx.adder, *(i for _, i in links), *([replaces] if replaces else []),
+                                  *([run] if run else [])])
     ctx.check_adder(found)
     _check_targets(links, found)
     if replaces and found.get(replaces, ("",))[0] != "ResearchNote":
         raise ResearchError(f"{replaces} is not a research note, so nothing was recorded")
+    if run and found.get(run, ("",))[0] != "ResearchRun":
+        raise ResearchError(f"{run} is not a research run here, so nothing was recorded")
     if text is not None:
         _save_text(ctx.copy, sha, text)
     steps = [("note", {"action": "add_item", "kind": "ResearchNote", "item_id": note_id,
@@ -316,7 +327,8 @@ def note(copy_dir, *, title, summary, address="", text_file=None, read=None, sup
                                   "read": when}}),
              _link_step("NOTED", ctx.adder, note_id),
              *(_link_step(stance, note_id, item) for stance, item in links),
-             *([_link_step("REPLACES", note_id, replaces)] if replaces else [])]
+             *([_link_step("REPLACES", note_id, replaces)] if replaces else []),
+             *([_link_step("FOUND_IN", note_id, run)] if run else [])]
     item_there, made, total = _run(ctx, steps, True, "note")
     if item_there and not made:
         raise ResearchError(f"A note {note_id} is already recorded for this helper; it stays as it was.")
@@ -366,6 +378,7 @@ def add_arguments(sub) -> None:
     n.add_argument("--text-file")
     n.add_argument("--read")
     n.add_argument("--replaces")
+    n.add_argument("--run", metavar="RUN_ID", help="the research run this note was found in (the crew's jobs give it)")
     k = sub.add_parser("note-link", help="link an existing note to more of what it supports, contradicts or is about")
     common(k)
     k.add_argument("--note", required=True)
@@ -380,7 +393,7 @@ def run_command(args) -> int:
                       session=args.session, person=args.person, folder=args.folder)
         if args.cmd == "note":
             lines = note(args.copy, title=args.title, summary=args.summary, address=args.address,
-                         text_file=args.text_file, read=args.read, replaces=args.replaces, **common)
+                         text_file=args.text_file, read=args.read, replaces=args.replaces, run=args.run, **common)
         else:
             lines = note_link(args.copy, note_id=args.note, **common)
     except (ResearchError, hooks.HooksError) as e:

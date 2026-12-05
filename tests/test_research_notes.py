@@ -101,11 +101,12 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"ResearchNote"}
+    assert set(new.fields) - set(old.fields) == {"ResearchNote", "ResearchRun", "ResearchReport"}
     assert new.fields["ResearchNote"] == {"title", "summary", "address", "sha256", "read", "at"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
-    assert set(new.links) - set(old.links) == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON"}
+    assert set(new.links) - set(old.links) == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                               "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
     for stance in research.STANCES:
@@ -124,12 +125,13 @@ def test_only_a_signed_change_writes_based_on_and_every_slip_line_for_notes_is_g
     for line in research.SLIP_LINES:
         slips.parse_grant(line, kinds)  # each is a line a slip may hold
     assert not any("BASED_ON" in line for line in research.SLIP_LINES)
-    assert len(research.SLIP_LINES) == 1 + 2 + 12 + 1
+    assert len(research.SLIP_LINES) == 1 + 2 + 12 + 1 + len(research.CREW_SLIP_LINES)
     assert research.SLIP_LINES[:3] == ("add ResearchNote (title, summary, address, sha256, read, at)",
                                        "link Agent NOTED ResearchNote", "link Person NOTED ResearchNote")
     assert research.SLIP_LINES[3:7] == tuple(f"link ResearchNote SUPPORTS {t}" for t in
                                              ("ScoringLine", "Choice", "Version", "Idea"))
-    assert research.SLIP_LINES[-1] == "link ResearchNote REPLACES ResearchNote"
+    assert research.SLIP_LINES[-1 - len(research.CREW_SLIP_LINES)] == "link ResearchNote REPLACES ResearchNote"
+    assert research.SLIP_LINES[-len(research.CREW_SLIP_LINES):] == research.CREW_SLIP_LINES
 
 
 def test_a_slip_granting_based_on_is_refused_when_signed_and_when_read(tmp_path):

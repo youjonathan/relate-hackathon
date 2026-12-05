@@ -91,6 +91,8 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Answers | at | a person's list of marks for one idea against one event; an Answers list replaces the one before it |
 | Mark | at | one mark of an Answers list: a part or demo step and the scoring line or required item it is for; its id is made from the list, the thing and the target, so every copy derives the same one |
 | ResearchNote | title, summary, address, sha256, read, at | something the team read, saved by a helper (or a person) with a short summary; `address` is where it was read, `sha256` the fingerprint of the pasted text (the text is kept at `sources/<sha256>.txt` on one laptop and never synced), `read` the date read as `YYYY-MM-DD`; at least one of `address` and `sha256` is set (`docs/research.md`) |
+| ResearchRun | at, rules, jobs | one run of the research crew (`docs/crew.md`): `rules` is the stop rules in force and `jobs` each job's name and checklist, both texts holding JSON, at most 2,000 characters each; written by the laptop's helper, signed by no one |
+| ResearchReport | at, stopped_by, text, suggestions, marks | what a crew run ended with: which stop rule ended it, a short report, the suggested changes (JSON) and the marks the stand-in judge drafted (JSON), each at most 2,000 characters; a draft, which counts only when a person signs a change or an answers list from it |
 | Run | at | a person ran a step and signed "I ran it and it worked"; `at` is the record's time |
 
 `part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists each of them on Version; drafting, preview and storing all refuse such a change on a copy without them, with the same line ("this copy's kinds have no product on a Version, so it takes no change that carries one"), before anyone is asked for a passkey. A copy made with the earlier team file (`kinds/team.toml` with the three fields taken off Version) starts, replays and takes every change that carries none of them. A copy needs the team kinds file with the three fields (`kinds/team.toml`, `copy-init --kinds`) to take a change that carries them; editing a copy's `kinds.toml` in place stops it starting.
@@ -140,11 +142,17 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | CONCERNS | ResearchNote | ScoringLine, Choice, Version or Idea | the note is about it, for or against nothing |
 | REPLACES | ResearchNote | ResearchNote | the newer reading of a source replaces the older note |
 | BASED_ON | Version | ResearchNote | the signed change cites the note (only a person's signed change writes it) |
+| RUN_OF | ResearchRun | Idea or Version | the idea a crew run researched and the version of it that was current |
+| STARTED_BY | ResearchRun | Person | the person whose Claude Code login the run used |
+| FOUND_IN | ResearchNote | ResearchRun | the note was saved by a job of that run |
+| REPORTS_ON | ResearchReport | ResearchRun | the report ends that run |
 
 Work hangs under a part by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
 
 ## Research notes
 A ResearchNote, its `NOTED` link and its links to what it is about are written by helpers under their slips (`docs/research.md`); a person's signed change cites notes with `BASED_ON`. A copy made with the team's file before research notes takes the newer file as an upgrade (above) and refuses a change that carries `based_on` until then, with one plain line ("this copy's kinds have no ResearchNote, so it takes no change based on research notes; take the newer kinds file").
+
+The crew's `ResearchRun` and `ResearchReport` and their four links are written by the laptop's helper under its slip (`research.CREW_SLIP_LINES`, `docs/crew.md`); none is signed. A copy made with the team's file before the crew takes the newer file as an upgrade, and the `crew` command refuses on such a copy with one plain line ("this copy's kinds have no research runs, so the crew cannot run; take the newer kinds file").
 
 ## The demo
 A Demo, its DemoSteps and their Runs are written only by a person's signed `demo steps` and `demo run` (`docs/demo.md`), carried by the record action `person_statement`. A Demo is current when no Demo replaces it; demos fork as versions do, and when several are current the one with the newest `at` is the demo, a tie going to the larger id (`docs/demo.md`, "The current demo of an idea"). The saved example (`demo/sessions/example/kinds.toml`) holds the same kinds file as `kinds/team.toml`, so it is made again with `demo/sessions/make_example.py` whenever the file changes (`docs/example.md`).
