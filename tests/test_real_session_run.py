@@ -190,7 +190,7 @@ def test_whole_run_ends_on_its_own_scores_and_leaves_no_process(whole_run):
     assert out.returncode == 0, out.stdout[-3000:] + out.stderr[-2000:]
     assert not processes_naming([whole_run["run"], whole_run["other"]])
     score_text = out.stdout
-    assert "missing" not in score_text.lower().replace("nothing missing", ""), score_text[-3000:]
+    assert "missing (" not in score_text.lower(), score_text[-3000:]   # an input score.py could not read is "missing (why)"
 
 
 @pytest.mark.realtime
@@ -343,3 +343,24 @@ def test_whole_run_over_the_stand_in_ssh_in_record_mode(whole_run_ssh):
     for h in ("H3", "H4"):
         assert (rd / "events" / f"{h}.jsonl").exists() and (rd / "transcripts" / f"{h}-1.jsonl").exists()
     assert json.loads((rd / "mtimes" / "other.json").read_text())["files"]
+
+
+@pytest.mark.realtime
+def test_whole_run_every_helper_works_for_the_signer_on_both_machines(whole_run):
+    from gatekeeper import sorting
+    from gatekeeper.pagedata import ReadOnlyConnection
+    rd, other = whole_run["run"], whole_run["other"]
+    person = json.loads((rd / "run.json").read_text())["signer"]["name"]
+    found = {}
+    for copy in (rd / "mac" / "home" / "copy", other / "home" / "copy"):
+        conn = ReadOnlyConnection(copy / "graph")
+        try:
+            rows = sorting.run(conn, "MATCH (a:Agent)-[:WORKS_FOR]->(p:Person) RETURN a.name AS agent, p.id AS person", {})
+        finally:
+            conn.close()
+        for r in rows:
+            for h in ("H1", "H2", "H3", "H4"):
+                if r["agent"].startswith(f"project-{h} "):
+                    found.setdefault(h, set()).add(r["person"])
+    assert set(found) == {"H1", "H2", "H3", "H4"}, found
+    assert all(len(v) == 1 for v in found.values()) and len({next(iter(v)) for v in found.values()}) == 1, (person, found)

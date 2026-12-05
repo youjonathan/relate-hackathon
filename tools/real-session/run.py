@@ -42,7 +42,6 @@ DEFAULT_PORT = 8781          # person mode's page; 8770 is Jonathan's own
 REFUSED_PORT = 8770
 LIVE_FOLDERS = ("~/.local/share/relate-hackathon", "~/.config/relate-hackathon")
 OWN_PERSON = "standin"       # the stand-in signer's name
-OTHER_PERSON = "runner"      # the name the other machine's hooks are installed for
 HELPERS = ("H1", "H2", "H3", "H4")
 MACHINE_OF = {"H1": "mac", "H2": "mac", "H3": "other", "H4": "other"}
 PART_OF = {"H1": "A", "H2": "B", "H3": "C", "H4": "D"}
@@ -464,7 +463,7 @@ class Runner:
         self.other.mkdirs(self.other.base / "fakehome")
         remote_log = self.other.base / "join.log"
         pid = self.other.spawn([str(self.other.repo / "join"), code, "--home", str(self.other.home), "--person",
-                                OTHER_PERSON, "--mode", self.args.mode, "--wait-seconds", wait],
+                                self.person, "--mode", self.args.mode, "--wait-seconds", wait],
                                self.other.project, {**self.other.py_env(), **flag_env}, remote_log)
         say(f"Other machine: `join CODE` started (process id {pid}).")
         text = self.wait_text(self.other, remote_log, "Tell the owner this machine's key id: ", 180, "the other machine's key id")
