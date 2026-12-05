@@ -12,6 +12,7 @@ A part counts as dropped when it is not live under any current version of its id
 means it (`sorting.live_choices`, which uses `sorting.LIVE_STEP`).
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -50,6 +51,27 @@ CUT_OF = (
     "RETURN c.id AS part, d.id AS cut_part, d.title AS cut_title, length(q) AS distance, "
     "v.id AS version, v.at AS at, s.name AS signer ORDER BY part, distance, at, version")
 
+# the crew's runs (docs/crew.md): each with its idea, the version researched and who started it
+RUNS = (
+    "MATCH (r:ResearchRun) OPTIONAL MATCH (r)-[:RUN_OF]->(i:Idea) OPTIONAL MATCH (r)-[:RUN_OF]->(v:Version) "
+    "OPTIONAL MATCH (r)-[:STARTED_BY]->(p:Person) "
+    "RETURN r.id AS id, r.at AS at, r.rules AS rules, r.jobs AS jobs, i.id AS idea, v.id AS version, "
+    "p.name AS started_by ORDER BY at DESC, id")
+
+RUN_NOTES = (
+    "MATCH (n:ResearchNote)-[:FOUND_IN]->(r:ResearchRun) RETURN r.id AS run, n.id AS note ORDER BY run, note")
+
+REPORTS = (
+    "MATCH (x:ResearchReport)-[:REPORTS_ON]->(r:ResearchRun) "
+    "RETURN x.id AS id, x.at AS at, x.stopped_by AS stopped_by, x.text AS text, x.suggestions AS suggestions, "
+    "x.marks AS marks, r.id AS run ORDER BY run, at, id")
+
+# the names of what a report points at: parts, demo steps, scoring lines and required items
+PARTS = "MATCH (c:Choice) WHERE c.id IN $ids RETURN c.id AS id, labels(c)[0] AS kind, c.title AS name"
+STEPS = "MATCH (s:DemoStep) WHERE s.id IN $ids RETURN s.id AS id, labels(s)[0] AS kind, s.title AS name"
+LINES = "MATCH (l:ScoringLine) WHERE l.id IN $ids RETURN l.id AS id, labels(l)[0] AS kind, l.name AS name"
+ITEMS = "MATCH (i:RequiredItem) WHERE i.id IN $ids RETURN i.id AS id, labels(i)[0] AS kind, i.words AS name"
+
 # name and Cypher of each read, in the order the command, `./try` and the page print them; the last
 # two are the sorting's own question for which parts are live
 QUERIES = [
@@ -58,6 +80,9 @@ QUERIES = [
     {"name": "the signed changes that cite a note", "cypher": CITED_BY},
     {"name": "which note replaces which", "cypher": REPLACED},
     {"name": "who dropped a part a note links to", "cypher": CUT_OF},
+    {"name": "the crew's runs", "cypher": RUNS},
+    {"name": "the notes each run found", "cypher": RUN_NOTES},
+    {"name": "the crew's reports", "cypher": REPORTS},
     {"name": "the current versions of every idea", "cypher": sorting.CURRENT_VERSIONS},
     {"name": "the parts live under a version, one link at a time", "cypher": sorting.LIVE_STEP},
 ]
@@ -164,6 +189,89 @@ def read_notes(conn, kinds) -> dict:
                       "replaced_by": newer, "flags": flags})
     notes.sort(key=lambda n: (n["at"] or "", n["id"]), reverse=True)
     return {"kinds": True, "notes": notes}
+
+
+def kinds_have_runs(kinds) -> bool:
+    """True when the kinds file has the crew's run and report kinds and their links."""
+    links = kinds.links
+    return ("ResearchRun" in kinds.fields and "ResearchReport" in kinds.fields
+            and ("ResearchRun", "Idea") in links.get("RUN_OF", ())
+            and ("ResearchRun", "Version") in links.get("RUN_OF", ())
+            and ("ResearchRun", "Person") in links.get("STARTED_BY", ())
+            and ("ResearchNote", "ResearchRun") in links.get("FOUND_IN", ())
+            and ("ResearchReport", "ResearchRun") in links.get("REPORTS_ON", ()))
+
+
+def _json_list(text) -> list:
+    try:
+        found = json.loads(text) if isinstance(text, str) else []
+    except ValueError:
+        return []
+    return found if isinstance(found, list) else []
+
+
+def _json_dict(text) -> dict:
+    try:
+        found = json.loads(text) if isinstance(text, str) else {}
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _ids(value) -> list[str]:
+    return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
+
+
+def read_runs(conn, kinds, notes: list[dict]) -> list[dict]:
+    """The crew's runs newest first, as the stored record gives them, without what only this laptop knows
+    (`running`, `here`, `cost_usd`, `round` and the jobs' live states: `pagedata` adds those from the
+    laptop's state file). Each run: id, at, idea (id), version (id), started_by (name), rules, jobs (name
+    and checklist items, nothing done), notes (how many notes are FOUND_IN it) and report (or None, with
+    its suggestions' parts and notes as `{id, title}` and its marks' things and targets as `{id, kind, name}`).
+    `notes` is `read_notes`'s list, for the titles. A copy whose kinds have no crew kinds answers []."""
+    if not kinds_have_runs(kinds):
+        return []
+    reader = conn if isinstance(conn, Reader) else Reader(conn)
+    found: dict[str, int] = {}
+    for r in reader(RUN_NOTES):
+        found[r["run"]] = found.get(r["run"], 0) + 1
+    reports: dict[str, dict] = {}
+    for r in reader(REPORTS):   # a run's newest report
+        reports[r["run"]] = r
+    titles = {n["id"]: n["title"] for n in notes}
+    sug_of = {run: [s for s in _json_list(r["suggestions"]) if isinstance(s, dict)] for run, r in reports.items()}
+    mark_of = {run: [m for m in _json_list(r["marks"]) if isinstance(m, dict)] for run, r in reports.items()}
+    part_ids = sorted({i for ss in sug_of.values() for s in ss for i in _ids(s.get("goes"))})
+    mark_ids = sorted({m[k] for ms in mark_of.values() for m in ms for k in ("thing", "target") if isinstance(m.get(k), str)})
+    parts = {r["id"]: r["name"] for r in reader(PARTS, {"ids": part_ids})} if part_ids else {}
+    things: dict[str, dict] = {}
+    if mark_ids:
+        for statement in (PARTS, STEPS, LINES, ITEMS):
+            for r in reader(statement, {"ids": mark_ids}):
+                things.setdefault(r["id"], {"id": r["id"], "kind": r["kind"], "name": r["name"]})
+
+    def thing(id_):
+        return things.get(id_) or {"id": id_, "kind": None, "name": id_}
+
+    out = []
+    for r in reader(RUNS):
+        rules = _json_dict(r["rules"])
+        jobs = [{"name": j["job"], "status": None, "checklist": [{"item": str(i), "done": False} for i in _ids(j.get("checklist"))]}
+                for j in _json_list(r["jobs"]) if isinstance(j, dict) and isinstance(j.get("job"), str)]
+        report = reports.get(r["id"])
+        if report is not None:
+            report = {"id": report["id"], "at": report["at"], "stopped_by": report["stopped_by"], "text": report["text"],
+                      "suggestions": [{"sentence": s.get("sentence", ""), "reason": s.get("reason", ""),
+                                       "goes": [{"id": i, "title": parts.get(i) or i} for i in _ids(s.get("goes"))],
+                                       "based_on": [{"id": i, "title": titles.get(i) or i} for i in _ids(s.get("based_on"))]}
+                                      for s in sug_of[r["id"]]],
+                      "marks": [{"thing": thing(m["thing"]), "target": thing(m["target"]), "why": m.get("why", "")}
+                                for m in mark_of[r["id"]] if isinstance(m.get("thing"), str) and isinstance(m.get("target"), str)]}
+        out.append({"id": r["id"], "at": r["at"], "idea": r["idea"], "version": r["version"], "started_by": r["started_by"],
+                    "rules": {"minutes": rules.get("minutes"), "cap_usd": rules.get("cap_usd"), "rounds": rules.get("rounds"),
+                              "saturation": rules.get("saturation_rounds"), "model": rules.get("model")},
+                    "jobs": jobs, "notes": found.get(r["id"], 0), "report": report})
+    return out
 
 
 def based_on(notes: list[dict], version_id: str) -> list[dict]:

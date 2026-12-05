@@ -126,7 +126,7 @@ def by_id(answer):
 
 def test_a_copy_with_no_notes_answers_an_empty_list(empty):
     answer, _ = read(empty)
-    assert list(answer) == ["kinds", "command", "notes", "queries"]
+    assert list(answer) == ["kinds", "command", "notes", "queries", "crew", "runs"]
     assert answer["kinds"] is True and answer["notes"] == []
     assert " -m gatekeeper.hooks note --copy " in answer["command"] and '"one-line summary"' in answer["command"]
     assert answer["queries"] == researchstate.QUERIES and all(q["cypher"].startswith("MATCH") for q in answer["queries"])

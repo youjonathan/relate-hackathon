@@ -971,13 +971,21 @@ def status_lines(state: dict) -> list[str]:
     return lines
 
 
-def stop_run(copy: Path) -> int:
+def request_stop(copy: Path) -> tuple[Path, dict] | None:
+    """The stop rule: the running run of this copy (its state file and `ps` agree it is this runner) is sent
+    SIGTERM; its folder and state, or None when no run is running and nothing was sent."""
     found = running_run(copy)
+    if found is not None:
+        os.kill(found[1]["pid"], signal.SIGTERM)
+    return found
+
+
+def stop_run(copy: Path) -> int:
+    found = request_stop(copy)
     if found is None:
         print("No crew run of this copy is running, so nothing was stopped.")
         return 0
     d, state = found
-    os.kill(state["pid"], signal.SIGTERM)
     print(f"Asked the crew's runner of {d.name} (process id {state['pid']}) to stop: it stops its jobs and writes the report.")
     return 0
 
