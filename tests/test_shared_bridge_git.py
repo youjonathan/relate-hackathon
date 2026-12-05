@@ -70,10 +70,10 @@ class World:
         r = git("rev-parse", "--verify", "-q", f"refs/heads/{branch}", cwd=self.remote, check=False)
         return r.stdout.strip() or None
 
-    def slip(self, folder, helper="helper-a", version=1, allow="[]", priv=None, sig_override=None):
+    def slip(self, folder, helper="helper-a", version=1, allow="[]", priv=None, sig_override=None, extra=""):
         """Write a signed slip pair named as install_slip names it; returns the toml name."""
         import hashlib
-        body = f'helper = "{helper}"\nversion = {version}\nallow = {allow}\n'.encode()
+        body = f'helper = "{helper}"\nversion = {version}\nallow = {allow}\n{extra}'.encode()
         name = f"{helper}.v{version}.{hashlib.sha256(body).hexdigest()[:12]}.toml"
         d = Path(folder) / "slips"
         d.mkdir(parents=True, exist_ok=True)
@@ -562,7 +562,7 @@ def test_a_joining_laptops_request_is_heard_through_seventy_junk_branches(world)
 def junk_pairs(world, branches, per):
     import hashlib
     for b in range(branches):
-        files = {f"zz{b:02d}.jsonl": "j\n"}
+        files = {f"zz{b:02d}.jsonl": "j\n", f"joins/zz{b:02d}.json": '{"request": "junk"}'}
         for k in range(per):
             body = f'helper = "junk{b}x{k}"\nversion = 1\nallow = []\n'.encode()
             name = f"junk{b}x{k}.v1.{hashlib.sha256(body).hexdigest()[:12]}.toml"
@@ -653,3 +653,90 @@ def test_a_branch_whose_fetch_times_out_is_backed_off_from_for_longer_each_time(
     assert steps[:4] == [1, 2, 4, 8]
     bridge.save_state()
     assert bridge.state["fetch_backoff"]["slowpoke"] > 0
+
+
+def many_junk_joins(world, names):
+    """Each junk branch holds a join request under its own name, as a real joiner's branch would."""
+    w = world.tmp / "junk-joins"
+    shutil.rmtree(w, ignore_errors=True)
+    w.mkdir()
+    git("init", "-q", cwd=w)
+    git("config", "user.email", "x@x", cwd=w)
+    git("config", "user.name", "x", cwd=w)
+    for n in names:
+        (w / "joins").mkdir(exist_ok=True)
+        (w / "joins" / f"{n}.json").write_text('{"request": "junk"}')
+        git("add", "-A", cwd=w)
+        git("commit", "-q", "-m", n, cwd=w)
+        git("push", "-q", "--force", f"file://{world.remote}", f"HEAD:refs/heads/relate/{n}", cwd=w)
+
+
+def test_junk_join_requests_do_not_keep_a_real_joiner_out(world):
+    """Join files earn no place at the front; a quarter of the slots always go to the branches looked at longest ago.
+    Static junk: every branch is fetched and read within ceil(71 / 16) = 5 rounds (the stated worst case, with junk
+    that changes every round, is ceil(N / 4) rounds)."""
+    owner, maya = world.laptop("owner"), world.laptop("maya")
+    (owner["shared"] / "owner.jsonl").write_text("o\n")
+    world.run(owner)
+    many_junk_joins(world, [f"a{i:02d}" for i in range(70)])
+    (maya["shared"] / "joins").mkdir()
+    (maya["shared"] / "joins" / "maya.json").write_text('{"request": "maya"}')
+    assert world.run(maya).returncode == 0
+    for rounds in range(1, 8):
+        world.run(owner)
+        if (owner["shared"] / "joins" / "maya.json").exists():
+            break
+    assert (owner["shared"] / "joins" / "maya.json").read_text() == '{"request": "maya"}'
+    assert rounds <= 5
+
+
+def test_a_new_slip_from_an_installed_copys_branch_arrives_in_one_round_through_junk(world):
+    owner, reader = world.laptop("owner"), world.laptop("reader")
+    (owner["shared"] / "owner.jsonl").write_text("o\n")
+    world.slip(reader["shared"], helper="reader-helper", extra='copy = "owner"\n')  # an installed slip naming the owner's copy
+    name = world.slip(owner["shared"], helper="new-helper")
+    world.run(owner)
+    junk_pairs(world, 25, 10)  # junk branches, each with a junk join request and 10 junk pairs
+    world.run(reader)
+    assert (reader["shared"] / "slips" / name).exists()
+
+
+def test_a_bad_value_in_the_state_file_resets_to_zero_and_the_bridge_runs(world):
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    world.run(a)
+    state = world.state(a)
+    state.update({"rounds": "many", "pushes": 1.5, "check_rotor": [], "slow_rounds": True, "deleted_rounds": -3,
+                  "overwritten_by_copy": 5, "unchanged_skips": None})
+    (a["store"] / "relate-state.json").write_text(json.dumps(state))
+    r = world.run(a)
+    assert r.returncode == 0, r.stderr
+    st = world.state(a)
+    assert st["rounds"] == 1 and st["pushes"] == 0 and st["overwritten_by_copy"] == {}
+    assert sum("was not a whole number; reset to zero" in w for w in world.warnings(a)) >= 6
+    (a["store"] / "relate-state.json").write_text("[1, 2]")  # not even an object
+    assert world.run(a).returncode == 0
+
+
+def test_kept_slip_check_results_are_only_for_pairs_on_disk_and_are_capped(world):
+    import hashlib
+    b = load_bridge()
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    name = world.slip(a["shared"], helper="owner-helper")
+    args = b.parse_args([str(a["shared"]), world.url, "--mine", "alpha", "--git-store", str(a["store"]), "--home-id", a["home"],
+                         "--owner-pub", str(world.pub), "--python", sys.executable])
+    bridge = b.GitBridge(args, b.Logger(str(a["log"])))
+    bridge.check_start()
+    toml = (a["shared"] / "slips" / name).read_bytes()
+    sig = (a["shared"] / "slips" / (name + ".sig")).read_bytes()
+    exact = f"{name}|{hashlib.sha256(toml).hexdigest()}|{hashlib.sha256(sig).hexdigest()}|{bridge.pub_tag}"
+    assert bridge.slip_keys_on_disk() == {exact}
+    cache = {exact: True}  # the oldest entry: only protection keeps it
+    for i in range(b.MAX_SLIP_CACHE + 1000):  # junk results under the installed helper's name and under the installed name itself
+        cache[f"owner-helper.v{i + 5}.{i:012x}.toml|{i:064x}|{i:064x}|{bridge.pub_tag}"] = False
+        cache[f"{name}|{i + 1:064x}|{i:064x}|{bridge.pub_tag}"] = False
+    bridge.slip_cache, bridge.slip_cache_dirty = cache, True
+    bridge.save_state()
+    assert exact in bridge.slip_cache and len(bridge.slip_cache) <= b.MAX_SLIP_CACHE
+    assert len(json.loads((a["store"] / "relate-slipcache.json").read_text())) <= b.MAX_SLIP_CACHE
