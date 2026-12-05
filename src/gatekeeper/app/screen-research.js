@@ -347,7 +347,10 @@
     runs.forEach(function (r) { if (!reported && r.report) reported = r; });
     if (reported) h += reportHtml(reported);
     if (!running) h += startHtml(a.crew, runs);
-    if (S.crew.foot) h += '<div class="note rs-cfoot' + (S.crew.foot.bad ? ' rs-cwarn' : '') + '">' + esc(S.crew.foot.text) + '</div>';
+    var foot = S.crew.foot, err = a.crew.last_error;
+    // a start that made no run: the runner's own refusal stands in place of "The crew has started."
+    if (err && !running && (!foot || foot.started)) foot = { text: String(err), bad: true };
+    if (foot) h += '<div class="note rs-cfoot' + (foot.bad ? ' rs-cwarn' : '') + '">' + esc(foot.text) + '</div>';
     return h;
   }
 
@@ -367,7 +370,7 @@
     App.redraw();
     App.post('/api/research/crew', body).then(function (r) {
       if (!S) return;
-      if (r.status === 202) { c.confirm = false; c.edit = {}; c.foot = { text: 'The crew has started.' }; refreshNow(); }
+      if (r.status === 202) { c.confirm = false; c.edit = {}; c.foot = { text: 'The crew has started.', started: true }; refreshNow(); }
       else if (r.status === 409) c.foot = { text: why(r, 'A run is already running'), bad: true };
       else if (r.status === 422) c.foot = { text: why(r, 'The crew cannot start'), bad: true };
       else c.foot = { text: why(r, 'The crew did not start'), bad: true };

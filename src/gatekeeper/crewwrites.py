@@ -125,7 +125,33 @@ def crew_state(root: Path, kinds, reader, person: str | None, runs: list[dict]) 
     (`dropped` names the jobs left out because no event is signed)."""
     why, dropped = _reason(root, kinds, reader, person, any(r["running"] for r in runs))
     return {"can_start": why is None, "why_not": why, "defaults": defaults(),
-            "jobs": [j for j in crew.JOBS if j not in dropped], "dropped": dropped}
+            "jobs": [j for j in crew.JOBS if j not in dropped], "dropped": dropped, "last_error": last_error(root)}
+
+
+def last_error(root: Path) -> str | None:
+    """Why this laptop's newest start made no run: the last line of its runner log (the refusal, without its
+    `error: ` lead), when the log never reached `crew run <id>:` and the runner is gone (a start made by the page server
+    leaves `<log>.pid`; a log with no such file is a start from the command line, whose runner printed its end). None
+    when the newest start made a run, is still starting, or there is no start."""
+    logs = sorted(crew.runs_dir(root.resolve()).glob("runner-*.log"), key=lambda p: p.stat().st_mtime)
+    if not logs:
+        return None
+    log = logs[-1]
+    try:
+        lines = [x.strip() for x in log.read_text(encoding="utf-8", errors="replace").splitlines() if x.strip()]
+    except OSError:
+        return None
+    try:
+        pid = int(log.with_name(log.name + ".pid").read_text().strip())
+    except (OSError, ValueError):
+        pid = None
+    if any(x.startswith("crew run ") for x in lines):
+        return None
+    if pid is not None and "gatekeeper crew" in (crew.command_of(pid) or ""):
+        return None   # the runner is still starting
+    if not lines:
+        return "The crew's runner stopped before it started a run." if pid is not None else None
+    return lines[-1].removeprefix("error: ")
 
 
 def runs_view(root: Path, runs: list[dict]) -> list[dict]:
@@ -223,8 +249,10 @@ class CrewWrites:
             logs = crew.runs_dir(copy)
             try:
                 logs.mkdir(parents=True, exist_ok=True)
-                with open(logs / f"runner-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log", "w", encoding="utf-8") as out:
+                log = logs / f"runner-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.log"
+                with open(log, "w", encoding="utf-8") as out:
                     proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, env=env)
+                log.with_name(log.name + ".pid").write_text(str(proc.pid), encoding="utf-8")
             except OSError as e:
                 raise WriteError(500, f"the crew could not be started ({e})") from None
             self._starting = proc
