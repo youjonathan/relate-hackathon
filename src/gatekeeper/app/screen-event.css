@@ -62,3 +62,9 @@
 .ev-tick{flex:none;width:14px;height:14px;margin-top:2px;border:1px solid var(--line2);border-radius:4px;background:var(--bg)}
 .ev-tick.on{background:var(--accent);border-color:var(--accent)}
 .ev-tt{min-width:0;overflow-wrap:anywhere}
+/* the crew judge's drafted marks */
+.ev-cm{padding:8px 0;border-top:1px solid var(--line);min-width:0}
+.ev-cwhy{margin:2px 0 0 22px}
+.ev-ck{position:relative}
+.ev-ck.on::after{content:"\2713";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;line-height:1;color:var(--bg)}
+.ev-tickrow[aria-disabled="true"]{opacity:.55;cursor:default}

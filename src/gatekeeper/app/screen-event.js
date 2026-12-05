@@ -4,7 +4,8 @@
 // event with their passkey; and mark which part answers which scoring line and which demo step shows which item.
 // It reads GET /api/event and GET /api/assistant and writes through POST /api/event/suggest (answered at once; the
 // screen asks GET /api/event/suggest/<id> until the suggestion is ready), /api/event/drafts and /api/answers/drafts,
-// then App.signDraft. Text from the graph or the page is set as text, never as markup.
+// then App.signDraft. With the research switch on it also reads GET /api/research and shows the crew judge's drafted
+// marks for the idea (unsigned, each with a checkmark, one Confirm). Text from the graph or the page is set as text, never as markup.
 // A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -27,7 +28,9 @@
 
   function fresh() {
     return { ans: null, loaded: false, idea: null, watch: null, ctx: null, mode: 'read', key: false,
-      ed: null, mk: null, seeOpen: false, nextKey: 1 };
+      ed: null, mk: null, seeOpen: false, nextKey: 1,
+      research: null, rw: null,   // GET /api/research's last answer and its watch (only with the research switch on)
+      cm: { off: {}, busy: false, foot: null, passkey: false, done: false } };   // the crew's drafted marks: the unticked, a call running, a plain line
   }
 
   // ---- small helpers ----
@@ -130,7 +133,7 @@
       });
       h += '</div></div>';
     });
-    h += '</div>';
+    h += '</div>' + crewMarksHtml();
     if (!signer()) h += '<div class="note ev-warn">No one is set to sign on this laptop, so nothing here can be signed. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
     h += '<details class="ev-see"' + (S.seeOpen ? ' open' : '') + '><summary data-ev="see-toggle">What this cannot see</summary><div class="ev-seeb">';
     (a.cannot_see || []).forEach(function (t) { h += '<div class="ev-li"><span class="tk"><i></i></span><span class="ev-lt">' + esc(t) + '</span></div>'; });
@@ -476,12 +479,13 @@
     render();
   }
 
-  function markList() {   // the ticked marks in the order the lines and items, then the parts and steps, are shown
+  function markListOf(set) {   // the marks in a set, in the order the lines and items, then the parts and steps, are shown
     var out = [], a = S.ans;
-    (a.lines || []).forEach(function (l) { (a.parts || []).forEach(function (p) { if (S.mk.set[markKey(p.id, l.id)]) out.push([p.id, l.id]); }); });
-    (a.items || []).forEach(function (it) { (a.steps || []).forEach(function (s) { if (S.mk.set[markKey(s.id, it.id)]) out.push([s.id, it.id]); }); });
+    (a.lines || []).forEach(function (l) { (a.parts || []).forEach(function (p) { if (set[markKey(p.id, l.id)]) out.push([p.id, l.id]); }); });
+    (a.items || []).forEach(function (it) { (a.steps || []).forEach(function (s) { if (set[markKey(s.id, it.id)]) out.push([s.id, it.id]); }); });
     return out;
   }
+  function markList() { return markListOf(S.mk.set); }   // the ticked marks
 
   function tick(thing, target, title) {
     var on = !!S.mk.set[markKey(thing, target)];
@@ -586,6 +590,94 @@
     return h + '</div></div>';
   }
 
+
+  // ---- the crew judge's drafted marks (docs/app-screens.md): unsigned, shown with the research switch on ----
+  function fits(thing, target) {   // a part answers a scoring line, or a demo step shows a required item, in the answer on screen
+    var a = S.ans, has = function (list, id) { return (list || []).some(function (x) { return x.id === id; }); };
+    return (has(a.parts, thing) && has(a.lines, target)) || (has(a.steps, thing) && has(a.items, target));
+  }
+  function signedSet() {   // the current answers list's marks that still fit
+    var set = {};
+    ((S.ans.answers && S.ans.answers.marks) || []).forEach(function (m) { if (fits(m[0], m[1])) set[markKey(m[0], m[1])] = [m[0], m[1]]; });
+    return set;
+  }
+  // The newest report (for the idea on screen) with the marks it drafted, as { rows: [{ key, thing, target, why, fits, signed }] }, or null.
+  function crewMarks() {
+    if (!S || !S.ans || !App.switchOn('research') || !S.research || !Array.isArray(S.research.runs)) return null;
+    var v = S.ctx && S.ctx.ver, mine = [S.ans.idea, S.idea, v && v.idea_id, v && v.idea].filter(Boolean), report = null;
+    S.research.runs.forEach(function (r) {
+      if (!report && r && r.report && mine.indexOf(r.idea) >= 0) report = r.report;
+    });
+    var marks = report && Array.isArray(report.marks) ? report.marks : [];
+    var signed = signedSet(), seen = {}, rows = [];
+    marks.forEach(function (m) {
+      var t = m && m.thing && m.thing.id, g = m && m.target && m.target.id;
+      if (!t || !g) return;
+      var key = markKey(t, g);
+      if (seen[key]) return;
+      seen[key] = true;
+      rows.push({ key: key, thing: t, target: g, tname: m.thing.name || titleOf(t), gname: m.target.name || titleOf(g), why: m.why || '',
+        fits: fits(t, g), signed: !!signed[key] });
+    });
+    return rows.length ? { rows: rows } : null;
+  }
+  function ticked(row) { return row.fits && !S.cm.off[row.key]; }
+  function mergedMarks(v) {   // the current answers list's marks and the ticked drafted ones, none twice
+    var set = signedSet();
+    v.rows.forEach(function (r) { if (ticked(r)) set[r.key] = [r.thing, r.target]; });
+    return markListOf(set);
+  }
+  function newMarks(v) { return v.rows.filter(function (r) { return ticked(r) && !r.signed; }).length; }
+
+  function crewMarksHtml() {
+    var v = crewMarks();
+    if (!v || S.mode !== 'read') return '';
+    var cm = S.cm, n = newMarks(v), merged = mergedMarks(v);
+    var h = '<div class="ev-sec" id="ev-crew">Marks drafted by the crew’s judge <span class="tag">Unsigned</span></div>' +
+      '<div class="s12 t2 ev-note">The crew’s stand-in judge drafted which part answers each scoring line and which demo step shows each required item. ' +
+      'Nothing here is signed. Untick any mark you do not agree with, then press Confirm.</div><div class="ev-list">';
+    v.rows.forEach(function (r) {
+      var on = ticked(r);
+      h += '<div class="ev-cm"><span class="ev-tickrow" data-ev="cm-toggle" data-key="' + esc(r.key) + '" role="checkbox" aria-checked="' + on + '"' + (r.fits ? '' : ' aria-disabled="true"') + '>' +
+        '<span class="ev-tick ev-ck' + (on ? ' on' : '') + '"></span><span class="ev-tt">“' + esc(r.tname) + '” answers or shows “' + esc(r.gname) + '”</span></span>' +
+        (r.why ? '<div class="ev-det ev-cwhy">' + esc(r.why) + '</div>' : '') +
+        (r.signed ? '<div class="ev-det t3 ev-cwhy">Already in the signed list.</div>' : '') +
+        (r.fits ? '' : '<div class="ev-det ev-warn ev-cwhy">This part, step, line or item is no longer there, so this mark is left out.</div>') + '</div>';
+    });
+    h += '</div>';
+    if (merged.length > MAX_MARKS) h += '<div class="note ev-warn">An answers list holds at most ' + MAX_MARKS + ' marks.</div>';
+    if (cm.done) h += '<div class="s12 t2 ev-note">Signed. The ticked marks are now in the answers list.</div>';
+    if (cm.passkey) { var w = App.signWords(); h += '<div class="note ev-warn">' + esc(w.none) + '</div>'; }
+    if (cm.foot) h += '<div class="note ev-foot ev-warn">' + esc(cm.foot) + '</div>';
+    var off = cm.busy || n === 0 || merged.length > MAX_MARKS;
+    h += bar(btn((cm.busy ? SPIN : '') + 'Confirm ' + esc(plural(n, 'mark', 'marks')), 'cm-confirm', '', 'pri' + (off ? ' off' : '')) +
+      (n === 0 ? '<span class="s12 t3">Nothing new is ticked.</span>' : ''));
+    return h;
+  }
+
+  function confirmCrewMarks() {
+    var cm = S && S.cm, v = crewMarks();
+    if (!cm || !v || cm.busy || S.mode !== 'read' || newMarks(v) === 0) return;
+    var list = mergedMarks(v);
+    if (list.length > MAX_MARKS) return;
+    cm.busy = true; cm.foot = null; cm.passkey = false; cm.done = false;
+    render();
+    // the same two steps as the marks editor: the draft, then the signing path every answers list takes (App.signDraft)
+    App.post('/api/answers/drafts', markBody(list)).then(function (r) {
+      if (!(r.status === 201 && r.body && r.body.id && typeof r.body.statement === 'string')) { cm.foot = refusal(r); return null; }
+      var p = parseAnswers(r.body.statement), want = list.map(function (m) { return m[0] + '|' + m[1]; }).sort().join('\n');
+      if (!p || p.marks.map(function (m) { return m[0] + '|' + m[1]; }).sort().join('\n') !== want) {
+        cm.foot = 'Not signed: the server’s draft is not the marks shown.'; return null;
+      }
+      return App.signDraft(r.body.id, r.body.statement).then(function (res) {
+        if (res.ok) { cm.off = {}; cm.done = true; refresh(); }
+        else if (res.passkey) cm.passkey = true;
+        else cm.foot = res.reason;
+      });
+    }, function () { cm.foot = 'The server could not be reached.'; })
+      .then(function () { cm.busy = false; if (S) render(); });
+  }
+
   // ---- drawing ----
   function answerPath() { return '/api/event' + (S && S.idea ? '?idea=' + encodeURIComponent(S.idea) : ''); }
   function takeAnswer(j) { if (S) { S.ans = j; S.loaded = true; } }
@@ -643,6 +735,11 @@
     else if (a === 'mk-review') reviewMarks();
     else if (a === 'mk-sign') signMarks();
     else if (a === 'ed-back' || a === 'mk-back') back();
+    else if (a === 'cm-confirm') confirmCrewMarks();
+    else if (a === 'cm-toggle' && S.mode === 'read') {
+      var ck = attr(n, 'data-key'), v = crewMarks(), row = v && v.rows.filter(function (r) { return r.key === ck; })[0];
+      if (row && row.fits) { if (S.cm.off[ck]) delete S.cm.off[ck]; else S.cm.off[ck] = true; S.cm.foot = null; S.cm.done = false; render(); }
+    }
     else if (a === 'mk-toggle' && S.mode === 'marks' && S.mk) {
       var k = markKey(attr(n, 'data-thing'), attr(n, 'data-target'));
       if (S.mk.set[k]) delete S.mk.set[k]; else S.mk.set[k] = [attr(n, 'data-thing'), attr(n, 'data-target')];
@@ -716,6 +813,11 @@
       S.ctx = ctx;
       var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : null;
       if (idea && idea !== S.idea) startWatch(idea);
+      if (App.switchOn('research') && !S.rw) {   // the research answer is read only while the switch is on
+        var owner = S;
+        S.rw = App.watch('/api/research', EVERY_MS, function (j) { if (S === owner) S.research = j; });
+        S.research = S.rw.last();
+      }
       var out = html();
       if (el._html === out) return;
       var box = el.querySelector ? el.querySelector('.ev-wrap') : null, scroll = box ? box.scrollTop : 0;
@@ -734,6 +836,7 @@
       (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
       listeners = null;
       if (S && S.watch) S.watch.stop();
+      if (S && S.rw) S.rw.stop();
       S = null;
     },
     // the plain functions, so tests can call them
