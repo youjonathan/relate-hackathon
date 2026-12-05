@@ -16,7 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import (kindsupgrade, actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
+from . import (githubadmit, githubkeys, kindsupgrade, actions, changes, clashes, labels as labels_mod, permissions, copy as copy_mod, demo_seed, keys, kinds as kinds_mod,
                passkeys, slips, sync as sync_mod)
 from .copy import Copy, CopyError
 from .gatekeeper import UNFINISHED_LINE, Gatekeeper, GatekeeperError
@@ -156,9 +156,17 @@ def cmd_slip_sign(args) -> int:
             continue
         print(f"{f} signed by {signer}")
         person = slips.parse_slip(Path(f).read_bytes(), kinds=kinds)
-        if person.is_person:
+        if person.form == "passkey":
             print(f"  {person.helper}'s passkey fingerprint: {person.passkey_fingerprint} "
                   "(compare it with the one the person's page shows)")
+        elif person.form == "github":
+            print(f"  {person.helper}'s GitHub login: {person.github} (number {person.github_id})"
+                  f"; key fingerprint: "
+                  f"{person.github_fingerprint} (compare it with the one the person's app shows, "
+                  "by voice, video or in person)")
+            if person.github_from is not None:
+                print(f"  records numbered {person.github_from} and later on copy {person.copy} "
+                      "must be GitHub-signed; earlier ones are passkey changes")
     return 1 if failed else 0
 
 
@@ -184,11 +192,89 @@ def _person_lines(args) -> tuple[str, str, str]:
     return data["passkey"], data["credential"], data["origin"]
 
 
+RECENT_KEY_MINUTES = githubadmit.RECENT_KEY_MINUTES
+FINGERPRINT_QUESTION = githubadmit.FINGERPRINT_QUESTION
+
+
+def _as_cli_error(fn):
+    """The old private names of `githubadmit`'s functions, raising CliError as they always did."""
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except githubadmit.AdmitError as e:
+            raise CliError(str(e)) from None
+    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
+    return wrapper
+
+
+_chosen_relate_key = _as_cli_error(githubadmit.choose_relate_key)
+_last_own_seq = _as_cli_error(githubadmit.last_own_seq)
+
+
+def _github_carrier(copy: Copy, name: str):
+    """`githubadmit.carrier_rule` as the tuple it once returned: (carrier public key text, copy
+    name, version, switching, github_from)."""
+    c = _as_cli_error(githubadmit.carrier_rule)(copy, name)
+    return c.key_b64, c.copy_name, c.version, c.switching, c.github_from
+
+
+def _person_slip_github(args, copy: Copy, out: Path) -> int:
+    given = (args.passkey, args.credential, args.origin, args.from_file)
+    if any(g is not None for g in given):
+        raise CliError("give --github LOGIN or the passkey options, not both")
+    if not githubkeys.is_login(args.github):
+        raise CliError(f"{args.github!r} is not a GitHub login (1 to 39 letters, digits and "
+                       "single hyphens)")
+    user = githubkeys.read_user(args.github)
+    found = githubkeys.read_relate_keys(user.login)
+    if not found:
+        raise CliError(f"{user.login} has no Relate key on GitHub; they sign in with GitHub in "
+                       "the app first")
+    print(f"{user.login} has {len(found)} Relate key{'s' if len(found) != 1 else ''} on GitHub "
+          "(newest first):")
+    for k in found:
+        print(f"  {k.title}  made {k.created_at}  fingerprint {k.fingerprint}")
+    chosen = _chosen_relate_key(user.login, found, args.key_fingerprint)
+    print(f"key for {args.name}: {chosen.title}, fingerprint {chosen.fingerprint}")
+    try:
+        said = input(FINGERPRINT_QUESTION.format(name=args.name))
+    except EOFError:
+        said = ""
+    if said.strip().lower() not in ("yes", "y"):
+        raise CliError("not confirmed; no slip written")
+    if (repo := args.repo) is not None:
+        reach = githubkeys.check_repo_access(user.login, repo)
+        if reach is False:
+            print(f"warning: GitHub says {user.login} cannot reach {repo}; "
+                  "check you mean this person", file=sys.stderr)
+        elif reach is None:
+            print(f"note: could not check whether {user.login} can reach {repo}",
+                  file=sys.stderr)
+    try:
+        plan = githubadmit.plan_github_slip(copy, args.name, user.login, user.id, chosen.key)
+        githubadmit.write_github_slip(copy, args.name, plan, out)
+    except githubadmit.AdmitError as e:
+        raise CliError(str(e)) from None
+    print(f"{args.name}'s slip (unsigned, version {plan.version}) is at {out}"
+          + ("" if plan.switching else f"; the carrier key is in {copy.keys_dir}"))
+    print(f"GitHub login {user.login} (number {user.id}), key fingerprint {chosen.fingerprint}")
+    if (notice := githubadmit.switch_notice(args.name, plan)) is not None:
+        print(notice)
+    print(f"next: 1. python -m gatekeeper slip-sign {out} --kinds {copy.kinds_path}")
+    print(f"      2. python -m gatekeeper slip-install DIR {out} on one copy (a running `up` "
+          "shares it with the others through the shared folder and takes it in)")
+    return 0
+
+
 def cmd_person_slip(args) -> int:
     copy = Copy.open(args.dir)
     out = Path(args.out)
     if out.exists():
         raise CliError(f"{out} already exists; not overwriting")
+    if args.github is not None:
+        return _person_slip_github(args, copy, out)
+    if args.key_fingerprint is not None or args.repo is not None:
+        raise CliError("--key-fingerprint and --repo go with --github")
     args.passkey, args.credential, args.origin = _person_lines(args)
     try:
         der = passkeys.b64u_decode(args.passkey, "passkey")
@@ -1285,6 +1371,16 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--from", dest="from_file", metavar="FILE",
                     help="a JSON file holding passkey, credential and origin (the page writes "
                          "one at admission), instead of the three options")
+    sp.add_argument("--github", metavar="LOGIN",
+                    help="admit the person by their GitHub login: reads the Relate keys their "
+                         "app registered there (instead of the passkey options); a person who "
+                         "already has a carrier key in the copy gets the next version")
+    sp.add_argument("--key-fingerprint", metavar="FP",
+                    help="with --github: the key whose fingerprint this is, in place of the "
+                         "newest one made in the last 30 minutes")
+    sp.add_argument("--repo", metavar="OWNER/REPO",
+                    help="with --github: the project's GitHub repo, to warn if the login cannot "
+                         "reach it (checked only when given)")
     sp.add_argument("out", metavar="OUT", help="where to write the unsigned slip")
 
     sp = add("slip-install", cmd_slip_install, "install signed slips (FILE and FILE.sig) in a copy")
@@ -1438,7 +1534,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.fn(args)
-    except (CliError, CopyError, GatekeeperError, SlipError) as e:
+    except (CliError, CopyError, GatekeeperError, SlipError, githubkeys.GitHubError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except OSError as e:

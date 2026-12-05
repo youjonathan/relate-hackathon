@@ -2,7 +2,7 @@
 
 When a person signs a change, every AI helper on every laptop hears at its next step what it means for its own task, and the graph shows who has heard, who has not, and which work was built before each helper heard, even after a crash.
 
-It is for a hackathon team of three or four people who each run their own AI coding helpers, and for one person running many. Such a team can change its mind in a minute, and then loses an hour carrying the change to every helper by hand while some of them keep building the old plan.
+It's for anyone at a hackathon who works with AI agents, which I think is most people now. Agents do the research, check the idea against how it'll be judged, help make the demo video and slides, and build, and the plan keeps changing the whole time. When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper (defined just below), is the only thing that writes to it.
 
@@ -62,6 +62,8 @@ curl -fsSL https://raw.githubusercontent.com/youjonathan/relate-hackathon/main/i
 
 (Once the repository is public; until then run `bash install.sh` in a clone.)
 
+After installing: the owner of a project runs `~/Relate/start --github LOGIN` (their own GitHub user name) in the project's folder, and a teammate on their own Mac runs the `join` line the owner sends, with `--github LOGIN --person NAME` added (`~/Relate/join CODE --github LOGIN --person NAME`, in the team's project folder). Each then opens the app and signs in with GitHub once (an 8-character code typed at github.com/login/device); the owner reads the key's fingerprint to them by voice, video or in person; from then on a change is confirmed with one click in the app's Confirm window, after scrolling to its end. Signing in with GitHub works in the app only once the project's OAuth app client id is in `desktop/github-oauth.json` (empty until the repo's owner registers it); until then the browser page and passkeys work as before. [docs/desktop.md](docs/desktop.md) has the steps for someone who has never opened Terminal.
+
 Judges need nothing beyond the browser way above.
 
 ## Where the data lives
@@ -112,7 +114,7 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.session play demo/s
 PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.pageserver "$ROOT/maya" --person maya
 ```
 
-`ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. No real call to the model has been made yet; the pictures marked "stand-in" in [docs/screens/README.md](docs/screens/README.md) come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
+`ROOT` must be a new or empty folder (`play` refuses a folder that holds anything it did not make). Then open http://localhost:8770/ (add `--port N` if 8770 is busy). The key stays on your laptop: only the page server reads it, it is never sent to the browser and never saved in a file. Each suggestion is one call to Claude, paid on your key. Without a key everything else works, and Notes says the assistant is not connected. The relay (a Cloudflare Worker that could hold a key for you) is switched off: it is not deployed and the app does not use it. No key is in this repository. One real call to the model was made on 2026-12-05 with the author's own key and recorded for the demo video; the pictures marked "stand-in" in [docs/screens/README.md](docs/screens/README.md) are older and come from a stand-in for Anthropic. Details: [docs/assistant.md](docs/assistant.md).
 
 ### Use it on your own project
 
@@ -161,7 +163,7 @@ These are the app's own screens on the saved example, 48 seconds after Maya sign
 
 The full table, with where each item is stated: [docs/evidence.md](docs/evidence.md).
 
-- A real model call: the Notes assistant has only answered through a stand-in; the relay is not deployed.
+- The relay is not deployed. (The Notes assistant itself made one real call on 2026-12-05, recorded for the demo video; the README's pictures marked "stand-in" predate it.)
 - Windows; an Intel Mac and Linux on real hardware were not run.
 - Two real laptops: the tests and scenes run several copies on one Mac.
 - Signing with a real fingerprint reader: only software passkeys and Chromium's virtual authenticator are tested.

@@ -4,12 +4,16 @@ tools/real-session/PROTOCOL.md says, saved into RUN_DIR as the protocol's "What 
 scored with score.py.
 
   run.py RUN_DIR --mode record|tell --signer stand-in|person --other local:/abs/folder|ssh:user@host:/abs/base
-         [--ssh-option Key=Value ...] [--model MODEL] [--claude CMD] [--rehearsal] [--port N] [--time-scale F] [--save-session FOLDER] [--dry]
+         [--ssh-option Key=Value ...] [--model MODEL] [--claude CMD] [--claude-token keychain|none] [--smoke] [--rehearsal]
+         [--port N] [--time-scale F] [--save-session FOLDER] [--dry]
 
 Run it with the repo's `.venv` python (`--dry` and the refusals need only a plain python3). It starts no browser and
-no page server with `--signer stand-in`; with `--signer person` the person runs `start` and `join invite` in their own
-terminal (the runner prints the lines and never types for them). Everything a run makes is under RUN_DIR (and the other
-machine's base folder). It stops what it started by process id, never by name or pattern.
+no page server with `--signer stand-in`; with `--signer person` it starts `start` and `join invite` itself, attached to
+its own terminal, so the person types the passphrases and yes answers straight into them (the runner never reads or types
+them). Everything it prints also goes to RUN_DIR/console.log, and the cards to RUN_DIR/cards.txt. The helpers run under the
+Claude token kept by claude_token.py (`--claude-token keychain`, the default for a real claude); the token is never in a file.
+Everything a run makes is under RUN_DIR (and the other machine's base folder). It stops what it started by process id,
+never by name or pattern.
 Exit 0 done, 1 refused or failed, 2 stopped by the protocol's abort rule (what there is is saved).
 """
 
@@ -35,6 +39,9 @@ REPO = HERE.parents[1]
 sys.path[:0] = [str(HERE)]
 
 from machines import LocalMachine, Machine, MachineError, SshMachine, parse_other  # noqa: E402
+
+from claude_token import read_token  # noqa: E402
+from helper import AUTH_NAMES, KEEP, dropped_names  # noqa: E402
 
 FORMAT = 1
 TEST_PASSPHRASE = "real-session runner test passphrase"   # protects nothing: the owner key is thrown away with the run
@@ -90,8 +97,43 @@ class Abort(Exception):
     """The protocol's abort rule (exit 2): what there is is saved, and the run is not scored."""
 
 
+class Console:
+    """Everything `say` prints also goes to RUN_DIR/console.log, and the cards to RUN_DIR/cards.txt. Lines said before the
+    folder exists are kept and written when it does. Never the token, and never what the person types (that goes straight
+    into the programs run.py starts, not through run.py)."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.log = self.cards = None
+        self.early, self.early_cards = [], []
+        self.in_card = False
+
+    def attach(self, run_dir: Path):
+        self.log, self.cards = Path(run_dir) / "console.log", Path(run_dir) / "cards.txt"
+        for path, lines in ((self.log, self.early), (self.cards, self.early_cards)):
+            with open(path, "a", encoding="utf-8") as f:
+                f.write("".join(l + "\n" for l in lines))
+        self.early, self.early_cards = [], []
+
+    def write(self, text: str):
+        for path, early, on in ((self.log, self.early, True), (self.cards, self.early_cards, self.in_card)):
+            if not on:
+                continue
+            if path is None:
+                early.append(text)
+            else:
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(text + "\n")
+
+
+CONSOLE = Console()
+
+
 def say(*parts):
     print(*parts, flush=True)
+    CONSOLE.write(" ".join(str(p) for p in parts))
 
 
 def iso(t: float) -> str:
@@ -182,12 +224,12 @@ def card_lines(which: str):
 
 
 # what the person is asked, in order, over one person-signed run: (where, what, Touch IDs, passphrase typings, yes answers)
-ASKS = [("start, in your Terminal", "the owner key's passphrase, typed twice (it makes the key)", 0, 2, 0),
-        ("start, in your Terminal", "if it names a running AI helper in the project: 'Carry on anyway?' (answer yes only if you have stopped them; none is expected)", 0, 0, 0),
-        ("the page, then your Terminal", "make your passkey on the page (Touch ID); start shows a fingerprint: 'Does the page show the same fingerprint? (yes/no)' yes", 1, 0, 1),
-        ("start, in your Terminal", "the owner key's passphrase once more, to sign the two slips", 0, 1, 0),
-        ("join invite, in your Terminal", "'The machine ... should show the key id ... Does it? (yes/no)': compare with the key id the runner prints, yes", 0, 0, 1),
-        ("join invite, in your Terminal", "the owner key's passphrase, to sign the other machine's helper slip", 0, 1, 0),
+ASKS = [("start, in this Terminal", "the owner key's passphrase, typed twice (it makes the key)", 0, 2, 0),
+        ("start, in this Terminal", "if it names a running AI helper in the project: 'Carry on anyway?' (answer yes only if you have stopped them; none is expected)", 0, 0, 0),
+        ("the page, then this Terminal", "make your passkey on the page (Touch ID); start shows a fingerprint: 'Does the page show the same fingerprint? (yes/no)' yes", 1, 0, 1),
+        ("start, in this Terminal", "the owner key's passphrase once more, to sign the two slips", 0, 1, 0),
+        ("join invite, in this Terminal", "'The machine ... should show the key id ... Does it? (yes/no)': compare with the key id the runner prints, yes", 0, 0, 1),
+        ("join invite, in this Terminal", "the owner key's passphrase, to sign the other machine's helper slip", 0, 1, 0),
         ("the page, New change", "sign version 1 (Touch ID)", 1, 0, 0),
         ("the page, New change", "sign change 1 (Touch ID)", 1, 0, 0),
         ("the page, New change", "sign change 2 (Touch ID)", 1, 0, 0)]
@@ -206,14 +248,18 @@ def print_questions():
 
 
 def print_card(which: str, title: str, note: str = "Type or paste these words exactly, in New change, in this order. The runner checks the signed change afterwards."):
-    say("")
-    say("=" * 100)
-    say(title)
-    say(note)
-    say("-" * 100)
-    for line in card_lines(which):
-        say(line)
-    say("=" * 100)
+    CONSOLE.in_card = True
+    try:
+        say("")
+        say("=" * 100)
+        say(title)
+        say(note)
+        say("-" * 100)
+        for line in card_lines(which):
+            say(line)
+        say("=" * 100)
+    finally:
+        CONSOLE.in_card = False
 
 
 # ---- a terminal the runner types into (stand-in signer's `join invite`) -----------------------------------------
@@ -315,6 +361,10 @@ class Runner:
         self.problems = []
         self.passkey = None
         self.claude_cmds = {"mac": args.claude, "other": args.claude_other or args.claude}
+        self.token = None             # the Claude token from the Keychain, in memory only; never written anywhere
+        self.token_mode = "none"
+        self.children = []            # programs started attached to this terminal (`start`, `join invite`), by their Popen
+        self.start_script, self.join_script = REPO / "start", REPO / "join"
         self.origin = f"http://localhost:{args.port}"
         kind, target, base = parse_other(args.other)
         self.mac = LocalMachine("mac", self.run_dir / "mac", REPO)
@@ -345,6 +395,43 @@ class Runner:
     def helper_env(self):
         return {k: os.environ[k] for k in ("STANDIN_PAUSE",) if k in os.environ}
 
+    def prepare_auth(self):
+        """Settle `--claude-token` and read the token. A real claude never starts without one."""
+        real = any(not self.is_standin(m) for m in (self.mac, self.other))
+        mode = self.args.claude_token or ("keychain" if real else "none")
+        if mode == "none" and real:
+            raise RunnerError("a real claude needs --claude-token keychain (the helpers run under the token that `claude_token.py store` keeps); nothing was made")
+        self.token_mode = mode
+        if mode == "keychain":
+            self.token = read_token()
+            if not self.token:
+                raise RunnerError("no Claude token is stored in the Keychain; run `.venv/bin/python tools/real-session/claude_token.py store` and paste "
+                                  "the token from `claude setup-token`; nothing was made")
+
+    def auth_env(self, m):
+        """The environment the helpers' `claude` runs in, laid over the runner's own (a value of None removes the name): every
+        other way of logging in or of choosing a provider removed (helper.py's list, and on this Mac every CLAUDE_CODE_* name the
+        runner itself was started with), and on this Mac the token put in. The Modal machine's own `claude` wrapper puts the token in there
+        (a token is never sent in a command line, so never over ssh)."""
+        if self.token_mode != "keychain":
+            return {}
+        env = {k: None for k in dropped_names(os.environ if m.kind == "local" else {})}
+        if m.kind == "local":
+            env[KEEP] = self.token
+        return env
+
+    def auth_status(self, m, env):
+        cmd = shlex.split(self.claude_cmds[m.name])
+        try:
+            out = m.run([*cmd, "auth", "status"], env=env, check=False, timeout=120)
+        except MachineError as e:
+            raise RunnerError(f"{m.name}: `claude auth status` could not be run ({e})") from None
+        try:
+            data = json.loads(out.stdout)
+        except ValueError:
+            data = {}
+        return data if isinstance(data, dict) else {}
+
     def evidence(self, m, *argv, **kw):
         return m.run([str(m.python), str(m.tools / "evidence.py"), *map(str, argv)],
                      env={**m.py_env(), **kw.pop("env", {})}, **kw)
@@ -355,7 +442,11 @@ class Runner:
 
     def preflight(self):
         """On each machine: git 2.28 or later, rsync, python3, and (unless the stand-in is the claude) `claude --version`
-        and a login check that costs no model use (`claude auth status`). One line naming the machine and what is missing."""
+        and a login check that costs no model use (`claude auth status`, run with the helpers' environment: the token in, the other
+        ways in out; it must say `authMethod` oauth_token and `apiProvider` firstParty). That shows which way in `claude` took, not
+        that the token is good (`auth status` says logged in for a made-up token); `--smoke` is the proof. One line naming the
+        machine and what is missing."""
+        self.prepare_auth()
         if isinstance(self.other, SshMachine) and self.args.claude_other is None and self.args.claude == "claude":
             found = self.other.run(["bash", "-lc", "command -v claude"], check=False, timeout=60)
             path = found.stdout.strip().splitlines()[-1] if found.returncode == 0 and found.stdout.strip() else None
@@ -386,24 +477,71 @@ class Runner:
                 continue
             cmd = shlex.split(self.claude_cmds[m.name])
             need([*cmd, "--version"], f"`{' '.join(cmd)} --version` (claude)")
-            if True:   # whatever the command's first word is
-                try:
-                    out = m.run([*cmd, "auth", "status"], check=False, timeout=120)
-                except MachineError as e:
-                    raise RunnerError(f"{m.name}: `claude auth status` could not be run ({e})") from None
-                try:
-                    logged_in = json.loads(out.stdout).get("loggedIn") is True
-                except ValueError:
-                    logged_in = False
-                if not logged_in:
-                    raise RunnerError(f"{m.name}: claude is not logged in (`claude auth status` does not say loggedIn); run `claude auth login` there")
+            status = self.auth_status(m, self.auth_env(m))
+            if status.get("loggedIn") is not True:
+                how = ("with the token (a Mac: `claude_token.py store`; the Modal machine: `modal_machine.py install-claude --token-from-keychain`)"
+                       if self.token_mode == "keychain" else "(`claude auth login` there)")
+                raise RunnerError(f"{m.name}: claude is not logged in (`claude auth status` does not say loggedIn); log it in {how}")
+            method, provider = status.get("authMethod"), status.get("apiProvider")
+            say(f"{m.name}: claude is logged in; authMethod {method or 'not shown'}, apiProvider {provider or 'not shown'}.")
+            if self.token_mode == "keychain" and (method != "oauth_token" or provider != "firstParty"):
+                raise RunnerError(f"{m.name}: with the helpers' environment `claude auth status` says authMethod {method}, apiProvider {provider}, "
+                                  "not oauth_token and firstParty: the token is not the way in it took; nothing was made")
         if isinstance(self.other, SshMachine) and self.other.exists(self.other.base):
             raise RunnerError(f"other: the run folder {self.other.base} already exists there; a run is made in a fresh folder")
+
+    # -- the smoke call: one tiny real call per machine --------------------------------------------------------------
+    SMOKE_PROMPT = "Reply with the single word ok."
+
+    def smoke(self) -> int:
+        """After the preflight and before anything is made: one tiny real call per machine, with the helpers' environment and
+        the run's --model. Says per machine ok true/false, the seconds it took and the model name the reply reports. A few
+        cents of his account's usage. Exit 0 if both are ok."""
+        self.preflight()
+        say("")
+        say(f"Smoke call on each machine (one `claude -p` of a few words, model {self.args.model}); nothing else is made.")
+        both = True
+        for m in (self.mac, self.other):
+            cmd = shlex.split(self.claude_cmds[m.name])
+            # in a fresh empty folder, reading no settings file, no MCP server, no skill, with no tool: the runner's own folder
+            # holds hooks that write to the live copy
+            argv = [*cmd, "-p", self.SMOKE_PROMPT, "--model", self.args.model, "--max-turns", "1", "--no-session-persistence",
+                    "--output-format", "json", "--setting-sources", "local,project", "--strict-mcp-config", "--disable-slash-commands",
+                    "--tools", ""]
+            started = time.monotonic()
+            folder = None
+            try:
+                folder = m.run(["mktemp", "-d"], timeout=60).stdout.strip()
+                out = m.run(argv, cwd=folder, env=self.auth_env(m), check=False, timeout=180)
+                reply, code = out.stdout, out.returncode
+                problem = (out.stderr or "").strip()[-200:]
+            except MachineError as e:
+                reply, code, problem = "", None, str(e)[-200:]
+            finally:
+                if folder:
+                    try:
+                        m.run(["rm", "-rf", folder], check=False, timeout=60)
+                    except MachineError:
+                        pass
+            took = time.monotonic() - started
+            try:
+                data = json.loads(reply)
+            except ValueError:
+                data = {}
+            data = data if isinstance(data, dict) else {}
+            ok = code == 0 and data.get("is_error") is False and bool(str(data.get("result") or "").strip())
+            usage = data.get("modelUsage")
+            models = ", ".join(sorted(usage)) if isinstance(usage, dict) and usage else "not shown"
+            say(f"smoke {m.name}: ok {'true' if ok else 'false'}, {took:.1f} s, model {models}" + ("" if ok else f" ({problem or 'no usable reply'})"))
+            both = both and ok
+        say("Both machines answered." if both else "A machine did not answer; fix that before a real run.")
+        return 0 if both else 1
 
     # -- set up ---------------------------------------------------------------------------------------------------
     def setup_machines(self):
         say("Making the two machines' folders.")
         self.run_dir.mkdir(parents=True)
+        CONSOLE.attach(self.run_dir)
         self.mac.mkdirs(self.mac.base, self.mac.side)
         if isinstance(self.other, SshMachine):
             say(f"Copying the repo to {self.other.target}:{self.other.repo} (git archive) and running ./setup there if needed.")
@@ -469,20 +607,32 @@ class Runner:
                           "--person", self.person, "--mode", self.args.mode)
         say(out.stdout.strip())
 
+    def attached(self, argv, cwd) -> subprocess.Popen:
+        """Start a program attached to this terminal: its stdin, stdout and stderr are this program's own, so the person
+        types its passphrases and yes answers straight into it and the runner never reads or types them. RELATE_NO_BROWSER
+        is not set, so the person's browser opens for the passkey."""
+        env = {k: v for k, v in os.environ.items() if k != "RELATE_NO_BROWSER"}
+        proc = subprocess.Popen([str(a) for a in argv], cwd=str(cwd), env=env)
+        self.children.append(proc)
+        return proc
+
+    def finished_ok(self, proc: subprocess.Popen, what: str):
+        code = proc.wait()
+        if code != 0:
+            raise RunnerError(f"{what} ended with exit code {code}; nothing more was done")
+
     def person_start(self):
-        """The person runs `start` in their own terminal; the runner prints the lines and waits."""
+        """`start` runs here, attached to this terminal; the person answers it; the runner waits for it to end."""
         from gatekeeper import hooks, start
         self.key = self.run_dir / "mac" / "owner" / "owner.key"
         say("")
         say("=" * 100)
-        say("YOU: in your own Terminal, run these two lines (this runner never types for you):")
-        say(f"  cd {shlex.quote(str(self.mac.project))}")
-        say(f"  {shlex.quote(str(REPO / 'start'))} --key {shlex.quote(str(self.key))} --home {shlex.quote(str(self.mac.home))} "
-            f"--port {self.args.port} --mode {self.args.mode} --person {self.args.person_name}")
-        say("It makes the owner key with your passphrase, the copy, the page, your passkey (Touch ID), the slips, `up` and the hooks.")
-        say("This runner waits until that copy is ready with `up` running.")
+        say("Starting `start` here, in this Terminal (this runner never types for you; answer its questions below).")
+        say("It makes the owner key with your passphrase, the copy, the page (your browser opens for Touch ID), your passkey, the slips, `up` and the hooks.")
         print_questions()
         say("=" * 100)
+        self.finished_ok(self.attached([self.start_script, "--key", self.key, "--home", self.mac.home, "--port", self.args.port,
+                                        "--mode", self.args.mode, "--person", self.args.person_name], self.mac.project), "`start`")
         home = start.Home(self.mac.home)
 
         def ready():
@@ -496,13 +646,13 @@ class Runner:
             if not rows or not all(r["installed"] for r in rows):
                 return None
             return state
-        deadline = time.monotonic() + 3600
+        deadline = time.monotonic() + 120
         state = None
         while time.monotonic() < deadline and not state:
             state = ready()
-            time.sleep(2)
+            time.sleep(1)
         if not state:
-            raise RunnerError("`start` was not finished within an hour; nothing more was done")
+            raise RunnerError("`start` ended but the copy is not ready with `up` running; nothing more was done")
         self.person, self.copy_name = state["person"], state["copy"]
         if self.person != self.args.person_name:
             self.note(f"start kept the name {self.person}, not --person-name {self.args.person_name}")
@@ -529,7 +679,7 @@ class Runner:
     def join_other(self):
         from gatekeeper import join as join_mod, start
         self.other_copy = f"{self.person}-m2"[:23]
-        join_script = REPO / "join"
+        join_script = self.join_script
         home = self.mac.home
         flag_env = {"HOME": str(self.fake_homes["other"] or (self.other.base / "fakehome"))}
         wait = str(JOIN_WAIT)
@@ -548,11 +698,12 @@ class Runner:
         else:
             say("")
             say("=" * 100)
-            say("YOU: in your own Terminal, run this line, then answer its question (compare the key id I print) and type your passphrase:")
-            say(f"  cd {shlex.quote(str(self.mac.project))} && {shlex.quote(str(join_script))} invite --home "
-                f"{shlex.quote(str(home))} --key {shlex.quote(str(self.key))} --name {self.other_copy} --wait-seconds {wait}")
+            say("Starting `join invite` here, in this Terminal. When it asks 'Does it? (yes/no)', compare the key id it shows with the one I print, "
+                "answer yes only if they match, then type your passphrase.")
             say("=" * 100)
-            code = self.wait_for_code(join_mod, start)
+            invite = self.attached([join_script, "invite", "--home", home, "--key", self.key, "--name", self.other_copy,
+                                    "--wait-seconds", wait], self.mac.project)
+            code = self.wait_for_code(join_mod, start, invite)
         self.other.mkdirs(self.other.base / "fakehome")
         remote_log = self.other.base / "join.log"
         pid = self.other.spawn([str(self.other.repo / "join"), code, "--home", str(self.other.home), "--person",
@@ -574,13 +725,14 @@ class Runner:
             if inv.finish() != 0:
                 raise RunnerError(f"`join invite` failed: {inv.seen[-500:]!r}")
         else:
-            say(f"YOU: the other machine shows the key id  {shown}.  The question in your Terminal must show the same; answer yes only then.")
+            say(f"The other machine shows the key id  {shown}.  The question above must show the same; answer yes only then.")
+            self.finished_ok(invite, "`join invite`")
         self.wait_text(self.other, remote_log, "Ready.", 600, "the other machine to be ready")
         self.join_pid = None
         say(f"The other machine {self.other_copy} has joined.")
 
-    def wait_for_code(self, join_mod, start):
-        """The person's `join invite` keeps the invite in the home's join.json; the code is made from it."""
+    def wait_for_code(self, join_mod, start, invite=None):
+        """`join invite` keeps the invite in the home's join.json; the code is made from it."""
         from gatekeeper.copy import Copy
         end = time.monotonic() + 1800
         while time.monotonic() < end:
@@ -592,8 +744,10 @@ class Runner:
             if entry:
                 copy = Copy.open(self.mac.copy)
                 return join_mod.make_code(copy.owner_public_key, entry["kinds_sha256"], self.other_copy, entry["invite"])
+            if invite is not None and invite.poll() is not None:
+                raise RunnerError(f"`join invite` ended (exit code {invite.returncode}) before the other machine was told its code; nothing more was done")
             time.sleep(2)
-        raise RunnerError("`join invite` was not run within 30 minutes")
+        raise RunnerError("`join invite` made no invite within 30 minutes")
 
     def wait_text(self, m, path, text, seconds, what):
         end = time.monotonic() + seconds
@@ -746,11 +900,13 @@ class Runner:
                 str(m.worktree(helper)), "--prompt-file", str(m.tools / "prompts" / prompt), "--claim", claim,
                 "--session", self.helper_sessions[helper], "--model", self.args.model, "--out", str(m.side),
                 "--claude", self.claude_for(m), "--max-turns", "40"]
+        if self.token_mode == "keychain":
+            argv.append("--scrub-auth")
         if resume:
             argv.append("--resume")
         if persist:
             argv.append("--persist")
-        pid = m.spawn(argv, m.worktree(helper), {**m.py_env(), **self.helper_env()}, m.side / "logs" / f"{helper}-{n}.out")
+        pid = m.spawn(argv, m.worktree(helper), {**m.py_env(), **self.helper_env(), **self.auth_env(m)}, m.side / "logs" / f"{helper}-{n}.out")
         self.helper_pids[(helper, n)] = pid
         say(f"{helper}-{n} started on {m.name} ({prompt}; process id {pid}).")
 
@@ -1020,6 +1176,13 @@ class Runner:
                 pass
         for r in self.ptys:
             r.abandon()
+        for proc in self.children:   # `start` or `join invite` still running here, by its own process id
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    self.note(f"a program started in this terminal (process id {proc.pid}) did not stop when asked")
         if self.join_pid is not None:   # a `join CODE` that never got to Ready
             try:
                 if self.other.kill(self.join_pid, "gatekeeper.join"):
@@ -1032,8 +1195,14 @@ class Runner:
                                cwd=self.other.project, env={**self.other.py_env()}, check=False, timeout=180)
         except MachineError as e:
             self.note(f"the other machine's `join --stop` failed: {e}")
-        if self.args.signer == "person" and (self.page_started or self.up_started):
-            subprocess.run([str(REPO / "start"), "--stop", "--home", str(self.mac.home)], capture_output=True, text=True, timeout=300)
+        if self.args.signer == "person":
+            # whenever the home holds start.json: a `start` that failed after launching its page server (a no, a mistyped
+            # passphrase, Ctrl-C) leaves the server on the port, and the retry would be refused
+            if self.page_started or self.up_started or (self.mac.home / "start.json").exists():
+                stop = subprocess.run([str(self.start_script), "--stop", "--home", str(self.mac.home)], capture_output=True, text=True,
+                                      stdin=subprocess.DEVNULL, timeout=300)
+                if stop.returncode != 0:
+                    self.note(f"`start --stop` ended with exit code {stop.returncode}: {(stop.stderr or stop.stdout).strip()[-200:]}")
         elif self.up_started:
             try:
                 from gatekeeper import start
@@ -1169,9 +1338,16 @@ class Runner:
 def dry(args):
     say("DRY RUN: nothing is made. These are the steps, and the cards the signer would be shown.")
     kind, target, base = parse_other(args.other)
+    all_standin = "standin_claude" in args.claude and "standin_claude" in (args.claude_other or args.claude)
+    token_mode = args.claude_token or ("none" if all_standin else "keychain")
     steps = [
         "Refuse paths under Jonathan's live folders, port 8770 and a non-empty RUN_DIR (checked just now: none refused).",
-        f"Preflight on each machine (git 2.28+, rsync, python3, `claude --version` and `claude auth status`; the stand-in skips the login check); "
+        (f"Read the Claude token from the Keychain (claude_token.py; refuse the run without it); every `claude` of the helpers gets it as CLAUDE_CODE_OAUTH_TOKEN with "
+         f"every other way in (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, CLAUDECODE and every other CLAUDE_CODE_* name) removed, "
+         "never --bare; it is written nowhere." if token_mode == "keychain" else
+         "No Claude token (the stand-in claude needs none)."),
+        f"Preflight on each machine (git 2.28+, rsync, python3, `claude --version` and `claude auth status` with the helpers' environment, which must say "
+        f"authMethod oauth_token and apiProvider firstParty; the stand-in skips the login check); "
         f"then make RUN_DIR {args.run_dir}; the other machine is " + (f"local:{base}." if kind == "local" else
         f"ssh:{target}:{base} (the repo is copied to {base}/repo once with git archive and ./setup run there; this run's own folder is {base}/runs/{Path(args.run_dir).name}, which must not exist)."),
         "On each machine: a fresh git project from tools/real-session/project, and a worktree for each of its helpers (Mac: H1, H2; other: H3, H4).",
@@ -1179,12 +1355,13 @@ def dry(args):
     if args.signer == "stand-in":
         steps.append("Mac: the owner's copy from the lower-level pieces (throwaway key, test passphrase, software passkey, team kinds), `up`, hooks from the project's main folder.")
     else:
-        steps.append(f"YOU run `cd <Mac project>` and `<repo>/start --key <RUN_DIR>/mac/owner/owner.key --home <RUN_DIR>/mac/home --port {args.port} --mode {args.mode} --person {args.person_name}`; the runner waits until the copy is ready with `up` running.")
+        steps.append(f"The runner starts `<repo>/start --key <RUN_DIR>/mac/owner/owner.key --home <RUN_DIR>/mac/home --port {args.port} --mode {args.mode} --person {args.person_name}` itself, attached to this terminal "
+                     "(you type the passphrases and yes answers into it; the runner never does; your browser opens for the passkey), waits for it to end and checks it succeeded.")
     steps += [
         "Start the bridge between the two shared folders (every 2 s, log in RUN_DIR/bridge.log).",
         ("Mac: `join invite` under a pseudo-terminal (the key id is compared with the one `join CODE` printed; yes; the test passphrase)."
          if args.signer == "stand-in" else
-         "YOU run `<repo>/join invite --home <Mac home> --key <key> --name <other copy> --wait-seconds 600`; the runner compares the key ids and waits for the other machine's Ready."),
+         "The runner starts `<repo>/join invite --home <Mac home> --key <key> --name <other copy> --wait-seconds 600` itself in this terminal; you answer its question (the runner prints the other machine's key id to compare) and type the passphrase; the runner waits for it and for the other machine's Ready."),
         "Other machine: `join CODE --home ... --person <the signer's name> --mode " + args.mode + " --wait-seconds 600` in its project's main folder.",
         "Sign version 1 (card below), read the part ids from the Mac graph, wait until the other copy holds version 1; clock reading 1.",
         "t0: start H1, H3, H4 on their tasks and H2 on its warm-up (persisted).",
@@ -1197,6 +1374,9 @@ def dry(args):
     if args.save_session:
         steps.append(f"Save the session to {args.save_session} (the other copy without its keys/), check no private key is in it.")
     steps.append("Run score.py on RUN_DIR and print its output.")
+    steps.append("Everything printed is also written to RUN_DIR/console.log, and the cards to RUN_DIR/cards.txt.")
+    if args.smoke:
+        steps.insert(0, "--smoke: after the preflight, one tiny real call per machine; it reports ok, seconds and model, then stops with nothing made (the steps below do not run).")
     if args.time_scale != 1:
         steps.append(f"Every wait of the timeline is multiplied by {args.time_scale}.")
     for i, s in enumerate(steps, 1):
@@ -1224,6 +1404,9 @@ def build_parser():
     p.add_argument("--claude-other", metavar="CMD", help="the same for the other machine (default: --claude; with the plain "
                    "`claude` over ssh, what `bash -lc 'command -v claude'` finds there)")
     p.add_argument("--person-name", default="jonathan", metavar="NAME", help="the name `start` is given in person mode (default jonathan)")
+    p.add_argument("--claude-token", choices=("keychain", "none"), default=None,
+                   help="keychain (default for a real claude): the helpers run under the token `claude_token.py store` keeps, as CLAUDE_CODE_OAUTH_TOKEN; none: only for the stand-in")
+    p.add_argument("--smoke", action="store_true", help="after the preflight, one tiny real call per machine (a few cents), report, then stop; nothing is made")
     p.add_argument("--rehearsal", action="store_true")
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     p.add_argument("--time-scale", type=float, default=1.0)
@@ -1232,7 +1415,13 @@ def build_parser():
     return p
 
 
+def stopped(text):
+    print(text, file=sys.stderr)
+    CONSOLE.write(text)
+
+
 def main(argv=None) -> int:
+    CONSOLE.reset()
     args = build_parser().parse_args(argv)
     why = check_args(args)
     if why:
@@ -1242,12 +1431,12 @@ def main(argv=None) -> int:
         return dry(args)
     runner = Runner(args)
     try:
-        return runner.go()
+        return runner.smoke() if args.smoke else runner.go()
     except (RunnerError, MachineError) as e:
-        print(f"run.py stopped: {e}", file=sys.stderr)
+        stopped(f"run.py stopped: {e}")
         return 1
     except KeyboardInterrupt:
-        print("run.py stopped by Ctrl-C; everything it started was stopped.", file=sys.stderr)
+        stopped("run.py stopped by Ctrl-C; everything it started was stopped.")
         return 1
 
 

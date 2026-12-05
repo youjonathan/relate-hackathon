@@ -386,8 +386,8 @@ class AppWrites:
         book, _ = load_slipbook(self.copy)
         slip = book.current(person)
         if slip is None or not slip.is_person:
-            raise WriteError(409, f"{person} has no owner-signed person slip with a passkey on "
-                                  "this copy yet, so nothing can be signed")
+            raise WriteError(409, f"{person} has no owner-signed person slip on this copy yet "
+                                  "(a passkey or a GitHub account), so nothing can be signed")
         return slip
 
     def _check_demo(self, draft: DemoDraft) -> None:
@@ -402,6 +402,12 @@ class AppWrites:
             self._need_person()
             self._check_demo(draft)
         slip = self._slip(draft)
+        if slip.form == "github":  # signed in the desktop app, no passkey and no origin
+            return 200, {"ok": True, "id": draft.id, "statement": draft.text,
+                         "person": slip.helper, "form": "github", "github": slip.github,
+                         "github_key_fingerprint": slip.github_fingerprint,
+                         "note": "show this exact text; the person's GitHub key signs it in the "
+                                 "desktop app"}
         if slip.origin != self.origin:
             raise WriteError(409, f"the passkey in {slip.helper}'s slip is for {slip.origin}, "
                                   f"but this page is {self.origin}, so it cannot sign here")
@@ -409,7 +415,7 @@ class AppWrites:
         return 200, {"ok": True, "id": draft.id, "statement": draft.text,
                      "challenge": passkeys.b64u_encode(challenge),
                      "credential": slip.credential, "origin": slip.origin,
-                     "person": slip.helper,
+                     "person": slip.helper, "form": "passkey",
                      "note": "show this exact text and hash it in the page; the hash is the "
                              "passkey's challenge"}
 
@@ -417,16 +423,33 @@ class AppWrites:
         draft = self._signable(draft_id)
         slip = self._slip(draft)
         statement, assertion = body.get("statement"), body.get("assertion")
+        sig = body.get("github_sig")
+        github = slip.form == "github"
         if not isinstance(statement, str):
             raise WriteError(400, "give the statement text that was shown, as text")
-        if not isinstance(assertion, dict):
-            raise WriteError(400, "give the passkey's assertion (an object)")
+        if github:
+            if assertion is not None or "credential" in body:
+                raise WriteError(409, f"{slip.helper} confirms changes with GitHub in the desktop "
+                                      "app, not with a passkey; nothing was signed")
+            if not isinstance(sig, str):
+                raise WriteError(400, "give the github_sig (text) the desktop app made")
+        else:
+            if sig is not None:
+                raise WriteError(409, f"{slip.helper} signs with a passkey, not with GitHub; "
+                                      "nothing was signed")
+            if not isinstance(assertion, dict):
+                raise WriteError(400, "give the passkey's assertion (an object)")
         if statement.encode("utf-8", "surrogatepass") != draft.text.encode("utf-8"):
             raise WriteError(409, "the text is not the saved draft, byte for byte; nothing was "
                                   "signed. Ask for the draft again.")
         op = "person_statement" if isinstance(draft, DemoDraft) else "change"
-        answer = self._call({"op": op, "person": self.person, "statement": draft.text,
-                             "assertion": assertion, "credential": slip.credential}, SIGN_WAIT)
+        if github:
+            request = {"op": op, "person": self.person, "statement": draft.text,
+                       "github_sig": sig}
+        else:
+            request = {"op": op, "person": self.person, "statement": draft.text,
+                       "assertion": assertion, "credential": slip.credential}
+        answer = self._call(request, SIGN_WAIT)
         if not answer.get("ok"):
             raise WriteError(422, str(answer.get("error", "the gatekeeper refused the change")))
         out = answer["outcome"]
@@ -852,6 +875,14 @@ class AppWrites:
     # ---- admitting a teammate's passkey --------------------------------------------------
 
     def admission(self, body: dict) -> tuple[int, dict]:
+        if self.person is not None:
+            try:
+                current = load_slipbook(self.copy)[0].current(self.person)
+            except WriteError:
+                current = None
+            if current is not None and current.form == "github":
+                raise WriteError(409, f"{self.person} is admitted with GitHub and confirms changes "
+                                      "in the desktop app, so there is no passkey to make")
         names = {"name", "passkey", "credential", "origin"}
         if set(body) != names or not all(isinstance(body[n], str) for n in names):
             raise WriteError(400, "give exactly name, passkey, credential and origin, each as text")
@@ -898,7 +929,9 @@ class AppWrites:
                              "after comparing the fingerprint with the one the page shows."}
 
     def passkey_state(self) -> tuple[int, dict]:
-        """Where the configured person's passkey stands: files only, nothing written. `none`: no
+        """Where the configured person's passkey stands: files only, nothing written. `github`: the
+        person's current slip is the GitHub form (`github` is the login, `fingerprint` the key's);
+        no passkey is made. `none`: no
         request and no usable slip; `waiting`: a request for this page's origin is in admission/ but
         no installed slip carries that key; `admitted`: the person's current owner-signed slip has
         a passkey for this page's origin. A slip for another origin is named in `slip_origin` and
@@ -909,6 +942,9 @@ class AppWrites:
             slip = load_slipbook(self.copy)[0].current(person)
         except WriteError:
             slip = None  # not a full copy: reading the request folder still works
+        if slip is not None and slip.form == "github":
+            out.update(state="github", fingerprint=slip.github_fingerprint, github=slip.github)
+            return 200, out
         if slip is not None and slip.is_person:
             if slip.origin == self.origin:
                 out.update(state="admitted", fingerprint=slip.passkey_fingerprint)

@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Not admitted yet</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 36em; margin: 9vh auto; padding: 0 1.5em; color: #222; }
+  code { background: #eee; padding: 0.1em 0.4em; border-radius: 4px; }
+  #who { font-size: 18px; font-weight: 600; }
+  #fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  button { font: inherit; padding: 0.55em 1.1em; border-radius: 8px; border: 1px solid #999; background: #f4f4f4; color: inherit; cursor: pointer; }
+  @media (prefers-color-scheme: dark) { body { background: #1c1c1e; color: #eee; } code { background: #333; } button { background: #333; border-color: #666; } }
+</style>
+<h1>You are signed in, but not admitted yet</h1>
+<p id="who">&nbsp;</p>
+<p>The team&rsquo;s owner admits you from the team&rsquo;s project folder (the folder your AI helpers work in), with one of these:</p>
+<ul>
+  <li>if you are the one who started the project: <code>~/Relate/start --github <span id="login1">LOGIN</span></code></li>
+  <li>if you use your own Mac: <code>~/Relate/join CODE --github <span id="login2">LOGIN</span> --person NAME</code> (your own Relate folder). Take <code>CODE</code> from the <code>join</code> line the owner sends you (the path in front of it is the owner&rsquo;s own and does not exist on your Mac), and for <code>NAME</code> use a short name for yourself (letters and digits, the one your team knows you by)</li>
+</ul>
+<p>The owner&rsquo;s tool shows a key fingerprint. <strong>The owner reads it to you by voice, video or in person</strong>, and you check it matches the one above. Never accept or send it in a chat or email message: someone else&rsquo;s helper could send its own.</p>
+<p>When the owner says you are in, press the button.</p>
+<p><button id="check">Check again</button> <button id="asbefore">Open the team page as before</button></p>
+<p><small>&ldquo;As before&rdquo; opens the team page the way the app did before GitHub: you cannot sign changes in it with this GitHub key.</small></p>
+<p id="msg"></p>
+<script>
+  const api = window.relateSetup;
+  api.state().then((s) => {
+    const id = s.identity || {};
+    document.getElementById('who').textContent = '';
+    const a = document.createElement('span'); a.textContent = 'Signed in as @' + (id.login || '?') + ' · your key ';
+    const b = document.createElement('span'); b.id = 'fp'; b.textContent = id.fingerprint || '';
+    document.getElementById('who').append(a, b);
+    document.getElementById('login1').textContent = id.login || 'LOGIN';
+    document.getElementById('login2').textContent = id.login || 'LOGIN';
+  });
+  document.getElementById('asbefore').onclick = () => api.continueWithout();
+  document.getElementById('check').onclick = () => { document.getElementById('msg').textContent = 'Checking…'; api.recheck(); };
+</script>

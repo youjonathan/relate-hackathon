@@ -453,3 +453,38 @@ def test_install_claude_asks_with_getpass_not_the_environment(local_sb, monkeypa
     monkeypatch.setattr(mm.getpass, "getpass", lambda prompt="": asked.append(prompt) or "")
     assert mm.main(["install-claude", "--state", local_sb.state]) == 0
     assert asked and not (local_sb.R / "root/.relate-claude-token").exists()
+
+
+def test_install_claude_from_the_keychain_asks_nothing_and_sends_the_token_by_stdin(local_sb, monkeypatch, capsys):
+    def no_prompt(prompt=""):
+        raise AssertionError("a token taken from the Keychain is never asked for")
+    monkeypatch.setattr(mm.getpass, "getpass", no_prompt)
+    monkeypatch.setattr(mm, "read_keychain_token", lambda: TOKEN)
+    assert mm.main(["install-claude", "--state", local_sb.state, "--token-from-keychain"]) == 0
+    assert not any(TOKEN in s for s in local_sb.scripts) and TOKEN.encode() in local_sb.stdins
+    assert (local_sb.R / "root/.relate-claude-token").read_text() == TOKEN and TOKEN not in capsys.readouterr().out
+
+
+def test_install_claude_from_the_keychain_with_no_token_stored_stops_and_changes_nothing(local_sb, monkeypatch, capsys):
+    monkeypatch.setattr(mm, "read_keychain_token", lambda: None)
+    assert mm.main(["install-claude", "--state", local_sb.state, "--token-from-keychain"]) == 1
+    assert "claude_token.py store" in capsys.readouterr().err and not local_sb.scripts
+
+
+def test_token_from_keychain_and_no_token_cannot_be_given_together(local_sb):
+    with pytest.raises(SystemExit):
+        mm.main(["install-claude", "--state", local_sb.state, "--token-from-keychain", "--no-token"])
+
+
+
+def test_the_wrapper_leaves_the_token_as_the_only_way_in(local_sb, monkeypatch, tmp_path):
+    assert install(local_sb, monkeypatch, TOKEN) == 0
+    probe = local_sb.R / "root/.local/bin/claude"
+    probe.unlink()
+    probe.write_text('#!/bin/sh\necho "token=${CLAUDE_CODE_OAUTH_TOKEN:-none} key=${ANTHROPIC_API_KEY:-none} foundry=${CLAUDE_CODE_USE_FOUNDRY:-none} '
+                     'cc=${CLAUDECODE:-none} entry=${CLAUDE_CODE_ENTRYPOINT:-none}"\n')
+    probe.chmod(0o755)
+    out = subprocess.run([str(local_sb.R / "usr/local/bin/claude")], capture_output=True, text=True, timeout=10,
+                         env={**os.environ, "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_USE_FOUNDRY": "1", "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "desktop",
+                              "CLAUDE_CODE_OAUTH_TOKEN": "someone-elses"})
+    assert out.stdout.strip() == f"token={TOKEN} key=none foundry=none cc=none entry=none"
