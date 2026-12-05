@@ -19,8 +19,15 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from . import actions, client, eventtext, hooks, researchstate, saidback
+from . import actions, client, eventtext, hooks, saidback
 from .schema import ITEM_ID
+
+
+def _page_saved(copy_dir, sha: str) -> bool:
+    """`researchstate.page_saved`, imported only when a local note is read: a hook imports this module, and
+    `researchstate` brings in `sorting`, which a hook run must never load (tests/test_fast_hooks.py)."""
+    from .researchstate import page_saved
+    return page_saved(copy_dir, sha)
 
 TITLE_MAX = 100
 SUMMARY_MAX = 300
@@ -452,7 +459,7 @@ def local_notes(copy_dir) -> list[dict]:
             continue
         out.append({"id": d["id"], "title": d.get("title", ""), "summary": d.get("summary", ""), "address": d.get("address", ""),
                     "sha256": d.get("sha256", ""), "read": d.get("read"), "at": d.get("at"),
-                    "saved": researchstate.page_saved(copy_dir, d.get("sha256", "")), "added_by": d.get("added_by"),
+                    "saved": _page_saved(copy_dir, d.get("sha256", "")), "added_by": d.get("added_by"),
                     "links": [{"id": l.get("id"), "kind": l.get("kind"), "name": l.get("name"), "stance": l.get("stance"),
                                "dropped": False} for l in d["links"] if isinstance(l, dict)],
                     "cited_by": [], "replaces": d.get("replaces"), "replaced_by": None, "flags": [], "local": True})
@@ -472,7 +479,7 @@ def share_local(copy_dir, note_id: str, person: str) -> list[str]:
         if isinstance(link, dict) and link.get("stance") in by and isinstance(link.get("id"), str):
             by[link["stance"]].append(link["id"])
     sha = d.get("sha256") or ""
-    text_file = str(Path(copy_dir) / "sources" / f"{sha}.txt") if sha and researchstate.page_saved(copy_dir, sha) else None
+    text_file = str(Path(copy_dir) / "sources" / f"{sha}.txt") if sha and _page_saved(copy_dir, sha) else None
     try:
         lines = note(copy_dir, title=d.get("title", ""), summary=d.get("summary", ""), address=d.get("address", ""),
                      text_file=text_file, read=d.get("read"), replaces=d.get("replaces"), run=d.get("run"),
