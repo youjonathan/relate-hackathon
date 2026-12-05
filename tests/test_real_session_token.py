@@ -1,4 +1,4 @@
-"""tools/real-session/token.py: the Claude token in the macOS login Keychain, never in an argument list, a message or a file.
+"""tools/real-session/claude_token.py: the Claude token in the macOS login Keychain, never in an argument list, a message or a file.
 
 The Keychain tests keep a FAKE token under a service name of their own (never the real one) and delete it at the end;
 they are skipped where there is no macOS `security` command. No model call, no real token."""
@@ -17,7 +17,7 @@ FAKE = "sk-ant-oat01-FAKEFAKEFAKEFAKE_abc-123"
 
 
 def load():
-    spec = importlib.util.spec_from_file_location("relate_token_under_test", TOOLS / "token.py")
+    spec = importlib.util.spec_from_file_location("relate_token_under_test", TOOLS / "claude_token.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -128,7 +128,7 @@ def test_the_token_is_not_in_any_process_argument_list_while_it_is_stored(servic
         script.chmod(0o755)
         env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"}
         subprocess.run([sys.executable, "-c",
-                        f"import importlib.util as u;s=u.spec_from_file_location('t','{TOOLS / 'token.py'}');m=u.module_from_spec(s);s.loader.exec_module(m);"
+                        f"import importlib.util as u;s=u.spec_from_file_location('t','{TOOLS / 'claude_token.py'}');m=u.module_from_spec(s);s.loader.exec_module(m);"
                         f"m.security_path=lambda:'/x';m.read_token=lambda service=None:'{FAKE}';m.store_token('{FAKE}','{service}')"],
                        env=env, capture_output=True, text=True, timeout=30)
         assert record.exists() and FAKE not in record.read_text() and "security -i" in record.read_text()
@@ -139,16 +139,8 @@ def test_the_token_is_not_in_any_process_argument_list_while_it_is_stored(servic
         fake_bin.rmdir()
 
 
-def test_this_folder_holding_a_token_py_does_not_break_the_standard_library():
-    code = (f"import sys; sys.path.insert(0, {str(TOOLS)!r}); import tokenize, inspect, traceback, token, io; "
-            "assert token.NAME == 1 and token.tok_name[1] == 'NAME' and hasattr(token, 'read_token'); "
-            "list(tokenize.generate_tokens(io.StringIO('x = 1\\n').readline)); traceback.format_stack()")
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
-    assert out.returncode == 0, out.stderr
-
-
-def test_run_as_a_script_it_does_not_shadow_the_real_token_module():
-    out = subprocess.run([sys.executable, str(TOOLS / "token.py"), "--help"], capture_output=True, text=True, timeout=30)
+def test_run_as_a_script_it_shows_its_three_commands():
+    out = subprocess.run([sys.executable, str(TOOLS / "claude_token.py"), "--help"], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0 and "store" in out.stdout and "check" in out.stdout and "forget" in out.stdout
 
 

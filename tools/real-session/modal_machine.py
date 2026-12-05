@@ -4,7 +4,7 @@
   modal_machine.py up [--state FILE] [--hours H] [--cpu N] [--memory MiB]  make the machine, print the run.py arguments
   modal_machine.py status [--state FILE]                                  asks Modal: running or not, and until when
   modal_machine.py install-claude [--state FILE] [--no-token | --token-from-keychain]
-                                                                          Claude Code in it (Anthropic's installer); asks for a token (hidden), or takes the one token.py keeps, or none
+                                                                          Claude Code in it (Anthropic's installer); asks for a token (hidden), or takes the one claude_token.py keeps, or none
   modal_machine.py down [--state FILE | --id SANDBOX_ID]                  end that one sandbox (then delete the key files)
   modal_machine.py list                                                   every sandbox this tool made that is still running
 
@@ -26,8 +26,6 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
-import tokenize  # noqa: F401  (the standard library's own `token` is loaded first: this folder holds a token.py)
-from importlib import util as importlib_util
 from pathlib import Path
 
 APP_NAME = "relate-real-session-machine"
@@ -43,11 +41,13 @@ SSH_FIXED = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
 
 
 def read_keychain_token():
-    """The token `token.py store` keeps, or None (token.py is loaded by its path, so `import token` is never ours)."""
-    spec = importlib_util.spec_from_file_location("relate_real_session_token", Path(__file__).resolve().parent / "token.py")
-    mod = importlib_util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.read_token()
+    """The token `claude_claude_token.py store` keeps, or None."""
+    sys.path[:0] = [str(Path(__file__).resolve().parent)]
+    try:
+        from claude_token import read_token
+    finally:
+        del sys.path[0]
+    return read_token()
 
 
 class MachineToolError(Exception):
@@ -336,7 +336,11 @@ def sb_run(sb, script, timeout=1500, stdin=None):
 
 
 WRAPPER = ("#!/bin/sh\n"
+           "# the token is the only way in: no other login, no provider switch, no CLAUDE_CODE_* name a caller set\n"
+           "for v in $(env | sed -n 's/^\\(CLAUDE_CODE_[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset \"$v\"; done\n"
+           "unset CLAUDECODE ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_FOUNDRY_API_KEY\n"
            "CLAUDE_CODE_OAUTH_TOKEN=$(cat " + TOKEN_FILE + ") && export CLAUDE_CODE_OAUTH_TOKEN\n"
+           "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1; export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB\n"
            "exec /root/.local/bin/claude \"$@\"\n")
 
 
@@ -347,7 +351,7 @@ def cmd_install_claude(a):
     elif a.token_from_keychain:
         token = read_keychain_token()
         if not token:
-            raise MachineToolError("no Claude token is stored in the Keychain; run `token.py store` first")
+            raise MachineToolError("no Claude token is stored in the Keychain; run `claude_token.py store` first")
     else:
         token = getpass.getpass("Claude token (from `claude setup-token`; typed hidden; Enter for none): ").strip()
     m = modal()
@@ -389,7 +393,7 @@ def build_parser():
     sub.choices["down"].add_argument("--id", metavar="SANDBOX_ID", help="end a sandbox by its id, without a state file (see `list`)")
     both = sub.choices["install-claude"].add_mutually_exclusive_group()
     both.add_argument("--no-token", action="store_true", help="install without a login (the stand-in)")
-    both.add_argument("--token-from-keychain", action="store_true", help="use the token `token.py store` keeps in the Keychain (no prompt)")
+    both.add_argument("--token-from-keychain", action="store_true", help="use the token `claude_token.py store` keeps in the Keychain (no prompt)")
     sub.add_parser("list")
     return p
 

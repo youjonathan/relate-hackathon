@@ -88,6 +88,7 @@ class LocalMachine(Machine):
         full = merged_env(env)
         try:
             out = subprocess.run([str(a) for a in argv], cwd=str(cwd) if cwd else None, env=full, input=input,
+                                 stdin=subprocess.DEVNULL if input is None else None,
                                  capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise MachineError(f"{self.name}: `{shlex.join(map(str, argv))[:200]}` took more than {timeout} s") from None
@@ -160,10 +161,10 @@ class LocalMachine(Machine):
         skip = [f"--exclude={e}" for e in exclude]
         if remote.is_dir():
             dest.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["rsync", "-a", *skip, f"{remote}/", f"{dest}/"], check=True, capture_output=True)
+            subprocess.run(["rsync", "-a", *skip, f"{remote}/", f"{dest}/"], check=True, capture_output=True, stdin=subprocess.DEVNULL)
         elif remote.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["rsync", "-a", str(remote), str(dest)], check=True, capture_output=True)
+            subprocess.run(["rsync", "-a", str(remote), str(dest)], check=True, capture_output=True, stdin=subprocess.DEVNULL)
 
     def describe(self) -> str:
         u = os.uname()
@@ -187,8 +188,9 @@ class SshMachine(Machine):
 
     def ssh(self, command: str, timeout=300, check=True, input=None):
         try:
+            # no input: stdin is /dev/null, so this never reads the terminal that a person types into during `join invite`
             out = subprocess.run([*self.ssh_argv, self.target, command], capture_output=True, text=True,
-                                 timeout=timeout, input=input)
+                                 timeout=timeout, input=input, stdin=subprocess.DEVNULL if input is None else None)
         except subprocess.TimeoutExpired:
             raise MachineError(f"{self.name}: ssh `{command[:200]}` took more than {timeout} s") from None
         if check and out.returncode != 0:
@@ -265,7 +267,7 @@ class SshMachine(Machine):
             dest.mkdir(parents=True, exist_ok=True)
         src = f"{self.target}:{remote}" + ("/" if is_dir else "")
         out = subprocess.run(["rsync", "-a", *[f"--exclude={e}" for e in exclude], "-e", shlex.join(self.ssh_argv), src, f"{dest}/" if is_dir else str(dest)],
-                             capture_output=True, text=True, timeout=600)
+                             capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL)
         if out.returncode != 0:
             raise MachineError(f"{self.name}: rsync of {remote} failed: {(out.stderr or out.stdout).strip()[-400:]}")
 

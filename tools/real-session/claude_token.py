@@ -1,50 +1,28 @@
 #!/usr/bin/env python3
 """The Claude token the real-session helpers run under, kept in the macOS login Keychain.
 
-  token.py store    asks for the token with a hidden prompt (from `CLAUDE_CONFIG_DIR=$(mktemp -d) claude setup-token`)
-  token.py check    says whether one is stored and how many characters it has; never the token
-  token.py forget   deletes it
+  claude_token.py store    asks for the token with a hidden prompt (from `CLAUDE_CONFIG_DIR=$(mktemp -d) claude setup-token`)
+  claude_token.py check    says whether one is stored and how many characters it has; never the token
+  claude_token.py forget   deletes it
 
 The token is never an argument, never an environment variable he types, never echoed and never logged. `store` feeds
 `add-generic-password` to `security -i` through its standard input, so the token is in no process's argument list (`ps`
 would show a `-w VALUE`). `read_token()` is for the other tools (run.py, modal_machine.py): it reads with
 `security find-generic-password -w`, output captured, and returns the token or None. Standard library; macOS only
 (elsewhere `read_token()` is None).
-
-This file is named `token.py`, which is also the name of a standard library module that `tokenize`, `inspect` and
-`traceback` import; so it first loads the real one and keeps all of its names, and a script in this folder that imports
-`token` still gets everything it expects.
 """
 
+import argparse
+import getpass
 import os
+import re
+import shutil
+import subprocess
 import sys
-import sysconfig
-from importlib import util as _importlib_util
-
-if __name__ == "__main__":   # run as a script: this folder is first on the path, so keep it from shadowing the real `token`
-    _here = os.path.dirname(os.path.realpath(__file__))
-    sys.path[:] = [p for p in sys.path if os.path.realpath(p or ".") != _here]
-
-
-def _keep_stdlib_token():
-    spec = _importlib_util.spec_from_file_location("_stdlib_token", os.path.join(sysconfig.get_path("stdlib"), "token.py"))
-    std = _importlib_util.module_from_spec(spec)
-    spec.loader.exec_module(std)
-    globals().update({k: v for k, v in vars(std).items() if not (k.startswith("__") and k.endswith("__"))})
-    return list(getattr(std, "__all__", []))
-
-
-__all__ = _keep_stdlib_token()
-
-import argparse  # noqa: E402
-import getpass  # noqa: E402
-import re  # noqa: E402
-import shutil  # noqa: E402
-import subprocess  # noqa: E402
 
 SERVICE = "relate-real-session-claude-token"
 ACCOUNT = "claude-code-oauth-token"
-SERVICE_ENV = "RELATE_REAL_SESSION_TOKEN_SERVICE"   # a service name (not a secret): tests keep their fake token under another one
+SERVICE_ENV = "RELATE_REAL_SESSION_TOKEN_SERVICE"   # tests only: a service name (not a secret) so a test keeps its fake token apart from the real one
 SHAPE = re.compile(r"[A-Za-z0-9._~+/=:-]{20,4000}")   # what a token from `claude setup-token` looks like; quotes and spaces cannot be in it
 
 
@@ -106,7 +84,7 @@ def forget_token(service=None) -> bool:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="token.py", description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(prog="claude_token.py", description=__doc__.split("\n")[0])
     p.add_argument("cmd", choices=("store", "check", "forget"))
     a = p.parse_args(argv)
     try:
@@ -120,7 +98,7 @@ def main(argv=None) -> int:
         else:
             print("the stored token was deleted" if forget_token() else "no token was stored")
     except TokenError as e:
-        print(f"token.py stopped: {e}", file=sys.stderr)
+        print(f"claude_token.py stopped: {e}", file=sys.stderr)
         return 1
     return 0
 

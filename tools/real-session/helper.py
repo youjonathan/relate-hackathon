@@ -10,9 +10,10 @@ Fills `{{CLAIM}}` in the prompt file (`--claim -` leaves a prompt with no claim 
 (`SIDE_DIR/transcripts/H1-1.jsonl`), keeps stderr (`logs/`), and writes `helpers/H1-1.json` at the start
 and at the end. Its first stdout line is `pid <its own pid>`. On SIGTERM it stops its child by the
 child's pid (SIGTERM, then SIGKILL after 10 seconds) and records `end_reason` `cap`. It never stops
-anything by name. With `--scrub-auth` the child's environment has no ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
-CLAUDE_CODE_USE_BEDROCK or CLAUDE_CODE_USE_VERTEX, so the CLAUDE_CODE_OAUTH_TOKEN it was started with is what
-`claude` logs in with; the token is never in an argument, a record or a log.
+anything by name. With `--scrub-auth` the child's environment has no ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL,
+CLAUDECODE or CLAUDE_CODE_* name (provider switches included) except CLAUDE_CODE_OAUTH_TOKEN, so the token it was started
+with is what `claude` logs in with, and it sets CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 (claude 2.1.314 strips credentials from
+its hooks' and Bash commands' environment then); the token is never in an argument, a record or a log.
 """
 
 import argparse
@@ -27,14 +28,28 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 KILL_AFTER = 10  # seconds between the child's SIGTERM and SIGKILL
-OTHER_AUTH = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")   # each wins over the token
+KEEP = "CLAUDE_CODE_OAUTH_TOKEN"
+# the other ways of logging in or of changing where `claude` goes; every one wins over the token. Besides these, every
+# CLAUDE_CODE_* name (the provider switches CLAUDE_CODE_USE_BEDROCK, _VERTEX, _FOUNDRY, _MANTLE ... and whatever a Claude
+# desktop session sets) and CLAUDECODE go too, so a run started from a desktop session and one from a Terminal get the same environment.
+AUTH_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_FOUNDRY_API_KEY", "CLAUDECODE",
+              "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE",
+              "CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD", "CLAUDE_CODE_USE_GATEWAY")
+SUBPROCESS_SCRUB = ("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "1")   # claude strips credentials from its hooks' and Bash commands' environment
+
+
+def dropped_names(environ) -> list:
+    """The names to remove from `environ` so the token is the only way in."""
+    return sorted({*AUTH_NAMES, *(k for k in environ if k.startswith("CLAUDE_CODE_"))} - {KEEP}
+                  - {SUBPROCESS_SCRUB[0]})
 
 
 def child_env(environ, scrub_auth=False) -> dict:
     env = {**environ, "DO_NOT_TRACK": "1"}
     if scrub_auth:
-        for name in OTHER_AUTH:
+        for name in dropped_names(environ):
             env.pop(name, None)
+        env[SUBPROCESS_SCRUB[0]] = SUBPROCESS_SCRUB[1]
     return env
 
 

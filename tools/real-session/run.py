@@ -11,7 +11,7 @@ Run it with the repo's `.venv` python (`--dry` and the refusals need only a plai
 no page server with `--signer stand-in`; with `--signer person` it starts `start` and `join invite` itself, attached to
 its own terminal, so the person types the passphrases and yes answers straight into them (the runner never reads or types
 them). Everything it prints also goes to RUN_DIR/console.log, and the cards to RUN_DIR/cards.txt. The helpers run under the
-Claude token kept by token.py (`--claude-token keychain`, the default for a real claude); the token is never in a file.
+Claude token kept by claude_token.py (`--claude-token keychain`, the default for a real claude); the token is never in a file.
 Everything a run makes is under RUN_DIR (and the other machine's base folder). It stops what it started by process id,
 never by name or pattern.
 Exit 0 done, 1 refused or failed, 2 stopped by the protocol's abort rule (what there is is saved).
@@ -19,7 +19,6 @@ Exit 0 done, 1 refused or failed, 2 stopped by the protocol's abort rule (what t
 
 import argparse
 import fnmatch
-import hashlib
 import json
 import os
 import pty
@@ -31,10 +30,8 @@ import signal
 import subprocess
 import sys
 import time
-import tokenize  # noqa: F401  (the standard library's own `token` is loaded before this folder, which holds a token.py, is on the path)
 import uuid
 from datetime import datetime, timezone
-from importlib import util as importlib_util
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -43,13 +40,8 @@ sys.path[:0] = [str(HERE)]
 
 from machines import LocalMachine, Machine, MachineError, SshMachine, parse_other  # noqa: E402
 
-_spec = importlib_util.spec_from_file_location("relate_real_session_token", HERE / "token.py")
-token_tool = importlib_util.module_from_spec(_spec)
-_spec.loader.exec_module(token_tool)
-read_token = token_tool.read_token
-OTHER_AUTH = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")   # each wins over the token
-ACCOUNT_FIELDS = ("email", "emailAddress", "accountUuid", "accountId", "userId", "organizationId", "organizationUuid", "orgId", "orgUuid",
-                  "orgName", "organizationName")   # whatever `claude auth status` may print that names the account
+from claude_token import read_token  # noqa: E402
+from helper import AUTH_NAMES, KEEP, SUBPROCESS_SCRUB, dropped_names  # noqa: E402
 
 FORMAT = 1
 TEST_PASSPHRASE = "real-session runner test passphrase"   # protects nothing: the owner key is thrown away with the run
@@ -408,28 +400,27 @@ class Runner:
         real = any(not self.is_standin(m) for m in (self.mac, self.other))
         mode = self.args.claude_token or ("keychain" if real else "none")
         if mode == "none" and real:
-            raise RunnerError("a real claude needs --claude-token keychain (the helpers run under the token that `token.py store` keeps); nothing was made")
+            raise RunnerError("a real claude needs --claude-token keychain (the helpers run under the token that `claude_token.py store` keeps); nothing was made")
         self.token_mode = mode
         if mode == "keychain":
             self.token = read_token()
             if not self.token:
-                raise RunnerError("no Claude token is stored in the Keychain; run `.venv/bin/python tools/real-session/token.py store` and paste "
+                raise RunnerError("no Claude token is stored in the Keychain; run `.venv/bin/python tools/real-session/claude_token.py store` and paste "
                                   "the token from `claude setup-token`; nothing was made")
 
-    def auth_env(self, m, with_token=True):
-        """The environment the helpers' `claude` runs in, laid over the runner's own: the other ways of logging in removed, and on
-        this Mac the token put in. (The Modal machine's own `claude` wrapper puts the token in there; a token is never sent in a
-        command line, so never over ssh.)"""
+    def auth_env(self, m):
+        """The environment the helpers' `claude` runs in, laid over the runner's own (a value of None removes the name): every
+        other way of logging in or of choosing a provider removed (helper.py's list, and on this Mac every CLAUDE_CODE_* name the
+        runner itself was started with), CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 so claude strips credentials from its hooks' and Bash
+        commands' environment, and on this Mac the token put in. The Modal machine's own `claude` wrapper puts the token in there
+        (a token is never sent in a command line, so never over ssh)."""
         if self.token_mode != "keychain":
             return {}
-        env = {k: None for k in OTHER_AUTH}
-        if m.kind == "local" and with_token:
-            env["CLAUDE_CODE_OAUTH_TOKEN"] = self.token
+        env = {k: None for k in dropped_names(os.environ if m.kind == "local" else {})}
+        env[SUBPROCESS_SCRUB[0]] = SUBPROCESS_SCRUB[1]
+        if m.kind == "local":
+            env[KEEP] = self.token
         return env
-
-    def own_login_env(self):
-        """The Mac's `claude` as he uses it: no token, no other way in, so the stored login speaks."""
-        return {**{k: None for k in OTHER_AUTH}, "CLAUDE_CODE_OAUTH_TOKEN": None}
 
     def auth_status(self, m, env):
         cmd = shlex.split(self.claude_cmds[m.name])
@@ -443,35 +434,6 @@ class Runner:
             data = {}
         return data if isinstance(data, dict) else {}
 
-    @staticmethod
-    def account_fingerprint(status: dict, fields):
-        """A hash of the identifying fields `auth status` prints (among `fields`); never the fields themselves."""
-        found = {k: status[k] for k in fields if status.get(k) not in (None, "")}
-        return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest() if found else None
-
-    def check_account(self, helpers_status: dict, own_status: dict):
-        """On the Mac: say whether the helpers' account differs from the Mac's own login, without printing either. A run
-        goes on only if it does; if `auth status` shows no account field to compare, it stops unless --account-unknown-ok."""
-        if own_status.get("loggedIn") is not True:
-            say("The helpers use a different account from the Mac's own login: yes (the Mac's own login is not logged in).")
-            return
-        common = [k for k in ACCOUNT_FIELDS if helpers_status.get(k) not in (None, "") and own_status.get(k) not in (None, "")]
-        mine, theirs = self.account_fingerprint(helpers_status, common), self.account_fingerprint(own_status, common)
-        if mine is None:
-            if self.args.account_unknown_ok:
-                self.note("`claude auth status` shows no account field, so the helpers' account was not compared with the Mac's own login (--account-unknown-ok)")
-                return
-            raise RunnerError("mac: `claude auth status` shows no account field to compare the helpers' account with the Mac's own login, so it cannot tell "
-                              "whether the token took; look at `claude auth status` yourself, then give --account-unknown-ok to go on")
-        different = mine != theirs
-        say(f"The helpers use a different account from the Mac's own login: {'yes' if different else 'no'}.")
-        if not different:
-            raise RunnerError("mac: the helpers use the same account as the Mac's own login: the token did not take; nothing was made")
-
-    def evidence(self, m, *argv, **kw):
-        return m.run([str(m.python), str(m.tools / "evidence.py"), *map(str, argv)],
-                     env={**m.py_env(), **kw.pop("env", {})}, **kw)
-
     # -- before anything is made -----------------------------------------------------------------------------------
     def is_standin(self, m):
         return "standin_claude" in self.claude_cmds[m.name]
@@ -479,8 +441,9 @@ class Runner:
     def preflight(self):
         """On each machine: git 2.28 or later, rsync, python3, and (unless the stand-in is the claude) `claude --version`
         and a login check that costs no model use (`claude auth status`, run with the helpers' environment: the token in, the other
-        ways in out; it reports `authMethod`, and on the Mac says whether the helpers' account differs from the Mac's own login).
-        One line naming the machine and what is missing."""
+        ways in out; it must say `authMethod` oauth_token and `apiProvider` firstParty). That shows which way in `claude` took, not
+        that the token is good (`auth status` says logged in for a made-up token); `--smoke` is the proof. One line naming the
+        machine and what is missing."""
         self.prepare_auth()
         if isinstance(self.other, SshMachine) and self.args.claude_other is None and self.args.claude == "claude":
             found = self.other.run(["bash", "-lc", "command -v claude"], check=False, timeout=60)
@@ -514,12 +477,14 @@ class Runner:
             need([*cmd, "--version"], f"`{' '.join(cmd)} --version` (claude)")
             status = self.auth_status(m, self.auth_env(m))
             if status.get("loggedIn") is not True:
-                how = ("with the token (a Mac: `token.py store`; the Modal machine: `modal_machine.py install-claude --token-from-keychain`)"
+                how = ("with the token (a Mac: `claude_token.py store`; the Modal machine: `modal_machine.py install-claude --token-from-keychain`)"
                        if self.token_mode == "keychain" else "(`claude auth login` there)")
                 raise RunnerError(f"{m.name}: claude is not logged in (`claude auth status` does not say loggedIn); log it in {how}")
-            say(f"{m.name}: claude is logged in; authMethod {status.get('authMethod', 'not shown')}.")
-            if self.token_mode == "keychain" and m.kind == "local" and m.name == "mac":
-                self.check_account(status, self.auth_status(m, self.own_login_env()))
+            method, provider = status.get("authMethod"), status.get("apiProvider")
+            say(f"{m.name}: claude is logged in; authMethod {method or 'not shown'}, apiProvider {provider or 'not shown'}.")
+            if self.token_mode == "keychain" and (method != "oauth_token" or provider != "firstParty"):
+                raise RunnerError(f"{m.name}: with the helpers' environment `claude auth status` says authMethod {method}, apiProvider {provider}, "
+                                  "not oauth_token and firstParty: the token is not the way in it took; nothing was made")
         if isinstance(self.other, SshMachine) and self.other.exists(self.other.base):
             raise RunnerError(f"other: the run folder {self.other.base} already exists there; a run is made in a fresh folder")
 
@@ -536,15 +501,26 @@ class Runner:
         both = True
         for m in (self.mac, self.other):
             cmd = shlex.split(self.claude_cmds[m.name])
+            # in a fresh empty folder, reading no settings file, no MCP server, no skill, with no tool: the runner's own folder
+            # holds hooks that write to the live copy
             argv = [*cmd, "-p", self.SMOKE_PROMPT, "--model", self.args.model, "--max-turns", "1", "--no-session-persistence",
-                    "--output-format", "json"]
+                    "--output-format", "json", "--setting-sources", "local,project", "--strict-mcp-config", "--disable-slash-commands",
+                    "--tools", ""]
             started = time.monotonic()
+            folder = None
             try:
-                out = m.run(argv, env=self.auth_env(m), check=False, timeout=180)
+                folder = m.run(["mktemp", "-d"], timeout=60).stdout.strip()
+                out = m.run(argv, cwd=folder, env=self.auth_env(m), check=False, timeout=180)
                 reply, code = out.stdout, out.returncode
                 problem = (out.stderr or "").strip()[-200:]
             except MachineError as e:
                 reply, code, problem = "", None, str(e)[-200:]
+            finally:
+                if folder:
+                    try:
+                        m.run(["rm", "-rf", folder], check=False, timeout=60)
+                    except MachineError:
+                        pass
             took = time.monotonic() - started
             try:
                 data = json.loads(reply)
@@ -1217,8 +1193,14 @@ class Runner:
                                cwd=self.other.project, env={**self.other.py_env()}, check=False, timeout=180)
         except MachineError as e:
             self.note(f"the other machine's `join --stop` failed: {e}")
-        if self.args.signer == "person" and (self.page_started or self.up_started):
-            subprocess.run([str(self.start_script), "--stop", "--home", str(self.mac.home)], capture_output=True, text=True, timeout=300)
+        if self.args.signer == "person":
+            # whenever the home holds start.json: a `start` that failed after launching its page server (a no, a mistyped
+            # passphrase, Ctrl-C) leaves the server on the port, and the retry would be refused
+            if self.page_started or self.up_started or (self.mac.home / "start.json").exists():
+                stop = subprocess.run([str(self.start_script), "--stop", "--home", str(self.mac.home)], capture_output=True, text=True,
+                                      stdin=subprocess.DEVNULL, timeout=300)
+                if stop.returncode != 0:
+                    self.note(f"`start --stop` ended with exit code {stop.returncode}: {(stop.stderr or stop.stdout).strip()[-200:]}")
         elif self.up_started:
             try:
                 from gatekeeper import start
@@ -1358,11 +1340,12 @@ def dry(args):
     token_mode = args.claude_token or ("none" if all_standin else "keychain")
     steps = [
         "Refuse paths under Jonathan's live folders, port 8770 and a non-empty RUN_DIR (checked just now: none refused).",
-        (f"Read the Claude token from the Keychain (token.py; refuse the run without it); every `claude` of the helpers gets it as CLAUDE_CODE_OAUTH_TOKEN with "
-         f"{', '.join(OTHER_AUTH)} removed, never --bare; it is written nowhere." if token_mode == "keychain" else
+        (f"Read the Claude token from the Keychain (claude_token.py; refuse the run without it); every `claude` of the helpers gets it as CLAUDE_CODE_OAUTH_TOKEN with "
+         f"every other way in (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, CLAUDECODE and every other CLAUDE_CODE_* name) removed, "
+         "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 set, never --bare; it is written nowhere." if token_mode == "keychain" else
          "No Claude token (the stand-in claude needs none)."),
-        f"Preflight on each machine (git 2.28+, rsync, python3, `claude --version` and `claude auth status` with the helpers' environment, reporting authMethod, "
-        f"and on the Mac whether the helpers' account differs from its own login; the stand-in skips the login check); "
+        f"Preflight on each machine (git 2.28+, rsync, python3, `claude --version` and `claude auth status` with the helpers' environment, which must say "
+        f"authMethod oauth_token and apiProvider firstParty; the stand-in skips the login check); "
         f"then make RUN_DIR {args.run_dir}; the other machine is " + (f"local:{base}." if kind == "local" else
         f"ssh:{target}:{base} (the repo is copied to {base}/repo once with git archive and ./setup run there; this run's own folder is {base}/runs/{Path(args.run_dir).name}, which must not exist)."),
         "On each machine: a fresh git project from tools/real-session/project, and a worktree for each of its helpers (Mac: H1, H2; other: H3, H4).",
@@ -1420,9 +1403,8 @@ def build_parser():
                    "`claude` over ssh, what `bash -lc 'command -v claude'` finds there)")
     p.add_argument("--person-name", default="jonathan", metavar="NAME", help="the name `start` is given in person mode (default jonathan)")
     p.add_argument("--claude-token", choices=("keychain", "none"), default=None,
-                   help="keychain (default for a real claude): the helpers run under the token `token.py store` keeps, as CLAUDE_CODE_OAUTH_TOKEN; none: only for the stand-in")
+                   help="keychain (default for a real claude): the helpers run under the token `claude_token.py store` keeps, as CLAUDE_CODE_OAUTH_TOKEN; none: only for the stand-in")
     p.add_argument("--smoke", action="store_true", help="after the preflight, one tiny real call per machine (a few cents), report, then stop; nothing is made")
-    p.add_argument("--account-unknown-ok", action="store_true", help="go on when `claude auth status` shows no account to compare with the Mac's own login")
     p.add_argument("--rehearsal", action="store_true")
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
     p.add_argument("--time-scale", type=float, default=1.0)

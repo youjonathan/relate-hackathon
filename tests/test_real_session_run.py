@@ -641,22 +641,21 @@ def test_the_bridge_the_runner_starts_gets_every_ssh_option(tmp_path, monkeypatc
 # ---- Monday's pieces: the token, the smoke call, the one-terminal person mode, the console log -------------------
 
 FAKE_TOKEN = "sk-ant-oat01-FAKEFAKEFAKEFAKE_abc-123"
-OWN_EMAIL, TOKEN_EMAIL = "own-login@example.invalid", "token-account@example.invalid"
-
-
-def fake_claude(tmp_path, token_email=TOKEN_EMAIL, own_email=OWN_EMAIL, with_fields=True, reply_ok=True):
-    """A `claude` that answers `--version`, `auth status` (by whether the token is in its environment) and `-p`."""
+def fake_claude(tmp_path, method="oauth_token", provider="firstParty", reply_ok=True):
+    """A `claude` that answers `--version`, `auth status` exactly as the real 2.1.314 does with a token in its environment
+    (loggedIn, authMethod, apiProvider, and no email or organisation) and `-p` (which records where and how it was run)."""
     path = tmp_path / "bin" / "claude"
     path.parent.mkdir(exist_ok=True)
-    who = lambda e: (f', "email": "{e}"' if with_fields else "")   # noqa: E731
     path.write_text(f'''#!/bin/sh
 if [ "$1" = "--version" ]; then echo "2.1.314 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then
-  if [ -n "$ANTHROPIC_API_KEY" ]; then echo '{{"loggedIn": true, "authMethod": "api_key"}}'; exit 0; fi
-  if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo '{{"loggedIn": true, "authMethod": "oauth_token"{who(token_email)}}}'; exit 0; fi
-  echo '{{"loggedIn": true, "authMethod": "claude.ai"{who(own_email)}}}'; exit 0
+  if [ -n "$ANTHROPIC_API_KEY" ]; then echo '{{"loggedIn": true, "authMethod": "api_key", "apiProvider": "firstParty"}}'; exit 0; fi
+  if [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ]; then echo '{{"loggedIn": true, "authMethod": "{method}", "apiProvider": "{provider}"}}'; exit 0; fi
+  echo '{{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "email": "own@example.invalid"}}'; exit 0
 fi
 echo "$@" > "{tmp_path}/smoke-args.txt"
+pwd -P > "{tmp_path}/smoke-cwd.txt"; ls -A | wc -l | tr -d ' ' > "{tmp_path}/smoke-cwd-files.txt"
+echo "scrub=$CLAUDE_CODE_SUBPROCESS_ENV_SCRUB desktop=${{CLAUDE_CODE_ENTRYPOINT:-none}} claudecode=${{CLAUDECODE:-none}} key=${{ANTHROPIC_API_KEY:-none}}" > "{tmp_path}/smoke-env.txt"
 {'echo \'{"is_error": false, "result": "ok", "modelUsage": {"claude-sonnet-5-5": {}}}\'' if reply_ok else 'echo "boom" >&2; exit 1'}
 ''')
     path.chmod(0o755)
@@ -677,7 +676,7 @@ def test_a_real_claude_is_refused_without_a_stored_token_and_with_none(tmp_path,
     claude = fake_claude(tmp_path)
     assert runner.main([*map(str, base_args(tmp_path)), "--claude", str(claude)]) == 1
     err = capsys.readouterr().err
-    assert "no Claude token is stored" in err and "token.py store" in err and nothing_made(tmp_path)
+    assert "no Claude token is stored" in err and "claude_token.py store" in err and nothing_made(tmp_path)
     assert runner.main([*map(str, base_args(tmp_path)), "--claude", str(claude), "--claude-token", "none"]) == 1
     assert "needs --claude-token keychain" in capsys.readouterr().err and nothing_made(tmp_path)
 
@@ -718,32 +717,27 @@ def test_the_local_machine_removes_a_name_whose_value_is_none(monkeypatch, tmp_p
     assert out.stdout.strip() == "[gone] [yes]"
 
 
-def test_the_preflight_reports_the_auth_method_and_says_the_accounts_differ_without_printing_them(tmp_path, monkeypatch, capsys):
+def test_the_preflight_requires_the_oauth_token_method_and_the_first_party_provider_and_prints_no_account(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key-that-must-be-removed")
+    monkeypatch.setenv("CLAUDE_CODE_USE_FOUNDRY", "1")
     r = real_runner(tmp_path, monkeypatch, fake_claude(tmp_path))
     r.preflight()
     out = capsys.readouterr().out
-    assert "mac: claude is logged in; authMethod oauth_token" in out and "other: claude is logged in; authMethod oauth_token" in out
-    assert "different account from the Mac's own login: yes" in out
-    assert OWN_EMAIL not in out and TOKEN_EMAIL not in out and FAKE_TOKEN not in out
+    assert "mac: claude is logged in; authMethod oauth_token, apiProvider firstParty" in out
+    assert "other: claude is logged in; authMethod oauth_token, apiProvider firstParty" in out
+    assert "different account" not in out and FAKE_TOKEN not in out
 
 
-def test_the_same_account_means_the_token_did_not_take_and_stops(tmp_path, monkeypatch, capsys):
-    r = real_runner(tmp_path, monkeypatch, fake_claude(tmp_path, token_email=OWN_EMAIL))
+@pytest.mark.parametrize("method, provider", [("claude.ai", "firstParty"), ("api_key", "firstParty"), ("oauth_token", "bedrock")])
+def test_any_other_way_in_than_the_token_on_the_first_party_api_stops(tmp_path, monkeypatch, method, provider):
     with pytest.raises(runner.RunnerError) as e:
-        r.preflight()
-    assert "token did not take" in str(e.value) and "login: no" in capsys.readouterr().out
-    assert OWN_EMAIL not in str(e.value)
+        real_runner(tmp_path, monkeypatch, fake_claude(tmp_path, method, provider)).preflight()
+    assert str(e.value).startswith("mac: ") and "oauth_token and firstParty" in str(e.value) and nothing_made(tmp_path)
 
 
-def test_no_account_field_stops_unless_told_to_go_on(tmp_path, monkeypatch, capsys):
-    claude = fake_claude(tmp_path, with_fields=False)
-    with pytest.raises(runner.RunnerError) as e:
-        real_runner(tmp_path, monkeypatch, claude).preflight()
-    assert "no account field" in str(e.value) and "--account-unknown-ok" in str(e.value)
-    r = real_runner(tmp_path, monkeypatch, claude, "--account-unknown-ok")
-    r.preflight()
-    assert any("not compared" in n for n in r.notes)
+def test_there_is_no_account_comparison_and_no_flag_for_one():
+    src = RUN.read_text()
+    assert "account_fingerprint" not in src and "--account-unknown-ok" not in src and "hashlib" not in src
 
 
 def test_a_login_that_the_token_does_not_give_stops_naming_the_machine(tmp_path, monkeypatch):
@@ -764,9 +758,77 @@ def test_the_smoke_call_reports_each_machine_and_makes_nothing(tmp_path, monkeyp
     out = capsys.readouterr().out
     assert code == 0 and nothing_made(tmp_path), out
     assert "smoke mac: ok true," in out and "smoke other: ok true," in out and out.count(" s, model claude-sonnet-5-5") == 2 and " s, " in out
-    sent = (tmp_path / "smoke-args.txt").read_text()
-    assert sent.startswith("-p Reply with the single word ok. --model claude-sonnet-5-5 --max-turns 1 --no-session-persistence --output-format json")
+    sent = (tmp_path / "smoke-args.txt").read_text().strip()
+    assert sent == ("-p Reply with the single word ok. --model claude-sonnet-5-5 --max-turns 1 --no-session-persistence --output-format json "
+                    "--setting-sources local,project --strict-mcp-config --disable-slash-commands --tools")
     assert FAKE_TOKEN not in out + sent
+
+
+def test_the_smoke_call_runs_in_a_fresh_empty_folder_with_the_scrubbed_environment(tmp_path, monkeypatch, capsys):
+    """From the repo's own folder, whose .claude/settings.local.json hooks write to the live copy, a smoke call must not run."""
+    claude = fake_claude(tmp_path)
+    monkeypatch.setenv("PATH", path_with_standin_rsync(tmp_path))
+    monkeypatch.setattr(runner, "read_token", lambda: FAKE_TOKEN)
+    for k, v in (("CLAUDECODE", "1"), ("CLAUDE_CODE_ENTRYPOINT", "claude-desktop"), ("ANTHROPIC_API_KEY", "k")):
+        monkeypatch.setenv(k, v)
+    monkeypatch.chdir(REPO)
+    assert runner.main([*map(str, base_args(tmp_path)), "--claude", str(claude), "--smoke"]) == 0
+    cwd = Path((tmp_path / "smoke-cwd.txt").read_text().strip())
+    assert cwd != REPO.resolve() and not str(cwd).startswith(str(REPO.resolve())) and not cwd.exists()      # fresh, and removed after
+    assert (tmp_path / "smoke-cwd-files.txt").read_text().strip() == "0"
+    assert (tmp_path / "smoke-env.txt").read_text().strip() == "scrub=1 desktop=none claudecode=none key=none"
+
+
+def test_both_machines_get_the_same_environment_whatever_started_the_runner(tmp_path, monkeypatch):
+    r = real_runner(tmp_path, monkeypatch, fake_claude(tmp_path))
+    r.prepare_auth()
+    ssh = machines.SshMachine("other", "me@h", tmp_path / "root", "run-a")
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    quiet = r.auth_env(r.mac)
+    for k, v in (("CLAUDECODE", "1"), ("CLAUDE_CODE_ENTRYPOINT", "x"), ("CLAUDE_CODE_USE_FOUNDRY", "1"), ("CLAUDE_CODE_SSE_PORT", "9")):
+        monkeypatch.setenv(k, v)
+    busy = r.auth_env(r.mac)
+    def effective(extra):
+        env = {k: v for k, v in os.environ.items()}
+        env.update(extra)
+        return {k: v for k, v in env.items() if v is not None and (k.startswith("CLAUDE") or k.startswith("ANTHROPIC"))}
+    assert busy["CLAUDE_CODE_USE_FOUNDRY"] is None and busy["CLAUDE_CODE_ENTRYPOINT"] is None and busy["CLAUDECODE"] is None
+    assert effective(busy) == {"CLAUDE_CODE_OAUTH_TOKEN": FAKE_TOKEN, "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"}
+    assert quiet["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1"
+    remote = r.auth_env(ssh)
+    assert remote["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] == "1" and remote["CLAUDE_CODE_USE_FOUNDRY"] is None and "CLAUDE_CODE_OAUTH_TOKEN" not in remote
+
+
+def test_ssh_and_local_commands_never_inherit_the_terminal_when_given_no_input(tmp_path, monkeypatch):
+    seen = []
+    real_run = subprocess.run
+    monkeypatch.setattr(machines.subprocess, "run", lambda *a, **kw: seen.append(kw) or real_run(*a, **kw))
+    machines.LocalMachine("mac", tmp_path, REPO).run(["true"])
+    try:
+        machines.SshMachine("other", "me@h", tmp_path / "root", "r", ssh_options=["ConnectTimeout=1"]).ssh("true", check=False, timeout=30)
+    except Exception:
+        pass
+    assert len(seen) >= 2 and all(kw.get("stdin") == subprocess.DEVNULL for kw in seen)
+    seen.clear()
+    machines.LocalMachine("mac", tmp_path, REPO).run(["cat"], input="x")
+    assert seen[0].get("stdin") is None and seen[0]["input"] == "x"
+
+
+def test_a_failed_person_start_still_stops_what_it_launched(tmp_path, monkeypatch):
+    """`start` that dies after launching its page server leaves start.json in the home; the runner runs `start --stop` for it."""
+    stop_log = tmp_path / "stop.txt"
+    fake = tmp_path / "fake-start"
+    fake.write_text(f'#!/bin/sh\necho "$@" >> "{stop_log}"\nexit 0\n')
+    fake.chmod(0o755)
+    r = runner.Runner(runner.build_parser().parse_args([str(tmp_path / "run"), "--mode", "tell", "--signer", "person", "--other", f"local:{tmp_path / 'other'}"]))
+    r.start_script = fake
+    r.run_dir.mkdir(parents=True)
+    r.stop_everything()
+    assert not stop_log.exists()                                  # nothing was started: no start.json
+    r.mac.home.mkdir(parents=True)
+    (r.mac.home / "start.json").write_text("{}")
+    r.stop_everything()
+    assert stop_log.read_text().strip() == f"--stop --home {r.mac.home}"
 
 
 def test_a_smoke_call_that_fails_says_ok_false_and_exits_1(tmp_path, monkeypatch, capsys):
@@ -830,7 +892,7 @@ def test_the_questions_still_count_the_same_and_say_this_terminal():
 @pytest.mark.skipif(tokens_unavailable := (sys.platform != "darwin" or shutil.which("security") is None), reason="needs the macOS Keychain")
 def test_a_whole_stand_in_run_with_a_fake_token_gives_it_to_every_helper_and_leaves_it_in_no_file(tmp_path):
     import uuid
-    tool = importlib.util.spec_from_file_location("tk_for_run_test", TOOLS / "token.py")
+    tool = importlib.util.spec_from_file_location("tk_for_run_test", TOOLS / "claude_token.py")
     tk = importlib.util.module_from_spec(tool)
     tool.loader.exec_module(tk)
     service = f"relate-test-token-{uuid.uuid4().hex[:12]}"
