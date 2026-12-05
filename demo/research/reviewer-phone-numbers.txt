@@ -1,0 +1,5 @@
+Reviewer's argument about the reminders
+Volunteers are known by their phone number, so a reminder goes to whoever holds
+that number today. When a number is passed to someone else, the reminder for the
+old volunteer's shift reaches a stranger. The reminder should ask for a YES
+before it counts the shift as still taken.
