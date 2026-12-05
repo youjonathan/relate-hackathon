@@ -257,14 +257,20 @@ class SshMachine(Machine):
         mark = self.read_text(self.repo / ".commit")
         if mark is not None and mark.strip() == commit:
             return False
-        self.mkdirs(self.repo)
+        # a fresh folder, so nothing the older commit had and this one has not stays; `.venv` and `.tools` (what
+        # ./setup made) are moved across, so ./setup has little to do
+        fresh = self.root / "repo.new"
+        self.ssh(f"rm -rf {shlex.quote(str(fresh))}; mkdir -p {shlex.quote(str(fresh))}")
         archive = subprocess.Popen(["git", "archive", commit], cwd=str(self.local_repo), stdout=subprocess.PIPE)
-        untar = subprocess.run([*SSH_BASE, self.target, f"tar -x -C {shlex.quote(str(self.repo))}"],
+        untar = subprocess.run([*SSH_BASE, self.target, f"tar -x -C {shlex.quote(str(fresh))}"],
                                stdin=archive.stdout, capture_output=True, timeout=900)
         archive.stdout.close()
         archive.wait()
         if archive.returncode != 0 or untar.returncode != 0:
             raise MachineError(f"{self.name}: copying the repo failed: {untar.stderr.decode(errors='replace')[-400:]}")
+        old, new = shlex.quote(str(self.repo)), shlex.quote(str(fresh))
+        self.ssh(f"for d in .venv .tools; do if [ -e {old}/$d ]; then mv {old}/$d {new}/$d; fi; done; "
+                 f"rm -rf {old} && mv {new} {old}")
         self.run(["./setup"], cwd=self.repo, timeout=1800)
         self.write_text(self.repo / ".commit", commit + "\n")
         return True

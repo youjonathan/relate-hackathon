@@ -141,6 +141,8 @@ def check_args(args):
     if not args.time_scale > 0:
         return "--time-scale must be a number above 0."
     run_dir = Path(args.run_dir)
+    if under(run_dir, REPO):
+        return f"RUN_DIR {run_dir} is inside the repo; raw transcripts and throwaway keys go there, and none of that belongs in the repo. Give a folder outside it."
     if run_dir.exists() and (not run_dir.is_dir() or any(run_dir.iterdir())):
         return f"RUN_DIR {run_dir} exists and is not empty; a run is made from a fresh folder."
     if kind == "local" and Path(base).exists() and (not Path(base).is_dir() or any(Path(base).iterdir())):
@@ -162,7 +164,7 @@ def card_lines(which: str):
         out += [f"  Part {k}, name: {PARTS[k][0]}\n          description: {PARTS[k][1]}" for k in "ABCD"]
         return out
     out = [f"Sentence: {C1_SENTENCE}", f"Why: {C1_REASON if which == 'change1' else C2_REASON}",
-           f"What {IDEA_TITLE} becomes (the product statement): {C1_PRODUCT if which == 'change1' else C2_PRODUCT}",
+           f"What {IDEA_TITLE} becomes (the product statement; the box already holds the old statement: select all of it and replace it with this, do not add to it): {C1_PRODUCT if which == 'change1' else C2_PRODUCT}",
            "What should change:"]
     if which == "change1":
         out += [f"  {PARTS['A'][0]}, {PARTS['B'][0]} and {PARTS['D'][0]}: kept as they are, nothing to type",
@@ -177,9 +179,9 @@ ASKS = [("start, in your Terminal", "the owner key's passphrase, typed twice (it
         ("start, in your Terminal", "if it names a running AI helper in the project: 'Carry on anyway?' (answer yes only if you have stopped them; none is expected)", 0, 0, 0),
         ("the page, then your Terminal", "make your passkey on the page (Touch ID); start shows a fingerprint: 'Does the page show the same fingerprint? (yes/no)' yes", 1, 0, 1),
         ("start, in your Terminal", "the owner key's passphrase once more, to sign the two slips", 0, 1, 0),
-        ("the page, New change", "sign version 1 (Touch ID)", 1, 0, 0),
         ("join invite, in your Terminal", "'The machine ... should show the key id ... Does it? (yes/no)': compare with the key id the runner prints, yes", 0, 0, 1),
         ("join invite, in your Terminal", "the owner key's passphrase, to sign the other machine's helper slip", 0, 1, 0),
+        ("the page, New change", "sign version 1 (Touch ID)", 1, 0, 0),
         ("the page, New change", "sign change 1 (Touch ID)", 1, 0, 0),
         ("the page, New change", "sign change 2 (Touch ID)", 1, 0, 0)]
 
@@ -288,6 +290,8 @@ class Runner:
         self.notes = []
         self.ptys = []
         self.bridge = None            # the bridge's Popen
+        self.sched = None             # after change 1: when H2's second prompt and the cap fall due
+        self.h2_started = self.capped = False
         self.join_pid = None          # the other machine's `join CODE`, until it says Ready
         self.helper_pids = {}         # (helper, n) -> process id of its helper.py
         self.helper_sessions = {h: str(uuid.uuid4()) for h in HELPERS}
@@ -367,11 +371,15 @@ class Runner:
                 raise RunnerError(f"{m.name}: git is older than 2.28 ({git.stdout.strip()}); `git init -b` needs 2.28")
             need(["rsync", "--version"], "rsync")
             need(["python3", "--version"], "python3")
+            py = need(["python", "--version"], "`python` (the helpers' prompts and permissions use that word; on Ubuntu `sudo apt install python-is-python3` gives it)")
+            found = re.search(r"Python (\d+)\.(\d+)", py.stdout + py.stderr)
+            if not found or (int(found.group(1)), int(found.group(2))) < (3, 8):
+                raise RunnerError(f"{m.name}: `python` is older than 3.8 ({(py.stdout + py.stderr).strip()}); on Ubuntu `sudo apt install python-is-python3` and a newer python3")
             if self.is_standin(m):
                 continue
             cmd = shlex.split(self.claude_cmds[m.name])
             need([*cmd, "--version"], f"`{' '.join(cmd)} --version` (claude)")
-            if Path(cmd[0]).name == "claude":
+            if True:   # whatever the command's first word is
                 try:
                     out = m.run([*cmd, "auth", "status"], check=False, timeout=120)
                 except MachineError as e:
@@ -636,8 +644,9 @@ class Runner:
             raise RunnerError(f"the gatekeeper did not accept {which}: {answer}")
         return text
 
-    def signed_entry(self, sentence, reason):
-        """(statement, version id, time) of the Mac change log's change with this sentence and reason, or None."""
+    def signed_entry(self, replaces):
+        """(statement, version id, time, parsed) of the Mac change log's first change that replaces version `replaces`
+        ("" for an idea's first version), whatever words it holds, or None."""
         text = self.mac.read_text(self.mac.copy / "changes.jsonl") or ""
         for line in text.splitlines():
             try:
@@ -648,11 +657,13 @@ class Runner:
                 st = json.loads(rec["action"]["statement"])
             except (ValueError, KeyError, TypeError):
                 continue
-            if st.get("sentence") == sentence and st.get("reason") == reason:
+            if st.get("replaces", "") == replaces:
                 return rec["action"]["statement"], st["version"], e.get("at") or rec["at"], st
         return None
 
-    SENTENCE_REASON = {"v1": (V1_SENTENCE, ""), "change1": (C1_SENTENCE, C1_REASON), "change2": (C1_SENTENCE, C2_REASON)}
+    def replaced_by(self, which):
+        return {"v1": "", "change1": self.versions.get("v1", {}).get("version_id"),
+                "change2": self.versions.get("change1", {}).get("version_id")}[which]
 
     def sign(self, which, title):
         if self.args.signer == "stand-in":
@@ -660,17 +671,17 @@ class Runner:
         else:
             say("")
             say(f">>> SIGN NOW: {title} (press Review and sign, then Sign with your passkey; the words are on the card above)")
-        sentence, reason = self.SENTENCE_REASON[which]
         end = time.monotonic() + (3600 if self.args.signer == "person" else 120)
         found = None
         while time.monotonic() < end and not found:
-            found = self.signed_entry(sentence, reason)
+            found = self.signed_entry(self.replaced_by(which))
             if not found:
                 if self.args.signer == "person":
                     self.monitor()
+                    self.tick()
                 time.sleep(0.5)
         if not found:
-            raise RunnerError(f"no version with the words of {which} reached the Mac's change log")
+            raise RunnerError(f"no version that replaces the previous one ({which}) reached the Mac's change log")
         statement, version, at, st = found
         self.versions[which] = {"version_id": version, "signed_at": at}
         if which == "change1":
@@ -837,38 +848,44 @@ class Runner:
         self.clock_reading()
         if self.args.signer == "person":
             print_card("change2", "CHANGE 2 (product statement): New change now starts from change 1's version; fill these in now, do NOT press Review and sign until the runner says SIGN NOW",
-                       "The page opens New change on the new current version. Type these words now and leave the screen open: a draft is kept only on that open screen (the server saves one only when you press Review and sign). The runner says SIGN NOW 240 s after change 1.")
-        h2_at, c2_at, cap_at = c1 + H2_PROMPT * s, c1 + CHANGE2 * s, c1 + CAP * s
-        h2_started = c2_done = capped = False
+                       "After you sign change 1 the app goes to the Graph screen: open New change yourself (the pencil or the New change button), which starts from the new current version. Type these words now and leave the screen open: a draft is kept only on that open screen (the server saves one only when you press Review and sign). The runner says SIGN NOW 240 s after change 1.")
+        self.sched = {"h2_at": c1 + H2_PROMPT * s, "cap_at": c1 + CAP * s}
+        c2_at, cap_at = c1 + CHANGE2 * s, c1 + CAP * s
+        c2_done = False
         while True:
-            now = time.time()
-            if not h2_started and not capped and now >= h2_at and now < cap_at:   # never after the cap
-                if self.helper_ended("H2", 1):
-                    self.start_helper("H2", 2, "H2-1.md", self.claim_line(self.mac, "H2"), resume=True)
-                    h2_started = True
-                else:
-                    if not any("H2's warm-up" in n for n in self.notes):
-                        self.note("H2's warm-up had not ended when its second prompt was due; the prompt waited for it")
-            if not c2_done and now >= c2_at:
+            self.tick()
+            if not c2_done and time.time() >= c2_at:
                 self.sign("change2", "SIGN change 2 (the product statement)")
                 c2_done = True
-            if not capped and now >= cap_at:
-                capped = True
-                for (h, n) in self.running():
-                    m = self.m(h)
-                    if m.kill(self.helper_pids[(h, n)], "helper.py"):
-                        say(f"{h}-{n} stopped at the cap (change 1 + {CAP * s:.0f} s).")
-                    else:
-                        self.note(f"{h}-{n} could not be stopped at the cap by its process id")
-            if c2_done and (h2_started or capped) and not self.running():
+            if c2_done and (self.h2_started or self.capped) and not self.running():
                 break
-            if capped and c2_done and time.time() > cap_at + 120:
+            if self.capped and c2_done and time.time() > cap_at + 120:
                 self.note("a helper was still running 2 minutes after the cap")
                 break
             time.sleep(0.5 if s >= 1 else 0.2)
-        if not h2_started:
+        if not self.h2_started:
             self.note("H2's second prompt was never given (its warm-up ran past the cap)")
         self.clock_reading()
+
+    def tick(self):
+        """What falls due after change 1, whatever the runner is waiting for (also while a person signs): H2's second
+        prompt (never after the cap) and the cap."""
+        if self.sched is None:
+            return
+        now = time.time()
+        if not self.h2_started and not self.capped and self.sched["h2_at"] <= now < self.sched["cap_at"]:
+            if self.helper_ended("H2", 1):
+                self.start_helper("H2", 2, "H2-1.md", self.claim_line(self.mac, "H2"), resume=True)
+                self.h2_started = True
+            elif not any("H2's warm-up" in n for n in self.notes):
+                self.note("H2's warm-up had not ended when its second prompt was due; the prompt waited for it")
+        if not self.capped and now >= self.sched["cap_at"]:
+            self.capped = True
+            for (h, n) in self.running():
+                if self.m(h).kill(self.helper_pids[(h, n)], "helper.py"):
+                    say(f"{h}-{n} stopped at the cap (change 1 + {CAP * self.scale:.0f} s).")
+                else:
+                    self.note(f"{h}-{n} could not be stopped at the cap by its process id")
 
     def wait_other_has(self, version_id, seconds):
         end = time.monotonic() + seconds

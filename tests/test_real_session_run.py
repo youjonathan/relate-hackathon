@@ -438,3 +438,99 @@ def test_a_helper_that_ran_out_of_turns_does_not_stop_the_run():
     runner.Runner.monitor(Stub({"ended_at": "x", "exit_code": 1, "end_reason": "max-turns"}))
     with pytest.raises(runner.Abort):
         runner.Runner.monitor(Stub({"ended_at": "x", "exit_code": 1, "end_reason": "error"}))
+
+
+# ---- the last small round -----------------------------------------------------------------------------------------
+
+def test_the_questions_are_listed_in_the_order_the_runner_asks_them():
+    where = [a[1] for a in runner.ASKS]
+    join_yes = next(i for i, w in enumerate(where) if "key id" in w)
+    join_pass = next(i for i, w in enumerate(where) if "helper slip" in w)
+    v1 = next(i for i, w in enumerate(where) if "sign version 1" in w)
+    assert join_yes < join_pass < v1 < next(i for i, w in enumerate(where) if "sign change 1" in w) < next(
+        i for i, w in enumerate(where) if "sign change 2" in w)
+    assert runner.ask_counts() == (4, 4, 2)
+
+
+def test_the_change_cards_say_to_replace_the_product_box_and_to_open_new_change(tmp_path):
+    for which in ("change1", "change2"):
+        assert "select all of it and replace it" in "\n".join(runner.card_lines(which))
+    src = RUN.read_text()
+    assert "open New change yourself" in src and "The page opens New change" not in src
+
+
+def test_a_run_dir_inside_the_repo_is_refused(tmp_path):
+    inside = REPO / "scratch-run-should-not-exist"
+    out = run_py(inside, "--mode", "tell", "--signer", "stand-in", "--other", f"local:{tmp_path / 'other'}")
+    assert out.returncode == 1 and "inside the repo" in out.stderr and not inside.exists() and not (tmp_path / "other").exists()
+
+
+def test_a_machine_without_a_python_command_is_refused_naming_the_machine_and_the_fix(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool in ("git", "rsync", "python3", "ps"):
+        found = subprocess.run(["which", tool], capture_output=True, text=True).stdout.strip()
+        if found:
+            (bin_dir / tool).symlink_to(found)
+    out = run_py(*base_args(tmp_path), "--claude", f"python3 {TOOLS / 'standin_claude.py'}", env={"PATH": str(bin_dir)})
+    assert out.returncode == 1 and out.stderr.startswith("run.py stopped: mac: ") and "python-is-python3" in out.stderr
+    assert nothing_made(tmp_path)
+
+
+def test_a_change_is_found_by_the_version_it_replaces_whatever_its_words(tmp_path):
+    entry = {"kind": "own", "record": {"at": "2026-12-05T10:00:00Z", "action": {
+        "action": "change_of_mind", "statement": json.dumps({"version": "version-x-2", "replaces": "version-x-1",
+                                                             "sentence": "a typo'd sentence", "reason": "r"})}}}
+
+    class Stub:
+        class mac:
+            copy = tmp_path
+            @staticmethod
+            def read_text(path):
+                return json.dumps(entry) + "\n"
+    found = runner.Runner.signed_entry(Stub, "version-x-1")
+    assert found[1] == "version-x-2" and found[2] == "2026-12-05T10:00:00Z"
+    assert runner.Runner.signed_entry(Stub, "version-x-9") is None and runner.Runner.signed_entry(Stub, "") is None
+
+
+def test_the_cap_and_h2s_prompt_fall_due_while_waiting_and_h2_never_starts_after_the_cap():
+    class Stub:
+        scale, notes, capped, h2_started = 1.0, [], False, False
+        started = []
+        def __init__(self, h2_at, cap_at):
+            self.sched = {"h2_at": h2_at, "cap_at": cap_at}
+            self.started, self.notes = [], []
+        def helper_ended(self, h, n):
+            return {"ended_at": "x"}
+        def start_helper(self, *a, **kw):
+            self.started.append(a)
+        def claim_line(self, *a):
+            return "claim"
+        mac = None
+        def running(self):
+            return []
+    now = time.time()
+    s = Stub(now - 5, now + 100)
+    runner.Runner.tick(s)
+    assert s.h2_started and len(s.started) == 1 and not s.capped
+    late = Stub(now - 50, now - 10)          # the cap has passed and H2's prompt was never given
+    runner.Runner.tick(late)
+    assert late.capped and not late.h2_started and not late.started
+    none_yet = Stub(now + 50, now + 100)
+    none_yet.sched = None
+    runner.Runner.tick(none_yet)
+    assert not none_yet.capped
+
+
+def test_a_newer_commit_replaces_the_old_repo_copy_without_leaving_stale_files(tmp_path, fake_ssh, monkeypatch):
+    m = machines.SshMachine("other", "me@fakehost", tmp_path / "root")
+    (m.repo / ".venv").mkdir(parents=True)
+    (m.repo / ".venv" / "keep").write_text("k")
+    (m.repo / "removed-in-newer-commit.txt").write_text("stale")
+    (m.repo / ".commit").write_text("0" * 40 + "\n")
+    original = machines.SshMachine.run
+    monkeypatch.setattr(machines.SshMachine, "run", lambda self, argv, **kw: None if argv == ["./setup"] else original(self, argv, **kw))
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
+    assert m.prepare_repo(commit) is True
+    assert not (m.repo / "removed-in-newer-commit.txt").exists() and (m.repo / ".venv" / "keep").read_text() == "k"
+    assert (m.repo / "join").exists() and (m.repo / ".commit").read_text().strip() == commit and not (m.root / "repo.new").exists()
