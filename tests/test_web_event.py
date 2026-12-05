@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import demo, demostate, event, eventstate, pagedata, session
+from gatekeeper import demo, demostate, event, eventstate, pagedata, researchstate, session
 from test_webreplay import require_fresh
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,8 +98,10 @@ def _page_answers(copy_dir: Path, now: str, ideas: list) -> list[dict]:
             if state["event"]:
                 for src in state["event"]["sources"]:
                     src["saved"] = pd._source_saved(src["sha256"])
+            tags = (researchstate.read_line_kinds(demostate.Reader(pd.conn), pd.kinds, state["event"]["id"])
+                    if state["event"] else {})
             same_time = {"ok": True, "idea": state["idea"], "person": None,
-                         **{k: v for k, v in state.items() if k != "idea"}}
+                         **{k: v for k, v in state.items() if k != "idea"}, **({"line_kinds": tags} if tags else {})}
             out.append({"answer": real, "same_time": same_time})
     return out
 
@@ -263,7 +265,7 @@ def test_the_copied_cypher_texts_are_the_python_constants(results):
         "NEEDS_OUT": demostate.NEEDS_OUT, "UP_STEP": demostate.UP_STEP, "DROPPED_BY": demostate.DROPPED_BY,
         "EVENT_DEADLINE": demostate.EVENT_DEADLINE, "PART_TITLES": demostate.PART_TITLES,
         "FILE_PATHS": demostate.FILE_PATHS, "WORK_TITLES": demostate.WORK_TITLES,
-        "AGENT_NAMES": demostate.AGENT_NAMES,
+        "AGENT_NAMES": demostate.AGENT_NAMES, "LINE_TAGS": researchstate._LINE_TAGS,
     }
     assert texts == python
     queries = json.loads((ROOT / "web" / "queries.json").read_text(encoding="utf-8"))
