@@ -30,7 +30,7 @@ DECIDED = (
     "ORDER BY id, work_at, work")
 
 WORK_WITH_FILES = (
-    "MATCH (a:Agent)-[:TOOK]->(w:Work)-[:CHANGED]->(f:File) "
+    "MATCH (w:Work)-[:CHANGED]->(f:File) OPTIONAL MATCH (a:Agent)-[:TOOK]->(w) "
     "RETURN w.id AS work, w.title AS title, w.at AS at, a.id AS agent, a.name AS name, a.tool AS tool, "
     "count(f) AS files ORDER BY work, agent")
 
@@ -122,10 +122,11 @@ def read_decided(conn, this_copy: str, since: str | None = None) -> dict:
         if r["work"] in logged or (since is not None and (r["at"] or "") < since):
             continue
         best = works.get(r["work"])
-        mine = (r["name"] or "").endswith(")"), r["agent"]  # a session's main Agent before an inner helper
+        mine = (2, "") if r["agent"] is None else ((r["name"] or "").endswith(")"), r["agent"])  # a session's main Agent before an inner helper, nobody last
         if best is None or mine < best["_mine"]:
             works[r["work"]] = {"work": r["work"], "title": r["title"], "at": r["at"], "files": r["files"],
-                                "helper": helper_of(r["agent"], r["name"], r["tool"]), "_mine": mine}
+                                "helper": None if r["agent"] is None else helper_of(r["agent"], r["name"], r["tool"]),
+                                "_mine": mine}
     quiet = sorted((w for w in works.values()), key=lambda w: w["work"])
     quiet = [{k: v for k, v in w.items() if k != "_mine"} for w in sorted(quiet, key=lambda w: w["at"] or "", reverse=True)]
     return {"copy": this_copy, "since": since, "count": len(decided),
@@ -171,19 +172,25 @@ def line_of(i: dict) -> str:
 
 def quiet_line(w: dict) -> str:
     h = w["helper"]
+    who = f"{h['name']} | program {h['program']} | laptop {h['laptop'] or 'unknown'}" if h else "no helper took it"
     return (f"no choices logged: '{w['title']}' changed {w['files']} file{'' if w['files'] == 1 else 's'} | "
-            f"{h['name']} | program {h['program']} | laptop {h['laptop'] or 'unknown'} | {w['at'] or 'unknown time'}")
+            f"{who} | {w['at'] or 'unknown time'}")
+
+
+class PlainParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise DecidedError(message)
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="python -m gatekeeper.decided",
-                                description="List the choices helpers logged in a copy (read-only).")
+    p = PlainParser(prog="python -m gatekeeper.decided",
+                    description="List the choices helpers logged in a copy (read-only).")
     p.add_argument("dir", help="the copy folder")
     p.add_argument("--since", metavar="ISO", help="only what is at or after this UTC time")
     p.add_argument("--json", action="store_true", help="the same as JSON (what the app's feed reads)")
     p.add_argument("--show-query", action="store_true", help="also print the Cypher")
-    args = p.parse_args(argv)
     try:
+        args = p.parse_args(argv)
         data = show(args.dir, args.since)
     except DecidedError as e:
         print(f"error: {e}", file=sys.stderr)

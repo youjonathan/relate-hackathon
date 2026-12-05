@@ -461,7 +461,13 @@ class AlwaysOn:
         """Whether this gatekeeper, with the kinds in force and the slip it holds now, would take a
         helper's choice (a Decided item and its two links). The decide command asks before it records."""
         from . import hooks
-        return {"ok": True, "decided": hooks.may_decide(self.gk.copy.kinds, self.gk._book.current(self.helper))}
+        out = {"ok": True, "decided": hooks.may_decide(self.gk.copy.kinds, self.gk._book.current(self.helper))}
+        agent = request.get("agent")
+        if isinstance(agent, str) and agent:   # with an Agent named, also whether it is in the graph
+            from . import sorting
+            out["agent_exists"] = self._read(lambda conn, last: bool(sorting.run(
+                conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent})))
+        return out
 
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}

@@ -1541,7 +1541,7 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
     gate = Gate(copy)
     down = "The gatekeeper is not running, so the choice was not recorded."
     try:
-        answer = gate.call({"op": "may_decide"})
+        answer = gate.call({"op": "may_decide", "agent": agent})
         if gate.down:
             raise HooksError(down)
         if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
@@ -1551,6 +1551,9 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
             raise HooksError(f"the gatekeeper could not say whether a choice may be recorded: {(answer or {}).get('error')}")
         else:
             allowed = bool(answer.get("decided"))
+            if allowed and answer.get("agent_exists") is False:
+                raise HooksError(f"This helper is not in the team's record yet (no hook has run for session "
+                                 f"{plain(session, 60)} here), so no choice was recorded.")
         if not allowed:
             raise HooksError("This copy cannot record a choice yet (its kinds or this laptop's helper slip lack the "
                              "Decided lines), so no choice was recorded.")
@@ -1577,6 +1580,8 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
                 raise HooksError(f"the gatekeeper did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")
         if item_there and not made:
             return ["This choice is already recorded for this helper; it stays as it was (nothing new was recorded)."]
+        if item_there and made == ["ABOUT"]:  # the same line again under a later task: the normal case
+            return ["This choice is already recorded for this helper; it is now also linked to its current task."]
         if item_there:
             return [f"Finished the choice that was only partly recorded: the {' and '.join(made)} link was missing "
                     "and is made now; the choice already there stays as it was"]

@@ -577,6 +577,16 @@ def test_one_cleaner_serves_the_command_the_page_and_try():
     assert not hasattr(trycmd, "_line") and not hasattr(pagedata, "_SAID_ODD")
 
 
+def test_a_line_with_no_visible_character_is_empty_for_every_reader(world, ups):
+    from gatekeeper import saidback
+    for invisible in ("\u200b", "\ufeff", "\u00ad", "\U000e0041\U000e0042", "\u0301\u0302", " \u200b \ufeff ", "\u200d"):
+        assert saidback.clean(invisible) == "" and saidback.shown(invisible) is None, repr(invisible)
+    assert saidback.clean("a\u200bb") == "a\u200bb" and saidback.clean("e\u0301") == "e\u0301"
+    heard_v2(world, ups)
+    done = say(world, V2, "\u200b\ufeff")
+    assert done.returncode == 1 and "the line is empty" in done.stderr and every_saidback(world) == []
+
+
 def test_the_command_cleans_the_direction_marks_and_still_refuses_over_the_limit(world, ups):
     heard_v2(world, ups)
     done = say(world, V2, "a‎b‮c؜d")

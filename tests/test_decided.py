@@ -18,6 +18,7 @@ from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, MAYA, TEAM_FILE, b64, first, second
 from test_codex_hooks import CS, bash, begin as codex_begin, chook, printed, project  # noqa: F401
+from gatekeeper.sync import sync
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, context, files_of, folder_of,  # noqa: F401
                         hook, rows, sign, start, started, world, write_tool)
 
@@ -456,9 +457,77 @@ def test_a_line_written_again_under_a_later_task_shows_the_latest_task(world, up
     assert decide(world).returncode == 0
     time.sleep(1.2)
     assert claim(world, CHOICE_DRAG, "later task").returncode == 0
-    assert decide(world).returncode == 0   # the same line: one item, a second ABOUT
+    done = decide(world)   # the same line: one item, a second ABOUT
+    assert done.returncode == 0 and done.stdout.strip() == (
+        "This choice is already recorded for this helper; it is now also linked to its current task.")
     [item] = read_json(world)["decided"]
     assert item["task"]["title"] == "later task"
+
+
+def test_a_session_with_no_agent_in_the_record_writes_nothing(world, ups):
+    started(world, ups)
+    done = decide(world, session="no-such-session-here")
+    assert done.returncode == 1
+    assert done.stderr.strip() == ("error: This helper is not in the team's record yet (no hook has run for session "
+                                   "no-such-session-here here), so no choice was recorded.")
+    assert items(world) == []
+
+
+@pytest.mark.parametrize("invisible", ["\u200b", "\ufeff", "\u00ad", "\U000e0041\U000e0042", "\u0301\u0302", " \u200b \ufeff ", "\u200d"])
+def test_text_with_no_visible_character_is_empty_and_refused(world, ups, invisible):
+    with_task(world, ups)
+    for kw in ({"chose": invisible}, {"why": invisible}):
+        done = decide(world, **kw)
+        assert done.returncode == 1 and "is empty" in done.stderr, kw
+    assert items(world) == []
+    assert decide(world, over=invisible).returncode == 0   # over may be empty
+    assert [(r["over"] or "") for r in items(world)] == [""]
+
+
+def test_a_bad_argument_to_the_read_is_one_plain_line_and_exit_1(world, ups):
+    start(world, ups)
+    done = read(world, "--bogus")
+    assert done.returncode == 1 and done.stdout == ""
+    assert done.stderr.startswith("error: unrecognized arguments: --bogus") and "usage:" not in done.stderr
+
+
+def test_work_that_changed_files_and_nobody_took_is_listed_with_no_helper(world, ups):
+    up = start(world, ups)
+    sign(world, up, first())
+    for req in ({"action": "add_item", "kind": "Work", "item_id": "work-laptop-orphan01", "fields": {"title": "orphan"}},
+                {"action": "add_if_absent", "kind": "File", "fields": {"path": "o.py"}},
+                {"action": "add_link", "link": "CHANGED", "from_id": "work-laptop-orphan01",
+                 "to_id": hooks.named_id(world.laptop, "File", "o.py")}):
+        assert up.call({"op": "submit", "request": req})["outcome"]["outcome"] == "accepted"
+    [quiet] = read_json(world)["no_choices_logged"]
+    assert quiet["work"] == "work-laptop-orphan01" and quiet["helper"] is None and quiet["files"] == 1
+    assert "no helper took it" in read(world).stdout
+
+
+def test_a_choice_synced_to_a_second_copy_reads_there_with_its_laptop_and_latest_task(world, ups):
+    lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES)   # the cloud copy re-checks every helper record by slip
+    data = (f'helper = "{L}"\nversion = 2\nkey = "{b64(world.helper_keys[L][1])}"\ncopy = "laptop"\n'
+            f"allow = [\n{lines}]\n").encode()
+    install_slip(Copy.open(world.cloud), data, keys.sign(world.owner, data))
+    up = with_task(world, ups)
+    assert decide(world).returncode == 0
+    time.sleep(1.2)
+    assert claim(world, CHOICE_DRAG, "later task").returncode == 0
+    assert decide(world).returncode == 0
+    assert decide(world, "left out one", "smaller", None, left_out=True).returncode == 0
+    assert up.call({"op": "sync"}, timeout=120)["ok"]
+    cloud = world.open(world.cloud)
+    outcomes = sync(cloud, world.shared)
+    assert not [o for o in outcomes if o.outcome not in ("received",)], outcomes
+    cloud.close() if hasattr(cloud, "close") else None
+    done = subprocess.run([sys.executable, "-m", "gatekeeper.decided", str(world.cloud), "--json"],
+                          capture_output=True, text=True, env=ENV, timeout=120)
+    assert done.returncode == 0, done.stderr
+    data = json.loads(done.stdout)
+    assert data["copy"] == "cloud" and [i["chose"] for i in data["decided"]] == ["left out one", "Used SQLite"]
+    for i in data["decided"]:
+        assert i["helper"]["laptop"] == "laptop" and i["helper"]["agent"] == agent_id(world)
+    assert data["decided"][1]["task"]["title"] == "later task" and data["decided"][0]["type"] == "left out"
 
 
 # ---- the standing sentence -------------------------------------------------------------------

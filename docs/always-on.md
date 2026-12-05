@@ -34,7 +34,7 @@ Every answer has `"ok"`. A failed answer is `{"ok": false, "error": "<plain reas
 | `start` | as `unheard` | as `unheard`, with `live` in the view: the parts that are live, as `[id, title]` pairs. Never writes |
 | `choice` | `id` | `{"ok": true, "found": true or false}`: whether a Choice has that id. Never writes |
 | `heard` | `agent`: the Agent's item id; `version`: a version's id | `{"ok": true, "heard": true or false}`: whether a Heard item the Agent HEARD is OF the version (the id `hooks.heard_item_id` works out). Never writes, and never reads a SaidBack item |
-| `may_decide` | none | `{"ok": true, "decided": true or false}`: the `decided` flag above on its own; the `decide` command asks it before it records a choice (`docs/hooks.md`, "Logging a choice"). Never writes |
+| `may_decide` | none | `{"ok": true, "decided": true or false}` (with an optional `agent`, the Agent's item id, also `"agent_exists": true or false`): the `decided` flag above on its own; the `decide` command asks it before it records a choice (`docs/hooks.md`, "Logging a choice"). Never writes |
 | `sync` | | `{"ok": true, "sync": {"exported": N, "brought": {outcome: count}, "arrivals": [one `ArrivalOutcome` per arrival that was not skipped]}}` after notes are taken in and a sync is done now |
 
 An `up` keeps the code it started with. After updating the code, restart `up`: an older one answers `unheard`, `start`, `choice` and `heard` with "unknown op", and the hooks (and `claim` and `say-back`) then read through Relate's read-only server (slow) and say so on stderr.

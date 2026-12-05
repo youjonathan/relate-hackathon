@@ -37,7 +37,7 @@ A Decided item with no `ABOUT` link is a choice made before any task was taken; 
 
 Only a helper, through the hook command `python -m gatekeeper.hooks decide` (`docs/hooks.md`, "Logging a choice"). The laptop's one helper identity signs it, as it signs claims and said-back lines, so a record can show which laptop wrote it and not which helper on that laptop. **A person never writes one**: no screen, statement or signed change makes a Decided item, and the kinds file does not list it under `[signed]` (that table is what no slip can grant; a helper's slip grants this). The helper's slip must hold `add Decided (chose, why, over, type, at)`, `link Agent DECIDED Decided` and `link Decided ABOUT Work`; without them, or without the kinds, the command refuses with one plain line and the hooks do not mention it.
 
-The id is `decided-<copy name>-<16 hex>`, worked out from the helper's Agent and the type and the cleaned texts, so the same line written twice by the same helper is one line (the second run prints that it is already recorded, exits 0 and adds nothing). The command:
+The id is `decided-<copy name>-<16 hex>`, worked out from the helper's Agent and the type and the cleaned texts, so the same line written twice by the same helper is one line (the second run prints that it is already recorded, exits 0 and adds nothing). `decide` refuses, with one plain line and nothing written, when the session it finds has no Agent in the record yet (the running gatekeeper is asked first). The command:
 
 ```
 python -m gatekeeper.hooks decide --copy DIR --chose "..." --why "..." [--over "..."] [--left-out] [--session S] [--folder F]
@@ -55,7 +55,7 @@ Left out first, then the rest; inside each group the newest first (`at` descendi
 python -m gatekeeper.decided DIR [--since ISO] [--json] [--show-query]
 ```
 
-In code: `gatekeeper.decided.show(copy_dir, since=None) -> dict` (raises `decided.DecidedError` with a plain message). It is read-only, takes no copy lock, works while `up` runs and reads the graph through Relate's read-only server (`pagedata.ReadOnlyConnection`), the way `python -m gatekeeper.sessions` does. `--since` is a UTC time such as `2026-12-05T18:00:00Z` and keeps the Decided items, and the "no choices logged" works, whose time is that or later. Without `--json` it prints one line per item, then one line per work with no choice logged. Exit 0, or 1 with one plain line on a bad argument or a copy that cannot be read.
+In code: `gatekeeper.decided.show(copy_dir, since=None) -> dict` (raises `decided.DecidedError` with a plain message). It is read-only, takes no copy lock, works while `up` runs and reads the graph through Relate's read-only server (`pagedata.ReadOnlyConnection`), the way `python -m gatekeeper.sessions` does. `--since` is a UTC time such as `2026-12-05T18:00:00Z` and keeps the Decided items, and the "no choices logged" works, whose time is that or later. Without `--json` it prints one line per item, then one line per work with no choice logged. Exit 0, or 1 with one plain line (`error: ...`, no usage text) on a bad or unknown argument or a copy that cannot be read.
 
 The JSON (`--json`, and what `show` returns):
 
@@ -86,7 +86,7 @@ The JSON (`--json`, and what `show` returns):
 ```
 
 - `decided` is in the order above. `task` is `null` when there is no `ABOUT` link. `over` is `""` when empty. `helper.laptop` is the copy that made the Agent (its id is `agent-<copy>-<16 hex>`), `helper.program` the Agent's tool (`claude-code` or `codex`).
-- `no_choices_logged`: each Work that has at least one `CHANGED` file and no Decided item `ABOUT` it, newest first, with the number of files and a helper that took it.
+- `no_choices_logged`: each Work that has at least one `CHANGED` file and no Decided item `ABOUT` it, newest first, with the number of files and a helper that took it (`helper` is `null` when no Agent took the work, so such a work is still listed).
 - `count` is the length of `decided`, `left_out` how many of them are left out.
 - With `--show-query` the object also has `queries` (the Cypher of each read, by name).
 - A copy whose kinds in force have no `Decided` gives `"no_kinds": true`, empty lists and `count` 0 (exit 0); the feed shows nothing for it rather than an error.

@@ -2,8 +2,11 @@
 it, the page, `./try`). It imports nothing from the gatekeeper, so each of them can import it."""
 
 import re
+import unicodedata
 
 SAID_MAX = 200  # the most characters of a helper's line, the ellipsis included when a line is cut
+
+_INVISIBLE = frozenset({"Cf", "Mn", "Me", "Mc", "Zs", "Zl", "Zp"})
 
 # control characters (also \x85), the Unicode line and paragraph separators, the direction controls
 # and the direction marks: each becomes a space
@@ -15,7 +18,10 @@ def clean(text) -> str:
     are cut. Anything that is not text is empty."""
     if not isinstance(text, str):
         text = "" if text is None else str(text)
-    return " ".join(_ODD.sub(" ", text).split())
+    text = " ".join(_ODD.sub(" ", text).split())
+    # a line with no visible character (only format characters such as zero-width spaces, the byte order
+    # mark, soft hyphens and tag characters, or only combining marks) is empty
+    return text if any(unicodedata.category(c) not in _INVISIBLE for c in text) else ""
 
 
 def shown(text) -> str | None:
