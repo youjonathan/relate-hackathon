@@ -494,7 +494,7 @@
   }
 
   window.App = {
-    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, go: go, redraw: redraw,
+    screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw,
     util: {
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,

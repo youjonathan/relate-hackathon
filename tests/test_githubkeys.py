@@ -269,6 +269,31 @@ def test_no_answer_at_all_is_the_same_plain_error(monkeypatch):
         githubkeys.read_user("maya")
 
 
+@pytest.mark.parametrize("raw", [
+    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n[{\"id\": 1,",  # body cut off
+    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n[{\"id\"",  # chunked, cut off
+    b"this is not HTTP at all\r\n\r\n"])
+def test_an_answer_cut_off_half_way_is_the_same_plain_error(monkeypatch, raw):
+    import socket
+    import threading
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+
+    def answer():
+        conn, _ = server.accept()
+        conn.recv(65536)
+        conn.sendall(raw)
+        conn.close()   # closes early
+    threading.Thread(target=answer, daemon=True).start()
+    monkeypatch.setenv("RELATE_GITHUB_API", f"http://127.0.0.1:{server.getsockname()[1]}")
+    try:
+        with pytest.raises(GitHubError, match="GitHub could not be read"):
+            githubkeys.read_user("maya")
+    finally:
+        server.close()
+
+
 def test_a_redirect_is_not_followed(github):
     github.add_user("maya", 7)
     github.fail["/users/maya"] = 301

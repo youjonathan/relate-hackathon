@@ -127,6 +127,8 @@ def test_start_github_admits_the_owner_by_login_without_a_passkey_and_a_second_r
     assert slip.github_key == text and slip.passkey is None and slip.copy == "maya-laptop"
     assert set(world.pids()) == {"page", "up"}
     assert world.get("/api/passkey")[1]["state"] == "github"
+    flat = " ".join(out.split())
+    assert f"sign in with GitHub as {LOGIN}" in flat and "#/new" not in out   # the app, not the browser's New change
 
     before_requests = list(github.requests)
     before = tree(world.copy_dir / "slips")
@@ -134,8 +136,10 @@ def test_start_github_admits_the_owner_by_login_without_a_passkey_and_a_second_r
     assert code == 0, again
     assert "passphrase" not in again.lower() and "Signed" not in again
     assert tree(world.copy_dir / "slips") == before and github.requests == before_requests
-    code, plain = world.run(env_extra=env).finish(timeout=90)   # without --github the run is as before
+    code, plain = world.run(env_extra=env).finish(timeout=90)   # without --github: nothing changes, and it points at the app
     assert code == 0 and tree(world.copy_dir / "slips") == before
+    assert "confirms changes in the desktop app" in plain and f"sign in with GitHub as {LOGIN}" in " ".join(plain.split())
+    assert "#/new" not in plain
 
 
 def test_start_github_no_to_the_fingerprint_admits_nothing(world, github):
@@ -206,70 +210,17 @@ def test_start_github_offers_a_person_with_a_passkey_a_switch_and_keeps_the_key_
     assert world.get("/api/passkey")[1]["state"] == "github"
 
 
-# ---- add-person --github -------------------------------------------------------------------------------------
+# ---- add-person --github is retired --------------------------------------------------------------------------
 
-def test_add_person_github_admits_by_login_with_no_page_and_no_passkey_wait_for_a_github_owner(world, github):
-    add_user(github, LOGIN, 4242)
-    _noor, noor_text = add_user(github, NOOR_LOGIN, 777)
-    env = gh_env(world, github, access="404")
-    r = first_github_run(world, env)
-    r.expect("Owner key passphrase")
-    r.send(PASSPHRASE)
-    assert r.finish()[0] == 0
-    pids = world.pids()
-
-    r = add(world, "--github", NOOR_LOGIN, env=env)
-    r.expect("The key's fingerprint:")
-    r.expect(githubkeys.key_fingerprint(noor_text))
-    r.expect("by voice, video or in person")
-    r.expect("Same? (yes/no)")
-    r.send("yes")
-    r.expect("Owner key passphrase")
-    r.send(PASSPHRASE)
-    code, out = r.finish()
-    assert code == 0, out
-    assert "cannot reach acme/proj" in out
-    assert "`up` takes the slip in" in out and "Waiting" not in out and "Started" not in out
-    slip = slip_of(world, NAME)
-    assert slip.form == "github" and slip.github == NOOR_LOGIN and slip.github_key == noor_text
-    assert world.pids() == pids and not (world.home / "people").exists()
-    # a second run, and the same name with another login, change nothing
-    before = tree(world.copy_dir / "slips")
-    code, again = add(world, "--github", NOOR_LOGIN, env=env).finish(timeout=90)
-    assert code == 0 and "already admitted" in again and tree(world.copy_dir / "slips") == before
-    code, other = add(world, "--github", LOGIN, env=env).finish(timeout=90)
-    assert code == 1 and "already admitted with the GitHub account" in other
-    # without --github, the name that is a GitHub person is not given a page
-    code, plain = add(world, env=env).finish(timeout=90)
-    assert code == 0 and "already admitted with the GitHub account" in plain and not (world.home / "people").exists()
-
-
-def test_add_person_github_for_a_passkey_owner_a_no_and_a_missing_key(world, github):
-    owner = passkeys.SoftwarePasskey()
-    first_run(world, owner)
+def test_add_person_github_refuses_before_anything_is_made_and_says_where_a_github_person_joins(world, github):
+    first_run(world, passkeys.SoftwarePasskey())
     add_user(github, NOOR_LOGIN, 777)
-    github.add_user("empty-gh", 5)
-    env = gh_env(world, github)
-    r = add(world, "--github", NOOR_LOGIN, env=env)
-    r.expect("Same? (yes/no)")
-    r.send("no")
-    code, out = r.finish()
-    assert code == 1 and "Nothing was admitted" in out and slip_of(world, NAME) is None
-    code, out = add(world, "--github", "empty-gh", env=env).finish(timeout=60)
-    assert code == 1 and "no Relate key on GitHub" in out and slip_of(world, NAME) is None
-    add_user(github, "old-gh", 9, minutes_ago=90)
-    code, out = add(world, "--github", "old-gh", env=env).finish(timeout=60)
-    assert code == 1 and "30 minutes" in " ".join(out.split()) and "Traceback" not in out and slip_of(world, NAME) is None
-    code, out = add(world, "--github", "nobody-gh", env=env).finish(timeout=60)
-    assert code == 1 and "GitHub" in out and slip_of(world, NAME) is None
-    r = add(world, "--github", NOOR_LOGIN, env=env)
-    r.expect("Same? (yes/no)")
-    r.send("yes")
-    r.expect("Owner key passphrase")
-    r.send(PASSPHRASE)
-    code, out = r.finish()
-    assert code == 0, out
-    assert slip_of(world, NAME).form == "github" and slip_of(world, PERSON).form == "passkey"
+    before = tree(world.copy_dir / "slips")
+    code, out = add(world, "--github", NOOR_LOGIN, env=gh_env(world, github)).finish(timeout=60)
+    flat = " ".join(out.split())
+    assert code == 1 and "joins from their own Mac" in flat and "join invite" in flat and "--github LOGIN" in flat
+    assert "Traceback" not in out and slip_of(world, NAME) is None and tree(world.copy_dir / "slips") == before
+    assert not (world.home / "people").exists() and github.requests == []   # no page, and GitHub never read
 
 
 # ---- a stopped admission is carried on; a broken log is one plain line ---------------------------------------
@@ -295,28 +246,6 @@ def test_start_github_stopped_after_the_key_was_kept_is_carried_on_by_the_next_r
     assert slip.form == "github" and slip.version == 1 and key_file.read_bytes() == kept
 
 
-def test_add_person_github_stopped_after_the_key_was_kept_is_carried_on_with_the_same_key(world, github):
-    first_run(world, passkeys.SoftwarePasskey())
-    add_user(github, NOOR_LOGIN, 777)
-    env = gh_env(world, github)
-    r = add(world, "--github", NOOR_LOGIN, env=env)
-    r.expect("Same? (yes/no)")
-    r.send("yes")
-    r.expect("Owner key passphrase")
-    r.abandon()
-    key_file = world.copy_dir / "keys" / f"{NAME}.key"
-    assert key_file.exists() and slip_of(world, NAME) is None
-    kept = key_file.read_bytes()
-    r = add(world, "--github", NOOR_LOGIN, env=env)
-    r.expect("Same? (yes/no)")
-    r.send("yes")
-    r.expect("Owner key passphrase")
-    r.send(PASSPHRASE)
-    code, out = r.finish()
-    assert code == 0, out
-    assert slip_of(world, NAME).form == "github" and key_file.read_bytes() == kept
-
-
 def test_a_change_log_that_cannot_be_read_is_one_plain_line_not_a_traceback(world, github):
     first_run(world, passkeys.SoftwarePasskey())
     add_user(github, LOGIN, 4242)
@@ -333,3 +262,37 @@ def test_a_change_log_that_cannot_be_read_is_one_plain_line_not_a_traceback(worl
     code, out = r.finish()
     assert code == 1 and "Traceback" not in out and "Nothing was changed" in out, out
     assert slip_of(world, PERSON).form == "passkey"
+
+
+def test_start_github_key_fingerprint_picks_among_several_older_keys(world, github):
+    _a, text_a = new_ssh_key()
+    _b, text_b = new_ssh_key()
+    github.add_user(LOGIN, 4242, relate_keys=[(text_a, 90), (text_b, 120)])   # both older than 30 minutes
+    env = gh_env(world, github)
+    fp_b = githubkeys.key_fingerprint(text_b)
+    # without the option: a plain line that names it
+    r = world.run(extra=["--github", LOGIN], env_extra=env)
+    r.expect("New passphrase for the owner key:")
+    r.send(PASSPHRASE)
+    r.expect("Same passphrase again:")
+    r.send(PASSPHRASE)
+    code, out = r.finish()
+    assert code == 1 and "--key-fingerprint" in out and slip_of(world, PERSON) is None
+    # a fingerprint that none of the keys has
+    code, out = world.run(extra=["--github", LOGIN, "--key-fingerprint", "0000 0000 0000 0000"], env_extra=env).finish(timeout=60)
+    assert code == 1 and "none of" in out and "0000 0000 0000 0000" in out and "Traceback" not in out
+    # the older key's fingerprint, typed without spaces and in capitals
+    r = world.run(extra=["--github", LOGIN, "--key-fingerprint", fp_b.replace(" ", "").upper()], env_extra=env)
+    r.expect(f"The key's fingerprint:  {fp_b}")
+    r.expect("Same? (yes/no)")
+    r.send("yes")
+    r.expect("Owner key passphrase")
+    r.send(PASSPHRASE)
+    code, out = r.finish()
+    assert code == 0, out
+    assert slip_of(world, PERSON).github_key == text_b
+
+
+def test_key_fingerprint_without_github_is_refused(world):
+    code, out = world.run(extra=["--key-fingerprint", "1a2b 3c4d 5e6f 7a8b"]).finish(timeout=60)
+    assert code == 1 and "--key-fingerprint goes with --github" in out and not world.home.exists()

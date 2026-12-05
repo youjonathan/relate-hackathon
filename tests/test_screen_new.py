@@ -10,6 +10,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -87,6 +88,8 @@ const context = {
   setTimeout(f, ms) { timeouts.push({ f, ms }); return timeouts.length; },
   setInterval() { return 1; },
 };
+const confirms = [];
+if (spec.desktop) context.relateDesktop = { confirm(id, shown) { confirms.push({ id, shown }); return Promise.resolve(spec.desktop); } };
 if (spec.history) context.history = { length: 2, back() { posted.push({ path: 'history.back' }); } };
 context.window = context;
 vm.createContext(context);
@@ -111,7 +114,7 @@ const snap = () => ({ hash, tb: els.tb ? els.tb.innerHTML : '', screen: els.scr 
     if (s.snap) steps.push(snap());
   }
   await wait(40);
-  console.log(JSON.stringify(Object.assign(snap(), { posted, errors, credCalls, fetched, steps })));
+  console.log(JSON.stringify(Object.assign(snap(), { posted, errors, credCalls, fetched, confirms, steps })));
 })();
 """
 
@@ -1060,3 +1063,47 @@ def test_going_back_and_reviewing_again_reads_the_new_breaks(tmp_path):
                  {"status": 200, "body": {"ok": True, "preview": PREVIEW, "breaks": None}}]
     out = run({"steps": FILL + [click("review", snap=True), click("back"), click("review", snap=True)], "posts": posts}, tmp_path)
     assert "This cut breaks" in out["steps"][0]["screen"] and "This cut breaks" not in out["steps"][1]["screen"]
+
+
+# ---- GitHub-form person: New change in a plain browser, and in the desktop app ----
+
+GITHUB = {"ok": True, "person": "maya", "state": "github", "github": "maya-gh", "fingerprint": "1a2b 3c4d 5e6f 7a8b"}
+BROWSER_LINE = "Not signed: this person confirms changes in the desktop app, not in a browser."
+
+
+def github_spec(st, **kw):
+    text, spec = signing_spec(st, **kw)
+    spec["answers"] = dict(answers(), **{"/api/passkey": GITHUB})
+    return text, spec
+
+
+def test_a_github_person_in_a_plain_browser_has_the_sign_button_off_and_the_plain_line(tmp_path):
+    st = statement()
+    text, spec = github_spec(st)
+    spec["steps"] = FILL + [click("review"), {"tick": True}, click("sign")]
+    out = run(spec, tmp_path)
+    s = out["screen"]
+    assert "You are about to sign" in s and BROWSER_LINE in s
+    assert re.search(r'class="btn pri off" data-nw="sign"', s)
+    assert "Make a passkey" not in s   # nothing to make for this person
+    assert not any(p["path"].endswith(("/challenge", "/sign")) for p in out["posted"]) and out["credCalls"] == []
+
+
+def test_in_the_desktop_app_new_change_signs_through_confirm_and_goes_to_the_graph(tmp_path):
+    st = statement()
+    text, spec = github_spec(st)
+    spec["desktop"] = {"ok": True, "outcome": {"ok": True, "outcome": "accepted"}}
+    spec["steps"] = FILL + [click("review"), click("sign")]
+    out = run(spec, tmp_path)
+    assert out["confirms"] == [{"id": st["version"], "shown": text}]
+    assert not any(p["path"].endswith(("/challenge", "/sign")) for p in out["posted"]) and out["credCalls"] == []
+    assert out["hash"] == "#/graph"
+
+
+def test_in_the_desktop_app_a_refused_confirm_stays_with_its_plain_reason(tmp_path):
+    st = statement()
+    text, spec = github_spec(st)
+    spec["desktop"] = {"ok": False, "reason": "Not confirmed: you pressed Cancel."}
+    spec["steps"] = FILL + [click("review"), click("sign")]
+    out = run(spec, tmp_path)
+    assert "Not confirmed: you pressed Cancel." in out["screen"] and out["hash"] == "#/new"

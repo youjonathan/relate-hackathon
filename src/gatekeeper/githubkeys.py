@@ -6,6 +6,7 @@ the owner-signed slip and every copy checks signatures offline. Nothing here is 
 that could hold a token.
 """
 
+import http.client
 import json
 import os
 import re
@@ -96,6 +97,8 @@ def _get(url: str, token: str | None) -> tuple[object, str | None]:
                               " wait a while, or log in with `gh auth login` to raise the "
                               "limit") from None
         raise GitHubError(f"GitHub could not be read: HTTP {e.code}") from None
+    except http.client.HTTPException as e:   # an answer cut off half way (IncompleteRead), or not HTTP at all
+        raise GitHubError("GitHub could not be read: its answer was cut off or was not HTTP") from None
     except (urllib.error.URLError, OSError, ValueError) as e:
         why = getattr(e, "reason", None) or e
         raise GitHubError(f"GitHub could not be read: {why}") from None
