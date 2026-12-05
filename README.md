@@ -1,10 +1,12 @@
 # All-Nighter
 
-All-Nighter is for anyone at a hackathon who works with AI agents. Agents do the research, check the idea against how it'll be judged, help make the demo video and slides, and build, and you can keep iterating the whole time.
+All-Nighter is a hackathon setup for people who work with AI agents. The agents do the research, practice the judging, build, and draft the demo, so you can keep iterating on the idea the whole time.
 
-All-Nighter keeps all of that on one plan in Relate, on every laptop. When you change the plan, every agent hears what it means for its own task at its next step, anything that needs your judgment comes back to you, and the agents can keep working overnight (being built now).
+Iterating has a catch: agents keep working on the old plan. When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
 
-When I counted my own last month, 21 of my 71 changes of plan landed while an agent was already working on that exact thing.
+With All-Nighter, each change you make reaches every agent on every laptop at its next step, with what it means for that agent's own task, and you can see which ones haven't caught up. Calls that need a person, like whether the idea is actually useful, come back to you. When you go to sleep, the agents keep going (being built now).
+
+The plan lives in Relate, the embedded graph database, on every laptop, with nothing to host. Each change is linked to the parts it drops, the work on those parts, the agents doing that work, and when each one heard.
 
 This is an entry in the Relate by Neo4j hackathon. It is built on Relate, the embedded graph database: every laptop keeps its own graph store, and one program, the gatekeeper (defined just below), is the only thing that writes to it.
 
