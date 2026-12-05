@@ -73,14 +73,17 @@ class GWorld(World):
     def plant_github_request(self, invite, person_key=None, **over):
         """A request with the GitHub part, as a program on the owner's machine could write it; returns the
         helper's key id. `over` replaces any field (a bad `github` or `person_key`, say)."""
-        key_id = self.plant_request(NEW_COPY, invite)
+        self.plant_request(NEW_COPY, invite)
         path = self.request_path(name=NEW_COPY)
         data = json.loads(path.read_text())
         data.update(person=PERSON, github=LOGIN,
                     person_key=person_key or keys.public_key_b64(keys.generate_keypair()[1]))
         data.update(over)
+        if "key_id" not in over:   # a request whose id is the one its fields give (as the joining machine writes it)
+            with contextlib.suppress(Exception):
+                data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
         join.atomic_write(path, json.dumps(data).encode())
-        return key_id
+        return data["key_id"]
 
 
 @pytest.fixture
@@ -285,6 +288,7 @@ def test_a_person_name_already_in_use_is_refused_before_anything_is_signed(world
     ({"person_key": " "}, "person_key that is not usable"),
     ({"person": "Maya M"}, "not a name a person can have"),
     ({"person": NEW_COPY}, "same as the copy or its helper"),
+    ({"person_key": "same as key"}, "person_key that is not usable"),
 ])
 def test_a_request_with_a_bad_github_or_person_key_is_refused(world_of, github, over, word):
     world = world_of()
@@ -292,7 +296,16 @@ def test_a_request_with_a_bad_github_or_person_key_is_refused(world_of, github, 
     world.make_owner()
     inv = world.invite("--wait-seconds", "6")
     invite = world.code_of(inv).split(".")[4]
-    world.plant_github_request(invite, **over)
+    if over.get("person_key") == "same as key":
+        over = {}
+        world.plant_github_request(invite)
+        path = world.request_path(name=NEW_COPY)
+        data = json.loads(path.read_text())
+        data["person_key"] = data["key"]   # the carrier key is the machine's own helper key
+        data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+        join.atomic_write(path, json.dumps(data).encode())
+    else:
+        world.plant_github_request(invite, **over)
     code, out = inv.finish(timeout=60)
     assert code == 1 and word in " ".join(out.split()) and "Stopped waiting" in out, out
     assert "Does it?" not in out and "Owner key passphrase" not in out and "Traceback" not in out
@@ -356,3 +369,71 @@ def test_key_fingerprint_picks_an_older_key_and_a_wrong_one_is_refused(world_of,
     assert code == 0, out
     slip = installed(world.oh.copy, PERSON)
     assert slip.github_key == old_key
+
+
+def test_a_request_whose_person_key_was_swapped_shows_another_id_and_is_refused_at_the_question(world_of, github):
+    world = world_of()
+    add_user(github)
+    world.make_owner()
+    inv = world.invite()
+    code = world.code_of(inv)
+    jn = world.gjoin(code, "--wait-seconds", "30")
+    jn.expect("Tell the owner this machine's key id: ")
+    printed = jn.seen.split("Tell the owner this machine's key id: ")[1].split("\n")[0].strip()
+    assert "covers the machine's key" in jn.flat()
+    world.carry()
+    # something that writes the shared folder swaps the person's key (and states the id its fields give)
+    path = world.request_path()
+    data = json.loads(path.read_text())
+    data["person_key"] = keys.public_key_b64(keys.generate_keypair()[1])
+    data["key_id"] = join.request_id(data["key"], {f: data[f] for f in join.GITHUB_FIELDS})
+    join.atomic_write(path, json.dumps(data).encode())
+    inv.expect("should show the key id ")
+    shown = inv.seen.split("should show the key id ")[1].split(".")[0].strip()
+    assert f"for the person {PERSON} with the GitHub account {LOGIN}" in inv.flat()
+    assert shown != printed and printed == join.group4(json.loads(world.request_path(world.jh).read_text())["key_id"])
+    inv.send("no")
+    code_, out = inv.finish(timeout=60)
+    assert code_ == 1 and "Nothing was admitted" in out and "Owner key passphrase" not in out and "Same?" not in out
+    assert not [p for p in (world.oh.copy / "slips").glob("*") if NEW_COPY in p.name or PERSON in p.name]
+    # a swapped key whose stated id was not changed is ignored outright
+    data["key_id"] = json.loads(world.request_path(world.jh).read_text())["key_id"]
+    with pytest.raises(join.JoinError):
+        join.request_problem(json.dumps(data).encode(), NEW_COPY, code.split(".")[4], KINDS_SHA)
+
+
+def test_github_needs_person_and_a_changed_person_name_is_a_retry_not_a_block(world_of, github):
+    world = world_of()
+    world.public = keys.generate_keypair()[1]
+    code = join.make_code(world.public, KINDS_SHA, NEW_COPY, "ab" * 8)
+    out_code, out = world.run([code, "--home", str(world.jh.root), "--github", LOGIN], world.joiner_project).finish(timeout=60)
+    assert out_code == 1 and "--github needs --person NAME" in " ".join(out.split()) and "Traceback" not in out
+    assert not world.jh.root.exists()
+    first = world.gjoin(code, "--wait-seconds", "2", person="maya").finish(timeout=60)
+    assert first[0] == 1 and "Stopped waiting" in first[1]
+    second = world.gjoin(code, "--wait-seconds", "2", person=PERSON).finish(timeout=60)   # the retry with another name
+    assert second[0] == 1 and "cannot be used with it" not in second[1] and "Stopped waiting" in second[1], second
+    assert json.loads(world.request_path(world.jh).read_text())["person"] == PERSON
+    assert json.loads((world.jh.root / "join.json").read_text())["person"] == PERSON
+
+
+def test_a_second_invite_after_a_half_finished_first_one_asks_nothing_about_the_person(world_of, github):
+    world = world_of()   # the stand-in GitHub knows nobody: a read of it would fail
+    copy = world.make_owner()
+    inv = world.invite()
+    invite = world.code_of(inv).split(".")[4]
+    _priv, key_text = new_ssh_key()
+    person_key = keys.public_key_b64(keys.generate_keypair()[1])
+    key_id = world.plant_github_request(invite, person_key=person_key)
+    slip = join.slips.github_slip_text(PERSON, person_key, NEW_COPY, LOGIN, str(UID), key_text, 1, copy.kinds).encode()
+    copy_mod.install_slip(copy, slip, keys.sign(world.private, slip))   # the first run signed her slip and stopped
+    answer_question(inv, key_id)
+    inv.send("yes")
+    inv.expect("already installed in this copy")
+    inv.expect("Owner key passphrase")
+    inv.send(PASSPHRASE)
+    code, out = inv.finish(timeout=60)
+    assert code == 0 and "Same?" not in out, out
+    assert github.requests == []   # GitHub was never read
+    assert installed(world.oh.copy, NEW_COPY + "-helper") is not None
+    assert len(copy_mod.load_slipbook(Copy.open(world.oh.copy))[0].history(PERSON)) == 1
