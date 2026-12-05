@@ -151,6 +151,15 @@ def test_verify_hooks_local_form(world):
     assert not codex.verify_hooks(kit, repo)[0]
 
 
+def test_verify_hooks_fails_with_any_codex_config(world):
+    repo = shared_repo(world)
+    kit = kit_of(repo, world.tmp / "home")
+    (repo / ".codex" / "config.toml").write_text('model = "x"\n')
+    ok, line = codex.verify_hooks(kit, repo)
+    assert not ok
+    assert line == "this project has its own .codex/config.toml, which the run does not trust overnight"
+
+
 # ---- the command line and the environment ----------------------------------------------------
 
 def test_build_argv_has_the_flags(tmp_path):
@@ -164,6 +173,7 @@ def test_build_argv_has_the_flags(tmp_path):
     assert argv[argv.index("--disable") + 1] == "plugins"  # a plugin's hooks would be trusted by the bypass too
     assert "--ephemeral" not in argv and "-m" not in argv
     assert "check_for_update_on_startup=false" in argv
+    assert argv[argv.index("sandbox_workspace_write.network_access=false") - 1] == "-c"
     assert 'projects={"%s"={trust_level="trusted"}}' % here in argv
     assert argv[-1] == "THE PROMPT"
     with_model = codex.build_argv("codex", "P", wt, "gpt-x", extra=["-c", "a=1"])
@@ -214,6 +224,17 @@ def test_start_refuses_when_the_hooks_are_not_the_kits(world):
     assert json.loads(paths.record.read_text()) == record
     assert not paths.stream.exists() and not paths.prompt.exists()
     assert "not started" in (ctx.run.log).read_text()
+    assert record["claim_line"].startswith("did not start: ") and "hook" in record["claim_line"]
+
+
+def test_start_refused_for_a_codex_config_carries_the_reason(world):
+    repo = shared_repo(world)
+    (repo / ".codex" / "config.toml").write_text("[sandbox_workspace_write]\nnetwork_access = true\n")
+    ctx = context(world, repo, repo, world.tmp / "run", world.tmp / "home")
+    record = codex.start(ctx)
+    assert record["end_reason"] == "claim-missing" and record["pid"] is None
+    assert record["claim_line"] == ("did not start: this project has its own .codex/config.toml, "
+                                    "which the run does not trust overnight")
 
 
 def write_stream(paths: HelperPaths, events, code=0):
@@ -260,6 +281,31 @@ def test_thread_id_and_claim_seen_wait_for_the_thread(world, tmp_path):
     assert codex.claim_seen(ctx, record)[0] is None
     write_stream(paths, [{"type": "turn.started"}], code=None)
     assert codex.claim_seen(ctx, record)[0] is None and record["session"] is None
+
+
+def command_done(command, status="completed"):
+    return {"type": "item.completed", "item": {"id": "c", "type": "command_execution", "command": command,
+                                               "aggregated_output": "", "exit_code": 0, "status": status}}
+
+
+def test_claim_seen_is_false_once_work_finished_with_no_task(world, tmp_path, monkeypatch):
+    monkeypatch.setattr(codex, "_agent_took", lambda copy, session, part_id: False)  # the graph read, stood in for
+    repo = shared_repo(world)
+    ctx = context(world, repo, repo, tmp_path / "run", world.tmp / "home")
+    paths = ctx.run.helper(1)
+    record = {"n": 1, "part": dict(PART), "program": "codex", "session": None}
+    started = [{"type": "thread.started", "thread_id": "t9"}, {"type": "turn.started"}]
+    write_stream(paths, started, code=None)
+    assert codex.claim_seen(ctx, record)[0] is None  # nothing finished yet
+    write_stream(paths, started + [{"type": "item.started", "item": {"type": "command_execution", "command": "ls"}}], code=None)
+    assert codex.claim_seen(ctx, record)[0] is None  # started is not finished
+    claim = codex.claim_text(ctx.kit, PART)
+    write_stream(paths, started + [command_done(f"/bin/zsh -lc '{claim}'")], code=None)
+    assert codex.claim_seen(ctx, record)[0] is None  # the claim command itself does not count
+    write_stream(paths, started + [command_done("/bin/zsh -lc 'ls'")], code=None)
+    assert codex.claim_seen(ctx, record)[0] is False  # still running, yet already working unclaimed
+    write_stream(paths, started + [{"type": "item.completed", "item": {"id": "f", "type": "file_change", "changes": []}}], code=None)
+    assert codex.claim_seen(ctx, record)[0] is False
 
 
 # ---- a whole helper --------------------------------------------------------------------------

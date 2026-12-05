@@ -17,3 +17,9 @@ Each file is a helper stream in the stamped form (`<UTC ms>` tab `<raw line>`), 
   The "Operation not permitted" and "declined" commands and the NEEDS A PERSON line are made up; no real refusal was found.
 - `codex-ok.txt`: a Codex run with only the startup warning and a finished turn.
 - `codex-limit.txt`: a made-up `turn.failed` about a usage limit. No real one was found.
+- `claude-stopped.txt`: a Claude stream with no `result` line (a helper the run stopped): a NEEDS A PERSON line in an
+  early assistant message, a `tool_use` of `git push` and its `tool_result` with `is_error` and the documented
+  "Claude requested permissions to use Bash, but you haven't granted it yet." text (made up; no real denial seen), and a
+  plain failed `npm test` result (not a card). Shapes follow the real `assistant` and `user` lines of `standin_claude.py`.
+- `claude-denied-twice.txt`: the same stream with a `result` line whose `permission_denials` names the same `tool_use_id`.
+- `codex-early-needs.txt`: Codex events with a NEEDS A PERSON line in the first of two agent messages (made up).
