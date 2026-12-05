@@ -25,11 +25,16 @@ def git(*a, cwd=None, check=True):
 class World:
     """One 'GitHub' (a bare repo), the owner's key pair, and any number of laptops (folder + store + home id each)."""
 
-    def __init__(self, tmp):
+    def __init__(self, tmp, reftable=False):
         self.tmp = Path(tmp)
         self.remote = self.tmp / "github" / "team" / "pantry.git"
         self.remote.parent.mkdir(parents=True)
-        git("init", "--bare", "-q", str(self.remote))
+        if reftable:  # GitHub tells `Alpha` from `alpha`; a reftable repo does too, whatever the disk
+            r = git("init", "--bare", "-q", "--ref-format=reftable", str(self.remote), check=False)
+            if r.returncode:
+                pytest.skip("this git cannot make a reftable repository")
+        else:
+            git("init", "--bare", "-q", str(self.remote))
         self.url = f"git:file://{self.remote}"
         self.priv, pub = keys.generate_keypair()
         self.pub = self.tmp / "owner.pub"
@@ -203,19 +208,20 @@ def test_a_deleted_branch_is_pushed_again(world):
     assert world.state(a)["deleted_rounds"] == 1
 
 
-def test_a_second_home_with_the_same_copy_name_does_not_overwrite_the_first(world):
+def test_two_homes_with_one_copy_name_fight_in_the_open(world):
+    """Copy names are kept unique at admission; if two homes still share one, each pushes its own files every round and
+    says so every round (state and log), never silently."""
     first = world.laptop("alpha", home="home-first-0001", name="one")
     second = world.laptop("alpha", home="home-second-002", name="two")
     (first["shared"] / "alpha.jsonl").write_text("first home\n")
     (second["shared"] / "alpha.jsonl").write_text("second home\n")
-    world.run(first)
-    before = world.branch_commit("relate/alpha")
-    r = world.run(second)
-    assert world.branch_commit("relate/alpha") == before
-    assert any("belongs to another home" in w for w in world.warnings(second))
-    assert r.returncode == 0 or r.returncode == 1  # a plain line, no crash
-    world.run(first)
-    assert world.branch_commit("relate/alpha") == before
+    for _ in range(3):
+        world.run(first)
+        world.run(second)
+    for lap in (first, second):
+        assert world.state(lap)["other_home_rounds"] >= 2
+        assert sum("names another home" in w for w in world.warnings(lap)) >= 2
+        assert world.state(lap)["pushes"] >= 2  # it keeps pushing its own files
 
 
 def test_junk_trees_write_nothing(world):
@@ -363,3 +369,140 @@ def _renamed(toml, new):
     shutil.copy(toml, dst)
     shutil.copy(toml.with_name(toml.name + ".sig"), dst.with_name(new + ".sig"))
     return dst, dst.with_name(new + ".sig")
+
+
+def many_junk(world, names):
+    w = world.tmp / "junk-many"
+    shutil.rmtree(w, ignore_errors=True)
+    w.mkdir()
+    git("init", "-q", cwd=w)
+    git("config", "user.email", "x@x", cwd=w)
+    git("config", "user.name", "x", cwd=w)
+    (w / "f").write_text("junk")
+    git("add", "f", cwd=w)
+    git("commit", "-q", "-m", "junk", cwd=w)
+    git("push", "-q", "--force", f"file://{world.remote}", *[f"HEAD:refs/heads/relate/{n}" for n in names], cwd=w)
+
+
+def test_a_case_twin_branch_stops_nobody(tmp_path):
+    """`relate/Alpha` beside `relate/alpha`. On a case-insensitive disk (the Mac's default) fetching both into ref files
+    collided and stopped every laptop; on a case-sensitive disk (Modal's) it passes without meaning much. The remote is a
+    reftable repository, which keeps both names as GitHub does. Only lowercase names are listed and fetched."""
+    world = World(tmp_path, reftable=True)
+    a, b, c = world.laptop("alpha"), world.laptop("beta"), world.laptop("gamma")
+    for lap in (a, b, c):
+        (lap["shared"] / f"{lap['copy']}.jsonl").write_text(f"{lap['copy']} 1\n")
+    for _ in range(2):
+        for lap in (a, b, c):
+            assert world.run(lap).returncode == 0
+    world.junk_branch("relate/Alpha", {"alpha.jsonl": "JUNK\n"})
+    for lap in (a, b, c):
+        (lap["shared"] / f"{lap['copy']}.jsonl").write_text(f"{lap['copy']} 1\n{lap['copy']} 2\n")
+    for _ in range(3):
+        for lap in (a, b, c):
+            r = world.run(lap)
+            assert r.returncode == 0, r.stderr
+    for lap in (a, b, c):
+        assert world.state(lap)["last_error"] is None
+        for other in (a, b, c):
+            if other is not lap:
+                assert (lap["shared"] / f"{other['copy']}.jsonl").read_text() == f"{other['copy']} 1\n{other['copy']} 2\n"
+    assert any("not a copy name" in w for w in world.warnings(c))
+
+
+def test_a_branch_under_the_copys_name_is_removed_so_the_copy_can_write(world):
+    a, b = world.laptop("alpha"), world.laptop("beta")
+    for lap in (a, b):
+        (lap["shared"] / f"{lap['copy']}.jsonl").write_text(f"{lap['copy']} 1\n")
+        world.run(lap)
+    git("update-ref", "-d", "refs/heads/relate/alpha", cwd=world.remote)
+    world.junk_branch("relate/alpha/x", {"x": "y"})
+    (a["shared"] / "alpha.jsonl").write_text("alpha 1\nalpha 2\n")
+    for _ in range(2):
+        assert world.run(a).returncode == 0
+    assert world.branch_commit("relate/alpha")
+    assert world.branch_commit("relate/alpha/x") is None
+    world.run(b)
+    assert (b["shared"] / "alpha.jsonl").read_text() == "alpha 1\nalpha 2\n"
+
+
+def test_a_lost_push_reply_is_not_an_overwrite(world):
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    world.run(a)
+    old = git("rev-parse", "refs/relate-own/alpha", cwd=a["store"]).stdout.strip()
+    (a["shared"] / "alpha.jsonl").write_text("one\ntwo\n")
+    world.run(a)
+    # the reply of that second push is "lost": the bridge's own records still point at the first commit
+    git("update-ref", "refs/relate-own/alpha", old, cwd=a["store"])
+    git("update-ref", "-d", "refs/relate-pending/alpha", cwd=a["store"])
+    assert world.run(a).returncode == 0
+    st = world.state(a)
+    assert st["overwritten_rounds"] == 0 and st["pushes"] == 2
+    assert git("rev-parse", "refs/relate-own/alpha", cwd=a["store"]).stdout.strip() == world.branch_commit("relate/alpha")
+    # but different files on the remote are an overwrite
+    world.junk_branch("relate/alpha", {"alpha.jsonl": "junk\n"})
+    world.run(a)
+    assert world.state(a)["overwritten_rounds"] == 1
+
+
+def test_junk_branches_are_capped_and_never_hold_back_our_own_push(world):
+    a, b = world.laptop("alpha"), world.laptop("beta")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    (b["shared"] / "beta.jsonl").write_text("b\n")
+    many_junk(world, [f"j{i:02d}" for i in range(80)])
+    assert world.run(a).returncode == 0
+    assert world.branch_commit("relate/alpha")  # pushed in the first round, before any of the reading
+    st = world.state(a)
+    assert st["skipped_last_round"].get("branches", 0) >= 16
+    assert st["last_slow_round"]["skipped"]
+    assert any("capped round" in w for w in world.warnings(a))
+    world.run(b)
+    world.run(a)
+    assert (a["shared"] / "beta.jsonl").read_text() == "b\n"  # copies named in slips or sorted first are still heard
+
+
+def test_slip_check_results_are_kept_on_disk_across_restarts(world, tmp_path):
+    real, reader = world.laptop("real"), world.laptop("reader")
+    name = world.slip(real["shared"])
+    body = (real["shared"] / "slips" / name).read_bytes()
+    world.junk_branch("relate/evil", {"evil.jsonl": "e\n", f"slips/{name}": body, f"slips/{name}.sig": "bm90IGEgc2ln\n"})
+    counter = tmp_path / "calls"
+    wrapper = tmp_path / "py.sh"
+    wrapper.write_text(f"#!/bin/sh\necho x >> {counter}\nexec {sys.executable} \"$@\"\n")
+    wrapper.chmod(0o755)
+    cmd = [sys.executable, str(BRIDGE), str(reader["shared"]), world.url, "--mine", "reader", "--git-store", str(reader["store"]),
+           "--home-id", reader["home"], "--owner-pub", str(world.pub), "--python", str(wrapper), "--log", str(reader["log"]), "--once"]
+    for _ in range(3):
+        assert subprocess.run(cmd, capture_output=True, text=True, env=ENV).returncode == 0
+    assert counter.read_text().count("x") == 1
+    assert (reader["store"] / "relate-slipcache.json").exists()
+
+
+def test_the_persons_own_ssh_command_is_kept(world, tmp_path):
+    marker = tmp_path / "used"
+    script = tmp_path / "myssh.sh"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    script.chmod(0o755)
+    gcfg = tmp_path / "gitconfig"
+    gcfg.write_text(f"[core]\n\tsshCommand = {script}\n")
+    a = world.laptop("alpha")
+    (a["shared"] / "alpha.jsonl").write_text("one\n")
+    env = dict(ENV, GIT_CONFIG_GLOBAL=str(gcfg))
+    env.pop("GIT_SSH_COMMAND", None)
+    cmd = [sys.executable, str(BRIDGE), str(a["shared"]), "git:ssh://git@127.0.0.1:1/team/repo.git", "--mine", "alpha",
+           "--git-store", str(a["store"]), "--home-id", a["home"], "--owner-pub", str(world.pub), "--python", sys.executable,
+           "--log", str(a["log"]), "--once"]
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=60)
+    assert marker.exists() and r.returncode == 1 and "cannot reach the remote" in r.stderr
+
+
+def test_an_own_file_over_the_cap_is_said(world):
+    a = world.laptop("alpha")
+    with open(a["shared"] / "alpha.jsonl", "wb") as f:
+        f.truncate(65 * 1024 * 1024)  # sparse: nothing is written to disk
+    (a["shared"] / "joins").mkdir()
+    (a["shared"] / "joins" / "alpha.json").write_text("{}")
+    assert world.run(a).returncode == 0
+    assert world.state(a)["own_files_skipped"] == ["alpha.jsonl"]
+    assert any("alpha.jsonl is not shared: it is over 64 MB" in w for w in world.warnings(a))
