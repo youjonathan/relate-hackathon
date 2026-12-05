@@ -14,3 +14,7 @@ scratch/
 # file is made by the gatekeeper's writing run; read-only opens leave none
 !demo/store/graph/.relate/
 demo/store/graph/**/.cypherlite.writer
+
+# the real session's committed store: the same rule as the example's
+!demo/store/real/graph/.relate/
+demo/store/real/graph/**/.cypherlite.writer
