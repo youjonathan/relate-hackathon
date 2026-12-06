@@ -230,7 +230,8 @@ def _raised_items(questions: dict | None) -> list[dict]:
             continue
         part = (r.get("part") or {}).get("id")
         line = " ".join(str(r.get("line") or "").split())
-        out.append(_item(f"raised:{r['id']}", "raised", "A helper says a change clashes with its work: " + f"‘{line}’",
+        who = _name((r.get("agent") or {}).get("name")) or "A helper"
+        out.append(_item(f"raised:{r['id']}", "raised", f"{who} says a change clashes with its work: ‘{line}’",
                          WHY_RAISED, r.get("at") or "", f"#/question/new?raised={quote(r['id'], safe='')}",
                          [part] if part else []))
     return out

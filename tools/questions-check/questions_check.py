@@ -16,7 +16,7 @@ from pathlib import Path
 
 REPO = Path(os.getcwd())
 PY = str(REPO / ".venv" / "bin" / "python")
-ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON="questions,queue")
+ENV = dict(os.environ, PYTHONPATH=str(REPO / "src"), DO_NOT_TRACK="1", RELATE_NO_BROWSER="1", RELATE_SWITCHES_ON="questions,queue", TZ="UTC")   # TZ=UTC: every process and the browser show one clock
 for _k in ("ANTHROPIC_API_KEY", "RELATE_ANTHROPIC_URL", "RELATE_HOME", "RELATE_CONFIG", "RELATE_HOOKS_SESSION", "CODEX_COMPANION_SESSION_ID"):
     ENV.pop(_k, None)   # a real key, the owner's folders or this app's own session never reach a process of this check
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
@@ -134,6 +134,34 @@ def check(ok, what):
     return False
 
 
+class keep_evidence:
+    """Around the browser's work: when it stops early, save `fail-stop.png` of the page and say the page console's errors
+    while the browser is still open (the logs are copied in the last step)."""
+    def __init__(self, errors):
+        self.errors = errors
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, tb):
+        if kind is not None and PAGE[0] is not None and OUT[0] is not None:
+            try:
+                PAGE[0].screenshot(path=str(OUT[0] / "fail-stop.png"))
+            except Exception:
+                pass
+            say("stopped early: the page console shows %s" % (("; ".join(self.errors))[:1500] if self.errors else "no errors"))
+        return False
+
+
+def head_version(api):
+    """The id of the one current version. Not `changes[0]`: /api/changes lists the newest first by the second a change was made
+    and then by id, so two changes made in the same second can list the older one first, and a change built on it would fork the idea."""
+    def one():
+        cur = [c["id"] for c in api("/api/changes")[1]["changes"] if c.get("current")]
+        return cur[0] if len(cur) == 1 else None
+    return until(one, "exactly one current version on /api/changes")
+
+
 def pick_browser(given):
     if given:
         return given
@@ -186,7 +214,7 @@ def main():
         questions = lambda: api("/api/questions")[1]
 
         from playwright.sync_api import sync_playwright
-        with sync_playwright() as pw:
+        with sync_playwright() as pw, keep_evidence(errors):
             browser = pw.chromium.launch(headless=True, executable_path=pick_browser(args.browser))
             ctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="UTC")
             page = ctx.new_page()
@@ -382,7 +410,7 @@ def main():
             pick_ver = pick["version"]
             changes = api("/api/changes")[1]["changes"]
             if not args.no_extra:
-                st, made = call(port, "POST", "/api/drafts", {"replaces": changes[0]["id"], "sentence": "Month grid under the calendar",
+                st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Month grid under the calendar",
                                                               "reason": "Volunteers want to see a month at a time", "add_under": [[parts["Calendar view"], "Month grid"]]})
                 check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
@@ -553,7 +581,7 @@ def main():
 
             # ---- 7. a raised clash: a later change, the helper says it clashes, Maya asks the team ----
             say("== 7. a later change clashes with the text-message helper's work; it raises it; Maya asks the team")
-            st, made = call(port, "POST", "/api/drafts", {"replaces": api("/api/changes")[1]["changes"][0]["id"], "sentence": "Organisers sign up by email only",
+            st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Organisers sign up by email only",
                                                           "reason": "Organisers have said they only use email for the food bank",
                                                           "add_under": [[parts["Calendar view"], "Organiser sign-up by email"]]})
             check(st == 201, "7: Maya's later change 'Organisers sign up by email only' is drafted: %s" % (made.get("reason") or st))
@@ -632,7 +660,7 @@ def main():
             say("note: after the question was asked the AI helpers screen says (row for the newest change): %s" % ht2[ht2.find("AI helpers Mine"):][:420])
             page.screenshot(path=str(out / "helpers-after-asked.png"))
             # a second raise, with no question asked from it, for the queue card
-            st, made = call(port, "POST", "/api/drafts", {"replaces": api("/api/changes")[1]["changes"][0]["id"], "sentence": "Reminders go out by email",
+            st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Reminders go out by email",
                                                           "reason": "Organisers asked for a reminder", "add_under": [[parts["Calendar view"], "Reminders"]]})
             res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
             check(st == 201 and res.get("ok") is True, "7: a second later change 'Reminders go out by email' is confirmed")
@@ -644,10 +672,10 @@ def main():
             page.click('[data-q="toggle"]')
             page.wait_for_selector(".qp .qi")
             end = time.time() + 45
-            while time.time() < end and "A helper says a change clashes with its work" not in page.inner_text(".qp"):
+            while time.time() < end and " says a change clashes with its work" not in page.inner_text(".qp"):
                 time.sleep(0.3)
             qi = " ".join(page.inner_text(".qp").split())
-            check("A helper says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
+            check(" says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
                   "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
             time.sleep(1.5)
             page.screenshot(path=str(out / "queue-raised.png"))
