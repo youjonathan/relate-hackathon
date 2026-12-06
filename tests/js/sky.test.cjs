@@ -107,7 +107,7 @@ test('a redraw that drops the marks near the moon gets them back before the next
   let observe = null;
   const saved = {};
   const patch = {
-    document: pg.document, getComputedStyle: () => ({ color: 'rgb(160,163,172)', fontSize: '12px', fontWeight: '400' }),
+    document: pg.document, getComputedStyle: () => ({ color: 'rgb(160,163,172)', fontSize: '12px', fontWeight: '400', display: pg.display || 'block' }),
     MutationObserver: function (cb) { observe = cb; this.observe = () => {}; },
     requestAnimationFrame: (f) => { pg.frames.push(f); return pg.frames.length; },
     setInterval: (f, ms) => { pg.timers.push(ms); return pg.timers.length; }, clearInterval: (id) => pg.cleared.push(id),
@@ -119,6 +119,13 @@ test('a redraw that drops the marks near the moon gets them back before the next
     assert.deepEqual(pg.timers, [30000, 10000, 60000]);   // repaint, event, demo (once a minute)
     Sky.markNearMoon();
     assert.ok(pg.screen.kids[0].classList.contains('near-moon'), 'the word beside the moon is marked');
+    assert.equal(pg.screen.kids[0].classList.contains('near-moon-i'), false, 'a block of text gets no extra padding');
+    pg.display = 'inline-flex';
+    Sky.markNearMoon();
+    assert.ok(pg.screen.kids[0].classList.contains('near-moon-i'), 'an inline line (a fold line) is padded so the plate covers the font box');
+    pg.display = 'block';
+    Sky.markNearMoon();
+    assert.equal(pg.screen.kids[0].classList.contains('near-moon-i'), false, 'the extra mark goes with the other marks');
     pg.screen.kids = [pg.makeP()];   // the screen redraws part of itself: new elements, no marks
     assert.equal(pg.screen.kids[0].classList.contains('near-moon'), false);
     observe([]);                      // the change watcher fires

@@ -10,11 +10,11 @@
 .ev-side .ev-src{flex-direction:column;gap:4px;margin-top:0}
 .ev-side .ev-note{margin-top:0;line-height:17px}
 .ev-col>*{flex:none}
-.ev-name{display:flex;align-items:center;gap:8px;font:800 28px/34px var(--font-heading);letter-spacing:-.012em;overflow-wrap:anywhere}
+.ev-name{display:flex;align-items:center;gap:8px;font:var(--weight-heading) 28px/34px var(--font-heading);letter-spacing:-.012em;overflow-wrap:anywhere}
 .ev-dl{margin-top:8px;font-size:15px;line-height:22px;color:var(--text);text-wrap:pretty}
 .ev-dl b{font-weight:700}
 .ev-note{margin-top:6px;text-wrap:pretty;overflow-wrap:anywhere}
-.ev-sec{margin-top:24px;font:800 15px/20px var(--font-heading);color:var(--text)}
+.ev-sec{margin-top:24px;font:var(--weight-heading) 15px/20px var(--font-heading);color:var(--text)}
 .ev-src{display:flex;align-items:flex-start;gap:8px;margin-top:6px;font-size:12px;line-height:16px;color:var(--text2)}
 .ev-list{margin-top:8px;border-bottom:1px solid var(--line)}
 .ev-row{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line);min-width:0}

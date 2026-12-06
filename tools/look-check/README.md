@@ -13,6 +13,8 @@ It needs `/opt/miniconda3/bin/python` with Playwright and Pillow, the repo's `.v
 
 The hours left are set by answering `GET /api/event` with that many hours, so one server serves every hour. For each piece of text the page gives its box and its own colour. The background is the brightest pixel inside that box in a second picture of the same page with only the text made invisible, so the glass, the stars, the moon, the constellation and the Graph's lines stay in it. The contrast is the WCAG ratio; the bar is 4.5, or 3 for large text (24 px, or 18.66 px bold). `--out` keeps the pictures and `contrast.json`.
 
+Text inside a disabled control (`disabled` or `aria-disabled="true"`, such as the greyed "Confirm" button) is not measured: WCAG 1.4.3 exempts inactive controls. Each hour's line and a `Skipped:` line before the summary count how many pieces were skipped, so the summary's number counts only real failures.
+
 It prints one line per hour and the four lowest pieces, then `Summary: N piece(s) of text below AA`, and exits 1 when N is not 0. Everything it starts is stopped by process id.
 
 `tests/test_look_sky.py` runs it when a headless Chromium and a Python with Playwright and Pillow are found, and skips otherwise.

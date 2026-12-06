@@ -7,7 +7,7 @@
 .nw-main>*{max-width:760px}
 .nw-side{width:340px;flex:none;border-left:1px solid var(--line);padding:28px 20px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;overflow-wrap:anywhere}
 .nw-side>*{flex:none}
-.nw-side .nw-sh{height:auto;font:800 15px/20px var(--font-heading);color:var(--text)}
+.nw-side .nw-sh{height:auto;font:var(--weight-heading) 15px/20px var(--font-heading);color:var(--text)}
 .nw-side .nw-sh .n{font:400 13px/18px var(--font-text);color:var(--text3)}
 .nw-side .nw-bnote{font-size:12px;line-height:17px;color:var(--text3)}
 .nw-side .nw-pk{max-width:none;margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:14px}
@@ -21,7 +21,7 @@
 .nw-link{cursor:pointer}
 .nw-title{display:flex;align-items:flex-start;gap:8px;padding:0 0 12px}
 .nw-title .t3,.nw-edit .t3{margin-top:3px}
-.nw-title .nw-in{font:800 20px/26px var(--font-heading);letter-spacing:-.012em}
+.nw-title .nw-in{font:var(--weight-heading) 20px/26px var(--font-heading);letter-spacing:-.012em}
 .nw-in{flex:1;min-width:0;background:transparent;border:0;border-bottom:1px solid transparent;border-radius:0;color:var(--text);
   font:inherit;letter-spacing:inherit;outline:none;resize:none;field-sizing:content;min-height:1.4em;padding:0 0 1px;overflow:hidden}
 .nw-in::placeholder{color:var(--text3)}

@@ -7,10 +7,10 @@
 .rs-side{width:340px;flex:none;border-left:1px solid var(--line);padding:28px 20px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:28px}
 .rs-side>*{flex:none}
 .rs-kicker{font:700 12px/16px var(--font-text);color:var(--attn)}
-.rs-h1{margin-top:4px;font:800 26px/32px var(--font-heading);letter-spacing:-.01em;color:var(--text)}
+.rs-h1{margin-top:4px;font:var(--weight-heading) 26px/32px var(--font-heading);letter-spacing:-.01em;color:var(--text)}
 .rs-sub{margin-top:8px;max-width:620px;line-height:20px;color:var(--text2)}
 .rs-turn{display:flex;flex-direction:column}
-.rs-h2{margin-top:40px;font:800 17px/22px var(--font-heading);color:var(--text);display:flex;gap:8px;align-items:baseline}
+.rs-h2{margin-top:40px;font:var(--weight-heading) 17px/22px var(--font-heading);color:var(--text);display:flex;gap:8px;align-items:baseline}
 .rs-turn+.rs-h2{margin-top:40px}
 .rs-n{font:400 13px/18px var(--font-text);color:var(--text3)}
 .rs-note{margin-top:6px}
@@ -48,7 +48,7 @@
 #rs-crew:empty{display:none}
 /* the crew panel */
 .rs-cp{min-width:0;display:flex;flex-direction:column;gap:8px}
-.rs-ct{font:800 15px/20px var(--font-heading);color:var(--text)}
+.rs-ct{font:var(--weight-heading) 15px/20px var(--font-heading);color:var(--text)}
 .rs-cs{text-wrap:pretty;overflow-wrap:anywhere}
 .rs-cstats{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;line-height:16px;color:var(--text)}
 .rs-jobs{display:flex;flex-direction:column;gap:8px}
