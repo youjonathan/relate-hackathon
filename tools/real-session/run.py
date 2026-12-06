@@ -38,7 +38,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path[:0] = [str(HERE)]
 
-from machines import LocalMachine, Machine, MachineError, SshMachine, parse_other  # noqa: E402
+from machines import LocalMachine, Machine, MachineError, SshMachine, mac_zone, parse_other  # noqa: E402
 
 from claude_token import read_token  # noqa: E402
 from helper import AUTH_NAMES, KEEP, dropped_names  # noqa: E402
@@ -367,11 +367,12 @@ class Runner:
         self.start_script, self.join_script = REPO / "start", REPO / "join"
         self.origin = f"http://localhost:{args.port}"
         kind, target, base = parse_other(args.other)
+        self.tz = mac_zone()          # the Mac's zone name; the other machine's programs run in it (`TZ=...`)
         self.mac = LocalMachine("mac", self.run_dir / "mac", REPO)
         if kind == "local":
             self.other = LocalMachine("other", base, REPO)
         else:
-            self.other = SshMachine("other", target, base, self.run_dir.name, ssh_options=args.ssh_option)   # BASE/repo is kept; BASE/runs/NAME is this run's
+            self.other = SshMachine("other", target, base, self.run_dir.name, ssh_options=args.ssh_option, tz=self.tz)   # BASE/repo is kept; BASE/runs/NAME is this run's
         self.machines = {"mac": self.mac, "other": self.other}
         self.fake_homes = {"mac": self.run_dir / "mac" / "fakehome",
                            "other": (Path(base) / "fakehome") if kind == "local" else None}
@@ -487,8 +488,26 @@ class Runner:
             if self.token_mode == "keychain" and (method != "oauth_token" or provider != "firstParty"):
                 raise RunnerError(f"{m.name}: with the helpers' environment `claude auth status` says authMethod {method}, apiProvider {provider}, "
                                   "not oauth_token and firstParty: the token is not the way in it took; nothing was made")
+        self.check_time_zones()
         if isinstance(self.other, SshMachine) and self.other.exists(self.other.base):
             raise RunnerError(f"other: the run folder {self.other.base} already exists there; a run is made in a fresh folder")
+
+    def check_time_zones(self):
+        """The sentence a helper hears carries a clock time in the hook machine's own zone, so both machines must be in one
+        zone: `date +%Z%z` on each (the other with the `TZ` the runner gives it) and one plain line if they differ."""
+        zones = {}
+        for m in (self.mac, self.other):
+            try:
+                out = m.run(["date", "+%Z%z"], check=False, timeout=60)
+            except MachineError as e:
+                raise RunnerError(f"{m.name}: its time zone could not be read ({e})") from None
+            zones[m.name] = out.stdout.strip()
+            if out.returncode != 0 or not zones[m.name]:
+                raise RunnerError(f"{m.name}: `date +%Z%z` fails there ({(out.stderr or out.stdout).strip()[:120]})")
+        if zones["mac"] != zones["other"]:
+            raise RunnerError(f"the other machine is on {zones['other']}, the Mac on {zones['mac']}: set its time zone "
+                              f"(the other machine lacks the zone's data (tzdata) or ignores TZ; for the Modal machine, run `modal_machine.py down` then `up`)")
+        say(f"time zone: both machines are on {zones['mac']}" + (f" ({self.tz})." if self.tz else "."))
 
     # -- the smoke call: one tiny real call per machine --------------------------------------------------------------
     SMOKE_PROMPT = "Reply with the single word ok."
@@ -1347,7 +1366,7 @@ def dry(args):
          "never --bare; it is written nowhere." if token_mode == "keychain" else
          "No Claude token (the stand-in claude needs none)."),
         f"Preflight on each machine (git 2.28+, rsync, python3, `claude --version` and `claude auth status` with the helpers' environment, which must say "
-        f"authMethod oauth_token and apiProvider firstParty; the stand-in skips the login check); "
+        f"authMethod oauth_token and apiProvider firstParty; the stand-in skips the login check; then `date +%Z%z` on both: the same time zone, or it stops); "
         f"then make RUN_DIR {args.run_dir}; the other machine is " + (f"local:{base}." if kind == "local" else
         f"ssh:{target}:{base} (the repo is copied to {base}/repo once with git archive and ./setup run there; this run's own folder is {base}/runs/{Path(args.run_dir).name}, which must not exist)."),
         "On each machine: a fresh git project from tools/real-session/project, and a worktree for each of its helpers (Mac: H1, H2; other: H3, H4).",

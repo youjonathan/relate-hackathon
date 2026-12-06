@@ -90,7 +90,7 @@ class AlwaysOn:
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
                      "heard": self._op_heard, "may_decide": self._op_may_decide,
-                     "rights": self._op_rights}
+                     "rights": self._op_rights, "built": self._op_built}
 
     # -- state file --
 
@@ -524,6 +524,27 @@ class AlwaysOn:
             self.write_state(up=False)
         if error is not None:
             raise error
+
+    def _op_built(self, request) -> dict:
+        """What the team's other helpers built, for one agent (`builtstate.facts_for`), and whether the
+        copy's kinds and this laptop's helper slip let the hooks record a library and a created file. With
+        `"facts": false` only that flag and the last change number, the facts unread. With `since` equal
+        to the last change number: `unchanged` and no facts. Never writes."""
+        agent, since = request.get("agent"), request.get("since")
+        if not isinstance(agent, str) or not agent:
+            return _error('this needs an "agent" (text)')
+        if since is not None and (not isinstance(since, int) or isinstance(since, bool)):
+            return _error('"since" is a change number or nothing')
+        from . import alreadybuilt, builtstate
+        record = alreadybuilt.may_record(self.gk.copy.kinds, self.gk._book.current(self.helper))
+
+        def read(conn, last):
+            if request.get("facts") is False:
+                return {"ok": True, "last_change": last, "record": record}
+            if since is not None and since == last:
+                return {"ok": True, "last_change": last, "unchanged": True, "record": record}
+            return {"ok": True, "last_change": last, "facts": builtstate.facts_for(conn, agent), "record": record}
+        return self._read(read)
 
 
 def run(copy_dir, shared, helper: str, every: float) -> int:

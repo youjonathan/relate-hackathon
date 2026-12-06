@@ -9,6 +9,7 @@ protects anyone."""
 
 import json
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -978,12 +979,15 @@ def test_two_copies_that_each_sign_a_first_event_while_apart_keep_one_graph(worl
     def setup(laptop, cloud, noor):
         sync_both(world, laptop, cloud)
         assert sign(world, laptop, event_text()).outcome == "accepted"
+        # the signing times have whole seconds: wait so the cloud's event is newer for sure
+        time.sleep(1.1)
         assert noor.sign(world, cloud, nevent("event-cloud-e1")).outcome == "accepted"
     laptop, cloud, _ = apart(world, setup)
     assert_one_graph(laptop, cloud)
     assert kinds_in(cloud, "Event") == ["event-cloud-e1", EV1]
-    assert current_event(cloud) == current_event(laptop) == EV1  # a tie in `at` is not assumed
-    # (both have an `at`; the newer wins, the larger id breaks a tie: whichever, both agree)
+    # the newer `at` wins (a tie would go to the larger id, "event-laptop-e1", which is what made
+    # this depend on the clock): the cloud's was signed later, so both copies pick it
+    assert current_event(cloud) == current_event(laptop) == "event-cloud-e1"
 
 
 def test_two_copies_that_each_sign_an_answers_list_while_apart_keep_one_graph(world):
