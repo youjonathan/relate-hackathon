@@ -1263,7 +1263,10 @@ def claim_in(st, copy: Path, name: str, choice: str, title: str, base: Path, ses
     try:
         if option is not None:  # a task on an option: refused unless the option is open
             from . import questionhooks
-            questionhooks.check_option(gate, copy, option, session)
+            try:
+                questionhooks.check_option(gate, copy, option, session)
+            except questionhooks.hooks.HooksError as e:  # run as `-m gatekeeper.hooks` this file is `__main__`, with its own class
+                raise HooksError(str(e)) from None
         elif not gate.down:
             answer = gate.call({"op": "choice", "id": choice})
             if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):

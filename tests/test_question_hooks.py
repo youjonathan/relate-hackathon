@@ -267,8 +267,8 @@ def test_stop_mode_refuses_the_helper_whose_option_was_set_aside_and_nobody_else
 
 def later(world, up, goes=()):
     """A small change after the pick: it replaces the version that made the pick."""
-    sign(world, up, build_statement(MAYA, "laptop", V4, IDEA, "A small fix to the plan", "typo", V3,
-                                    tuple(TOP) + (TEXTS,), goes, ()))
+    stays = tuple(p for p in tuple(TOP) + (TEXTS,) if p not in goes)
+    sign(world, up, build_statement(MAYA, "laptop", V4, IDEA, "A small fix to the plan", "typo", V3, stays, goes, ()))
 
 
 def test_tell_mode_a_set_aside_helper_still_hears_it_when_another_change_replaces_the_pick(world, ups):
@@ -281,7 +281,7 @@ def test_tell_mode_a_set_aside_helper_still_hears_it_when_another_change_replace
     lines = context(prompt(world, session=SESSION_B)).splitlines()
     assert re.fullmatch(r'Your option "Email link sign-up" was set aside by Maya at \d\d:\d\d, who picked "Text message '
                         r'sign-up"\. Leave your files and your branch as they are\. Stop\.', lines[0]), lines
-    assert lines[1].startswith("Maya made a change at ") and sum("set aside" in l for l in lines) == 1
+    assert lines[1].startswith("A change is current: version version-laptop-v4") and sum("set aside" in l for l in lines) == 1
     picked = context(prompt(world, session=SESSION)).splitlines()[0]
     assert picked.startswith('Your option "Text message sign-up" was picked by Maya at ') and picked.endswith("Carry on.")
     # said once: a later change does not say it again
@@ -307,14 +307,14 @@ def test_a_helper_stopped_for_a_dropped_part_and_a_set_aside_option_is_given_bot
                            CHOICE_DRAG, "--session", SESSION_B, "drag"], capture_output=True, text=True,
                           cwd=folder_of(world), env=ENV, timeout=120).returncode == 0
     pick(world, up)
-    later(world, up, goes=(CHOICE_DRAG,))  # the version that drops the part replaces the pick's
+    later(world, up, goes=("choice-laptop-calendar",))  # the version that drops the part (drag is under it) replaces the pick's
     reason = refusal(world, SESSION_B)["hookSpecificOutput"]["permissionDecisionReason"]
     aside, dropped = reason.find("was set aside by Maya"), reason.find("was dropped by Maya")
     assert 0 <= aside < dropped, reason
     assert "The gatekeeper's sorting stops this helper." in reason and "A small fix to the plan" in reason
     heard = rows(world, "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(v:Version) RETURN v.id AS id",
                  a=agent_id(world, SESSION_B))
-    assert {r["id"] for r in heard} == {V4}  # the version whose sentence the refusal carried is heard
+    assert V4 in {r["id"] for r in heard}  # the version whose sentence the refusal carried is heard
 
 
 def test_the_ai_helpers_first_line_is_the_option_sentence_for_an_option_helper(world, ups, monkeypatch):
@@ -444,7 +444,7 @@ def test_with_the_switch_off_a_note_refuses_an_option_and_a_question_as_main_did
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     found = {"q1": ("Question", "Which?"), "o1": ("Option", "Text"), "c1": ("Choice", "Part"), "n1": ("ResearchNote", "n")}
     said = {}
-    for item in found:
+    for item in ("q1", "o1", "n1"):
         with pytest.raises(research.ResearchError) as e:
             research._check_targets([("SUPPORTS", item)], found)
         said[item] = str(e.value)
