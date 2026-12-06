@@ -1,0 +1,170 @@
+// The chat's turns (switch `talk`): App.talkChat(el, conversation, feed, onReply) draws one conversation of
+// GET /api/talk/chat (feed[conversation].messages, oldest first) into el, then, in Team, the choice log line.
+// An agent's message is a bubble on the left under a small "A" mark (shown once for a run of agent messages); the
+// person's own message and another person's are bubbles on the right (another person's with their name above).
+// A reply button is a pill under its bubble: a tap calls onReply(messageId, buttonId, editedText), the pills go away and
+// the tapped label shows at once as the person's own bubble; when the call fails (it rejects, or answers
+// { error: "one plain line" }) the pills come back with that line. When it answers a whole feed ({ team, you }), that
+// feed is drawn. The agent names no pick: no pill is marked. An "open" button is a link. Every word is the feed's, but
+// the few fixed words below; every text is escaped. The dock calls this again with each new feed on the same element;
+// the listeners are put on the element once. A classic script that registers with window.App.
+(function () {
+  'use strict';
+
+  var esc = App.util.esc;
+
+  var RESTS_ON = 'What this rests on';
+  var READING = 'Reading the plan…';
+  var CHOICE_LOG = 'See the choice log';
+  var NOT_SENT = 'That did not go through. Try again.';
+  var MARK = 'A';
+
+  function nb(text) {   // a helper's name does not break at its hyphen
+    return esc(text).replace(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+/g, '<span class="tc-nb">$&</span>');
+  }
+  function safeHref(h) { return /^(#|\/|https?:)/.test(String(h || '')) ? String(h) : ''; }
+
+  function bubble(m, cls) {
+    var text = m.status === 'waiting' && !m.text ? READING : m.text;
+    return '<div class="tc-b ' + cls + (m.status === 'waiting' ? ' tc-wait' : '') + '">' + nb(text) + '</div>';
+  }
+
+  function restsOn(m) {
+    var rows = (m.rests_on || []).map(function (r) {
+      var href = safeHref(r.href);
+      return '<li>' + (href ? '<a class="tc-lk" href="' + esc(href) + '">' + nb(r.label) + '</a>' : nb(r.label)) + '</li>';
+    }).join('');
+    return rows ? '<details class="tc-rests"><summary>' + RESTS_ON + '</summary><ul>' + rows + '</ul></details>' : '';
+  }
+
+  function pills(m) {
+    return '<div class="tc-pills">' + (m.buttons || []).map(function (b) {
+      if (b.kind === 'open') {
+        var href = safeHref(b.href);
+        return '<a class="tc-pill tc-open" href="' + esc(href) + '">' + nb(b.label) + '</a>';
+      }
+      return '<button type="button" class="tc-pill" data-tc-reply="' + esc(b.id) + '" data-tc-msg="' + esc(m.id) + '">' + nb(b.label) + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function editBox(S, conversation, m, n) {
+    var e = m.edit, max = e.max || 2000;
+    var v = S.edits[m.id] != null ? S.edits[m.id] : String(e.text || '');
+    return '<label class="tc-edit"><span class="tc-edit-l">' + esc(e.label) + '</span>' +
+      '<textarea class="tc-edit-t" rows="4" maxlength="' + esc(max) + '" data-tc-edit="' + esc(m.id) + '">' + esc(v) + '</textarea>' +
+      '<span class="tc-count" id="' + countId(conversation, n) + '">' + v.length + ' / ' + esc(max) + '</span></label>';
+  }
+  function countId(conversation, n) { return 'tc-count-' + conversation + '-' + n; }
+
+  function message(S, conversation, m, n, firstOfRun) {
+    var pend = S.pending[m.id];
+    var live = !pend && m.status !== 'waiting' && m.buttons && m.buttons.length;
+    var body = (m.to ? '<span class="tc-to">' + nb(m.to) + '</span>' : '') + bubble(m, m.status === 'failed' ? 'tc-failed' : '') +
+      (m.note ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m) +
+      (live && m.edit ? editBox(S, conversation, m, n) : '') + (live ? pills(m) : '') +
+      (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
+    var out;
+    if (m.from === 'me' || m.from === 'person') {
+      out = '<div class="tc-row tc-' + (m.from === 'me' ? 'me' : 'other') + '"><div class="tc-col">' +
+        (m.from === 'person' && m.by ? '<span class="tc-by">' + nb(m.by) + '</span>' : '') + body + '</div></div>';
+    } else {
+      out = '<div class="tc-row tc-agent"><span class="tc-mark' + (firstOfRun ? '' : ' tc-gap') + '">' + (firstOfRun ? MARK : '') +
+        '</span><div class="tc-col">' + body + '</div></div>';
+    }
+    if (pend) out += '<div class="tc-row tc-me"><div class="tc-col"><div class="tc-b">' + nb(pend.label) + '</div></div></div>';
+    return out;
+  }
+
+  function decided(d) {
+    if (!d || !(d.count > 0) || !d.line) return '';
+    var href = safeHref(d.link);
+    return '<div class="tc-decided">' + nb(d.line) + (href ? ' <a class="tc-lk" href="' + esc(href) + '">' + CHOICE_LOG + '</a>' : '') + '</div>';
+  }
+
+  function draw(S) {
+    var el = S.el, conv = S.feed && S.feed[S.conversation];
+    var msgs = (conv && conv.messages) || [];
+    var prev = '', html = '';
+    msgs.forEach(function (m, n) {
+      var kind = m.from === 'agent' ? 'agent' : 'other';
+      html += message(S, S.conversation, m, n, kind === 'agent' && prev !== 'agent');
+      prev = kind;
+    });
+    var near = !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    el.innerHTML = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +
+      (S.conversation === 'team' ? decided(S.feed && S.feed.decided) : '') + '</div>';
+    if (near && el.scrollHeight > 0) el.scrollTop = el.scrollHeight;
+  }
+
+  function findMessage(S, id) {
+    var conv = S.feed && S.feed[S.conversation];
+    var ms = (conv && conv.messages) || [];
+    for (var i = 0; i < ms.length; i++) if (ms[i].id === id) return ms[i];
+    return null;
+  }
+
+  function failureLine(x) {
+    if (!x) return NOT_SENT;
+    if (typeof x === 'string') return x;
+    return String(x.error || x.message || x.line || NOT_SENT);
+  }
+
+  function tap(S, msgId, btnId) {
+    var m = findMessage(S, msgId);
+    if (!m || S.pending[msgId]) return;
+    var b = (m.buttons || []).filter(function (x) { return x.id === btnId && x.kind !== 'open'; })[0];
+    if (!b) return;
+    var text = m.edit ? (S.edits[msgId] != null ? S.edits[msgId] : String(m.edit.text || '')) : undefined;
+    var token = {};
+    S.pending[msgId] = { label: b.label, token: token };
+    delete S.errors[msgId];
+    draw(S);
+    function fail(x) {
+      if (S.pending[msgId] && S.pending[msgId].token === token) delete S.pending[msgId];
+      S.errors[msgId] = failureLine(x);
+      draw(S);
+    }
+    var p;
+    try { p = S.onReply(msgId, btnId, text); } catch (e) { fail(e); return; }
+    Promise.resolve(p).then(function (res) {
+      if (res && typeof res === 'object' && res.error) { fail(res); return; }
+      if (res && typeof res === 'object' && (res.team || res.you)) {
+        S.feed = Object.assign({}, S.feed, res);
+        S.pending = {};
+      } else if (S.pending[msgId] && S.pending[msgId].token === token) S.pending[msgId].done = true;
+      draw(S);
+    }, fail);
+  }
+
+  function talkChat(el, conversation, feed, onReply) {
+    var S = el.__talkChat;
+    if (!S) {
+      S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {} };
+      el.addEventListener('click', function (e) {
+        var t = e.target && e.target.closest && e.target.closest('[data-tc-reply]');
+        if (t) tap(S, t.getAttribute('data-tc-msg'), t.getAttribute('data-tc-reply'));
+      });
+      el.addEventListener('input', function (e) {
+        var t = e.target && e.target.closest && e.target.closest('[data-tc-edit]');
+        if (!t) return;
+        var m = findMessage(S, t.getAttribute('data-tc-edit'));
+        var max = (m && m.edit && m.edit.max) || 2000;
+        var v = String(t.value == null ? '' : t.value).slice(0, max);
+        S.edits[m ? m.id : t.getAttribute('data-tc-edit')] = v;
+        var n = 0, ms = (S.feed && S.feed[S.conversation] && S.feed[S.conversation].messages) || [];
+        ms.forEach(function (x, i) { if (m && x.id === m.id) n = i; });
+        var c = el.querySelector('#' + countId(S.conversation, n));
+        if (c) c.textContent = v.length + ' / ' + max;
+      });
+    }
+    // a tap that was answered is now in the new feed as a message of its own; one still going keeps its pills away
+    if (S.conversation !== conversation) { S.pending = {}; S.errors = {}; S.edits = {}; }
+    else Object.keys(S.pending).forEach(function (id) { if (S.pending[id].done) delete S.pending[id]; });
+    S.conversation = conversation;
+    S.feed = feed || {};
+    S.onReply = onReply || function () { return Promise.reject(new Error(NOT_SENT)); };
+    draw(S);
+  }
+
+  App.talkChat = talkChat;
+})();
