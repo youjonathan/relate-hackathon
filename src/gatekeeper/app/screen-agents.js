@@ -330,7 +330,7 @@
     h += '</div><div class="ag-diff">';
     String(d.diff == null ? '' : d.diff).split('\n').forEach(function (l) {
       var c = 'ag-dl';
-      if (/^(\+\+\+|---|diff |index )/.test(l)) c += ' ag-dm';
+      if (/^(\+\+\+|---|diff |index |new file mode|deleted file mode|old mode|new mode|similarity index|rename from|rename to|Binary files)/.test(l)) c += ' ag-dm';
       else if (l.charAt(0) === '+') c += ' ag-dp';
       else if (l.charAt(0) === '-') c += ' ag-dn';
       else if (l.indexOf('@@') === 0) c += ' ag-dh';
