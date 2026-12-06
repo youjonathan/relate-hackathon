@@ -153,6 +153,15 @@ class keep_evidence:
         return False
 
 
+def head_version(api):
+    """The id of the one current version. Not `changes[0]`: /api/changes lists the newest first by the second a change was made
+    and then by id, so two changes made in the same second can list the older one first, and a change built on it would fork the idea."""
+    def one():
+        cur = [c["id"] for c in api("/api/changes")[1]["changes"] if c.get("current")]
+        return cur[0] if len(cur) == 1 else None
+    return until(one, "exactly one current version on /api/changes")
+
+
 def pick_browser(given):
     if given:
         return given
@@ -401,7 +410,7 @@ def main():
             pick_ver = pick["version"]
             changes = api("/api/changes")[1]["changes"]
             if not args.no_extra:
-                st, made = call(port, "POST", "/api/drafts", {"replaces": changes[0]["id"], "sentence": "Month grid under the calendar",
+                st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Month grid under the calendar",
                                                               "reason": "Volunteers want to see a month at a time", "add_under": [[parts["Calendar view"], "Month grid"]]})
                 check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
@@ -572,7 +581,7 @@ def main():
 
             # ---- 7. a raised clash: a later change, the helper says it clashes, Maya asks the team ----
             say("== 7. a later change clashes with the text-message helper's work; it raises it; Maya asks the team")
-            st, made = call(port, "POST", "/api/drafts", {"replaces": api("/api/changes")[1]["changes"][0]["id"], "sentence": "Organisers sign up by email only",
+            st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Organisers sign up by email only",
                                                           "reason": "Organisers have said they only use email for the food bank",
                                                           "add_under": [[parts["Calendar view"], "Organiser sign-up by email"]]})
             check(st == 201, "7: Maya's later change 'Organisers sign up by email only' is drafted: %s" % (made.get("reason") or st))
@@ -651,7 +660,7 @@ def main():
             say("note: after the question was asked the AI helpers screen says (row for the newest change): %s" % ht2[ht2.find("AI helpers Mine"):][:420])
             page.screenshot(path=str(out / "helpers-after-asked.png"))
             # a second raise, with no question asked from it, for the queue card
-            st, made = call(port, "POST", "/api/drafts", {"replaces": api("/api/changes")[1]["changes"][0]["id"], "sentence": "Reminders go out by email",
+            st, made = call(port, "POST", "/api/drafts", {"replaces": head_version(api), "sentence": "Reminders go out by email",
                                                           "reason": "Organisers asked for a reminder", "add_under": [[parts["Calendar view"], "Reminders"]]})
             res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
             check(st == 201 and res.get("ok") is True, "7: a second later change 'Reminders go out by email' is confirmed")
