@@ -184,31 +184,44 @@ def test_a_file_both_changed_is_in_same_file_for_both(team):
     assert (fb["agent"], fb["person"], fb["parts"]) == (A, MAYA, ["Reminders"])
 
 
-def test_two_libraries_of_one_kind_are_one_pair_for_each_and_one_in_the_team(team):
+def things(*pairs):
+    return [{"thing": t, "name": n, "kind": k} for t, n, k in sorted(pairs)]
+
+
+def test_two_works_with_things_of_one_category_are_one_entry_for_each_and_one_in_the_team(team):
+    team.created(WA, "src/db.py")
     team.added(WB, "pypi:peewee")
-    key = f"same:database:{'|'.join(sorted((dep_id('pypi:sqlalchemy'), dep_id('pypi:peewee'))))}"
+    key = f"same:database:{'|'.join(sorted((WA, WB)))}"
     [for_a] = team.facts(A)["same_kind"]
     [for_b] = team.facts(B)["same_kind"]
     assert for_a["key"] == for_b["key"] == key and for_a["category"] == "database"
-    assert for_b["mine"] == {"thing": dep_id("pypi:peewee"), "name": "peewee", "kind": "dependency", "parts": ["Shift tables"]}
-    assert for_b["theirs"] == {"thing": dep_id("pypi:sqlalchemy"), "name": "sqlalchemy", "kind": "dependency", "agent": A,
-                               "agent_name": "shop-1a2b3c4d", "person": MAYA, "parts": ["Reminders"]}
-    assert for_a["mine"]["name"] == "sqlalchemy" and for_a["theirs"]["agent"] == B
+    both_a = things((dep_id("pypi:sqlalchemy"), "sqlalchemy", "dependency"), (file_id("src/db.py"), "src/db.py", "file"))
+    assert list(for_b) == ["key", "category", "mine", "theirs", "at"]
+    assert for_b["mine"] == {"work": WB, "things": things((dep_id("pypi:peewee"), "peewee", "dependency")),
+                             "parts": ["Shift tables"]}
+    assert for_b["theirs"] == {"work": WA, "things": both_a, "parts": ["Reminders"], "agent": A,
+                               "agent_name": "shop-1a2b3c4d", "person": MAYA}
+    assert for_a["mine"]["things"] == both_a and for_a["theirs"]["agent"] == B
     assert for_b["at"] == max(team.at(WA), team.at(WB))
     [pair] = team.pairs()
     assert list(pair) == ["key", "category", "a", "b", "at"] and pair["key"] == key and pair["at"] == for_b["at"]
-    assert [pair["a"]["thing"], pair["b"]["thing"]] == sorted((dep_id("pypi:sqlalchemy"), dep_id("pypi:peewee")))
+    assert [pair["a"]["work"], pair["b"]["work"]] == sorted((WA, WB))
     assert {pair["a"]["agent"], pair["b"]["agent"]} == {A, B}
     assert team.facts(D)["same_kind"] == []
-    # the inner helper shares A's Work, so it is on A's side of the pair, not its own pair
+    # the inner helper shares A's Work, so it is on A's side of the entry
     assert len(team.facts(C)["same_kind"]) == 1
 
 
-def test_a_library_and_a_file_of_one_category_are_a_pair(team):
+def test_a_library_and_a_file_of_one_category_are_an_entry(team):
     team.created(WB, "src/database.py")
     [pair] = team.pairs()
-    assert pair["category"] == "database" and {pair["a"]["kind"], pair["b"]["kind"]} == {"dependency", "file"}
-    assert team.facts(B)["same_kind"][0]["theirs"]["kind"] == "dependency"
+    assert pair["category"] == "database"
+    assert [t["kind"] for t in pair["a"]["things"] + pair["b"]["things"]] in (["dependency", "file"], ["file", "dependency"])
+
+
+def test_different_categories_are_no_entry(team):
+    team.added(WB, "pypi:requests")
+    assert team.pairs() == [] and team.facts(B)["same_kind"] == []
 
 
 def test_the_same_library_added_by_both_is_no_pair(team):
@@ -261,8 +274,9 @@ def test_a_store_without_the_new_kinds_reads_as_nothing_built():
     assert builtstate.same_kind(old) == []
 
 
-def test_a_created_file_of_the_category_pairs_with_the_other_helpers_library_too(team):
-    team.created(WA, "src/db.py")
+def test_a_shared_library_alone_is_no_entry_but_another_different_thing_makes_one(team):
+    team.added(WB, "pypi:sqlalchemy")
+    assert team.pairs() == []
     team.added(WB, "pypi:peewee")
-    assert {tuple(sorted((p["a"]["kind"], p["b"]["kind"]))) for p in team.pairs()} == {("dependency", "dependency"), ("dependency", "file")}
-    assert len(team.facts(B)["same_kind"]) == 2
+    [pair] = team.pairs()
+    assert len(pair["a"]["things"]) + len(pair["b"]["things"]) == 3

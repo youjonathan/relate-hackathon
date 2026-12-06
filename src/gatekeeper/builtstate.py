@@ -106,11 +106,30 @@ def _things(team: Team) -> list[dict]:
     return out
 
 
-def _side(team: Team, t: dict, with_agent: bool = True) -> dict:
-    ids, titles = team.parts_of([t["work"]])
-    side = {"thing": t["thing"], "name": t["name"], "kind": t["kind"], "parts": titles}
+def _by_work_and_category(team: Team) -> dict:
+    """{(work, category): [{thing, name, kind}]}: each Work's things of each category, each thing once."""
+    out: dict[tuple, list] = {}
+    for t in _things(team):
+        if not t["category"]:
+            continue
+        group = out.setdefault((t["work"], t["category"]), [])
+        row = {"thing": t["thing"], "name": t["name"], "kind": t["kind"]}
+        if row not in group:
+            group.append(row)
+    for group in out.values():
+        group.sort(key=lambda r: r["thing"])
+    return out
+
+
+def _differ(mine: list, theirs: list) -> bool:
+    """Whether some thing on one side is not the same item as some thing on the other."""
+    return any(x["thing"] != y["thing"] for x in mine for y in theirs)
+
+
+def _side(team: Team, work: str, things: list, with_agent: bool = True) -> dict:
+    side = {"work": work, "things": things, "parts": team.parts_of([work])[1]}
     if with_agent:
-        side.update(team.who(t["work"]))
+        side.update(team.who(work))
     return side
 
 
@@ -167,13 +186,16 @@ def facts_for(conn, agent_id: str) -> dict:
             same_file[key] = row
 
     same: dict[str, dict] = {}
-    things = _things(team)
-    for mine in (t for t in things if t["work"] in mine_works and t["category"]):
-        for theirs in (t for t in things if t["category"] == mine["category"] and t["thing"] != mine["thing"]
-                       and other(t["work"])):
-            key = f"same:{mine['category']}:{'|'.join(sorted((mine['thing'], theirs['thing'])))}"
-            row = {"key": key, "category": mine["category"], "mine": _side(team, mine, False),
-                   "theirs": _side(team, theirs), "at": max(mine["at"], theirs["at"])}
+    grouped = _by_work_and_category(team)
+    for (mw, cat), mine_things in grouped.items():
+        if mw not in mine_works:
+            continue
+        for (tw, tcat), their_things in grouped.items():
+            if tcat != cat or tw in mine_works or not other(tw) or not _differ(mine_things, their_things):
+                continue
+            key = f"same:{cat}:{'|'.join(sorted((mw, tw)))}"
+            row = {"key": key, "category": cat, "mine": _side(team, mw, mine_things, False),
+                   "theirs": _side(team, tw, their_things), "at": max(_at(team, mw), _at(team, tw))}
             if key not in same or row["at"] > same[key]["at"]:
                 same[key] = row
 
@@ -182,22 +204,19 @@ def facts_for(conn, agent_id: str) -> dict:
 
 
 def same_kind(conn) -> list[dict]:
-    """Every pair of things of the same kind that two helpers who share no Work added or created,
-    across the whole team, each pair once, newest first: `{key, category, a, b, at}`, where `a` and `b`
-    are `{thing, name, kind, agent, agent_name, person, parts}` ordered by thing id."""
+    """Every pair of Work of two helpers who share no Work, across the whole team, where each added or
+    created things of one category and at least one thing differs: one entry per (category, pair of Work),
+    newest first: `{key, category, a, b, at}`, where `a` and `b` are `{work, things: [{thing, name, kind}],
+    parts, agent, agent_name, person}` ordered by Work id."""
     team = Team(conn)
-    things = [t for t in _things(team) if t["category"]]
+    grouped = sorted(_by_work_and_category(team).items())
     pairs: dict[str, dict] = {}
-    for i, x in enumerate(things):
-        for y in things[i + 1:]:
-            if x["category"] != y["category"] or x["thing"] == y["thing"]:
+    for i, ((wx, cat), xs) in enumerate(grouped):
+        for (wy, ycat), ys in grouped[i + 1:]:
+            if ycat != cat or wx == wy or team.works[wx]["agents"] & team.works[wy]["agents"] or not _differ(xs, ys):
                 continue
-            if team.works[x["work"]]["agents"] & team.works[y["work"]]["agents"]:
-                continue
-            a, b = sorted((x, y), key=lambda t: t["thing"])
-            key = f"same:{x['category']}:{a['thing']}|{b['thing']}"
-            row = {"key": key, "category": x["category"], "a": _side(team, a), "b": _side(team, b),
-                   "at": max(x["at"], y["at"])}
-            if key not in pairs or row["at"] > pairs[key]["at"]:
-                pairs[key] = row
+            (wa, ta), (wb, tb) = sorted(((wx, xs), (wy, ys)), key=lambda p: p[0])
+            key = f"same:{cat}:{wa}|{wb}"
+            pairs[key] = {"key": key, "category": cat, "a": _side(team, wa, ta), "b": _side(team, wb, tb),
+                          "at": max(_at(team, wx), _at(team, wy))}
     return _newest(list(pairs.values()))

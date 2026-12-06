@@ -341,10 +341,13 @@ def same_file(path="src/app.py", key=None, mine=("Shift tables",), parts=("Remin
             **{**PRIYA, **who}, "parts": list(parts), "at": "2026-12-06T10:02:00Z"}
 
 
-def same_kind(key="same:database:dependency-a|dependency-b", cat="database", mine=None, theirs=None):
-    mine = mine or {"thing": "dependency-peewee", "name": "peewee", "kind": "dependency", "parts": ["Shift tables"]}
-    theirs = theirs or {"thing": "dependency-sqlalchemy", "name": "sqlalchemy", "kind": "dependency", **PRIYA,
-                        "parts": ["Reminders"]}
+def thing(name, kind="dependency"):
+    return {"thing": f"{kind}-{name}", "name": name, "kind": kind}
+
+
+def same_kind(key="same:database:work-a|work-b", cat="database", mine=None, theirs=None):
+    mine = mine or {"work": "work-b", "things": [thing("peewee")], "parts": ["Shift tables"]}
+    theirs = theirs or {"work": "work-a", "things": [thing("sqlalchemy")], **PRIYA, "parts": ["Reminders"]}
     return {"key": key, "category": cat, "mine": mine, "theirs": theirs, "at": "2026-12-06T10:03:00Z"}
 
 
@@ -434,21 +437,32 @@ def test_unknown_libraries_get_the_managers_words():
     assert '"left-pad", an npm package, was added' in text and '"tiny", a Python package, was added' in text
 
 
-def test_a_created_file_in_a_pair_and_a_library_and_file_pair():
-    mine = {"thing": "file-login", "name": "src/auth/login.py", "kind": "file", "parts": ["Shift tables"]}
-    theirs = {"thing": "file-signin", "name": "app/sign_in.tsx", "kind": "file", **PRIYA, "parts": []}
-    text, _ = ab.block(facts(same_kind=[same_kind(cat="sign-in", mine=mine, theirs=theirs)]), [])
-    assert '- Your task, Shift tables, created "src/auth/login.py", and Priya\'s helper "shop-1a2b3c4d" created "app/sign_in.tsx": both are about sign-in.' in text.splitlines()[1]
-    lib = {"thing": "dependency-flask-login", "name": "flask-login", "kind": "dependency", **PRIYA, "parts": ["Reminders"]}
-    text, _ = ab.block(facts(same_kind=[same_kind(cat="sign-in", mine=mine, theirs=lib)]), [])
-    line = text.splitlines()[1]
-    assert 'created "src/auth/login.py", and Priya\'s helper "shop-1a2b3c4d" (for Reminders) added "flask-login": both are about sign-in.' in line
+def test_a_created_file_in_an_entry_and_a_library_and_file_entry():
+    mine = {"work": "w1", "things": [thing("src/auth/login.py", "file")], "parts": ["Shift tables"]}
+    theirs = {"work": "w2", "things": [thing("src/signin.tsx", "file")], **PRIYA, "parts": []}
+    line = ab.block(facts(same_kind=[same_kind(cat="sign-in", mine=mine, theirs=theirs)]), [])[0].splitlines()[1]
+    assert line.startswith('- Your task, Shift tables, created "src/auth/login.py", and Priya\'s helper "shop-1a2b3c4d" '
+                           'created "src/signin.tsx": both are about sign-in.')
+    lib = {"work": "w2", "things": [thing("flask-login")], **PRIYA, "parts": ["Reminders"]}
+    line = ab.block(facts(same_kind=[same_kind(cat="sign-in", mine=mine, theirs=lib)]), [])[0].splitlines()[1]
+    assert ('created "src/auth/login.py", and Priya\'s helper "shop-1a2b3c4d" (for Reminders) added "flask-login": '
+            'both are about sign-in.') in line
     db = same_kind(cat="database")
     assert "both are database libraries" in ab.block(facts(same_kind=[db]), [])[0]
     assert "both are about the database" in ab.block(facts(same_kind=[same_kind(
-        cat="database", mine={**db["mine"], "kind": "file", "name": "src/db.py"})]), [])[0]
+        cat="database", mine={**db["mine"], "things": [thing("src/db.py", "file")]})]), [])[0]
     several = same_kind(mine={**db["mine"], "parts": ["A", "B"]})
     assert "Your tasks, A and B, added " in ab.block(facts(same_kind=[several]), [])[0]
+
+
+def test_one_side_with_several_things_names_two_then_and_n_more():
+    mine = {"work": "w1", "things": [thing("peewee"), thing("src/db.py", "file")], "parts": ["Shift tables"]}
+    theirs = {"work": "w2", "things": [thing("sqlalchemy"), thing("alembic"), thing("pymongo"), thing("redis")],
+              **PRIYA, "parts": ["Reminders"]}
+    line = ab.block(facts(same_kind=[same_kind(mine=mine, theirs=theirs)]), [])[0].splitlines()[1]
+    assert line == ('- Your task, Shift tables, added "peewee" and created "src/db.py", and Priya\'s helper '
+                    '"shop-1a2b3c4d" (for Reminders) added "sqlalchemy" and "alembic" and 2 more: both are about the database. '
+                    'A person on the team is asked whether they are the same thing.')
 
 
 # ---- light imports ---------------------------------------------------------------------------

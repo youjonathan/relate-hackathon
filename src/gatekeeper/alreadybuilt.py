@@ -384,11 +384,30 @@ def _mine(parts, verb_one: str, verb_many: str) -> str:
     return f"Your tasks, {_list(titles)}, {verb_many}"
 
 
-def _thing_is_file(side: dict) -> bool:
-    kind = side.get("kind")
+def _thing_is_file(thing: dict) -> bool:
+    kind = thing.get("kind")
     if kind in ("file", "dependency"):
         return kind == "file"
-    return str(side.get("thing", "")).startswith("file")
+    return str(thing.get("thing", "")).startswith("file")
+
+
+NAMES_SHOWN = 2  # the most things named on one side of a same-kind line
+
+
+def _things(side: dict) -> str:
+    """`added "a" and created "b"` for one side of a same-kind entry: the verb follows the kind of
+    thing, at most two things are named, then `and N more`."""
+    things = side.get("things") or []
+    shown, rest = things[:NAMES_SHOWN], things[NAMES_SHOWN:]
+    parts: list[tuple[str, list[str]]] = []
+    for t in shown:
+        verb = "created" if _thing_is_file(t) else "added"
+        if parts and parts[-1][0] == verb:
+            parts[-1][1].append(hooks.quoted(t.get("name")))
+        else:
+            parts.append((verb, [hooks.quoted(t.get("name"))]))
+    text = " and ".join(f"{verb} {' and '.join(names)}" for verb, names in parts)
+    return f"{text} and {len(rest)} more" if rest else text
 
 
 def _dependency_line(fact: dict) -> str:
@@ -411,20 +430,17 @@ def _same_file_line(fact: dict) -> str:
 
 def _same_kind_line(fact: dict) -> str:
     mine, theirs = fact.get("mine") or {}, fact.get("theirs") or {}
-    cat = fact.get("category")
-    row = CATEGORIES.get(cat)
-    mine_file, theirs_file = _thing_is_file(mine), _thing_is_file(theirs)
-    mine_word = "created" if mine_file else "added"
-    theirs_word = "created" if theirs_file else "added"
-    if row and not mine_file and not theirs_file:
+    row = CATEGORIES.get(fact.get("category"))
+    every = [t for side in (mine, theirs) for t in side.get("things") or []]
+    if row and every and not any(_thing_is_file(t) for t in every):
         ending = f"both are {row['plural']}"
     elif row:
         ending = f"both are about {row['person']}"
     else:
         ending = "both are the same kind of thing"
-    return (f"{_mine(mine.get('parts'), mine_word, mine_word)} {hooks.quoted(mine.get('name'))}, and "
+    return (f"{_mine(mine.get('parts'), _things(mine), _things(mine))}, and "
             f"{_who(theirs.get('agent_name'), theirs.get('person'))}{_paren_for(theirs.get('parts'))} "
-            f"{theirs_word} {hooks.quoted(theirs.get('name'))}: {ending}. "
+            f"{_things(theirs)}: {ending}. "
             f"A person on the team is asked whether they are the same thing.")
 
 
