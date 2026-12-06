@@ -1,0 +1,156 @@
+"""New change opened from a first plan Talk drafted (#/new/plan/<suggestion id>), through the New change screen's driver
+(tests/test_screen_new.py) on made-up answers in the shape of GET /api/suggestions/<id> for a talk draft with `first` true."""
+import html
+import json
+import re
+
+from test_screen_new import answers, click, drafted, drafts_posts, paths, run, statement, type_
+from test_screen_talk import text
+
+PLAN_ID = "suggestion-20261206-ab12cd34"
+ROUTE = "#/new/plan/" + PLAN_ID
+URL = "/api/suggestions/" + PLAN_ID
+PLAN = {"idea": "Shift Match", "sentence": "Volunteers take shifts in an app",
+        "reason": "The food bank loses volunteers to a spreadsheet", "product": "A food bank fills its volunteer shifts in an app.",
+        "parts": [{"title": "Calendar", "description": "Pick a day", "quote": ""},
+                  {"title": "Texts", "description": "Reply YES to take a shift", "quote": "reply YES"},
+                  {"title": "Reminders", "description": "", "quote": ""}]}
+REFUSE = {"/api/drafts": {"status": 422, "body": {"ok": False, "reason": "no"}}}
+
+
+def saved(status="ready", **over):
+    d = {"id": PLAN_ID, "created_at": "2026-12-06T09:00:00Z", "person": "maya", "version": "", "source": "key", "kind": "talk",
+         "first": True, "turn": "talkturn-maya-0123456789abcdef", "pasted": "We are building Shift Match.", "state": {}, "status": status}
+    if status == "ready":
+        d["suggestion"] = PLAN
+    if status == "failed":
+        d["reason"] = "The language model did not answer."
+    d.update(over)
+    return d
+
+
+def plan(sug=None, steps=(), first=True, lists=None, **extra):
+    a = answers(first=first)
+    if sug is not None:
+        a[URL] = sug
+    spec = {"hash": ROUTE, "answers": a, "steps": list(steps), "posts": REFUSE}
+    if lists:
+        spec["answerLists"] = lists
+    spec.update(extra)
+    return spec
+
+
+def val(screen, name):
+    m = re.search(r'data-f="%s"[^>]*value="([^"]*)"/>' % re.escape(name), screen) or re.search(r'data-f="%s"[^>]*>([^<]*)</textarea>' % re.escape(name), screen)
+    return html.unescape(m.group(1)) if m else None
+
+
+def test_the_ordinary_first_version_form_is_filled_once_with_the_drafted_plan(tmp_path):
+    s = run(plan(saved()), tmp_path)["screen"]
+    assert val(s, "name") == "Shift Match" and val(s, "sentence") == PLAN["sentence"] and val(s, "reason") == PLAN["reason"]
+    assert val(s, "product") == PLAN["product"]
+    assert [val(s, "at:%d" % i) for i in (1, 2, 3)] == ["Calendar", "Texts", "Reminders"]
+    assert [val(s, "ad:%d" % i) for i in (1, 2, 3)] == ["Pick a day", "Reply YES to take a shift", ""]
+    assert s.count('data-nw="rm"') == 3 and 'data-nw="add"' in s and "Review and confirm" in s
+    assert "Written from what you told Talk. It can be wrong: check each line." in text(s)
+    assert 'data-go="#/talk"' in s and "Back to Talk" in s
+    assert "Suggested change" not in s and "What you gave it" not in s and "Accept all" not in s   # the ordinary form, not the suggested one
+
+
+def test_what_review_posts_is_exactly_what_the_same_fields_typed_by_hand_post(tmp_path):
+    by_plan = drafts_posts(run(plan(saved(), [click("review")]), tmp_path))[0]["body"]
+    hand = [type_("name", "Shift Match"), type_("sentence", PLAN["sentence"]), type_("reason", PLAN["reason"]), type_("product", PLAN["product"]),
+            click("add"), type_("at:1", "Calendar"), type_("ad:1", "Pick a day"),
+            click("add"), type_("at:2", "Texts"), type_("ad:2", "Reply YES to take a shift"),
+            click("add"), type_("at:3", "Reminders"), click("review")]
+    by_hand = drafts_posts(run({"answers": answers(first=True), "steps": hand, "posts": REFUSE}, tmp_path))[0]["body"]
+    assert by_plan == by_hand
+    assert by_plan == {"sentence": PLAN["sentence"], "reason": PLAN["reason"], "idea_title": "Shift Match",
+                       "add": ["Calendar", "Texts", "Reminders"],
+                       "part_notes": [["Calendar", "Pick a day"], ["Texts", "Reply YES to take a shift"]], "product": PLAN["product"]}
+
+
+def test_every_field_and_the_parts_can_be_edited_added_or_removed_and_only_the_first_fill_happens(tmp_path):
+    steps = [type_("name", "Shift Mate"), type_("sentence", "Volunteers take shifts by text"), type_("reason", ""), click("rm", key=3),
+             type_("at:1", "Day view"), type_("ad:2", "Reply YES"), click("add"), type_("at:4", "Dashboard"), click("review")]
+    out = run(plan(saved(), steps), tmp_path)
+    assert drafts_posts(out)[0]["body"] == {
+        "sentence": "Volunteers take shifts by text", "reason": "", "idea_title": "Shift Mate", "add": ["Day view", "Texts", "Dashboard"],
+        "part_notes": [["Day view", "Pick a day"], ["Texts", "Reply YES"]], "product": PLAN["product"]}
+    # a later redraw (the changes answer comes again) never fills it back
+    s = run(plan(saved(), [type_("sentence", "Mine"), {"tick": True, "snap": True}, {"tick": True, "snap": True}]), tmp_path)["steps"][-1]["screen"]
+    assert val(s, "sentence") == "Mine"
+
+
+def test_it_goes_on_to_review_and_confirm_like_a_hand_typed_first_version(tmp_path):
+    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason=PLAN["reason"], sentence=PLAN["sentence"], part_notes=[],
+                   drop_reasons=[], adds=["choice-maya-c1|version-maya-bbbb2222|Calendar"], product=PLAN["product"])
+    _, posts = drafted(st, first=True)
+    out = run(plan(saved(), [click("review")], posts=posts), tmp_path)
+    assert "You are about to confirm" in out["screen"] and "On confirming" not in out["screen"]
+    assert paths(out) == ["/api/drafts"]
+
+
+def test_the_marks_on_the_review_say_which_lines_the_ai_wrote_and_an_edit_clears_one(tmp_path):
+    st = statement(replaces="", idea_title="Shift Match", stays=[], goes=[], reason=PLAN["reason"], sentence="Mine", part_notes=[],
+                   drop_reasons=[], adds=[], product=PLAN["product"])
+    _, posts = drafted(st, first=True)
+    s = run(plan(saved(), [type_("sentence", "Mine"), click("review")], posts=posts), tmp_path)["screen"]
+    assert s.count("Written by the AI; you have not changed it") == 2   # the why and the product, not the sentence the person changed
+
+
+def test_a_first_plan_confirmed_since_says_so_and_fills_nothing(tmp_path):
+    out = run(plan(saved(), first=False), tmp_path)
+    s = out["screen"]
+    assert "A first plan has been confirmed since this was drafted." in text(s) and 'data-go="#/talk"' in s and "Back to Talk" in s
+    assert "Written from what you told Talk" not in s
+    assert val(s, "sentence") == "" and val(s, "reason") == "" and val(s, "name") is None and "Calendar" not in val_parts(s)
+    assert drafts_posts(run(plan(saved(), [click("review")], first=False), tmp_path)) == []   # the empty sentence is refused before a draft
+
+
+def val_parts(s):
+    return " ".join(re.findall(r'data-f="at:\d+"[^>]*value="([^"]*)"', s))
+
+
+def test_a_missing_failed_or_other_suggestion_is_one_plain_line_and_the_ordinary_empty_form(tmp_path):
+    cases = [(None, "That drafted plan is not on this laptop. Write the plan yourself."),
+             (saved("failed"), "That plan could not be drafted. Write the plan yourself."),
+             (saved(first=False, version="version-maya-aaaa1111"), "That is not a drafted first plan. Write the plan yourself."),
+             (saved(kind="notes"), "That is not a drafted first plan. Write the plan yourself."),
+             (saved(suggestion={"fits": True}), "That is not a drafted first plan. Write the plan yourself.")]
+    for sug, line in cases:
+        s = run(plan(sug), tmp_path)["screen"]
+        assert line in text(s) and "Back to Talk" not in s, line
+        assert val(s, "name") == "" and val(s, "sentence") == "" and 'data-nw="rm"' not in s and "Add a part" in s
+        assert drafts_posts(run(plan(sug, [click("review")]), tmp_path)) == []   # nothing was filled
+
+
+def test_a_plan_still_being_drafted_is_asked_again_and_fills_when_ready(tmp_path):
+    out = run(plan(None, [{"tick": True, "snap": True}], lists={URL: [saved("writing"), saved()]}), tmp_path)
+    assert val(out["steps"][0]["screen"], "name") == "Shift Match" and "still being drafted" not in text(out["steps"][0]["screen"])
+    assert val(out["screen"], "name") == "Shift Match" and URL in out["fetched"]
+    first = run(plan(None, lists={URL: [saved("writing")]}), tmp_path)["screen"]
+    assert "The plan is still being drafted." in text(first) and val(first, "name") == ""
+
+
+def test_the_plain_new_change_and_the_other_modes_are_unchanged(tmp_path):
+    for hash in ("#/new", "#/new/suggested/other-id"):
+        s = run({"hash": hash, "answers": answers(first=True)}, tmp_path)["screen"]
+        assert "Back to Talk" not in s and "drafted plan" not in s and "Written from what you told Talk" not in s
+    plain = run({"hash": "#/new", "answers": answers(first=True)}, tmp_path)["screen"]
+    assert val(plain, "name") == "" and 'data-nw="rm"' not in plain
+
+
+def test_server_text_is_escaped_and_made_one_line(tmp_path):
+    bad = "<img src=x onerror=alert(1)>"
+    sug = dict(PLAN, idea=bad, sentence=bad + "\nsecond", parts=[{"title": bad, "description": bad, "quote": ""}])
+    s = run(plan(saved(suggestion=sug)), tmp_path)["screen"]
+    assert "<img" not in s and "&lt;img src=x onerror=alert(1)&gt;" in s
+    assert val(s, "sentence") == bad + " second"
+
+
+def test_no_word_signed_is_on_it(tmp_path):
+    for sug in (saved(), None, saved("failed")):
+        for first in (True, False):
+            s = run(plan(sug, first=first), tmp_path)["screen"]
+            assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(s).replace("Google sign-in", ""), re.I), text(s)   # "Google sign-in" is a part's name in the made-up plan

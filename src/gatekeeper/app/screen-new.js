@@ -31,6 +31,7 @@
       jd: null,            // judgment mode (#/new/judgment/<judgment id>): { judgment, filled, missing }
       jc: null,            // the judgment cards of "Before the cut" (App.judgeCards), made when first needed
       cr: null,            // crew mode (#/new/crew/<report id>/<n>): { report, index, filled, missing, left }
+      pl: null,            // plan mode (#/new/plan/<suggestion id>): { id, data, filled, missing }
       ai: { text: {}, touched: {} }   // what an AI wrote into the form (by line key: sentence, reason, product, dw:<id>, at:<key>, ad:<key>, b:<note id>) and which of those lines the person then edited
     };
   }
@@ -319,6 +320,58 @@
     return '<div class="note nw-bnote">Started from your \u201cno\u201d on ' + esc(d.line) + '. The reason is your own words and the notes you weighed are ticked under Based on. Say the change, then review and confirm it yourself.</div>';
   }
 
+  // ---- step 1 written from a first plan Talk drafted (#/new/plan/<suggestion id>) ----
+  var PLAN_EVERY_MS = 1000;
+  function planOf(d) {   // the drafted first plan a suggestion holds, or null
+    var p = d && d.status === 'ready' && d.kind === 'talk' && d.first === true ? d.suggestion : null;
+    return p && typeof p === 'object' && nonEmpty(p.idea) ? p : null;
+  }
+  function planFill(ctx) {   // once, when the plan is read and no version exists yet: the ordinary first-version form, every field the person's to edit
+    var d = S.pl;
+    if (!d || d.filled || !d.data) return;
+    var p = planOf(d.data), m = model(ctx);
+    if (!p || !m.ready || !m.first) return;
+    d.filled = true;
+    S.name = oneLine(p.idea); S.sentence = oneLine(p.sentence); S.reason = oneLine(p.reason); S.product = oneLine(p.product);
+    aiSet('sentence', S.sentence); aiSet('reason', S.reason); aiSet('product', S.product);
+    (Array.isArray(p.parts) ? p.parts : []).forEach(function (n) {
+      if (!n || !nonEmpty(n.title)) return;
+      var key = S.nextKey++;
+      S.adds.push({ key: key, title: oneLine(n.title), desc: oneLine(n.description) });
+      aiSet('at:' + key, oneLine(n.title)); aiSet('ad:' + key, oneLine(n.description));
+    });
+  }
+  function planLines(ctx) {   // one plain line saying where the form came from, or why nothing was filled
+    var d = S.pl;
+    if (!d) return '';
+    var back = '<span class="grow"></span><span class="btn sm ghost" data-go="#/talk">Back to Talk</span>';
+    function line(text, warn, withBack) {
+      return '<div class="acts nw-bnote"><span class="note' + (warn ? ' nw-warn' : '') + '">' + esc(text) + '</span>' + (withBack ? back : '') + '</div>';
+    }
+    var x = d.data;
+    if (!x) return d.missing ? line('That drafted plan is not on this laptop. Write the plan yourself.', true, false) : '';
+    if (x.status === 'writing') return line('The plan is still being drafted.', false, false);
+    if (x.status === 'failed') return line('That plan could not be drafted. Write the plan yourself.', true, false);
+    if (!planOf(x)) return line('That is not a drafted first plan. Write the plan yourself.', true, false);
+    if (ctx.ver) return line('A first plan has been confirmed since this was drafted.', true, true);
+    if (!d.filled) return '';
+    return line('Written from what you told Talk. It can be wrong: check each line.', false, true);
+  }
+  function planFetch(id) {   // reads the drafted plan; asked again while it is still being written
+    function tick() {
+      if (!S || !S.pl || S.pl.id !== id) return;
+      App.get('/api/suggestions/' + encodeURIComponent(id)).then(function (j) {
+        if (S && S.pl && S.pl.id === id) S.pl.data = j && typeof j === 'object' ? j : null;
+        if (S && S.pl && S.pl.id === id && !S.pl.data) S.pl.missing = true;
+      }, function () { if (S && S.pl && S.pl.id === id) S.pl.missing = true; }).then(function () {
+        if (!S || !S.pl || S.pl.id !== id) return;
+        render();
+        if (S.pl.data && S.pl.data.status === 'writing') setTimeout(tick, PLAN_EVERY_MS);
+      });
+    }
+    tick();
+  }
+
   // ---- step 2: "Before the cut" (the judgment cards; they never block signing) ----
   function cards() {
     if (!S.jc) S.jc = App.judgeCards({ lines: function () { var sc = S && S.research && S.research.scorecard; return sc && Array.isArray(sc.lines) ? sc.lines : []; },
@@ -416,7 +469,7 @@
     if (!m.ready) return '<div class="nw-wrap"></div>';
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
     var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r nw-main"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
-    h += crewLines() + judgmentLines();
+    h += crewLines() + judgmentLines() + planLines(ctx);
     if (m.first) {
       h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
@@ -657,6 +710,9 @@
       S.cr = { report: params[1], index: Number(params[2]), filled: false, missing: false, left: [] };
     } else if (params[0] === 'judgment' && params[1]) {
       S.jd = { judgment: params[1], filled: false, missing: false, line: '' };
+    } else if (params[0] === 'plan' && params[1]) {
+      S.pl = { id: params[1], data: null, filled: false, missing: false };
+      planFetch(params[1]);
     }
   }
 
@@ -1182,6 +1238,7 @@
       syncRoute(ctx);
       crewFill(ctx);
       judgmentFill(ctx);
+      planFill(ctx);
       var html = S.step === 1 ? (S.sg ? suggested(ctx) : step1(ctx)) : step2(ctx);
       if (el._html === html) return;
       var box = el.querySelector ? el.querySelector('.nw-r') : null, scroll = box ? box.scrollTop : 0;
