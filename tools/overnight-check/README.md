@@ -13,7 +13,7 @@ The check of All-Nighter (`docs/overnight.md`, code `src/gatekeeper/overnight/`)
   6. the integration branch `overnight/<run id>/merged` exists;
   7. with `--real` only: Claude's stream holds a `rate_limit_event`, or the summary says no reading came (which one is recorded in the line).
 
-  It prints the total (`N PASS, M FAIL`), exits 1 on any FAIL, saves its console to `ROOT/check.txt`, and stops everything it started by process id (`up` by its stop rule). It removes the world's folders only when every line passed and `--keep` was not given; `check.txt` and `summary.txt` stay.
+  It prints the total (`N PASS, M FAIL`), exits 1 on any FAIL, saves its console to `ROOT/check.txt`, and stops everything it started by process id (`up` by its stop rule). It removes the world's folders only when every line passed and `--keep` was not given (`--keep` keeps the folders but still stops `up` and every other process the check started); `check.txt` and `summary.txt` stay.
 - `world.py`: `make_world(root, parts, codex=False)` makes, in ROOT, a throwaway owner key (no passphrase), a copy with `kinds/team.toml`, the helper's slip, `up` (its process id noted), one idea with a first version holding the parts, signed with the software passkey through `up`'s socket (the pieces `tools/real-session/run.py --signer stand-in` uses), a small git project (`project/`: a README and a test file run by `python3 -m unittest`), and the kit file and hooks in `tell` mode (per folder; Codex's entries too with `codex=True`). It returns the paths, the copy, the `up` process id and the home. `stop_world(world)` stops `up` by the stop rule.
 - `standin_codex_model.py`: the stand-in model for a Codex helper (`--codex` without `--real`).
 

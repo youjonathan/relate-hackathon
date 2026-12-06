@@ -100,16 +100,16 @@ def parts_hint(errors, project=None, home=None) -> str:
 
 def no_kit_line(project) -> str:
     """The error for a project with no kit: what the kit is, and what to run or give instead."""
-    return (f"no kit on the project in {project}: the kit is the gatekeeper and its hooks that the kit's start program sets up in "
-            f"a project. In that folder, run {shlex.quote(str(KIT_START))}; if you meant another project, give "
-            f"--project DIR or change into that project's folder first")
+    return (f"no kit on the project in {project}. The kit is the gatekeeper and its hooks, which the kit's own start "
+            f"program sets up in a project: in that folder, run {shlex.quote(str(KIT_START))}. If you meant another "
+            f"project, give --project DIR or change into that project's folder first")
 
 
 def not_running_line(project) -> str:
     """The error for a project whose gatekeeper is not running."""
-    return (f"the gatekeeper (the kit's background program) is not running for the project in {project}: in that folder, run "
-            f"{shlex.quote(str(KIT_START))}, which is the kit's start program, not `all-nighter start`; if you meant another "
-            f"project, give --project DIR or change into that project's folder first")
+    return (f"the gatekeeper (the kit's background program) is not running for the project in {project}: in that folder, "
+            f"run the kit's own start program, {shlex.quote(str(KIT_START))} (it is not this program's start). If you meant "
+            f"another project, give --project DIR or change into that project's folder first")
 
 
 class OvernightError(Exception):

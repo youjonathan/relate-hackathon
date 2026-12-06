@@ -244,7 +244,7 @@ def test_start_refuses_a_real_claude_with_no_token_and_no_codex(kitchen, capsys,
 def test_start_refuses_when_the_gatekeeper_is_not_running(kitchen, capsys):
     kitchen.up.stop()
     text = refused(kitchen, capsys, kitchen.argv(), "the gatekeeper (the kit's background program) is not running for the project in")
-    assert f"run {layout.KIT_START}" in text and "not `all-nighter start`" in text and "--project DIR" in text
+    assert f"run {layout.KIT_START}" in text and "run the kit's own start program" in text and "--project DIR" in text
     assert "run start first" not in text
 
 
