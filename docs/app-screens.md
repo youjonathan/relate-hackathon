@@ -39,6 +39,7 @@ The screen comes from the hash, written with `encodeURIComponent` for each id:
 | `#/new/suggested/<suggestion id>` | `new`, in suggested mode | Notes |
 | `#/notes` | `notes` | Notes |
 | `#/graph` | `graph` | Graph |
+| `#/agents`, `#/agents/<run>/<n>` | `agents` | none (no side bar row yet) |
 
 `ctx.route` is the screen's name and `ctx.params` the decoded pieces after it (`#/helpers/` and `#/helpers` both give `params: []`, never `['']`).
 
@@ -172,6 +173,10 @@ States: no version: a "No changes yet" box and the panel (blank before `/api/cha
 The panel has two states, below. Its connected controls: "Open change" goes to `#/change/<version id>`, "Open helper" to `#/helpers/<helper id>`, and the top bar's amber pill (when a helper is late) to the change's page.
 
 States: no version; first version and after a change (the same panel, about the drawn version, with the toast for the first 30 seconds while not every helper has heard); a helper late (below).
+
+### Agents
+
+`screen-agents.js`, `#/agents` and `#/agents/<run>/<n>` (the review of one agent). No side bar row is lit, because the screen has no row yet: it is reached by the address only (and by the top bar's own links inside it). The top bar is the crumb "Agents" (in the review, "Agents › <part title>") and the button "Pull an all-nighter". It reads `GET /api/agents` every 2 seconds and, in the review, `GET /api/agents/<run>/<n>/diff`; it writes through `POST /api/agents/start`, `/api/agents/overnight` and `/api/agents/<run>/<n>/merge`. It shows the parts of the plan with a Start button each, the agents grouped by part (state, plan line, what waits on a person, Decided lines, live output, Review changes and Merge), a run strip, and a settings panel for the run's stop time, cap and optional test command. Everything about it, its states and its routes is in `docs/agents-screen.md`.
 
 ### Two states of the side panel
 
