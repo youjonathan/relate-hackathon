@@ -188,8 +188,8 @@
       if (after && !dropped && status === 'new') end = '<div class="pr-hl"><span class="s12 acc">new</span></div>';
     }
     var to = selected ? '#/product' : '#/product/' + enc(id);
-    return '<div class="' + cls + '" data-go="' + esc(to) + '">' +
-      '<span class="mk ' + mk + '"><i></i></span><span class="nm"' + pad + '>' + esc(o.names[id] || id) + '</span>' +
+    return '<div class="' + cls + '" data-go="' + esc(to) + '"' + pad + '>' +
+      '<span class="mk ' + mk + '"><i></i></span><span class="nm">' + esc(o.names[id] || id) + '</span>' +
       '<span class="who">' + who + '</span><span class="ds">' + esc(cutDesc(desc)) + '</span>' +
       '<span class="end">' + end + '</span></div>';
   }

@@ -7,7 +7,6 @@
 .pr-row{cursor:pointer}
 /* a part's row: its mark, its name, its builder beside it with the program, what it is, its last change */
 .pr-lists .o1,.pr-lists .o1h{display:grid;grid-template-columns:22px 150px 236px minmax(0,1fr) 104px;column-gap:12px;align-items:start}
-.pr-lists .o1.ind{padding-left:0}
 .pr-lists .o1h{align-items:center}
 .pr-lists .o1h .c1{grid-column:1 / span 2;width:auto}
 .pr-lists .o1h .c3{grid-column:3;width:auto}
