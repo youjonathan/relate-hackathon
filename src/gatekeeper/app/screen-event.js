@@ -93,16 +93,17 @@
   // ---- the read view ----
   function readHtml() {
     var a = S.ans, e = a.event, clock = a.clock || {};
-    var h = '<div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">' + esc(e.name) + '</div>';
+    var h = '<div class="ev-row2"><div class="ev-wrap"><div class="ev-col" id="ev-col"><div class="ev-name">' + esc(e.name) + '</div>';
     h += '<div class="ev-dl">' + esc(clock.line || 'No deadline is set.') + '</div>';
-    if (e.deadline_words) h += '<div class="s12 t2 ev-note">The page says: \u201c' + esc(e.deadline_words) + '\u201d' +
-      (e.deadline ? ' (' + esc(e.deadline) + ', which is ' + esc(mine(e.deadline)) + ')' : '') + '.</div>';
-    h += '<div class="s12 t3 ev-note">Made by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(mine(e.at)) : '') + '.</div>';
-    h += '<div class="ev-sec">Where the rules came from</div>';
+    var side = '<div class="ev-sec">Where the rules came from</div>';   // the right column: where the rules came from, then the small print
     (e.sources || []).forEach(function (s) {
-      h += '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' +
+      side += '<div class="ev-src"><span class="tag">' + esc(s.key) + '</span><span class="ev-lt">' +
         (s.address ? esc(s.address) : 'No address given') + ', read on ' + esc(s.read) + '.</span></div>';
     });
+    side += '<div class="ev-sec">About this event</div>';
+    if (e.deadline_words) side += '<div class="s12 t2 ev-note">The page says: \u201c' + esc(e.deadline_words) + '\u201d' +
+      (e.deadline ? ' (' + esc(e.deadline) + ', which is ' + esc(mine(e.deadline)) + ')' : '') + '.</div>';
+    side += '<div class="s12 t3 ev-note">Made by ' + esc(personName(e.signed_by) || 'someone') + (e.at ? ' at ' + esc(mine(e.at)) : '') + '.</div>';
     h += '<div class="ev-sec">Scoring lines <span class="t3">' + esc(plural((a.lines || []).length, 'line', 'lines')) + '</span></div><div class="ev-list">';
     (a.lines || []).forEach(function (l, i) {
       h += '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
@@ -138,7 +139,7 @@
     if (!signer()) h += '<div class="note ev-warn">No one is set to confirm changes on this laptop, so nothing here can be confirmed. <span class="lk ev-link" data-go="#/new">Open New change</span></div>';
     h += '<details class="ev-see"' + (S.seeOpen ? ' open' : '') + '><summary data-ev="see-toggle">What this cannot see</summary><div class="ev-seeb">';
     (a.cannot_see || []).forEach(function (t) { h += '<div class="ev-li"><span class="tk"><i></i></span><span class="ev-lt">' + esc(t) + '</span></div>'; });
-    return h + '</div></details></div></div>';
+    return h + '</div></details></div></div><aside class="ev-side">' + side + '</aside></div>';
   }
 
   function emptyHtml() {

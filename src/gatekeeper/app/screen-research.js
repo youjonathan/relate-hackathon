@@ -37,12 +37,13 @@
     return 'Added by ' + h + '.';
   }
 
-  function sourceHtml(n) {   // the source as a short name and when it was read; the full address, fingerprint and page state sit behind "Show proof"
+  function sourceHtml(n) {   // under "Source": the source as a short name and when it was read, who added it, and "Show proof" (full address, fingerprint, page state)
     var bits = [], name = U.sourceName(n.address, n.sha256);
     if (name) bits.push(esc(name));
     if (n.read) bits.push('read on ' + esc(n.read));
     var line = bits.length ? '<div class="rs-src">' + bits.join('<span class="rs-sep">\u00b7</span>') + '</div>' : '';
-    return line + U.proofHtml('note:' + n.id, U.noteProofRows(n));
+    var by = addedBy(n);
+    return U.foldHtml('src:' + n.id, 'Source', line + U.proofHtml('note:' + n.id, U.noteProofRows(n)) + (by ? '<div class="rs-by s12 t3">' + by + '</div>' : ''));
   }
 
   var STANCES = [['supports', 'Supports'], ['contradicts', 'Contradicts'], ['concerns', 'About']];
@@ -102,7 +103,6 @@
     return '<div class="rs-card' + (hit ? ' rs-hit' : '') + '" id="rs-n-' + esc(n.id) + '" data-note="' + esc(n.id) + '">' +
       '<div class="rs-title">' + esc(n.title) + '</div>' +
       '<div class="rs-sum">' + esc(n.summary) + '</div>' + sourceHtml(n) +
-      '<div class="rs-by s12 t3">' + addedBy(n) + '</div>' +
       localHtml(n) + linksHtml(n) + citedHtml(n) + flagsHtml(n) + '</div>';
   }
 
@@ -143,44 +143,55 @@
     var by = x && x.by ? U.personName(x.by) : '', at = x && x.at ? U.clockTime(x.at) : '';
     return (by ? ' by ' + esc(by) : '') + (at ? (by ? ' at ' : ' at ') + esc(at) : '');
   }
-  function personAnswerHtml(l) {   // a judgment or mixed line: the person's answer, or that it is needed; never a number
-    var j = l.judgment;
-    if (!j) return '<div class="rs-sa rs-need"><span aria-hidden="true">!</span> Your answer is needed</div>';
-    var h = '<div class="rs-sa"><span class="jc-ans"><span aria-hidden="true">' + esc(U.ANSWER_MARK[j.answer] || '') + '</span> ' + esc(U.ANSWER_WORD[j.answer] || j.answer) + '</span>' +
-      (j.words ? '<span class="rs-sw"> “' + esc(j.words) + '”</span>' : '') + '<span class="s12 t3">' + byAt(j) + '</span></div>';
+  function personAnswerHtml(l) {   // a judgment or mixed line's answer, under "How we know": the person's own words and who gave them; never a number
+    var j = l.judgment, h = '';
+    if (!j) return '';
+    h += '<div class="rs-sa">' + (j.words ? '<span class="rs-sw">“' + esc(j.words) + '”</span>' : '') + '<span class="s12 t3">' + byAt(j) + '</span></div>';
     if (l.waiting) h += '<div class="s12 t3 rs-sa">There is newer evidence since this answer.</div>';
     return h;
   }
+  function statusOf(l) {   // the one status the line shows beside its name: the check's whole points, the person's answer, or what is missing
+    var kind = U.judgeKind(l);
+    if (kind === 'checkable') {
+      var c = l.check;
+      if (c && c.given != null) return { text: c.given + ' of ' + l.points, need: false };
+      return { text: c && c.unreadable ? 'Could not be read' : 'Not checked yet', need: false };
+    }
+    var j = l.judgment;
+    if (!j) return { text: 'Your answer', need: true };
+    return { text: (U.ANSWER_MARK[j.answer] || '') + ' ' + (U.ANSWER_WORD[j.answer] || j.answer), need: false, mark: true };
+  }
   function scoreLineHtml(l) {
-    var kind = U.judgeKind(l), h = '<div class="rs-sl"><div class="rs-slh"><span class="rs-sn">' + esc(l.name) + '</span><span class="tag">' + esc(l.points) + ' points</span>' +
-      '<span class="tag">' + esc(U.KIND_WORD[kind]) + '</span></div>';
-    if (l.tagged === false) h += '<div class="s12 t3 rs-sa">No tag was set for this line, so it is treated as a judgment line.</div>';
+    var kind = U.judgeKind(l), st = statusOf(l), h = '<div class="rs-sl"><div class="rs-slh"><span class="rs-sn">' + esc(l.name) + '</span>' +
+      '<span class="rs-status' + (st.need ? ' rs-need' : '') + '">' + (st.mark ? '<span aria-hidden="true">' + esc(st.text.split(' ')[0]) + '</span> ' + esc(st.text.split(' ').slice(1).join(' ')) : esc(st.text)) + '</span></div>';
+    var f = '<div class="s12 t3 rs-sa">' + esc(l.points) + ' points · ' + esc(U.KIND_WORD[kind]) + '</div>';   // what is under "How we know"
+    if (l.tagged === false) f += '<div class="s12 t3 rs-sa">No tag was set for this line, so it is treated as a judgment line.</div>';
     if (kind === 'checkable') {
       var c = l.check;
       if (c && c.given != null) {
         var pf = U.proofHtml('check:' + l.id, [['Proof', c.proof ? (safeLink(c.proof) ? '<a class="lk" href="' + esc(safeLink(c.proof)) + '" target="_blank" rel="noopener noreferrer">' + esc(c.proof) + '</a>' : esc(c.proof)) : ''], ['Check', c.id ? '<span class="pf-mono">' + esc(c.id) + '</span>' : '']]);
-        h += '<div class="rs-sa"><b>' + esc(c.given) + ' of ' + esc(l.points) + '</b><span class="s12 t3 rs-ai">' + aiBy(c) + '</span>' +
+        f += '<div class="rs-sa"><b>' + esc(c.given) + ' of ' + esc(l.points) + '</b><span class="s12 t3 rs-ai">' + aiBy(c) + '</span>' +
           (c.found ? '<div class="t2 rs-fs">Found: ' + esc(c.found) + '</div>' : '') + pf + '</div>';
       } else if (c && c.unreadable) {
-        h += '<div class="rs-sa t2">a check that could not be read</div>';
+        f += '<div class="rs-sa t2">a check that could not be read</div>';
       } else {
-        h += '<div class="rs-sa t2">not checked yet</div>';
+        f += '<div class="rs-sa t2">not checked yet</div>';
       }
     } else {
       if (kind === 'mixed') {
-        var f = l.facts;
-        h += f ? '<div class="rs-sa"><span class="t3">Facts</span> ' + (f.note ? noteLink(f.note, esc(f.title || f.note)) : esc(f.title || '')) +
-          '<span class="s12 t3 rs-ai">' + aiBy(f) + '</span>' +
-          (f.summary ? '<div class="t2 rs-fs">' + esc(f.summary) + '</div>' : '') + '</div>' : '<div class="rs-sa t2">No facts listed yet.</div>';
+        var fa = l.facts;
+        f += fa ? '<div class="rs-sa"><span class="t3">Facts</span> ' + (fa.note ? noteLink(fa.note, esc(fa.title || fa.note)) : esc(fa.title || '')) +
+          '<span class="s12 t3 rs-ai">' + aiBy(fa) + '</span>' +
+          (fa.summary ? '<div class="t2 rs-fs">' + esc(fa.summary) + '</div>' : '') + '</div>' : '<div class="rs-sa t2">No facts listed yet.</div>';
       }
-      h += personAnswerHtml(l);
+      f += personAnswerHtml(l);
     }
-    return h + '</div>';
+    return h + U.foldHtml('know:' + l.id, 'How we know', f) + '</div>';
   }
   function scorecardHtml(a) {
     var sc = scorecard(a);
     if (!sc) return '';
-    var h = '<div class="rs-cp rs-sc" id="rs-sc"><div class="rs-ct">How would we score right now?</div>';
+    var h = '<div class="rs-cp rs-sc" id="rs-sc"><div class="rs-ct">How we would score now</div>';
     sc.lines.forEach(function (l) { if (l && l.id) h += scoreLineHtml(l); });
     if (sc.total && sc.total.given != null) h += '<div class="rs-st"><b>Total ' + esc(sc.total.given) + ' of ' + esc(sc.total.points) + '</b></div>';
     return h + '</div>';
@@ -192,11 +203,12 @@
     var shown = asked.filter(function (l) { return l.waiting || S.jc.st.done[l.id] || S.jc.st.reopen[l.id]; });
     return waiting.length || shown.length ? { waiting: waiting.length, shown: shown } : null;
   }
-  function turnHtml(a) {
+  function turnHtml(a) {   // the screen's lead: how many questions wait, then the cards, on the page itself (no panel)
     var t = turnLines(a);
     if (!t) return '';
-    return '<div class="rs-cp rs-turn" id="rs-turn"><div class="rs-ct">' + (t.waiting ? 'Your turn: ' + esc(U.plural(t.waiting, 'question', 'questions')) : 'Your turn: all answered') + '</div>' +
-      '<div class="rs-cs s12 t2">The crew gathered the evidence. Whether it is actually useful or creative is yours to say; your answer is confirmed as yours.</div>' +
+    return '<div class="rs-turn" id="rs-turn"><div class="rs-kicker">Your turn</div><h1 class="rs-h1">' +
+      (t.waiting ? esc(U.plural(t.waiting, 'question waits', 'questions wait')) + ' for the team' : 'All questions answered') + '</h1>' +
+      '<p class="rs-sub">The crew gathered the evidence. Whether the entry is actually useful or creative is yours to say, in your own words.</p>' +
       S.jc.cards(t.shown) + '</div>';
   }
 
@@ -286,7 +298,8 @@
     h += 'Written' + (at ? ' at ' + esc(at) : '') + '. It stopped on: ' + esc(rep.stopped_by || 'unknown') + '. ' + esc(U.plural(run.notes || 0, 'note', 'notes')) + ' found.</div>';
     var lines = String(rep.text == null ? '' : rep.text).split('\n'), runner = [], told = [];   // the runner's own counts sit behind "Show proof"
     lines.forEach(function (t) { (/^Checked by the runner/.test(t) ? runner : told).push(t); });
-    h += '<div class="rs-rt">' + esc(told.join('\n').trim()) + '</div>' + U.proofHtml('report:' + rep.id, runner.length ? [['Runner', esc(runner.join(' '))]] : []);
+    var whole = told.join('\n').trim();   // a long report shows its first lines and the rest under "Whole report"
+    h += '<div class="rs-rt' + (whole.length > 280 ? ' rs-rtcut' : '') + '">' + esc(whole) + '</div>' + (whole.length > 280 ? U.foldHtml('report-all:' + rep.id, 'Whole report', '<div class="rs-rt">' + esc(whole) + '</div>') : '') + U.proofHtml('report:' + rep.id, runner.length ? [['Runner', esc(runner.join(' '))]] : []);
     var sug = rep.suggestions || [];
     if (sug.length) {
       h += '<div class="rs-cs t2">Suggested changes. A person checks each one and confirms it.</div>';
@@ -401,31 +414,37 @@
       .then(function () { if (S) { c.busy = false; App.redraw(); } });
   }
 
+  function notesHtml(a, open) {   // the research notes as rows: a title, two lines of summary, "Source" folded, what each is about
+    var notes = a.notes || [];
+    if (!notes.length) return emptyHtml(a);
+    var h = '<div class="rs-h2">Research notes <span class="rs-n">' + notes.length + '</span></div><div class="s12 t3 rs-note">' +
+      esc(U.plural(notes.length, 'note', 'notes')) + ', newest first.</div><div class="rs-list">';
+    var tied = notes.filter(function (n) { return (n.links || []).length; });
+    var loose = notes.filter(function (n) { return !(n.links || []).length; });
+    tied.forEach(function (n) { h += cardHtml(n, open === n.id); });
+    h += '</div>';
+    if (loose.length) {   // notes that link to nothing: their own group, after the others
+      h += '<div class="rs-loose" id="rs-loose"><div class="rs-loosehead">Not linked to the plan</div>' +
+        '<div class="s12 t3 rs-note">Saved for the team but not tied to a part, a scoring line or a change.</div><div class="rs-list">';
+      loose.forEach(function (n) { h += cardHtml(n, open === n.id); });
+      h += '</div></div>';
+    }
+    return h;
+  }
+
+  // the screen is Product's grid: a main column (the questions, then the notes) and a right column that supports it
   function html(ctx) {
     var a = S.ans;
     if (!a) return '<div class="rs-wrap"></div>';
-    var h = '<div class="rs-wrap" id="rs-wrap"><div class="rs-col"><div class="rs-name">Research</div>' +
-      scorecardHtml(a) + turnHtml(a) + '<div id="rs-crew">' + crewHtml(a) + '</div>';
+    var side = scorecardHtml(a) + '<div id="rs-crew">' + crewHtml(a) + '</div>';
+    var main = turnHtml(a);
     if (a.kinds === false) {
-      h += '<div class="rs-plain">This copy\u2019s kinds have no research notes yet. Run ./start: it offers the newer kinds file.</div>';
-      return h + '</div></div>';
+      main += '<div class="rs-plain">This copy’s kinds have no research notes yet. Run ./start: it offers the newer kinds file.</div>';
+    } else {
+      main += notesHtml(a, ctx && ctx.params && ctx.params[0] ? ctx.params[0] : null) + seeHtml(a.queries);
     }
-    var notes = a.notes || [], open = ctx && ctx.params && ctx.params[0] ? ctx.params[0] : null;
-    if (!notes.length) h += emptyHtml(a);
-    else {
-      h += '<div class="s12 t3 rs-note">' + esc(U.plural(notes.length, 'note', 'notes')) + ', newest first.</div><div class="rs-list">';
-      var tied = notes.filter(function (n) { return (n.links || []).length; });
-      var loose = notes.filter(function (n) { return !(n.links || []).length; });
-      tied.forEach(function (n) { h += cardHtml(n, open === n.id); });
-      h += '</div>';
-      if (loose.length) {   // notes that link to nothing: their own group, after the others
-        h += '<div class="rs-loose" id="rs-loose"><div class="rs-loosehead">Not linked to the plan</div>' +
-          '<div class="s12 t3 rs-note">Saved for the team but not tied to a part, a scoring line or a change.</div><div class="rs-list">';
-        loose.forEach(function (n) { h += cardHtml(n, open === n.id); });
-        h += '</div></div>';
-      }
-    }
-    return h + seeHtml(a.queries) + '</div></div>';
+    return '<div class="rs-wrap" id="rs-wrap"><div class="rs-main" id="rs-main"><div class="rs-inner">' + main + '</div></div>' +
+      '<aside class="rs-side" id="rs-side">' + side + '</aside></div>';
   }
 
   function toNote(ctx) {   // a link with a note's id scrolls to that note once
@@ -465,7 +484,7 @@
     topbar: function () { return '<div class="crumb"><span>Research</span></div><span class="grow"></span>' + U.topRight('Search'); },
     mount: function (el, ctx) {
       S = fresh();
-      S.jc = App.judgeCards({ lines: function () { var sc = S && scorecard(S.ans); return sc ? sc.lines : []; }, redraw: App.redraw, refresh: refreshNow });
+      S.jc = App.judgeCards({ lines: function () { var sc = S && scorecard(S.ans); return sc ? sc.lines : []; }, redraw: App.redraw, refresh: refreshNow, fold: true });
       var mine = S;
       S.watch = App.watch('/api/research', EVERY_MS, function (json) { if (S === mine) S.ans = json; });
       S.ans = S.watch.last();
@@ -476,13 +495,15 @@
       if (!S) return;
       var out = html(ctx);
       if (el._html !== out) {
-        var box = el.querySelector ? el.querySelector('.rs-wrap') : null, scroll = box ? box.scrollTop : 0;
+        var cols = ['.rs-main', '.rs-side'], scrolls = cols.map(function (c) { var b = el.querySelector ? el.querySelector(c) : null; return b ? b.scrollTop : 0; });
         var act = typeof document !== 'undefined' ? document.activeElement : null;
         var key = act && act.getAttribute ? act.getAttribute('data-rf') : null, s0, s1;
         if (key != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
         App.keepJudgeFocus(el, function () { U.setHtml(el, out); });
-        var again = el.querySelector ? el.querySelector('.rs-wrap') : null;
-        if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
+        cols.forEach(function (c, i) {   // a redraw keeps each column's scroll position
+          var again = el.querySelector ? el.querySelector(c) : null;
+          if (again && scrolls[i]) again.scrollTop = scrolls[i];
+        });
         if (key != null && el.querySelector) {
           var inp = el.querySelector('[data-rf="' + key + '"]');
           if (inp) { inp.focus(); try { inp.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }

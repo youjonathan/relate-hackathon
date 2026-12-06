@@ -3,8 +3,9 @@
 `#/event`, the first row of the side bar (above Product: the event is the top of the record). It shows the hackathon's event and lets a person set or correct it, and mark what answers what, signing each with their passkey. The code is `src/gatekeeper/app/screen-event.js` and `screen-event.css` (class prefix `ev-`); it reads `GET /api/event` (`docs/event-check.md`) and `GET /api/assistant`, writes through `POST /api/event/suggest` (answered at once; the screen asks `GET /api/event/suggest/<id>` every 1.5 seconds until the suggestion is written), `/api/event/drafts` and `/api/answers/drafts` (`docs/app-writes.md`), and signs with `App.signDraft`, as the Demo screen does. Every line it shows from the page or the graph is set as text, never as markup.
 
 ## Read view
-- The event's name, the deadline line from the server (`clock.line`, with the hours left), the page's own deadline words and the same moment in the person's own time zone, who signed it and when.
-- Where the rules came from: each source's key, address and the date it was read.
+- The read view is Product's grid: the content starts 49 px in from the panel's edge and runs up to 760 px, with no centring, and a right column 340 px wide with a line on its left holds the small print.
+- The event's name and the deadline line from the server (`clock.line`, with the hours left).
+- In the right column, "Where the rules came from": each source's key, address and the date it was read; then "About this event": the page's own deadline words and the same moment in the person's own time zone, who made it and when.
 - The scoring lines in the event's order, each with its points, its words and what answers it: the parts that answer it, or "Nothing answers it." A mark that does not count is listed with the server's reason. Any UTC time inside the server's reason (when a part was cut) is shown in the person's own time zone, like the signing time (`11 Dec 2026, 18:00 (UTC-8)`); the server's own text, which `./try` prints, is unchanged.
 - The required submission items in order, each with the demo steps that show it and each step's state, or "Nothing in the record shows it yet."
 - "What this cannot see" (the server's `cannot_see` lines).

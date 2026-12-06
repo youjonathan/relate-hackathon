@@ -1,15 +1,25 @@
 /* The Research screen: only rs- names and the design's own classes (docs/app-screens.md). */
-.rs-wrap{flex:1;min-height:0;overflow-y:auto;display:flex;justify-content:center;padding:32px 24px 24px}
-.rs-col{width:100%;max-width:800px;min-width:0;display:flex;flex-direction:column;align-self:flex-start}
-.rs-col>*{flex:none}
-.rs-name{font:800 20px/26px var(--font-heading);letter-spacing:-.012em}
+/* Product's grid: the main column starts 49 px in and runs up to 760 px; a 340 px right column with a line on its left supports it */
+.rs-wrap{flex:1;min-height:0;display:flex;align-items:stretch;overflow:hidden}
+.rs-main{flex:1;min-width:0;overflow-y:auto;padding:40px 49px 32px}
+.rs-inner{max-width:760px;display:flex;flex-direction:column}
+.rs-inner>*{flex:none}
+.rs-side{width:340px;flex:none;border-left:1px solid var(--line);padding:28px 20px 24px;overflow-y:auto;display:flex;flex-direction:column;gap:28px}
+.rs-side>*{flex:none}
+.rs-kicker{font:700 12px/16px var(--font-text);color:var(--attn)}
+.rs-h1{margin-top:4px;font:800 26px/32px var(--font-heading);letter-spacing:-.01em;color:var(--text)}
+.rs-sub{margin-top:8px;max-width:620px;line-height:20px;color:var(--text2)}
+.rs-turn{display:flex;flex-direction:column}
+.rs-h2{margin-top:40px;font:800 17px/22px var(--font-heading);color:var(--text);display:flex;gap:8px;align-items:baseline}
+.rs-turn+.rs-h2{margin-top:40px}
+.rs-n{font:400 13px/18px var(--font-text);color:var(--text3)}
 .rs-note{margin-top:6px}
 .rs-plain{margin-top:12px;color:var(--text2);text-wrap:pretty}
-.rs-list{margin-top:12px;display:flex;flex-direction:column;gap:12px}
-.rs-card{border:1px solid var(--line);border-radius:6px;background:var(--raised);padding:12px 16px;min-width:0;display:flex;flex-direction:column;gap:6px}
-.rs-card.rs-hit{border-color:var(--accent)}
+.rs-list{margin-top:10px;display:flex;flex-direction:column}
+.rs-card{border-top:1px solid var(--line);padding:14px 0;min-width:0;display:flex;flex-direction:column;gap:4px}
+.rs-card.rs-hit{box-shadow:inset 2px 0 0 var(--accent);padding-left:12px}
 .rs-title{font:700 14px/20px var(--font-text);overflow-wrap:anywhere}
-.rs-sum{color:var(--text);overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
+.rs-sum{color:var(--text2);font-size:13px;overflow-wrap:anywhere;text-wrap:pretty;line-height:19px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .rs-src{display:flex;flex-wrap:wrap;gap:0 6px;font-size:12px;line-height:16px;color:var(--text2);overflow-wrap:anywhere;min-width:0}
 .rs-src a{overflow-wrap:anywhere}
 .rs-sep{color:var(--text3)}
@@ -25,20 +35,20 @@
 .rs-go{cursor:pointer}
 .rs-flag{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:16px;color:var(--attn);overflow-wrap:anywhere;text-wrap:pretty}
 .rs-flag .dot{margin-top:3px;flex:none}
-.rs-see{margin-top:24px;color:var(--text2)}
+.rs-see{margin-top:28px;color:var(--text2)}
 .rs-see>summary{cursor:pointer;font-size:12px;line-height:16px;color:var(--text2)}
 .rs-seeb{margin-top:8px;display:flex;flex-direction:column;gap:6px;font-size:12px}
 .rs-qn{color:var(--text);font-weight:600}
 .rs-code{font:12px/16px ui-monospace,Menlo,monospace;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:6px 8px;
   white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:240px;overflow-y:auto;text-align:left;align-self:stretch}
-.rs-col .emptyst{margin-top:48px;max-width:520px;align-self:center}
+.rs-inner .emptyst{margin-top:48px;max-width:520px}
 [data-rs]{cursor:pointer}
 .rs-cword,.rs-contra .rs-kind{color:var(--attn)}
 .rs-contra .rs-chip{border-color:var(--attn)}
 #rs-crew:empty{display:none}
 /* the crew panel */
-.rs-cp{margin-top:16px;border:1px solid var(--line);border-radius:6px;background:var(--raised);padding:12px 16px;min-width:0;display:flex;flex-direction:column;gap:8px}
-.rs-ct{font:700 14px/20px var(--font-text)}
+.rs-cp{min-width:0;display:flex;flex-direction:column;gap:8px}
+.rs-ct{font:800 15px/20px var(--font-heading);color:var(--text)}
 .rs-cs{text-wrap:pretty;overflow-wrap:anywhere}
 .rs-cstats{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;line-height:16px;color:var(--text)}
 .rs-jobs{display:flex;flex-direction:column;gap:8px}
@@ -56,29 +66,33 @@
 .rs-rules{display:flex;flex-wrap:wrap;gap:8px 12px}
 .rs-rules label{display:flex;flex-direction:column;gap:2px}
 .rs-in{width:110px;font:inherit;font-size:13px;color:var(--text);background:var(--bg);border:1px solid var(--line2);border-radius:4px;padding:4px 6px}
-.rs-ask{border:1px solid var(--line2);border-radius:4px;padding:8px 10px;font-size:13px;line-height:18px;text-wrap:pretty;overflow-wrap:anywhere}
+.rs-ask{border-top:1px solid var(--line);padding-top:10px;font-size:13px;line-height:18px;text-wrap:pretty;overflow-wrap:anywhere}
 .rs-cb{gap:8px}
 .rs-cwarn{color:var(--attn)}
 .rs-cfoot{margin-top:8px}
-.rs-rt{white-space:pre-wrap;overflow-wrap:anywhere;line-height:20px;color:var(--text)}
+.rs-rt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:19px;color:var(--text2)}
+.rs-rtcut{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .rs-sg{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .rs-sgs{font-weight:700;line-height:20px;overflow-wrap:anywhere}
 .rs-sgr{overflow-wrap:anywhere;text-wrap:pretty}
 /* the scorecard */
-.rs-sl{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:4px;min-width:0}
-.rs-slh{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
-.rs-sn{font-weight:700;overflow-wrap:anywhere}
+.rs-sl{border-top:1px solid var(--line);padding:10px 0;display:flex;flex-direction:column;gap:4px;min-width:0}
+.rs-slh{display:flex;align-items:baseline;gap:6px}
+.rs-sn{flex:1;min-width:0;font:600 13px/18px var(--font-text);overflow-wrap:anywhere}
+.rs-status{flex:none;font:700 13px/18px var(--font-text);color:var(--text)}
 .rs-sa{overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
 .rs-sw{color:var(--text)}
-.rs-fs{font-size:12px;line-height:16px;overflow-wrap:anywhere}
+.rs-fs{font-size:12px;line-height:17px;overflow-wrap:anywhere}
+.fold-b .rs-sa{font-size:12px;line-height:17px;color:var(--text2);margin-top:6px}
 .rs-need{color:var(--attn)}
-.rs-st{border-top:1px solid var(--line);padding-top:8px}
+.rs-st{border-top:1px solid var(--line2);padding-top:10px;font-size:13px}
 /* the judgment cards, shared by Research, New change and the Event screen */
-.jc-sec{margin-top:16px;border:1px solid var(--line);border-radius:6px;background:var(--raised);padding:12px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
-.jc-card{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.jc-sec{margin-top:16px;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0}
+.jc-card{border-top:1px solid var(--line);padding:20px 0 22px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.rs-turn>.jc-card:first-of-type{margin-top:20px}
 .jc-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .jc-n{font:700 14px/20px var(--font-text);overflow-wrap:anywhere}
-.jc-words{border-left:2px solid var(--line2);padding-left:12px;color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
+.jc-words{color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty;line-height:19px;font-size:13px}
 .jc-eg{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px;line-height:16px;min-width:0}
 .jc-egn{flex:none;width:92px;color:var(--text3);font-weight:600}
 .jc-egl{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
@@ -86,6 +100,7 @@
 .jc-et{color:var(--accent);overflow-wrap:anywhere}
 .jc-es{overflow-wrap:anywhere}
 .jc-q{font-weight:700;line-height:20px;overflow-wrap:anywhere}
+.rs-turn .jc-q{font:700 18px/25px var(--font-text);max-width:700px}
 .jc-picks{display:flex;gap:6px}
 .jc-pick{cursor:pointer}
 .jc-pick.on{border-color:var(--accent);background:var(--accentbg)}
@@ -112,3 +127,12 @@
 .pf-row{display:flex;flex-wrap:wrap;gap:0 8px;min-width:0}
 .pf-mono{font-family:ui-monospace,Menlo,monospace}
 .jc-evw{display:flex;flex-direction:column;gap:2px;min-width:0}
+
+/* a fold: one closed line that opens its details under it (App.util.foldHtml); the proof inside keeps its own button */
+.fold>summary{cursor:pointer;font-size:12px;line-height:16px;color:var(--light);list-style:none;display:inline-flex;align-items:center;gap:6px}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin-right:2px}
+.fold[open]>summary::before{transform:rotate(45deg)}
+.fold>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+.fold-b{margin-top:8px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.fold-b .rs-src,.fold-b .rs-by{margin:0}

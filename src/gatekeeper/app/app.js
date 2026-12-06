@@ -405,6 +405,28 @@
     return true;
   }
 
+  // ---- folds (shared: Research, a change's "Based on"; docs/app-screens.md) ----
+  // A fold is a closed line ("Evidence", "Source", "How we know") that opens its details under it. The open ones are kept
+  // here by key, so a redraw keeps them open; the proof inside a fold still sits behind its own "Show proof" button.
+  var foldOpen = {};
+  function foldHtml(key, label, inner) {   // '' when there is nothing inside
+    if (inner == null || inner === '') return '';
+    var on = !!foldOpen[key];
+    return '<details class="fold"' + (on ? ' open' : '') + '><summary data-fold="' + esc(key) + '">' + label + '</summary><div class="fold-b">' + inner + '</div></details>';
+  }
+  function toggleFold(e) {   // true when the press was a fold's line; the open state flips and the screen is drawn again
+    var n = e && e.target && e.target.closest ? e.target.closest('[data-fold]') : null;
+    if (!n) return false;
+    if (e.preventDefault) e.preventDefault();   // the details element does not toggle itself: the state is drawn
+    var key = n.getAttribute('data-fold');
+    foldOpen[key] = !foldOpen[key];
+    redraw();
+    var root = document.getElementById ? document.getElementById('root') : null;
+    var all = root && root.querySelectorAll ? root.querySelectorAll('[data-fold]') : [];
+    for (var i = 0; i < all.length; i++) { if (all[i].getAttribute('data-fold') === key) { if (all[i].focus) all[i].focus(); break; } }
+    return true;
+  }
+
   // ---- the judgment cards (shared: Research, New change's review, the Event screen; docs/app-screens.md) ----
   // One card asks a person one question about one scoring line the AI may not score: the line in the contest's own
   // words, the evidence, Yes / No / Unsure, their own words, and Confirm, which drafts the judgment and signs it by the
@@ -441,10 +463,11 @@
     function ready(l) { return !!st.pick[l.id] && oneLine(st.words[l.id]).trim() !== ''; }
     function question(l) { var q = l.question || (l.card && l.card.question); return q ? String(q) : 'Is this actually ' + String(l.name || 'good').toLowerCase() + '?'; }
     function evidenceHtml(l) {
-      var h = '';
+      var h = '', counts = [];
       EVIDENCE_GROUPS.forEach(function (g) {
         var list = ((l.evidence || {})[g[0]]) || [];
         if (!list.length) return;
+        counts.push(g[1] + ' ' + list.length);
         h += '<div class="jc-eg"><span class="jc-egn">' + g[1] + '</span><span class="jc-egl">';
         list.forEach(function (n) {   // an item's source details, when the answer has any, sit behind its "Show proof" button
           var src = sourceName(n.address, n.sha256), pf = proofHtml('ev:' + l.id + ':' + n.id, noteProofRows(n).slice(0, 3));
@@ -453,7 +476,8 @@
         });
         h += '</span></div>';
       });
-      return h || '<div class="jc-eg t3">No notes yet on this line.</div>';
+      if (!h) return '<div class="jc-eg t3">No notes yet on this line.</div>';
+      return o.fold ? foldHtml('evd:' + l.id, 'Evidence: ' + esc(counts.join(' \u00b7 ')), h) : h;   // `fold`: the evidence sits behind "Evidence"
     }
     function head(l) {
       return '<div class="jc-h"><span class="jc-n">' + esc(l.name) + '</span><span class="tag">' + esc(l.points) + ' points</span><span class="tag">' + esc(KIND_WORD[judgeKind(l)]) + '</span></div>';
@@ -651,6 +675,7 @@
     ['sb', 'tb', 'qp', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
     if (window.Sky) window.Sky.mount();   // the sky behind the app, its clock and its switch
     root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
+      if (toggleFold(e)) return;
       if (toggleProof(e)) return;   // a "Show proof" button sits inside cards that are links: it opens its proof and goes nowhere
       var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
       if (n) go(n.getAttribute('data-go'));
@@ -799,7 +824,7 @@
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
-      topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
+      topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, foldHtml: foldHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }
   };
 

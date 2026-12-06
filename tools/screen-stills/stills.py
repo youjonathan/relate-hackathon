@@ -37,6 +37,7 @@ PACE_AFTER = "instant until 11:01:30, 1x until 11:02:48, 0.0001x"
 PACE_BEFORE = "instant until 11:01:30, 0.0001x"
 PACE_ALL = "instant"
 DEMO_CLOCK = "datetime(2026, 11, 28, 11, 30, tzinfo=timezone.utc)"   # the example's clock for the Demo screen (as ./try reads it)
+RESEARCH_CLOCK = "datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)"   # the research stills' clock: 8 hours before the example event's deadline (2026-12-12T02:00Z)
 SESSION = "demo/sessions/example"
 MOMENT = datetime.timedelta(hours=11, minutes=2, seconds=48)   # session time of the pictures, UTC
 LIMIT = 90         # seconds any single wait may take
@@ -254,7 +255,7 @@ def run(args):
     os.makedirs(out, exist_ok=True)
     errors = []
     names = ["product", "product-part", "change", "helpers", "graph", "notes", "new", "product-before", "demo", "event", "product-event", "newchange-breaks",
-             "research", "research-card", "change-based-on", "event-write-up"]
+             "research", "research-card", "change-based-on", "event-write-up", "research-open", "new-research", "notes-research", "event-research"]
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         exe, why = pick_browser(pw, args.browser)
@@ -367,7 +368,7 @@ def run(args):
             server3.wait(timeout=20)
             server4 = start("research page server on port %d (RELATE_SWITCHES_ON=research)" % port4,
                             ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
-                                   "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % DEMO_CLOCK,
+                                   "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % RESEARCH_CLOCK,
                              os.path.join(folder3, "maya"), "--port", str(port4), "--person", "maya"],
                             log_path=os.path.join(folder3, "pageserver-research.log"),
                             extra_env={"RELATE_SWITCHES_ON": "research", "HOME": iso_home, "RELATE_NO_BROWSER": "1"})
@@ -400,6 +401,18 @@ def run(args):
             page.evaluate("() => document.getElementById('ev-write').scrollIntoView({block: 'start'})")
             nap(0.4)
             page.screenshot(path=os.path.join(out, "event-write-up.png"))
+            # the redesigned screens (8 hours left, research switch on): Research with its first evidence and a "How we know" opened, then New change, Notes and Event
+            take(page, out, "research-open", "#/research", {"sel": ["#rs-sc", ".rs-sc .rs-ct", "#rs-crew", ".jc-card"]}, port4, errors)
+            page.evaluate("() => { const e = document.querySelector('.jc-card .fold > summary'); if (e) e.click(); }")
+            settled(page, {"sel": [".jc-card .fold[open]"]}, "research (first evidence open)")
+            page.evaluate("() => { const k = document.querySelectorAll('.rs-sl .fold > summary'); if (k[1]) k[1].click(); }")
+            settled(page, {"sel": [".rs-sl .fold[open]"]}, "research (a How we know open)")
+            page.evaluate("() => { const m = document.querySelector('.rs-main'); if (m) m.scrollTop = 0; }")
+            nap(0.4)
+            page.screenshot(path=os.path.join(out, "research-open.png"))
+            take(page, out, "new-research", "#/new", {"sel": [".nw-side", ".nw-r .srow"]}, port4, errors)
+            take(page, out, "notes-research", "#/notes", {"sel": [".nt-col", ".asst"]}, port4, errors)
+            take(page, out, "event-research", "#/event", {"sel": [".ev-row[data-line]", ".ev-side"]}, port4, errors)
             context.close()
         finally:
             browser.close()

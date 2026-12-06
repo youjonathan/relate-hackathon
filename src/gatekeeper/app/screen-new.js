@@ -238,7 +238,7 @@
   function basedPicker() {
     var notes = researchNotes();
     if (!notes.length) return '';
-    var h = '<div class="hd" style="height:28px">Based on<span class="n">' + basedIds().length + '</span></div>' +
+    var h = '<div class="hd nw-sh">Based on<span class="n">' + basedIds().length + '</span></div>' +
       '<div class="note nw-bnote">Tick the research notes this change rests on. The change cites them.</div>';
     notes.forEach(function (n) {
       var on = !!S.based[n.id];
@@ -415,8 +415,8 @@
     var m = model(ctx);
     if (!m.ready) return '<div class="nw-wrap"></div>';
     var idea = m.first ? (nonEmpty(S.name) ? S.name.trim() : '') : m.ver.idea;
-    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
-    h += passkeyFirst(ctx) + crewLines() + judgmentLines();
+    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r nw-main"><div class="np-h hd">New change<span class="tag">Draft</span></div>';
+    h += crewLines() + judgmentLines();
     if (m.first) {
       h += '<div class="pbec"><div class="hd" style="height:24px">Name</div><div class="now nw-edit">' + field('name', S.name, '', 'input') + pencil() + '</div></div>';
     }
@@ -434,9 +434,10 @@
       if (kept.length) h += '<div class="srow"><span class="mk stays"><i></i></span><span class="t2">Kept: ' + esc(kept.join(', ')) + '</span></div>';
     }
     h += '<div class="srow"><span class="btn sm ghost" data-nw="add">' + U.ico(U.ICON.plus) + 'Add a part</span></div>';
-    h += basedPicker();
-    h += '<div class="gapv"></div></div></div>';
-    h += '<div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
+    h += '<div class="gapv"></div></div>';
+    var side = passkeyFirst(ctx) + basedPicker();   // the right column holds what supports the change: the passkey prompt, then "Based on"
+    if (side) h += '<aside class="nw-side">' + side + '</aside>';
+    h += '</div><div class="np-f">' + footText({ text: counts(m) }) + '<span class="grow"></span>' + signingAs(ctx) +
       '<span class="btn pri' + (S.busy ? ' off' : '') + '" data-nw="review">' + (S.busy ? SPIN : '') + 'Review and confirm<kbd>⌘</kbd><kbd>↵</kbd></span></div></div>';
     return h;
   }
@@ -587,7 +588,7 @@
         (idea ? ' of ' + idea : '') + '. A newer one has been confirmed since. What you pasted is kept.', sgWays(m)), offFoot(ctx));
     }
     var X = numbering(m, lines), t = sgTotals(m);
-    var h = sgHead() + passkeyFirst(ctx) + fieldBlocks(m, m.ver.idea);
+    var pk = passkeyFirst(ctx), h = sgHead() + pk + (pk ? '<div class="gapv"></div>' : '') + fieldBlocks(m, m.ver.idea);
     h += '<div class="hd" style="height:28px">What should change<span class="n">' + t.rows + '</span><span class="grow"></span>' +
       '<span class="btn sm" data-nw="sg-all">' + CHECK + 'Accept all</span></div>';
     m.top.forEach(function (id) { h += sgPartRows(m, id, 0, id, !!S.drops[id], X); });
@@ -800,7 +801,7 @@
 
     var ai = aiMarks(st), nAi = Object.keys(ai).length;
     function mk(key) { return ai[key] ? aiMark() : ''; }
-    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r"><div class="np-h hd">You are about to confirm</div>';
+    var h = '<div class="nw-wrap"><div class="np"><div class="np-r nw-r nw-main"><div class="np-h hd">You are about to confirm</div>';
     if (nAi) h += '<div class="note nw-bnote nw-aihead">' + nAi + (nAi === 1 ? ' line was' : ' lines were') + ' written by the AI and not changed: read ' + (nAi === 1 ? 'it' : 'them') + ' before you confirm.</div>';
     h += '<div class="field" style="padding-top:0;padding-bottom:6px">' + esc(st.sentence) + mk('sentence') + '</div>';
     if (st.idea_title) h += '<div class="s12 t2" style="margin-bottom:6px"><span class="t3">Name</span> ' + esc(st.idea_title) + '</div>';
@@ -867,7 +868,7 @@
     if (a.state === 'admitted') {
       return S.admittedNow ? '<div class="acts nw-adm"><span class="dot go"></span><span class="s12 t2">Your passkey is admitted. Write the change below and confirm it.</span></div>' : '';
     }
-    var p = S.pk || {}, h = '<div class="box nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
+    var p = S.pk || {}, h = '<div class="nw-pk nw-pk1"><div class="lbl">Make a passkey for this laptop</div><div class="nw-pkbody">';
     // with a fingerprint to show, the why sits under the compare line and is the same size as it (s12)
     var withFp = a.state === 'waiting' && p.mine && p.mine.fingerprint;
     var intro = '<div class="' + (withFp ? 's12 t2' : 't2') + '">Changes on this laptop are confirmed with your passkey. You unlock it with your fingerprint, device password or PIN.</div>';
@@ -895,11 +896,11 @@
         h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
       }
     } else {
-      if (a.slip_origin) h += '<div class="s12 t2">Your admitted passkey is for ' + esc(a.slip_origin) + ', not this page, so it cannot confirm here. Make one on this page.</div>';
+      if (a.slip_origin) h += '<div class="s12 t2">The passkey you were admitted with was made for a different address than the one this page is opened from, so it cannot confirm changes here. Make a new passkey on this page.</div>';
       h += '<span class="btn sm' + (p.working ? ' off' : '') + '" data-nw="pk-make">' + (p.working ? SPIN : '') + 'Make a passkey</span>';
     }
     if (p.error) h += '<div class="note nw-warn">' + esc(p.error) + '</div>';
-    return h + '</div></div><div class="gapv"></div>';
+    return h + '</div></div>';
   }
   function sameFp(x, y) { return String(x).replace(/\s+/g, '').toLowerCase() === String(y).replace(/\s+/g, '').toLowerCase(); }
   // the fingerprint of a public key, worked out here as passkeys.key_fingerprint does: the first 16 hex characters of the
