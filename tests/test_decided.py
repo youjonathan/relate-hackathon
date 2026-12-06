@@ -561,3 +561,107 @@ def test_a_project_that_has_the_say_back_sentence_is_offered_only_the_decided_on
     assert (other / "CLAUDE.md").read_text() == start_mod.SAY_BACK_SENTENCE + "\n\n" + start_mod.DECIDED_SENTENCE + "\n"
     assert state == {"say_back_sentence": "added", "decided_sentence": "added"}
     assert "decide command" in start_mod.DECIDED_SENTENCE
+
+
+# ---- writing from code ---------------------------------------------------------------------
+
+def rec(world, *args, **kw):
+    return decided.record(world.laptop, *args, **kw)
+
+
+def talkbox(world):
+    """An Agent that is no session (no Session record), the way the talk box adds its own."""
+    agent = "agent-laptop-talkbox"
+    out = hooks.client.call(world.laptop, {"op": "submit", "request": {
+        "action": "add_item", "kind": "Agent", "item_id": agent, "fields": {"name": "talk box", "tool": "talk box"}}})
+    assert out["ok"] and out["outcome"]["outcome"] == "accepted", out
+    return agent
+
+
+def test_record_writes_the_same_line_and_id_as_the_command(world, ups):
+    with_task(world, ups)
+    work = rows(world, "MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work) RETURN w.id AS id", a=agent_id(world))[0]["id"]
+    said = rec(world, agent_id(world), "Used SQLite", "One file, no server to run", "Postgres", work_id=work)
+    assert said == 'Recorded the choice: "Used SQLite" because "One file, no server to run", over "Postgres" (3 of 3 steps accepted)'
+    [row] = items(world)
+    assert row["id"] == hooks.decided_item_id("laptop", agent_id(world), "choice", "Used SQLite", "One file, no server to run", "Postgres")
+    assert links(world) == [{"id": row["id"], "work": work}]
+    done = decide(world)   # the command, same line: the same item
+    assert done.returncode == 0 and "already recorded" in done.stdout and len(items(world)) == 1
+
+
+def test_the_command_and_record_agree_on_a_fresh_line(world, ups):
+    with_task(world, ups)
+    by_command = decide(world, "Kept it short", "Fewer words", "A long one")
+    assert by_command.stdout.strip() == 'Recorded the choice: "Kept it short" because "Fewer words", over "A long one" (3 of 3 steps accepted)'
+    said = rec(world, agent_id(world), " Kept   it short", "Fewer words", "A long one")
+    assert said == ("This choice is already recorded for this helper; it stays as it was (nothing new was recorded).")
+    assert len(items(world)) == 1
+
+
+def test_record_twice_is_one_line_and_left_out_is_another(world, ups):
+    started(world, ups)
+    assert rec(world, agent_id(world), "A", "B").startswith("Recorded the choice")
+    assert rec(world, agent_id(world), " A ", "B") == ("This choice is already recorded for this helper; it stays as it was "
+                                                       "(nothing new was recorded).")
+    assert rec(world, agent_id(world), "A", "B", left_out=True).startswith("Recorded what was left out")
+    assert len(items(world)) == 2
+
+
+def test_record_for_an_agent_that_is_no_session_and_with_no_task(world, ups):
+    started(world, ups)
+    agent = talkbox(world)
+    said = rec(world, agent, "Answered in the box", "One line was asked")
+    assert said.endswith("(2 of 2 steps accepted)")
+    [row] = items(world)
+    assert row["id"] == hooks.decided_item_id("laptop", agent, "choice", "Answered in the box", "One line was asked", "")
+    assert rows(world, "MATCH (a:Agent {id: $a})-[:DECIDED]->(d:Decided) RETURN d.id AS id", a=agent) == [{"id": row["id"]}]
+
+
+def test_the_same_line_under_a_later_task_is_linked_now(world, ups):
+    started(world, ups)
+    agent = talkbox(world)
+    work = f"work-laptop-{'0' * 8}"
+    hooks.client.call(world.laptop, {"op": "submit", "request": {
+        "action": "add_item", "kind": "Work", "item_id": work, "fields": {"title": "a task"}}})
+    rec(world, agent, "A", "B")
+    said = rec(world, agent, "A", "B", work_id=work)
+    assert said == "This choice is already recorded for this helper; it is now also linked to its current task."
+
+
+@pytest.mark.parametrize("kw, reason", [({"chose": " "}, "empty"), ({"why": ""}, "empty"), ({"chose": "x" * 121}, "120")])
+def test_record_refuses_empty_and_too_long_texts(world, ups, kw, reason):
+    started(world, ups)
+    args = {"chose": "A", "why": "B", **kw}
+    with pytest.raises(decided.DecidedError) as e:
+        rec(world, agent_id(world), args["chose"], args["why"])
+    assert reason in str(e.value) and "\n" not in str(e.value) and items(world) == []
+
+
+def test_record_refuses_when_up_is_down(world, ups):
+    up = started(world, ups)[0]
+    assert up.stop() == 0
+    with pytest.raises(decided.DecidedError, match="The gatekeeper is not running"):
+        rec(world, agent_id(world), "A", "B")
+
+
+def test_record_refuses_an_agent_not_in_the_graph(world, ups):
+    started(world, ups)
+    with pytest.raises(decided.DecidedError, match="not in the team's record"):
+        rec(world, "agent-laptop-nobody", "A", "B")
+    assert items(world) == []
+
+
+def test_record_refuses_when_the_slip_lacks_the_decided_lines(world, ups):
+    install_slip_without(world, DECIDED_LINES)
+    started(world, ups)
+    with pytest.raises(decided.DecidedError, match="lack the Decided lines"):
+        rec(world, agent_id(world), "A", "B")
+    assert items(world) == []
+
+
+def test_record_refuses_a_work_that_is_not_in_the_graph_and_writes_nothing(world, ups):
+    started(world, ups)
+    with pytest.raises(decided.DecidedError, match="task work-laptop-nope is not in the team's record"):
+        rec(world, agent_id(world), "A", "B", work_id="work-laptop-nope")
+    assert items(world) == []

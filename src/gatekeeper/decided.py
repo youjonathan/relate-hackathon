@@ -67,6 +67,94 @@ def clean_texts(chose, why, over="") -> tuple[str, str, str]:
     return out[0], out[1], out[2]
 
 
+def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_out: bool = False,
+           work_id: str | None = None) -> str:
+    """Write one Decided line from code for the Agent `agent_id` (docs/decided.md, "Writing from code"),
+    through the running `up`, with the rules of `hooks decide`: the one cleaner and the limits, the same id,
+    the same answers. `work_id` makes the ABOUT link and must be a Work in the graph. Returns the line the
+    command prints; raises DecidedError with one plain line when nothing was recorded. A session's Agent
+    needs no Session record: any Agent in the graph may write."""
+    from pathlib import Path
+    from . import client, hooks
+    chose, why, over = clean_texts(chose, why, over)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise DecidedError(f"{copy} is not a copy folder")
+    kind = LEFT_OUT if left_out else CHOICE
+    did = hooks.decided_item_id(name, agent_id, kind, chose, why, over)
+    gate = hooks.Gate(copy)
+    down = "The gatekeeper is not running, so the choice was not recorded."
+    try:
+        answer = gate.call({"op": "may_decide", "agent": agent_id})
+        if gate.down:
+            raise DecidedError(down)
+        if answer is not None and not answer.get("ok") and hooks.UNKNOWN_OP in str(answer.get("error")):
+            allowed = hooks.decide_allowed(copy)  # an older `up`: the disk says
+            agent_there = None
+        elif answer is None or not answer.get("ok"):
+            raise DecidedError(f"the gatekeeper could not say whether a choice may be recorded: {(answer or {}).get('error')}")
+        else:
+            allowed, agent_there = bool(answer.get("decided")), answer.get("agent_exists")
+        if allowed and agent_there is False:
+            raise DecidedError(f"The Agent {hooks.plain(agent_id, 60)} is not in the team's record, so no choice was recorded.")
+        if not allowed:
+            raise DecidedError("This copy cannot record a choice yet (its kinds or this laptop's helper slip lack the "
+                               "Decided lines), so no choice was recorded.")
+        if work_id and not _work_exists(copy, work_id):
+            raise DecidedError(f"The task {hooks.plain(work_id, 60)} is not in the team's record, so no choice was recorded.")
+        steps = [lambda: gate.submit({"action": "add_item", "kind": "Decided", "item_id": did,
+                                      "fields": {"chose": chose, "why": why, "over": over, "type": kind}}, note=False),
+                 lambda: gate.submit({"action": "add_link", "link": "DECIDED", "from_id": agent_id, "to_id": did}, note=False)]
+        names = ["DECIDED"]
+        if work_id:
+            steps.append(lambda: gate.submit({"action": "add_link", "link": "ABOUT", "from_id": did, "to_id": work_id}, note=False))
+            names.append("ABOUT")
+        item_there, made = False, []
+        for n, step in enumerate(steps):
+            outcome = step()
+            if outcome is None:
+                raise DecidedError(down if n == 0 else
+                                   "the gatekeeper stopped answering part way, so the choice may be only partly recorded; nothing was noted. "
+                                   "Run it again to finish it")
+            if outcome.get("outcome") == "accepted":
+                if n:
+                    made.append(names[n - 1])
+            elif n == 0 and "taken" in str(outcome.get("reason")):
+                item_there = True
+            elif not (n and hooks.settled(outcome)):
+                raise DecidedError(f"the gatekeeper did not take the choice: {outcome.get('headline')}: {outcome.get('reason')}")
+        if item_there and not made:
+            return "This choice is already recorded for this helper; it stays as it was (nothing new was recorded)."
+        if item_there and made == ["ABOUT"]:
+            return "This choice is already recorded for this helper; it is now also linked to its current task."
+        if item_there:
+            return (f"Finished the choice that was only partly recorded: the {' and '.join(made)} link was missing "
+                    "and is made now; the choice already there stays as it was")
+    except hooks.Abandon:
+        raise DecidedError("the gatekeeper was asked but did not answer in time; the choice may or may not be "
+                           "recorded. Check again before asking twice") from None
+    said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
+    return f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"
+
+
+def _work_exists(copy, work_id: str) -> bool:
+    """Whether the Work is in the copy's graph (read through the read-only server, so `up` may run)."""
+    from . import sorting
+    from .copy import Copy, CopyError
+    from .pagedata import PageDataError, ReadOnlyConnection
+    try:
+        conn = ReadOnlyConnection(Copy.open(copy).graph_dir)
+    except (CopyError, PageDataError) as e:
+        raise DecidedError(str(e)) from None
+    try:
+        return bool(sorting.run(conn, "MATCH (w:Work {id: $id}) RETURN w.id AS id", {"id": work_id}))
+    except PageDataError as e:
+        raise DecidedError(str(e)) from None
+    finally:
+        conn.close()
+
+
 def laptop_of(agent_id: str) -> str | None:
     """The copy that made the Agent: its id is `agent-<copy>-<16 hex>`."""
     m = AGENT_ID.match(agent_id or "")

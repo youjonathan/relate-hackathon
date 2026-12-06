@@ -45,6 +45,22 @@ python -m gatekeeper.hooks decide --copy DIR --chose "..." --why "..." [--over "
 
 **Code cannot make a helper log a choice.** The hooks only state that the command exists; `start`'s standing sentence for the team's instruction file asks for it. A Work that changed files and has no Decided item shows as "no choices logged" in the read, which is itself worth a look.
 
+## Writing from code
+
+```python
+decided.record(copy_dir, agent_id, chose, why, over="", left_out=False, work_id=None) -> str
+```
+
+For code that logs its own choices, such as the talk box. It goes through the running `up` as the laptop's helper identity, with exactly the rules of `hooks decide`: the one cleaner, the 120-character limits after cleaning, empty `chose` or `why` refused, the same id (`decided-<copy>-<16 hex>` from the Agent, the type and the cleaned texts), and the same answers. It returns the line the command prints (`Recorded the choice: ... (2 of 2 steps accepted)`, or the "already recorded" and "now also linked" lines) and raises `decided.DecidedError` with one plain line, writing nothing, when `up` is not running, when the Agent is not in the graph, when the copy's kinds or the slip `up` holds lack the Decided lines, or when `work_id` is given and that Work is not in the graph. It writes `DECIDED` from the Agent, and `ABOUT` to `work_id` only when one is given. The Agent needs no `Session` record; it only has to exist.
+
+The talk box's case: its Agent has the id `agent-<copy>-talkbox` and `tool` "talk box" (added once by the talk box, with `add Agent`), and the talk box writes its own lines:
+
+```python
+decided.record(copy_dir, f"agent-{copy}-talkbox", "Answered in the box, not a new page", "The question was one line")
+```
+
+`hooks decide` and `record` do the same steps and produce the same ids and lines (a test holds them to it).
+
 ## The order
 
 Left out first, then the rest; inside each group the newest first (`at` descending, then the id). The read returns them in this order, so the feed need not sort.
