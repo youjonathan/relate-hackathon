@@ -1055,7 +1055,7 @@ def test_the_end_of_run_removal_waits_for_a_merge_in_progress(kitchen, monkeypat
     assert not finishing.is_alive() and len(removed) == 1 and removed[0] >= released
 
 
-def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outside_tonight(kitchen, monkeypatch):
+def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outside_tonight(kitchen, tmp_path, monkeypatch):
     def part(pid, needs=()):
         return {"id": pid, "title": pid.upper(), "needs": list(needs), "blocked_by": [], "taken_by": None}
 
@@ -1080,6 +1080,6 @@ def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outsid
         monkeypatch.setattr(runner, "_records", lambda run, r=records: r)
         FakeNight.settings = {"parts": picked}
         with pytest.raises(layout.OvernightError) as got:
-            runner.start_one(layout.find_kit(kitchen.repo, kitchen.home), kitchen.run(), "b", "claude")
+            runner.start_one(layout.find_kit(kitchen.repo, kitchen.home), layout.RunPaths(tmp_path), "b", "claude")
         assert "waits for A to be merged tonight" in str(got.value)
         assert "not in tonight's parts" not in str(got.value)
