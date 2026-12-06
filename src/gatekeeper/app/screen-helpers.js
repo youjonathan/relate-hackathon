@@ -20,6 +20,7 @@
   var root = null;         // the page, where the links are pressed
   var lastPicked = null;   // the helper the panel was drawn for last
   var ov = null;           // the Overturn box of a said-back line (App.overturns), made on mount
+  var asking = null;       // the watch on /api/questions, only while the questions switch is on (the raised clashes)
 
   function natural(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -64,6 +65,37 @@
     return null;
   }
   function saidText(line) { return 'Said back: \u201c' + line + '\u201d'; }
+
+  // ---- a raised clash (docs/app-screens.md, "The raised clash") ----
+  // Only with the `questions` switch on: the helper's said-back line for the drawn version is a raise when
+  // GET /api/questions holds one for that helper and that version. The ways and the line are the helper's words, set as text.
+  function raisedOf(ctx, h) {
+    var a = asking && asking.w.last();
+    if (!a || !Array.isArray(a.raised) || !ctx.ver) return null;
+    for (var i = 0; i < a.raised.length; i++) {
+      var r = a.raised[i];
+      if (r && r.agent && r.agent.id === h.id && r.version === ctx.ver.id && typeof r.id === 'string') return r;
+    }
+    return null;
+  }
+  function questionTitle(id) {
+    var a = asking && asking.w.last(), list = a && Array.isArray(a.questions) ? a.questions : [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return String(list[i].title || '');
+    return '';
+  }
+  function raisedHtml(r) {
+    var h = '<span class="hp-raise"><span class="hp-mark">Raised a clash</span>';
+    var ways = Array.isArray(r.options) ? r.options.filter(function (o) { return typeof o === 'string' && o; }) : [];
+    if (ways.length) h += '<span class="hp-ways">' + ways.map(function (o) { return '<span class="hp-way">' + esc(o) + '</span>'; }).join('') + '</span>';
+    if (r.question) {
+      var t = questionTitle(r.question);
+      h += '<span class="hp-asked">The team was asked: <span class="lk" role="link" tabindex="0" data-go="#/question/' +
+        esc(encodeURIComponent(r.question)) + '">' + esc(t || 'the question') + '</span></span>';
+    } else {
+      h += '<span class="btn sm hp-ask" role="button" tabindex="0" data-go="#/question/new?raised=' + esc(encodeURIComponent(r.id)) + '">Ask the team</span>';
+    }
+    return h + '</span>';
+  }
 
   function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
 
@@ -140,7 +172,8 @@
 
   function rowHtml(ctx, h, selectedId, built) {
     var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingOf(ctx, h), said = saidOf(ctx, h);
-    var late = notHeard(row);
+    var late = notHeard(row), raised = raisedOf(ctx, h);
+    if (raised && !said) said = String(raised.line || '');
     if (line === null) {   // heard, and the log shows a change since: no quote (a row the frame still calls not heard has none to show)
       var at = heardAtOf(ctx, h, row, s);
       line = !late && at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
@@ -153,7 +186,8 @@
       '<span class="hp-prog">' + esc(U.programName(h.tool)) + '</span></span>' +
       '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
       '<span class="hp-told' + (late ? ' pending' : '') + '">' + (row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
-      (said ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
+      (said ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') +
+      (raised ? raisedHtml(raised) : '') + '</span>' +
       (built ? '<span class="hp-built">' + (builtOf(ctx, h) ? esc(builtOf(ctx, h)) : '<span class="t3">—</span>') + '</span>' : '') + '</div>';
   }
 
@@ -268,6 +302,11 @@
     if (watching) watching.w.stop();
     watching = null; sort = null;
   }
+  function watchRaised() {   // the raised clashes: asked for only while the questions switch is on
+    var want = App.switchOn('questions');
+    if (!want && asking) { asking.w.stop(); asking = null; }
+    if (want && !asking) asking = { w: App.watch('/api/questions', 5000, null) };
+  }
 
   function onOvClick(e) { if (ov) ov.click(e); }
   function onOvInput(e) { if (ov) ov.input(e); }
@@ -290,6 +329,8 @@
     document.removeEventListener('input', onOvInput);
     ov = null;
     stopWatching();
+    if (asking) asking.w.stop();
+    asking = null;
     if (tb && tb.removeEventListener) tb.removeEventListener('click', onTopBar);
     if (root && root.removeEventListener) root.removeEventListener('click', onPress);
     tb = null; root = null;
@@ -319,6 +360,7 @@
 
   function draw(el, ctx) {
     watchSorting(ctx);
+    watchRaised();
     var id = ctx.params && ctx.params[0] ? ctx.params[0] : null;
     if (id) closed = false;
     else if (hadId) closed = true;   // from a selected helper to #/helpers (back, the side bar): the panel is closed

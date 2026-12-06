@@ -19,10 +19,10 @@
   var listeners = null;
 
   function on() { return App.switchOn('questions'); }
-  function fresh(id) {
-    return { id: id, ans: null, watch: null, pk: null, said: false, copied: {},
+  function fresh(id, raised) {
+    return { id: id, raised: raised || '', ans: null, watch: null, pk: null, said: false, copied: {},
       build: { busy: false, foot: null, records: null },
-      ask: { title: '', under: '', opts: ['', ''], sentence: '', sentEd: false, reason: '', busy: false, foot: null, goTo: null, said: false } };
+      ask: { title: '', under: '', opts: ['', ''], sentence: '', sentEd: false, reason: '', busy: false, foot: null, goTo: null, said: false, filled: false } };
   }
 
   // ---- small helpers ----
@@ -121,6 +121,9 @@
       '<div class="qu-meta t2">' + (q.asked_in ? link(changeRoute(q.asked_in), by + ' asked' + (at ? ' at ' + at : '')) :
         esc(by + ' asked' + (at ? ' at ' + at : ''))) + '</div>';
     if (q.under && q.under.title) h += '<div class="qu-meta t2">About ' + esc(q.under.title) + '</div>';
+    if (q.raised_from && q.raised_from.line) {   // asked from a helper's raised clash
+      h += '<div class="qu-meta t2 qu-from">Asked from ' + esc(q.raised_from.agent || 'a helper') + '\u2019s line: \u201c' + esc(q.raised_from.line) + '\u201d</div>';
+    }
     return h;
   }
 
@@ -261,14 +264,44 @@
   }
 
   // ---- asking ----
+  // From a raised clash (#/question/new?raised=<id>): the helper's line above the form and the ways it offered as the
+  // options. The title stays empty for the person to write. Once the answer holds the raise, the options are filled once.
+  function raiseOf(id) {
+    var list = S && S.ans && Array.isArray(S.ans.raised) ? S.ans.raised : [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
+    return null;
+  }
+  function raisedFrom() {   // the raise the form asks from, or null (none given, not held yet, or already asked)
+    var r = S.raised ? raiseOf(S.raised) : null;
+    return r && !r.question ? r : null;
+  }
+  function fillRaised() {
+    var a = S.ask, r = raisedFrom();
+    if (!r || a.filled) return;
+    a.filled = true;
+    var ways = (Array.isArray(r.options) ? r.options : []).filter(function (o) { return typeof o === 'string' && o; }).slice(0, OPTIONS_MAX);
+    if (ways.length && !a.opts.some(function (t) { return t !== ''; })) { while (ways.length < 2) ways.push(''); a.opts = ways; }
+  }
+  function raisedNote() {
+    if (!S.raised) return '';
+    var r = raiseOf(S.raised);
+    if (!r) return S.ans ? '<div class="qu-plain t2 qu-raised">This clash is not on the page any more; the question is asked on its own.</div>' : '';
+    if (r.question) {
+      return '<div class="qu-plain t2 qu-raised">The team was asked already: ' + link(questionRoute(r.question), 'open the question') + '</div>';
+    }
+    var a = r.agent || {};
+    return '<div class="qu-raised"><div class="qu-kicker">A helper raised a clash</div><div class="qu-said">' +
+      esc((a.name || 'A helper') + (a.laptop ? ', on ' + a.laptop + ',' : '') + ' said: \u201c' + (r.line || '') + '\u201d') + '</div></div>';
+  }
   function askValues(ctx) {
     var a = S.ask, title = oneLine(a.title).trim();
     var under = a.under && isLive(ctx, a.under) ? a.under : '';
     return { title: title, under: under, sentence: a.sentEd ? a.sentence : 'Open question: ' + title };
   }
   function askMain(ctx) {
+    fillRaised();
     var a = S.ask, v = askValues(ctx);
-    var h = '<div class="qu-kicker">New question</div><h1 class="qu-h1">Ask the team a question</h1>' +
+    var h = '<div class="qu-kicker">New question</div><h1 class="qu-h1">Ask the team a question</h1>' + raisedNote() +
       '<div class="qu-plain t2">An open question names the options the team is choosing between. AI helpers can build each option on its own branch until a person picks one.</div>' +
       '<label class="qu-f qu-top"><span class="qu-fl">The question</span><input class="qu-in" type="text" maxlength="' + TITLE_MAX + '" data-jf="qu:ask-title" placeholder="Which sign-up flow?" value="' + esc(a.title) + '"></label>' +
       '<label class="qu-f"><span class="qu-fl">About</span>' + partSelect(ctx, 'qu:ask-under', v.under) + '</label>' +
@@ -372,6 +405,8 @@
     a.opts.forEach(function (t) { var x = oneLine(t).trim(); if (x) opts.push(x); });
     var body = { ask: { title: v.title, under: v.under, options: opts }, sentence: oneLine(v.sentence).trim(), reason: oneLine(a.reason).trim() };
     if (ctx && ctx.ver && ctx.ver.idea_id) body.idea = ctx.ver.idea_id;
+    var from = raisedFrom();
+    if (from) body.ask.from_raised = from.id;
     writeDraft(a, body, function (s) { return !!questionIdOf(s); }, function (s) {
       a.said = true; a.goTo = questionIdOf(s);
     });
@@ -460,15 +495,21 @@
     if (S && S.watch) S.watch.stop();
     S = null;
   }
-  function routeId(ctx) { return ctx && ctx.params && ctx.params[0] ? String(ctx.params[0]) : ''; }
+  function routeParts(ctx) {   // the address's first part and the ?raised=<id> after it: "new?raised=ID" is the form from a raise
+    var p = ctx && ctx.params && ctx.params[0] ? String(ctx.params[0]) : '', at = p.indexOf('?'), q = at < 0 ? '' : p.slice(at + 1);
+    var m = /(?:^|&)raised=([^&]*)/.exec(q), raised = '';
+    if (m) { try { raised = decodeURIComponent(m[1]); } catch (e) { raised = ''; } }
+    return { id: at < 0 ? p : p.slice(0, at), raised: p.slice(0, at < 0 ? p.length : at) === 'new' ? raised : '' };
+  }
+  function routeId(ctx) { return routeParts(ctx).id; }
   // keeps the state in step with the switch and the address: nothing is read or drawn while the switch is off
   function ensure(ctx) {
     lastCtx = ctx;
     if (!on()) { if (S) teardown(); return false; }
-    var id = routeId(ctx);
-    if (S && S.id !== id) teardown();
+    var id = routeId(ctx), raised = routeParts(ctx).raised;
+    if (S && (S.id !== id || S.raised !== raised)) teardown();
     if (!S) {
-      S = fresh(id);
+      S = fresh(id, raised);
       var mine = S;
       S.watch = App.watch('/api/questions', EVERY_MS, function (json) {
         if (S !== mine) return;
