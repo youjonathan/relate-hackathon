@@ -94,7 +94,8 @@ def test_a_helper_hears_a_version_that_asks_with_both_options_and_the_command(wo
     assert f"--copy {world.laptop}" in line and f"--session {SESSION}" in line and "--option OPTION_ID" in line
     # the version's own facts still come first and the say-back statement still ends the block
     assert text.splitlines()[0].startswith("Maya made a change at ")
-    assert text.splitlines()[-1].startswith("This helper's own reading of this change")
+    assert text.splitlines()[-2].startswith("This helper's own reading of this change")  # the raise's sentence follows it
+    assert text.splitlines()[-1] == questionhooks.CLASH_SENTENCE
     # the stand-in helper reads a say-back command after "is recorded by running:": the claim line must not use those words
     assert "is recorded by running:" not in line
     # the command runs as written, with the placeholders filled in
@@ -508,7 +509,7 @@ def test_a_copy_with_no_question_is_what_it_was(world, ups):
     # the same words with the switch on and off, and the text is the plain facts
     on, off = (context(hook(world, "UserPromptSubmit", "tell", session=s, env=e)[0]).replace(s, "S").replace(s[:8], "S")
                for s, e in ((SESSION, SWITCH_ON), (SESSION_B, {})))
-    assert on == off
+    assert on.replace("\n" + questionhooks.CLASH_SENTENCE, "") == off  # only the raise's sentence differs
     assert questionhooks.facts(lambda stmt, params: [], "agent-x", ["version-x"]) == {}
 
 
