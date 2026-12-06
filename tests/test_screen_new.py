@@ -664,10 +664,10 @@ TICK = {"fire": 2000}
 
 def test_the_panel_is_the_first_thing_on_step_one_when_there_is_no_passkey_and_the_form_stays_below_it():
     s = pk_app([NONE])["screen"]
-    assert 'class="box nw-pk nw-pk1"' in s and 'data-nw="pk-make">Make a passkey' in s
+    assert 'class="nw-pk nw-pk1"' in s and 'data-nw="pk-make">Make a passkey' in s
     assert "Changes on this laptop are confirmed with your passkey. You unlock it with your fingerprint, device password or PIN." in s
     assert "Waiting to be admitted" not in s
-    assert s.index("nw-pk1") < s.index('data-f="sentence"') < s.index('data-f="reason"')
+    assert s.index('data-f="sentence"') < s.index('data-f="reason"') < s.index('<aside class="nw-side">') < s.index("nw-pk1")   # the prompt is the right column's first block
     assert s.index('class="np-h hd">New change') < s.index("nw-pk1")
 
 
@@ -747,16 +747,17 @@ def test_nothing_shows_with_no_person_or_before_the_first_answer():
 
 def test_a_slip_for_another_page_is_said_plainly_and_a_new_passkey_can_be_made():
     s = pk_app([{**NONE, "slip_origin": "http://localhost:9999"}])["screen"]
-    assert "Your admitted passkey is for http://localhost:9999, not this page, so it cannot confirm here." in s and 'data-nw="pk-make"' in s
+    assert "was made for a different address than the one this page is opened from, so it cannot confirm changes here" in s and 'data-nw="pk-make"' in s
+    assert "localhost" not in s and "9999" not in s   # the address is never on screen
 
 
-def test_the_fingerprint_the_origin_and_the_name_are_text_never_markup(tmp_path):
+def test_the_fingerprint_and_the_name_are_text_never_markup_and_the_origin_is_not_shown(tmp_path):
     evil = '<img src=x onerror=alert(1)>'
     spec = made_waiting(waiting(evil), steps=[click("pk-make"), {"tick": True}])
     s = run(spec, tmp_path)["screen"]
     assert evil not in s and "&lt;img src=x onerror=alert(1)&gt;" in s
     s = pk_app([{**NONE, "person": "ma<i>ya", "slip_origin": "http://x/<b>"}], person="ma<i>ya")["screen"]
-    assert "<b>" not in s and "http://x/&lt;b&gt;" in s
+    assert "<b>" not in s and "http://x/" not in s
 
 
 def test_step_two_keeps_its_own_passkey_link_when_admitted_and_never_the_first_panel(tmp_path):

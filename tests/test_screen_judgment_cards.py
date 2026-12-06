@@ -79,9 +79,9 @@ def posts(out):
 def test_your_turn_shows_with_a_report_and_waiting_lines_and_counts_them():
     s = go(research([USE, CRE, FN]))["screen"]
     t = text(s)
-    assert "Your turn: 2 questions" in t and s.count('class="jc-card"') == 2
-    assert "Your turn: 1 question" in text(go(research([USE, FN]))["screen"])
-    assert s.index('id="rs-sc"') < s.index('id="rs-turn"') < s.index('id="rs-crew"')
+    assert "Your turn 2 questions wait for the team" in t and s.count('class="jc-card"') == 2
+    assert "1 question waits for the team" in text(go(research([USE, FN]))["screen"])
+    assert s.index('id="rs-turn"') < s.index('id="rs-sc"') < s.index('id="rs-crew"')   # the questions lead the main column; the scorecard and the crew sit in the right column
 
 
 def test_your_turn_is_absent_without_a_report_without_waiting_lines_and_with_the_switch_off():
@@ -170,7 +170,40 @@ def test_after_a_signed_no_the_card_offers_open_in_new_change_once_the_server_re
 
 def test_an_answered_card_can_be_changed_and_one_answered_this_visit_keeps_the_section(stub):
     out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use")], extra=drafted(), files=[stub])
-    assert "Your turn: all answered" in text(out["steps"][-1]["screen"])
+    assert "All questions answered" in text(out["steps"][-1]["screen"])
+
+
+def old_answer(answer="yes", words_="Volunteers would use it.", **kw):
+    return line("l-use", "Usefulness", "judgment", judgment=dict(YES, id="judgment-old", answer=answer, words=words_), evidence=EVIDENCE, **kw)
+
+
+def reopen(line_id):
+    return {"click": {"attrs": {"data-jc": "reopen", "data-line": line_id}}}
+
+
+def test_an_answer_from_an_earlier_visit_is_changed_from_its_how_we_know_fold_and_confirm_replaces_it(stub):
+    answered = research([old_answer(), FN])
+    s = go(answered)["screen"]
+    fold = s[s.index('data-fold="know:l-use"'):]
+    assert 'data-jc="reopen" data-line="l-use"' in fold[:fold.index("</details>")] and "Change my answer" in text(s)
+    assert "Your turn" not in s and 'data-jf="l-use"' not in s   # nothing is open until the person asks
+    out = go(answered, [reopen("l-use"), pick("l-use", "no"), confirm("l-use")], extra=drafted(answer="no", w="Volunteers would use it.", replaces="judgment-old", evidence=("n1", "n2", "n3", "n4")), files=[stub])
+    opened = out["steps"][0]["screen"]
+    assert 'data-jf="l-use"' in opened and "Volunteers would use it.</textarea>" in opened and "Change an answer" in text(opened) and 'class="jc-card"' in opened
+    assert posts(out)[0][1]["replaces"] == "judgment-old" and posts(out)[0][1]["answer"] == "no"
+
+
+def test_changing_an_answer_works_with_no_crew_report_and_a_no_offers_open_in_new_change():
+    no = old_answer(answer="no", words_="Nobody would.")
+    s = go(research([no], runs=[]))["screen"]
+    assert 'data-go="#/new/judgment/judgment-old"' in s and "Open in New change" in text(s)
+    assert 'data-jf="l-use"' in go(research([no], runs=[]), [reopen("l-use")])["steps"][0]["screen"]
+    assert "Open in New change" not in go(research([old_answer()]))["screen"]
+
+
+def test_a_line_waiting_on_newer_evidence_has_its_card_and_no_change_button_in_the_fold():
+    s = go(research([old_answer(waiting=True)]))["screen"]
+    assert 'data-jf="l-use"' in s and s.count('data-jc="reopen"') == 0
 
 
 def test_everything_from_the_server_is_escaped_in_the_cards():
@@ -260,14 +293,17 @@ def event_run(lines, steps=(), on=True, extra=None, files=()):
     return run_app({"hash": "#/event", "person": "maya", "answers": answers, "steps": list(steps)}, *files, "screen-event.js")
 
 
-def test_before_the_write_up_lists_every_judgment_and_mixed_line_waiting_ones_open_answered_ones_folded():
+def test_before_the_write_up_is_one_line_that_points_to_research_and_counts_the_waiting_questions():
     done = line("l-cre", "Creativity", "judgment", points=10, judgment=YES)
     s = event_run([USE, done, REL, FN])["screen"]
     t = text(s)
-    assert "Before the write-up" in t and "2 questions waiting" in t
-    assert s.count('class="jc-card"') == 2 and s.count('class="jc-card jc-done"') == 1
-    assert 'data-jc="reopen"' in s and "Volunteers would use it." in t
-    assert "Functionality" not in text(s[s.index('id="ev-write"'):])
+    assert "Before the write-up 2 questions wait for the team. Answer them on Research" in t
+    assert 'data-go="#/research"' in s and s.count('id="ev-write"') == 1
+    assert 'class="jc-card' not in s and "Evidence" not in t[t.index("Before the write-up"):]
+    one = text(event_run([USE, done])["screen"])
+    assert "1 question waits for the team. Answer it on Research" in one
+    every = text(event_run([done])["screen"])
+    assert "Every question is answered. See them on Research" in every
 
 
 def test_before_the_write_up_is_absent_with_the_switch_off_or_no_judgment_lines_and_no_research_is_asked_off():
@@ -276,21 +312,6 @@ def test_before_the_write_up_is_absent_with_the_switch_off_or_no_judgment_lines_
     assert "Before the write-up" not in event_run([FN])["screen"]
 
 
-def test_a_card_on_the_event_screen_signs_the_judgment(stub):
-    out = event_run([USE], [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use"), {"eval": "window.signCalls.length"}], extra=drafted(), files=[stub])
-    assert out["values"][-1] == 1 and posts(out)[0][1]["line"] == "l-use"
-
-
-def test_the_event_screens_cards_are_escaped():
-    evil = line("l-use", BAD, "judgment", waiting=True, question=BAD, words=BAD)
-    s = event_run([evil])["screen"]
-    assert "<img" not in s and "&lt;img" in s
-
-
-def test_change_my_answer_opens_the_card_with_the_old_answer_and_confirm_replaces_it(stub):
-    cur = dict(YES, id="judgment-old", answer="no", words="Not really.")
-    folded = line("l-cre", "Creativity", "judgment", points=10, judgment=cur)
-    out = event_run([folded], [{"click": {"attrs": {"data-jc": "reopen", "data-line": "l-cre"}}}, pick("l-cre", "yes"), confirm("l-cre")],
-                    extra=drafted(line_id="l-cre", answer="yes", w="Not really.", evidence=(), replaces="judgment-old"), files=[stub])
-    assert 'data-jf="l-cre"' in out["steps"][0]["screen"] and "Not really.</textarea>" in out["steps"][0]["screen"]
-    assert posts(out)[0][1]["replaces"] == "judgment-old"
+def test_the_event_screen_draws_no_card_and_no_research_words_with_the_switch_off():
+    off = event_run([USE], on=False)["screen"]
+    assert "Research" not in text(off) and 'data-go="#/research"' not in off and "ev-ptr" not in off

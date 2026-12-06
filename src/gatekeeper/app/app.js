@@ -364,7 +364,7 @@
     });
   }
 
-  // ---- "Show proof" (shared: Research, the Event screen, New change, a change's "Based on"; docs/app-screens.md) ----
+  // ---- "Show proof" (shared: Research, New change, a change's "Based on"; docs/app-screens.md) ----
   // What a person reads at a glance stays on the screen; every proof detail (full address, file paths, fingerprints, ids,
   // whether the page is saved) sits behind one small button per item, closed until it is pressed. The open ones are
   // kept here by key, so a redraw keeps them open. Every text from the server is set as text.
@@ -405,7 +405,29 @@
     return true;
   }
 
-  // ---- the judgment cards (shared: Research, New change's review, the Event screen; docs/app-screens.md) ----
+  // ---- folds (shared: Research, a change's "Based on"; docs/app-screens.md) ----
+  // A fold is a closed line ("Evidence", "Source", "How we know") that opens its details under it. The open ones are kept
+  // here by key, so a redraw keeps them open; the proof inside a fold still sits behind its own "Show proof" button.
+  var foldOpen = {};
+  function foldHtml(key, label, inner) {   // '' when there is nothing inside
+    if (inner == null || inner === '') return '';
+    var on = !!foldOpen[key];
+    return '<details class="fold"' + (on ? ' open' : '') + '><summary data-fold="' + esc(key) + '">' + label + '</summary><div class="fold-b">' + inner + '</div></details>';
+  }
+  function toggleFold(e) {   // true when the press was a fold's line; the open state flips and the screen is drawn again
+    var n = e && e.target && e.target.closest ? e.target.closest('[data-fold]') : null;
+    if (!n) return false;
+    if (e.preventDefault) e.preventDefault();   // the details element does not toggle itself: the state is drawn
+    var key = n.getAttribute('data-fold');
+    foldOpen[key] = !foldOpen[key];
+    redraw();
+    var root = document.getElementById ? document.getElementById('root') : null;
+    var all = root && root.querySelectorAll ? root.querySelectorAll('[data-fold]') : [];
+    for (var i = 0; i < all.length; i++) { if (all[i].getAttribute('data-fold') === key) { if (all[i].focus) all[i].focus(); break; } }
+    return true;
+  }
+
+  // ---- the judgment cards (shared: Research, New change's review; docs/app-screens.md) ----
   // One card asks a person one question about one scoring line the AI may not score: the line in the contest's own
   // words, the evidence, Yes / No / Unsure, their own words, and Confirm, which drafts the judgment and signs it by the
   // person's own signing path (App.signDraft). `lines` is `scorecard.lines` of GET /api/research; `refresh` reads that
@@ -441,10 +463,11 @@
     function ready(l) { return !!st.pick[l.id] && oneLine(st.words[l.id]).trim() !== ''; }
     function question(l) { var q = l.question || (l.card && l.card.question); return q ? String(q) : 'Is this actually ' + String(l.name || 'good').toLowerCase() + '?'; }
     function evidenceHtml(l) {
-      var h = '';
+      var h = '', counts = [];
       EVIDENCE_GROUPS.forEach(function (g) {
         var list = ((l.evidence || {})[g[0]]) || [];
         if (!list.length) return;
+        counts.push(g[1] + ' ' + list.length);
         h += '<div class="jc-eg"><span class="jc-egn">' + g[1] + '</span><span class="jc-egl">';
         list.forEach(function (n) {   // an item's source details, when the answer has any, sit behind its "Show proof" button
           var src = sourceName(n.address, n.sha256), pf = proofHtml('ev:' + l.id + ':' + n.id, noteProofRows(n).slice(0, 3));
@@ -453,7 +476,8 @@
         });
         h += '</span></div>';
       });
-      return h || '<div class="jc-eg t3">No notes yet on this line.</div>';
+      if (!h) return '<div class="jc-eg t3">No notes yet on this line.</div>';
+      return o.fold ? foldHtml('evd:' + l.id, 'Evidence: ' + esc(counts.join(' \u00b7 ')), h) : h;   // `fold`: the evidence sits behind "Evidence"
     }
     function head(l) {
       return '<div class="jc-h"><span class="jc-n">' + esc(l.name) + '</span><span class="tag">' + esc(l.points) + ' points</span><span class="tag">' + esc(KIND_WORD[judgeKind(l)]) + '</span></div>';
@@ -471,8 +495,8 @@
     }
     function openHtml(l) {
       var id = l.id, pick = st.pick[id], busy = !!st.busy[id], j = l.judgment;
-      var h = '<div class="jc-card" data-line="' + esc(id) + '">' + head(l) + '<div class="jc-words">' + esc(l.words) + '</div>' + evidenceHtml(l) +
-        '<div class="jc-q">' + esc(question(l)) + '</div>' +
+      var q = '<div class="jc-q">' + esc(question(l)) + '</div>', w = '<div class="jc-words">' + esc(l.words) + '</div>';
+      var h = '<div class="jc-card" data-line="' + esc(id) + '">' + head(l) + (o.fold ? q + w + evidenceHtml(l) : w + evidenceHtml(l) + q) +   // `fold`: the question leads, then its words and the folded evidence
         '<div class="jc-picks" role="radiogroup" aria-label="Your answer">';
       ['yes', 'no', 'unsure'].forEach(function (a) {
         var on = pick === a;
@@ -483,7 +507,7 @@
       if (j && l.waiting) h += '<div class="s12 t3">Your last answer, ' + esc(ANSWER_WORD[j.answer] || j.answer) + ', is older than the newest evidence. Confirm replaces it.</div>';
       if (st.foot[id]) h += '<div class="note jc-foot">' + esc(st.foot[id]) + '</div>';
       else if (!ready(l)) h += '<div class="s12 t3 jc-hint">Pick Yes, No or Unsure and write your own words, then Confirm.</div>';
-      h += '<div class="acts jc-act"><span class="btn pri' + (busy || !ready(l) ? ' off' : '') + '" data-jc="confirm" data-line="' + esc(id) + '">Confirm</span></div></div>';
+      h += '<div class="acts jc-act"><span class="btn pri' + (busy || !ready(l) ? ' off' : '') + '"' + (busy || !ready(l) ? ' aria-disabled="true"' : '') + ' data-jc="confirm" data-line="' + esc(id) + '">Confirm</span></div></div>';
       return h;
     }
     function card(l) {
@@ -550,15 +574,24 @@
       }
     };
   }
-  // A redraw replaces the screen's HTML; this keeps the focus (and the caret) in a card's box across it.
+  // A redraw replaces the screen's HTML; this keeps the focus (and the caret) in a card's box, and on the same fold line or
+  // "Show proof" button (found again by its key), across it.
   function keepJudgeFocus(el, draw) {
     var act = typeof document !== 'undefined' ? document.activeElement : null;
     var key = act && act.getAttribute ? act.getAttribute('data-jf') : null, s0, s1;
+    var attr = null, again = null;
     if (key != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
+    else if (act && act.getAttribute) {
+      attr = act.getAttribute('data-fold') != null ? 'data-fold' : act.getAttribute('data-pf') != null ? 'data-pf' : null;
+      if (attr) again = act.getAttribute(attr);
+    }
     draw();
     if (key != null && el.querySelector) {
       var n = el.querySelector('[data-jf="' + key + '"]');
       if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e) { /* not a text field */ } }
+    } else if (attr && el.querySelectorAll) {
+      var all = el.querySelectorAll('[' + attr + ']');
+      for (var i = 0; i < all.length; i++) { if (all[i].getAttribute(attr) === again) { if (all[i].focus && all[i] !== act) all[i].focus(); break; } }
     }
   }
 
@@ -651,6 +684,7 @@
     ['sb', 'tb', 'qp', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
     if (window.Sky) window.Sky.mount();   // the sky behind the app, its clock and its switch
     root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
+      if (toggleFold(e)) return;
       if (toggleProof(e)) return;   // a "Show proof" button sits inside cards that are links: it opens its proof and goes nowhere
       var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
       if (n) go(n.getAttribute('data-go'));
@@ -746,7 +780,7 @@
       return '<div class="ovt"><textarea class="ovt-in" rows="2" maxlength="' + OVERTURN_MAX + '" data-jf="ov:' + id +
         '" placeholder="What you want instead, in your own words" aria-label="What you want instead">' + esc(st.words[target] || '') + '</textarea>' +
         (st.foot[target] ? '<div class="note ovt-foot">' + esc(st.foot[target]) + '</div>' : '') +
-        '<div class="acts ovt-act"><span class="btn sm pri' + (busy || !ready(target) ? ' off' : '') + '" data-ov="confirm" data-target="' + id +
+        '<div class="acts ovt-act"><span class="btn sm pri' + (busy || !ready(target) ? ' off' : '') + '"' + (busy || !ready(target) ? ' aria-disabled="true"' : '') + ' data-ov="confirm" data-target="' + id +
         '">Confirm</span><span class="btn sm ghost' + (busy ? ' off' : '') + '" data-ov="cancel" data-target="' + id + '">Cancel</span></div></div>';
     }
     function confirm(target) {
@@ -799,7 +833,7 @@
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
-      topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
+      topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, foldHtml: foldHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }
   };
 

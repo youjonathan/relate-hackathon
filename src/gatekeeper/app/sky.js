@@ -227,7 +227,7 @@
   function markNearMoon() {
     var d = doc();
     if (!d) return 0;
-    Array.prototype.forEach.call(d.querySelectorAll('.near-moon'), function (e) { e.classList.remove('near-moon', 'moonlit'); e.style.removeProperty('--plate'); e.style.removeProperty('--moon-ex'); e.style.removeProperty('--moon-ey'); });
+    Array.prototype.forEach.call(d.querySelectorAll('.near-moon'), function (e) { e.classList.remove('near-moon', 'moonlit', 'near-moon-i'); e.style.removeProperty('--plate'); e.style.removeProperty('--moon-ex'); e.style.removeProperty('--moon-ey'); });
     var screen = el('.screen');
     var mx = S.last ? S.last.mx : NaN, my = S.last ? S.last.my : NaN;
     if (!S.on || !screen || isNaN(mx)) return 0;
@@ -248,6 +248,7 @@
           var c = root.getComputedStyle(p).color.match(/[\d.]+/g).map(Number);
           if (Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) < 60) p.classList.add('moonlit');
           p.classList.add('near-moon');
+          if (/^inline/.test(root.getComputedStyle(p).display)) p.classList.add('near-moon-i');   // a line of text is drawn over the font's own box, which can stick out of a short line box; the plate covers it
           p.style.setProperty('--plate', plateFor(p).toFixed(2));
           if (S.now) {   // the plate's centre in the word's own box, as the frame is scaled
             var pr = p.getBoundingClientRect();

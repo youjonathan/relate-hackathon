@@ -13,3 +13,9 @@
   font:400 13px/19px var(--font-text);padding:0;min-height:76px;max-height:240px;overflow-y:auto;field-sizing:content}
 .nt-in::placeholder{color:var(--text3)}
 .nt-warn{color:var(--attn)}
+/* Product's grid: the document starts 49 px in and runs up to 760 px, no centring; the assistant is the 340 px right column */
+.nt{align-items:flex-start;padding-left:49px;padding-right:24px}
+.nt-col{width:760px;max-width:100%}
+.nt-empty{align-items:center}
+.split>.nt{flex:1 1 auto;width:auto;max-width:none;min-width:0}
+.split>.asst{width:340px;flex:none}

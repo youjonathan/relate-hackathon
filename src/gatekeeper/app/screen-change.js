@@ -153,12 +153,12 @@
     var h = '<div class="ch-based"><div class="hd">Based on<span class="n">' + list.length + '</span></div>';
     list.forEach(function (n) {
       var name = U.sourceName(n.address, n.sha256);
+      var src = name || n.read ? '<div class="ch-nm2 t3">' + esc([name, n.read ? 'read on ' + n.read : ''].filter(Boolean).join(', ')) + '</div>' : '';
       h += '<div class="ch-notew"><div class="ch-note" data-go="' + esc(researchLink(n.id)) + '"><div class="ch-nt">' + esc(n.title) + '</div>' +
         (n.summary ? '<div class="ch-ns t2">' + esc(n.summary) + '</div>' : '') +
-        (name || n.read ? '<div class="ch-nm2 t3">' + esc([name, n.read ? 'read on ' + n.read : ''].filter(Boolean).join(', ')) + '</div>' : '') +
         (n.flags || []).map(function (f) {
           return '<div class="ch-nf"><span class="dot hollow attn"></span><span>' + esc(U.flagWords(f)) + '</span></div>';
-        }).join('') + '</div>' + U.proofHtml('based:' + n.id, U.noteProofRows(n)) + '</div>';
+        }).join('') + '</div>' + U.foldHtml('based-src:' + n.id, 'Source', src + U.proofHtml('based:' + n.id, U.noteProofRows(n))) + '</div>';
     });
     return h + '</div>';
   }

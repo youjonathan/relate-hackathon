@@ -1,4 +1,4 @@
-"""The Research screen's scorecard ("How would we score right now?"), run in node through tests/js/app_harness.cjs on made-up
+"""The Research screen's scorecard ("How we would score now"), run in node through tests/js/app_harness.cjs on made-up
 answers in the shape of GET /api/research's `scorecard` (docs/app-screens.md, "Research")."""
 
 import copy
@@ -55,10 +55,10 @@ def block(s, name):   # the scorecard line for `name`
     return next(p for p in parts if '<span class="rs-sn">' + name + "</span>" in p)
 
 
-def test_the_scorecard_is_at_the_top_above_the_crew_panel_and_the_notes():
+def test_the_scorecard_and_the_crew_panel_are_the_right_column_beside_the_notes():
     s = run(ans(notes=[{"id": "n", "title": "A note", "summary": "s", "links": [], "flags": []}], crew={"can_start": True, "defaults": {}, "jobs": []}))["screen"]
-    assert "How would we score right now?" in text(s)
-    assert s.index('id="rs-sc"') < s.index('id="rs-crew"') < s.index("A note")
+    assert "How we would score now" in text(s)
+    assert s.index("A note") < s.index('<aside class="rs-side"') < s.index('id="rs-sc"') < s.index('id="rs-crew"')
 
 
 def opened(a, line_id="l-fn"):   # the screen after the line's "Show proof" is pressed
@@ -83,7 +83,7 @@ def test_a_judgment_line_shows_the_persons_answer_who_and_when_or_that_it_is_nee
     s = run(ans())["screen"]
     t = text(block(s, "Creativity"))
     assert "Yes" in t and "Volunteers would use it." in t and "Maya" in t and "12:30" in t
-    assert "Your answer is needed" in text(block(s, "Usefulness"))
+    assert "Your answer" in text(block(s, "Usefulness")) and "rs-need" in block(s, "Usefulness")
     sneaky = [line("l-use", "Usefulness", "judgment", waiting=True, check=dict(CHECK, given="99"), score={"given": "99"})]
     b = text(block(run(ans(sneaky))["screen"], "Usefulness"))
     assert "99" not in b and " of 20" not in b
@@ -93,12 +93,12 @@ def test_a_mixed_line_shows_the_facts_note_summary_and_the_persons_answer_or_tha
     s = run(ans())["screen"]
     b = block(s, "Relate")
     t = text(b)
-    assert "Mixed" in t and "Features used" in t and "Three of five features are used." in t and "Your answer is needed" in t
+    assert "Mixed" in t and "Features used" in t and "Three of five features are used." in t and "Your answer" in t
     assert "by the crew\u2019s judge (Maya\u2019s crew)" in t and "by Maya" not in t
     assert 'data-go="#/research/note-f"' in b
     answered = [line("l-rel", "Relate", "mixed", judgment=dict(YES, answer="no", words="Only two matter."))]
     t = text(block(run(ans(answered))["screen"], "Relate"))
-    assert "No" in t and "Only two matter." in t and "Your answer is needed" not in t
+    assert "No" in t and "Only two matter." in t and "Your answer" not in t
 
 
 def test_an_untagged_line_says_it_is_treated_as_a_judgment_line():
