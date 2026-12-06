@@ -336,6 +336,79 @@ class AppWrites:
                      "note": "a draft is not a team record; it is saved unsigned in the copy's "
                              "drafts folder"}
 
+    # ---- pending listings (docs/listed-helpers.md) -----------------------------------------
+
+    def _listing_draft(self, draft_id: str) -> event.ListingStatement:
+        """The listing a draft file holds, or a WriteError (404 for no such draft, 422 for a file that is no listing)."""
+        path = self._draft_path(draft_id, ("agent-",))
+        if not path.is_file():
+            raise WriteError(404, "there is no such draft")
+        try:
+            body = json.loads(path.read_text(encoding="utf-8"))
+            if set(body) != {"statement"}:
+                raise ValueError
+            st = event.parse_listing(body["statement"])
+        except (OSError, ValueError, KeyError, TypeError, demo.DemoError, changes.ChangeError):
+            raise WriteError(422, "the draft file cannot be read as a listing") from None
+        if st.agent != draft_id:
+            raise WriteError(422, "the draft file's name is not its listing's id")
+        return st
+
+    def listings(self) -> tuple[int, dict]:
+        """`GET /api/listings`: each listing a person has asked for that nobody has confirmed yet, one row each,
+        with the words that say what confirming records and `problem`: why it cannot be confirmed now (the part
+        is gone from the current version, the name is taken, ...), else null. A draft whose helper is already
+        listed is not shown. Nothing is written."""
+        folder = self.root / "drafts"
+        paths = sorted(folder.glob("agent-*.json")) if folder.is_dir() else []
+
+        def build():
+            store = Store(_Plain(self.data.conn), self.copy.kinds)
+            out = []
+            for path in paths:
+                try:
+                    st = self._listing_draft(path.stem)
+                except WriteError:
+                    continue
+                facts = store.demo_facts(st)
+                if facts.kind_of.get(st.agent) is not None:
+                    continue  # confirmed already
+                rows = _Plain(self.data.conn).execute(
+                    "MATCH (c:Choice {id: $id}) RETURN c.title AS title", {"id": st.part}).fetchall()
+                part = rows[0]["title"] if rows else None
+                problem = None
+                try:
+                    event.require_kinds(self.copy.kinds, st)
+                    demo.check_facts(st, facts, self.copy.name)
+                except (demo.DemoError, changes.ChangeError, actions.InvalidAction) as e:
+                    problem = str(e)
+                    if part:
+                        problem = problem.replace(f"part {st.part}", f"part \u201c{part}\u201d")
+                if problem is None and self.person and st.person != self.person:
+                    problem = (f"This listing is for {st.person}, but {self.person} is the person confirming on this "
+                               f"laptop, so only {st.person} can confirm it here.")
+                out.append({"id": st.agent, "name": st.name, "program": st.program, "task": st.title,
+                            "part": st.part, "part_title": part, "laptop": st.copy, "person": st.person,
+                            "statement": event.to_text(st), "problem": problem})
+            return out
+
+        try:
+            rows = self.data._read(build)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        return 200, {"listings": rows,
+                     "note": "a pending listing is an unsigned draft: nothing is recorded until its person confirms it"}
+
+    def drop_listing(self, draft_id: str) -> tuple[int, dict]:
+        """`POST /api/drafts/<id>/drop`: delete a pending listing's draft file and nothing else. Only a listing draft
+        can be dropped here; a confirmed listing is not ended (docs/listed-helpers.md)."""
+        self._listing_draft(draft_id)
+        try:
+            self._draft_path(draft_id, ("agent-",)).unlink()
+        except OSError:
+            raise WriteError(500, "the draft could not be removed from the drafts folder") from None
+        return 200, {"ok": True, "id": draft_id, "note": "only the unsigned draft was removed; nothing was recorded"}
+
     # ---- preview, confirm, sign ----------------------------------------------------------
 
     def preview(self, draft_id: str) -> tuple[int, dict]:

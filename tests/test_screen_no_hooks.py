@@ -118,6 +118,69 @@ def test_a_helper_with_no_program_keeps_waiting(monkeypatch):
     assert "Waiting for its next step" in out["screen"] and LINE not in out["screen"]
 
 
+def listed_spec(monkeypatch, waiting=False, now=hp.NOW):
+    """The example as the app has it with maya-opencode listed by Maya (listed_by, one task taken at 11:00:21); with
+    `waiting` theo-codex-1 has not heard yet (the example at 11:05)."""
+    s = helpers_spec(monkeypatch, now=now)
+    for h in s["answers"]["/api/helpers"]["helpers"]:
+        if h["id"] == "agent-maya-opencode":
+            h["listed_by"] = "Maya"
+            h["last_seen"] = "2026-11-28T11:00:21Z"
+            h["works"] = [{"id": "w-Reminders", "title": "Reminders", "at": "2026-11-28T11:00:21Z", "choices": []}]
+        else:
+            h["listed_by"] = None
+    if waiting:
+        monkeypatch.setitem(hp.ANSWERS, "agent-theo-codex1", (None, None))
+        for h in s["answers"]["/api/helpers"]["helpers"]:
+            if h["id"] == "agent-theo-codex1":
+                h["heard"] = [{"version": hp.VER, "heard": False, "at": None}]
+        s = dict(hp.spec(helpers=s["answers"]["/api/helpers"]["helpers"], now=now), meta=META)
+    return s
+
+
+NAMES_WAITING = ("3 of 5 AI helpers have heard it. 1 has not heard yet. "
+                 "1 cannot hear: All-Nighter has no hooks for OpenCode.")
+
+
+def test_the_lead_names_the_waiting_helper_too_and_drops_it_once_it_hears(monkeypatch):
+    out = hp.go(listed_spec(monkeypatch, waiting=True, now="2026-11-28T11:05:00Z"))
+    assert NAMES_WAITING in hp.text(out["screen"])
+    heard = hp.go(listed_spec(monkeypatch))
+    assert LEAD in hp.text(heard["screen"]) and "has not heard yet" not in hp.text(heard["screen"])
+
+
+def test_two_waiting_read_have_not_heard_yet(monkeypatch):
+    s = listed_spec(monkeypatch, waiting=True, now="2026-11-28T11:05:00Z")
+    monkeypatch.setitem(hp.ANSWERS, "agent-priya-claude1", (None, None))
+    s = dict(hp.spec(helpers=s["answers"]["/api/helpers"]["helpers"], now="2026-11-28T11:05:00Z"), meta=META)
+    assert "2 have not heard yet." in hp.text(hp.go(s)["screen"])
+
+
+def test_a_listed_row_says_listed_by_under_its_program(monkeypatch):
+    out = hp.go(listed_spec(monkeypatch))
+    t = re.sub(r"\s+", " ", maya_row(out))
+    assert "maya-opencode yours OpenCode Listed by Maya Reminders Cannot hear " + LINE in t
+    other = [r["text"] for r in hp.rows(out["screen"]) if "theo-codex-2" in r["text"]][0]
+    assert "Listed by" not in other
+
+
+def test_a_listed_panel_opens_with_the_listing_not_a_last_step(monkeypatch):
+    s = listed_spec(monkeypatch)
+    s["hash"] = "#/helpers/agent-maya-opencode"
+    t = hp.text(hp.panel(hp.go(s)))
+    assert "Listed by Maya" in t and "Last reported step" not in t and "It has not heard" not in t
+    timeline = t.split("Timeline")[1]
+    assert timeline.strip().startswith("11:00 Listed by Maya.") or timeline.strip().startswith("11:00:21 Listed by Maya.")
+    assert "The change was confirmed. It cannot hear." in timeline
+
+
+def test_the_timeline_of_a_helper_with_no_hooks_that_nobody_listed_says_it_cannot_hear(monkeypatch):
+    s = helpers_spec(monkeypatch)
+    s["hash"] = "#/helpers/agent-maya-opencode"
+    t = hp.text(hp.panel(hp.go(s)))
+    assert "The change was confirmed. It cannot hear." in t and "It has not heard" not in t
+
+
 # ---- the Product screen ----
 
 def product_answers(tool):
@@ -139,6 +202,20 @@ def test_the_product_screen_shows_the_grey_pill_the_second_sentence_and_names_no
     assert "Waiting for its next step" not in t and "It will hear" not in t and "pill attn" not in out["screen"]
     assert "maya-opencode has not heard" not in t and "Copy a message" not in t
     assert "Cannot hear" in out["screen"] and 'class="pill soon"' in out["screen"]
+
+
+def test_the_product_screen_names_the_waiting_helper_too():
+    a = pr.answers_after(heard_theo1=False)
+    for h in a["/api/helpers"]["helpers"]:
+        if h["id"] == "agent-maya-opencode":
+            h["tool"] = "opencode"
+            h["heard"] = [{"version": pr.V2, "heard": False, "at": None}]
+    for p in a["/api/graph?version=" + pr.V2]["paths"]:
+        if p["helper"] == "agent-maya-opencode":
+            p.update(answer=None, lit=False, heard_at=None)
+    t = pr.text(run_app({"defaults": False, "answers": a, "hash": "#/product", "meta": META}, pr.SCREEN)["screen"])
+    assert ("3 of 5 AI helpers have heard the last change. 1 has not heard yet. "
+            "1 cannot hear: All-Nighter has no hooks for OpenCode.") in t
 
 
 def test_the_product_screen_is_unchanged_for_a_helper_with_hooks():

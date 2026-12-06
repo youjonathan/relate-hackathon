@@ -35,7 +35,12 @@ def test_try_prints_the_example_sorting():
     assert "priya-claude-2" in text["WARNING"] and "app.py" in text["WARNING"]
     assert "maya-opencode" in text["WARNING"] and '"Reminders" needs "Google sign-in"' in text["WARNING"]
     assert "CARRY ON: 1 of 5" in text["CARRY ON"] and "theo-codex-2" in text["CARRY ON"]
-    assert "NOT HEARD version 2: 1 of 5 helpers" in text["NOT HEARD"] and "  maya-opencode" in text["NOT HEARD"]
+    # maya-opencode is a listed helper whose program has no hooks: it cannot hear, so it is not "not heard"
+    assert "NOT HEARD version 2: 0 of 5 helpers\n  nobody" in text["NOT HEARD"]
+    assert "\n  maya-opencode\n" not in text["NOT HEARD"].split("CANNOT HEAR")[0]
+    assert ("CANNOT HEAR version 2: 1 of 5 helpers\n  maya-opencode: All-Nighter has no hooks for OpenCode, so it cannot hear."
+            in text["NOT HEARD"])
+    assert "4 of 5 have heard version 2; 1 cannot hear" in out
     assert "HEARD LATE version 2: 1 of 5 helpers" in text["HEARD LATE"]
     assert "  theo-codex-1: heard at 11:08:00, 6 min after the change" in text["HEARD LATE"]
     assert "max(h.at) AS at" in text["HEARD LATE"]
@@ -49,7 +54,7 @@ def test_try_prints_the_example_sorting():
     assert not any(n in text["SAID BACK"] for n in ("theo-", "maya-opencode"))
     assert "(a:Agent)-[:SAID]->(s:SaidBack)" in text["SAID BACK"]
     assert out.index("HEARD LATE") < out.index("SAID BACK") < out.index("5 of 5 helpers with work sorted")
-    assert "5 of 5 helpers with work sorted; 4 of 5 have heard version 2\n\nDEMO (Shift Match)" in out
+    assert "5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear\n\nDEMO (Shift Match)" in out
     assert out.index("DEMO (Shift Match)") < out.index("\nEVENT (Relate by Neo4j Hackathon)")
     assert "freed" not in out
 
@@ -72,7 +77,7 @@ def test_try_prints_the_demo_section_after_the_others():
     out = try_cmd().stdout
     head, _, demo = out.partition("\nDEMO (Shift Match)")
     demo = demo.partition("\nEVENT (")[0]
-    assert head.rstrip().endswith("5 of 5 helpers with work sorted; 4 of 5 have heard version 2")
+    assert head.rstrip().endswith("5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear")
     assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in demo
     lines = demo.splitlines()
     steps = [l for l in lines if l.startswith("  ") and l[2:3].isdigit() and "  [" in l]

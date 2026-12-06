@@ -20,6 +20,10 @@
   var root = null;         // the page, where the links are pressed
   var lastPicked = null;   // the helper the panel was drawn for last
   var ov = null;           // the Overturn box of a said-back line (App.overturns), made on mount
+  var pending = [];        // the listings a person has asked for that nobody has confirmed (GET /api/listings)
+  var listing = null;      // the watch on that list
+  var busy = {};           // listing id -> true while its confirming or dropping is under way
+  var said = {};           // listing id -> the plain reason the last Confirm or Drop was refused
 
   function natural(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -118,6 +122,56 @@
     return '<div class="hp-lead"><div class="hp-q">' + (ver.sentence ? '“' + esc(ver.sentence) + '”' : '') + '</div><div class="hp-sub">' + esc(sub) + '</div></div>';
   }
 
+  // ---- listings waiting to be confirmed ----
+  // A person's listing of a helper that has no hooks is saved as an unsigned draft (`list-helper`). Each one is a row here
+  // that says what confirming records; nothing is recorded until the person presses Confirm and uses their passkey.
+  function stop(reason) { return /[.!?]$/.test(reason) ? reason : reason + '.'; }
+  function pendingHtml() {
+    if (!pending.length) return '';
+    var h = '<div class="hp-pend">';
+    pending.forEach(function (p) {
+      var by = U.personName(p.person), id = esc(p.id);
+      var line = 'Confirming records that ' + by + ' lists ' + p.name + ' (' + U.programName(p.program) + ') with the task \u201c' + p.task +
+        '\u201d under the part \u201c' + (p.part_title || p.part) + '\u201d, on the laptop ' + p.laptop + '. ' + U.noHooksLine(p.program) +
+        ' Nothing is recorded until it is confirmed.';
+      h += '<div class="hp-pr" data-hp-pending="' + id + '"><div class="hp-pt">Listing of ' + esc(p.name) + ' waiting for ' + esc(by) + '</div>' +
+        '<div class="hp-ps">' + esc(line) + '</div>';
+      if (p.problem) h += '<div class="hp-pp">' + esc('This cannot be confirmed now: ' + stop(p.problem)) + '</div>';
+      else if (said[p.id]) h += '<div class="hp-pp">' + esc(stop(said[p.id])) + '</div>';
+      h += '<div class="acts">' + (p.problem ? '<span class="btn sm inert">Confirm</span>' :
+        '<span class="btn sm pri" data-hp-confirm="' + id + '">' + (busy[p.id] ? 'Confirming\u2026' : 'Confirm') + '</span>') +
+        '<span class="btn sm ghost" data-hp-drop="' + id + '">Drop</span></div></div>';
+    });
+    return h + '</div>';
+  }
+  function pendingOf(id) {
+    for (var i = 0; i < pending.length; i++) if (pending[i].id === id) return pending[i];
+    return null;
+  }
+  function reloadListings() {
+    return App.get('/api/listings').then(function (j) { pending = j && j.listings ? j.listings : []; }, function () { /* keep the list */ });
+  }
+  function confirmListing(id) {   // the same confirming path every person statement takes (App.signDraft: the person's passkey)
+    var p = pendingOf(id);
+    if (!p || busy[id]) return;
+    busy[id] = true; said[id] = '';
+    App.redraw();
+    App.signDraft(id, p.statement).then(function (res) {
+      busy[id] = false;
+      if (!res.ok) said[id] = res.reason || 'Not confirmed.';
+      return reloadListings();
+    }).then(App.redraw);
+  }
+  function dropListing(id) {   // removes the unsigned draft and nothing else (POST /api/drafts/<id>/drop)
+    if (!pendingOf(id) || busy[id]) return;
+    busy[id] = true; said[id] = '';
+    App.post('/api/drafts/' + encodeURIComponent(id) + '/drop', {}).then(function (r) {
+      busy[id] = false;
+      if (!(r.status === 200 && r.body && r.body.ok)) said[id] = r.body && r.body.reason ? r.body.reason : 'The listing could not be dropped.';
+      return reloadListings();
+    }, function () { busy[id] = false; said[id] = 'The listing could not be dropped.'; }).then(App.redraw);
+  }
+
   // ---- the table ----
   function groups(ctx, list) {   // this laptop's group first, then by name; no laptop last
     var by = {}, names = [], none = [];
@@ -176,7 +230,7 @@
 
   function tableHtml(ctx, list, selectedId) {
     var built = list.some(function (h) { return !!builtOf(ctx, h); });   // the column shows only when something is in it
-    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) +
+    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) + pendingHtml() +
       '<div class="th h6"><span>Helper</span><span>Task</span><span>What it heard</span>' + (built ? '<span>Built before it heard</span>' : '') + '</div>';
     groups(ctx, list).forEach(function (g) {
       h += '<div class="thd">' + ico(LAPTOP_ICON) + esc(g.name) + '<span class="n">' + g.list.length + '</span>' +
@@ -263,6 +317,12 @@
   // Pressing the X (or any link to #/helpers) closes the panel, also when it opened by itself and the hash
   // does not change; pressing a row opens it again. The frame follows the link; this only keeps the state.
   function onPress(e) {
+    var c = e.target && e.target.closest ? (e.target.closest('[data-hp-confirm]') || e.target.closest('[data-hp-drop]')) : null;
+    if (c) {
+      if (c.getAttribute('data-hp-confirm')) confirmListing(c.getAttribute('data-hp-confirm'));
+      else dropListing(c.getAttribute('data-hp-drop'));
+      return;
+    }
     var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
     var to = n ? n.getAttribute('data-go') : null;
     if (to === '#/helpers') closed = true;
@@ -283,6 +343,10 @@
     if (watching) watching.w.stop();
     watching = null; sort = null;
   }
+  function stopListings() {
+    if (listing) listing.stop();
+    listing = null; pending = []; busy = {}; said = {};
+  }
 
   function onOvClick(e) { if (ov) ov.click(e); }
   function onOvInput(e) { if (ov) ov.input(e); }
@@ -294,6 +358,8 @@
     filter = 'all'; closed = false; hadId = false;
     stopWatching();
     lastPicked = null;
+    stopListings();
+    listing = App.watch('/api/listings', 3000, function (json) { pending = json && json.listings ? json.listings : []; });
     tb = document.getElementById('tb');
     if (tb) tb.addEventListener('click', onTopBar);
     root = document.getElementById('root');
@@ -305,6 +371,7 @@
     document.removeEventListener('input', onOvInput);
     ov = null;
     stopWatching();
+    stopListings();
     if (tb && tb.removeEventListener) tb.removeEventListener('click', onTopBar);
     if (root && root.removeEventListener) root.removeEventListener('click', onPress);
     tb = null; root = null;

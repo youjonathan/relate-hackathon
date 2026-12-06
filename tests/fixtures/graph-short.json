@@ -1,8 +1,8 @@
 {
- "coverage": "all 38 items and 56 links of the team kinds; 5 of 5 helpers with a path, 4 lit and 1 dark",
+ "coverage": "all 37 items and 55 links of the team kinds; 5 of 5 helpers with a path, 4 lit and 1 dark",
  "items": [
   {
-   "id": "agent-maya-opencode",
+   "id": "agent-maya-listedopencode",
    "kind": "Agent",
    "name": "Codex 2"
   },
@@ -80,11 +80,6 @@
    "id": "file-37495be56cbb8b19",
    "kind": "File",
    "name": "signin.py"
-  },
-  {
-   "id": "file-3df72357a9ffe515",
-   "kind": "File",
-   "name": "remind.py"
   },
   {
    "id": "file-568470d013cd12e4",
@@ -167,7 +162,7 @@
    "name": "Volunteers sign up by text message, not\u2026"
   },
   {
-   "id": "work-maya-reminders",
+   "id": "work-maya-listedreminders",
    "kind": "Work",
    "name": "Reminders"
   },
@@ -194,9 +189,9 @@
  ],
  "links": [
   {
-   "from": "agent-maya-opencode",
+   "from": "agent-maya-listedopencode",
    "link": "TOOK",
-   "to": "work-maya-reminders"
+   "to": "work-maya-listedreminders"
   },
   {
    "from": "agent-priya-claude1",
@@ -399,12 +394,7 @@
    "to": "person-a95db5b0ac159e43"
   },
   {
-   "from": "work-maya-reminders",
-   "link": "CHANGED",
-   "to": "file-3df72357a9ffe515"
-  },
-  {
-   "from": "work-maya-reminders",
+   "from": "work-maya-listedreminders",
    "link": "SERVES",
    "to": "choice-maya-reminders"
   },
@@ -488,7 +478,7 @@
   {
    "answer": null,
    "heard_at": null,
-   "helper": "agent-maya-opencode",
+   "helper": "agent-maya-listedopencode",
    "lit": false,
    "name": "Codex 2",
    "path": {
@@ -509,12 +499,12 @@
       "name": "Reminders"
      },
      {
-      "id": "work-maya-reminders",
+      "id": "work-maya-listedreminders",
       "kind": "Work",
       "name": "Reminders"
      },
      {
-      "id": "agent-maya-opencode",
+      "id": "agent-maya-listedopencode",
       "kind": "Agent",
       "name": "Codex 2"
      }
@@ -531,14 +521,14 @@
       "to": "choice-maya-googlesignin"
      },
      {
-      "from": "work-maya-reminders",
+      "from": "work-maya-listedreminders",
       "link": "SERVES",
       "to": "choice-maya-reminders"
      },
      {
-      "from": "agent-maya-opencode",
+      "from": "agent-maya-listedopencode",
       "link": "TOOK",
-      "to": "work-maya-reminders"
+      "to": "work-maya-listedreminders"
      }
     ]
    }
