@@ -1,0 +1,268 @@
+"""What the other helpers built (`builtstate`): the libraries and files others added, the files both changed
+and the pairs of the same kind, read from a real store of a team copy whose records went through the
+gatekeeper. A software passkey signs the person's change (`passkeys.SoftwarePasskey`): the tests show the
+reads work, not that a real passkey protects anyone."""
+
+import time
+
+import pytest
+
+from gatekeeper import actions, builtstate, hooks, keys
+from gatekeeper.copy import Copy, install_slip
+from gatekeeper.kinds import load as load_kinds
+from gatekeeper.pagedata import ReadOnlyConnection
+from test_changes import L, MAYA, TEAM_FILE, World, first
+from test_research_notes import helper_slip_text
+
+KINDS = load_kinds(TEAM_FILE)
+P1, P2 = "choice-laptop-reminders", "choice-laptop-shifts"
+A, B, C, D = ("agent-laptop-a", "agent-laptop-b", "agent-laptop-c", "agent-laptop-d")
+WA, WB, WD = "work-laptop-a", "work-laptop-b", "work-laptop-d"
+
+
+def dep_id(name):
+    return actions.named_item_id("Dependency", {"name": name}, KINDS)
+
+
+def file_id(path):
+    return actions.named_item_id("File", {"path": path}, KINDS)
+
+
+@pytest.fixture
+def world(tmp_path):
+    w = World(tmp_path)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks.SLIP_LINES)
+    install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
+    yield w
+    w.close_all()
+
+
+class Team:
+    """The copy's gatekeeper and a few helpers to write what a helper's hooks would."""
+
+    def __init__(self, world):
+        self.world = world
+        self.gk = world.open(world.laptop)
+        adds = [(P1, "version-laptop-v1", "Reminders"), (P2, "version-laptop-v1", "Shift tables")]
+        assert world.submit(self.gk, first(adds=adds)).outcome == "accepted"
+
+    def put(self, request):
+        out = self.gk.submit(L, request)
+        assert out.outcome == "accepted", (request, out)
+
+    def item(self, kind, id_, **fields):
+        self.put({"action": "add_item", "kind": kind, "item_id": id_, "fields": fields})
+
+    def link(self, name, a, b):
+        self.put({"action": "add_link", "link": name, "from_id": a, "to_id": b})
+
+    def agent(self, id_, name, person=True):
+        self.item("Agent", id_, name=name, tool="claude")
+        if person:
+            self.link("WORKS_FOR", id_, self.person())
+
+    def person(self):
+        return self.read("MATCH (p:Person {name: $n}) RETURN p.id AS id", n=MAYA)[0]["id"]
+
+    def work(self, id_, part, *agents):
+        self.item("Work", id_, title="a task")
+        self.link("SERVES", id_, part)
+        for a in agents:
+            self.link("TOOK", a, id_)
+
+    def changed(self, work, path):
+        fid = file_id(path)
+        self.put({"action": "add_if_absent", "kind": "File", "fields": {"path": path}})
+        self.link("CHANGED", work, fid)
+
+    def created(self, work, path):
+        self.changed(work, path)
+        self.link("CREATED", work, file_id(path))
+
+    def added(self, work, name):
+        did = dep_id(name)
+        self.put({"action": "add_if_absent", "kind": "Dependency", "fields": {"name": name}})
+        self.link("ADDED", work, did)
+
+    def read(self, statement, **params):
+        return builtstate.run(self.conn(), statement, params)
+
+    def conn(self):
+        return ReadOnlyConnection(self.world.laptop / "graph")
+
+    def at(self, work):
+        return self.read("MATCH (w:Work {id: $i}) RETURN w.at AS at", i=work)[0]["at"]
+
+    def facts(self, agent):
+        conn = self.conn()
+        try:
+            return builtstate.facts_for(conn, agent)
+        finally:
+            conn.close()
+
+    def pairs(self):
+        conn = self.conn()
+        try:
+            return builtstate.same_kind(conn)
+        finally:
+            conn.close()
+
+
+@pytest.fixture
+def team(world):
+    """Three Agents: A on Reminders, B on Shift tables, and C, an inner helper that shares A's Work; a fourth,
+    D, on Reminders too. A added `pypi:sqlalchemy` and created `src/reminders_view.py`; A and B both changed
+    `src/app.py`. (`src/db.py`, a file of the database category, is made by the tests that want it.)"""
+    t = Team(world)
+    t.agent(A, "shop-1a2b3c4d")
+    t.agent(B, "shop-5e6f7a8b", person=False)
+    t.agent(C, "shop-1a2b3c4d (Explore)")
+    t.agent(D, "shop-9c0d1e2f", person=False)
+    t.work(WA, P1, A, C)
+    t.work(WB, P2, B)
+    t.work(WD, P1, D)
+    t.added(WA, "pypi:sqlalchemy")
+    t.created(WA, "src/reminders_view.py")
+    t.changed(WA, "src/app.py")
+    t.changed(WB, "src/app.py")
+    return t
+
+
+def test_the_store_has_the_new_kinds_and_a_slip_with_the_lines_accepted(team):
+    assert team.read("MATCH (:Work)-[:ADDED]->(d:Dependency) RETURN d.name AS n") == [{"n": "pypi:sqlalchemy"}]
+    assert team.read("MATCH (:Work)-[:CREATED]->(f:File) RETURN f.path AS p") == [{"p": "src/reminders_view.py"}]
+
+
+def test_another_helpers_library_and_shared_file_reach_b(team):
+    team.created(WA, "src/db.py")
+    f = team.facts(B)
+    assert list(f) == ["dependencies", "files", "same_file", "same_kind"]
+    [dep] = f["dependencies"]
+    assert dep == {"key": f"dep:{dep_id('pypi:sqlalchemy')}:{A}", "dep": dep_id("pypi:sqlalchemy"), "name": "sqlalchemy",
+                   "manager": "pypi", "agent": A, "agent_name": "shop-1a2b3c4d", "person": MAYA, "parts": ["Reminders"],
+                   "at": team.at(WA)}
+    [new] = f["files"]
+    assert new == {"key": f"new:{file_id('src/db.py')}", "file": file_id("src/db.py"), "path": "src/db.py", "agent": A,
+                   "agent_name": "shop-1a2b3c4d", "person": MAYA, "parts": ["Reminders"], "at": team.at(WA),
+                   "why": "category"}
+    assert f["same_kind"] == []
+
+
+def test_a_plain_file_on_another_part_is_not_told_but_is_to_a_helper_on_the_same_part(team):
+    team.created(WA, "src/db.py")
+    assert "src/reminders_view.py" not in [x["path"] for x in team.facts(B)["files"]]
+    got = {x["path"]: x["why"] for x in team.facts(D)["files"]}
+    assert got == {"src/db.py": "same part", "src/reminders_view.py": "same part"}
+    assert [x["name"] for x in team.facts(D)["dependencies"]] == ["sqlalchemy"]
+
+
+def test_a_config_like_file_is_told_across_parts_as_common(team):
+    team.created(WA, "src/config.py")
+    got = {x["path"]: x["why"] for x in team.facts(B)["files"]}
+    assert got == {"src/config.py": "common"}
+
+
+def test_an_inner_helper_shares_the_works_and_sees_nothing_of_its_session_as_an_other(team):
+    f = team.facts(C)
+    assert f["dependencies"] == [] and f["files"] == [] and f["same_kind"] == []
+    assert all(x["agent"] != A for x in f["same_file"])
+    team.created(WA, "src/db.py")
+    assert team.facts(C)["files"] == []
+    assert team.facts(A)["dependencies"] == []
+    assert [(x["agent"], x["path"]) for x in team.facts(A)["same_file"]] == [(B, "src/app.py")]
+    # and B's view of A is the one Agent that owns the Work, the session's, never the inner helper
+    assert {x["agent"] for x in team.facts(B)["dependencies"] + team.facts(B)["files"]} == {A}
+
+
+def test_a_file_both_changed_is_in_same_file_for_both(team):
+    [fa] = team.facts(A)["same_file"]
+    [fb] = team.facts(B)["same_file"]
+    assert fa == {"key": f"file:{file_id('src/app.py')}:{B}", "file": file_id("src/app.py"), "path": "src/app.py",
+                  "mine": ["Reminders"], "agent": B, "agent_name": "shop-5e6f7a8b", "person": None, "parts": ["Shift tables"],
+                  "at": team.at(WB)}
+    assert fb["key"] == f"file:{file_id('src/app.py')}:{A}" and fb["mine"] == ["Shift tables"]
+    assert (fb["agent"], fb["person"], fb["parts"]) == (A, MAYA, ["Reminders"])
+
+
+def test_two_libraries_of_one_kind_are_one_pair_for_each_and_one_in_the_team(team):
+    team.added(WB, "pypi:peewee")
+    key = f"same:database:{'|'.join(sorted((dep_id('pypi:sqlalchemy'), dep_id('pypi:peewee'))))}"
+    [for_a] = team.facts(A)["same_kind"]
+    [for_b] = team.facts(B)["same_kind"]
+    assert for_a["key"] == for_b["key"] == key and for_a["category"] == "database"
+    assert for_b["mine"] == {"thing": dep_id("pypi:peewee"), "name": "peewee", "kind": "dependency", "parts": ["Shift tables"]}
+    assert for_b["theirs"] == {"thing": dep_id("pypi:sqlalchemy"), "name": "sqlalchemy", "kind": "dependency", "agent": A,
+                               "agent_name": "shop-1a2b3c4d", "person": MAYA, "parts": ["Reminders"]}
+    assert for_a["mine"]["name"] == "sqlalchemy" and for_a["theirs"]["agent"] == B
+    assert for_b["at"] == max(team.at(WA), team.at(WB))
+    [pair] = team.pairs()
+    assert list(pair) == ["key", "category", "a", "b", "at"] and pair["key"] == key and pair["at"] == for_b["at"]
+    assert [pair["a"]["thing"], pair["b"]["thing"]] == sorted((dep_id("pypi:sqlalchemy"), dep_id("pypi:peewee")))
+    assert {pair["a"]["agent"], pair["b"]["agent"]} == {A, B}
+    assert team.facts(D)["same_kind"] == []
+    # the inner helper shares A's Work, so it is on A's side of the pair, not its own pair
+    assert len(team.facts(C)["same_kind"]) == 1
+
+
+def test_a_library_and_a_file_of_one_category_are_a_pair(team):
+    team.created(WB, "src/database.py")
+    [pair] = team.pairs()
+    assert pair["category"] == "database" and {pair["a"]["kind"], pair["b"]["kind"]} == {"dependency", "file"}
+    assert team.facts(B)["same_kind"][0]["theirs"]["kind"] == "dependency"
+
+
+def test_the_same_library_added_by_both_is_no_pair(team):
+    team.added(WB, "pypi:sqlalchemy")
+    assert team.facts(A)["same_kind"] == [] and team.facts(B)["same_kind"] == []
+    assert team.pairs() == []
+    assert [d["agent"] for d in team.facts(B)["dependencies"]] == [A]
+
+
+def test_helpers_on_two_parts_with_plain_files_hear_nothing(world):
+    t = Team(world)
+    t.agent(A, "shop-1a2b3c4d")
+    t.agent(B, "shop-5e6f7a8b", person=False)
+    t.work(WA, P1, A)
+    t.work(WB, P2, B)
+    t.created(WA, "src/reminders_view.py")
+    t.created(WB, "src/shift_table.py")
+    t.changed(WA, "src/reminders.py")
+    t.changed(WB, "src/shifts.py")
+    empty = {"dependencies": [], "files": [], "same_file": [], "same_kind": []}
+    assert t.facts(A) == empty and t.facts(B) == empty
+    assert t.pairs() == []
+
+
+def test_an_unknown_agent_hears_what_others_set_up_before_it_came(team):
+    f = team.facts("agent-laptop-new")
+    assert [d["name"] for d in f["dependencies"]] == ["sqlalchemy"]
+    assert f["files"] == [] and f["same_file"] == []
+    team.created(WA, "src/db.py")
+    assert [x["path"] for x in team.facts("agent-laptop-new")["files"]] == ["src/db.py"]
+
+
+def test_newest_first(team):
+    team.created(WA, "src/db.py")
+    time.sleep(1.1)
+    team.work("work-laptop-e", P1, "agent-laptop-d")
+    team.added("work-laptop-e", "npm:pg")
+    team.created("work-laptop-e", "src/auth/login.py")
+    f = team.facts(B)
+    assert [d["name"] for d in f["dependencies"]] == ["pg", "sqlalchemy"]
+    assert [x["path"] for x in f["files"]] == ["src/auth/login.py", "src/db.py"]
+
+
+def test_a_store_without_the_new_kinds_reads_as_nothing_built():
+    def old(statement, params):
+        if "Dependency" in statement or "CREATED" in statement:
+            raise RuntimeError("no such label")
+        return []
+    assert builtstate.facts_for(old, "agent-x") == {"dependencies": [], "files": [], "same_file": [], "same_kind": []}
+    assert builtstate.same_kind(old) == []
+
+
+def test_a_created_file_of_the_category_pairs_with_the_other_helpers_library_too(team):
+    team.created(WA, "src/db.py")
+    team.added(WB, "pypi:peewee")
+    assert {(p["a"]["kind"], p["b"]["kind"]) for p in team.pairs()} == {("dependency", "dependency"), ("file", "dependency")}
+    assert len(team.facts(B)["same_kind"]) == 2
