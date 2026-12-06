@@ -85,8 +85,9 @@ def helper_prompt(part: dict, version: dict, program: str, claim_command: str | 
         "Then carry on with whatever does not depend on the answer, or end.",
         "",
         "Every choice you make is recorded with the decide command the hooks gave you at the start of "
-        "your session: say what you chose and why. If you made anything smaller than what was asked "
-        "(a feature skipped, a case not handled, a check not run), record it too, with --left-out.",
+        "your session: say what you chose and why. If you did less than the part asks for "
+        "(something it asks for that you skipped, cut down or did not finish), record that too, with --left-out. "
+        "Something the part does not ask for is not left out: do not record it with --left-out.",
     ]
     if done_when:
         lines += ["", "This part is finished only when every item below is true:"]

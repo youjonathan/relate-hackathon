@@ -33,12 +33,16 @@ def _git(folder: Path, *args: str, identity: bool = False) -> subprocess.Complet
     pre = ()
     verbs = [a for a in args if not a.startswith("-") and "=" not in a][:1]
     if identity or (verbs and verbs[0] in COMMITTING):
-        # git's own `EMAIL` is a fallback below `user.email`, but a `-c user.email=` would beat it: so a
-        # non-empty `EMAIL` counts as an email being set (`GIT_AUTHOR_*` and `GIT_COMMITTER_*` already beat `-c`)
-        missing = [key for key in FALLBACK_IDENTITY if not (key == "user.email" and env.get("EMAIL", "").strip())
-                   and not subprocess.run(safety.git_args("-C", str(folder), "config", key), capture_output=True,
-                                          text=True, env=env).stdout.strip()]
-        pre = tuple(part for key in missing for part in ("-c", f"{key}={FALLBACK_IDENTITY[key]}"))
+        # git's own `EMAIL` is a fallback below `user.email`, but a `-c user.email=` would beat it: so an
+        # email in git's config is kept, and a non-empty `EMAIL` is passed on as `-c user.email=` (git ignores
+        # `EMAIL` under `user.useConfigOnly`, and `-c` is accepted there; `GIT_AUTHOR_*` and `GIT_COMMITTER_*`
+        # beat `-c`, so they still win)
+        fallback = dict(FALLBACK_IDENTITY)
+        if env.get("EMAIL", "").strip():
+            fallback["user.email"] = env["EMAIL"].strip()
+        missing = [key for key in fallback if not subprocess.run(
+            safety.git_args("-C", str(folder), "config", key), capture_output=True, text=True, env=env).stdout.strip()]
+        pre = tuple(part for key in missing for part in ("-c", f"{key}={fallback[key]}"))
     return subprocess.run(["git", *safety.GIT_SAFE, *pre, "-C", str(folder), *args], capture_output=True,
                           text=True, env=env)
 
@@ -48,13 +52,15 @@ def _head(folder: Path) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def commit_wip(worktree: Path, message: str, secret_files: list | None = None) -> str | None:
+def commit_wip(worktree: Path, message: str, secret_files: list | None = None,
+               problems: list | None = None) -> str | None:
     """Commits everything in the worktree (`git add -A` follows `.gitignore` and `.git/info/exclude`, where
     the hooks' state folders are), except any file holding the stored Claude token: those are unstaged
     (`git reset -q -- <file>`), left in the folder uncommitted, and their names are appended to
     `secret_files` (the out-parameter the runner reads to make a card). With no stored token the check is
     skipped. Uses the project's name and email, else All-Nighter's for that one commit. Returns the commit
-    id, None when there was nothing to commit."""
+    id, None when there was nothing to commit or the commit failed; a failed commit also appends git's last
+    line to `problems` (the out-parameter), so a caller can tell the two apart."""
     worktree = Path(worktree)
     _git(worktree, "add", "-A")
     token = safety.stored_token()
@@ -68,6 +74,9 @@ def commit_wip(worktree: Path, message: str, secret_files: list | None = None) -
         return None
     done = _git(worktree, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", message, identity=True)
     if done.returncode != 0:
+        if problems is not None:
+            lines = (done.stderr or done.stdout).strip().splitlines()
+            problems.append(lines[-1] if lines else "git gave no reason")
         return None
     return _head(worktree)
 

@@ -81,6 +81,7 @@ A part may have a list of things that must be true before its work counts as fin
 ## The cap
 - `--cap 6` (a bare number; `6h` and `6.5` mean the same kind) counts helper-hours across Claude and Codex. It is the default kind of cap and works for any program and any account. `0` and negative numbers are refused.
 - `--cap 80%` is the option for a Claude subscription token: it follows the Claude account's week as Claude Code reports it in its own `rate_limit_event` lines, and is accepted only when Claude helpers run tonight under the stored token. With Codex alone it is refused at start with one line pointing to helper-hours (`6`). Claude reports its week only past 75%, so a percent cap below 75% is refused at start with one line pointing to helper-hours; until Claude reports, the summary says no reading came. Whether Claude reports at all under a stored token is shown by the real check (below).
+- An hours cap larger than the helpers can use before the stop time (`--helpers` times the hours until then) is kept as you gave it, and one line after the start line says so ("Note: the cap of 80 helper-hours is more than 2 helpers can use before 08:00 (about 20 helper-hours), so the stop time will end the run first."), in case you meant 80%.
 - Codex reports tokens only, so it counts toward an hours cap and not a percent cap; a Codex usage-limit error stops the Codex helpers.
 - At the cap: no new helper starts, running helpers are stopped, and work in progress is committed.
 
@@ -96,7 +97,7 @@ While the run lasts it keeps the Mac awake with `caffeinate`. On battery it prin
 
 ## The morning summary
 `./all-nighter summary` prints, in plain words:
-- how the run ended, in one sentence: "It stopped at the stop time you set (08:00).", "It stopped at the usage cap you set (80% of Claude's week).", "It stopped because Claude's 5-hour limit was reached.", "It stopped because no parts were left.", "You stopped it." or "An error stopped it: <the error line>.";
+- how the run ended, in one sentence: "It stopped at the stop time you set (08:00).", "It stopped at the usage cap you set (6h of helper time).", "It stopped at the usage cap you set (80% of Claude's week).", "It stopped because Claude's 5-hour limit was reached.", "It stopped because no parts were left.", "You stopped it." or "An error stopped it: <the error line>.";
 - "Notes": each line of `notes` in `run.json` once (which limit was hit, Codex turned off, a copy that cannot record Decided lines), then each ref a helper changed;
 - what waits for you, the cards, first the left-out ones, then the "done when" drafts to accept; this comes right after how the run ended;
 - what each helper did, its branch, and whether it merged (and the test result); for a part with a "done when" list, which items passed and which failed, with the proof given;
@@ -111,7 +112,7 @@ The run reads the demo check, read-only, at the start and at the end and saves b
 ## Test-only settings
 - `RELATE_OVERNIGHT_TICK`: seconds between the loop's rounds.
 - `RELATE_REAL_SESSION_TOKEN_SERVICE`: a made-up Keychain service name, so tests never read the real token.
-- A stand-in Claude (tests and checks only) makes the run add `/.claude/settings.local.json` to the project's shared `.git/info/exclude`, so that file is also hidden in your own working folder of the same project; a real run adds nothing there.
+- A stand-in Claude (tests and checks only) makes the run add `/.claude/settings.local.json` to the project's shared `.git/info/exclude`, so that file is also hidden in your own working folder of the same project; a real Claude run adds nothing there, and a `--codex` run adds only `/.claude/settings.local.json` and `/.claude/relate-hooks/` (when your own hook install has not already), because it installs the hooks in each fresh worktree.
 
 ## Where the files are
 One folder per run, `<kit home>/overnight/<run id>/` (the run id is the UTC start time):
