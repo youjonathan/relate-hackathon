@@ -114,16 +114,17 @@
       : '<div class="ev-ans ev-none">Nothing answers it.</div>';
     return '<div class="ev-row" data-line="' + esc(l.id) + '"><span class="ev-big">' + esc(l.points) + '</span><div class="ev-b">' +
       '<div class="ev-top"><span class="ev-text">' + esc(l.name) + '</span></div>' + ans +
-      U.foldHtml('evw:' + l.id, 'The contest’s words', '<div class="ev-words">' + esc(l.words) + '</div>' + notCounting(l)) + '</div></div>';
+      notCounting(l) +   // a mark that does not count is said in the row, under what answers it; the fold holds the contest's words only
+      U.foldHtml('evw:' + l.id, 'The contest’s words', '<div class="ev-words">' + esc(l.words) + '</div>') + '</div></div>';
   }
   function itemHtml(it, i) {
     var st = itemStatus(it), line = '<span class="ev-words">' + esc(it.words) + '</span><span class="ev-st' + (st[1] ? ' ev-none' : '') + '">' + esc(st[0]) + '</span>';
-    var det = notCounting(it);
+    var det = '';   // the fold holds what shows the item; a mark that does not count is said in the row, under the line
     if ((it.shown_by || []).length) det = '<div class="ev-det">Shown by ' + it.shown_by.map(function (s) {
       return '\u201c' + esc(s.title) + '\u201d' + (s.state ? ', ' + esc(s.state) : '');
-    }).join('; ') + '.</div>' + det;
+    }).join('; ') + '.</div>';
     return '<div class="ev-row" data-item="' + esc(it.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
-      (det ? U.foldHtml('evi:' + it.id, line, det) : '<div class="ev-irow">' + line + '</div>') + '</div></div>';
+      (det ? U.foldHtml('evi:' + it.id, line, det) : '<div class="ev-irow">' + line + '</div>') + notCounting(it) + '</div></div>';
   }
   function readHtml() {
     var a = S.ans, e = a.event, clock = a.clock || {};

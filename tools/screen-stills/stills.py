@@ -360,18 +360,18 @@ def run(args):
             context.close()
             stop_children_of(up, "gatekeeper (up)")
 
-            # ---- the research stills: the same played copy, a page server with the research switch on ----
+            # ---- the research stills: the same played copy, a page server at the research clock (research is on in switches.json) ----
             port4 = free_port()
             iso_home = tempfile.mkdtemp(prefix="screen-stills-home-", dir=os.environ.get("TMPDIR") or "/tmp")
             folders.append(iso_home)
             server3.terminate()   # the third page server, by its process id (it holds the copy's folder open no longer than needed)
             server3.wait(timeout=20)
-            server4 = start("research page server on port %d (RELATE_SWITCHES_ON=research)" % port4,
+            server4 = start("research page server on port %d" % port4,
                             ["-c", "import sys; from datetime import datetime, timezone; from gatekeeper import demostate, pageserver; "
                                    "demostate.utcnow = lambda: %s; sys.exit(pageserver.main(sys.argv[1:]))" % RESEARCH_CLOCK,
                              os.path.join(folder3, "maya"), "--port", str(port4), "--person", "maya"],
                             log_path=os.path.join(folder3, "pageserver-research.log"),
-                            extra_env={"RELATE_SWITCHES_ON": "research", "HOME": iso_home, "RELATE_NO_BROWSER": "1"})
+                            extra_env={"HOME": iso_home, "RELATE_NO_BROWSER": "1"})
             def answers4():
                 if server4.poll() is not None:
                     raise Failure("The research page server stopped early.")
@@ -493,6 +493,53 @@ def run_assistant(args):
     return errors, [os.path.join(out, n + ".png") for n in ("notes-assistant-standin", "new-suggested-standin")]
 
 
+def run_switch(args):
+    """The pictures of a screen that is switched off in `switches.json`, with only its own switch added through
+    RELATE_SWITCHES_ON (`--switch queue` or `--switch decided`), on the saved example played to its end at 8 hours left:
+    `queue.png` is Product with the "Your turn" panel open, `decided.png` is Product scrolled to its "AI decided" feed."""
+    out = os.path.abspath(args.out_dir)
+    os.makedirs(out, exist_ok=True)
+    errors = []
+    from playwright.sync_api import sync_playwright
+    port = args.port or free_port()
+    iso_home = tempfile.mkdtemp(prefix="screen-stills-home-", dir=os.environ.get("TMPDIR") or "/tmp")
+    folders.append(iso_home)
+    play, server, folder = play_and_serve("%s switch" % args.switch, PACE_ALL, port, clock=RESEARCH_CLOCK,
+                                          extra_env={"RELATE_SWITCHES_ON": args.switch, "HOME": iso_home, "RELATE_NO_BROWSER": "1"})
+    if get_json(port, "/api/switches").get(args.switch) is not True:
+        raise Failure("The %s switch is not on in /api/switches." % args.switch)
+    with sync_playwright() as pw:
+        exe, why = pick_browser(pw, args.browser)
+        say(why)
+        browser = pw.chromium.launch(headless=True, executable_path=exe)
+        try:
+            context = browser.new_context(viewport={"width": WIDTH, "height": HEIGHT}, timezone_id="UTC")
+            page = context.new_page()
+            page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" else None)
+            page.on("pageerror", lambda e: errors.append("page error: " + str(e)))
+            page.goto("http://localhost:%d/#/product" % port)
+            settled(page, {"sel": [".pr-lists"]}, "product")
+            if args.switch == "queue":
+                wait_until(lambda: page.query_selector('[data-q="toggle"]') is not None, "the Your turn row", 40, 0.2)
+                nap(2.5)   # a moment may open the panel by itself (docs/app-screens.md, "The queue"); pressing the row then would close it
+                if page.query_selector(".qp") is None:
+                    page.click('[data-q="toggle"]')
+                wait_until(lambda: page.query_selector(".qp .qi") is not None, "the queue panel's items", 40, 0.2)
+                name = "queue"
+            else:
+                wait_until(lambda: page.query_selector(".pr-dec") is not None, "the AI decided feed", 40, 0.2)
+                page.evaluate("() => document.querySelector('.pr-dec').scrollIntoView({block: 'center'})")
+                name = "decided"
+            nap(0.6)
+            path = os.path.join(out, name + ".png")
+            page.screenshot(path=path)
+            say("Took %s (#/product, %s switch on)." % (path, args.switch))
+            context.close()
+        finally:
+            browser.close()
+    return errors, [os.path.join(out, name + ".png")]
+
+
 def stop_children_of(proc, label):
     """Stops one child early by its process id (the first play, once its pictures are taken)."""
     if proc.poll() is None:
@@ -512,6 +559,8 @@ def main():
                     help="the helper selected on the AI helpers picture (default %s)" % LATE_HELPER)
     ap.add_argument("--assistant", action="store_true",
                     help="take only the two Notes assistant pictures, against a stand-in for Anthropic")
+    ap.add_argument("--switch", choices=("queue", "decided"),
+                    help="take only that screen's picture (queue.png or decided.png), with only its own switch on")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
     args = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: interrupted.append("TERM"))
@@ -519,7 +568,7 @@ def main():
     code = 0
     files = []
     try:
-        errors, files = (run_assistant if args.assistant else run)(args)
+        errors, files = (run_assistant if args.assistant else run_switch if args.switch else run)(args)
         console = [e for e in errors if e.startswith(("console", "page error"))]
         say("Page console errors: %s." % ("none" if not console else "; ".join(console)))
         missing = [f for f in files if not os.path.isfile(f)]

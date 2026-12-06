@@ -1,15 +1,17 @@
 # Screen stills
 
-One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server. The four research stills run with the `research` switch on (`RELATE_SWITCHES_ON=research` for their page server; `src/gatekeeper/app/switches.json` is never changed); the others run with every switch at its file value, off.
+One still picture of each of the app's screens on the saved example (`demo/sessions/example/`), at the moment the design draws: 48 seconds after Maya signed version 2, with theo-codex-1 not yet heard. Nothing is drawn by hand: the pictures are the app's own screens served by the page server. Research is switched on in `src/gatekeeper/app/switches.json`, so every picture shows it; `queue` and `decided` are off there, and their pictures come from `--switch` runs (below). `switches.json` is never changed by a run.
 
 ## Run
 From the repo root:
 
 ```
-/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant]
+/opt/miniconda3/bin/python tools/screen-stills/stills.py OUT_DIR [--port N] [--browser PATH] [--helper NAME] [--assistant] [--switch queue|decided]
 ```
 
 `OUT_DIR` is made if missing. `--port` is the first page server's port (a free one by default). `--browser` is a Chromium headless shell to launch instead of the one found in Playwright's cache. `--helper` is the helper selected on the AI helpers picture, by the name the page shows (default `theo-codex-1`; `priya-claude-2` shows its `Said back` line in the side panel).
+
+`--switch queue` or `--switch decided` takes only that screen's picture, with only that switch added through `RELATE_SWITCHES_ON` (the page server's environment): the saved example played to its end at 8 hours left (the research stills' clock), `queue.png` being Product with the "Your turn" panel open (a moment may have opened it already; the tool presses the row only when it is closed) and `decided.png` being Product scrolled to its "AI decided" feed. On this code the example's record has no Decided lines (the code that writes them is not on `main`, `docs/decided.md`), so `decided.png` shows the feed's `no_code` state; the queue has its items.
 
 It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` and `src/`.
 
@@ -28,14 +30,14 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `event.png` | `#/event`, the Event screen's read view at the end of the example (the event Maya signs at 10:58, before version 1, and her marks of 11:28; same play and clock as `demo.png`) |
 | `product-event.png` | `#/product` at the end of the example, with the event's hours-left line, name and scoring lines (each with what answers it) at the top of the left column; same play as `demo.png` |
 | `newchange-breaks.png` | `#/new`, step 2 ("Review and sign" pressed, never signed) with a drafted cut of Dashboard, showing "This cut breaks"; the same play as `demo.png` |
-| `research.png` | `#/research` at the end of the example, research switch on: the scorecard at the top with the checkable lines' checks, Maya's answer on Usefulness and the waiting cards, the crew panel with its report, the notes |
+| `research.png` | `#/research` at the end of the example: the scorecard at the top with the checkable lines' checks, Maya's answer on Usefulness and the waiting cards, the crew panel with its report, the notes |
 | `research-card.png` | `#/research`, one waiting judgment card in full (its line, evidence, question and answer box), scrolled to the middle of the picture; nothing typed or sent |
-| `change-based-on.png` | `#/change/<version 2's id>`, research switch on, with its "Based on" section in view |
-| `event-write-up.png` | `#/event`, research switch on, scrolled to its "Before the write-up" line (how many questions wait for the team, with the link to Research) |
+| `change-based-on.png` | `#/change/<version 2's id>`, with its "Based on" section in view |
+| `event-write-up.png` | `#/event`, scrolled to its "Before the write-up" line (how many questions wait for the team, with the link to Research) |
 | `research-open.png` | `#/research` at 8 hours left (the research server's clock is 2026-12-11 18:00 UTC), the first card's "Evidence" and "How we know" opened on the answered scoring line (with "Change my answer") |
-| `new-research.png` | `#/new`, research switch on, at 8 hours left: the change in the main column, the passkey prompt and "Based on" in the right column |
-| `notes-research.png` | `#/notes`, research switch on, at 8 hours left |
-| `event-research.png` | `#/event`, research switch on, at 8 hours left: "Where the rules came from" and "About this event" in the right column |
+| `new-research.png` | `#/new`, at 8 hours left: the change in the main column, the passkey prompt and "Based on" in the right column |
+| `notes-research.png` | `#/notes`, at 8 hours left |
+| `event-research.png` | `#/event`, at 8 hours left: "Where the rules came from" and "About this event" in the right column |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.
 
@@ -45,13 +47,13 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
 5. stops that page server and play, plays every record at once (`instant`), serves it with the demo read against 11:30:00 on the example's clock (a one-line stand-in for `demostate.utcnow` in the tool's own command, not in the repo), and takes `demo.png`, `event.png` and `product-event.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
-6. serves the same played copy with another page server started with `RELATE_SWITCHES_ON=research` and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
+6. serves the same played copy with another page server (at the research clock, 8 hours left) and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
 7. prints the page's console errors, stops everything it started and removes its temporary folders.
 
 The exit code is 0 only when all twenty pictures were taken and the page console had no error.
 
 ## What it starts and stops
-Three plays and four page servers (the fourth, with the research switch on, serves the third play's copy after the third page server is stopped), one after the other: each page server and play is stopped, by its printed process id, before the next pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
+Three plays and four page servers (the fourth, at the research clock, serves the third play's copy after the third page server is stopped), one after the other: each page server and play is stopped, by its printed process id, before the next pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
 
 ## What it does not prove
 - The pictures are of the saved example, not of a real session.
