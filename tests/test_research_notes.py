@@ -99,7 +99,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) - {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN", "JUDGES",
                                               "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED", "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS",
-                                              "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                              "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM", "DECIDED_IN", "ASKED_TEAM", "LED_TO"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
                                                "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote"), ("Handout", "Handout")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}

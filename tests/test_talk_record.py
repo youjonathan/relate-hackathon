@@ -1,4 +1,4 @@
-"""The talk box keeps the record (docs/talk.md): a turn is tied to the change it became (`BECAME`) and a line the
+"""The talk box keeps the record (docs/talk.md): a turn is tied to the change it became (`LED_TO`) and a line the
 talk box decided is tied to its turn (`DECIDED_IN`), both written by the program through a real running `up` as the
 laptop's helper; Talk's facts carry "who asked in Talk"; a change's page shows "From Talk" with the switch on; an AI
 helper's question to the team is a `helper` turn tied by `ASKED_TEAM`. Nothing here calls a model.
@@ -48,14 +48,14 @@ def graph(root, query):
 
 def test_the_new_links_are_in_the_kinds_and_the_slip_lines_come_last_and_none_is_signed():
     kinds = kinds_mod.load(TEAM_FILE)
-    assert kinds.links["BECAME"] == {("Pick", "Choice"), ("TalkTurn", "Version")}
+    assert kinds.links["LED_TO"] == {("TalkTurn", "Version")} and kinds.links["BECAME"] == {("Pick", "Choice")}
     assert kinds.links["DECIDED_IN"] == {("Decided", "TalkTurn")} and kinds.links["ASKED_TEAM"] == {("Agent", "TalkTurn")}
     assert kinds.links["ASKED"] == {("Agent", "Ask"), ("Person", "TalkTurn")}   # a helper asking for permission, unchanged
-    assert talkrecords.SLIP_LINES[-3:] == ("link TalkTurn BECAME Version", "link Decided DECIDED_IN TalkTurn",
+    assert talkrecords.SLIP_LINES[-3:] == ("link TalkTurn LED_TO Version", "link Decided DECIDED_IN TalkTurn",
                                            "link Agent ASKED_TEAM TalkTurn")
     for line in talkrecords.SLIP_LINES[-3:]:
         slips.parse_grant(line, kinds)
-    assert ("BECAME", "TalkTurn", "Version") not in kinds.signed_links and ("DECIDED_IN", "Decided", "TalkTurn") not in kinds.signed_links
+    assert ("LED_TO", "TalkTurn", "Version") not in kinds.signed_links and ("DECIDED_IN", "Decided", "TalkTurn") not in kinds.signed_links
     assert "link Agent ASKED_TEAM TalkTurn" in hooks.SLIP_LINES
 
 
@@ -66,14 +66,14 @@ def test_the_team_file_only_adds_to_every_older_fixture():
         assert kindsupgrade.problems(old, new) == [], old_file.name
 
 
-# ---- BECAME and DECIDED_IN ------------------------------------------------------------------------
+# ---- LED_TO and DECIDED_IN ------------------------------------------------------------------------
 
 def test_a_turn_is_linked_to_its_version_and_a_decided_line_to_its_turn_and_writing_again_adds_nothing(world, ups):
     up, tid = recorded(world, ups)
     assert talkrecords.may_link(world.laptop) == (True, "")
-    assert talkrecords.record_link(world.laptop, "BECAME", tid, V1) is True
-    assert talkrecords.record_link(world.laptop, "BECAME", tid, V1) is True
-    assert links(world, "BECAME") == [(tid, V1)]
+    assert talkrecords.record_link(world.laptop, "LED_TO", tid, V1) is True
+    assert talkrecords.record_link(world.laptop, "LED_TO", tid, V1) is True
+    assert links(world, "LED_TO") == [(tid, V1)]
     # a Decided line from the talk box's own Agent, found by its worked-out id
     from gatekeeper import decided
     agent = decided.talkbox_agent(world.laptop)
@@ -82,11 +82,11 @@ def test_a_turn_is_linked_to_its_version_and_a_decided_line_to_its_turn_and_writ
     assert talkrecords.record_link(world.laptop, "DECIDED_IN", did, tid) is True
     assert links(world, "DECIDED_IN") == [(did, tid)]
     # an item that is not there, or of the wrong kind, writes nothing
-    assert talkrecords.record_link(world.laptop, "BECAME", tid, "version-laptop-nothere") is False
-    assert talkrecords.record_link(world.laptop, "BECAME", V1, tid) is False
+    assert talkrecords.record_link(world.laptop, "LED_TO", tid, "version-laptop-nothere") is False
+    assert talkrecords.record_link(world.laptop, "LED_TO", V1, tid) is False
     with pytest.raises(talkrecords.TalkRecordError, match="not a link"):
         talkrecords.record_link(world.laptop, "RESTS_ON", tid, V1)
-    assert links(world, "BECAME") == [(tid, V1)]
+    assert links(world, "LED_TO") == [(tid, V1)]
     up.stop()
 
 
@@ -108,7 +108,7 @@ def test_link_became_links_only_a_kept_version_that_is_in_the_graph_and_only_tur
         assert talkheadsup.link_became(world.laptop, data) == []
     finally:
         data.close()
-    assert links(world, "BECAME") == [(tid, V1)]   # the cloud's turn file is not this copy's to link
+    assert links(world, "LED_TO") == [(tid, V1)]   # the cloud's turn file is not this copy's to link
     up.stop()
 
 
@@ -130,7 +130,7 @@ def test_link_became_says_and_writes_nothing_when_the_slip_lacks_the_link(tmp_pa
             assert talkheadsup.link_became(w.laptop, d) == []
         finally:
             d.close()
-        assert links(w, "BECAME") == []
+        assert links(w, "LED_TO") == []
         up.stop()
     finally:
         w.close_all()
@@ -170,7 +170,7 @@ def test_a_version_a_turn_led_to_carries_one_fixed_line_with_who_asked_and_when(
         assert not any("asked in Talk" in f["line"] for f in before)
     finally:
         data.close()
-    talkrecords.record_link(world.laptop, "BECAME", tid, V1)
+    talkrecords.record_link(world.laptop, "LED_TO", tid, V1)
     data = PageData(world.laptop)   # a fresh read sees the new link
     try:
         got = talk.facts(data, [], talk.handout_context(data))

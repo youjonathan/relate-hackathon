@@ -55,7 +55,7 @@ MESSAGE_LINES = (
 
 # the slip lines for the two links from a turn to what it led to (a change; a line the talk box decided)
 LINK_LINES = (
-    f"link {KIND} BECAME Version",
+    f"link {KIND} LED_TO Version",
     f"link Decided DECIDED_IN {KIND}")
 ASKED_TEAM_LINE = f"link Agent ASKED_TEAM {KIND}"
 NEWER_LINES = (*LINK_LINES, ASKED_TEAM_LINE)
@@ -437,7 +437,7 @@ _TURNS = ("MATCH (t:TalkTurn) OPTIONAL MATCH (p:Person)-[:ASKED]->(t) "
           "t.kind AS kind, p.name AS asked_by ORDER BY t.at, t.id")
 _FOR = "MATCH (t:TalkTurn)-[:FOR]->(p:Person) RETURN t.id AS turn, p.name AS name ORDER BY p.name"
 _MENTIONS = "MATCH (t:TalkTurn)-[:MENTIONS]->(c:Choice) RETURN t.id AS turn, c.id AS part ORDER BY c.id"
-BECAME_QUERY = "MATCH (t:TalkTurn)-[:BECAME]->(v:Version) RETURN t.id AS turn, v.id AS version ORDER BY v.id"
+LED_TO_QUERY = "MATCH (t:TalkTurn)-[:LED_TO]->(v:Version) RETURN t.id AS turn, v.id AS version ORDER BY v.id"
 DECIDED_IN_QUERY = "MATCH (d:Decided)-[:DECIDED_IN]->(t:TalkTurn) RETURN d.id AS decided, t.id AS turn ORDER BY d.id"
 
 
@@ -445,7 +445,7 @@ def read_turns(data, limit: int = 50, helpers: bool = False) -> tuple[list[dict]
     """(the newest `limit` talk turns in the graph, oldest first; a coverage line). Each turn is the turn dict
     with `id`, `asked_by` (the name of the Person linked by `ASKED`, or "" when there is none), `kind` (a
     missing one reads as `asked`), `for` (the names of the people it is for, sorted; `[]` for everyone) and
-    `mentions` (the ids of the parts it mentions, sorted) and `became` (the ids of the versions it led to by `BECAME`,
+    `mentions` (the ids of the parts it mentions, sorted) and `became` (the ids of the versions it led to by `LED_TO`,
     sorted; `[]` when this copy's kinds lack the link). Read through
     `data`'s own read-only connection (`PageData._read`), never a new one. A copy whose kinds have no TalkTurn
     gives no turns and a coverage line that says so. A `helper` turn (an AI helper's question) is left out unless
@@ -461,7 +461,7 @@ def read_turns(data, limit: int = 50, helpers: bool = False) -> tuple[list[dict]
         mentions_of.setdefault(r["turn"], []).append(_str(r["part"]))
     became_of = {}
     if _link_kinds_allow(research._kinds_in_force(Path(data.root))):
-        for r in data._read(lambda: data._rows(BECAME_QUERY)):
+        for r in data._read(lambda: data._rows(LED_TO_QUERY)):
             became_of.setdefault(r["turn"], []).append(_str(r["version"]))
     turns = []
     for row in rows:
@@ -670,12 +670,12 @@ def messages_sent(data) -> list:
 
 def _link_kinds_allow(kinds) -> bool:
     return (KIND in kinds.fields and ("Decided" in kinds.fields)
-            and ((KIND, "Version") in kinds.links.get("BECAME", ()))
+            and ((KIND, "Version") in kinds.links.get("LED_TO", ()))
             and (("Decided", KIND) in kinds.links.get("DECIDED_IN", ())))
 
 
 def may_link(copy_dir) -> tuple[bool, str]:
-    """Whether this copy's kinds and the laptop's helper slip allow `BECAME` and `DECIDED_IN`: (True, "") or
+    """Whether this copy's kinds and the laptop's helper slip allow `LED_TO` and `DECIDED_IN`: (True, "") or
     (False, the plain reason)."""
     from . import research
     copy = Path(copy_dir)
@@ -696,13 +696,13 @@ def may_link(copy_dir) -> tuple[bool, str]:
 
 
 def record_link(copy_dir, link: str, from_id: str, to_id: str) -> bool:
-    """Write `BECAME` (a turn to a Version) or `DECIDED_IN` (a Decided to a turn) through the running gatekeeper
+    """Write `LED_TO` (a turn to a Version) or `DECIDED_IN` (a Decided to a turn) through the running gatekeeper
     as the laptop's helper. Both items must be in the graph with the right kinds. Returns True when the link
     is there now (made, or already there). Raises TalkRecordError with one plain line when it could not be
     written; writing again adds nothing."""
     from . import research
     copy = Path(copy_dir)
-    wants = {"BECAME": (KIND, "Version"), "DECIDED_IN": ("Decided", KIND)}
+    wants = {"LED_TO": (KIND, "Version"), "DECIDED_IN": ("Decided", KIND)}
     if link not in wants:
         raise TalkRecordError(f"{link} is not a link a talk turn writes")
     for value in (from_id, to_id):

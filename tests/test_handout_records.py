@@ -21,7 +21,7 @@ from test_changes import C, L, MAYA, REPO, TEAM_FILE, World, first
 from test_hooks import sign, start as start_up
 from test_research_notes import helper_slip_text
 
-QUESTION_LINKS = {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON"}   # the open questions' own (their line)
+QUESTION_LINKS = {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "RAISES", "RAISED_ON", "ASKED_FROM"}   # the open questions' own (their line)
 OLD_FILE = REPO / "tests" / "fixtures" / "team-before-talk.toml"  # the team kinds before talk turns and handouts
 CAL, SIGNIN, DRAG, MATCH = ("choice-laptop-calendar", "choice-laptop-signin", "choice-laptop-drag",
                             "choice-laptop-matching")
@@ -123,8 +123,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_handouts():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick",
-                                                           "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency"}   # and the sessions', decided, rights' and already-built ones, from their lines
-    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM"}
+                                                           "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency", "Raised"}   # and the sessions', decided, rights' and already-built ones, from their lines
+    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM", "LED_TO"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("Handout", "Handout")}
     assert new.signed_kinds - old.signed_kinds == {"Question", "Option", "Pick", "Rights", "RightsLine", "RightsClass", "AskAnswer"}
     assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),

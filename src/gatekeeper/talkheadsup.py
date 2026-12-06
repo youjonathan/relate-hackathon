@@ -230,12 +230,12 @@ def _now() -> str:
 
 # ---- the link from a turn to the change it became ---------------------------------------------
 
-_BECAME = "MATCH (t:TalkTurn)-[:BECAME]->(v:Version) RETURN t.id AS turn, v.id AS version"
+_LED_TO = "MATCH (t:TalkTurn)-[:LED_TO]->(v:Version) RETURN t.id AS turn, v.id AS version"
 _VERSIONS = "MATCH (v:Version) RETURN v.id AS id"
 
 
 def link_became(copy_dir, data) -> list[str]:
-    """Write `BECAME` from each turn this copy recorded to the version a person confirmed from what the turn
+    """Write `LED_TO` from each turn this copy recorded to the version a person confirmed from what the turn
     drafted. The page server keeps each draft's version id in the turn's file (`became`, `TalkWrites.note_version`);
     a version that is in the graph and not yet linked gets its link. Only this copy writes a turn's link (the turn's id
     starts with this copy's prefix), so two copies never write it twice. Nothing is written, and nothing said, when
@@ -257,14 +257,14 @@ def link_became(copy_dir, data) -> list[str]:
             waiting[path.stem] = [v for v in kept if isinstance(v, str)]
     if not waiting or not talkrecords.may_link(copy)[0]:
         return []
-    have = {(_text(r["turn"]), _text(r["version"])) for r in _rows(data, _BECAME)}
+    have = {(_text(r["turn"]), _text(r["version"])) for r in _rows(data, _LED_TO)}
     versions = {_text(r["id"]) for r in _rows(data, _VERSIONS)}
     turns = {_text(r["id"]) for r in _rows(data, _TURNS)}
     lines = []
     for turn, kept in waiting.items():
         for version in kept:
             if turn in turns and version in versions and (turn, version) not in have:
-                if talkrecords.record_link(copy, "BECAME", turn, version):
+                if talkrecords.record_link(copy, "LED_TO", turn, version):
                     lines.append(f"Linked talk turn {turn} to the change {version} it became")
     return lines
 

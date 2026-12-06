@@ -174,7 +174,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
                                                "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED",
                                                    "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED",
                                                    "BECAME", "RESTED_ON", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS",
-                                                   "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM"}
+                                                   "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM", "DECIDED_IN", "ASKED_TEAM", "LED_TO"}
     assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment"), ("Rights", "Rights"), ("AskAnswer", "AskAnswer")}
     assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person"), ("Rights", "Person"), ("AskAnswer", "Person")}
     assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer",
