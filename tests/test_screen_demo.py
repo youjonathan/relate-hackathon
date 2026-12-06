@@ -77,7 +77,7 @@ def text(html):
 
 def step_rows(html):
     """Each step's block of HTML, in the order shown."""
-    return re.findall(r'<div class="dm-rs[^"]*" data-step="[^"]*">.*?(?=<div class="dm-rs|</div></div><aside)', html, re.S)
+    return re.findall(r'<div class="dm-step dm-rs[^"]*" data-step="[^"]*">.*?(?=<div class="dm-step dm-rs|</div></div><aside)', html, re.S)
 
 
 def run_open(ans=None, steps=(), **kw):

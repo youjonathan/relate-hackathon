@@ -212,7 +212,7 @@
     var broken = st.state === 'broken by a cut';
     var running = !!(S.run && S.run.step === st.id);
     var open = running || !!S.open[st.id];
-    var h = '<div class="dm-rs' + (open ? ' dm-on' : '') + '" data-step="' + esc(st.id) + '">' +
+    var h = '<div class="dm-step dm-rs' + (open ? ' dm-on' : '') + '" data-step="' + esc(st.id) + '">' +
       '<div class="dm-row" data-dm="step-toggle" data-id="' + esc(st.id) + '" role="button" tabindex="0" aria-expanded="' + (open ? 'true' : 'false') + '">' +
       (PILLS[st.state] || '<span class="pill dm-st">' + esc(st.state) + '</span>') +
       '<span class="dm-text">' + esc(st.text) + '</span><span class="dm-why">' + whyOf(st) + '</span><span class="dm-chev"></span></div>';
