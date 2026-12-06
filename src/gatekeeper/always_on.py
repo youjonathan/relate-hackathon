@@ -89,7 +89,8 @@ class AlwaysOn:
                      "check_statement": self._op_check_statement,
                      "sync": self._op_sync, "ping": self._op_ping, "unheard": self._op_unheard,
                      "start": self._op_start, "choice": self._op_choice,
-                     "heard": self._op_heard, "option": self._op_option}
+                     "heard": self._op_heard, "option": self._op_option, "may_decide": self._op_may_decide,
+                     "rights": self._op_rights}
 
     # -- state file --
 
@@ -416,15 +417,20 @@ class AlwaysOn:
 
         from . import research
 
-        slip = self.gk._book.current(self.helper)
-        say_back = hooks.may_say_back(self.gk.copy.kinds, slip)
-        notes = research.may_note(self.gk.copy.kinds, slip)
+        book = self.gk._book.current(self.helper)
+        say_back = hooks.may_say_back(self.gk.copy.kinds, book)
+        notes = research.may_note(self.gk.copy.kinds, book)
+        # whether THIS gatekeeper, with the kinds in force and the slip it holds now, would take a
+        # session's records (a newer slip on disk that it has not read yet does not count)
+        sessions = hooks.may_register_sessions(self.gk.copy.kinds, book)
+        decided = hooks.may_decide(self.gk.copy.kinds, book)  # the same, for a helper's choices
 
         def read(conn, last):
             if since is not None and since == last:
-                return {"ok": True, "last_change": last, "unchanged": True}
+                return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes}
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes,
+                    "sessions": sessions, "decided": decided}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:
@@ -435,6 +441,14 @@ class AlwaysOn:
     def _op_start(self, request) -> dict:
         """What a session's start needs: `unheard` and the live choices. Never writes."""
         return self._view(request, with_live=True)
+
+    def _op_rights(self, request) -> dict:
+        """The team's rights in force and this Agent's answers to its asks (docs/rights.md). Never writes."""
+        agent = request.get("agent")
+        if not isinstance(agent, str) or not agent:
+            return _error('this needs an "agent" (text)')
+        from . import rights
+        return self._read(lambda conn, last: rights.op_answer(conn, agent))
 
     def _op_choice(self, request) -> dict:
         choice = request.get("id")
@@ -464,6 +478,18 @@ class AlwaysOn:
             return _error('this needs an "id" (text)')
         from . import questionhooks
         return self._read(lambda conn, last: {"ok": True, **questionhooks.option_info(conn, option)})
+
+    def _op_may_decide(self, request) -> dict:
+        """Whether this gatekeeper, with the kinds in force and the slip it holds now, would take a
+        helper's choice (a Decided item and its two links). The decide command asks before it records."""
+        from . import hooks
+        out = {"ok": True, "decided": hooks.may_decide(self.gk.copy.kinds, self.gk._book.current(self.helper))}
+        agent = request.get("agent")
+        if isinstance(agent, str) and agent:   # with an Agent named, also whether it is in the graph
+            from . import sorting
+            out["agent_exists"] = self._read(lambda conn, last: bool(sorting.run(
+                conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent})))
+        return out
 
     def _op_sync(self, request) -> dict:
         return {"ok": True, "sync": self.sync_round()}

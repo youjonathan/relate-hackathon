@@ -56,7 +56,9 @@ def test_the_helper_slip_lines_are_the_hooks_own_and_then_the_research_lines():
     lines = hooks.SLIP_LINES
     assert lines[:len(hooks._HOOK_SLIP_LINES)] == hooks._HOOK_SLIP_LINES
     assert lines[len(hooks._HOOK_SLIP_LINES):] == research.SLIP_LINES + talkrecords.SLIP_LINES
-    assert lines[len(hooks._HOOK_SLIP_LINES) - 1] == "link SaidBack OF Version"   # the existing lines come first
+    assert lines.index("link SaidBack OF Version") < lines.index("add Session (session, reach, folder)")   # the existing lines come first, then the session and decided ones
+    assert lines[len(hooks._HOOK_SLIP_LINES) - 4] == "link Decided ABOUT Work"   # then the three Ask lines
+    assert lines[len(hooks._HOOK_SLIP_LINES) - 1] == "link Ask ABOUT Work"
     assert len(set(lines)) == len(lines)
 
 

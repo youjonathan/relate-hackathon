@@ -59,7 +59,7 @@ def test_the_example_reads_the_same_through_the_gatekeeper(tmp_path, ups):
     finally:
         conn.close()
     assert me, "the example has helpers"
-    for who in ["agent-nobody", *[r["id"] for r in me[:4]]]:
+    for who in ["agent-nobody", *[r["id"] for r in me]]:
         assert_same(root, who)
     assert_same(root, "agent-nobody", "person-that-is-not-there")
 
@@ -105,7 +105,7 @@ def test_a_read_that_asks_since_the_last_change_says_unchanged(world, ups):
     up = stopped_helper(world, ups)
     last = asked(world.laptop, agent_id(world))["last_change"]
     same = asked(world.laptop, agent_id(world), since=last)
-    assert same == {"ok": True, "last_change": last, "unchanged": True}
+    assert same == {"ok": True, "last_change": last, "unchanged": True, "sessions": True, "decided": True}
     assert "view" in asked(world.laptop, agent_id(world), since=last - 1)
 
 

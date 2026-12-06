@@ -45,17 +45,17 @@ MATCH (c:Choice)-[:PART_OF]->(p:Choice) WHERE p.id IN $frontier RETURN DISTINCT 
 
 **What does each Agent work on?** Every Agent with each Work it TOOK and the parts that Work SERVES. (`WORKS`)
 ```cypher
-MATCH (a:Agent) WHERE (a.tool IS NULL OR a.tool <> 'crew') OPTIONAL MATCH (a)-[:TOOK]->(w:Work) OPTIONAL MATCH (w)-[:SERVES]->(c:Choice) RETURN a.id AS agent, a.name AS agent_name, a.tool AS tool, w.id AS work, w.title AS work_title, c.id AS choice, c.title AS choice_title ORDER BY agent, work, choice
+MATCH (a:Agent) WHERE (a.tool IS NULL OR NOT a.tool IN ['crew', 'talk box']) OPTIONAL MATCH (a)-[:TOOK]->(w:Work) OPTIONAL MATCH (w)-[:SERVES]->(c:Choice) RETURN a.id AS agent, a.name AS agent_name, a.tool AS tool, w.id AS work, w.title AS work_title, c.id AS choice, c.title AS choice_title ORDER BY agent, work, choice
 ```
 
 **Who stops?** (`STOPS`)
 ```cypher
-MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE NOT c.id IN $live AND (a.tool IS NULL OR a.tool <> 'crew') RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice
+MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE NOT c.id IN $live AND (a.tool IS NULL OR NOT a.tool IN ['crew', 'talk box']) RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice
 ```
 
 **Who carries on?** (`CARRY_ON`)
 ```cypher
-MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE c.id IN $live AND (a.tool IS NULL OR a.tool <> 'crew') RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice
+MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(c:Choice) WHERE c.id IN $live AND (a.tool IS NULL OR NOT a.tool IN ['crew', 'talk box']) RETURN a.id AS agent, w.id AS work, c.id AS choice ORDER BY agent, work, choice
 ```
 
 **Who is warned, by a shared file?** Two reads and no path search. The first gives each file that work for a part that is not live changed, with those parts and Works; the second gives one row per Agent, Work and file for each Work serving a live part. A row of the second whose file is in the first is a warning, and it names the file. (`FILES_OF_NON_LIVE`, `FILES_OF_LIVE`)
@@ -64,7 +64,7 @@ MATCH (dw:Work)-[:SERVES]->(dc:Choice) WHERE NOT dc.id IN $live MATCH (dw)-[:CHA
 ```
 
 ```cypher
-MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice) WHERE lc.id IN $live AND (a.tool IS NULL OR a.tool <> 'crew') MATCH (w)-[:CHANGED]->(f:File) RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.id AS file_id, f.path AS file ORDER BY agent, work, file_id
+MATCH (a:Agent)-[:TOOK]->(w:Work)-[:SERVES]->(lc:Choice) WHERE lc.id IN $live AND (a.tool IS NULL OR NOT a.tool IN ['crew', 'talk box']) MATCH (w)-[:CHANGED]->(f:File) RETURN a.id AS agent, w.id AS work, lc.id AS choice, f.id AS file_id, f.path AS file ORDER BY agent, work, file_id
 ```
 
 **Who is warned, by a need?** `NEEDS_STEP` is run on the parts that are not live, then on the parts it finds, and so on. A live part found this way is a warning, and the part it needs first leads back along the shortest chain. (`NEEDS_STEP`)
@@ -74,7 +74,7 @@ MATCH (x:Choice)-[:NEEDS]->(y:Choice) WHERE y.id IN $frontier RETURN DISTINCT x.
 
 **Who has heard it?** An Agent has heard the version when it HEARD a Heard item that is OF the version; the answer gives that item's `at`. With no such item the Agent has not heard. (`HEARD`)
 ```cypher
-MATCH (a:Agent) WHERE (a.tool IS NULL OR a.tool <> 'crew') OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v}) RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at ORDER BY agent
+MATCH (a:Agent) WHERE (a.tool IS NULL OR NOT a.tool IN ['crew', 'talk box']) OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: $v}) RETURN a.id AS agent, count(h) > 0 AS heard, max(h.at) AS at ORDER BY agent
 ```
 
 ## How a part went out, and the paths

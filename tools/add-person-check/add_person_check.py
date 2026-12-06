@@ -26,6 +26,8 @@ SHELL = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
 ENV = dict(os.environ, DO_NOT_TRACK="1", RELATE_NO_BROWSER="1")
 SAY_BACK = ("When the hooks tell you about a signed change, record in one line, with the say-back "
             "command they name, what the change means for your task.")
+DECIDED = ("When you make a choice or leave out part of what was asked, record it in one line, with the "
+           "decide command the hooks name: what you chose, why, and what over.")
 
 
 def port_is_free(port):
@@ -252,7 +254,7 @@ def main():
                                         check=True, capture_output=True)
         git("init", "-q", "-b", "main")
         (project / "README.txt").write_text("a project\n")
-        (project / "CLAUDE.md").write_text("# Notes\n\n" + SAY_BACK + "\n")
+        (project / "CLAUDE.md").write_text("# Notes\n\n" + SAY_BACK + " " + DECIDED + "\n")
         git("add", "README.txt", "CLAUDE.md")
         git("commit", "-q", "-m", "first")
         owner_wanted, maya_wanted = pick_ports(2)
