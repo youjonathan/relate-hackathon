@@ -134,7 +134,7 @@ def draft(conn, copy, person: str, spec: dict) -> tuple[str, str]:
         titles = _titles(body.get("options", []), "options")
         under = _text(body.get("under"), "the part", "")
         raised = _text(body.get("from_raised"), "from_raised", "")
-        if "from_raised" in body and not raised:
+        if body.get("from_raised") is not None and not raised:
             raise ChangeError("from_raised must name a raise")
         if raised:
             _raise(conn, raised)
