@@ -29,6 +29,7 @@ from .eventstate import EventStateError
 from . import switches as switch_file
 from .schema import ITEM_ID
 from .pagedata import NotFound, PageData, PageDataError
+from .talkheadsup import Background as TalkHeadsUp
 from .talknextwrites import TalkNextWrites
 from .talkwrites import TalkWrites
 
@@ -360,6 +361,16 @@ class Handler(BaseHTTPRequestHandler):
         raise AttributeError(name)
 
 
+class PageServer(HTTPServer):
+    """The page server; closing it also stops the talk box's background heads-up check."""
+
+    def server_close(self):
+        headsup = getattr(self, "headsup", None)
+        if headsup is not None:
+            headsup.stop()
+        super().server_close()
+
+
 def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
                 project: str | None = None) -> HTTPServer:
     if person is not None and not slips.HELPER_NAME.fullmatch(person):
@@ -368,7 +379,7 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
         raise PageDataError(f"the project folder {project} is not a folder")
     data = PageData(copy_dir)
     try:
-        server = HTTPServer(("127.0.0.1", port), Handler)
+        server = PageServer(("127.0.0.1", port), Handler)
         server.writes = AppWrites(copy_dir, person, data, f"http://localhost:{server.server_address[1]}", project)
     except BaseException:
         data.close()
@@ -379,6 +390,8 @@ def make_server(copy_dir, port: int = DEFAULT_PORT, person: str | None = None,
     server.talk = TalkWrites(copy_dir, person, data, server.writes)
     server.talk_next = TalkNextWrites(copy_dir, person, data, project)
     server.person = person
+    server.headsup = TalkHeadsUp(copy_dir, person, talk_on, log)   # checks every 30 seconds while the talk switch is on
+    server.headsup.start()
     return server
 
 

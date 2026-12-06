@@ -530,6 +530,57 @@ def record_message(copy_dir, agent_id: str, words: str, by: str, turn_id: str | 
     return mid
 
 
+def record_heads_up(copy_dir, agent_id: str, words: str, message_id_: str, turn_id: str | None = None) -> str:
+    """Record a message the program wrote (a heads-up, `talkheadsup.py`) under the fixed id `message_id_`
+    (`message-<this copy>-...`): the Message item with `by` "" (no person sent it), `SENT_TO` the agent and, when
+    `turn_id` names a TalkTurn that is in the graph, `ASKED_IN` it. Running it again with the same id adds
+    nothing but a link that was missing (the turn may reach this laptop after the message was written). Returns the
+    message's id; raises TalkRecordError with one plain line when nothing was recorded."""
+    from . import research
+    copy = Path(copy_dir)
+    for value, what in ((agent_id, "agent's"), (message_id_, "message's"), *(((turn_id, "turn's"),) if turn_id else ())):
+        if not isinstance(value, str) or not ITEM_ID.fullmatch(value):
+            raise TalkRecordError(f"the {what} id is not a valid id, so the message was not recorded")
+    try:
+        words = _text(words, "words", WORDS_MAX)
+    except TalkRecordError as e:
+        raise TalkRecordError(str(e).replace("the turn was not recorded", "the message was not recorded")) from None
+    name = client.copy_name(copy)
+    if name is None:
+        raise TalkRecordError(f"{copy} is not a copy folder")
+    if not message_id_.startswith(actions.id_prefix(MESSAGE, name)):
+        raise TalkRecordError(f"the message's id does not start with {actions.id_prefix(MESSAGE, name)}, so the "
+                              "message was not recorded")
+    if not _message_kinds_allow(research._kinds_in_force(copy)):
+        raise TalkRecordError(NO_MESSAGE_KINDS)
+    ctx = _Gate(copy)
+    try:
+        answer = ctx.gate.call({"op": "ping"})
+    except hooks.Abandon:
+        raise TalkRecordError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+    if ctx.gate.down or answer is None or not answer.get("ok"):
+        raise TalkRecordError(NOT_UP)
+    ok, why = may_send(copy)
+    if not ok:
+        raise TalkRecordError(why)
+    try:
+        found = research.read_items(copy, [agent_id, *([turn_id] if turn_id else [])])
+    except research.ResearchError as e:
+        raise TalkRecordError(str(e)) from None
+    if found.get(agent_id, ("",))[0] != "Agent":
+        raise TalkRecordError(f"{agent_id} is not an AI helper in the plan, so the message was not recorded")
+    steps = [("message", {"action": "add_item", "kind": MESSAGE, "item_id": message_id_,
+                          "fields": {"by": "", "words": words}}),
+             research._link_step("SENT_TO", message_id_, agent_id),
+             *([research._link_step("ASKED_IN", message_id_, turn_id)]
+               if turn_id and found.get(turn_id, ("",))[0] == KIND else [])]
+    try:
+        research._run(ctx, steps, True, "message")
+    except research.ResearchError as e:
+        raise TalkRecordError(str(e)) from None
+    return message_id_
+
+
 # the messages sent to one agent that no Heard item of its own is OF: one query on any Relate connection
 _UNHEARD = ("MATCH (m:Message)-[:SENT_TO]->(a:Agent {id: $a}) "
             "OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(m) "
