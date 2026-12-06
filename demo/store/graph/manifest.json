@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 426,
-  "next_rel_id": 818,
-  "checkpoint_lsn": 260,
-  "commit_ts": 260,
+  "next_node_id": 428,
+  "next_rel_id": 819,
+  "checkpoint_lsn": 261,
+  "commit_ts": 261,
   "node_parts": [
     {
-      "path": "nodes/0-262144-0aa775b568328eea9d25c6ab13a9e61f.parquet",
+      "path": "nodes/0-262144-a1da4e280d01d3a4cde69c200850acdd.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 426,
-      "bytes": 26788
+      "rows": 428,
+      "bytes": 26850
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-6db046ea01fa5c88c45bd79240263839.parquet",
+      "path": "relationships/0-262144-af1fd9985fe2d9353b6a745edccbdd78.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 818,
-      "bytes": 10682
+      "rows": 819,
+      "bytes": 10695
     }
   ],
-  "bytes_per_node": 62.882629107981224,
-  "bytes_per_rel": 13.058679706601467,
+  "bytes_per_node": 62.73364485981308,
+  "bytes_per_rel": 13.058608058608058,
   "codec": "parquet",
   "indexes": [
     {
@@ -84,6 +84,11 @@
     {
       "name": "item_id_DemoStep",
       "label": "DemoStep",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Dependency",
+      "label": "Dependency",
       "property": "id"
     },
     {
@@ -405,6 +410,17 @@
         "relationship": false,
         "labels": [
           "DemoStep"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
+      "item_id_Dependency": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Dependency"
         ],
         "properties": [
           "id"
@@ -810,6 +826,7 @@
       "item_id_Decided": {},
       "item_id_Demo": {},
       "item_id_DemoStep": {},
+      "item_id_Dependency": {},
       "item_id_Ended": {},
       "item_id_Event": {},
       "item_id_Field": {},
