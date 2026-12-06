@@ -40,6 +40,9 @@ Flags:
 
 The last line says that a session that crashed leaves no `Ended` record. A copy whose kinds have no `Session` says so in one line and exits 0.
 
+## Headless Codex
+A headless `codex exec` run is never reached by `codex queue` and records no end: its Session item has an empty `reach`, and its `SessionEnd` adds no `Ended`. The hook tells it from the interactive terminal program by its **parent process**: the Codex process that runs the hook has the subcommand in its command line (`codex exec ...`; its alias `e` and `codex review` count too), where the interactive `codex ...` has none (`hooks.codex_headless`, one `ps` call per hook process). Checked on 2026-12-06 with Codex 0.172.0 against the stand-in model (`tools/codex-check/`, a scratch `CODEX_HOME`): the hook's input has the same fields in both (`source` is `startup` in both), `permission_mode` followed the flags (`bypassPermissions` in the exec run, `default` in the terminal run), the environment variables Codex gave the hook were the same, and the hook's own standard streams are pipes in both; the controlling terminal of the Codex process differed (none in the run started from a program, a terminal in the interactive one), but a person can start `codex exec` in a terminal, so it is not used. If the parent's command line cannot be read, the run counts as interactive and keeps its reach, as before. Not told apart: a Codex run in the desktop app (`codex app-server` is the parent) counts as interactive.
+
 ## Nested sessions
 A `claude -p` helper started from inside another Claude Code session inherits that session's environment, so a variable can name the parent. Checked on 2026-12-05 (Claude Code 2.1.314, `claude -p --model haiku "reply with the word ok"` run from a desktop-app session, in a throwaway git folder with a project `SessionStart` hook that wrote only true or false to a file; the token variable was never read). The hook's file, verbatim:
 
