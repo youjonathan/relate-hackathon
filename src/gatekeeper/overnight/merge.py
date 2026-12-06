@@ -30,8 +30,10 @@ COMMITTING = ("commit", "merge", "revert", "cherry-pick", "rebase", "am", "pull"
 def _git(folder: Path, *args: str, identity: bool = False, read: bool = False) -> subprocess.CompletedProcess:
     """A git command in `folder`, with no hook of the folder's running (`core.hooksPath=/dev/null`: a
     helper can write its own) and no login in the environment. A command that makes a commit (a merge, even
-    with `--no-commit`, a revert and the like) uses the run's fallback name and email when git has none."""
-    env = safety.git_env()
+    with `--no-commit`, a revert and the like) uses the run's fallback name and email when git has none.
+    With `read=True` (a read of history or of changes the safety checks rely on) the shallow file is switched
+    off too (`safety.read_env`)."""
+    env = safety.read_env() if read else safety.git_env()
     pre = ()
     verbs = [a for a in args if not a.startswith("-") and "=" not in a][:1]
     if identity or (verbs and verbs[0] in COMMITTING):

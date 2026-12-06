@@ -148,7 +148,8 @@ def history_holds(folder: Path, base: str, branch: str, secret: str, timeout: fl
     `RuntimeError` when git fails (otherwise a failed read is an empty history)."""
     if not secret or len(secret) < 8:
         return False
-    done = subprocess.run(git_args("-C", str(folder), "log", "-p", "-a", "-m", *READ_DIFF, "--format=%B",
+    done = subprocess.run(git_args("-C", str(folder), "log", "-p", "-a", "-m", "--no-renames", *READ_DIFF,
+                                   "--format=%B",
                                    f"{base}..{branch}"),
                           capture_output=True, env=read_env(), timeout=timeout)
     if strict and done.returncode != 0:
