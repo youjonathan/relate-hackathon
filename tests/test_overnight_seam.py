@@ -121,8 +121,11 @@ def test_find_kit_from_a_second_worktree(tmp_path):
 
 def test_find_kit_without_a_kit(tmp_path):
     repo, _ = make_repo(tmp_path, kit=False)
-    with pytest.raises(layout.OvernightError, match="no kit on this project: run start first"):
+    with pytest.raises(layout.OvernightError, match="no kit on the project in") as raised:
         layout.find_kit(repo)
+    words = str(raised.value)
+    assert f"run {layout.KIT_START}" in words and "--project DIR" in words and "the kit is the gatekeeper and its hooks" in words
+    assert "run start first" not in words
 
 
 CHILD = "import sys\nprint('one'); print('two'); sys.stderr.write('oops\\n'); print('three'); sys.exit(3)\n"

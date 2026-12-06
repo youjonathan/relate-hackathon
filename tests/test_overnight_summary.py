@@ -751,6 +751,24 @@ def test_the_merge_button_is_named_only_when_the_run_has_a_test_command(tmp_path
     assert "Agents screen" not in take and take.endswith(f"in {tmp_path / 'b' / 'proj'}.")
 
 
+def test_every_helper_with_work_that_did_not_merge_gets_the_merge_line_whatever_the_reason(tmp_path, stand_ins):
+    """After a night with no test command (or any other reason), each helper's branch with work says how to take it."""
+    run = make_run(tmp_path, test=None)
+    add_helper(run, 1, CAL, end="finished", wip_commit="abc")
+    h = summary.build(run)["helpers"][0]
+    assert h["not_merged_reason"] == "no test command was given, so nothing merges"
+    assert h["take_it"] == (f"Its work is committed on its branch. If you want it, run `git merge {h['branch']}` in "
+                            f"{tmp_path / 'proj'}.")
+    assert f"If you want it, run `git merge {h['branch']}`" in summary.as_text(summary.build(run))
+    with_tests = make_run(tmp_path / "t")
+    add_helper(with_tests, 1, CAL, end="max-turns", wip_commit="abc")
+    take = summary.build(with_tests)["helpers"][0]["take_it"]
+    assert "If you want it, run `git merge " in take and "press Merge on the Agents screen" in take
+    nothing = make_run(tmp_path / "n", test=None)
+    add_helper(nothing, 1, CAL, end="finished")
+    assert summary.build(nothing)["helpers"][0]["take_it"] is None
+
+
 def test_a_cap_ending_names_whose_limit_it_was(tmp_path, stand_ins):
     persons = make_run(tmp_path / "a", stop_reason="cap", stop_cause="usage-cap")
     add_helper(persons, 1, CAL, end="cap")
