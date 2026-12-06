@@ -226,7 +226,7 @@
       h += '<div class="dm-more">';
       if (st.parts && st.parts.length) h += '<div class="dm-pl"><span class="dm-lab">Parts</span>' + partsHtml(st.parts) + '</div>';
       h += stepDetail(st);
-      if (!broken && !running) h += '<div class="acts dm-acts"><span class="btn sm" data-dm="ran" data-id="' + esc(st.id) + '">I ran it and it worked</span></div>';
+      if (!broken && !running) h += '<div class="acts dm-acts"><span class="btn sm" data-dm="ran" data-id="' + esc(st.id) + '" role="button" tabindex="0">I ran it and it worked</span></div>';
       h += runPanel(st) + '</div>';
     }
     return h + '</div>';
@@ -581,7 +581,7 @@
 
   function onKey(e) {
     if (!S) return;
-    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && /^(step|worked|see)-toggle$/.test(e.target.getAttribute('data-dm') || '')) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.getAttribute && /^((step|worked|see)-toggle|ran)$/.test(e.target.getAttribute('data-dm') || '')) {
       if (e.preventDefault) e.preventDefault();
       onClick({ target: e.target });
       return;
@@ -623,11 +623,14 @@
       if (key != null && el.querySelector) {
         var n = el.querySelector('[data-f="' + key + '"]');
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
-      } else if (fold && /^(step|worked|see)-toggle$/.test(fold) && el.querySelectorAll) {
-        var opens = el.querySelectorAll('[data-dm="' + fold + '"]');
-        for (var i = 0; i < opens.length; i++) {
-          if (opens[i].getAttribute('data-id') === foldId) { if (opens[i].focus) opens[i].focus(); break; }
+      } else if (fold && /^((step|worked|see)-toggle|ran)$/.test(fold) && el.querySelectorAll) {
+        var opens = el.querySelectorAll('[data-dm="' + fold + '"]'), found = null;
+        for (var i = 0; i < opens.length; i++) if (opens[i].getAttribute('data-id') === foldId) { found = opens[i]; break; }
+        if (!found && fold === 'ran') {   // the button is gone once the run is being confirmed: focus goes back to the step's row
+          var rows = el.querySelectorAll('[data-dm="step-toggle"]');
+          for (var j = 0; j < rows.length; j++) if (rows[j].getAttribute('data-id') === foldId) { found = rows[j]; break; }
         }
+        if (found && found.focus) found.focus();
       }
     },
     unmount: function () {

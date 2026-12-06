@@ -188,7 +188,7 @@ def test_the_version_that_cut_a_part_links_to_its_page_when_the_page_knows_it():
 def test_a_never_run_step_says_nobody_signed_it_and_can_be_run():
     row = step_rows(run_open()["screen"])[3]
     assert "Never run" in text(row) and "Nobody has confirmed that this step ran and worked." in text(row)
-    assert 'data-dm="ran" data-id="s4"' in row
+    assert 'data-dm="ran" data-id="s4" role="button" tabindex="0"' in row   # reachable by keyboard
 
 
 def test_a_worked_step_says_who_when_and_what_worked_means_without_a_project_folder():
@@ -380,6 +380,14 @@ def runs_spec(extra=None, draft=None, passkey=None, person="maya", ans=None):
 
 
 ADMITTED = {"ok": True, "person": "maya", "state": "admitted", "fingerprint": "AAAA-BBBB", "slip_origin": None}
+
+
+def test_enter_and_space_on_i_ran_it_press_it(stub):
+    for key in ("Enter", " "):
+        s = runs_spec(passkey=ADMITTED)
+        s["steps"] = [{"keydown": {"key": key, "attrs": {"data-dm": "ran", "data-id": "s4"}}}]
+        out = run_signing(s, stub)
+        assert [p["body"] for p in out["posted"] if p["path"] == "/api/demo/runs"] == ['{"step":"s4"}'], key
 
 
 def test_pressing_i_ran_it_makes_the_run_draft_and_shows_the_exact_statement(stub):

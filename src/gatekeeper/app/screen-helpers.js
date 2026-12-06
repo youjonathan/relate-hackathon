@@ -141,9 +141,9 @@
   function rowHtml(ctx, h, selectedId, built) {
     var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingOf(ctx, h), said = saidOf(ctx, h);
     var late = notHeard(row);
-    if (line === null) {   // heard, and the graph cannot say the line is the one it heard
+    if (line === null) {   // heard, and the log shows a change since: no quote (a row the frame still calls not heard has none to show)
       var at = heardAtOf(ctx, h, row, s);
-      line = at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
+      line = !late && at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
     }
     var told = late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
     return '<div class="tr h6 hp-row' + (h.id === selectedId ? ' sel' : '') + '" data-go="#/helpers/' +

@@ -176,6 +176,8 @@ def test_the_page_builds_no_line_of_its_own_and_shows_only_when_a_helper_heard_w
     by = by_name(go(s)["screen"])
     assert by["theo-codex-2"] == "T theo-codex-2 Codex Shift tables Carried on Heard at 11:02."
     assert by["priya-claude"].endswith("Stopped Words only the server could write.")
+    opening["agent-theo-codex1"] = None          # the frame still calls it not heard, the change answer says it heard: never "Heard at" then
+    assert by_name(go(s)["screen"])["theo-codex-1"].endswith("Not heard yet Waiting for its next step.")
     del s["answers"]["/api/changes/" + VER]["opening"]   # a server with no line: no line, and nothing built by the page
     by = by_name(go(s)["screen"])
     assert by["priya-claude"].endswith("Stopped") and by["theo-codex-1"].endswith("Not heard yet Waiting for its next step.")

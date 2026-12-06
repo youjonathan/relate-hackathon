@@ -234,12 +234,42 @@ def _saved_list(text, width: int) -> list[list[str]]:
     return got
 
 
-def _may_have_changed(entry: dict, heard_at, newest_work) -> bool:
-    """Whether a helper that has heard a version could now have a different answer from the one it heard,
-    from what the graph holds: it holds when a piece of work was taken but not when a file was changed."""
-    if entry["answer"] == "warning" and all(w["way"] == "shared file" for w in entry["why"]):
+def _answer_records(entries: list[dict]) -> list[tuple]:
+    """The records of the change log (taken ones) that can bear on a helper's answer, as `(at, kind, link,
+    from_id, to_id)`: each add or remove of a NEEDS, CHANGED, SERVES or TOOK link, and each signed change
+    or removed item (kind "any"). The graph holds no time for any of these; the log holds one for every record."""
+    out = []
+    for e in entries:
+        if e.get("kind") not in ("own", "received"):
+            continue
+        rec = e["record"]
+        act = rec["action"]
+        name = act.get("action")
+        if name in ("change_of_mind", "remove_item"):
+            out.append((rec.get("at"), "any", None, None, None))
+        elif name in ("add_link", "remove_link") and act.get("link") in ("NEEDS", "CHANGED", "SERVES", "TOOK"):
+            out.append((rec.get("at"), "link", act["link"], act.get("from_id"), act.get("to_id")))
+    return out
+
+
+def _changes_answers_after(records: list[tuple], agent: str, heard_at) -> bool:
+    """Whether a record after `heard_at` can change this helper's answer: a signed change (a new current
+    version), any need added or removed, its own new work, a change to a file its work changed or a part a
+    piece of work serves, where that work is its own or one that changed a file its work changed. With no
+    readable heard time the answer is yes."""
+    if not isinstance(heard_at, str):
         return True
-    return isinstance(heard_at, str) and isinstance(newest_work, str) and newest_work > heard_at
+    own = {t for _, k, ln, f, t in records if k == "link" and ln == "TOOK" and f == agent}
+    files = {t for _, k, ln, f, t in records if k == "link" and ln == "CHANGED" and f in own}
+    works = own | {f for _, k, ln, f, t in records if k == "link" and ln == "CHANGED" and t in files}
+    for at, kind, link, frm, to in records:
+        if not isinstance(at, str) or at <= heard_at:
+            continue
+        if kind == "any" or link == "NEEDS" or (link == "TOOK" and frm == agent):
+            return True
+        if (link == "CHANGED" and (frm in works or to in files)) or (link == "SERVES" and frm in works):
+            return True
+    return False
 
 
 def _laptops_of(taken: list[dict], version_id: str, at: str | None) -> tuple[list[dict], str]:
@@ -528,10 +558,10 @@ class PageData:
         return self._read(lambda: self._change(version_id))
 
     def _change(self, version_id: str) -> dict:
-        found = self._change_sorted(version_id)
+        entries = self._log_entries()[0]  # the log is read once for this answer
+        found = self._change_sorted(version_id, entries)
         mine = [r for r in self._rows(CHANGES) if r["id"] == version_id]
         found.update(self._product_fields(mine)[version_id] if mine else {})
-        entries = self._log_entries()[0]  # the log is read once for this answer
         taken = [e["record"] for e in entries if e.get("kind") in ("own", "received")]
         found["laptops"], laptops_note = _laptops_of(taken, version_id, mine[0]["at"] if mine else None)
         built_note = self._add_built(found, entries, version_id)
@@ -559,7 +589,7 @@ class PageData:
             return "no pieces of work labelled: the change log has no record of this change"
         return f"{got.coverage()} labelled"
 
-    def _change_sorted(self, version_id: str) -> dict:
+    def _change_sorted(self, version_id: str, entries: list[dict]) -> dict:
         try:
             res = sorting.sort_version(self.conn, version_id)
         except ValueError as e:
@@ -576,32 +606,30 @@ class PageData:
             "found": True, "current": True, "version": res["version"], "fork": res["fork"],
             "current_versions": res["current_versions"],
             "dropped": [{"id": d["id"], "title": d["title"]} for d in res["dropped"]],
-            "helpers": helpers, "opening": self._openings(res),
+            "helpers": helpers, "opening": self._openings(res, entries),
             "coverage": f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
                         f"{c['heard']} of {c['with_work']} have heard {version_id}",
             "counts": c}
 
-    def _openings(self, res: dict) -> dict[str, str | None]:
+    def _openings(self, res: dict, entries: list[dict]) -> dict[str, str | None]:
         """{Agent id: the first line that helper hears for this version} for every helper, with the hooks'
         own code (`hooks.version_entry`, `hooks.fill_entry`, `hooks.opening_text`), so a hook and the page
-        say the same words. A helper that has already heard is not told again, and the graph holds no time
-        for a file change, so its line is None (the page shows only when it heard) when the answer could
-        have changed since: the answer is only a shared-file warning (a file it changed after hearing could
-        have made it), or the helper took a piece of work after it heard."""
+        say the same words. A helper is not told again for a version it has heard, and the line is worked out
+        from the graph as it is now, so for a helper that has heard (and is not stopped: a stopped helper
+        hears the stop line on every refused call) the line is None, and a screen shows only when it heard,
+        when the change log holds a record after its heard time that could change its answer
+        (`_changes_answers_after`)."""
         from . import hooks
         vid = res["version"]["id"]
         below = sorting.dropped_under(self.conn, vid)
         hear = {r["agent"]: r for r in sorting.heard(self.conn, vid)}
-        newest_work: dict[str, str] = {}
-        for r in self._rows(WORK_TIMES):
-            if isinstance(r["at"], str) and r["at"] > newest_work.get(r["agent"], ""):
-                newest_work[r["agent"]] = r["at"]
+        records = _answer_records(entries)
         out: dict[str, str | None] = {}
         for a in self._rows(AGENTS):
             h = hear.get(a["id"])
             entry = hooks.fill_entry(hooks.version_entry(res["version"], bool(h and h["heard"])), res, below, a["id"])
-            out[a["id"]] = None if entry["heard"] and _may_have_changed(
-                entry, h["at"], newest_work.get(a["id"])) else hooks.opening_text(entry)
+            out[a["id"]] = None if entry["heard"] and entry["answer"] != "stop" and _changes_answers_after(
+                records, a["id"], h["at"]) else hooks.opening_text(entry)
         return out
 
     def _replaced(self, version_id: str) -> dict:

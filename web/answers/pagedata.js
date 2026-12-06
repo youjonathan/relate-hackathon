@@ -356,23 +356,46 @@
     return entry;
   }
 
-  // pagedata._may_have_changed
-  function mayHaveChanged(entry, heardAt, newestWork) {
-    if (entry.answer === 'warning' && entry.why.every(function (w) { return w.way === 'shared file'; })) return true;
-    return typeof heardAt === 'string' && typeof newestWork === 'string' && newestWork > heardAt;
+  // pagedata._answer_records: the taken records of the change log that can bear on a helper's answer, as
+  // [at, kind, link, from, to] (each add or remove of a NEEDS, CHANGED, SERVES or TOOK link; a signed change or a
+  // removed item has kind 'any')
+  function answerRecords(entries) {
+    var out = [];
+    entries.forEach(function (e) {
+      if (e.kind !== 'own' && e.kind !== 'received') return;
+      var rec = e.record, act = rec.action, name = act.action;
+      if (name === 'change_of_mind' || name === 'remove_item') out.push([rec.at, 'any', null, null, null]);
+      else if ((name === 'add_link' || name === 'remove_link') && ['NEEDS', 'CHANGED', 'SERVES', 'TOOK'].indexOf(act.link) >= 0) {
+        out.push([rec.at, 'link', act.link, act.from_id, act.to_id]);
+      }
+    });
+    return out;
+  }
+
+  // pagedata._changes_answers_after: whether a record after heardAt can change this helper's answer
+  function changesAnswersAfter(records, agent, heardAt) {
+    if (typeof heardAt !== 'string') return true;
+    var own = new Set(), files = new Set(), works = new Set();
+    records.forEach(function (r) { if (r[1] === 'link' && r[2] === 'TOOK' && r[3] === agent) own.add(r[4]); });
+    records.forEach(function (r) { if (r[1] === 'link' && r[2] === 'CHANGED' && own.has(r[3])) files.add(r[4]); });
+    own.forEach(function (w) { works.add(w); });
+    records.forEach(function (r) { if (r[1] === 'link' && r[2] === 'CHANGED' && files.has(r[4])) works.add(r[3]); });
+    return records.some(function (r) {
+      if (typeof r[0] !== 'string' || r[0] <= heardAt) return false;
+      if (r[1] === 'any' || r[2] === 'NEEDS' || (r[2] === 'TOOK' && r[3] === agent)) return true;
+      return (r[2] === 'CHANGED' && (works.has(r[3]) || files.has(r[4]))) || (r[2] === 'SERVES' && works.has(r[3]));
+    });
   }
 
   // PageData._openings: {Agent id: the first line that helper hears for this version, or null for a helper that
-  // has heard and whose answer could have changed since}
+  // has heard (and is not stopped) when the change log holds a record after its heard time that could change its answer}
   function openings(ctx, res) {
-    var S = Sorting(), vid = res.version.id, below = S.droppedUnder(ctx, vid), hear = new Map(), newest = new Map(), out = {};
+    var S = Sorting(), vid = res.version.id, below = S.droppedUnder(ctx, vid), hear = new Map(), out = {};
+    var records = answerRecords(ctx.entries);
     S.heard(ctx, vid).forEach(function (r) { hear.set(r.agent, r); });
-    rows(ctx, 'WORK_TIMES').forEach(function (r) {
-      if (typeof r.at === 'string' && r.at > (newest.has(r.agent) ? newest.get(r.agent) : '')) newest.set(r.agent, r.at);
-    });
     rows(ctx, 'AGENTS').forEach(function (a) {
       var h = hear.get(a.id), entry = hookEntry(res.version, !!(h && h.heard), res, below, a.id);
-      out[a.id] = entry.heard && mayHaveChanged(entry, h.at, newest.get(a.id)) ? null : openingText(entry);
+      out[a.id] = entry.heard && entry.answer !== 'stop' && changesAnswersAfter(records, a.id, h.at) ? null : openingText(entry);
     });
     return out;
   }
