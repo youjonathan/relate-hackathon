@@ -406,9 +406,9 @@ def run(args):
             page.evaluate("() => { const e = document.querySelector('.jc-card .fold > summary'); if (e) e.click(); }")
             settled(page, {"sel": [".jc-card .fold[open]"]}, "research (first evidence open)")
             # the "How we know" of an answered line holds "Change my answer"; the line is found again after the redraw
-            page.evaluate("() => { const l = [...document.querySelectorAll('.rs-sl')].find(x => x.querySelector('[data-jc=\\"reopen\\"]')) || document.querySelectorAll('.rs-sl')[1];"
+            page.evaluate("() => { const l = [...document.querySelectorAll('.rs-sl')].find(x => x.querySelector('[data-jc=reopen]')) || document.querySelectorAll('.rs-sl')[1];"
                           " const e = l && l.querySelector('.fold > summary'); if (e) e.click(); }")
-            settled(page, {"sel": [".rs-sl .fold[open] [data-jc=\"reopen\"]"]}, "research (an answered line's How we know open)")
+            settled(page, {"sel": [".rs-sl .fold[open] [data-jc=reopen]"]}, "research (an answered line's How we know open)")
             page.evaluate("() => { const m = document.querySelector('.rs-main'); if (m) m.scrollTop = 0; }")
             nap(0.4)
             page.screenshot(path=os.path.join(out, "research-open.png"))
