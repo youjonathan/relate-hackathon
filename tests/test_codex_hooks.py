@@ -358,11 +358,17 @@ def test_a_failing_codex_hook_lets_the_call_through(world, ups):
 
 # ---- install, uninstall, status ------------------------------------------------------------
 
+def wake_on(monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
+
+
 def install(repo, world, mode="tell", *more):
     return cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", mode, *more, cwd=repo)
 
 
-def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_excludes(world):
+def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_excludes(world, monkeypatch):
+    wake_on(monkeypatch)  # the SessionEnd entry is installed only with the `wake` switch on
     repo, other = make_repo(world.tmp)
     existing = {"model": "x", "hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "echo mine"}]}],
                                          "Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]}}
@@ -403,7 +409,8 @@ def test_codex_install_merges_does_not_double_covers_both_folders_and_adds_exclu
     assert len(again["hooks"]["PreToolUse"]) == 1 and len(again["hooks"]["Stop"]) == 2 and "--mode stop" in again["hooks"]["Stop"][1]["hooks"][0]["command"]
 
 
-def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_files(world):
+def test_status_lists_codex_per_folder_and_uninstall_removes_ours_from_both_files(world, monkeypatch):
+    wake_on(monkeypatch)  # the SessionEnd entry is installed only with the `wake` switch on
     repo, other = make_repo(world.tmp)
     (repo / ".codex").mkdir()
     keep = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo done"}]}]}}

@@ -58,9 +58,9 @@ def fake(tmp_path, monkeypatch):
     return Calls()
 
 
-def wake_on(monkeypatch, **timings):
-    """The switch on, and the wake's timings (short, so a test stays fast) in the environment of every `up`."""
-    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
+def wake_on(monkeypatch, names="wake", **timings):
+    """The switch on (more names with `names`), and the wake's timings (short, so a test stays fast) in the environment of every `up`."""
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", names)
     for name, value in {"POLL": 0.2, **timings}.items():
         monkeypatch.setitem(ENV, f"RELATE_WAKE_{name}", str(value))
 
@@ -553,7 +553,7 @@ def test_a_session_whose_hooks_ran_with_the_switch_off_is_left_alone_but_an_olde
 
 def test_an_overturn_of_an_idle_codex_sessions_line_wakes_it_once_and_the_hook_tells_it_once(world, ups, fake, monkeypatch):
     from test_codex_hooks import begin as codex_begin
-    wake_on(monkeypatch)
+    wake_on(monkeypatch, "wake,decided")  # the overturn's say-back line is told only with `decided` on too
     up, _ = codex_begin(world, ups)
     oid = overturn(world, up, codex_decide(world))
     got = calls_after(fake, 1, "a call for the overturn")

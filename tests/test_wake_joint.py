@@ -516,7 +516,7 @@ def test_an_up_with_no_switch_leaves_no_run_file_and_the_hooks_write_no_marks(wo
     assert not (world.laptop / switches.RUN_FILE).exists()
     hook(world, "UserPromptSubmit", extra={"prompt": "go"})
     state = state_of(world)
-    assert "busy" not in state and state["wake_hooks"] == hooks.WAKE_HOOKS  # only the version mark, which no one sees
+    assert "busy" not in state and "wake_hooks" not in state  # no marks at all, not even the version mark
     up.stop()
 
 

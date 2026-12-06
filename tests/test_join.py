@@ -699,7 +699,8 @@ def test_a_clone_that_already_has_the_committed_shared_files_gets_only_its_kit_f
     assert start.commit_note(clone, []) == []   # so nothing is said about committing
 
 
-def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tmp_path, capsys):
+def test_join_never_changes_committed_hook_files_that_are_older_than_the_code(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")  # SessionEnd is a moment only with the `wake` switch on
     """join's hooks step on a clone whose committed files lack a moment added since (SessionEnd): only the kit
     file is written, one line says the owner's next `start` updates the files; missing files are still written."""
     import json as _json

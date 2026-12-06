@@ -2797,6 +2797,8 @@ def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
     written: the hooks do what they did before the switch."""
     if not switches.is_on(SWITCH_WAKE, run.copy):
         return
+    if before:
+        st.data["wake_hooks"] = WAKE_HOOKS  # which hooks made this state: the wake reads marks only from hooks that write them
     ev, now = run.event, time.time()
     if run.codex:  # what `up`'s wake reads: the mode and the last moment (a turn that goes on after its `Stop` is mid-turn)
         if run.inner:
@@ -2831,7 +2833,6 @@ def run_hook(copy_dir, mode: str, person: str, stdin_text: str, program: str = T
             st.data.setdefault("person", person)
             st.data["copy"] = str(copy_dir)
             st.data["session_id"] = run.session
-            st.data["wake_hooks"] = WAKE_HOOKS  # which hooks made this state: the wake reads marks only from hooks that write them
             mark_moment(run, st, None, True)
             out = handle(run)
             mark_moment(run, st, out, False)
