@@ -267,13 +267,19 @@
   function saidOf(said, agent, version) { return said.get(JSON.stringify([agent, version])) || [null, null, null]; }
 
   // PageData._overturned: {target id: {id, words, by, at}} for the newest Overturn of each Decided or SaidBack
-  // item; empty when the copy's kinds have no Overturn or no OVERTURNS link
+  // item (with said_back, the helper's one line about it, when it recorded one); empty when the copy's kinds have no Overturn or no OVERTURNS link
   function overturned(ctx) {
     var out = new Map();
     if (!has(ctx.kinds.fields, 'Overturn') || !has(ctx.kinds.links, 'OVERTURNS')) return out;
     rows(ctx, 'OVERTURNS').forEach(function (r) { // oldest first, so the newest overturn of a target wins
       out.set(r.target, { id: r.id, words: r.words, by: r.by, at: typeof r.at === 'string' ? r.at : null });
     });
+    var pairs = has(ctx.kinds.links, 'OF') ? ctx.kinds.links.OF : [];   // the helper's one line about an overturn, when the kinds hold SaidBack OF Overturn
+    if (pairs.some(function (p) { return p[0] === 'SaidBack' && p[1] === 'Overturn'; })) {
+      var said = new Map();
+      rows(ctx, 'SAID_ABOUT_OVERTURN').forEach(function (r) { said.set(r.id, cleanSaid(r.line)); });   // the newest line of an overturn wins
+      out.forEach(function (item) { if (said.get(item.id)) item.said_back = said.get(item.id); });
+    }
     return out;
   }
 
@@ -856,6 +862,7 @@
   A.helpers = helpers;
   A.graph = graph;
   A.cleanSaid = cleanSaid;
+  A.overturned = function (ctx) { return Array.from(overturned(ctx).entries()); };   // for tests/test_overturned_said_back.py
   A.openingLogic = { logFacts: logFacts, sameAsHeard: sameAsHeard };   // for tests/test_opening_log_rule.py
   if (typeof module !== 'undefined' && module.exports) module.exports = A;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -81,6 +81,8 @@ class AlwaysOn:
         self.wake_now = threading.Event()  # a round of the Codex wake is due (docs/always-on.md, "The wake")
         self._waker: codexwake.Waker | None = None  # made when the switch `wake` is first found on
         self._state_lock_waker = threading.Lock()
+        self._wake_thread: threading.Thread | None = None  # started when the switch `wake` is first read on
+        self._wake_lock = threading.Lock()
         self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
@@ -110,7 +112,7 @@ class AlwaysOn:
                 "waiting": list(self._waiting), "slips_held": self._slips.held,
                 "slips_refused": self._slips.refused_list(), "notes": dict(self._notes),
                 "taking_notes": self._taking_notes}
-        if switches.is_on("wake"):  # with the switch off the file has no `wake` key
+        if switches.is_on("wake", self.copy.root):  # with the switch off the file has no `wake` key
             out["wake"] = {"on": True, **self._the_waker().info()}
         return out
 
@@ -236,6 +238,7 @@ class AlwaysOn:
             self._info = self.gk.info()
             self._last_sync = {"at": _now(), "exported": self._info["own_records"],
                                "brought": counts, "arrivals": sum(counts.values())}
+            self._ensure_wake_thread()
             self.wake_now.set()
             self._write_state_quietly()
             return {"exported": self._info["own_records"], "brought": counts,
@@ -255,6 +258,17 @@ class AlwaysOn:
             self.sync_now.wait(self.every)
             self.sync_now.clear()
 
+    def _ensure_wake_thread(self) -> None:
+        """Start the `gatekeeper-wake` thread once the switch `wake` is read on (at the start and after each sync round);
+        with the switch off no thread is made."""
+        with self._wake_lock:
+            if self._wake_thread is not None or self.stop_event.is_set() or not switches.is_on("wake", self.copy.root):
+                return
+            t = threading.Thread(target=self._wake_loop, name="gatekeeper-wake", daemon=True)
+            self._wake_thread = t
+            t.start()
+            self._threads.append(t)
+
     def _wake_loop(self) -> None:
         """Wake Codex sessions with something unheard, one round each time something may have arrived
         (after a sync round and after an accepted person's change); a round is a no-op with the switch off."""
@@ -265,7 +279,7 @@ class AlwaysOn:
             wait = None
             if self.stop_event.is_set():
                 return
-            if switches.is_on("wake"):
+            if switches.is_on("wake", self.copy.root):
                 waker = self._the_waker()
                 waker.run(self._read, self.gk.copy.kinds, self.gk.copy.name, self.stop_event.is_set)
                 wait = codexwake.POLL if waker.deferred else None
@@ -530,12 +544,13 @@ class AlwaysOn:
         with self._sync_lock:
             self.take_in_notes()
         self.bind()
+        switches.write_run(self.copy.root)  # the switches this run holds, where every hook of the copy reads them
         self._write_state_quietly()
-        for target, name in ((self._accept_loop, "gatekeeper-accept"),
-                             (self._sync_loop, "gatekeeper-sync"), (self._wake_loop, "gatekeeper-wake")):
+        for target, name in ((self._accept_loop, "gatekeeper-accept"), (self._sync_loop, "gatekeeper-sync")):
             t = threading.Thread(target=target, name=name, daemon=True)
             t.start()
             self._threads.append(t)
+        self._ensure_wake_thread()
 
     def stop(self) -> None:
         """Finish the requests in hand, close the gatekeeper cleanly, remove the socket and
@@ -562,6 +577,7 @@ class AlwaysOn:
             error = e
         with contextlib.suppress(OSError):
             self.write_state(up=False)
+        switches.clear_run(self.copy.root)  # the run is over: its switches are not the next run's
         if error is not None:
             raise error
 

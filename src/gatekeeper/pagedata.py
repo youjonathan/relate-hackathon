@@ -490,7 +490,7 @@ class PageData:
             except (eventstate.EventStateError, PageDataError, NotFound):
                 return None
         same_kind = []
-        if alreadybuilt.switched_on():
+        if alreadybuilt.switched_on(self.root):
             same_kind = self._read(lambda: builtstate.same_kind(self.conn))
         return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person, same_kind)
 

@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import queuestate, slips
+from . import switches as switches_mod
 from .name import DISPLAY_NAME
 from .appwrites import AppWrites, WriteError
 from .crewwrites import CrewWrites
@@ -38,8 +39,6 @@ WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview"
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
                    "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen"]
 APP_DIR = Path(__file__).resolve().parent / "app"
-SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
-SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css"}   # the queue panel (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
@@ -60,17 +59,9 @@ PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-
 
 
 def switches() -> dict:
-    """`GET /api/switches`: each screen's switch, from `switches.json` with the names in `RELATE_SWITCHES_ON`
-    turned on. A file that cannot be read or is not a name-to-true/false object switches nothing on."""
-    try:
-        found = json.loads(SWITCHES_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        found = {}
-    out = {k: v is True for k, v in found.items()} if isinstance(found, dict) else {}
-    for name in os.environ.get(SWITCHES_ENV, "").split(","):
-        if name.strip():
-            out[name.strip()] = True
-    return out
+    """`GET /api/switches`: each screen's switch, as `switches.all_on` reads them (the file, with the names in
+    `RELATE_SWITCHES_ON` turned on)."""
+    return switches_mod.all_on()
 
 
 def log(text: str) -> None:

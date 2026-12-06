@@ -16,11 +16,9 @@ import sys
 import tomllib
 from pathlib import Path
 
-from . import hooks
+from . import hooks, switches
 
 SWITCH = "built"
-SWITCHES_FILE = Path(__file__).parent / "app" / "switches.json"
-SWITCHES_ENV = "RELATE_SWITCHES_ON"
 
 # the slip lines the laptop's helper needs to record a library and the file a piece of work made
 SLIP_LINES = ("add Dependency (name)", "link Work ADDED Dependency", "link Work CREATED File")
@@ -29,20 +27,10 @@ NAMES_MAX = 200  # the most dependency names read from one manifest
 GIT_WAIT = 5.0   # seconds `git show` may take
 
 
-def switched_on() -> bool:
-    """Whether the `built` switch is on: the file's line, or the name in `RELATE_SWITCHES_ON`; a file
-    that cannot be read, or is not an object, switches nothing on (the rule of `pageserver.switches`)."""
-    on = False
-    try:
-        found = json.loads(SWITCHES_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        found = {}
-    if isinstance(found, dict):
-        on = found.get(SWITCH) is True
-    for name in os.environ.get(SWITCHES_ENV, "").split(","):
-        if name.strip() == SWITCH:
-            on = True
-    return on
+def switched_on(copy_dir=None) -> bool:
+    """Whether the `built` switch is on, as `switches.is_on` reads it (the file's line, the name in
+    `RELATE_SWITCHES_ON`, and the names `up` wrote in the copy folder for its run)."""
+    return switches.is_on(SWITCH, copy_dir)
 
 
 # ---- manifests and dependency names ----------------------------------------------------------
@@ -592,7 +580,7 @@ def hear(run, view, used: int, limit: int, stopped: bool = False) -> str | None:
     Codex's `Stop` moment, nothing new, or the block does not fit in `limit` after the `used`
     characters already there. The keys are marked told only when the block is used."""
     try:
-        if not switched_on() or run.mode == "record" or stopped or run.event == "Stop":
+        if not switched_on(run.copy) or run.mode == "record" or stopped or run.event == "Stop":
             return None
         kept = _ask(run)
         facts = (kept or {}).get("facts")
@@ -730,7 +718,7 @@ def record(run) -> None:
     recorded at the first step where the answer is known true, or dropped when it is known false. A lost
     answer adds nothing and never raises."""
     try:
-        if not switched_on():
+        if not switched_on(run.copy):
             return
         work = run.st.data.get("work")
         if not work:

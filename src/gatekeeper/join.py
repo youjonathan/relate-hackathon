@@ -584,8 +584,9 @@ def join_hooks(project: Path, copy_root: Path, person: str, mode: str) -> None:
     main = hooks.worktrees(project)[0]
     if shared_files_there(main):
         hooks.write_kit(main, copy_root, person, mode)
-        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False):
-            say("The project's committed hook files are older than this code's (they have no SessionEnd), so "
+        if not hooks.shared_current(main, hooks.SHARED_SETTINGS, False, copy_root):
+            say("The project's committed hook files are older than this code's (they lack a moment, such as SessionEnd or Stop, that "
+                "this run's switches add), so "
                 "only this clone's kit file was written; the owner's next `start` updates the committed files, "
                 "and until then helpers here record no session end.")
         rows = start.hook_rows(project)

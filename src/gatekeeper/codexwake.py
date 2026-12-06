@@ -135,9 +135,16 @@ class Waker:
         self.last_error: str | None = None
         self._said: str | None = None
         try:
-            self.woken = dict(json.loads(self.path.read_text(encoding="utf-8")).get("woken", {}))
-        except (OSError, ValueError, AttributeError):
-            pass
+            text = self.path.read_text(encoding="utf-8")
+        except OSError:
+            return  # no file yet (or none that can be read): nothing has been woken
+        try:
+            woken = json.loads(text)["woken"]
+            if not isinstance(woken, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in woken.items()):
+                raise TypeError("woken is not a name-to-time object")
+            self.woken = dict(woken)
+        except (ValueError, KeyError, TypeError, RecursionError) as e:  # a damaged file reads as empty, said once
+            self._fail(f"{FILE} in the copy folder is damaged ({type(e).__name__}); read as empty")
 
     def info(self) -> dict:
         return {"codex": self.codex, "woken": len(self.woken), "calls": self.calls, "last": self.last,
@@ -173,6 +180,8 @@ class Waker:
         """("skip" | "defer" | "ready", the unwoken keys): whether this session is to be woken now."""
         if data is not None and data.get("mode") == "record":
             return "skip", []  # the hook tells nothing in record mode: a wake would be an empty turn
+        if data is not None and data.get("wake_hooks") and not (data.get("mode") and isinstance(data.get("moment"), dict)):
+            return "skip", []  # these hooks ran and left no mode or moment (the switch was off for them): nothing is known, and the older-hook wait is only for hooks that never write them
         new = [k for k in (f"{c['agent']}|{k}" for k in keys_of(c, data)) if k not in self.woken]
         if not new:
             return "skip", []
@@ -219,7 +228,7 @@ class Waker:
             return
         self.calls += 1
         try:
-            done = subprocess.run([codex, "queue", "--thread", c["thread"], "--message", TEXT],
+            done = subprocess.run([codex, "-c", "check_for_update_on_startup=false", "queue", "--thread", c["thread"], "--message", TEXT],
                                   capture_output=True, text=True, timeout=LIMIT, stdin=subprocess.DEVNULL,
                                   env=os.environ.copy())
             ok, why = done.returncode == 0, f"exit {done.returncode}: {(done.stderr or done.stdout).strip()[:200]}"

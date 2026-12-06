@@ -19,6 +19,8 @@ from test_hooks import CHOICE_MATCH, rows, sign, start, world  # noqa: F401
 from test_overturn_hooks import codex_decide, overturn
 from test_hooks import claim as claude_claim, hook as claude_hook
 
+QUEUE = ["-c", "check_for_update_on_startup=false", "queue", "--thread", CS, "--message", codexwake.TEXT]  # every Codex call carries the flag, before the subcommand
+
 FAKE = """#!/bin/sh
 printf '%s\\t' "$@" >> "$FAKE_CODEX_LOG"
 printf '\\n' >> "$FAKE_CODEX_LOG"
@@ -115,7 +117,7 @@ def test_a_signed_version_wakes_the_open_codex_once_and_a_new_one_wakes_it_again
     assert fake.all() == []  # it has heard everything: nothing to wake for
     sign(world, up, second())
     got = wait_for(lambda: fake.all(), "a queue call")
-    assert got == [["queue", "--thread", CS, "--message", codexwake.TEXT]], got
+    assert got == [QUEUE], got
     assert "--resume" not in got[0] and "--trust" not in got[0]
     quiet(up)
     quiet(up)
@@ -230,7 +232,7 @@ def test_a_codex_that_is_not_there_keeps_the_record_pending_until_it_is(world, u
     (late / "codex").write_text(FAKE)
     (late / "codex").chmod(0o755)
     got = calls_after(fake, 1, "a call once codex is there")
-    assert got == [["queue", "--thread", CS, "--message", codexwake.TEXT]]
+    assert got == [QUEUE]
     up.stop()
 
 
@@ -336,7 +338,7 @@ def test_a_session_that_crashed_mid_turn_is_woken_once_its_moment_is_stale(world
     assert fake.all() == []  # a fresh mid-turn moment: it hears at its next step
     edit_state(world, lambda d: d.update(moment={"event": "PostToolUse", "at": time.time() - hooks.BUSY_STALE - 5}))
     got = calls_after(fake, 1, "a call for the session that stopped renewing its moment")
-    assert got == [["queue", "--thread", CS, "--message", codexwake.TEXT]]
+    assert got == [QUEUE]
     up.stop()
 
 
@@ -346,7 +348,7 @@ def test_one_helpers_state_file_of_nested_brackets_stops_no_other_helpers_wake(w
     state_file(world).write_text("[" * 400_000)  # (raised RecursionError and ended every round)
     sign(world, up, second())
     got = calls_after(fake, 1, "a call although the state file is not readable")
-    assert got == [["queue", "--thread", CS, "--message", codexwake.TEXT]]
+    assert got == [QUEUE]
     assert up.proc.poll() is None and up.call({"op": "ping"})["pong"]
     up.stop()
 
@@ -524,7 +526,7 @@ def test_an_overturn_of_an_idle_codex_sessions_line_wakes_it_once_and_the_hook_t
     up, _ = codex_begin(world, ups)
     oid = overturn(world, up, codex_decide(world))
     got = calls_after(fake, 1, "a call for the overturn")
-    assert got == [["queue", "--thread", CS, "--message", codexwake.TEXT]]
+    assert got == [QUEUE]
     text = woken_prompt(world)["hookSpecificOutput"]["additionalContext"]
     assert "overturned a choice you logged" in text and text.endswith(hooks.WAKE_READ)  # the ending the Claude Code half has
     assert f"say-back --copy {world.laptop} --overturn {oid} --session {CS}" in text  # and the command that records the line

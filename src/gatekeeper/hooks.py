@@ -53,6 +53,7 @@ CODEX_STATE_DIR = Path(".codex") / "relate-hooks"
 CODEX_SETTINGS = Path(".codex") / "hooks.json"
 CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
 CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+BASE_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments installed with every switch off (Codex adds `Stop`)
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
 PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
 SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
@@ -83,7 +84,9 @@ WAKE_TIMEOUT = 21600  # seconds Claude Code lets the waiter live (6 hours: past 
 WAKE_MARGIN = 60  # the waiter ends this long before Claude Code would cut it, and gives up its place
 WAKE_POLL = 5.0  # seconds between the waiter's looks at the gatekeeper: a wake comes within about this long of the record, and a look is one small local call
 SWITCH_ASK = "sayback_ask"  # the switch for the ask at a turn's end
+SWITCH_DECIDED = "decided"  # the switch for the screens that show a helper's lines and a person's overturns of them (the say-back line about an overturn is shown there)
 SWITCH_WAKE = "wake"  # the switch for waking an idle Claude Code session
+WAKE_HOOKS = 1  # the version mark the hooks write in each session's state; a session's state without it was made by older hooks
 CONFIRMING = ("UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")  # the moments that show the session got a wake (not `SessionStart`: a resume is told again; not `SessionEnd`: it may be the close)
 BUSY_EVENTS = ("UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments that mark a Claude Code session busy (its `Stop` marks it idle)
 BUSY_STALE = 900  # seconds after which a busy mark counts for nothing (an interrupted turn runs no `Stop`; every tool call renews it)
@@ -111,6 +114,15 @@ def __getattr__(name):
         lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES + alreadybuilt.SLIP_LINES
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def events_for(copy_dir, codex: bool = False) -> tuple[str, ...]:
+    """The moments installed for this copy now: main's with every switch off. `wake` adds the session's end (both programs)
+    and, for Claude Code, `Stop`; `sayback_ask` adds Claude Code's `Stop` (its ask comes at a turn's end)."""
+    wake = switches.is_on(SWITCH_WAKE, copy_dir)
+    full = CODEX_EVENTS if codex else EVENTS
+    return tuple(e for e in full if e in BASE_EVENTS or (e == "Stop" and (codex or wake or switches.is_on(SWITCH_ASK, copy_dir)))
+                 or (e == "SessionEnd" and wake))
 
 
 def kinds_allow_say_back(kinds) -> bool:
@@ -1218,10 +1230,10 @@ class Run:
             return False
 
     def can_say_back_overturn(self, view: dict) -> bool:
-        """Whether a line about an overturn can be recorded now: the running gatekeeper's `say_back_overturn` when it
+        """Whether a line about an overturn can be recorded now (and so told): never with the `decided` switch off; the running gatekeeper's `say_back_overturn` when it
         sends one (kinds and slip), else the copy's kinds file; never for an inner helper, and in `stop` mode not for
         a helper that is stopped."""
-        if self.inner or (self.mode == "stop" and self.stopped() is not None):
+        if self.inner or (self.mode == "stop" and self.stopped() is not None) or not switches.is_on(SWITCH_DECIDED, self.copy):
             return False
         flag = view.get("say_back_overturn")
         if isinstance(flag, bool):
@@ -1377,7 +1389,7 @@ class Run:
         wait for the next turn's end), each version is asked about once, and whatever the helper does with it,
         never again. None when the switch is off, in `record` mode, for an inner helper, or when the helper cannot
         say it back here."""
-        if self.inner or self.mode == "record" or not switches.is_on(SWITCH_ASK):
+        if self.inner or self.mode == "record" or not switches.is_on(SWITCH_ASK, self.copy):
             return None
         ag = self.st.agent(self.key)
         asked = ag.setdefault("asked", [])
@@ -2731,7 +2743,9 @@ def handle(run: Run) -> dict | None:
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
-    if ev == "SessionEnd":  # nothing but the end record, and never any output
+    if ev == "SessionEnd":  # nothing but the end record, and never any output; with the `wake` switch off, nothing at all
+        if not switches.is_on(SWITCH_WAKE, run.copy):
+            return None
         with contextlib.suppress(Abandon):
             run.end_session()
         return None
@@ -2781,7 +2795,7 @@ def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
     already running, so no process is added): busy from a prompt or a tool call until its `Stop`, the end of its
     session start (`start_done`) and the end of the session (`ended_at`). With the `wake` switch off nothing is
     written: the hooks do what they did before the switch."""
-    if not switches.is_on(SWITCH_WAKE):
+    if not switches.is_on(SWITCH_WAKE, run.copy):
         return
     ev, now = run.event, time.time()
     if run.codex:  # what `up`'s wake reads: the mode and the last moment (a turn that goes on after its `Stop` is mid-turn)
@@ -2817,6 +2831,7 @@ def run_hook(copy_dir, mode: str, person: str, stdin_text: str, program: str = T
             st.data.setdefault("person", person)
             st.data["copy"] = str(copy_dir)
             st.data["session_id"] = run.session
+            st.data["wake_hooks"] = WAKE_HOOKS  # which hooks made this state: the wake reads marks only from hooks that write them
             mark_moment(run, st, None, True)
             out = handle(run)
             mark_moment(run, st, out, False)
@@ -2913,19 +2928,19 @@ def mode_in_force(run: Run) -> str | None:
 
 def waiter_verdict(run: Run, began: float, ppid: int) -> str:
     """Whether the waiter looks now, waits, or ends, read from the session's state (and the switch) at each turn:
-    it ends when its session has ended since it began, its parent process is gone or changed, or the `wake` switch
-    is off; it waits while the session is busy, and, armed at the session's start, while the session start hook has
+    it ends when its session has ended since it began, its parent process is gone or changed, the `wake` switch
+    is off, or the hooks it was started by are gone or set up with another mode; it waits while the session is busy, and, armed at the session's start, while the session start hook has
     not told (until that hook marks itself done, or `WAKE_START_GRACE` has passed)."""
     with State(run.folder, run.session, run.state_dir) as st:
         held = st.data.get("waiter")
         if not isinstance(held, dict) or held.get("pid") != os.getpid():
             raise Replaced
         ended = st.data.get("ended_at")
-        if (isinstance(ended, (int, float)) and ended >= began) or os.getppid() != ppid or not switches.is_on(SWITCH_WAKE):
+        if (isinstance(ended, (int, float)) and ended >= began) or os.getppid() != ppid or not switches.is_on(SWITCH_WAKE, run.copy):
             return END
         now_mode = mode_in_force(run)
-        if now_mode is not None and now_mode != run.mode:
-            return END  # the mode was changed since this waiter began: its own is no longer the one in force
+        if now_mode != run.mode:
+            return END  # the hooks were taken out (the kit file or this folder's entry is gone) or the mode was changed since this waiter began: its own is no longer in force
         now = time.time()
         busy = st.data.get("busy")
         if isinstance(busy, (int, float)) and now - busy < BUSY_STALE:
@@ -2965,7 +2980,7 @@ def wait_for(copy_dir, mode: str, person: str, data: dict, timeout: float | None
     gone, the switch goes off or the mode in force is no longer this waiter's."""
     timeout = WAKE_TIMEOUT if timeout is None else timeout
     poll = WAKE_POLL if poll is None else poll
-    if not switches.is_on(SWITCH_WAKE) or mode == "record" or not isinstance(data, dict):
+    if not switches.is_on(SWITCH_WAKE, copy_dir) or mode == "record" or not isinstance(data, dict):
         return None
     if (data.get("hook_event_name") not in WAKE_EVENTS or not data.get("session_id") or data.get("agent_id")
             or os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0"):
@@ -3154,6 +3169,31 @@ def said_versions(base, session: str) -> set[str]:
         return set()
 
 
+def submit_say_back(gate, agent: str, sid: str, target: str, text: str, down: str) -> tuple[bool, list[str]]:
+    """The three steps of a say-back line, for a version or an overturn (`target`): the SaidBack item, the SAID link from
+    the Agent and the OF link to the target. Returns whether the item was there already and which links this run made;
+    raises HooksError when a step is not taken."""
+    steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
+                                  "fields": {"line": text}}, note=False),
+             lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
+             lambda: gate.submit({"action": "add_link", "link": "OF", "from_id": sid, "to_id": target}, note=False))
+    item_there, made = False, []  # the item was there already; the links this run made
+    for n, step in enumerate(steps):
+        outcome = step()
+        if outcome is None:
+            raise HooksError(down if n == 0 else
+                             "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted. "
+                             "Run the command again to finish it")
+        if outcome.get("outcome") == "accepted":
+            if n:
+                made.append(("SAID", "OF")[n - 1])
+        elif n == 0 and "taken" in str(outcome.get("reason")):
+            item_there = True  # an earlier run made the item; the links are made below if missing
+        elif not (n and settled(outcome)):  # a link that is already there counts as done
+            raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+    return item_there, made
+
+
 def say_back(copy_dir, version: str | None, line: str, folder=None, session: str | None = None,
              overturn: str | None = None) -> list[str]:
     """Record this session's Agent's own line about a version it has heard: a SaidBack item, the
@@ -3190,24 +3230,7 @@ def say_back(copy_dir, version: str | None, line: str, folder=None, session: str
             heard = bool(answer.get("heard"))
         if not heard:
             raise HooksError(f"This helper has not heard {version}, so no line was recorded for it.")
-        steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
-                                      "fields": {"line": text}}, note=False),
-                 lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
-                 lambda: gate.submit({"action": "add_link", "link": "OF", "from_id": sid, "to_id": version}, note=False))
-        item_there, made = False, []  # the item was there already; the links this run made
-        for n, step in enumerate(steps):
-            outcome = step()
-            if outcome is None:
-                raise HooksError(down if n == 0 else
-                                 "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted. "
-                                 "Run the command again to finish it")
-            if outcome.get("outcome") == "accepted":
-                if n:
-                    made.append(("SAID", "OF")[n - 1])
-            elif n == 0 and "taken" in str(outcome.get("reason")):
-                item_there = True  # an earlier run made the item; the links are made below if missing
-            elif not (n and settled(outcome)):  # a link that is already there counts as done
-                raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+        item_there, made = submit_say_back(gate, agent, sid, version, text, down)
         mark_said(base, session, version)  # the line is in the graph now: `sayback_ask` need not ask for it
         if item_there and not made:
             raise HooksError(f"A line for {version} is already recorded for this helper; it stays as it was.")
@@ -3248,24 +3271,7 @@ def say_back_overturn(copy_dir, overturn: str, line: str, folder=None, session: 
                              "lack the pair), so no line was recorded.")
         if overturn not in {o.get("id") for o in (answer.get("view") or {}).get("overturns") or []}:
             raise HooksError(f"{overturn} is not an overturn of a line this helper wrote, so no line was recorded for it.")
-        steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
-                                      "fields": {"line": text}}, note=False),
-                 lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
-                 lambda: gate.submit({"action": "add_link", "link": "OF", "from_id": sid, "to_id": overturn}, note=False))
-        item_there, made = False, []
-        for n, step in enumerate(steps):
-            outcome = step()
-            if outcome is None:
-                raise HooksError(down if n == 0 else
-                                 "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted. "
-                                 "Run the command again to finish it")
-            if outcome.get("outcome") == "accepted":
-                if n:
-                    made.append(("SAID", "OF")[n - 1])
-            elif n == 0 and "taken" in str(outcome.get("reason")):
-                item_there = True
-            elif not (n and settled(outcome)):
-                raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+        item_there, made = submit_say_back(gate, agent, sid, overturn, text, down)
         if item_there and not made:
             raise HooksError(f"A line for {overturn} is already recorded for this helper; it stays as it was.")
         if item_there:
@@ -3475,13 +3481,14 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person)
-    for event in EVENTS:
+    wake = switches.is_on(SWITCH_WAKE, copy_dir)
+    for event in events_for(copy_dir):
         # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
         matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
         group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
         if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
             group = {"hooks": group["hooks"]}
-        if event in WAKE_EVENTS:  # in every mode: the waiter itself does nothing unless the `wake` switch is on
+        if wake and event in WAKE_EVENTS:  # in every mode; only with the `wake` switch on, so the switch off adds no launch at a turn's end
             group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person)))
         hooks.setdefault(event, []).append(group)
     write_settings(path, data, text)
@@ -3528,7 +3535,7 @@ def install_codex_one(folder: Path, copy_dir, person: str, mode: str) -> list[st
     hooks = data.setdefault("hooks", {})
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person, CODEX_TOOL)
-    for event in CODEX_EVENTS:  # PreToolUse in every mode: it runs the helper's claim and say-back
+    for event in events_for(copy_dir, True):  # PreToolUse in every mode: it runs the helper's claim and say-back
         hooks.setdefault(event, []).append(
             {"hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]})
     write_settings(path, data, text)
@@ -3646,23 +3653,24 @@ def read_kit(folder) -> dict | None:
     return out
 
 
-def shared_groups(codex: bool) -> list[tuple[str, dict]]:
+def shared_groups(codex: bool, copy_dir=None) -> list[tuple[str, dict]]:
     """Our entries for the shared file: one command each, the same bytes on every laptop and in
     every mode (Claude Code's PreToolUse is always there; the launcher starts Python for it only for a shell or `mcp__` tool outside `stop`)."""
     out = []
-    for event in (CODEX_EVENTS if codex else EVENTS):
+    wake = switches.is_on(SWITCH_WAKE, copy_dir)
+    for event in events_for(copy_dir, codex):
         command = SHARED_CODEX_COMMAND if codex else (SHARED_CLAUDE_PRE_COMMAND if event == "PreToolUse" else SHARED_CLAUDE_COMMAND)
         handler = {"type": "command", "command": command, "timeout": event_timeout(event)}
         group = {"matcher": "*", "hooks": [dict(handler)]}
         if codex or event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
             group = {"hooks": [dict(handler)]}
-        if not codex and event in WAKE_EVENTS:
+        if wake and not codex and event in WAKE_EVENTS:
             group["hooks"].append(wake_handler(SHARED_CLAUDE_WAIT_COMMAND))
         out.append((event, group))
     return out
 
 
-def merge_shared(path: Path, data: dict, text: str | None, codex: bool) -> bool:
+def merge_shared(path: Path, data: dict, text: str | None, codex: bool, copy_dir=None) -> bool:
     """Our shared entries merged into the file as the local ones are (others kept, ours replaced,
     its own indentation); a Codex file also loses our local entries, which are in the same file.
     Writes only when the file's bytes change; True when it did."""
@@ -3670,7 +3678,7 @@ def merge_shared(path: Path, data: dict, text: str | None, codex: bool) -> bool:
     strip_ours(hooks, ours=is_shared_ours)
     if codex:
         strip_ours(hooks)
-    for event, group in shared_groups(codex):
+    for event, group in shared_groups(codex, copy_dir):
         hooks.setdefault(event, []).append(group)
     indent, newline = detect_format(text)
     if text is not None and json.dumps(data, indent=indent) + ("\n" if newline else "") == text:
@@ -3745,9 +3753,9 @@ def install_shared(folder, copy_dir, person: str, mode: str, codex: bool) -> lis
         launcher.write_bytes(LAUNCHER.encode("utf-8"))
         out.append(f"{folder}: wrote {LAUNCHER_PATH}")
     launcher.chmod(0o755)
-    if merge_shared(folder / SHARED_SETTINGS, claude_data, claude_text, False):
+    if merge_shared(folder / SHARED_SETTINGS, claude_data, claude_text, False, copy_dir):
         out.append(f"{folder}: merged our entries into {SHARED_SETTINGS}")
-    if codex and merge_shared(folder / CODEX_SETTINGS, codex_data, codex_text, True):
+    if codex and merge_shared(folder / CODEX_SETTINGS, codex_data, codex_text, True, copy_dir):
         out.append(f"{folder}: merged our entries into {CODEX_SETTINGS}")
     if codex:
         (folder / CODEX_STATE_DIR / "install.json").unlink(missing_ok=True)
@@ -3903,7 +3911,7 @@ def write_kit(folder, copy_dir, person: str, mode: str) -> str:
     return str(kit_file)
 
 
-def shared_current(folder: Path, settings: Path, codex: bool) -> bool:
+def shared_current(folder: Path, settings: Path, codex: bool, copy_dir=None) -> bool:
     """Whether the shared settings file holds exactly our current groups for every moment (what
     `shared_groups` writes, timeouts included) and no other group of ours."""
     try:
@@ -3912,7 +3920,7 @@ def shared_current(folder: Path, settings: Path, codex: bool) -> bool:
         return False
     hooks = data.get("hooks", {})
     want: dict[str, list] = {}
-    for event, group in shared_groups(codex):
+    for event, group in shared_groups(codex, copy_dir):
         want.setdefault(event, []).append(group)
     for event in set(hooks) | set(want):
         groups = hooks.get(event, [])
