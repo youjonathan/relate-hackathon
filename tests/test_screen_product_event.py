@@ -1,5 +1,6 @@
-"""The top of the Product screen: one quiet line with the time left, how many scoring lines are answered and the link to the
-Event screen (docs/app-screens.md), run in node through tests/js/app_harness.cjs with made-up answers shaped like
+"""The event on the Product screen (docs/app-screens.md): with a version shown, one block at the top of the right column (the event's
+name, the server's deadline line, how many scoring lines are answered and the link to the Event screen); with no version, one quiet
+line above "No changes yet". Run in node through tests/js/app_harness.cjs with made-up answers shaped like
 GET /api/event (docs/event-check.md, "The route")."""
 
 import re
@@ -36,54 +37,73 @@ def product(event_ans):
 
 
 def top(html):
+    """The quiet line above "No changes yet" (no version shown)."""
     m = re.search(r'<div class="pr-ev[ "].*?(?=<div class="ov-top">)', html, re.S)
     assert m, "no event block"
     return m.group(0)
 
 
-def test_with_an_event_one_quiet_line_with_days_left_and_lines_answered():
+def block(html):
+    """The event block at the top of the right column."""
+    m = re.search(r'<aside class="ovp pr-side">(<div class="pr-evb">.*?</div>)(?=<div class="hd")', html, re.S)
+    assert m, "no event block in the right column"
+    return m.group(1)
+
+
+DEADLINE_LINE = "Deadline Dec 11, 2026 @ 6:00pm PST: 326.5 hours left."   # the server's line, its UTC text left off
+
+
+def test_with_an_event_one_block_at_the_top_of_the_right_column():
     out = product(event_answer())
-    t = text(top(out["screen"]))
-    assert t == "13 days left. 1 of 3 scoring lines answered. See the event."
-    assert '<div class="pr-ev s12 t3">' in top(out["screen"])
-    # the full detail stays on the Event screen: no deadline sentence, event name or scoring line here
-    for gone in ("Deadline", "UTC", "Relate hackathon", "points", "nothing answers it", "does not count"):
-        assert gone not in text(out["screen"].split('<div class="ov-top">')[0]), gone
+    t = text(block(out["screen"]))
+    assert t == "Relate hackathon " + DEADLINE_LINE + " 1 of 3 scoring lines answered. See the event"
+    assert '<div class="pr-evt">Relate hackathon</div><div class="pr-evd">' + DEADLINE_LINE + '</div>' in block(out["screen"])
+    # the scoring lines themselves stay on the Event screen, and nothing of the event is above the statement
+    left = out["screen"].split("<aside")[0]
+    for gone in ("Deadline", "UTC", "Relate hackathon", "points", "nothing answers it", "does not count", "pr-ev"):
+        assert gone not in left, gone
+    assert "points" not in out["screen"] and "does not count" not in out["screen"]
     assert out["errors"] == []
-    # Product's own content stays below, unchanged
     assert '<div class="ov-name">Shift Match</div>' in out["screen"] and "In it now" in out["screen"]
     assert "sign" not in t.lower()
 
 
+def test_no_line_answered_says_nothing_answers_them_yet():
+    nothing = event_answer(lines=[line("l1", "Creativity", 10), line("l2", "Usefulness", 20)])
+    assert "2 scoring lines, nothing answers them yet. See the event" in text(block(product(nothing)["screen"]))
+    one = event_answer(lines=[line("l1", "Creativity", 10)])
+    assert "1 scoring line, nothing answers it yet." in text(block(product(one)["screen"]))
+
+
 def test_the_link_to_the_event_screen_works():
     out = product(event_answer())
-    assert '<span class="lk" data-go="#/event">See the event.</span>' in top(out["screen"])
+    assert '<span class="lk" data-go="#/event">See the event</span>' in block(out["screen"])
 
 
-def test_the_time_left_is_said_in_days_hours_or_minutes_and_a_passed_deadline_says_so():
+def test_with_no_deadline_line_the_time_left_is_said_in_days_hours_or_minutes_and_a_passed_deadline_says_so():
     def said(seconds):
-        clock = {"line": "x", "source": "event", "passed": seconds < 0, "seconds_left": seconds}
-        return text(top(product(event_answer(clock=clock))["screen"]))
-    assert said(2 * 86400).startswith("2 days left.")
-    assert said(47 * 3600).startswith("47 hours left.")
-    assert said(3600).startswith("1 hour left.")
-    assert said(600).startswith("10 minutes left.")
-    assert said(-3600).startswith("The deadline has passed.")
+        clock = {"line": "", "source": "event", "passed": seconds < 0, "seconds_left": seconds}
+        return text(block(product(event_answer(clock=clock))["screen"]))
+    assert said(2 * 86400).startswith("Relate hackathon 2 days left.")
+    assert said(47 * 3600).startswith("Relate hackathon 47 hours left.")
+    assert said(3600).startswith("Relate hackathon 1 hour left.")
+    assert said(600).startswith("Relate hackathon 10 minutes left.")
+    assert said(-3600).startswith("Relate hackathon The deadline has passed.")
 
 
-def test_an_event_with_no_deadline_leaves_the_time_out_and_one_line_leaves_the_plural_off():
+def test_an_event_with_no_deadline_says_so_in_the_servers_words_and_one_line_leaves_the_plural_off():
     none = event_answer(clock={"line": "No deadline is set.", "source": None})
-    assert text(top(product(none)["screen"])) == "1 of 3 scoring lines answered. See the event."
+    assert text(block(product(none)["screen"])) == "Relate hackathon No deadline is set. 1 of 3 scoring lines answered. See the event"
     one = event_answer(lines=[line("l1", "Creativity", 10, answered=[("c1", "Texts")])])
-    assert text(top(product(one)["screen"])) == "13 days left. 1 of 1 scoring line answered. See the event."
-    assert text(top(product(event_answer(lines=[]))["screen"])) == "13 days left. See the event."
+    assert text(block(product(one)["screen"])) == "Relate hackathon " + DEADLINE_LINE + " 1 of 1 scoring line answered. See the event"
+    assert text(block(product(event_answer(lines=[]))["screen"])) == "Relate hackathon " + DEADLINE_LINE + " See the event"
 
 
-def test_with_no_event_one_small_grey_line_and_a_link_to_set_it():
+def test_with_no_event_one_small_grey_block_and_a_link_to_set_it():
     out = product(event_answer(event=None, clock={"line": "No deadline is set.", "source": None}))
-    t = text(top(out["screen"]))
+    t = text(block(out["screen"]))
     assert t == "No event yet. Set the event"
-    assert '<div class="pr-ev s12 t3">No event yet. ' in out["screen"]
+    assert '<div class="pr-evb"><div class="s12 t3">No event yet. ' in out["screen"]
     assert '<span class="lk" data-go="#/event">Set the event</span>' in out["screen"]
     assert "No deadline is set." not in out["screen"] and "See the event" not in out["screen"]
 
@@ -94,7 +114,7 @@ def test_when_the_event_cannot_be_read_product_still_shows_everything():
     out = run(a)
     assert "The event could not be read just now." in out["screen"]
     assert "See the event" not in out["screen"]
-    shown = out["screen"].replace(top(out["screen"]), "")
+    shown = out["screen"].replace(block(out["screen"]), "")
     assert "In it now" in shown and '<div class="ov-name">Shift Match</div>' in shown
     a[EVENT_PATH] = {"$fail": True}
     assert "The event could not be read just now." in run(a)["screen"]
@@ -137,7 +157,7 @@ def test_the_event_is_asked_for_the_idea_of_the_version_shown():
     a[EVENT_PATH] = event_answer()
     out = run(a)
     assert EVENT_PATH in out["fetched"] and "/api/event" not in out["fetched"]
-    assert text(top(out["screen"])).startswith("13 days left.") and "The event could not be read just now." not in out["screen"]
+    assert text(block(out["screen"])).startswith("Relate hackathon Deadline") and "The event could not be read just now." not in out["screen"]
 
 
 def test_with_no_version_the_event_is_asked_with_no_idea():

@@ -45,12 +45,24 @@ HELPERS = [
     helper("agent-priya-claude1", "priya-claude", "claude-code", None, "priya", ["Drag-to-swap"], HEARD, HEARD),
     helper("agent-maya-opencode", "maya-opencode", "opencode", None, "maya", ["Reminders"], HEARD, HEARD),
 ]
+# each helper's entry in the change's sorting: its answer and why, and the path from the version to its work (the page tells
+# the helper's first line from these, as hooks.opening_text does)
+SORTING = {
+    "agent-maya-opencode": ("warning", [{"way": "needs", "choice": "c-rem", "choice_title": "Reminders"}], {"items": [], "links": []}),
+    "agent-priya-claude1": ("stop", [{"way": "dropped choice", "choice": "c-drag", "choice_title": "Drag-to-swap"}],
+                            {"items": [{"id": "c-cal", "kind": "Choice", "name": "Calendar view"}, {"id": "c-drag", "kind": "Choice", "name": "Drag-to-swap"}],
+                             "links": [{"link": "DROPS", "from": VER, "to": "c-cal"}, {"link": "PART_OF", "from": "c-drag", "to": "c-cal"}]}),
+    "agent-priya-claude2": ("warning", [], {"items": [], "links": []}),
+    "agent-theo-codex1": ("stop", [{"way": "dropped choice", "choice": "c-g", "choice_title": "Google sign-in"}],
+                          {"items": [{"id": "c-g", "kind": "Choice", "name": "Google sign-in"}], "links": [{"link": "DROPS", "from": VER, "to": "c-g"}]}),
+    "agent-theo-codex2": ("carry on", [], {"items": [], "links": []}),
+}
 ANSWERS = {  # helper id: (answer, seconds to hear)
     "agent-maya-opencode": ("warning", 7), "agent-priya-claude1": ("stop", 7), "agent-priya-claude2": ("warning", 7),
     "agent-theo-codex1": (None, None), "agent-theo-codex2": ("carry on", 7)}
 
 
-def spec(everyone_heard=False, built=None, helpers=None, now=NOW, **extra):
+def spec(everyone_heard=False, built=None, helpers=None, now=NOW, replaces=(), **extra):
     helpers = HELPERS if helpers is None else helpers
     paths, sorted_helpers = [], []
     for h in helpers:
@@ -62,14 +74,16 @@ def spec(everyone_heard=False, built=None, helpers=None, now=NOW, **extra):
             heard_at = "2026-11-28T11:%02d:%02dZ" % divmod(2 * 60 + secs, 60)
         paths.append({"helper": h["id"], "name": h["name"], "answer": answer, "lit": heard_at is not None,
                       "heard_at": heard_at, "path": {"items": [], "links": []}})
-        sorted_helpers.append({"id": h["id"], "built": [], "built_before_heard": (built or {}).get(h["id"], 0)})
+        sans, why, spath = SORTING.get(h["id"], (None, [], {"items": [], "links": []}))
+        sorted_helpers.append({"id": h["id"], "built": [], "built_before_heard": (built or {}).get(h["id"], 0), "answer": sans, "why": why, "path": spath})
     return dict({
         "hash": "#/helpers", "person": "maya",
         "answers": {
             "/api/changes": {"changes": [{"id": VER, "sentence": "Volunteers sign up by text message, not in an app.",
-                                          "idea": "Shift Match", "signer": "maya", "at": SIGNED, "current": True, "replaces": []}]},
+                                          "idea": "Shift Match", "signer": "maya", "at": SIGNED, "current": True, "replaces": list(replaces)}]},
             "/api/graph?version=" + VER: {"version": VER, "items": [], "links": [], "parts": {}, "paths": paths},
-            "/api/changes/" + VER: {"found": True, "helpers": sorted_helpers},
+            "/api/changes/" + VER: {"found": True, "helpers": sorted_helpers,
+                                    "dropped": [{"id": "c-cal", "title": "Calendar view"}, {"id": "c-drag", "title": "Drag-to-swap"}, {"id": "c-g", "title": "Google sign-in"}]},
             "/api/helpers": {"helpers": helpers},
             "/api/copies": {"copy": "maya", "replay_of": None, "served_at": now, "own_records": 0, "person": "maya",
                             "others": [{"copy": c, "newest_record_at": now, "last_received_at": now}
@@ -117,7 +131,7 @@ def test_the_table_is_grouped_by_laptop_this_laptop_first_and_counted():
     assert groups(out["screen"]) == ["maya 1 (this laptop)", "priya 2", "theo 2"]
     assert names(out["screen"]) == ["maya-opencode", "priya-claude", "priya-claude-2", "theo-codex-1", "theo-codex-2"]
     assert text(out["tb"]).startswith("AI helpers Mine All laptops Not heard")
-    assert "Name Program Task Last change Heard Built before it heard" in text(out["screen"])
+    assert "Helper Task What it heard" in text(out["screen"]) and "Built before it heard" not in text(out["screen"])
 
 
 def test_a_helper_with_no_laptop_is_in_a_last_group_with_no_name():
@@ -128,40 +142,72 @@ def test_a_helper_with_no_laptop_is_in_a_last_group_with_no_name():
     assert "yours" not in re.search(r"zed-helper.*", out["screen"]).group(0).split("</div>")[0]
 
 
-def test_every_column_with_each_pill_and_the_waits():
-    by = {re.search(r"([a-z]+-[a-z0-9-]+)", r["text"]).group(1): re.sub(r"\s+", " ", r["text"]).strip() for r in rows(run()["screen"])}
-    assert by["maya-opencode"] == "M maya-opencode yours OpenCode Reminders Warned 7 s —"
-    assert by["priya-claude"] == "P priya-claude Claude Code Drag-to-swap Stopped 7 s —"
-    assert by["priya-claude-2"] == "P priya-claude-2 Claude Code Dashboard Warned 7 s —"
-    assert by["theo-codex-1"] == "T theo-codex-1 Codex Google sign-in Not heard yet waiting 48 s —"
-    assert by["theo-codex-2"] == "T theo-codex-2 Codex Shift tables Carried on 7 s —"
+def by_name(html):
+    return {re.search(r"([a-z]+-[a-z0-9-]+)", r["text"]).group(1): re.sub(r"\s+", " ", r["text"]).strip() for r in rows(html)}
+
+
+def test_every_row_has_the_name_the_program_under_it_the_task_the_pill_and_the_first_line_heard():
+    by = by_name(run()["screen"])
+    assert by["maya-opencode"] == "M maya-opencode yours OpenCode Reminders Warned Maya made a change at 11:02. Your task may be affected."
+    assert by["priya-claude"] == ("P priya-claude Claude Code Drag-to-swap Stopped Calendar view was dropped by Maya at 11:02, "
+                                  "and Drag-to-swap with it. Drag-to-swap was your task. Stop.")
+    assert by["priya-claude-2"] == "P priya-claude-2 Claude Code Dashboard Warned Maya made a change at 11:02. Your task may be affected."
+    assert by["theo-codex-1"] == ("T theo-codex-1 Codex Google sign-in Not heard yet Waiting for its next step. "
+                                  "It will hear: “Google sign-in was dropped by Maya at 11:02. That was your task. Stop.”")
+    assert by["theo-codex-2"] == "T theo-codex-2 Codex Shift tables Carried on Maya made a change at 11:02. Your task carries on."
     html = run()["screen"]
+    assert '<span class="hp-prog">OpenCode</span>' in html
     assert '<span class="pill attn"><span class="dot hollow attn"></span>Not heard yet</span>' in html
     assert '<span class="pill"><span class="dot stop"></span>Stopped</span>' in html
     assert '<span class="pill"><span class="dot go"></span>Carried on</span>' in html
 
 
+def test_the_heard_times_are_not_in_the_table_but_the_panel_keeps_the_wait():
+    out = run()
+    assert " 7 s" not in text(out["screen"].split('<aside')[0]) and "waiting 48 s" not in text(out["screen"].split('<aside')[0])
+    assert "48 s" in text(panel(out))
+
+
 def test_a_helper_before_the_late_mark_waits_too():
     out = run(now="2026-11-28T11:02:10Z")
-    assert "waiting 10 s" in text(out["screen"])
+    assert "Waiting for its next step." in text(out["screen"])
     assert '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>' in out["screen"]
     assert "pill attn" not in out["screen"]
 
 
-def test_built_before_it_heard_shows_a_dash_for_none_and_the_number_otherwise():
+def test_built_before_it_heard_is_a_column_only_when_something_is_in_it():
     out = run(built={"agent-theo-codex1": 2, "agent-maya-opencode": 1})
-    by = {re.search(r"([a-z]+-[a-z0-9-]+)", r["text"]).group(1): re.sub(r"\s+", " ", r["text"]).strip() for r in rows(out["screen"])}
-    assert by["theo-codex-1"].endswith("waiting 48 s 2") and by["maya-opencode"].endswith("7 s 1")
-    assert by["priya-claude"].endswith("7 s —")
+    assert "Helper Task What it heard Built before it heard" in text(out["screen"]) and "hp-hasbuilt" in out["screen"]
+    by = by_name(out["screen"])
+    assert by["theo-codex-1"].endswith("Stop.” 2") and by["maya-opencode"].endswith("affected. 1")
+    assert by["priya-claude"].endswith("Stop. —")
+    none = run()["screen"]
+    assert "hp-hasbuilt" not in none and "hp-built" not in none and "Built before it heard" not in none
 
 
-def test_without_a_current_version_the_pill_heard_and_built_cells_are_dashes():
+def test_without_a_current_version_a_row_has_no_pill_and_no_line():
     s = spec()
     s["answers"]["/api/changes"] = {"changes": []}
     out = go(s)
-    by = {re.search(r"([a-z]+-[a-z0-9-]+)", r["text"]).group(1): re.sub(r"\s+", " ", r["text"]).strip() for r in rows(out["screen"])}
-    assert by["theo-codex-1"] == "T theo-codex-1 Codex Google sign-in — — —"
-    assert panel(out) is None
+    assert by_name(out["screen"])["theo-codex-1"] == "T theo-codex-1 Codex Google sign-in"
+    assert panel(out) is None and "hp-lead" not in out["screen"]
+
+
+# ---- the change that leads ----
+
+def test_the_change_being_told_leads_with_its_sentence_what_it_dropped_and_how_many_heard():
+    out = go(spec(replaces=["version-maya-v1"]))
+    html = out["screen"]
+    assert html.index("hp-lead") < html.index('class="th h6"')
+    assert re.search(r'<div class="hp-q">“Volunteers sign up by text message, not in an app.”</div>', html)
+    assert ("Maya’s change at 11:02 dropped Calendar view, Drag-to-swap and Google sign-in. 4 of 5 AI helpers have heard it."
+            in text(html))
+
+
+def test_a_first_version_has_no_dropped_parts_and_every_helper_heard_says_so():
+    t = text(go(spec())["screen"])
+    assert "Maya made the first version at 11:02. 4 of 5 AI helpers have heard it." in t
+    assert "Every AI helper has heard it." in text(go(spec(everyone_heard=True, replaces=["v1"]))["screen"])
 
 
 # ---- the chips ----
@@ -345,28 +391,27 @@ def test_names_and_laptops_sort_naturally():
     assert names(html) == ["helper-9", "helper-1", "helper-11", "helper-2", "helper-10"]
 
 
-def test_a_long_name_and_task_are_cut_to_one_line_with_the_full_text_in_a_title():
+def test_a_long_name_is_cut_to_one_line_with_the_full_text_in_a_title_and_a_long_task_wraps():
     long_name = "maya-" + "opencode-" * 12 + "end"
     long_task = ", ".join("Task number %d with a long title" % n for n in range(6))
     mine = helper("agent-long", long_name, "opencode", None, "maya", long_task.split(", "))
     out = go(spec(helpers=[mine]))
     html = out["screen"]
     assert 'class="hp-name" title="%s">%s</span><span class="mine">yours</span>' % (long_name, long_name) in html
-    assert '<span class="hp-cut" title="%s">%s</span>' % (long_task, long_task) in html
+    assert '<span class="hp-task">%s</span>' % long_task in html
     s = spec(helpers=[mine]); s["hash"] = "#/helpers/agent-long"
     p = panel(go(s))
     assert 'class="hp-pname" title="%s"' % long_name in p and long_task in p
     css = open("src/gatekeeper/app/screen-helpers.css", encoding="utf-8").read()
-    assert ".hp-cut,.hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap" in css
+    assert ".hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap" in css
+    assert re.search(r"\.hp-task,\.hp-built\{[^}]*overflow-wrap:anywhere", css)
 
 
 def test_a_ticking_value_changes_in_its_own_element_and_the_rest_is_not_replaced():
     out = go(dict(spec(), steps=[{"clock": 2000}, {"interval": True}, {"clock": 5000}, {"interval": True}]))
     a, b = out["steps"][1], out["steps"][3]
-    assert a["raw"] == b["raw"] and a["els"]["hp-wait-0"] != b["els"]["hp-wait-0"]
-    assert a["els"]["hp-pwait"] != b["els"]["hp-pwait"]
-    assert out["els"]["hp-wait-0"] == "53 s" and out["els"]["hp-pwait"] == "53 s"
-    assert re.search(r'waiting <span class="hp-tick" id="hp-wait-0">53 s</span>', out["screen"])
+    assert a["raw"] == b["raw"] and a["els"]["hp-pwait"] != b["els"]["hp-pwait"]
+    assert out["els"]["hp-pwait"] == "53 s" and "hp-wait-" not in out["raw"]
 
 
 def test_leaving_the_screen_and_coming_back_starts_fresh(tmp_path):
@@ -408,18 +453,16 @@ def with_lines(lines, **kw):
 
 
 def said_rows(html):
-    return re.findall(r'<div class="hp-said t3 s12" data-go="([^"]*)" title="([^"]*)">([^<]*)</div>', html)
+    return re.findall(r'<span class="hp-said">([^<]*)</span>', html)
 
 
-def test_a_line_sits_under_its_helpers_row_as_one_muted_line_and_the_rows_stay_rows():
+def test_a_line_sits_in_its_helpers_row_under_what_it_heard_in_full_and_the_rows_stay_rows():
     out = go(with_lines({"agent-maya-opencode": LINE}))
     html = out["screen"]
-    got = said_rows(html)
-    want = "Said back: “" + LINE + "”"
-    assert got == [("#/helpers/agent-maya-opencode", want, want)]
-    # right after maya-opencode's row, before the next group
-    assert re.search(r'maya-opencode.*?</div><div class="hp-said', html, re.S)
-    assert len(rows(html)) == 5 and "hp-said" not in re.sub(r'<div class="hp-said.*?</div>', "", html)
+    assert said_rows(html) == ["It said back: “" + LINE + "”"]
+    mine = [r for r in rows(html) if "maya-opencode" in r["text"]][0]["text"]
+    assert "Your task may be affected. It said back: “" + LINE + "”" in re.sub(r"\s+", " ", mine)
+    assert len(rows(html)) == 5
 
 
 def test_a_helper_with_no_line_shows_heard_only_no_box_and_no_words():
@@ -463,20 +506,20 @@ def test_a_hostile_line_is_only_ever_text(hostile):
     # no tag the line made: every `<` in the page opens a tag of the screen itself
     assert not re.search(r"<(?!/?(?:div|span|aside|svg|path|rect|circle|g|kbd|b)\b)", html)
     shown = "Said back: \u201c" + hostile + "\u201d"
-    # every place the line appears (the row, its title, the panel) holds it as escaped text
+    # every place the line appears (the row and the panel) holds it as escaped text
     row = said_rows(html)
     assert len(row) == 1
-    assert htmllib.unescape(row[0][1]) == htmllib.unescape(row[0][2]) == shown
+    assert htmllib.unescape(row[0]) == "It said back: \u201c" + hostile + "\u201d"
     pn = panel(out)
     assert "<script" not in pn and "<img" not in pn
     assert htmllib.unescape(re.search(r'<span class="hp-saidtl">(.*?)</span>', pn, re.S).group(1)) == shown
 
 
 def test_a_long_line_cannot_widen_the_table():
-    # The node harness draws no layout, so this reads the style. Measured in a page at 1440 x 900 (a 200-character
-    # line included): without contain:inline-size the no-wrap line widens the table and pushes the panel's right
-    # edge from 1431 to 1483 (and past 2000 for 200 characters); with it the edge stays at 1431.
+    # The node harness draws no layout, so this reads the style: the cell of what it heard is a column that may shrink
+    # (`minmax(0,1fr)`, `min-width:0`) and its words break anywhere, so a 200-character line wraps inside the table.
     css = open("src/gatekeeper/app/screen-helpers.css", encoding="utf-8").read()
-    rule = re.search(r"\.hp-said\{([^}]*)\}", css).group(1)
-    assert "contain:inline-size" in rule
-    assert "-webkit-line-clamp:2" in rule and "overflow:hidden" in rule and "white-space:nowrap" not in rule   # two lines, then cut
+    assert "grid-template-columns:190px 120px minmax(0,1fr)" in css
+    rule = re.search(r"\.hp-told\{([^}]*)\}", css).group(1)
+    assert "min-width:0" in rule and "overflow-wrap:anywhere" in rule
+    assert "white-space:nowrap" not in re.search(r"\.hp-said\{([^}]*)\}", css).group(1)

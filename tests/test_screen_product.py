@@ -157,7 +157,7 @@ def rows_of(html, header):
 
 
 def names_in(rows):
-    return [re.search(r'class="nm">([^<]*)<', r).group(1) for r in rows]
+    return [re.search(r'class="nm"[^>]*>([^<]*)<', r).group(1) for r in rows]
 
 
 # ---- the screen is built and the frame opens on it ----
@@ -177,7 +177,7 @@ def test_statement_after_a_change():
     assert PRODUCT_V2 in s
     assert re.search(r'As of <span class="lk" data-go="#/change/version-maya-2">the change Maya made at 11:02</span>'
                      r'<span class="tag pr-tag" data-go="#/change/version-maya-2">v2</span>', s)
-    assert re.search(r'The full write-up is in <span class="lk" data-go="#/notes">Notes</span>', s)
+    assert "write-up" not in s and "Notes" not in s   # the statement leads; the full write-up is on Notes (the side bar)
     assert "See how it came to this version" in s
     # the picture column is left out
     for gone in ["No picture of", "Add a picture", 'class="pic"', 'class="shot"', "added by"]:
@@ -205,13 +205,17 @@ def test_in_it_now_after_a_change_rows_order_and_who():
     # new first, then the order the team started building (Reminders 11:00:09, Shift tables 11:00:23, Dashboard 11:00:32), unbuilt last
     assert names_in(now) == ["Texts", "Reminders", "Shift tables", "Dashboard", "Groundwork"]
     assert '<span class="c1">In it now<span class="n">5</span></span>' in s
-    assert "who is building it" in s and "last change" in s
+    assert "built by" in s and "who is building it" not in s and "last change" in s
     texts_row, reminders, tables, dashboard, groundwork = now
     assert 'class="mk new"' in texts_row and "No one is building this yet" in texts_row and '<span class="s12 acc">new</span>' in texts_row
     assert "A volunteer gets a text about an open shift…" in texts_row     # cut short at a word
     assert "A text the day before a shift, sent to the…" in reminders
     assert 'class="mk stays"' in reminders
     assert "maya-opencode" in reminders and '<span class="mine">yours</span>' in reminders and '<span class="av">M</span>' in reminders
+    # the builder sits beside the part with its program, then what the part is, then the last change
+    assert '<span class="pr-hn">maya-opencode</span><span class="pr-pg">OpenCode</span><span class="mine">yours</span>' in reminders
+    assert reminders.index('class="nm"') < reminders.index('class="who"') < reminders.index('class="ds"') < reminders.index('class="end"')
+    assert '<span class="pr-pg">Codex</span>' in tables and '<span class="pr-pg">Claude Code</span>' in dashboard
     assert '<span class="dot warned"></span>Warned' in reminders
     assert "theo-codex-2" in tables and '<span class="dot go"></span>Carried on' in tables and "yours" not in tables
     assert "priya-claude-2" in dashboard and "Warned" in dashboard
@@ -228,7 +232,7 @@ def test_in_it_now_for_a_first_version_has_no_last_change_and_nests():
     assert '<span class="c1">In it now<span class="n">7</span></span>' in s
     assert 'class="mk new"' not in s and 'acc">new<' not in s
     drag = [r for r in now if "Drag-to-swap" in r][0]
-    assert 'class="o1 pr-row ind' in drag
+    assert 'class="o1 pr-row ind' in drag and 'class="nm" style="padding-left:24px"' in drag   # the indent is on the name
     names = names_in(now)
     assert names.index("Drag-to-swap") == names.index("Calendar view") + 1
 
@@ -246,7 +250,7 @@ def test_dropped_rows():
     a = answers_after(heard_theo1=True)
     a["/api/copies"] = copies("11:09:00", "11:08:00")
     s = run(a)["screen"]
-    assert '<span class="c1">Dropped<span class="n">3</span></span>' in s and "who was building it" in s
+    assert '<span class="c1">Dropped<span class="n">3</span></span>' in s and "was built by" in s
     google, calendar, drag = rows_of(s, "Dropped")
     assert 'class="mk goes"' in google
     assert "Volunteers are known by their phone number…" in google
@@ -456,7 +460,7 @@ def test_the_empty_state():
 def test_every_link_of_the_screen():
     out = run(answers_after())
     gos = set(re.findall(r'data-go="([^"]*)"', out["screen"]))
-    want = {"#/change/version-maya-2", "#/change/version-maya-1", "#/notes", "#/product", "#/helpers/agent-theo-codex1"}
+    want = {"#/change/version-maya-2", "#/change/version-maya-1", "#/product", "#/helpers/agent-theo-codex1"}
     want |= {"#/product/" + cid(k) for k in NAMES if k != "calendarview"} | {"#/product/" + cid("calendarview")}
     assert gos == want, gos ^ want
     for tag in re.findall(r'<[^>]*data-go="([^"]*)"[^>]*>', out["screen"]):
@@ -508,7 +512,7 @@ def test_long_helper_names_sit_in_a_cut_span_and_yours_stays_outside_it():
     a = answers_after()
     a["/api/helpers"]["helpers"][0]["name"] = "maya-opencode-with-a-very-long-name-indeed"
     s = run(a)["screen"]
-    assert '<span class="pr-hn">maya-opencode-with-a-very-long-name-indeed</span><span class="mine">yours</span>' in s
+    assert '<span class="pr-hn">maya-opencode-with-a-very-long-name-indeed</span><span class="pr-pg">OpenCode</span><span class="mine">yours</span>' in s
     css = (ROOT / "src" / "gatekeeper" / "app" / "screen-product.css").read_text()
     assert "text-overflow:ellipsis" in css and ".pr-hl>.av,.pr-hl>.mine{flex:none}" in css
 

@@ -77,7 +77,14 @@ def text(html):
 
 def step_rows(html):
     """Each step's block of HTML, in the order shown."""
-    return re.findall(r'<div class="dm-step" data-step="[^"]*">.*?(?=<div class="dm-step"|<details)', html, re.S)
+    return re.findall(r'<div class="dm-rs[^"]*" data-step="[^"]*">.*?(?=<div class="dm-rs|</div></div><aside)', html, re.S)
+
+
+def run_open(ans=None, steps=(), **kw):
+    """The screen with every step opened by a click on its line (the details of a step are behind that click)."""
+    a = answer() if ans is None else ans
+    ids = [st["id"] for st in sorted(a["demo"]["steps"], key=lambda x: (x["rank"], x["number"]))] if a.get("demo") else []
+    return run(a, [click("step-toggle", id=i) for i in ids] + list(steps), **kw)
 
 
 def click(action, **attrs):
@@ -137,7 +144,7 @@ def test_the_idea_is_asked_for_by_its_id_once_it_is_known():
 
 def test_broken_steps_come_first_then_the_rest_in_the_demos_order_with_each_state_in_words():
     rows = step_rows(run()["screen"])
-    assert [re.search(r'class="dm-n">(\d)<', r).group(1) for r in rows] == ["3", "1", "2", "4"]
+    assert [re.search(r'data-step="([^"]+)"', r).group(1) for r in rows] == ["s3", "s1", "s2", "s4"]
     states = [re.search(r'dm-st">.*?</span>([^<]+)</span>', r).group(1) for r in rows]
     assert states == ["Broken by a cut", "Worked", "Run it again", "Never run"]
     # a state is a word and a dot of its own shape, not colour alone
@@ -148,11 +155,11 @@ def test_broken_steps_come_first_then_the_rest_in_the_demos_order_with_each_stat
 def test_an_answer_not_in_rank_order_is_shown_broken_first_anyway():
     shuffled = answer(steps=list(reversed(STEPS)))
     rows = step_rows(run(shuffled)["screen"])
-    assert [re.search(r'class="dm-n">(\d)<', r).group(1) for r in rows] == ["3", "1", "2", "4"]
+    assert [re.search(r'data-step="([^"]+)"', r).group(1) for r in rows] == ["s3", "s1", "s2", "s4"]
 
 
 def test_a_broken_step_says_which_part_which_cut_part_who_cut_it_and_when():
-    out = run(steps=[], ans=answer(steps=[STEPS[0]]))
+    out = run_open(answer(steps=[STEPS[0]]))
     row = text(step_rows(out["screen"])[0])
     assert "Broken by a cut" in row
     assert ("The step shows “Drag-to-swap”, inside its part “Calendar view”. “Calendar view” was cut, "
@@ -161,37 +168,46 @@ def test_a_broken_step_says_which_part_which_cut_part_who_cut_it_and_when():
 
 
 def test_a_step_broken_through_a_need_names_the_needed_part_and_the_parts_between():
-    row = text(step_rows(run(answer(steps=[step(1, "s1", "See the tables", "broken by a cut", parts=("c-match",), reasons=[NEEDED_REASON])]))["screen"])[0])
+    row = text(step_rows(run_open(answer(steps=[step(1, "s1", "See the tables", "broken by a cut", parts=("c-match",), reasons=[NEEDED_REASON])]))["screen"])[0])
     assert "The step shows its part “Shift tables”, which needs “Auth” (through “Calendar view”). “Auth” was cut, by Theo at 28 Nov, 11:30" in row
 
 
 def test_a_broken_step_with_no_version_that_cut_it_says_only_what_the_answer_says():
     reason = dict(NEEDED_REASON, cut_part=None, version=None)
-    row = text(step_rows(run(answer(steps=[step(1, "s1", "x", "broken by a cut", parts=("c-match",), reasons=[reason])]))["screen"])[0])
+    row = text(step_rows(run_open(answer(steps=[step(1, "s1", "x", "broken by a cut", parts=("c-match",), reasons=[reason])]))["screen"])[0])
     assert "“Auth” is no longer in the product." in row and " by " not in row.split("Auth” is no longer")[1]
 
 
 def test_the_version_that_cut_a_part_links_to_its_page_when_the_page_knows_it():
     ver = {"id": "version-v2", "sentence": "x", "idea": "Shift Match", "signer": "theo", "at": "2026-11-28T11:30:00Z", "current": True, "replaces": []}
-    out = run_app({"hash": "#/demo", "answers": {"/api/demo": answer(steps=[STEPS[0]]), "/api/changes": {"changes": [ver]}}}, SCREEN)
+    out = run_app({"hash": "#/demo", "answers": {"/api/demo": answer(steps=[STEPS[0]]), "/api/changes": {"changes": [ver]}},
+                   "steps": [click("step-toggle", id="s3")]}, SCREEN)
     assert 'data-go="#/change/version-v2">v1</span>' in out["screen"]
 
 
 def test_a_never_run_step_says_nobody_signed_it_and_can_be_run():
-    row = step_rows(run()["screen"])[3]
+    row = step_rows(run_open()["screen"])[3]
     assert "Never run" in text(row) and "Nobody has confirmed that this step ran and worked." in text(row)
     assert 'data-dm="ran" data-id="s4"' in row
 
 
 def test_a_worked_step_says_who_when_and_what_worked_means_without_a_project_folder():
-    row = text(step_rows(run()["screen"])[1])
+    row = text(step_rows(run_open()["screen"])[1])
     assert "Confirmed as worked by Maya at 28 Nov, 11:20." in row
-    assert "Worked means: " + WORKED_NO_PROJECT + "." in row
+    assert "Worked means" not in row   # it is in the right column, behind a click
+
+
+def test_what_worked_means_is_in_the_right_column_behind_a_click():
+    closed = text(run()["screen"])
+    assert "What “worked” means" in closed and WORKED_NO_PROJECT not in closed
+    opened = run(steps=[click("worked-toggle")])["screen"]
+    assert WORKED_NO_PROJECT + "." in text(opened[opened.index("<aside"):])
 
 
 def test_a_worked_step_with_a_project_folder_says_that_files_were_compared():
     ans = answer(steps=[step(1, "s1", "Open the calendar", "worked", run=RUN1, worked_means=WORKED_PROJECT)], compared=True)
     out = run(ans)
+    out = run(ans, steps=[click("worked-toggle")])
     assert "no recorded file under it newer than the run in the project's working folders" in text(out["screen"])
     assert "This laptop's files were compared with the run times, in /work/shop." in text(out["screen"])
     assert "were not compared" not in text(out["screen"])
@@ -203,7 +219,7 @@ def test_the_not_compared_line_is_shown_once_when_no_project_folder_was_given():
 
 
 def test_a_run_it_again_step_lists_each_change_with_its_source_said_plainly():
-    row = text(step_rows(run()["screen"])[2])
+    row = text(step_rows(run_open()["screen"])[2])
     assert "Last confirmed as worked by Maya at 28 Nov, 11:20. Since then:" in row
     assert "New work “Shift tables API” on “Shift tables”, taken by priya-claude at 28 Nov, 11:25. (from the change log)" in row
     assert "A file touched for the first time, src/shifts.py, in work “Shift tables API”, by priya-claude at 28 Nov, 11:26. (from the change log)" in row
@@ -220,7 +236,7 @@ def test_the_signed_changes_under_a_step_are_told_with_who_and_which_part():
                 "part": part("c-match"), "needed": part("c-auth")},
                {"kind": "no record", "source": LOG, "at": "2026-11-28T11:20:00Z",
                 "what": "the run's own record is not in this copy's change log, so what changed since cannot be told"}]
-    row = text(step_rows(run(answer(steps=[step(1, "s1", "x", "run it again", run=RUN1, changes=changes)]))["screen"])[0])
+    row = text(step_rows(run_open(answer(steps=[step(1, "s1", "x", "run it again", run=RUN1, changes=changes)]))["screen"])[0])
     assert "Theo dropped “Drag-to-swap” (nested under “Calendar view”, which was dropped) in a change at 28 Nov, 11:30." in row
     assert "Theo added “Slot” under “Calendar view”" in row and "Theo made “Shift tables” need “Auth”" in row
     assert "so what changed since cannot be told (28 Nov, 11:20)" in row
@@ -228,27 +244,56 @@ def test_the_signed_changes_under_a_step_are_told_with_who_and_which_part():
 
 def test_work_with_no_recorded_agent_is_not_given_the_helpers_identity_as_its_agent():
     item = {"kind": "new work", "source": LOG, "work": "w9", "part": part("c-match"), "who": None, "recorded_through": "laptop-helper", "at": "2026-11-28T11:25:00Z"}
-    row = text(step_rows(run(answer(steps=[step(1, "s1", "x", "run it again", run=RUN1, changes=[item])]))["screen"])[0])
+    row = text(step_rows(run_open(answer(steps=[step(1, "s1", "x", "run it again", run=RUN1, changes=[item])]))["screen"])[0])
     assert "w9" not in row and "(name not read yet)" in row   # no title was read: said so, not the id
     assert "taken by no recorded agent (no TOOK link says who took it; it was recorded through this copy’s helper identity laptop-helper)" in row
 
 
 def test_recorded_files_missing_from_the_project_folder_are_named():
     s = step(1, "s1", "x", "worked", run=RUN1, files_missing=["gone.py"])
-    assert "Recorded files that are in none of the project's working folders: gone.py." in text(run(answer(steps=[s]))["screen"])
+    assert "Recorded files that are in none of the project's working folders: gone.py." in text(run_open(answer(steps=[s]))["screen"])
 
 
-def test_what_this_cannot_see_is_folded_away_and_lists_the_answers_lines():
+def test_what_this_cannot_see_is_folded_away_in_the_right_column_and_lists_the_answers_lines():
     out = run()
-    m = re.search(r'<details class="dm-see"( open)?><summary data-dm="see-toggle">What this cannot see</summary>(.*?)</details>', out["screen"], re.S)
-    assert m and not m.group(1)   # closed
-    assert [text(x) for x in re.findall(r'<span class="dm-lt">(.*?)</span>', m.group(2))] == CANNOT
+    m = re.search(r'<div class="dm-fold"><div class="dm-fh" data-dm="see-toggle"[^>]*aria-expanded="false">.*?What this cannot see</div></div>', out["screen"], re.S)
+    assert m and CANNOT[0] not in out["screen"]   # closed
     opened = run(steps=[click("see-toggle")])
-    assert '<details class="dm-see" open>' in opened["screen"]
+    assert [text(x) for x in re.findall(r'<span class="dm-lt">(.*?)</span>', opened["screen"])] == CANNOT
+    assert CANNOT[0] in text(opened["screen"][opened["screen"].index("<aside"):])
 
 
-def test_the_summary_counts_the_states_and_claims_nothing_more():
-    assert "Of 4 steps: 1 broken by a cut, 1 to run again, 1 never run, 1 worked." in text(run()["screen"])
+def test_the_answer_leads_worked_out_from_the_states_of_the_steps():
+    out = run()["screen"]
+    assert "Not yet: 1 step broken by a cut, 1 to run again, 1 never run. 1 worked." in text(out)
+    assert out.index("dm-answer") < out.index("dm-dl") < out.index("dm-list")
+    assert "Of 4 steps" not in text(out)
+    three = [dict(st, state="broken by a cut", rank=0) for st in STEPS[:2]] + [STEPS[3]]
+    assert "Not yet: 2 steps broken by a cut, 1 never run." in text(run(answer(steps=three))["screen"])
+    ok = [step(1, "s1", "Open the calendar", "worked", run=RUN1), step(2, "s2", "See it", "worked", run=RUN1)]
+    assert "Yes: every step worked." in text(run(answer(steps=ok))["screen"])
+
+
+def test_each_step_is_one_line_with_a_short_reason_and_its_details_open_with_a_click():
+    out = run()["screen"]
+    t = text(out)
+    for why in ["Calendar view was cut at 11:30.", "Maya ran it at 11:20.", "Changed since the run at 11:20.", "Nobody has run it yet."]:
+        assert why in t, why
+    assert "The step shows" not in t and "I ran it and it worked" not in t and "Since then" not in t   # all behind the click
+    assert 'role="button"' in step_rows(out)[0] and 'aria-expanded="false"' in step_rows(out)[0]
+    opened = run(steps=[click("step-toggle", id="s2")])["screen"]
+    rows = step_rows(opened)
+    assert 'aria-expanded="true"' in rows[2] and "Since then" in text(rows[2]) and "Since then" not in text(rows[0])
+    again = run(steps=[click("step-toggle", id="s2"), click("step-toggle", id="s2")])["screen"]
+    assert "Since then" not in text(again)
+
+
+def test_the_check_s_small_print_is_in_the_right_column():
+    out = run()["screen"]
+    side = out[out.index("<aside"):]
+    assert "About this check" in side and "Steps confirmed by Maya at 28 Nov, 11:10." in text(side)
+    assert "This laptop's files were not compared: no project folder was given." in text(side)
+    assert "Steps confirmed by" not in out[:out.index("<aside")]
 
 
 # ---- the deadline ----
@@ -260,7 +305,7 @@ def dl(span, passed, seconds, **kw):
 
 def test_the_deadline_line_is_the_servers_line_in_all_three_sources():
     ev = dict(DEADLINE, source="event", line="Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left.")
-    assert "Deadline Dec 11, 2026 @ 6:00pm PST (2026-12-12T02:00:00Z): 326.5 hours left." in text(run(answer(deadline=ev))["screen"])
+    assert "Deadline Dec 11, 2026 @ 6:00pm PST: 326.5 hours left." in text(run(answer(deadline=ev))["screen"])   # the UTC text is left off
     own = dict(DEADLINE, source="demo")
     assert DEADLINE["line"] in text(run(answer(deadline=own))["screen"])
     none = {"at": None, "hours_left": None, "source": None, "line": "No deadline is set."}
