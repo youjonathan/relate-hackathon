@@ -170,7 +170,8 @@ def _relative(text: str, worktree) -> str:
     with contextlib.suppress(OSError):
         roots.add(str(Path(worktree).resolve()))
     for root in sorted((r for r in roots if r), key=len, reverse=True):
-        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/", "", text)
+        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?=[\w.~$@%+=,:-])", "", text)
+        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?![\w.~$@%+=,:-])", "./", text)
         text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"(?![\w./-])", ".", text)
     return text
 
@@ -441,26 +442,6 @@ def _reads(state: _State, kit: layout.Kit, since: str | None) -> dict:
     return out
 
 
-def _stale_sessions(kit: layout.Kit, skip: Path | None = None) -> set[str]:
-    """As `runner.Night._stale_sessions`: session ids of this kit's helpers (outside the run folder `skip`)
-    whose process groups are gone, so a run that stopped them without an Ended record never keeps a part taken."""
-    out: set[str] = set()
-    try:
-        found = sorted((kit.home / "overnight").glob("*/helpers/*/record.json"))
-    except OSError:
-        return out
-    for path in found:
-        if skip is not None and skip in path.parents:
-            continue
-        record = layout.read_json(path)
-        if not isinstance(record, dict) or not record.get("session"):
-            continue
-        pid = record.get("pid")
-        if not isinstance(pid, int) or not procs.any_left(pid):
-            out.add(record["session"])
-    return out
-
-
 def _night(state: _State, run: RunPaths):
     return state.cached(("night", run.root.name), CACHE_SECONDS, lambda: runner.Night(run))
 
@@ -612,7 +593,9 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
         except (OvernightError, OSError, KeyError):
             tonight = {}
     tonight.pop("picked", None)
-    tonight["stale_sessions"] = _stale_sessions(kit, running_run[0].root if running_run else None)
+    skip = running_run[0].root if running_run else None
+    tonight["stale_sessions"] = set(state.cached(("stale", str(kit.home), str(skip)), CACHE_SECONDS,
+                                                 lambda: runner.stale_sessions(kit.home, skip)))
     every = the_plan.get("parts") or []
     titles = {p["id"]: p["title"] for p in every}
     parts = []

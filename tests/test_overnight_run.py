@@ -1083,3 +1083,29 @@ def test_a_click_on_a_part_that_needs_a_part_in_the_run_is_not_told_it_is_outsid
             runner.start_one(layout.find_kit(kitchen.repo, kitchen.home), layout.RunPaths(tmp_path), "b", "claude")
         assert "waits for A to be merged tonight" in str(got.value)
         assert "not in tonight's parts" not in str(got.value)
+
+
+def test_stale_sessions_reads_ps_once_and_keeps_the_rule(tmp_path, monkeypatch):
+    live = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    try:
+        for i, (session, pid) in enumerate((("s-gone", 99999999), ("s-gone2", 99999998), ("s-live", live.pid),
+                                            ("s-skipped", 99999997))):
+            record = tmp_path / "overnight" / f"2020010{i}-000000" / "helpers" / "01" / "record.json"
+            layout.write_json(record, {"n": 1, "session": session, "pid": pid, "part": {"id": "x", "title": "x"}})
+        calls = []
+        real_run = subprocess.run
+
+        def counting(cmd, *a, **k):
+            if cmd and cmd[0] == "ps":
+                calls.append(cmd)
+            return real_run(cmd, *a, **k)
+
+        monkeypatch.setattr(runner.subprocess, "run", counting)
+        assert runner.stale_sessions(tmp_path) == {"s-gone", "s-gone2", "s-skipped"}
+        assert len(calls) == 1
+        assert runner.stale_sessions(tmp_path, tmp_path / "overnight" / "20200103-000000") == {"s-gone", "s-gone2"}
+        assert len(calls) == 2
+        assert runner.stale_sessions(tmp_path / "nowhere") == set() and len(calls) == 2
+    finally:
+        live.kill()
+        live.wait()

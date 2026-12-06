@@ -102,6 +102,9 @@ def _arith_end(command: str, start: int) -> int:
     return len(command)
 
 
+_ARITH_LEAD = re.compile(r"(?:(?:if|elif|while|until|for|then|do|else)\s*)?")  # what may stand before `((`
+
+
 def _segments(command: str) -> list[str]:
     """The parts of a compound command, cut at `;`, `&&`, `||`, `|` and new lines outside quotes. The body
     of a here-document (`<<WORD`, `<<'WORD'`, `<<"WORD"`, `<<-WORD`: every line up to the one that is exactly
@@ -126,8 +129,8 @@ def _segments(command: str) -> list[str]:
         elif ch in "\"'":
             quote, buf = ch, buf + ch
         else:
-            if command.startswith("$((", i) or (command.startswith("((", i) and not buf.strip()):
-                # arithmetic: its `<<` is a shift, never a here-document
+            if command.startswith("$((", i) or (command.startswith("((", i) and _ARITH_LEAD.fullmatch(buf.strip())):
+                # arithmetic (bare, or after if/for/while): its `<<` is a shift, never a here-document
                 end = _arith_end(command, i + 1 if command[i] == "$" else i)
                 buf += command[i:end]
                 i = end

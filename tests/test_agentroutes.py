@@ -607,7 +607,7 @@ def test_a_helper_that_changed_nothing_is_not_shown_as_merged(page, kitchen):
     shown = agent_of(page, key)
     assert shown["merge"]["merged"] is False and shown["merge"]["reason"] == "it has nothing new to merge"
     assert [m["merged"] for m in layout.read_jsonl(run.merges) if m["n"] == 2] == [False]
-    # a branch that went in by a merge commit is not taken for an empty one: it is not "contained"
+    # an empty branch is not taken for one that went in by a merge commit: it is not contained
     assert agentroutes._contained(kitchen_kit(kitchen), branch, integration) is False
 
 
@@ -701,6 +701,37 @@ def test_output_shows_paths_inside_the_helpers_worktree_relative_to_it():
         "Wrote src/greeting.py and read /usr/lib/x.py."]
     # with no worktree given, nothing is changed
     assert agentroutes.stream_to_output("claude", lines)[0]["text"] == f"Edit: {tree}/tests/test_greeting.py"
+
+
+def test_the_worktree_folder_itself_is_never_deleted_from_the_output():
+    tree = "/private/var/folders/x/home/overnight/20261206-043309/worktrees/01-add-a-greeting"
+    lines = stamped(
+        assistant({"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": f"cd {tree}/ && pytest"}}),
+        assistant({"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": f"rm -rf {tree}/ *"}}),
+        assistant({"type": "text", "text": f"the folder `{tree}/` is clean"}),
+        assistant({"type": "text", "text": f"see {tree}/a.py and {tree}"}))
+    out = agentroutes.stream_to_output("claude", lines, worktree=tree)
+    assert [o["text"] for o in out] == ["Bash: cd ./ && pytest", "Bash: rm -rf ./ *",
+                                        "the folder `./` is clean", "see a.py and ."]
+
+
+def test_the_stale_session_check_is_kept_for_5_seconds(page, monkeypatch):
+    calls = []
+
+    def fake(home, exclude_run=None):
+        calls.append((home, exclude_run))
+        return {"s-gone"}
+
+    monkeypatch.setattr(agentroutes.runner, "stale_sessions", fake)
+    assert page.get("/api/agents")[0] == 200  # makes the server's kept reads
+    page.server.agents_state.cache.clear()
+    del calls[:]
+    assert page.get("/api/agents")[0] == 200
+    assert page.get("/api/agents")[0] == 200
+    assert len(calls) == 1
+    page.server.agents_state.cache.clear()
+    assert page.get("/api/agents")[0] == 200
+    assert len(calls) == 2
 
 
 def test_a_result_that_repeats_the_last_text_line_is_left_out():
