@@ -1,21 +1,28 @@
-"""The Agents screen's routes on the page server (docs/overnight.md, the All-Nighter engine behind them).
+"""The Agents screen's routes on the page server (docs/agents-screen.md, the All-Nighter engine behind them).
 
 Every route needs the page server's `--project`; without one each answers 409. The kit is the project's
 (`layout.find_kit`) and its copy must be the page server's own copy. The helper programs come from the
-server's own settings (`claude` and `codex`; the test-only environment variables `RELATE_AGENTS_CLAUDE_CMD`
-and `RELATE_AGENTS_CODEX_CMD`, read when a route runs, replace them), never from a request.
+server's own settings (`claude` and `codex`), never from a request. Two test-only variables,
+`RELATE_AGENTS_CLAUDE_CMD` and `RELATE_AGENTS_CODEX_CMD`, replace those commands for the runs that
+`POST /api/agents/overnight` starts; a click inside a running run (a start, a merge) uses that run's own
+saved commands.
 
-    GET  /api/agents                      the plan's parts, the newest run, and the helpers of the runs of the last 24 hours
+    GET  /api/agents                      the plan's parts (with what each needs), the newest run, and the helpers of the
+                                          runs of the last 24 hours; `plan_error` when the plan cannot be read
     GET  /api/agents/<run>/<n>/diff       what a helper's branch changed, beside the plan part (read-only git)
-    POST /api/agents/start                {"part", "program"}: one helper in the run that is going (409 `needs_settings` when none)
-    POST /api/agents/overnight            {"parts", "until", "cap", "test", "codex", "helpers"}: `all-nighter start`, detached
-    POST /api/agents/<run>/<n>/merge      {}: 202, then the merge runs in a thread of its own (`merges.jsonl` and the record say how it went)
+    POST /api/agents/start                {"part", "program"}: one helper in the run that is going; 200 `started` true,
+                                          or 200 `started` false with `needs_settings` when no run is going; 409 refusals
+    POST /api/agents/overnight            {"parts", "until", "cap", "test", "codex", "helpers", "program"}:
+                                          `all-nighter start`, detached; `"program": "codex"` is Codex only
+    POST /api/agents/<run>/<n>/merge      {}: 202, then the merge runs in a process of its own
 
 The page server is single-threaded, so nothing long runs in a request but the two starts (a worktree, a
-claim, a detached runner); a merge, whose tests can take minutes, runs in a thread. Reads through Relate
-(the plan, the sessions, the Decided lines) are kept for 5 seconds; files are read each time. The whole
-contract (every name in the answers) is in the Agents builder's brief; the shapes are in `get_agents`,
-`_agent_entry` and `_diff`.
+claim, a detached runner). A click's merge, whose tests can take minutes, runs in a separate process in its
+own session (`python -P -m gatekeeper.agentroutes merge <run folder> <n>`), so stopping the page server
+never leaves half a merge. It holds `merge.merge_lock` for the whole of its work (the temporary worktree
+included), writes `helpers/<nn>/click-merge.json` (`{"state": "running"|"done", ...}`), and its result goes to
+`merges.jsonl` and the helper's `record.json` as the runner writes it. Reads through Relate (the plan, the
+sessions, the Decided lines) are kept for 5 seconds; files are read each time.
 """
 from __future__ import annotations
 
@@ -25,13 +32,14 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from argparse import Namespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import decided, sessions
+from . import decided, hooks, sessions
 from .appwrites import WriteError
 from .overnight import cards, donewhen, layout, merge, plan, procs, runner, safety, summary, workspace
 from .overnight.layout import OvernightError, RunPaths
@@ -51,6 +59,10 @@ RUN_ID = re.compile(r"\d{8}-\d{6}")
 COUNT = re.compile(r"\d{1,4}")
 PROGRAMS = ("claude", "codex")
 PROGRAM_NAMES = summary.PROGRAMS
+CLICK_FILE = "click-merge.json"
+RUNNER_MERGES = "The run merges it itself when its tests pass"
+ALREADY_MERGED = "It is already merged"
+NO_RUN = "No run is going: give the stop time and the cap first."
 
 
 # ---- the stream, as plain lines ----------------------------------------------------------------
@@ -225,8 +237,10 @@ def plan_line(session: dict | None, part_id: str, plan_data: dict | None) -> dic
     return {"on_current": True, "line": "On the current plan"}
 
 
-def can_merge(state: str, ended: bool, branch, merged: bool, merging: bool, test) -> tuple[bool, str | None]:
-    """(can_merge, why not in plain words)."""
+def can_merge(state: str, ended: bool, branch, merged: bool, merging: bool, test,
+              runner_merges: bool = False) -> tuple[bool, str | None]:
+    """(can_merge, why not in plain words). `runner_merges`: the run's runner is alive, the helper finished,
+    the run has a test command and no merge line exists for it yet, so the run is about to merge it itself."""
     if merging:
         return False, "Merging now"
     if merged:
@@ -239,18 +253,19 @@ def can_merge(state: str, ended: bool, branch, merged: bool, merging: bool, test
         return False, "It has no branch"
     if not (test or "").strip():
         return False, "This run has no test command, so nothing merges"
+    if runner_merges:
+        return False, RUNNER_MERGES
     return True, None
 
 
 # ---- what is kept for 5 seconds -----------------------------------------------------------------------
 
 class _State:
-    """Per page server: the 5-second reads, the merges in flight, the runners and helpers being collected."""
+    """Per page server: the 5-second reads, and the processes this server started that are being collected."""
 
     def __init__(self):
         self.lock = threading.Lock()
         self.cache: dict = {}
-        self.merging: dict[tuple[str, int], str] = {}
         self.reaped: set[int] = set()
 
     def cached(self, key, ttl: float, make):
@@ -337,27 +352,54 @@ def _run_running(data: dict) -> bool:
     return not data.get("stopped_at") and runner._runner_alive(data)
 
 
+def _runner_alive_cached(state: _State, run: RunPaths, data: dict) -> bool:
+    """Whether the run's runner lives, read through `ps` at most every 5 seconds for each run; a run that
+    has its `stopped_at` is never asked."""
+    if data.get("stopped_at"):
+        return False
+    return state.cached(("alive", run.root.name, data.get("runner_pid")), CACHE_SECONDS,
+                        lambda: bool(runner._runner_alive(data)))
+
+
+def _plan_read(state: _State, kit: layout.Kit) -> tuple[dict | None, str | None]:
+    """The plan and, when it cannot be read, one plain line saying so."""
+    def make():
+        try:
+            return plan.read_plan(kit.copy), None
+        except Exception as e:  # whatever the read broke on, the screen still gets its answer
+            return None, _cut(e, 200) or "the plan could not be read"
+    return state.cached(("plan", str(kit.copy)), CACHE_SECONDS, make)
+
+
+def _token_of(state: _State) -> str | None:
+    return state.cached(("token",), CACHE_SECONDS, safety.stored_token)
+
+
+def _hide(text: str, token: str | None) -> str:
+    """`text` with the stored Claude token (when there is one) replaced by "[token]"."""
+    return text.replace(token, "[token]") if token and text else text
+
+
 def _reads(state: _State, kit: layout.Kit, since: str | None) -> dict:
     """The reads through Relate, kept 5 seconds: the plan, the sessions, the Decided lines; and the token."""
     def make():
-        out = {"plan": None, "plan_error": None, "sessions": [], "decided": []}
-        try:
-            out["plan"] = plan.read_plan(kit.copy)
-        except OvernightError as e:
-            out["plan_error"] = str(e)
+        out = {"sessions": [], "decided": [], "copy_name": None}
         try:
             out["sessions"] = sessions.show(kit.copy, show_all=True).get("sessions") or []
         except sessions.SessionsError:
             pass
         try:
             read = decided.show(kit.copy, since=since)
+            out["copy_name"] = read.get("copy")
             out["decided"] = [] if read.get("no_kinds") else read.get("decided") or []
         except decided.DecidedError:
             pass
-        out["token"] = safety.stored_token()
-        out["token_stored"] = bool(out["token"])
         return out
-    return state.cached(("reads", str(kit.copy), since), CACHE_SECONDS, make)
+    out = dict(state.cached(("reads", str(kit.copy), since), CACHE_SECONDS, make))
+    out["plan"], out["plan_error"] = _plan_read(state, kit)
+    out["token"] = _token_of(state)
+    out["token_stored"] = bool(out["token"])
+    return out
 
 
 def _night(state: _State, run: RunPaths):
@@ -372,65 +414,91 @@ def _helper_state(record: dict, runner_alive: bool) -> str:
     return record.get("end_reason") or "ended"
 
 
-def _merge_view(merges: list[dict], record: dict, merging_since: str | None) -> dict | None:
-    if merging_since:
+def _tried(merges: list[dict], record: dict) -> list[dict]:
+    """The merges.jsonl lines for this helper, oldest first."""
+    return [m for m in merges if m.get("n") == record.get("n") and m.get("branch") == record.get("branch")]
+
+
+def _click_of(run: RunPaths, n: int) -> dict | None:
+    return layout.read_json(run.helper(n).root / CLICK_FILE)
+
+
+def _click_running(click: dict | None) -> bool:
+    """Whether a click's merge process is at work: its file says running and its process lives (a file with no
+    process id yet is the page server's own, written a moment before the start)."""
+    if not click or click.get("state") != "running":
+        return False
+    if click.get("pid") is None:  # written by the page server just before the process started
+        try:
+            return datetime.now(timezone.utc) - layout.parse_utc(click.get("started_at")) < timedelta(seconds=30)
+        except (ValueError, TypeError):
+            return False
+    return procs.alive(click["pid"])
+
+
+def _merge_view(merges: list[dict], record: dict, click: dict | None) -> dict | None:
+    """What the screen shows of a helper's merge. Merged is sticky: a merged line of any age, or a commit
+    in the record, wins over a later line that says it was not merged."""
+    if _click_running(click):
         return {"state": "running", "merged": None, "tests_passed": None, "reason": None, "commit": None,
-                "at": merging_since}
-    tried = [m for m in merges if m.get("n") == record.get("n") and m.get("branch") == record.get("branch")]
-    if tried:
-        last = tried[-1]
-        return {"state": "done", "merged": bool(last.get("merged")), "tests_passed": last.get("tests_passed"),
-                "reason": last.get("reason"), "commit": last.get("commit") if last.get("merged") else None,
-                "at": last.get("at")}
+                "at": click.get("started_at") or click.get("at")}
+    tried = _tried(merges, record)
+    won = next((m for m in tried if m.get("merged")), None)
+    if won is not None:
+        return {"state": "done", "merged": True, "tests_passed": won.get("tests_passed"), "reason": won.get("reason"),
+                "commit": won.get("commit"), "at": won.get("at")}
     done = record.get("merge")
     if isinstance(done, dict) and done.get("commit"):
         return {"state": "done", "merged": True, "tests_passed": done.get("tests_passed"), "reason": None,
                 "commit": done.get("commit"), "at": done.get("at")}
+    if click and click.get("state") == "done" and click.get("merged"):
+        return {"state": "done", "merged": True, "tests_passed": click.get("tests_passed"),
+                "reason": click.get("reason"), "commit": click.get("commit"), "at": click.get("at")}
+    if tried:
+        last = tried[-1]
+        return {"state": "done", "merged": False, "tests_passed": last.get("tests_passed"),
+                "reason": last.get("reason"), "commit": None, "at": last.get("at")}
     return None
 
 
-def _within(at: str, record: dict) -> bool:
-    """Whether a time (a Decided line's) falls in the helper's working time, with a minute after its end."""
-    try:
-        when = layout.parse_utc(at)
-        if record.get("started_at") and when < layout.parse_utc(record["started_at"]) - timedelta(seconds=2):
-            return False
-        return not record.get("ended_at") or when <= layout.parse_utc(record["ended_at"]) + timedelta(seconds=60)
-    except (ValueError, TypeError):
-        return False
+def _merge_state(data: dict, record: dict, merges: list[dict], click: dict | None,
+                 run_alive: bool) -> tuple[str, dict | None, bool, str | None]:
+    """(the helper's state, its merge view, can_merge, why not): the one rule the list and the click share."""
+    settings = data.get("settings") or {}
+    state = _helper_state(record, run_alive)
+    info = _merge_view(merges, record, click)
+    merging = bool(info and info["state"] == "running")
+    merged = bool(info and info["state"] == "done" and info["merged"])
+    runs_it = bool(run_alive and state == "finished" and (settings.get("test") or "").strip() and not _tried(merges, record))
+    ok, why = can_merge(state, bool(record.get("ended_at")), record.get("branch"), merged, merging,
+                        settings.get("test"), runs_it)
+    return state, info, ok, why
 
 
-def _decided_for(items: list[dict], mine: list[dict], helpers_parts: list[dict]) -> dict[int, list[dict]]:
-    """Each Decided line, by the part the summary's own matching gives it, handed to the helpers on that
-    part whose working time holds the line's time: {id(record): [line]}."""
+def _decided_for(items: list[dict], mine: list[dict], copy_name: str | None) -> dict[int, list[dict]]:
+    """Each Decided line, by the Agent item id of the session that wrote it, handed to the helper whose own
+    session (or Codex thread) that is: {id(record): [line]}. A person's or a teammate's session on the same
+    part has another Agent id, so its lines never show as the helper's."""
+    if not copy_name:
+        return {}
+    owner = {hooks.agent_item_id(copy_name, str(rec["session"])): rec for rec in mine if rec.get("session")}
     out: dict[int, list[dict]] = {}
     for item in items:
-        part = summary._match(item.get("task"), helpers_parts)
-        if part is None:
+        rec = owner.get((item.get("helper") or {}).get("agent"))
+        if rec is None:
             continue
-        at = item.get("at") or ""
-        for rec in mine:
-            if (rec.get("part") or {}).get("id") != part.get("id"):
-                continue
-            if not _within(at, rec):
-                continue
-            out.setdefault(id(rec), []).append({
-                "at": item.get("at"), "chose": item.get("chose") or "", "why": item.get("why") or "",
-                "over": item.get("over") or "", "left_out": item.get("type") == decided.LEFT_OUT})
+        out.setdefault(id(rec), []).append({
+            "at": item.get("at"), "chose": item.get("chose") or "", "why": item.get("why") or "",
+            "over": item.get("over") or "", "left_out": item.get("type") == decided.LEFT_OUT})
     return out
 
 
-def _agent_entry(server_state: _State, run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
+def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
     n = int(record.get("n") or 0)
     program = record.get("program") if record.get("program") in PROGRAMS else "claude"
     part = record.get("part") or {}
-    settings = data.get("settings") or {}
-    state = _helper_state(record, ctx["alive"][run.root.name])
-    merging = server_state.merging.get((run.root.name, n))
-    merge_info = _merge_view(ctx["merges"][run.root.name], record, merging)
-    merged = bool(merge_info and merge_info["merged"] and merge_info["state"] == "done")
-    ended = bool(record.get("ended_at"))
-    ok, why = can_merge(state, ended, record.get("branch"), merged, bool(merging), settings.get("test"))
+    state, merge_info, ok, why = _merge_state(data, record, ctx["merges"][run.root.name], _click_of(run, n),
+                                              ctx["alive"][run.root.name])
     reads = ctx["reads"]
     session = next((s for s in reads["sessions"] if record.get("session") and s.get("session") == record["session"]), None)
     paths = run.helper(n)
@@ -453,25 +521,35 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
     the_plan = reads["plan"]
     if the_plan is None:
         return {"version": None, "fork": False, "parts": [], "not_live": []}
-    versions = the_plan.get("versions") or []
-    version = ({k: versions[0].get(k) for k in ("id", "sentence", "signer", "at")} if len(versions) == 1 else None)
+    versions = [{k: v.get(k) for k in ("id", "sentence", "signer", "at")} for v in the_plan.get("versions") or []]
+    not_live = [{"id": p["id"], "title": p["title"]} for p in the_plan.get("not_live") or []]
+    if the_plan.get("fork"):
+        return {"version": None, "fork": True, "versions": versions, "parts": [], "not_live": not_live}
     tonight: dict = {}
     if running_run is not None:
         try:
-            tonight = _night(state, running_run[0]).tonight(runner._records(running_run[0]))
+            tonight = dict(_night(state, running_run[0]).tonight(runner._records(running_run[0])))
         except (OvernightError, OSError, KeyError):
             tonight = {}
+    tonight.pop("picked", None)
+    every = the_plan.get("parts") or []
+    titles = {p["id"]: p["title"] for p in every}
     parts = []
-    for part in the_plan.get("parts") or []:
-        reason = plan.why_not(the_plan, part, tonight, [part])
+    for part in every:
+        # every live part counts as pickable, so a part that waits for another live part can start: the
+        # engine itself refuses or skips it by its own rules when the start or the run comes
+        reason = plan.why_not(the_plan, part, tonight, every)
+        if reason is not None and reason.startswith("waits for "):
+            reason = None
         listed = donewhen.load(kit.home, part["id"])
         parts.append({"id": part["id"], "title": part["title"], "note": part.get("note") or "",
                       "parent": part.get("parent"), "can_start": reason is None, "why_not": reason,
+                      "needs": [{"id": n, "title": titles[n]} for n in part.get("needs") or [] if n in titles],
                       "done_when": ({"items": [str(i) for i in listed["items"]],
                                      "status": "accepted" if listed.get("status") == "accepted" else "draft"}
                                     if listed else None)})
-    return {"version": version, "fork": bool(the_plan.get("fork")), "parts": parts,
-            "not_live": [{"id": p["id"], "title": p["title"]} for p in the_plan.get("not_live") or []]}
+    return {"version": versions[0] if len(versions) == 1 else None, "fork": False, "parts": parts,
+            "not_live": not_live}
 
 
 def _run_view(data: dict, running: bool) -> dict:
@@ -499,7 +577,7 @@ def get_agents(server) -> tuple[int, dict]:
     recent = [(r, d) for r, d in runs if (_started(d) or now - 2 * RECENT) >= now - RECENT][:MAX_RUNS]
     since = min((d.get("started_at") for _, d in recent if d.get("started_at")), default=None)
     reads = _reads(state, kit, since)
-    alive = {r.root.name: (not d.get("stopped_at")) and runner._runner_alive(d) for r, d in runs[:1] + recent}
+    alive = {r.root.name: _runner_alive_cached(state, r, d) for r, d in runs[:1] + recent}
     newest = runs[0] if runs else None
     running_run = next(((r, d) for r, d in ([newest] if newest else []) + recent if alive.get(r.root.name)), None)
     ctx = {"reads": reads, "alive": alive, "decided": {}, "merges": {}, "cards": {}}
@@ -509,11 +587,11 @@ def get_agents(server) -> tuple[int, dict]:
         ctx["merges"][r.root.name] = layout.read_jsonl(r.merges)
         ctx["cards"][r.root.name] = cards.load(r)
     every = [rec for recs in records_of.values() for rec in recs]
-    ctx["decided"] = _decided_for(reads["decided"], every, [{"part": rec.get("part") or {}} for rec in every])
+    ctx["decided"] = _decided_for(reads["decided"], every, reads.get("copy_name"))
     agents = []
     for r, d in recent:
         for record in sorted(records_of[r.root.name], key=lambda x: x.get("n") or 0, reverse=True):
-            agents.append(_agent_entry(state, r, d, record, ctx))
+            agents.append(_agent_entry(r, d, record, ctx))
     answer = {"ok": True, "project": str(kit.project), "token_stored": bool(reads.get("token_stored")),
               "codex": _codex_ok(state), "plan": _plan_view(state, kit, reads, running_run),
               "run": _run_view(newest[1], bool(alive.get(newest[0].root.name))) if newest else None,
@@ -543,6 +621,7 @@ def _git(kit: layout.Kit, *args: str) -> subprocess.CompletedProcess:
 
 def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
     kit = _kit_of(server)
+    state = _state_of(server)
     run, data, record = _find_helper(kit, run_id, n)
     branch, integration = record.get("branch"), data.get("integration_branch")
     if not branch or not integration:
@@ -551,24 +630,25 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
     commit = merged["commit"] if merged and merged["merged"] else None
     # a branch that is merged is inside the run's branch, so its own changes are what the merge brought in
     span = [f"{commit}^1", commit] if commit else [f"{integration}...{branch}"]
+    token = _token_of(state)
     stat = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--numstat", *span, "--")
     if stat.returncode != 0:
-        raise WriteError(409, "git could not read this branch: " + (_first_line(stat.stderr) or "no reason given"))
+        raise WriteError(409, "git could not read this branch: " + (_first_line(_hide(stat.stderr, token)) or "no reason given"))
     files = []
     for line in stat.stdout.splitlines():
         added, _, rest = line.partition("\t")
         removed, _, path = rest.partition("\t")
-        files.append({"path": path, "added": int(added) if added.isdigit() else 0,
+        files.append({"path": _hide(path, token), "added": int(added) if added.isdigit() else 0,
                       "removed": int(removed) if removed.isdigit() else 0})
     done = _git(kit, "diff", "--no-color", "--no-ext-diff", "--no-textconv", *span, "--")
-    text = done.stdout if done.returncode == 0 else ""
+    text = _hide(done.stdout, token) if done.returncode == 0 else ""
     cut = len(text.encode("utf-8")) > DIFF_MAX
     if cut:
         text = text.encode("utf-8")[:DIFF_MAX].decode("utf-8", errors="ignore")
     part = record.get("part") or {}
     note = ""
-    reads = _reads(_state_of(server), kit, None)
-    for p in (reads["plan"] or {}).get("parts") or []:
+    the_plan, _ = _plan_read(state, kit)
+    for p in (the_plan or {}).get("parts") or []:
         if p["id"] == part.get("id"):
             note = p.get("note") or ""
     items = (data.get("settings") or {}).get("done_when", {}).get(part.get("id"))
@@ -600,8 +680,8 @@ def _start(server, body: dict) -> tuple[int, dict]:
         raise WriteError(400, "program is claude or codex")
     found = _running(kit)
     if found is None:
-        return 409, {"ok": False, "needs_settings": True,
-                     "reason": "No run is going: give the stop time and the cap first."}
+        # 200, so the browser's console stays quiet: the screen opens the settings panel on `needs_settings`
+        return 200, {"ok": True, "started": False, "needs_settings": True, "reason": NO_RUN}
     run, _ = found
     try:
         record = runner.start_one(kit, run, part_id, program)
@@ -610,9 +690,12 @@ def _start(server, body: dict) -> tuple[int, dict]:
     _reap(state, record.get("pid"))
     with state.lock:
         state.cache.clear()
+    if record.get("end_reason"):  # a failed claim: the helper never worked
+        words = " ".join(str(record.get("claim_line") or "").split()) or state_text(record["end_reason"])
+        return 409, {"ok": False, "reason": words}
     code, answer = get_agents(server)
     entry = next((a for a in answer["agents"] if a["key"] == f"{run.root.name}/{record['n']}"), None)
-    return 200, {"ok": True, "agent": entry}
+    return 200, {"ok": True, "started": True, "agent": entry}
 
 
 def _overnight(server, body: dict) -> tuple[int, dict]:
@@ -631,6 +714,9 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     want_codex = body.get("codex", False)
     if not isinstance(want_codex, bool):
         raise WriteError(400, "codex must be true or false")
+    program = body.get("program")
+    if program is not None and program != "codex":
+        raise WriteError(400, "program is codex when it is given (Codex only); leave it out for Claude")
     helpers = body.get("helpers")
     if helpers is None:
         helpers = DEFAULT_HELPERS
@@ -641,7 +727,8 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     before = {r.root.name for r, _ in _runs(kit)}
     args = Namespace(project=str(kit.project), home=None, idea=None, parts=[p.strip() for p in parts],
                      until=until.strip(), cap=str(cap).strip(), test=(test or "").strip() or None,
-                     test_timeout=DEFAULT_TEST_TIMEOUT, codex=want_codex, codex_cmd=_codex_cmd(),
+                     test_timeout=DEFAULT_TEST_TIMEOUT, codex=want_codex or program == "codex",
+                     codex_only=program == "codex", codex_cmd=_codex_cmd(),
                      claude=_claude_cmd(), helpers=helpers, model=None, modal=False, foreground=False)
     out = io.StringIO()
     try:
@@ -661,50 +748,115 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
 
 # ---- merging -------------------------------------------------------------------------------------------------------------
 
-def _merge_job(state: _State, kit: layout.Kit, run: RunPaths, data: dict, n: int) -> None:
-    """The merge, in a thread: try_merge into the run's integration worktree (a temporary one when the run's
-    own is gone), then the result in merges.jsonl and the helper's record, as `Night.end_helper` writes it."""
-    key = (run.root.name, n)
+def _contained(kit: layout.Kit, branch: str, integration: str) -> bool:
+    """Whether the helper's branch is already inside the run's branch (`git merge-base --is-ancestor`)."""
+    return _git(kit, "merge-base", "--is-ancestor", f"refs/heads/{branch}", f"refs/heads/{integration}").returncode == 0
+
+
+def _click_merge(run: RunPaths, data: dict, n: int) -> dict:
+    """The merge of a click, in the worker process. Everything that touches the run's branch happens while
+    `merge.merge_lock` is held: the checks, the temporary integration worktree (made, used and removed), the
+    merge and the lines it leaves. Returns {"merged","commit","tests_passed","reason"} (plus "already": True
+    when there was nothing to do: nothing is then written to merges.jsonl)."""
+    kit = layout.find_kit(Path(data["project"]), Path(data["home"]))
+    integration = data["integration_branch"]
+    settings = data.get("settings") or {}
     tree = Path(data["integration_worktree"])
-    temporary = False
-    try:
-        record = layout.read_json(run.helper(n).record) or {}
-        settings = data.get("settings") or {}
+    paths = run.helper(n)
+    with merge.merge_lock(tree):
+        record = layout.read_json(paths.record) or {}
         part = record.get("part") or {}
+        known = _merge_view(layout.read_jsonl(run.merges), record, None)
+        if known and known["merged"]:
+            return {"merged": True, "commit": known["commit"], "tests_passed": known["tests_passed"],
+                    "reason": ALREADY_MERGED, "already": True}
         try:
-            if not tree.is_dir():
-                tree = workspace.add_integration_worktree(kit, run, data["integration_branch"])
-                temporary = True
-            result = merge.try_merge(tree, record["branch"], settings.get("test"),
-                                     settings.get("test_timeout_min", DEFAULT_TEST_TIMEOUT), run.helper(n).root / "tests.txt")
-        except Exception as e:  # the click's merge never leaves the screen waiting for ever
-            result = {"merged": False, "commit": None, "tests_passed": None,
-                      "reason": "the merge could not be tried: " + (_first_line(str(e)) or type(e).__name__)}
-        at = layout.utc_now()
-        layout.append_jsonl(run.merges, {"n": n, "branch": record.get("branch"), "merged": result["merged"],
-                                         "commit": result["commit"], "tests_passed": result["tests_passed"],
-                                         "reason": result["reason"], "at": at})
-        if result.get("card_question"):
-            cards.save(run, [cards._card(part, n, result["card_question"], result.get("reason") or "",
-                                         result.get("card_why") or cards.NOT_ALLOWED, "refused-call", None)])
-        record = layout.read_json(run.helper(n).record) or record
-        if result["merged"]:
-            record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
-            layout.write_json(run.helper(n).record, record)
-        layout.log(run, f"helper {n:02d}: " + ("merged" if result["merged"] else "not merged")
-                   + f" (a click on the Agents screen): {result['reason']}")
-        worktree = Path(record.get("worktree") or "")
-        if result["merged"] and worktree.is_dir():
-            layout.log(run, workspace.remove_worktree(kit, worktree)[1])
-    finally:
-        if temporary:
+            if _contained(kit, record["branch"], integration):
+                return {"merged": True, "commit": None, "tests_passed": None, "reason": ALREADY_MERGED, "already": True}
+        except Exception:  # the merge below says why git cannot read the branch
+            pass
+        temporary = False
+        try:
             try:
-                layout.log(run, workspace.remove_worktree(kit, tree)[1])
-            except Exception as e:
-                layout.log(run, f"the temporary working folder {tree.name} could not be removed: {e}")
-        with state.lock:
-            state.merging.pop(key, None)
-            state.cache.clear()
+                if not tree.is_dir():
+                    tree = workspace.add_integration_worktree(kit, run, integration)
+                    temporary = True
+                result = merge.try_merge(tree, record["branch"], settings.get("test"),
+                                         settings.get("test_timeout_min", DEFAULT_TEST_TIMEOUT), paths.root / "tests.txt",
+                                         locked=True)
+            except Exception as e:  # the click's merge never leaves the screen waiting for ever
+                result = {"merged": False, "commit": None, "tests_passed": None,
+                          "reason": "the merge could not be tried: " + (_first_line(str(e)) or type(e).__name__)}
+            at = layout.utc_now()
+            layout.append_jsonl(run.merges, {"n": n, "branch": record.get("branch"), "merged": result["merged"],
+                                             "commit": result["commit"], "tests_passed": result["tests_passed"],
+                                             "reason": result["reason"], "at": at})
+            if result.get("card_question"):
+                cards.save(run, [cards._card(part, n, result["card_question"], result.get("reason") or "",
+                                             result.get("card_why") or cards.NOT_ALLOWED, "refused-call", None)])
+            if result["merged"]:
+                record = layout.read_json(paths.record) or record
+                record["merge"] = {"commit": result["commit"], "at": at, "tests_passed": result["tests_passed"]}
+                layout.write_json(paths.record, record)
+            layout.log(run, f"helper {n:02d}: " + ("merged" if result["merged"] else "not merged")
+                       + f" (a click on the Agents screen): {result['reason']}")
+            worktree = Path(record.get("worktree") or "")
+            if result["merged"] and worktree.is_dir():
+                layout.log(run, workspace.remove_worktree(kit, worktree)[1])
+        finally:
+            if temporary:
+                try:
+                    layout.log(run, workspace.remove_worktree(kit, tree)[1])
+                except Exception as e:
+                    layout.log(run, f"the temporary working folder {tree.name} could not be removed: {e}")
+    return result
+
+
+def merge_worker(root: Path, n: int) -> int:
+    """The process `POST .../merge` starts: tries the merge and tells `click-merge.json` how it went."""
+    run = RunPaths(Path(root))
+    data = layout.read_json(run.run_json)
+    if data is None or layout.read_json(run.helper(n).record) is None:
+        print(f"no such run or helper: {root} {n}", file=sys.stderr)
+        return 1
+    click = run.helper(n).root / CLICK_FILE
+    started = layout.utc_now()
+    layout.write_json(click, {"state": "running", "pid": os.getpid(), "started_at": started})
+    try:
+        result = _click_merge(run, data, n)
+    except Exception as e:
+        result = {"merged": False, "commit": None, "tests_passed": None,
+                  "reason": "the merge could not be tried: " + (_first_line(str(e)) or type(e).__name__)}
+    layout.write_json(click, {"state": "done", "pid": os.getpid(), "started_at": started, "at": layout.utc_now(),
+                              "merged": bool(result["merged"]), "commit": result.get("commit"),
+                              "tests_passed": result.get("tests_passed"), "reason": result.get("reason"),
+                              "already": bool(result.get("already"))})
+    return 0
+
+
+def _spawn_merge(state: _State, kit: layout.Kit, run: RunPaths, n: int) -> None:
+    """Starts the merge worker in its own session, so it outlives this page server, and collects its exit."""
+    src = str(Path(__file__).resolve().parents[1])
+    env = dict(os.environ)
+    env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONSAFEPATH"] = "1"
+    env["DO_NOT_TRACK"] = "1"
+    env["RELATE_NO_BROWSER"] = "1"
+    python = kit.python if kit.python and Path(kit.python).exists() else sys.executable
+    folder = run.helper(n).root
+    # the file says "running" before the process exists, so a second click or a read in between sees it;
+    # the worker then writes its own process id into it (and, last, the result)
+    layout.write_json(folder / CLICK_FILE, {"state": "running", "pid": None, "started_at": layout.utc_now()})
+    try:
+        with open(folder / "click-merge.txt", "ab") as out:
+            proc = subprocess.Popen([python, "-P", "-m", "gatekeeper.agentroutes", "merge", str(run.root), str(n)],
+                                    stdin=subprocess.DEVNULL, stdout=out, stderr=out, env=env, start_new_session=True)
+    except BaseException:
+        (folder / CLICK_FILE).unlink(missing_ok=True)
+        raise
+    with state.lock:
+        state.reaped.add(proc.pid)
+    threading.Thread(target=proc.wait, name=f"merge-{run.root.name}-{n}", daemon=True).start()
 
 
 def _merge(server, run_id: str, n: str) -> tuple[int, dict]:
@@ -712,28 +864,13 @@ def _merge(server, run_id: str, n: str) -> tuple[int, dict]:
     state = _state_of(server)
     run, data, record = _find_helper(kit, run_id, n)
     count = int(n)
-    key = (run.root.name, count)
-    with state.lock:
-        merging = key in state.merging
-    runs_alive = (not data.get("stopped_at")) and runner._runner_alive(data)
-    shown = _helper_state(record, runs_alive)
-    done = _merge_view(layout.read_jsonl(run.merges), record, state.merging.get(key))
-    ok, why = can_merge(shown, bool(record.get("ended_at")), record.get("branch"),
-                        bool(done and done["state"] == "done" and done["merged"]), merging,
-                        (data.get("settings") or {}).get("test"))
-    if not ok:
-        return 409, {"ok": False, "reason": why}
-    with state.lock:
-        if key in state.merging:
-            return 409, {"ok": False, "reason": "Merging now"}
-        state.merging[key] = layout.utc_now()
-    try:
-        threading.Thread(target=_merge_job, args=(state, kit, run, data, count), name=f"merge-{run_id}-{count}",
-                         daemon=True).start()
-    except BaseException:
-        with state.lock:
-            state.merging.pop(key, None)
-        raise
+    with state.lock:  # two clicks at once start one worker
+        runs_alive = (not data.get("stopped_at")) and bool(runner._runner_alive(data))
+        _, _, ok, why = _merge_state(data, record, layout.read_jsonl(run.merges), _click_of(run, count), runs_alive)
+        if not ok:
+            return 409, {"ok": False, "reason": why}
+        _spawn_merge(state, kit, run, count)
+        state.cache.clear()
     return 202, {"ok": True, "merging": True}
 
 
@@ -773,3 +910,16 @@ def post(server, path: str, body: dict) -> tuple[int, dict]:
     if len(parts) == 6 and parts[5] == "merge":
         return _merge(server, parts[3], parts[4])
     return 404, {"ok": False, "reason": "not found"}
+
+
+def main(argv=None) -> int:
+    """`python -P -m gatekeeper.agentroutes merge <run folder> <n>`: the merge worker (the page server starts it)."""
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if len(argv) != 3 or argv[0] != "merge" or not COUNT.fullmatch(argv[2]):
+        print("usage: python -m gatekeeper.agentroutes merge <run folder> <n>", file=sys.stderr)
+        return 2
+    return merge_worker(Path(argv[1]), int(argv[2]))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
