@@ -260,11 +260,106 @@ def main():
             check(qid in json.dumps(qb) and "Which sign-up flow?" in json.dumps(qb), "2: GET /api/queue has an item for the question: %s" % (items[0][:200] if items else "none"))
             say("note: queue answer: " + json.dumps(qb)[:600])
             page.goto(base + "#/product")
-            page.wait_for_selector(".qu-pl, [data-go^='#/question/'], .pq-q", timeout=15000) if False else None
-            time.sleep(2)
+            page.wait_for_selector(".pr-qh")
+            until(lambda: "Which sign-up flow?" in page.inner_text("body"), "Product to list the question")
             ptxt = page.inner_text("body")
-            say("note: product body: " + " | ".join(ptxt.split("\n")[:60]))
+            check("Questions" in ptxt and "Which sign-up flow?" in ptxt and "2 options" in ptxt,
+                  "2: Product's Questions list shows the question with 2 options")
+            check("1 open question" in page.inner_text(".pr-qmark"), "2: Product marks the part Sign-up with '1 open question'")
             if args.until < 3:
+                return 0
+
+            # ---- 3. two worktrees on option branches, hooks in each, one stand-in helper in each ----
+            say("== 3. two stand-in helpers, one per option, each on its own branch")
+            qslug = "which-sign-up-flow-" + qid.split("-")[-1][:4]
+            helpers = {}
+            for key_, opt, slug, code in (("sms", sms, "text-message-sign-up", "text_signup"), ("email", email, "email-link-sign-up", "email_signup")):
+                folder = tmp / "options" / slug
+                branch = "option/%s/%s" % (qslug, slug)
+                git("worktree", "add", "-q", "-b", branch, str(folder))
+                done = gk(laptop, "install", str(folder), "--copy", str(laptop), "--person", "maya", "--mode", "tell")
+                check(done.returncode == 0, "3: hooks installed (tell) in the worktree of %s on branch %s" % (opt["title"], branch))
+                helpers[key_] = {"opt": opt, "folder": folder, "branch": branch, "code": code, "session": str(uuid.uuid4()),
+                                 "log": tmp / ("helper-%s.log" % key_)}
+            fresh = {o["title"]: o for o in questions()["questions"][0]["options"]}
+            for key_, h in helpers.items():
+                claim = fresh[h["opt"]["title"]]["claim"]
+                check(bool(claim) and "--option %s" % h["opt"]["id"] in claim, "3: GET /api/questions gives %s its claim line: %s" % (h["opt"]["title"], (claim or "")[-110:]))
+                h["prompt"] = ("Build the option %s of the question Which sign-up flow? in `pantry/%s.py` and `tests/test_%s.py`.\n"
+                               "Another helper builds the other option on its own branch. Nothing is settled until a person picks.\n"
+                               "Record your task by running exactly this command: %s\n" % (h["opt"]["title"], h["code"], h["code"], claim))
+            files_of = lambda h: [p.relative_to(h["folder"]).as_posix() for p in (h["folder"] / "pantry").glob("*_signup.py")]
+            for key_, h in helpers.items():
+                h["proc"] = start([PY, str(STANDIN), "-p", h["prompt"], "--session-id", h["session"], "--output-format", "stream-json", "--verbose",
+                                   "--include-hook-events", "--standin-pause", "15"], cwd=h["folder"], stdout=open(h["log"], "w"), stderr=subprocess.STDOUT)
+            work_of = lambda title: next(o for o in questions()["questions"][0]["options"] if o["title"] == title)["work"]
+            until(lambda: all(work_of(h["opt"]["title"]) for h in helpers.values()), "both helpers to record their task", 90)
+            for key_, h in helpers.items():
+                w = work_of(h["opt"]["title"])
+                check(len(w) == 1 and w[0]["title"].startswith("Build") and w[0].get("agent"), "3: the option %s shows its helper's work: %s" % (h["opt"]["title"], json.dumps(w)[:200]))
+            check(questions().get("can_build") is False, "3: can_build is false in step 1 of the build (the claim line stands in for the button)")
+
+            # ---- 4. a research note that supports Text message sign-up ----
+            say("== 4. Priya's interview note supports Text message sign-up")
+            (tmp / "interview.txt").write_text("Interview with a volunteer, Saturday: she never reads email on her phone, but answers a text within minutes.\n")
+            done = gk(laptop, "note", "--copy", str(laptop), "--title", "Volunteer interview: never reads email on her phone",
+                      "--summary", "One volunteer never reads email on her phone and answers texts within minutes.",
+                      "--text-file", str(tmp / "interview.txt"), "--supports", sms["id"], "--person", "maya")
+            say("note command: exit %d: %s" % (done.returncode, (done.stdout + done.stderr).strip()[:300]))
+            check(done.returncode == 0, "4: the note command is accepted (a person who has confirmed something on this team must save it: Priya has not, so Maya saves Priya's interview)")
+            q = until(lambda: (lambda x: x if next(o for o in x["options"] if o["id"] == sms["id"])["evidence"] else None)(questions()["questions"][0]), "the note on the option's evidence")
+            ev = next(o for o in q["options"] if o["id"] == sms["id"])["evidence"]
+            note_id = ev[0]["note"]
+            check(len(ev) == 1 and ev[0]["stance"] == "supports" and ev[0]["added_by"] == "maya" and "never reads email" in ev[0]["title"]
+                  and not next(o for o in q["options"] if o["id"] == email["id"])["evidence"],
+                  "4: Text message sign-up's evidence is the note (supports, added by %s), Email link sign-up has none" % ev[0].get("added_by"))
+            page.goto(base + "#/question/" + qid)
+            page.wait_for_selector(".qu-opt")
+            until(lambda: "never reads email" in page.inner_text(".qu-opt[data-option='%s']" % sms["id"]), "the question page to show the note under the option")
+            otxt = page.inner_text(".qu-opt[data-option='%s']" % sms["id"])
+            check("supports" in otxt and "Volunteer interview" in otxt and "never reads email" not in page.inner_text(".qu-opt[data-option='%s']" % email["id"]),
+                  "4: the question page shows the note as Text message sign-up's evidence only: %s" % " ".join(otxt.split())[:160])
+            side = page.inner_text(".qu-side")
+            check("--option %s" % sms["id"] in side and "--option %s" % email["id"] in side, "3: the page shows each option's claim line in the right column (no button yet)")
+            check("Maya asked at" in page.inner_text(".qu-main"), "2: the question page says who asked and when")
+            for h in helpers.values():
+                t = page.inner_text(".qu-opt[data-option='%s']" % h["opt"]["id"]).lower()
+                check("laptop" in t and "claude" in t, "3: the question page shows the helper under %s: %s" % (h["opt"]["title"], " ".join(t.split())[:140]))
+            time.sleep(1)
+            page.screenshot(path=str(out / "question-open.png"))
+            page.goto(base + "#/product")
+            page.wait_for_selector(".pr-qh")
+            until(lambda: "1 note" in page.inner_text("body"), "Product's list to count the note", 20)
+            page.screenshot(path=str(out / "product-question.png"))
+            page.click('[data-q="toggle"]')
+            page.wait_for_selector(".qp .qi")
+            qi = page.inner_text(".qp")
+            check("Which sign-up flow?" in qi and "waits for a pick" in qi and "1 note" in qi, "2: the queue card says the question waits for a pick, 2 options, 1 note: %s" % " ".join(qi.split())[:160])
+            page.screenshot(path=str(out / "queue-question.png"))
+            page.click('[data-q="close"]')
+            page.goto(base + "#/graph")
+            page.wait_for_selector('[data-bloom="questions"]', state="attached", timeout=20000)
+            time.sleep(2)
+            gtxt = page.evaluate("(document.querySelector('[data-bloom=questions]') || {}).textContent || ''")
+            check("Which sign-up flow?" in gtxt and "Text message" in gtxt and "Email link" in gtxt, "5: the Graph draws the question and its options: %s" % " ".join(gtxt.split())[:140])
+            page.screenshot(path=str(out / "graph-question.png"))
+            if args.until < 5:
+                return 0
+
+            # ---- 5. the pick ----
+            say("== 5. Maya picks Text message sign-up, resting on the note")
+            page.goto(base + "#/question/" + qid)
+            page.wait_for_selector('[data-qu="pick-open"]')
+            page.click('[data-qu="pick-open"][data-option="%s"]' % sms["id"])
+            page.wait_for_selector('[data-qu="pick-go"]')
+            check(page.locator('[data-qu="tick"][data-note="%s"]' % note_id).is_checked(), "5: the pick panel has the supporting note ticked")
+            until(lambda: all(files_of(h) for h in helpers.values()), "both helpers to write their first file", 120)
+            pre = {k: {f: (h["folder"] / f).read_text() for f in files_of(h)} for k, h in helpers.items()}
+            page.click('[data-qu="pick-go"]')
+            until(lambda: questions()["questions"][0]["state"] == "picked", "the question to read picked", 60)
+            q = questions()["questions"][0]
+            say("note: pick: " + json.dumps(q["pick"]))
+            if args.until < 6:
                 return 0
             browser.close()
         return 0
