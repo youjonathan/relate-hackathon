@@ -92,9 +92,18 @@ def test_the_screen_is_the_agents_route_with_no_side_bar_row_and_its_top_bar():
     assert out["fetched"].count("/api/agents") == 1
 
 
-def test_nothing_is_drawn_before_the_first_answer():
-    out = run_app({"hash": "#/agents", "answers": {}}, SCREEN)
-    assert out["screen"] == ""
+def test_a_bad_first_answer_shows_one_quiet_line_not_a_blank_screen():
+    line = "The Agents screen could not be read just now."
+    assert text(run_app({"hash": "#/agents", "answers": {}}, SCREEN)["screen"]) == line
+    assert text(run({"$status": 500, "$body": {"ok": False}})["screen"]) == line
+    assert text(run({"$fail": True})["screen"]) == line
+
+
+def test_a_later_failure_keeps_the_last_good_answer():
+    for bad in ({"$fail": True}, {"$status": 500, "$body": {"ok": False}}):
+        out = run_app(spec([answer(agents=[agent()]), bad], steps=[{"fire": 2000}, {"fire": 2000}]), SCREEN)
+        t = text(out["screen"])
+        assert "Reading the calendar code" in t and "could not be read" not in t
 
 
 def test_the_answer_is_read_again_every_two_seconds():
@@ -129,14 +138,34 @@ def test_codex_buttons_show_only_when_codex_is_offered():
     assert "Start Claude Code" in t and "Start Codex" not in t
 
 
-def test_a_plan_that_needs_a_version_picked_says_so_and_shows_no_start_button():
-    plan = copy.deepcopy(PLAN)
-    plan["fork"] = True
-    out = run(answer(plan=plan))
+FORK = {"version": None, "fork": True, "parts": [], "not_live": [],
+        "versions": [{"id": "v1", "sentence": "Volunteers sign up by text", "signer": "maya", "at": "2026-12-05T10:00:00Z"},
+                     {"id": "v2", "sentence": "Volunteers sign up on a web page", "signer": "dev", "at": "2026-12-05T11:00:00Z"}]}
+
+
+def test_a_plan_with_two_current_versions_says_so_names_both_and_shows_no_start_button():
+    out = run(answer(plan=FORK))
     t = text(out["screen"])
-    assert "A person must pick a version of the plan first" in t
-    assert "Start Claude Code" not in t and "Start Codex" not in t
-    assert "Calendar view" in t
+    assert "This plan has two current versions: a person must pick one before agents can start." in t
+    assert "Volunteers sign up by text" in t and "maya" in t and "Volunteers sign up on a web page" in t and "dev" in t
+    assert "No plan is signed yet" not in t
+    assert "Start Claude Code" not in t and "Start Codex" not in t and 'data-ag="start"' not in out["screen"]
+
+
+def test_plan_error_shows_as_one_quiet_line_above_the_parts():
+    plan = {"version": None, "fork": False, "parts": [], "not_live": []}
+    t = text(run(answer(plan=plan, plan_error="The plan file could not be read."))["screen"])
+    assert "The plan file could not be read." in t and "No plan is signed yet" not in t
+    html = run(answer(plan_error="The plan file could not be read."))["screen"]
+    assert html.index("The plan file could not be read.") < html.index("Calendar view")
+
+
+def test_a_part_that_needs_other_parts_says_so_quietly():
+    plan = copy.deepcopy(PLAN)
+    plan["parts"][1]["needs"] = [{"id": "p-cal", "title": "Calendar view"}, {"id": "p-auth", "title": "Sign in"}]
+    t = text(run(answer(plan=plan))["screen"])
+    assert "Needs Calendar view, Sign in" in t
+    assert "Needs" not in text(run()["screen"])
 
 
 def test_no_signed_plan_says_so():
@@ -258,22 +287,58 @@ def test_review_changes_goes_to_the_review_route():
 def test_a_start_click_posts_the_part_and_the_program_and_the_agent_appears():
     new = agent(1)
     out = run(steps=[act("start", part="p-cal", program="codex")],
-              extra={"/api/agents/start": {"ok": True, "agent": new}})
+              extra={"/api/agents/start": {"ok": True, "started": True, "agent": new}})
     assert posts(out, "/api/agents/start") == [{"part": "p-cal", "program": "codex"}]
     assert "No agents yet" not in text(out["screen"]) and "Claude Code" in text(out["screen"]) and "Reading the calendar code" in text(out["screen"])
-    out = run(steps=[act("start", part="p-drag", program="claude")], extra={"/api/agents/start": {"ok": True, "agent": new}})
+    out = run(steps=[act("start", part="p-drag", program="claude")], extra={"/api/agents/start": {"ok": True, "started": True, "agent": new}})
     assert posts(out, "/api/agents/start") == [{"part": "p-drag", "program": "claude"}]
 
 
 def test_a_start_that_needs_settings_opens_the_panel_with_that_part_picked_and_a_start_button():
     out = run(steps=[act("start", part="p-drag", program="claude")],
-              extra={"/api/agents/start": {"$status": 409, "$body": {"ok": False, "needs_settings": True, "reason": "Set the run first."}}})
+              extra={"/api/agents/start": {"ok": True, "started": False, "needs_settings": True,
+                                           "reason": "No run is going: give the stop time and the cap first."}})
     html = out["screen"]
     assert 'class="ag-panel"' in html
     assert re.search(r'ag-check on" role="checkbox" aria-checked="true" data-ag="pick" data-part="p-drag"', html)
     assert re.search(r'aria-checked="false" data-ag="pick" data-part="p-cal"', html)
     assert button(html, "Start") and not button(html, "Pull an all-nighter")
     assert 'class="btn pri off">Start' in html   # still no stop time or cap
+
+
+def test_a_start_that_needs_settings_opens_a_codex_only_panel_from_start_codex_and_posts_program_codex():
+    needs = {"ok": True, "started": False, "needs_settings": True, "reason": "No run is going: give the stop time and the cap first."}
+    out = run(answer(token=True), steps=[act("start", part="p-drag", program="codex")] + [type_into("until", "07:00"), type_into("cap", "6"), act("go")],
+              extra={"/api/agents/start": needs, "/api/agents/overnight": {"ok": True, "run": "r", "lines": ["ok"]}})
+    assert posts(out, "/api/agents/overnight") == [{"parts": ["p-drag"], "until": "07:00", "cap": "6", "test": None,
+                                                    "codex": True, "helpers": 2, "program": "codex"}]
+    out = run(answer(token=True), steps=[act("start", part="p-drag", program="codex")], extra={"/api/agents/start": needs})
+    t = text(out["screen"])
+    assert "Codex only" in t and "Also start Codex helpers" not in t
+    assert "Claude subscription" not in t and "Helper-hours" not in t and "helper-hours, all helpers together" in t
+    out = run(answer(token=True), steps=[act("start", part="p-drag", program="claude")] + [type_into("until", "07:00"), type_into("cap", "6"), act("go")],
+              extra={"/api/agents/start": needs, "/api/agents/overnight": {"ok": True, "run": "r", "lines": ["ok"]}})
+    assert "program" not in posts(out, "/api/agents/overnight")[0]
+    assert "Codex only" not in text(run(answer(token=True), steps=[act("start", part="p-drag", program="claude")],
+                                        extra={"/api/agents/start": needs})["screen"])
+    # the top bar button after a Codex start is the ordinary panel again
+    out = run(steps=[act("start", part="p-drag", program="codex"), act("close-panel"), OPEN], extra={"/api/agents/start": needs})
+    assert "Codex only" not in text(out["screen"]) and "Also start Codex helpers" in text(out["screen"])
+
+
+def test_a_picked_part_whose_needed_part_is_not_picked_gets_a_quiet_hint():
+    plan = copy.deepcopy(PLAN)
+    plan["parts"][1]["needs"] = [{"id": "p-cal", "title": "Calendar view"}]
+    hint = "Drag to swap needs Calendar view, which is not picked: it is skipped tonight."
+    assert hint in text(panel_run([pick("p-drag")], answer(plan=plan))["screen"])
+    assert hint not in text(panel_run([pick("p-drag"), pick("p-cal")], answer(plan=plan))["screen"])
+    assert hint not in text(panel_run([pick("p-cal")], answer(plan=plan))["screen"])
+
+
+def test_a_refused_start_that_answers_200_started_false_shows_its_reason_under_the_part():
+    out = run(steps=[act("start", part="p-cal", program="claude")],
+              extra={"/api/agents/start": {"ok": True, "started": False, "reason": "Nothing could start."}})
+    assert "Nothing could start." in text(out["screen"]) and 'class="ag-panel"' not in out["screen"]
 
 
 def test_any_other_refusal_shows_its_reason_under_the_part_and_opens_no_panel():
@@ -395,6 +460,15 @@ def test_the_review_fetches_the_diff_and_shows_the_plan_part_beside_the_files_an
     assert 'data-go="#/agents"' in html and "Back to Agents" in t
     assert 'data-ag="merge" data-key="run-1/1"' in html
     assert text(out["tb"]) == "Agents › Calendar view Pull an all-nighter"
+
+
+def test_the_review_of_a_running_agent_with_no_files_says_the_changes_come_when_it_ends():
+    empty = dict(DIFF, files=[], diff="")
+    line = "Its changes show here once it ends: the run commits its work when the agent stops."
+    assert line in text(review(diff=empty)["screen"]) and "No file has changed yet" not in text(review(diff=empty)["screen"])
+    done = review(diff=empty, agents=[agent(state="done")])
+    assert line not in text(done["screen"]) and "No file has changed yet." in text(done["screen"])
+    assert line not in text(review()["screen"])
 
 
 def test_the_review_shows_untrusted_diff_text_as_text_and_says_when_the_diff_is_cut():
