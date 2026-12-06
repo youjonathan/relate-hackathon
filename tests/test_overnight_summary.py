@@ -18,6 +18,7 @@ from test_demo_state import sign_v2, v2_text
 from test_overnight_seam import COMMIT, make_repo
 from test_hooks import git
 
+REAL_UNSAFE_REASON = merge.unsafe_reason
 RUN_ID = "20261205-060000"
 START = "2026-12-05T06:00:00Z"
 STOP = "2026-12-05T16:00:00Z"
@@ -86,6 +87,7 @@ def stand_ins(monkeypatch):
     monkeypatch.setattr(power, "sleep_report", lambda run, now=None, end=None: state["report"])
     monkeypatch.setattr(merge, "branch_state",
                         lambda wt: {"last_commit": "c0ffee1 tidy", "last_commit_at": "2026-12-05T15:30:00Z", "uncommitted": 2})
+    monkeypatch.setattr(merge, "unsafe_reason", lambda *a, **k: None)  # most runs here are made up: no repository to read
     monkeypatch.setattr(merge, "undo_line", lambda branch, commit: f"git revert -m 1 {commit}  (on {branch})")
     monkeypatch.setattr(cards, "load", lambda run: list(state["cards"]))
     monkeypatch.setattr(cards, "from_left_out", lambda lines, by_work: [dict(c) for c in state["left_cards"]])
@@ -717,7 +719,8 @@ def git_repo_run(tmp_path, commit_on_branch, **over):
     return run, branch
 
 
-def test_its_work_is_committed_is_said_only_when_the_branch_has_work(tmp_path, stand_ins):
+def test_its_work_is_committed_is_said_only_when_the_branch_has_work(tmp_path, stand_ins, monkeypatch):
+    monkeypatch.setattr(merge, "unsafe_reason", REAL_UNSAFE_REASON)
     run, branch = git_repo_run(tmp_path / "with", commit_on_branch=True)
     take = summary.build(run)["helpers"][0]["take_it"]
     assert take.startswith("Its work is committed on its branch. If you want it, run `git merge ")
@@ -727,9 +730,32 @@ def test_its_work_is_committed_is_said_only_when_the_branch_has_work(tmp_path, s
     assert "committed on its branch" not in summary.as_text(summary.build(run))
 
 
-def test_a_set_wip_commit_counts_as_committed_work(tmp_path, stand_ins):
+def test_a_set_wip_commit_counts_as_committed_work(tmp_path, stand_ins, monkeypatch):
+    monkeypatch.setattr(merge, "unsafe_reason", REAL_UNSAFE_REASON)
     run, branch = git_repo_run(tmp_path, commit_on_branch=False, wip_commit="abc1234")
     assert summary.build(run)["helpers"][0]["take_it"].startswith("Its work is committed on its branch.")
+
+
+def test_a_branch_that_could_not_be_checked_says_so_and_gets_no_merge_line(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, end="stopped", wip_commit="abc",
+               unsafe={"reason": None, "checked": False, "why": "git could not list what the branch changes"})
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert take == ("Its work is committed on its branch. It could not be checked for the stored Claude token or for "
+                    "changes to the hooks' own files, so look at it before you merge it "
+                    "(git could not list what the branch changes).")
+    assert "git merge" not in take
+
+
+def test_with_no_saved_check_a_branch_that_is_not_there_is_not_called_clean(tmp_path, stand_ins, monkeypatch):
+    monkeypatch.setattr(merge, "unsafe_reason", REAL_UNSAFE_REASON)
+    run, branch = git_repo_run(tmp_path, commit_on_branch=True)
+    record = layout.read_json(run.helper(1).record)
+    record["branch"] = f"overnight/{RUN_ID}/no-such-branch"
+    record["wip_commit"] = "abc1234"  # so the work counts as committed
+    layout.write_json(run.helper(1).record, record)
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert "look at it before you merge it" in take and "git merge" not in take
 
 
 def test_work_that_could_not_be_committed_says_that_instead(tmp_path, stand_ins):
@@ -856,6 +882,29 @@ def test_no_merge_line_for_a_helper_stopped_for_changing_the_hook_files(tmp_path
     run = _refused_run(tmp_path, stand_ins, end="stopped",
                        card="Helper 1 changed the hook launcher in its folder, so it was stopped; its branch is not merged.")
     assert summary.build(run)["helpers"][0]["take_it"] == NO_MERGE_LINE
+
+
+def _not_checked(run):
+    record = layout.read_json(run.helper(1).record)
+    record["unsafe"] = {"reason": None, "checked": False, "why": "git could not list what the branch changes"}
+    layout.write_json(run.helper(1).record, record)
+
+
+def test_a_refused_or_stopped_branch_keeps_the_do_not_merge_line_when_its_own_check_could_not_be_made(tmp_path, stand_ins):
+    refused = _refused_run(tmp_path, stand_ins, reason="a commit of it holds the stored Claude token")
+    _not_checked(refused)
+    assert summary.build(refused)["helpers"][0]["take_it"] == NO_MERGE_LINE
+    carded = _refused_run(tmp_path / "c", stand_ins, card="{branch} changes .relate-hook; may that stay out of the merge?")
+    _not_checked(carded)
+    assert summary.build(carded)["helpers"][0]["take_it"] == NO_MERGE_LINE
+    stopped = _refused_run(tmp_path / "s", stand_ins, end="stopped",
+                           card="Helper 1 changed the hook launcher in its folder, so it was stopped; its branch is not merged.")
+    _not_checked(stopped)
+    assert summary.build(stopped)["helpers"][0]["take_it"] == NO_MERGE_LINE
+    plain = _refused_run(tmp_path / "p", stand_ins, reason="the tests failed")  # nothing unsafe: the unchecked line stays
+    _not_checked(plain)
+    take = summary.build(plain)["helpers"][0]["take_it"]
+    assert "look at it before you merge it" in take and "git merge" not in take
 
 
 def test_other_refusals_still_get_the_merge_line(tmp_path, stand_ins):

@@ -27,11 +27,13 @@ FALLBACK_IDENTITY = {"user.name": layout.DISPLAY, "user.email": "all-nighter@loc
 COMMITTING = ("commit", "merge", "revert", "cherry-pick", "rebase", "am", "pull", "stash")
 
 
-def _git(folder: Path, *args: str, identity: bool = False) -> subprocess.CompletedProcess:
+def _git(folder: Path, *args: str, identity: bool = False, read: bool = False) -> subprocess.CompletedProcess:
     """A git command in `folder`, with no hook of the folder's running (`core.hooksPath=/dev/null`: a
     helper can write its own) and no login in the environment. A command that makes a commit (a merge, even
-    with `--no-commit`, a revert and the like) uses the run's fallback name and email when git has none."""
-    env = safety.git_env()
+    with `--no-commit`, a revert and the like) uses the run's fallback name and email when git has none.
+    With `read=True` (a read of history or of changes the safety checks rely on) the shallow file is switched
+    off too (`safety.read_env`)."""
+    env = safety.read_env() if read else safety.git_env()
     pre = ()
     verbs = [a for a in args if not a.startswith("-") and "=" not in a][:1]
     if identity or (verbs and verbs[0] in COMMITTING):
@@ -235,37 +237,105 @@ def _restore(tree: Path, branch_ref: str | None, before: str | None) -> None:
     _git(tree, "clean", "-fdq")
 
 
+HOOKS_REASON = "it changes the hooks' own files: "
+TOKEN_REASON = "a commit of it holds the stored Claude token"
+NO_TOKEN_READ = ("the stored Claude token could not be read from the Keychain, so its history could not be "
+                 "checked for it")
+NOT_CHECKED = "it could not be checked for the stored Claude token or for changes to the hooks' own files"
+
+
+class CouldNotCheck(Exception):
+    """The branch could not be checked for the token and the hooks' own files: git failed, took too long, the
+    branch or its start commit is not there, or the stored token could not be read though this run's helpers
+    ran under it. The text is plain words, never a token."""
+
+
+HISTORY_TIMEOUT = 300  # seconds the history read of the safety check may take
+
+
+def _commit_exists(folder: Path, name: str) -> bool:
+    return _git(folder, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}", read=True).returncode == 0
+
+
+def token_expected(settings) -> bool:
+    """Whether Claude helpers ran under the stored token in a run with these settings (`settings.claude`
+    true and the command not a stand-in): then a token that cannot be read now is a check that could not be
+    made, never a clean one."""
+    from . import claude  # not at the top: claude.py does not import this file, but keep the two apart
+    if not isinstance(settings, dict) or not settings.get("claude"):
+        return False
+    return not claude.is_standin(str(settings.get("claude_cmd") or ""))
+
+
+def saved_start(log_path: Path | None) -> tuple[str | None, bool]:
+    """(where a helper's branch started, whether the run's helpers used the stored token), from what the run
+    saved and a helper cannot write: `start_commit` in the helper's record (the commit its branch was made
+    from; for an older record, the run's `base_commit`), found from the helper's test log
+    (`<run folder>/helpers/<nn>/tests.txt`). (None, False) when no record is found."""
+    if not log_path:
+        return None, False
+    folder = Path(log_path).parent
+    record = layout.read_json(folder / "record.json")
+    run_json = layout.read_json(folder.parent.parent / "run.json")
+    record = record if isinstance(record, dict) else {}
+    run_json = run_json if isinstance(run_json, dict) else {}
+    start = record.get("start_commit") or run_json.get("base_commit")
+    return (start if isinstance(start, str) and start else None), token_expected(run_json.get("settings"))
+
+
 def _hook_files_changed(tree: Path, branch: str, base: str = "HEAD") -> list[str]:
-    """The hooks' own files the branch changes since it left the integration branch (`base`, HEAD of the
-    integration worktree unless a branch or commit is given)."""
-    done = _git(tree, "diff", "--name-only", "--no-renames", "-z", f"{base}...{branch}")
+    """The hooks' own files the branch changes since `base` (the commit it started from; `HEAD` of the folder
+    unless one is given). Read with the safe settings (no replace objects, no graft file, no text conversion,
+    no outside diff program). Raises `CouldNotCheck` when git cannot list them."""
+    done = _git(tree, "diff", "--name-only", "--no-renames", *safety.READ_DIFF, "-z", f"{base}...{branch}", read=True)
+    if done.returncode != 0:
+        raise CouldNotCheck("git could not list what the branch changes")
     names = [n for n in done.stdout.split("\0") if n]
     return sorted(n for n in names if n in HOOK_FILES or n.startswith(HOOK_FOLDERS))
 
 
-HOOKS_REASON = "it changes the hooks' own files: "
-TOKEN_REASON = "a commit of it holds the stored Claude token"
+def _history_holds_token(folder: Path, start: str, branch: str, expected: bool) -> bool:
+    """Whether a commit in `start..branch` holds the stored token. With no token readable: False when this
+    run's helpers did not use one, `CouldNotCheck` when they did. Raises `CouldNotCheck` for a git failure
+    or a read past `HISTORY_TIMEOUT`."""
+    token = safety.stored_token()
+    if not token:
+        if expected:
+            raise CouldNotCheck(NO_TOKEN_READ)
+        return False
+    try:
+        return safety.history_holds(folder, start, branch, token, timeout=HISTORY_TIMEOUT, strict=True)
+    except subprocess.TimeoutExpired:
+        raise CouldNotCheck("reading its history took too long") from None
+    except RuntimeError:
+        raise CouldNotCheck("git could not read its history") from None
 
 
-def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: str | None = None) -> str | None:
+def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: str | None = None,
+                  start: str | None = None, expected_token: bool = False) -> str | None:
     """Why `branch` must not be merged as it is, else None: the two checks `try_merge` runs, read-only
     (through the run's safe git settings), for a branch no merge was tried on. It changes the hooks' own
-    files, or a commit since it left `integration` holds the stored Claude token. `folder` is any folder of the
-    project's repository; the branch left `integration` at their merge base (`fallback_start`, the run's first
-    commit, when that cannot be found). None too when that start cannot be found."""
+    files, or a commit since it started holds the stored Claude token. `folder` is the project's own folder,
+    never a helper's (a helper controls its own: with its `.git` link gone every git call there fails). The
+    branch started at `start` (the commit the helper's branch was made from, saved in its record), else
+    `fallback_start` (the run's `base_commit`): never a merge base with a branch (`integration` is not read:
+    a helper can move any branch, and a moved one leaves nothing to check). None means checked and clean.
+    `expected_token` is whether this run's Claude helpers used the stored token (`token_expected`). Raises
+    `CouldNotCheck` when any of it cannot be done: a git command fails, the history read runs past
+    `HISTORY_TIMEOUT`, the branch or its start is not found, or the token cannot be read though
+    `expected_token`."""
     folder = Path(folder)
-    found = _git(folder, "merge-base", integration, branch)
-    start = found.stdout.strip() if found.returncode == 0 else ""
+    if not folder.is_dir():
+        raise CouldNotCheck("the project's folder is not there")
+    if not branch or not _commit_exists(folder, branch):
+        raise CouldNotCheck("the branch is not in the project's repository")
     start = start or fallback_start or ""
-    if not start:
-        return None
-    changed = _hook_files_changed(folder, branch, start)
-    if changed:
-        return HOOKS_REASON + ", ".join(changed)
-    token = safety.stored_token()
-    if token and safety.history_holds(folder, start, branch, token):
-        return TOKEN_REASON
-    return None
+    if not start or not _commit_exists(folder, start):
+        raise CouldNotCheck("where the branch started cannot be found")
+    names = _hook_files_changed(folder, branch, start)
+    if names:
+        return HOOKS_REASON + ", ".join(names)
+    return TOKEN_REASON if _history_holds_token(folder, start, branch, expected_token) else None
 
 
 def _person_line(number: int) -> str:
@@ -307,16 +377,21 @@ def _recover_half_merge(tree: Path) -> str | None:
 
 
 def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
-              locked: bool = False) -> dict:
+              locked: bool = False, start: str | None = None, expected_token: bool | None = None) -> dict:
     """`_try_merge` under `merge_lock` (blocking, held for the whole merge), so two merges into one run's
     branch (the runner's and the app's Merge click) never overlap. With `locked=True` the caller already
     holds `merge_lock` for that worktree and it is not taken again. Once the lock is held, a merge left half
-    done in the worktree is undone first and the result says so (`"recovered"`)."""
+    done in the worktree is undone first and the result says so (`"recovered"`). `start` (where the branch
+    began) and `expected_token` (whether the run's Claude helpers used the stored token) are what the safety
+    checks use; when not given they are read from what the run saved next to `log_path` (`saved_start`)."""
     tree = Path(integration_worktree)
+    saved = saved_start(log_path)
+    start = start or saved[0]
+    expected_token = saved[1] if expected_token is None else expected_token
 
     def go() -> dict:
         recovered = _recover_half_merge(tree)
-        result = _try_merge(tree, branch, test_cmd, timeout_min, log_path)
+        result = _try_merge(tree, branch, test_cmd, timeout_min, log_path, start, bool(expected_token))
         return {**result, "recovered": recovered} if recovered else result
 
     if locked:
@@ -325,7 +400,8 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
         return go()
 
 
-def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path) -> dict:
+def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
+               start: str | None = None, expected_token: bool = False) -> dict:
     """Merges `branch` with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
     group, with the time limit, under macOS's `sandbox-exec` when this computer has it; output to `log_path`),
     commits only if it passes, else aborts. The test command gets a temporary folder of its own (a short one
@@ -335,7 +411,10 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
 
     Before anything is merged the branch is refused (no merge, no tests) when it changes the hooks' own
     files (`.relate-hook`, `.claude/settings.json`, `.claude/settings.local.json`, anything under `.codex/`)
-    or when a commit since the integration branch holds the stored Claude token.
+    or when a commit since the branch started holds the stored Claude token (the start is `start`: the commit
+    the helper's branch was made from, else the run's first commit, both saved by the run; with neither, the
+    integration branch's head). A check that cannot be made (git fails, the history read takes too long, the
+    stored token cannot be read though the run's helpers used it) merges nothing and says so in the reason.
     Returns {"merged","commit","tests_passed","reason"}, plus "tests_sandboxed": False when the test
     command ran without `sandbox-exec` (then the reason says so), plus "card_question" and "card_why" when
     the refusal is one a person must look at: "card_why" is the line of `prompt.PERSON_LIST` that applies
@@ -344,12 +423,21 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
     tree = Path(integration_worktree)
     if not test_cmd or not str(test_cmd).strip():
         return {"merged": False, "commit": None, "tests_passed": None, "reason": NO_TEST}
-    changed = _hook_files_changed(tree, branch)
+    start = start or "HEAD"
+    try:
+        if not _commit_exists(tree, branch):
+            raise CouldNotCheck("the branch is not in the project's repository")
+        if not _commit_exists(tree, start):
+            raise CouldNotCheck("where the branch started cannot be found")
+        changed = _hook_files_changed(tree, branch, start)
+        held = False if changed else _history_holds_token(tree, start, branch, expected_token)
+    except CouldNotCheck as error:
+        return {"merged": False, "commit": None, "tests_passed": None,
+                "reason": f"{NOT_CHECKED} ({error}), so nothing was merged"}
     if changed:
         return _refused(HOOKS_REASON + ", ".join(changed),
                         f"{branch} changes {', '.join(changed)}; may that stay out of the merge?", NOT_A_HELPER_CALL)
-    token = safety.stored_token()
-    if token and safety.history_holds(tree, "HEAD", branch, token):
+    if held:
         return _refused(TOKEN_REASON,
                         f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?",
                         _person_line(11))

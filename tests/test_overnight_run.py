@@ -797,12 +797,53 @@ def test_a_run_with_no_test_command_gives_no_merge_line_for_a_branch_holding_the
     assert token not in json.dumps(record) and token not in json.dumps(cards.load(kitchen.run()))
 
 
+def test_a_helper_moving_the_runs_merged_branch_onto_its_tip_does_not_make_its_token_commit_clean(kitchen, tmp_path, monkeypatch):
+    token = "sk-ant-oat01-notarealtokenjustatestvalue"
+    monkeypatch.setattr(safety, "stored_token", lambda: token)
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    branch, work = helper_branch(kitchen, tmp_path, "mover", {"b.txt": "x\n"}, token_commit=token)
+    git("add", "-A", cwd=work)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "clean now", cwd=work)
+    git("update-ref", f"refs/heads/{kitchen.data()['integration_branch']}", branch, cwd=kitchen.repo)  # the helper moves it
+    record = end_unmerged(kitchen, branch, work, 12, "finished")
+    assert record["unsafe"] == {"reason": "a commit of it holds the stored Claude token"}
+
+
 def test_a_clean_unmerged_branch_still_gets_the_merge_line(kitchen, tmp_path):
     kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
     branch, work = helper_branch(kitchen, tmp_path, "clean", {"c.txt": "x\n"})
     record = end_unmerged(kitchen, branch, work, 9, "stopped")
     assert record["unsafe"] == {"reason": None}
     assert f"If you want it, run `git merge {branch}`" in take_of(kitchen, 9)
+
+
+def test_the_check_runs_in_the_project_so_a_helper_that_breaks_its_own_git_link_is_still_found_unsafe(kitchen, tmp_path):
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    branch, work = helper_branch(kitchen, tmp_path, "nolink", {".claude/settings.json": "{}\n"})
+    git("add", "-A", cwd=work)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x", cwd=work)
+    (work / ".git").unlink()  # every git command in the helper's own folder now fails
+    record = end_unmerged(kitchen, branch, work, 10, "stopped")
+    assert record["unsafe"] == {"reason": "it changes the hooks' own files: .claude/settings.json"}
+
+
+def test_a_branch_that_does_not_exist_is_saved_as_not_checked_and_gets_no_merge_line(kitchen, tmp_path):
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    night = runner.Night(kitchen.run())
+    gone = f"overnight/{kitchen.data()['id']}/gone"
+    record = {"n": 11, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "program": "claude", "pid": None,
+              "worktree": str(tmp_path / "no-such-folder"), "branch": gone, "session": "s-11", "wip_commit": "abc1234",
+              "started_at": layout.utc_now()}
+    kitchen.run().helper(11).root.mkdir(parents=True, exist_ok=True)
+    record = night.end_helper(record, "stopped")
+    assert record["unsafe"]["reason"] is None and record["unsafe"]["checked"] is False and record["unsafe"]["why"]
+    assert record["wip_commit"] is None  # the run commits from the folder, which is not there: no commit was made
+    assert take_of(kitchen, 11) is None  # so there is nothing to take, and no merge line
+    record["wip_commit"] = "abc1234"  # the same record as if its work had been committed before the folder went
+    kitchen.run().helper(11).record.write_text(json.dumps(record))
+    take = take_of(kitchen, 11)
+    assert "could not be checked for the stored Claude token or for changes to the hooks' own files" in take
+    assert "look at it before you merge it" in take and "git merge" not in take
 
 
 def test_status_of_a_run_whose_stop_time_cannot_be_read_shows_nothing_for_it(kitchen, capsys):

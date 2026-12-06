@@ -471,6 +471,8 @@ class Night:
         self.settings = data["settings"]
         self.kit = find_kit(Path(data["project"]), Path(data["home"]))
         self.environ = dict(os.environ)
+        if merge.token_expected(self.settings):
+            safety.stored_token()  # read once now and kept in memory: the safety checks need it all night
         self.stop_reason: str | None = None
         self.cause: str | None = None   # why a "cap" stop came: "usage-cap", "claude-limit" or "codex-limit"
         self.skipped: set[str] = set()
@@ -569,6 +571,7 @@ class Night:
             workspace.remove_worktree(self.kit, worktree)
             self.skip(part, line)
             return None
+        start_commit = made.get("start_commit")
         version = (the_plan["versions"] or [{}])[0]
         ctx = HelperContext(
             kit=self.kit, run=self.run, n=n,
@@ -579,6 +582,9 @@ class Night:
         digest = self.hooks_digest(worktree) if program == "codex" else None
         git_digest = self.git_file_digest(worktree) if program == "codex" else None
         record = (codex if program == "codex" else claude).start(ctx)
+        if start_commit:  # where its branch started: the safety checks start there, not at a branch it can move
+            record["start_commit"] = start_commit
+            write_json(self.run.helper(n).record, record)
         if digest and not record.get("end_reason"):
             record["hooks_json_sha256"] = digest
             record["git_file_sha256"] = git_digest
@@ -799,7 +805,8 @@ class Night:
         log(self.run, f"helper {n:02d} ({part.get('title', '')}): ended, {reason}")
         if reason == "finished":
             result = merge.try_merge(Path(self.data["integration_worktree"]), record["branch"], self.settings.get("test"),
-                                     self.settings.get("test_timeout_min", 20), paths.root / "tests.txt")
+                                     self.settings.get("test_timeout_min", 20), paths.root / "tests.txt",
+                                     start=self.start_of(record), expected_token=self.token_expected())
             at = utc_now()
             append_jsonl(self.run.merges, {"n": n, "branch": record["branch"], "merged": result["merged"],
                                            "commit": result["commit"], "tests_passed": result["tests_passed"],
@@ -818,19 +825,35 @@ class Night:
             self.check_unsafe(record, part, worktree)
         return record
 
+    def start_of(self, record: dict) -> str | None:
+        """Where the helper's branch started: the commit it was made from (`start_commit` in its record), else
+        the run's `base_commit` (a record made before it was saved). Both were saved by the run."""
+        return record.get("start_commit") or self.data.get("base_commit")
+
+    def token_expected(self) -> bool:
+        """Whether this run's Claude helpers use the stored token (so a token that cannot be read is a check
+        that cannot be made)."""
+        return merge.token_expected(self.settings)
+
     def check_unsafe(self, record: dict, part: dict, worktree: Path) -> None:
         """For a branch that stays unmerged: the two checks the merge runs (the hooks' own files, the stored
-        token in its history), once, saved in the record as `unsafe` ({"reason": text or None}), so the summary
-        never offers a `git merge` line for a branch that holds either. A hit also saves the card a refused
-        merge would. A branch that cannot be checked saves nothing."""
+        token in its history, both from where the branch started, never from a branch a helper can move), once, in the project's own folder (never the helper's: a helper controls its own
+        folder, and with its `.git` link gone every git call there fails), saved in the record as `unsafe`
+        ({"reason": text or None}), so the summary never offers a `git merge` line for a branch that holds
+        either. A hit also saves the card a refused merge would. A check that cannot be made (a git command
+        failed, the history read took more than a few minutes, the branch or its start is not found) is saved
+        as {"reason": None, "checked": false, "why": words}, and the summary says the branch was not checked."""
         n = int(record["n"])
         branch = record.get("branch")
-        folder = worktree if worktree.is_dir() else self.kit.project  # the branch is in the repository either way
         try:
-            reason = merge.unsafe_reason(folder, branch, self.data.get("integration_branch") or "",
-                                         self.data.get("base_commit"))
+            reason = merge.unsafe_reason(self.kit.project, branch, self.data.get("integration_branch") or "",
+                                         self.data.get("base_commit"), start=record.get("start_commit"),
+                                         expected_token=self.token_expected())
         except Exception as error:  # a check that cannot run must not stop the night
-            log(self.run, f"helper {n:02d}: its branch could not be checked for safety: {error}")
+            why = str(error) if isinstance(error, merge.CouldNotCheck) else "the check itself failed"
+            log(self.run, f"helper {n:02d}: its branch could not be checked for safety: {why}")
+            record["unsafe"] = {"reason": None, "checked": False, "why": why}
+            write_json(self.run.helper(n).record, record)
             return
         record["unsafe"] = {"reason": reason}
         write_json(self.run.helper(n).record, record)

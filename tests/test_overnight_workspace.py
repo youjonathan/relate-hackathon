@@ -79,6 +79,7 @@ def test_a_helper_branch_starts_from_the_integration_branch_s_head(tmp_path):
     assert made["worktree"] == run.worktrees / "03-add-the-docs-page"
     assert (made["worktree"] / "new.txt").is_file()
     assert git("rev-parse", "HEAD", cwd=made["worktree"]) == git("rev-parse", integ["branch"], cwd=kit.project)
+    assert made["start_commit"] == git("rev-parse", "HEAD", cwd=made["worktree"]).strip()  # saved as where it started
 
 
 def test_the_slug_is_lower_case_letters_digits_and_hyphens_and_at_most_40():

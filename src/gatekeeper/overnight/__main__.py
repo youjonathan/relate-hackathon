@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -13,7 +14,8 @@ class Parser(argparse.ArgumentParser):
     `error: ...` line and exit 1, as every other error of the command is, not the usage text and exit 2."""
 
     def error(self, message: str):
-        text = " ".join(str(message).split()).replace(", _run", "")  # the inner command is not one to choose
+        # the inner command is not one to choose: out of the list of choices, quoted (`'a', '_run'`) or not (`a, _run`)
+        text = re.sub(r", '?_run'?(?=[,)]|$)", "", " ".join(str(message).split()))
         print(f"error: {text}; see --help", file=sys.stderr)
         self.exit(1)
 
