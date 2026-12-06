@@ -99,8 +99,9 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Judgment | at, answer, words | a person's own signed answer (`yes`, `no` or `unsure`) and words on one scoring line (`docs/judgment.md`) |
 | Overturn | at, words | a person's own signed words on one line a helper wrote (a Decided choice or a SaidBack line): what they want instead, one line, at most 300 characters (`docs/decided.md`, "Overturn") |
 | Run | at | a person ran a step and signed "I ran it and it worked"; `at` is the record's time |
-| TalkTurn | at, by, asked, answered, answer, rests_on, drafted, version | one turn of the team's talk with the one agent: when it was asked (UTC), who asked, their words (at most 1000 characters), `answered` (`yes` or `no`: the plan does not say), `answer` (a JSON list of at most 4 `[sentence, [index into rests_on, ...]]` pairs, each sentence at most 300 characters), `rests_on` (a JSON list of at most 6 `[kind, item id, line]` triples, each line as it read when asked, at most 200 characters), `drafted` (the sentence of a change it drafted, or empty) and `version` (the version current when asked, or empty); a helper's record, not signed |
+| TalkTurn | at, by, asked, answered, answer, rests_on, drafted, version, kind | one turn of the team's talk with the one agent: when it was asked (UTC), who asked, their words (at most 1000 characters), `answered` (`yes` or `no`: the plan does not say), `answer` (a JSON list of at most 4 `[sentence, [index into rests_on, ...]]` pairs, each sentence at most 300 characters), `rests_on` (a JSON list of at most 6 `[kind, item id, line]` triples, each line as it read when asked, at most 200 characters), `drafted` (the sentence of a change it drafted, or empty) `version` (the version current when asked, or empty) and `kind` (`asked`: a person asked and the talk box answered; `says`: the talk box spoke first, `asked` and `by` empty; `reply`: a person's reply to a turn, `asked` holds their words and there is no answer; a missing `kind` reads as `asked`); a helper's record, not signed |
 | Handout | at, laptop, by, why | one part of the plan handed to one laptop: when (UTC), `laptop` (the copy name it goes to, or empty for "taken back from every laptop"), `by` (the person who asked for it through the talk box, or empty when the program chose it) and `why` (one plain line, at most 300 characters); a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
+| Message | at, by, words | a person's message to one named agent: when (UTC), `by` (the person who clicked to send it) and `words` (1 to 500 characters); a helper's record, signed by the laptop's helper identity after the person's click: the team's word, not a person's signature |
 | Question | title, at | what the team has not decided yet, asked by a person's signed change (`asks`, `docs/changes.md`); open until a Pick names it; `at` is the record's time |
 | Option | title, at | one answer the team might give to a question; helpers may build several side by side until a person picks; `at` is the record's time |
 | Pick | at, rested | a person's pick on a question, made by a signed change: `rested` is `evidence` (it names the research notes) or `best call`; its id is worked out from the change and the question |
@@ -113,6 +114,8 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | OF | Version | Idea | the version belongs to the idea |
 | OF | Heard | Version | the version that was heard |
 | OF | SaidBack | Version | the version the line is about |
+| OF | Heard | Message | the message that was heard |
+| OF | SaidBack | Message | the message the line is about |
 | REPLACES | Version | Version | the new version replaces an earlier one |
 | PART_OF | Choice | Version | the part is part of the version |
 | PART_OF | Choice | Choice | the part is nested under another part |
@@ -170,6 +173,10 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | OVERTURNS | Overturn | SaidBack | the said-back line the person overturns (signed); the pair to Decided comes with the listeners build's kind |
 | ASKED | Person | TalkTurn | the person who asked (made only when that person is in the graph) |
 | RESTS_ON | TalkTurn | Version, Choice, Agent, Work, ScoringLine, RequiredItem or TalkTurn | a line of the plan the answer rests on |
+| SENT_TO | Message | Agent | the agent the message is for (not `TO`: that name is the permission layer's) |
+| ASKED_IN | Message | TalkTurn | the talk turn the message was offered in (made only when that turn is in the graph) |
+| FOR | TalkTurn | Person | a person the turn is for; a turn with no `FOR` link is for everyone |
+| MENTIONS | TalkTurn | Choice | a live part of the plan the turn's question or answer names |
 | HANDS | Handout | Choice | the part the handout gives to a laptop |
 | REPLACES | Handout | Handout | the newer handout of a part replaces the earlier one it overrules or follows |
 | ASKS | Version | Question | the change that asked the question (signed) |
@@ -185,7 +192,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 Work hangs under a part by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
 
 ## Talk turns
-A TalkTurn, its `ASKED` link and its `RESTS_ON` links are written by the laptop's helper under its slip (`talkrecords.SLIP_LINES`), so every copy shows what each person asked and what the answer rested on; none is signed and none changes a plan. A copy made with the team's file before talk turns takes the newer file as an upgrade and records no turn until it has, with one plain line ("This copy's kinds have no talk turns yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow talk turns yet; ./start offers a newer one.").
+A TalkTurn, its `ASKED` link, its `FOR` links (one for each person it is for; a name that is not a person in the graph is refused with one plain line), its `MENTIONS` links (one for each live part it names; an id that is not a live part is left out) and its `RESTS_ON` links are written by the laptop's helper under its slip (`talkrecords.SLIP_LINES`), so every copy shows what each person asked and what the answer rested on; none is signed and none changes a plan. A copy made with the team's file before talk turns takes the newer file as an upgrade and records no turn until it has, with one plain line ("This copy's kinds have no talk turns yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow talk turns yet; ./start offers a newer one.").
 
 ## Handouts
 A Handout, its `HANDS` link and its `REPLACES` link are written by the laptop's helper under its slip (`handout.SLIP_LINES`), so every copy shows which laptop has which part; none is signed and none changes a plan (`docs/handout.md`). A copy made with a team file before handouts takes the newer file as an upgrade and records no handout until it has, with one plain line ("This copy's kinds have no handouts yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow handouts yet; ./start offers a newer one.").
@@ -224,3 +231,6 @@ On Shift Match, Maya signs version 2, "Volunteers sign up by text message, not i
 - "Reminders" NEEDS "Google sign-in".
 
 In the graph, version 2 has a REPLACES link to version 1 and a SIGNED_BY link to Maya, and two DROPS links: to "Calendar view" and to "Google sign-in". Version 1 is no longer current. "Calendar view" and "Google sign-in" are not live, and "Drag-to-swap" is not live because its parent is dropped.
+
+## Messages
+A Message, its `SENT_TO` link (to the one agent it is for) and its `ASKED_IN` link (to the talk turn it was offered in, when that turn is in the graph) are written by the laptop's helper under its slip (`talkrecords.SLIP_LINES`, `talkrecords.MESSAGE_LINES`), after a person's click in the talk box. A Message is signed by the laptop's helper identity: it is the team's word, not a person's signature, and it changes no plan. An agent has heard a message when it has a `HEARD` link to a `Heard` item that is `OF` the message; its one line back is a `SaidBack` that is `OF` the message (`talkrecords.messages_for` reads the unheard ones, `talkrecords.messages_sent` every one with when it was heard and what was said back). A copy made with the team file before messages takes the newer file as an upgrade and records no message until it has, with one plain line ("This copy's kinds have no messages yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow messages yet; ./start offers a newer one.").
