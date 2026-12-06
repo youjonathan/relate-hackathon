@@ -130,11 +130,24 @@
   function partPill(p, fork) {
     return p.can_start && !fork ? U.pill('go', 'Can start') : '<span class="pill soon"><span class="dot hollow"></span>Cannot start</span>';
   }
+  function workingOf(id) {   // the agents now on this part when two or more are (the server counts only running ones)
+    var out = [];
+    plan().parts.forEach(function (p) { if (p.id === id) out = p.working || []; });
+    return out.length >= 2 ? out : [];
+  }
+  function workingLine(list) {   // "2 agents on this part: priya-claude, theo-codex-1"
+    return plural(list.length, 'agent', 'agents') + ' on this part: ' + list.map(function (w) { return esc(oneLine(w.name)); }).join(', ');
+  }
+  function workingTitle(list) {   // each agent's program and laptop, as the AI helpers screen names them
+    return list.map(function (w) { return oneLine(w.name) + ': ' + U.programName(w.program) + (w.laptop ? ', on ' + oneLine(w.laptop) : ''); }).join('; ');
+  }
   function partHtml(p, kids, byParent, a) {
     var fork = a.plan.fork, h = '<div class="ag-part"><div class="ag-pt"><b class="ag-ptitle">' + esc(oneLine(p.title)) + '</b>' + partPill(p, fork) + '</div>';
     if (p.note) h += '<div class="ag-pnote t3">' + esc(cut(p.note, 110)) + '</div>';
     if (!p.can_start && p.why_not) h += '<div class="ag-pnote t3">' + esc(oneLine(p.why_not)) + '</div>';
     if (p.needs && p.needs.length) h += '<div class="ag-pnote t3">Needs ' + p.needs.map(function (n) { return esc(oneLine(n.title)); }).join(', ') + '</div>';
+    var on = workingOf(p.id);
+    if (on.length) h += '<div class="ag-pnote ag-on t3" title="' + esc(workingTitle(on)) + '">' + workingLine(on) + '</div>';
     if (p.can_start && !fork) {
       h += '<div class="acts ag-pacts"><span class="btn sm" data-ag="start" data-part="' + esc(p.id) + '" data-program="claude">Start Claude Code</span>';
       if (a.codex) h += '<span class="btn sm" data-ag="start" data-part="' + esc(p.id) + '" data-program="codex">Start Codex</span>';
@@ -256,7 +269,9 @@
       var g = groups[id];
       if (!g) return;
       g.list.sort(newest);
-      h += '<div class="ag-group"><div class="hd ag-gh"><b class="ag-gt">' + esc(oneLine(g.title)) + '</b><span class="n">' + plural(g.list.length, 'agent', 'agents') + '</span></div>';
+      var on = workingOf(id);
+      h += '<div class="ag-group"><div class="hd ag-gh"><b class="ag-gt">' + esc(oneLine(g.title)) + '</b><span class="n">' + plural(g.list.length, 'agent', 'agents') + '</span>' +
+        (on.length ? '<span class="n ag-on" title="' + esc(workingTitle(on)) + '">' + plural(on.length, 'agent', 'agents') + ' on this part</span>' : '') + '</div>';
       h += g.list.map(cardHtml).join('') + '</div>';
     });
     return h + '</div>';
