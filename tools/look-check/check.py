@@ -121,8 +121,18 @@ def serve_font(route):
             pass
 
 
-# opens the first card's "Evidence" and every "How we know" so the text inside the folds is checked too
-OPEN_RESEARCH = "() => { document.querySelectorAll('.jc-card .fold > summary, .rs-sl .fold > summary').forEach(e => e.click()); }"
+# opens every fold on the screen (each card's "Evidence", every "How we know", "Source", the contest's words on Event). A press
+# draws the screen again and replaces the lines, so the next closed fold is found again after every press.
+OPEN_FOLDS = """async () => {
+  let opened = 0;
+  for (let i = 0; i < 80; i++) {
+    const s = Array.from(document.querySelectorAll('.fold > summary')).find(e => !e.parentElement.open);
+    if (!s) break;
+    s.click(); opened++;
+    await new Promise(r => setTimeout(r, 80));
+  }
+  return [opened, document.querySelectorAll('.fold').length, document.querySelectorAll('.fold:not([open])').length];
+}"""
 
 
 def measure(browser, port, hours, name, hash_, sel, out, real, opener=None):
@@ -139,7 +149,11 @@ def measure(browser, port, hours, name, hash_, sel, out, real, opener=None):
         dawn = 0 if hours is None else (pg.evaluate("(h) => Sky.dawn(h)", hours))
         stills.wait_until(lambda: pg.evaluate(READY, [sel, dawn]), "the %s screen at %s hours" % (name, hours), 40, 0.2)
         if opener:
-            pg.evaluate(opener)
+            opened, folds, closed = pg.evaluate(opener)
+            if closed:
+                raise stills.Failure("%s: %d of %d folds are still closed" % (name, closed, folds))
+            if mode == "text":
+                print("   %s: opened %d of %d folds" % (name, opened, folds), flush=True)
         stills.nap(1.2)
         if mode == "bg":
             pg.add_style_tag(content=HIDE)
@@ -193,7 +207,8 @@ def main():
                    ("graph", "#/graph", [".gwrap .gcard", "[data-helper]"]),
                    ("event", "#/event", [".ev-row", ".ev-side"]),
                    ("research", "#/research", [".rs-sc", ".jc-card", ".rs-card"]),
-                   ("research-open", "#/research", [".rs-sc", ".jc-card"], OPEN_RESEARCH),
+                   ("event-open", "#/event", [".ev-row", ".ev-side"], OPEN_FOLDS),
+                   ("research-open", "#/research", [".rs-sc", ".jc-card"], OPEN_FOLDS),
                    ("new", "#/new", [".nw-side", ".nw-r .srow"]),
                    ("notes", "#/notes", [".nt-col", ".asst"]),
                    ("change-note", "#/change/" + urllib.parse.quote(cur_id, safe=""), [".ch-based"])]

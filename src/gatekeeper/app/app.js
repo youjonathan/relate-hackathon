@@ -574,15 +574,24 @@
       }
     };
   }
-  // A redraw replaces the screen's HTML; this keeps the focus (and the caret) in a card's box across it.
+  // A redraw replaces the screen's HTML; this keeps the focus (and the caret) in a card's box, and on the same fold line or
+  // "Show proof" button (found again by its key), across it.
   function keepJudgeFocus(el, draw) {
     var act = typeof document !== 'undefined' ? document.activeElement : null;
     var key = act && act.getAttribute ? act.getAttribute('data-jf') : null, s0, s1;
+    var attr = null, again = null;
     if (key != null) { s0 = act.selectionStart; s1 = act.selectionEnd; }
+    else if (act && act.getAttribute) {
+      attr = act.getAttribute('data-fold') != null ? 'data-fold' : act.getAttribute('data-pf') != null ? 'data-pf' : null;
+      if (attr) again = act.getAttribute(attr);
+    }
     draw();
     if (key != null && el.querySelector) {
       var n = el.querySelector('[data-jf="' + key + '"]');
       if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e) { /* not a text field */ } }
+    } else if (attr && el.querySelectorAll) {
+      var all = el.querySelectorAll('[' + attr + ']');
+      for (var i = 0; i < all.length; i++) { if (all[i].getAttribute(attr) === again) { if (all[i].focus && all[i] !== act) all[i].focus(); break; } }
     }
   }
 

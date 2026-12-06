@@ -148,6 +148,11 @@
     if (!j) return '';
     h += '<div class="rs-sa">' + (j.words ? '<span class="rs-sw">“' + esc(j.words) + '”</span>' : '') + '<span class="s12 t3">' + byAt(j) + '</span></div>';
     if (l.waiting) h += '<div class="s12 t3 rs-sa">There is newer evidence since this answer.</div>';
+    else if (!S.jc.st.reopen[l.id]) {   // an answer given earlier can be changed here: the card opens under "Your turn" and signs as any answer does
+      h += '<div class="acts rs-sa rs-chg"><span class="btn sm ghost" data-jc="reopen" data-line="' + esc(l.id) + '">Change my answer</span>';
+      if (j.answer === 'no' && j.id) h += '<span class="btn sm" data-go="#/new/judgment/' + esc(encodeURIComponent(j.id)) + '">Open in New change</span>';
+      h += '</div>';
+    }
     return h;
   }
   function statusOf(l) {   // the one status the line shows beside its name: the check's whole points, the person's answer, or what is missing
@@ -198,16 +203,17 @@
   }
   function turnLines(a) {   // the cards of moment 1: the newest run has a report and a line waits (answered this visit stay, folded)
     var sc = scorecard(a), runs = (a && a.runs) || [];
-    if (!sc || !runs[0] || !runs[0].report) return null;
-    var asked = U.askedLines(sc), waiting = S.jc.waiting(asked);
-    var shown = asked.filter(function (l) { return l.waiting || S.jc.st.done[l.id] || S.jc.st.reopen[l.id]; });
+    if (!sc) return null;
+    var reported = !!(runs[0] && runs[0].report);   // a line waits for the person only after a report; a line the person is changing shows without one
+    var asked = U.askedLines(sc), waiting = reported ? S.jc.waiting(asked) : [];
+    var shown = asked.filter(function (l) { return (reported && l.waiting) || S.jc.st.done[l.id] || S.jc.st.reopen[l.id]; });
     return waiting.length || shown.length ? { waiting: waiting.length, shown: shown } : null;
   }
   function turnHtml(a) {   // the screen's lead: how many questions wait, then the cards, on the page itself (no panel)
     var t = turnLines(a);
     if (!t) return '';
     return '<div class="rs-turn" id="rs-turn"><div class="rs-kicker">Your turn</div><h1 class="rs-h1">' +
-      (t.waiting ? esc(U.plural(t.waiting, 'question waits', 'questions wait')) + ' for the team' : 'All questions answered') + '</h1>' +
+      (t.waiting ? esc(U.plural(t.waiting, 'question waits', 'questions wait')) + ' for the team' : t.shown.some(function (l) { return S.jc.st.reopen[l.id]; }) ? 'Change an answer' : 'All questions answered') + '</h1>' +
       '<p class="rs-sub">The crew gathered the evidence. Whether the entry is actually useful or creative is yours to say, in your own words.</p>' +
       S.jc.cards(t.shown) + '</div>';
   }
@@ -457,7 +463,13 @@
   }
 
   function onClick(e) {
-    if (!S || S.jc.click(e)) return;
+    if (!S) return;
+    if (S.jc.click(e)) {   // "Change my answer" sits in the scorecard: its card opens under "Your turn", which is brought into view
+      var r = e.target && e.target.closest ? e.target.closest('[data-jc="reopen"]') : null;
+      var t = r && typeof document !== 'undefined' && document.getElementById ? document.getElementById('rs-turn') : null;
+      if (t && t.scrollIntoView) t.scrollIntoView({ block: 'start' });
+      return;
+    }
     var n = e.target && e.target.closest ? e.target.closest('[data-rs]') : null;
     if (!n) return;
     var a = n.getAttribute('data-rs');

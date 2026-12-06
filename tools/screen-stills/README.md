@@ -31,8 +31,8 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `research.png` | `#/research` at the end of the example, research switch on: the scorecard at the top with the checkable lines' checks, Maya's answer on Usefulness and the waiting cards, the crew panel with its report, the notes |
 | `research-card.png` | `#/research`, one waiting judgment card in full (its line, evidence, question and answer box), scrolled to the middle of the picture; nothing typed or sent |
 | `change-based-on.png` | `#/change/<version 2's id>`, research switch on, with its "Based on" section in view |
-| `event-write-up.png` | `#/event`, research switch on, with its "Before the write-up" cards in view |
-| `research-open.png` | `#/research` at 8 hours left (the research server's clock is 2026-12-11 18:00 UTC), the first card's "Evidence" and the second scoring line's "How we know" opened |
+| `event-write-up.png` | `#/event`, research switch on, scrolled to its "Before the write-up" line (how many questions wait for the team, with the link to Research) |
+| `research-open.png` | `#/research` at 8 hours left (the research server's clock is 2026-12-11 18:00 UTC), the first card's "Evidence" and "How we know" opened on the answered scoring line (with "Change my answer") |
 | `new-research.png` | `#/new`, research switch on, at 8 hours left: the change in the main column, the passkey prompt and "Based on" in the right column |
 | `notes-research.png` | `#/notes`, research switch on, at 8 hours left |
 | `event-research.png` | `#/event`, research switch on, at 8 hours left: "Where the rules came from" and "About this event" in the right column |
@@ -41,11 +41,11 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 
 ## What it does
 1. plays the example into a new folder under `$TMPDIR` at the pace `instant until 11:01:30, 1x until 11:02:48, 0.0001x` (all times UTC): the records to 11:01:30 are written at once, the signing at 11:02:00 and the four hearings at 11:02:07 in real time, then so slowly that neither the 11:04:00 work of theo-codex-1 nor its 11:08:00 hearing arrives while the pictures are taken;
-2. serves the played copy with the page server (`--person maya`) and opens headless Chromium;
+2. starts every page server and play with `TZ=UTC`, the browser's own zone, so a picture never shows two clocks; serves the played copy with the page server (`--person maya`) and opens headless Chromium;
 3. reads version 2, the Calendar view part and theo-codex-1 from `/api/changes`, `/api/graph` and `/api/helpers`, waits until the session clock reaches 11:02:46, and takes each picture once its screen has finished drawing (for Notes: either its "not built" line or more than 40 characters of text is on the page; for the others: its marks are on the page, no "not built" line and no "No change with this id" line; for all: the fonts are loaded and its HTML has not changed for about 0.6 s);
 4. stops that page server and play, starts a second one that holds only version 1 (`instant until 11:01:30, 0.0001x`) and takes `product-before.png`;
 5. stops that page server and play, plays every record at once (`instant`), serves it with the demo read against 11:30:00 on the example's clock (a one-line stand-in for `demostate.utcnow` in the tool's own command, not in the repo), and takes `demo.png`, `event.png` and `product-event.png`; then drops Dashboard on New change, types a sentence and a reason, presses Review and sign (a draft is made; nothing is signed) and takes `newchange-breaks.png`;
-6. serves the same played copy with another page server started with `RELATE_SWITCHES_ON=research` and takes `research.png`, `research-card.png`, `change-based-on.png` and `event-write-up.png`;
+6. serves the same played copy with another page server started with `RELATE_SWITCHES_ON=research` and takes `research.png`, `research-card.png`, `change-based-on.png`, `event-write-up.png`, `research-open.png`, `new-research.png`, `notes-research.png` and `event-research.png`;
 7. prints the page's console errors, stops everything it started and removes its temporary folders.
 
 The exit code is 0 only when all twenty pictures were taken and the page console had no error.

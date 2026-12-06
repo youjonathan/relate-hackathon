@@ -84,12 +84,13 @@
 .rs-sw{color:var(--text)}
 .rs-fs{font-size:12px;line-height:17px;overflow-wrap:anywhere}
 .fold-b .rs-sa{font-size:12px;line-height:17px;color:var(--text2);margin-top:6px}
+.fold-b .rs-chg{margin-top:10px}
 .rs-need{color:var(--attn)}
 .rs-st{border-top:1px solid var(--line2);padding-top:10px;font-size:13px}
 /* the judgment cards, shared by Research, New change and the Event screen */
 .jc-sec{margin-top:16px;padding:0;display:flex;flex-direction:column;gap:8px;min-width:0}
 .jc-card{border-top:1px solid var(--line);padding:20px 0 22px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.rs-turn>.jc-card:first-of-type{margin-top:20px}
+.rs-turn>.rs-sub+.jc-card{margin-top:30px}   /* the first card sits clear of the intro (the kicker is the turn's first div) */
 .jc-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
 .jc-n{font:700 14px/20px var(--font-text);overflow-wrap:anywhere}
 .jc-words{color:var(--text2);overflow-wrap:anywhere;text-wrap:pretty;line-height:19px;font-size:13px}

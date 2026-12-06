@@ -42,6 +42,7 @@
 .nw-team>.nw-code{margin-top:6px}
 .nw-fp{font:600 28px/36px ui-monospace,Menlo,monospace;letter-spacing:.04em;color:var(--text);user-select:text;max-width:100%;overflow-wrap:anywhere}
 .nw-adm{padding:0 0 12px}
+.nw-pk1 .nw-pkbody{padding:0}
 .nw-pk1 .nw-pkbody>*{max-width:100%;overflow-wrap:anywhere}
 .nw-spin{animation:nw-spin 1s linear infinite}
 @keyframes nw-spin{to{transform:rotate(360deg)}}

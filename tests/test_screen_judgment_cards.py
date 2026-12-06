@@ -173,6 +173,39 @@ def test_an_answered_card_can_be_changed_and_one_answered_this_visit_keeps_the_s
     assert "All questions answered" in text(out["steps"][-1]["screen"])
 
 
+def old_answer(answer="yes", words_="Volunteers would use it.", **kw):
+    return line("l-use", "Usefulness", "judgment", judgment=dict(YES, id="judgment-old", answer=answer, words=words_), evidence=EVIDENCE, **kw)
+
+
+def reopen(line_id):
+    return {"click": {"attrs": {"data-jc": "reopen", "data-line": line_id}}}
+
+
+def test_an_answer_from_an_earlier_visit_is_changed_from_its_how_we_know_fold_and_confirm_replaces_it(stub):
+    answered = research([old_answer(), FN])
+    s = go(answered)["screen"]
+    fold = s[s.index('data-fold="know:l-use"'):]
+    assert 'data-jc="reopen" data-line="l-use"' in fold[:fold.index("</details>")] and "Change my answer" in text(s)
+    assert "Your turn" not in s and 'data-jf="l-use"' not in s   # nothing is open until the person asks
+    out = go(answered, [reopen("l-use"), pick("l-use", "no"), confirm("l-use")], extra=drafted(answer="no", w="Volunteers would use it.", replaces="judgment-old", evidence=("n1", "n2", "n3", "n4")), files=[stub])
+    opened = out["steps"][0]["screen"]
+    assert 'data-jf="l-use"' in opened and "Volunteers would use it.</textarea>" in opened and "Change an answer" in text(opened) and 'class="jc-card"' in opened
+    assert posts(out)[0][1]["replaces"] == "judgment-old" and posts(out)[0][1]["answer"] == "no"
+
+
+def test_changing_an_answer_works_with_no_crew_report_and_a_no_offers_open_in_new_change():
+    no = old_answer(answer="no", words_="Nobody would.")
+    s = go(research([no], runs=[]))["screen"]
+    assert 'data-go="#/new/judgment/judgment-old"' in s and "Open in New change" in text(s)
+    assert 'data-jf="l-use"' in go(research([no], runs=[]), [reopen("l-use")])["steps"][0]["screen"]
+    assert "Open in New change" not in go(research([old_answer()]))["screen"]
+
+
+def test_a_line_waiting_on_newer_evidence_has_its_card_and_no_change_button_in_the_fold():
+    s = go(research([old_answer(waiting=True)]))["screen"]
+    assert 'data-jf="l-use"' in s and s.count('data-jc="reopen"') == 0
+
+
 def test_everything_from_the_server_is_escaped_in_the_cards():
     evil = line("l-use", BAD, "judgment", waiting=True, question=BAD, words=BAD,
                 evidence={"for": [{"id": "n1", "title": BAD, "summary": BAD}], "against": [], "about": [], "rivals": []})

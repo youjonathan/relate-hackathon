@@ -901,13 +901,15 @@
       }
       var out = html();
       if (el._html === out) return;
-      var box = el.querySelector ? el.querySelector('.ev-wrap') : null, scroll = box ? box.scrollTop : 0;
+      var cols = ['.ev-wrap', '.ev-side'], scrolls = cols.map(function (c) { var b = el.querySelector ? el.querySelector(c) : null; return b ? b.scrollTop : 0; });
       var a = typeof document !== 'undefined' ? document.activeElement : null;
       var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
       App.keepJudgeFocus(el, function () { U.setHtml(el, out); });
-      var again = el.querySelector ? el.querySelector('.ev-wrap') : null;
-      if (again && scroll) again.scrollTop = scroll;   // a redraw keeps the scroll position
+      cols.forEach(function (c, i) {   // a redraw keeps each column's scroll position
+        var again = el.querySelector ? el.querySelector(c) : null;
+        if (again && scrolls[i]) again.scrollTop = scrolls[i];
+      });
       if (key != null && el.querySelector) {
         var n = el.querySelector('[data-f="' + key + '"]');
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }

@@ -58,6 +58,7 @@ def test_a_greyed_button_says_it_is_switched_off_to_screen_readers():
     assert js.count("aria-disabled=\"true\"' : ''") >= 2
     ev = (APP / "screen-event.js").read_text(encoding="utf-8")
     assert "aria-disabled" in ev
-    out = run_app(spec(steps=[{"click": {"attrs": {"data-ev": "start-edit"}}}]), "screen-event.js")
-    edit = out["steps"][0]["screen"]
-    assert re.search(r'<span class="btn pri off" aria-disabled="true" data-ev="ed-review"', edit) or "off\" aria-disabled" in edit or "ed-review" in edit
+    out = run_app(spec(steps=[{"click": {"attrs": {"data-ev": "start-edit"}}}, {"click": {"attrs": {"data-ev": "ln-add"}}}]), "screen-event.js")
+    edit = out["steps"][1]["screen"]   # a first line has nothing above it: its "Move up" is greyed
+    greyed = re.findall(r'<span class="btn[^>]*\boff\b[^>]*>', edit)
+    assert len(greyed) == 2 and all('aria-disabled="true"' in g for g in greyed)

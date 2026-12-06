@@ -71,7 +71,7 @@ def free_port():
 
 def start(name, args, log_path=None, extra_env=None):
     """Starts a child with the repo's Python; its output goes to `log_path`, or is read by the caller."""
-    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1", **(extra_env or {}))
+    env = dict(os.environ, PYTHONPATH="src", DO_NOT_TRACK="1", PYTHONUNBUFFERED="1", TZ="UTC", **(extra_env or {}))   # TZ=UTC: the page servers and the browser (UTC) show one clock
     sink = open(log_path, "w", encoding="utf-8") if log_path else subprocess.PIPE
     p = subprocess.Popen([os.path.join(REPO, ".venv/bin/python")] + args, cwd=REPO, env=env,
                          stdout=sink, stderr=subprocess.STDOUT, text=True, bufsize=1)
@@ -397,7 +397,7 @@ def run(args):
             page.evaluate("() => document.querySelector('.ch-based').scrollIntoView({block: 'center'})")
             nap(0.4)
             page.screenshot(path=os.path.join(out, "change-based-on.png"))
-            take(page, out, "event-write-up", "#/event", {"sel": [".ev-row[data-line]", "#ev-write", ".jc-card"]}, port4, errors)
+            take(page, out, "event-write-up", "#/event", {"sel": [".ev-row[data-line]", "#ev-write"]}, port4, errors)
             page.evaluate("() => document.getElementById('ev-write').scrollIntoView({block: 'start'})")
             nap(0.4)
             page.screenshot(path=os.path.join(out, "event-write-up.png"))
@@ -405,8 +405,10 @@ def run(args):
             take(page, out, "research-open", "#/research", {"sel": ["#rs-sc", ".rs-sc .rs-ct", "#rs-crew", ".jc-card"]}, port4, errors)
             page.evaluate("() => { const e = document.querySelector('.jc-card .fold > summary'); if (e) e.click(); }")
             settled(page, {"sel": [".jc-card .fold[open]"]}, "research (first evidence open)")
-            page.evaluate("() => { const k = document.querySelectorAll('.rs-sl .fold > summary'); if (k[1]) k[1].click(); }")
-            settled(page, {"sel": [".rs-sl .fold[open]"]}, "research (a How we know open)")
+            # the "How we know" of an answered line holds "Change my answer"; the line is found again after the redraw
+            page.evaluate("() => { const l = [...document.querySelectorAll('.rs-sl')].find(x => x.querySelector('[data-jc=\\"reopen\\"]')) || document.querySelectorAll('.rs-sl')[1];"
+                          " const e = l && l.querySelector('.fold > summary'); if (e) e.click(); }")
+            settled(page, {"sel": [".rs-sl .fold[open] [data-jc=\"reopen\"]"]}, "research (an answered line's How we know open)")
             page.evaluate("() => { const m = document.querySelector('.rs-main'); if (m) m.scrollTop = 0; }")
             nap(0.4)
             page.screenshot(path=os.path.join(out, "research-open.png"))
