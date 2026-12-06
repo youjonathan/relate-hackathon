@@ -316,7 +316,7 @@ def test_the_action_is_valid_only_where_the_kinds_hold_the_event_kinds(tmp_path)
 
 QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON")
 
-BUILT_LINKS = ("ADDED", "CREATED")
+BUILT_LINKS = ("ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM")  # the raised clash's links go with its kind, cut beside the dependency's
 
 
 def without_questions(text: str) -> str:

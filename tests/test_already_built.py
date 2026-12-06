@@ -43,7 +43,7 @@ def test_the_old_team_file_upgrades_to_the_new_one_by_adding_only():
     # the team file also holds the questions' additions, which this older file lacks too
     assert any("new kind Dependency" in line for line in added)
     assert any("ADDED" in line for line in added) and any("CREATED" in line for line in added)
-    assert len(added) == 21
+    assert len(added) == 25  # 21 and the raise: its kind and three links
     assert kindsupgrade.problems(new, old) != []
 
 
