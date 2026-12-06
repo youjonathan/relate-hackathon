@@ -715,6 +715,16 @@ def test_the_worktree_folder_itself_is_never_deleted_from_the_output():
                                         "the folder `./` is clean", "see a.py and ."]
 
 
+def test_a_path_that_would_start_with_a_tilde_dash_dollar_plus_or_equals_or_follow_a_comma_or_colon_keeps_its_dot_slash():
+    tree = "/private/var/folders/x/home/overnight/20261206-043309/worktrees/01-add-a-greeting"
+    lines = stamped(
+        assistant({"type": "tool_use", "id": "t1", "name": "Bash",
+                   "input": {"command": f"ls {tree}/~x {tree}/-rf {tree}/.hidden {tree}/a-b {tree}/$X {tree}/+x {tree}/=ls"}}),
+        assistant({"type": "text", "text": f"in {tree}/, then PATH={tree}/:$PATH"}))
+    out = agentroutes.stream_to_output("claude", lines, worktree=tree)
+    assert [o["text"] for o in out] == ["Bash: ls ./~x ./-rf .hidden a-b ./$X ./+x ./=ls", "in ./, then PATH=./:$PATH"]
+
+
 def test_the_stale_session_check_is_kept_for_5_seconds(page, monkeypatch):
     calls = []
 
