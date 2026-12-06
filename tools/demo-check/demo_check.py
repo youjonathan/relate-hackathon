@@ -310,7 +310,7 @@ def main():
             until(lambda: page.inner_text('.dm-step[data-step="%s"] .dm-st' % s1["id"]).strip() == "Worked", "the page to show step 1's pill as Worked")
             open_step(s1["id"])
             det = page.inner_text('.dm-step[data-step="%s"] .dm-det' % s1["id"])
-            check(re.search(r"Signed as worked by Maya at \d+ \w+, \d\d:\d\d", det) is not None, "step 1 reads Worked, signed by Maya with a time: %s" % det)
+            check(re.search(r"Confirmed as worked by Maya at \d+ \w+, \d\d:\d\d", det) is not None, "step 1 reads Worked, signed by Maya with a time: %s" % det)
             check(step(1)["run"]["who"] == "maya", "/api/demo names maya on step 1's run")
             page.screenshot(path=str(out / "demo-worked.png"))
 
