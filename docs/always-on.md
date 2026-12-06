@@ -12,6 +12,7 @@ python -m gatekeeper up DIR --shared SHARED --helper NAME [--every SECONDS]
 - Syncs on the timer: `sync.sync` exports this copy's own records and pulls everyone else's through the shared folder, going round the files again until a round brings nothing new (`docs/sync.md`). A record that waits for one this copy has not read is counted under `waiting` in the sync's `brought` and listed in `state.json`; the next sync reads it again. A sync that fails (a full disk, a bad shared folder) is warned about on stderr, shown in `state.json` and tried again at the next round.
 - Syncs straight after any accepted person's change or demo statement, so it reaches the other copy without waiting for the timer. Helper records wait for the timer.
 - On `SIGTERM` or Ctrl-C it stops taking new requests, finishes the ones in hand, closes the gatekeeper cleanly (which removes the marker), removes the socket, writes `state.json` once more with `"up": false` and exits 0.
+- Wakes an idle Codex session, behind the switch `wake` (off unless `switches.json` has `"wake": true` or `RELATE_SWITCHES_ON` names it): "The wake", below.
 
 ## The one helper identity
 `--helper NAME` is the laptop's one helper: the slip and the key in `keys/NAME.key` that this copy signs helper records with. A caller on the socket never names the signer. Every `submit` is signed as NAME, whatever else the request or the JSON around it says; a request that carries a `helper` key is invalid, as everywhere. A person's signed change is a different operation (`change`) checked against that person's own slip and passkey, as `Gatekeeper.submit_change` does, and a person's signed demo steps or demo run another (`person_statement`, `Gatekeeper.submit_person_statement`). A helper request whose action is `change_of_mind` or `person_statement` is refused on the socket (and in a note) and written to `refusals.jsonl`.
@@ -64,6 +65,17 @@ Before `up` serves anything and before every sync it takes in `pending.jsonl`:
 | `add_if_absent` | `accepted` again: "was already there", the graph is unchanged, one extra signed record in the log |
 | `add_link` | refused: already linked; a line in `refusals.jsonl` |
 
+## The wake (Codex)
+With the switch `wake` on, `up` wakes an idle interactive Codex session when something arrives for it (`src/gatekeeper/codexwake.py`; the switch is read by `src/gatekeeper/switches.py`, the same way the page server reads its screens'). A round runs on its own thread after each sync round and straight after an accepted person's change or statement. The switch is read at each round, so it can be turned on or off without a restart.
+- **Which sessions.** Only Codex Agents made on this copy (the Agent's id names the copy, so only this laptop's own sessions), with a `Session` whose `reach` is `codex-thread:<id>` and no `Ended` record (`docs/sessions.md`). Claude Code sessions, another copy's sessions and ended sessions are never woken.
+- **What counts as unheard.** A current version that the Agent has not heard and the sorting gives an answer for (`stop`, `warning` or `carry on`; an Agent with no task has none); an overturn of the Agent's own `Decided` or `SaidBack` line that its session's hook has not told (read from the hook's state file in the working folder, `told_overturns`; where that file cannot be read nothing is counted); a talk-box `Message` linked `TO` the Agent, only when the copy's kinds hold that kind with that link (today they do not, so none is read; there is no "heard" for a message yet, so each is counted once through the woken set).
+- **What is run.** `codex queue --thread <id> --message "All-Nighter: something for this session arrived from your team; read it before you go on."`, without `--resume` (only an open Codex picks the message up; an ended thread belongs to the runner of the session that joins, which resumes it itself), by the path `shutil.which("codex")` found when `up` started, in `up`'s own environment (the same `CODEX_HOME` as the user's Codex), with a time limit of 15 seconds and no flag that trusts a folder or bypasses anything. The text carries no facts: they reach the agent through its prompt hook, which runs when the queued message starts a turn (`docs/hooks.md`, "Codex").
+- **Once per record.** One call per agent per round, covering every record it has not heard that was not woken before; each record is then in the woken set, kept in `DIR/wake.json` so a restart wakes nothing twice (the woken set, not the graph, is what stops a repeat: the agent's Heard record only appears when its hook runs). A new record wakes it again.
+- **A failure never stops `up`.** A `codex` that is missing, exits with an error or takes too long is warned about on stderr (`warning: wake: ...`) and noted in `state.json` (`wake.last_error`); the same records are tried again after 30 seconds, and given up on (counted as woken) after 3 failed calls.
+- **Limits.** The wake does not know whether the session is busy: a busy session gets the queued message after its turn, and the hooks have usually told it already. It reaches only a Codex open on this laptop under the same user and `CODEX_HOME` as `up`; it is not a signed or separate channel (the message is an ordinary user message). A person with `wake` off sees no change at all.
+
+Measured with the real `codex` 0.172.0 and the stand-in model, `Evidence/Wake 2026-12-06/codex-standin/` in the vault: see that folder's `RESULTS.md` for the seconds from a signed version to the model's next request carrying it.
+
 ## The state file
 `DIR/state.json` is written after every submit, every change, every sync and at start and stop, by writing a temporary file in the same folder and `os.replace`, so a reader sees the old text or the new, never half.
 ```
@@ -84,6 +96,7 @@ slips_refused the slip files the last rounds refused: [{"file", "in": "shared fo
 waiting      the records the last sync left waiting: [{"copy", "seq", "waits_for": {copy: record number}}] (`docs/sync.md`, the waiting rule); empty when none
 notes        counts of notes taken in, refused and unreadable since start, rising as each note is taken in
 taking_notes true while a pending file is being taken in (the counts above are rising), false otherwise
+wake         {"on": whether the switch `wake` is on, "codex": the path of `codex` found at start or null, "woken": records woken for, "calls": `codex queue` calls made, "last": {"at", "agent", "thread", "records"} of the last success or null, "last_error": the last failure (with its time) or null}
 ```
 A state file with `"up": true` whose process is gone belongs to a run that was killed; check the process id.
 

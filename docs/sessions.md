@@ -24,6 +24,9 @@ The ids are worked out from the Agent (`hooks.session_item_id`, `hooks.ended_ite
 - **The end is quick.** `SessionEnd` makes at most two calls to the gatekeeper, each waiting at most 1 second, so it stays inside the 3 seconds it is installed with (Codex's cap).
 - **Installing it.** `SessionEnd` is a new entry in the shared files. A project whose shared hooks were installed before gets it at the next `start`, which finds the files not current (`start.hooks_in_place` compares every moment's group, timeouts included, with what the code writes now), installs them and prints the commit note again. **Codex users approve it again:** Codex runs a project's hooks only after a person trusts them in `/hooks` (`docs/hooks.md`, "Codex"), and the new `SessionEnd` entry is a new hook. Until it is approved a Codex session has a Session item and never an Ended item.
 
+## The wake
+With the switch `wake` on, the running `up` uses these records to wake an idle Codex session: for each Codex Agent made on its own copy with a `reach` of `codex-thread:<id>` and no `Ended` record that has something unheard, it runs `codex queue --thread <id> --message "..."` once per record (no `--resume`, so an ended or closed thread is never started). What counts, the text, the limits and the state it keeps: `docs/always-on.md`, "The wake (Codex)". Claude Code sessions are not woken by this.
+
 ## The read
 `python -m gatekeeper.sessions DIR` reads the copy's graph through Relate's read-only server (`pagedata.ReadOnlyConnection`). It takes no copy lock and works while `up` runs. One line per session that has a `Session` item and no `Ended` item:
 
