@@ -607,7 +607,7 @@ def test_a_helper_that_changed_nothing_is_not_shown_as_merged(page, kitchen):
     shown = agent_of(page, key)
     assert shown["merge"]["merged"] is False and shown["merge"]["reason"] == "it has nothing new to merge"
     assert [m["merged"] for m in layout.read_jsonl(run.merges) if m["n"] == 2] == [False]
-    # a branch that went in by a merge commit is not taken for an empty one: it is not "contained"
+    # an empty branch is not taken for one that went in by a merge commit: it is not contained
     assert agentroutes._contained(kitchen_kit(kitchen), branch, integration) is False
 
 
@@ -685,3 +685,102 @@ def test_the_stored_token_is_replaced_in_a_parts_done_when_items(page, kitchen, 
     part = next(p for p in answer["plan"]["parts"] if p["id"] == CHOICE_MATCH)
     assert part["done_when"] and "[token]" in part["done_when"]["items"][0]
     assert token not in json.dumps(answer)
+
+
+def test_output_shows_paths_inside_the_helpers_worktree_relative_to_it():
+    tree = "/private/var/folders/x/home/overnight/20261206-043309/worktrees/01-add-a-greeting"
+    lines = stamped(
+        assistant({"type": "tool_use", "id": "t1", "name": "Edit", "input": {"file_path": f"{tree}/tests/test_greeting.py"}}),
+        assistant({"type": "tool_use", "id": "t2", "name": "Bash",
+                   "input": {"command": f"cd {tree} && pytest {tree}/tests -q && cat /etc/hosts {tree}-other/a.py"}}),
+        assistant({"type": "text", "text": f"Wrote {tree}/src/greeting.py and read /usr/lib/x.py."}))
+    out = agentroutes.stream_to_output("claude", lines, worktree=tree)
+    assert [o["text"] for o in out] == [
+        "Edit: tests/test_greeting.py",
+        f"Bash: cd . && pytest tests -q && cat /etc/hosts {tree}-other/a.py",
+        "Wrote src/greeting.py and read /usr/lib/x.py."]
+    # with no worktree given, nothing is changed
+    assert agentroutes.stream_to_output("claude", lines)[0]["text"] == f"Edit: {tree}/tests/test_greeting.py"
+
+
+def test_the_worktree_folder_itself_is_never_deleted_from_the_output():
+    tree = "/private/var/folders/x/home/overnight/20261206-043309/worktrees/01-add-a-greeting"
+    lines = stamped(
+        assistant({"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": f"cd {tree}/ && pytest"}}),
+        assistant({"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": f"rm -rf {tree}/ *"}}),
+        assistant({"type": "text", "text": f"the folder `{tree}/` is clean"}),
+        assistant({"type": "text", "text": f"see {tree}/a.py and {tree}"}))
+    out = agentroutes.stream_to_output("claude", lines, worktree=tree)
+    assert [o["text"] for o in out] == ["Bash: cd ./ && pytest", "Bash: rm -rf ./ *",
+                                        "the folder `./` is clean", "see a.py and ."]
+
+
+def test_the_stale_session_check_is_kept_for_5_seconds(page, monkeypatch):
+    calls = []
+
+    def fake(home, exclude_run=None):
+        calls.append((home, exclude_run))
+        return {"s-gone"}
+
+    monkeypatch.setattr(agentroutes.runner, "stale_sessions", fake)
+    assert page.get("/api/agents")[0] == 200  # makes the server's kept reads
+    page.server.agents_state.cache.clear()
+    del calls[:]
+    assert page.get("/api/agents")[0] == 200
+    assert page.get("/api/agents")[0] == 200
+    assert len(calls) == 1
+    page.server.agents_state.cache.clear()
+    assert page.get("/api/agents")[0] == 200
+    assert len(calls) == 2
+
+
+def test_a_result_that_repeats_the_last_text_line_is_left_out():
+    done = "done. Wrote the part's module and its tests."
+    lines = stamped(assistant({"type": "text", "text": done}),
+                    json.dumps({"type": "result", "subtype": "success", "result": f"  {done}\n"}))
+    assert [(o["kind"], o["text"]) for o in agentroutes.stream_to_output("claude", lines)] == [("text", done)]
+    other = stamped(assistant({"type": "text", "text": done}),
+                    json.dumps({"type": "result", "subtype": "success", "result": "All done."}))
+    assert [o["kind"] for o in agentroutes.stream_to_output("claude", other)] == ["text", "result"]
+
+
+def test_the_start_answer_leaves_out_the_folder_and_the_command_lines(page, kitchen):
+    code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6",
+                                                      "test": None, "codex": False, "helpers": 1})
+    assert code == 200, answer
+    wait_ended(page, None, "the helper and the run to end")
+    run = run_paths(kitchen, answer["run"])
+    wait_for(lambda: not procs.alive(json.loads(run.run_json.read_text()).get("runner_pid")), "the runner to exit")
+    lines = answer["lines"]
+    assert lines and "starts now" in lines[0], lines
+    for gone in ("The run's folder:", "See how it stands:", "Stop it:", "Read the morning summary:"):
+        assert not any(line.startswith(gone) for line in lines), lines
+    assert any(line.startswith("No test command was given") for line in lines), lines
+
+
+def test_a_part_of_an_ended_run_is_not_taken_by_a_helper_that_left_no_ended_record(page, kitchen, monkeypatch):
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
+    record = json.loads(run.helper(1).record.read_text())
+    record.update(session="gone-session", ended_at=None, end_reason=None)
+    if not isinstance(record.get("pid"), int):
+        record["pid"] = 2 ** 30
+    run.helper(1).record.write_text(json.dumps(record))
+    wait_for(lambda: not procs.any_left(record["pid"]), "the helper's process group to be gone")
+    real = agentroutes.plan.read_plan
+
+    def taken_by(session):
+        def read(copy, idea=None):
+            found = real(copy, idea)
+            found["parts"] = [{**p, "taken_by": {"session": session, "agent": "a", "program": "claude"}
+                               if p["id"] == CHOICE_MATCH else None} for p in found["parts"]]
+            return found
+        return read
+    monkeypatch.setattr(agentroutes.plan, "read_plan", taken_by("gone-session"))
+    page.server.agents_state.cache.clear()
+    parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
+    assert parts[CHOICE_MATCH]["can_start"] is True and parts[CHOICE_MATCH]["why_not"] is None
+    # a session that is not one of this kit's gone helpers still takes it
+    monkeypatch.setattr(agentroutes.plan, "read_plan", taken_by("someone-else"))
+    page.server.agents_state.cache.clear()
+    parts = {p["id"]: p for p in page.get("/api/agents")[1]["plan"]["parts"]}
+    assert parts[CHOICE_MATCH]["why_not"] == "taken: a session that is still running works on it"

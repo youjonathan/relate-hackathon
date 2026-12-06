@@ -368,6 +368,37 @@ def _detach(root: Path) -> int:
 
 # ---- the night -----------------------------------------------------------------------------
 
+def stale_sessions(home: Path, exclude_run: Path | None = None) -> set[str]:
+    """Session ids of the helpers recorded under `home` (outside the run folder `exclude_run`) whose process
+    groups are gone, so a run that stopped them without an Ended record never keeps a part taken. `ps` is read
+    once for all the records."""
+    out: set[str] = set()
+    try:
+        found = sorted((Path(home) / "overnight").glob("*/helpers/*/record.json"))
+    except OSError:
+        return out
+    records = []
+    for path in found:
+        if exclude_run is not None and exclude_run in path.parents:
+            continue
+        record = read_json(path)
+        if isinstance(record, dict) and record.get("session"):
+            records.append(record)
+    if not records:
+        return out
+    listing = subprocess.run(["ps", "-ax", "-o", "pgid=,stat="], capture_output=True, text=True).stdout.splitlines()
+    live = set()
+    for line in listing:
+        parts = line.split()
+        if len(parts) == 2 and not parts[1].startswith("Z"):
+            live.add(parts[0])
+    for record in records:
+        pid = record.get("pid")
+        if not isinstance(pid, int) or str(pid) not in live:
+            out.add(record["session"])
+    return out
+
+
 class Night:
     """One run's state in the runner's process (or, for `start_one`, in the caller's)."""
 
@@ -396,21 +427,7 @@ class Night:
     def _stale_sessions(self) -> set[str]:
         """Session ids of helpers in earlier runs whose process groups are gone: the run that stopped them may
         never have written an Ended record, and the plan would show their parts as taken for good."""
-        out: set[str] = set()
-        try:
-            found = sorted((self.kit.home / "overnight").glob("*/helpers/*/record.json"))
-        except OSError:
-            return out
-        for path in found:
-            if self.run.root in path.parents:
-                continue
-            record = read_json(path)
-            if not isinstance(record, dict) or not record.get("session"):
-                continue
-            pid = record.get("pid")
-            if not isinstance(pid, int) or not procs.any_left(pid):
-                out.add(record["session"])
-        return out
+        return stale_sessions(self.kit.home, self.run.root)
 
     # -- run.json
 
