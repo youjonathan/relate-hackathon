@@ -1,6 +1,6 @@
 // The chat's turns (switch `talk`): App.talkChat(el, conversation, feed, onReply) draws one conversation of
 // GET /api/talk/chat (feed[conversation].messages, oldest first) into el, then, in Team, the choice log line.
-// An agent's message is a bubble on the left under a small "A" mark (shown once for a run of agent messages); the
+// An agent's message is a bubble on the left under a small "A" mark (shown once, beside the first agent message of the conversation); the
 // person's own message and another person's are bubbles on the right (another person's with their name above).
 // A reply button is a pill under its bubble: a tap calls onReply(messageId, buttonId, editedText), the pills go away and
 // the tapped label shows at once as the person's own bubble; when the call fails (it rejects, or answers
@@ -84,11 +84,11 @@
   function draw(S) {
     var el = S.el, conv = S.feed && S.feed[S.conversation];
     var msgs = (conv && conv.messages) || [];
-    var prev = '', html = '';
+    var marked = false, html = '';
     msgs.forEach(function (m, n) {
-      var kind = m.from === 'agent' ? 'agent' : 'other';
-      html += message(S, S.conversation, m, n, kind === 'agent' && prev !== 'agent');
-      prev = kind;
+      var first = m.from === 'agent' && !marked;   // the mark sits only beside the conversation's first agent message
+      if (first) marked = true;
+      html += message(S, S.conversation, m, n, first);
     });
     var near = !(el.scrollHeight > 0) || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     el.innerHTML = '<div class="tc" data-tc-conv="' + esc(S.conversation) + '">' + html +

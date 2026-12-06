@@ -87,9 +87,9 @@ def test_my_message_is_on_the_right_and_another_persons_has_a_name_above():
     assert html.count('class="tc-mark"') == 1          # only the agent's has the mark
 
 
-def test_a_new_run_of_agent_messages_after_a_person_gets_its_mark_again():
+def test_the_mark_shows_only_beside_the_first_agent_message_not_after_a_persons_turn():
     html, _, _ = draw(feed(msg("a", "One."), msg("b", "Two."), msg("c", "Mine", "me"), msg("d", "Three.")))
-    assert html.count('class="tc-mark"') == 2 and html.count("tc-mark tc-gap") == 1
+    assert html.count('class="tc-mark"') == 1 and html.count("tc-mark tc-gap") == 2
 
 
 def test_to_and_note_and_rests_on_fold():
