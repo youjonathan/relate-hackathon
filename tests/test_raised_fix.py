@@ -93,3 +93,75 @@ def test_a_raise_with_the_gatekeeper_gone_queues_nothing(world):
         questionhooks.record_raise(gate, world.laptop, "laptop", "agent-laptop-x", "said-x", V2, ["A way"], None,
                                    "The gatekeeper is not running")
     assert not (world.laptop / "pending.jsonl").exists()
+
+
+# ---- finding 3: `up` answers `raise`, the hook starts no read-only server for it -------------------
+
+from test_hooks import HOOK_ALLOW, SESSION, start  # noqa: E402
+from test_raised_hooks import RAISE_LINES, make_world  # noqa: E402
+
+
+def ask_up(up, world):
+    return up.call({"op": "unheard", "agent": agent_id(world), "person": None, "all": False})
+
+
+def test_up_answers_raise_true_with_the_switch_on_the_kinds_and_the_slip(world, ups, monkeypatch):
+    import test_always_on
+    monkeypatch.setitem(test_always_on.ENV, "RELATE_SWITCHES_ON", "questions")
+    up = start(world, ups)
+    assert ask_up(up, world)["raise"] is True
+
+
+def test_up_gives_no_raise_with_the_switch_off(world, ups, monkeypatch):
+    import test_always_on
+    monkeypatch.delitem(test_always_on.ENV, "RELATE_SWITCHES_ON", raising=False)
+    up = start(world, ups)
+    assert not ask_up(up, world).get("raise")
+
+
+def test_up_gives_no_raise_where_the_slip_lacks_the_raise_lines(tmp_path, ups, monkeypatch):
+    import test_always_on
+    monkeypatch.setitem(test_always_on.ENV, "RELATE_SWITCHES_ON", "questions")
+    w = make_world(tmp_path, [a for a in HOOK_ALLOW if a not in RAISE_LINES])
+    try:
+        up = start(w, ups)
+        assert not ask_up(up, w).get("raise")
+    finally:
+        w.close_all()
+
+
+def test_the_sentence_comes_from_up_alone_and_an_up_with_no_raise_tells_none(monkeypatch):
+    from gatekeeper import questionhooks
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    assert questionhooks.clash_sentence({"raise": True}) == questionhooks.CLASH_SENTENCE
+    assert questionhooks.clash_sentence({"versions": {}}) is None       # an `up` that predates the field
+    assert questionhooks.clash_sentence({"raise": False}) is None
+    assert not hasattr(questionhooks, "can_raise") and not hasattr(questionhooks, "RAISE_CACHE")
+
+
+def test_telling_the_sentence_never_starts_a_read_only_server(world, ups, monkeypatch):
+    """The hook is a real subprocess; a `sitecustomize` makes every read-only start fail loudly and write a mark."""
+    import os, subprocess, sys
+    from test_always_on import ENV
+    from test_hooks import hook
+    import test_always_on
+    monkeypatch.setitem(test_always_on.ENV, "RELATE_SWITCHES_ON", "questions")
+    up = start(world, ups)
+    from test_changes import first
+    from test_hooks import sign
+    sign(world, up, first())
+    hooks_dir = world.laptop.parent / "shim"
+    hooks_dir.mkdir()
+    mark = hooks_dir / "mark"
+    (hooks_dir / "sitecustomize.py").write_text(
+        "import gatekeeper.pagedata as p\n"
+        f"_o = p.ReadOnlyConnection.__init__\n"
+        f"def _w(self, *a, **k):\n    open({str(mark)!r}, 'a').write('x')\n    return _o(self, *a, **k)\n"
+        "p.ReadOnlyConnection.__init__ = _w\n")
+    env = {"RELATE_SWITCHES_ON": "questions", "PYTHONPATH": f"{hooks_dir}{os.pathsep}{ENV['PYTHONPATH']}"}
+    out, code, err = hook(world, "SessionStart", "tell", extra={"source": "startup"}, env=env)
+    assert code == 0, err
+    from test_hooks import context
+    from gatekeeper import questionhooks
+    assert questionhooks.CLASH_SENTENCE in context(out)
+    assert not mark.exists(), "the hook started Relate's read-only server"

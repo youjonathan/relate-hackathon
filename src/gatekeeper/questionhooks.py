@@ -464,7 +464,6 @@ def check_option(gate, copy_dir, option_id: str, session: str) -> None:
 
 OPTIONS_MAX = 3  # the most ways a raise names
 OPTION_MAX = 80  # the most characters of one way
-RAISE_CACHE = 30  # seconds the answer to "may this copy raise" is kept in a session's state
 CLASH_SENTENCE = ('If this change clashes with this helper\'s work, run the same command with --clash and up to '
                   'three --option "a way the team could go" added: that marks it for a person to ask the team '
                   'and changes nothing in the plan.')
@@ -551,27 +550,21 @@ def check_raise(copy_dir, work: bool) -> None:
         raise RaiseError("a clash cannot be raised here, so no line was recorded: this copy lacks " + "; ".join(lacking))
 
 
-def can_raise(copy_dir, st=None) -> bool:
-    """Whether a helper may be told about `--clash`: the switch is on and the copy and slip take a raise.
-    The answer is kept in the session's state for `RAISE_CACHE` seconds (a read of the graph starts a server)."""
-    if not on():
+def may_raise(kinds, slip) -> bool:
+    """Whether a helper may be told about `--clash`, from the copy's kinds and the helper's current slip, as
+    `hooks.may_say_back` is: the `questions` switch is on, the kinds have `Raised` with `RAISES` to a SaidBack,
+    and the slip grants `add Raised (options, at)` and `link Raised RAISES SaidBack`. `up` answers it as `raise`."""
+    if not on() or slip is None or "Raised" not in kinds.fields or ("Raised", "SaidBack") not in kinds.links.get("RAISES", ()):
         return False
-    now = time.time()
-    kept = st.data.get("raise_ok") if st is not None else None
-    if isinstance(kept, dict) and now - kept.get("at", 0) < RAISE_CACHE and kept.get("copy") == str(copy_dir):
-        return bool(kept.get("ok"))
-    try:
-        ok = not missing_for_raise(copy_dir, False)
-    except Exception:
-        ok = False
-    if st is not None:
-        st.data["raise_ok"] = {"ok": ok, "at": now, "copy": str(copy_dir)}
-    return ok
+    adds = any(g.verb == "add" and g.kind == "Raised" and {"options", "at"} <= set(g.fields) for g in slip.grants)
+    return adds and any(g.verb == "link" and (g.from_kind, g.link, g.to_kind) == ("Raised", "RAISES", "SaidBack")
+                        for g in slip.grants)
 
 
-def clash_sentence(copy_dir, st=None) -> str | None:
-    """The one sentence a helper is told after the say-back command, or None."""
-    return CLASH_SENTENCE if can_raise(copy_dir, st) else None
+def clash_sentence(view) -> str | None:
+    """The one sentence a helper is told after the say-back command, or None: `view` is the read `up` answered, whose
+    `raise` is true when the copy and slip take a raise (an `up` that gave no `raise` tells nothing)."""
+    return CLASH_SENTENCE if on() and isinstance(view, dict) and view.get("raise") is True else None
 
 
 def session_work(folder, session: str, st=None) -> str | None:

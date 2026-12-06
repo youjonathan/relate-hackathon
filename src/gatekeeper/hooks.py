@@ -707,7 +707,8 @@ class Run:
             return None
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
-                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)
+                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None,
+                    **({"raise": answer["raise"]} if isinstance(answer.get("raise"), bool) else {}))
         ag["view"] = view
         return view
 
@@ -798,7 +799,7 @@ class Run:
             tell_command = self.says_back(view) and not stop_mode_stopped
             if tell_command and clash is None:  # one sentence on `--clash`, where the switch is on and the copy and slip take it
                 from . import questionhooks
-                clash = questionhooks.clash_sentence(self.copy, self.st) or ""
+                clash = questionhooks.clash_sentence(view) or ""
             facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex,
                                   None if stop_mode_stopped else self.copy, clash or None)
             if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or parts):
