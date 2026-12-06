@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, handout, hooks, research, talk, talklookback, talkrecords
+from . import assistant, client, decided, handout, hooks, research, talk, talklookback, talkrecords
 from .appwrites import STOPPED, WriteError
 from .pagedata import PageDataError
 
@@ -32,6 +32,7 @@ CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 BROKEN = "The question holds a character that cannot be kept."
 OFFER_USED = "this turn has no handout offer that is still open"
 NO_MESSAGE_OFFER = "this turn has no message offer that is still open"
+DECIDED_FAILED = "All-Nighter's choice could not be written down."
 BAD_WORDS = "the words must be 1 to {} characters, with no character that cannot be kept"
 
 
@@ -111,6 +112,9 @@ class TalkWrites:
                 "offer": None if rec.get("handout") else rec.get("offer"), "handout": rec.get("handout"),
                 "message_offer": None if message else rec.get("message_offer"), "message": message,
                 "offers_held_back": bool(rec.get("offers_held_back")),
+                "team_call": rec.get("team_call") if rec.get("status") == "ready" else None,
+                "decided": rec.get("decided") if rec.get("status") == "ready" else None,
+                "decided_problem": str(rec.get("decided_problem") or "") if rec.get("status") == "ready" else "",
                 "kind": rec.get("kind", "asked"), "for": rec.get("for", []),
                 "version": rec.get("version", ""), "shared": shared, "shared_reason": reason,
                 "mine": rec.get("by") == self.person}
@@ -290,6 +294,9 @@ class TalkWrites:
             offers.update(parts=sorted(ctx["parts"]), laptops=ctx["laptops"])
         if ctx and ctx["message_kinds"] and not first:
             offers.update(agents=sorted(ctx["agents"]))
+        if not first:
+            offers.update(questions=talk.questions_allowed(research._kinds_in_force(self.root)),
+                          idea=self._idea_id())
         offers = offers or None
         raw, facts, looked = talk.ask_looking_back(asked, facts, state, first, offers, lookback)
         checked = talk.validate_answer(raw, facts, state, asked, first, offers, looked)
@@ -301,7 +308,10 @@ class TalkWrites:
                 "sentences": turn["sentences"],
                 "rests_on": [{**r, "read": by_id[fid]["read"]} for r, fid in zip(turn["rests_on"], order)],
                 "drafted": turn["drafted"], "draft": None, "draft_problem": checked["draft_problem"],
-                "offers_held_back": checked["offers_held_back"], "version": version, "shared": False, "shared_reason": ""}
+                "offers_held_back": checked["offers_held_back"], "version": version, "shared": False, "shared_reason": "",
+                "team_call": checked["team_call"], "decided": None, "decided_problem": ""}
+        if checked["decided"] is not None:
+            done["decided"], done["decided_problem"] = self._write_decided(checked["decided"])
         if checked["offer"] is not None:
             o = checked["offer"]
             line = (f"Hand “{ctx['parts'][o['part']]}” to {o['laptop']}'s laptop." if o["laptop"]
@@ -327,6 +337,27 @@ class TalkWrites:
             print(f"talk turn {rec['id']} could not be recorded: {type(e).__name__}", flush=True)
             done["shared_reason"] = "The turn could not be recorded."
         return done
+
+    def _idea_id(self) -> str:
+        """The id of the idea whose current version the plan is now ("" when there is none or no id)."""
+        try:
+            now = talk._current(self.data.changes()["changes"])
+        except PageDataError:
+            return ""
+        return str((now[0].get("idea_id") if now else "") or "")
+
+    def _write_decided(self, kept: dict) -> tuple:
+        """`(decided, problem)`: the line the talk box decided, written in the choice log as its own Agent with
+        no click, as `{"chose", "why", "line"}` and ""; or None and one plain line when it could not be."""
+        try:
+            agent = decided.talkbox_agent(self.root)
+            line = decided.record(self.root, agent, kept["chose"], kept["why"])
+        except decided.DecidedError as e:
+            return None, str(e)
+        except Exception as e:
+            print(f"talk box choice could not be written: {type(e).__name__}", flush=True)
+            return None, DECIDED_FAILED
+        return {"chose": kept["chose"], "why": kept["why"], "line": line}, ""
 
     def _audience(self, rec: dict, checked: dict, done: dict, ctx) -> list[str]:
         """Who the turn is for (`talk.audience`): the program's rule, never the model's."""
