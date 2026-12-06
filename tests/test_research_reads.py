@@ -466,7 +466,7 @@ def test_a_based_on_that_is_not_a_note_or_names_one_twice_is_refused_before_a_pa
 
 def test_the_switch_file_has_research_off_and_the_page_server_serves_it_read_only(tmp_path, monkeypatch):
     from gatekeeper import pageserver, switches as switch_file
-    assert json.loads(pageserver.SWITCHES_FILE.read_text()) == {"research": False, "queue": False, "decided": False, "questions": False}
+    assert json.loads(pageserver.SWITCHES_FILE.read_text()) == {"research": False, "queue": False, "decided": False, "talk": False, "questions": False}
     assert "/api/switches" in pageserver.ADDRESSES
     monkeypatch.delenv(pageserver.SWITCHES_ENV, raising=False)
     assert pageserver.switches() == {"research": False, "queue": False, "decided": False, "questions": False}
