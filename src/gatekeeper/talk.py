@@ -437,7 +437,8 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     """The checked answer, or TalkError with one plain line naming the first problem.
 
     `{"answered": bool, "sentences": [{"text", "facts": [ids]}], "change": dict or None, "plan": dict or None,
-    "offer": {"part", "laptop"} or None, "message": ..., "offers_held_back": bool, "draft_problem": str}`. `first` (true when `state` is None unless told otherwise) says there is no plan:
+    "offer": {"part", "laptop"} or None, "message": ..., "offers_held_back": bool, "draft_problem": str,
+    "team_call": {"class", "label", "ask"} or None, "decided": {"chose", "why"} or None}`. `first` (true when `state` is None unless told otherwise) says there is no plan:
     the fields are then `wants_plan` and `plan` in place of `wants_change` and `change`, and a plan that the
     rules of `check_plan` refuse is not kept either.
     A wrong shape fails whole. `answered` false: the sentences are dropped and no change is drafted.
@@ -453,7 +454,12 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     offer and the message are both None whatever the sentences cite, and the answer stands.
     `offers_held_back` is true only then, and only when the answer asked for an offer or a message that would
     otherwise have been kept (false on every other path). A change's quotes may be found in the TalkTurn lines (looked back
-    or among the last turns) the answer cites as well as in the question."""
+    or among the last turns) the answer cites as well as in the question.
+    Every answer that is not a first plan also holds `team_call` and `decided` (see `schema_for`). `team_call`
+    is kept when `is` is true and `class` is on the team's list (`_team_call`), with its `ask` only when
+    `offers["questions"]` is true and the title and options pass (`_ask`; `offers["idea"]` is the idea id it
+    carries). `decided` is kept only by `_decided`'s rules and only when the answer drafts no change and keeps no
+    offer or message; both may be kept, and an answer that says the plan does not answer may hold them."""
     first = state is None if first is None else first
     wish = "wants_plan" if first else "wants_change"
     want = {"answered", "sentences", wish} | ({"plan"} if first else {"change"} if state is not None else set())
