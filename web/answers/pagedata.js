@@ -279,6 +279,12 @@
 
   // PageData._listed: {Agent id: the name of the Person who listed it}; empty when the copy's kinds have no
   // LISTED_BY link
+  // pagedata.cannot_hear: the program has no hooks (not in hooks.PROGRAMS) or a person listed the helper; no program keeps the usual waiting
+  var HOOK_PROGRAMS = ['claude-code', 'codex'];
+  function cannotHear(tool, listed) {
+    return !!listed || (!!tool && HOOK_PROGRAMS.indexOf(tool) < 0);
+  }
+
   function listedBy(ctx) {
     var out = new Map();
     if (!has(ctx.kinds.links, 'LISTED_BY')) return out;
@@ -465,7 +471,8 @@
       throw e;
     }
     var helpers = res.agents.map(helperAnswer);
-    var said = saidBack(ctx), over = overturned(ctx);
+    var said = saidBack(ctx), over = overturned(ctx), listedIds = listedBy(ctx);
+    var cannot = helpers.filter(function (h) { return cannotHear(h.tool, listedIds.has(h.id)); }).length;
     helpers.forEach(function (h) {
       var s = saidOf(said, h.id, versionId);
       h.said = s[0];
@@ -479,8 +486,8 @@
       dropped: res.dropped.map(function (d) { return { id: d.id, title: d.title }; }),
       helpers: helpers, opening: openings(ctx, res),
       coverage: c.sorted + ' of ' + c.with_work + ' helpers with work sorted; ' + c.heard + ' of ' + c.with_work +
-        ' have heard ' + versionId,
-      counts: c
+        ' have heard ' + versionId + (cannot ? '; ' + cannot + ' cannot hear' : ''),
+      counts: Object.assign({}, c, { cannot_hear: cannot })
     };
   }
 
@@ -720,6 +727,8 @@
     var counts = current.map(function (v, i) {
       return out.filter(function (h) { return h.heard[i].heard; }).length + ' of ' + out.length + ' have heard ' + v;
     }).join(', ');
+    var cannotN = out.filter(function (h) { return cannotHear(h.tool, h.listed_by !== null); }).length;
+    if (cannotN) counts += '; ' + cannotN + ' cannot hear';
     return {
       helpers: out,
       last_seen_note: 'Last seen covers only work taken and changes heard; the files a hook records as changed and ' +

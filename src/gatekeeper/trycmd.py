@@ -20,7 +20,8 @@ from pathlib import Path
 import relate
 
 from . import demostate, eventstate, researchstate, saidback, session, sorting
-from .pagedata import load_kinds_file
+from .name import DISPLAY_NAME
+from .pagedata import cannot_hear, load_kinds_file
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -97,6 +98,8 @@ def _why(a: dict) -> str:
         ways.append(f"its work changed {short(file)}, which work for the dropped {shown} also changed")
     return "; ".join(dict.fromkeys(ways))
 
+
+PROGRAM_NAMES = {"opencode": "OpenCode"}  # the screens' words for the programs that have no hooks
 
 LATE_SECONDS = 30  # heard this long or longer after the version was signed counts as late
 
@@ -196,13 +199,18 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     unsorted = [a for a in agents if not a["answer"]]
     if unsorted:
         out += ["", "NOT SORTED (their work serves no part at all): " + ", ".join(a["name"] for a in unsorted)]
-    late = [a for a in agents if not a["heard"]]
+    bare = [a for a in agents if not a["heard"] and cannot_hear(a["tool"])]
+    late = [a for a in agents if not a["heard"] and not cannot_hear(a["tool"])]
     out += ["", f"NOT HEARD {label}: {len(late)} of {len(agents)} helpers"]
     for a in late:
         out.append(f"  {a['name']}")
     if not late:
         out.append("  nobody")
     out += _query(sorting.HEARD, v["id"])
+    if bare:   # a helper whose program has no hooks (or that a person listed) never hears: it is not waiting
+        out += ["", f"CANNOT HEAR {label}: {len(bare)} of {len(agents)} helpers"]
+        for a in bare:
+            out.append(f"  {a['name']}: {DISPLAY_NAME} has no hooks for {PROGRAM_NAMES.get(a['tool'], a['tool'])}, so it cannot hear.")
     gaps = [(a, _seconds_after(v.get("at"), a["heard_at"])) for a in agents if a["heard"]]
     slow = [(a, g) for a, g in gaps if g is not None and g >= LATE_SECONDS]
     out += ["", f"HEARD LATE {label}: {len(slow)} of {len(agents)} helpers"]
@@ -214,7 +222,8 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
         out += _query(SAID_BACK, v["id"])
     c = res["coverage"]
     out += ["", f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
-                f"{c['heard']} of {c['with_work']} have heard {label}"]
+                f"{c['heard']} of {c['with_work']} have heard {label}"
+                + (f"; {len(bare)} cannot hear" if bare else "")]
     return out
 
 

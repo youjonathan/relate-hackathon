@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import changes as changes_mod
+from . import hooks
 from . import labels as labels_mod
 from . import demostate, eventstate, queuestate, researchstate, saidback
 from . import sorting
@@ -83,6 +84,17 @@ def clean_said(line) -> str | None:
     if not isinstance(line, str):
         return None
     return saidback.shown(line)
+
+
+
+def cannot_hear(tool, listed=False) -> bool:
+    """A helper that cannot hear: its program has no hooks (not in `hooks.PROGRAMS`) or a person listed it
+    (`docs/listed-helpers.md`). A helper with no program keeps the usual waiting."""
+    return bool(listed) or (bool(tool) and tool not in hooks.PROGRAMS)
+
+
+def cannot_hear_words(n: int) -> str:
+    return f"{n} cannot hear" if n else ""
 
 
 class PageDataError(Exception):
@@ -654,7 +666,8 @@ class PageData:
                 return self._replaced(version_id)
             raise NotFound(f"no change with the id {version_id!r}") from None
         helpers = [self._helper_answer(a) for a in res["agents"]]
-        said, overturned = self._said_back(), self._overturned()
+        said, overturned, listed = self._said_back(), self._overturned(), self._listed()
+        cannot = sum(1 for h in helpers if cannot_hear(h["tool"], h["id"] in listed))
         for h in helpers:
             h["said"], h["said_at"], h["said_id"] = said.get((h["id"], version_id), (None, None, None))
             h["said_overturned"] = overturned.get(h["said_id"])
@@ -665,8 +678,9 @@ class PageData:
             "dropped": [{"id": d["id"], "title": d["title"]} for d in res["dropped"]],
             "helpers": helpers, "opening": self._openings(res, entries),
             "coverage": f"{c['sorted']} of {c['with_work']} helpers with work sorted; "
-                        f"{c['heard']} of {c['with_work']} have heard {version_id}",
-            "counts": c}
+                        f"{c['heard']} of {c['with_work']} have heard {version_id}"
+                        + (f"; {cannot_hear_words(cannot)}" if cannot else ""),
+            "counts": {**c, "cannot_hear": cannot}}
 
     def _openings(self, res: dict, entries: list[dict]) -> dict[str, str | None]:
         """{Agent id: the first line that helper hears for this version} for every helper, with the hooks'
@@ -792,6 +806,9 @@ class PageData:
         counts = ", ".join(
             f"{sum(1 for h in out if h['heard'][i]['heard'])} of {len(out)} have heard {v}"
             for i, v in enumerate(current))
+        cannot = sum(1 for h in out if cannot_hear(h["tool"], h["listed_by"] is not None))
+        if cannot:
+            counts += f"; {cannot_hear_words(cannot)}"
         return {"helpers": out,
                 "last_seen_note": "Last seen covers only work taken and changes heard; the files a hook "
                                   "records as changed and other steps are not counted, so a helper may be working without showing it here.",

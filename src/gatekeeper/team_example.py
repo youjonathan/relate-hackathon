@@ -29,6 +29,10 @@ AGENTS = [
     ("maya-opencode", "maya-opencode", "opencode", "maya"),
 ]
 
+# the helpers a person listed because their program has no hooks (`docs/listed-helpers.md`): agent id -> the person
+# who listed it; such a helper has no WORKS_FOR link, no Heard and no file its work changed
+LISTED = {"maya-opencode": "maya"}
+
 # (item id, title)
 CHOICES = [
     ("google-sign-in", "Google sign-in"),
@@ -57,7 +61,7 @@ WORK = [
     ("work-google-sign-in", "Google sign-in", "theo-codex-1", "google-sign-in", ["signin.py", "app.py"]),
     ("work-shift-matching", "Shift tables", "theo-codex-2", "shift-matching", ["tables.py"]),
     ("work-dashboard", "Dashboard", "priya-claude-2", "dashboard", ["dashboard.py", "app.py"]),
-    ("work-reminders", "Reminders", "maya-opencode", "reminders", ["remind.py"]),
+    ("work-reminders", "Reminders", "maya-opencode", "reminders", []),
 ]
 
 
@@ -93,7 +97,7 @@ def example_actions() -> list[dict]:
     a.append(_link("NEEDS", "reminders", "google-sign-in"))
     for aid, name, tool, person in AGENTS:
         a.append(_item("Agent", aid, name=name, tool=tool))
-        a.append(_link("WORKS_FOR", aid, person))
+        a.append(_link("LISTED_BY" if aid in LISTED else "WORKS_FOR", aid, person))
     paths: list[str] = []
     for wid, title, agent, choice, files in WORK:
         a.append(_item("Work", wid, title=title))
@@ -105,7 +109,7 @@ def example_actions() -> list[dict]:
                 a.append(_item("File", _file_id(path), path=path))
             a.append(_link("CHANGED", wid, _file_id(path)))
     for aid, *_ in AGENTS:
-        if aid == "maya-opencode":  # OpenCode has no hooks here, so it never hears a version
+        if aid in LISTED:  # a listed helper has no hooks, so it never hears a version
             continue
         a.append(_item("Heard", f"heard-{aid}-1"))
         a.append(_link("OF", f"heard-{aid}-1", VERSION_1))

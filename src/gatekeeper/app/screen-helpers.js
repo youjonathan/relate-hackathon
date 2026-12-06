@@ -68,6 +68,11 @@
 
   function helperList(ctx) { return (ctx.helpers && ctx.helpers.helpers) || []; }
 
+  function listedAtOf(h) {   // the time of the listing: the time its one task was taken
+    var ws = h.works || [];
+    return ws.length && typeof ws[0].at === 'string' ? ws[0].at : null;
+  }
+
   function tasks(h) {
     return (h.works || []).map(function (w) { return w.title; }).filter(Boolean).join(', ');
   }
@@ -108,8 +113,8 @@
       var gone = sort.json.dropped.map(function (d) { return d.title; }).filter(Boolean);
       sub += gone.length ? ' dropped ' + listOf(gone) + '.' : ' drops no part.';
     } else sub += '.';
-    var bare = U.noHooksLead(rows.filter(noHooksRow).map(function (r) { return r.tool; }));
-    if (rows.length) sub += ' ' + (heard === rows.length ? 'Every AI helper has heard it.' : heard + ' of ' + rows.length + ' AI helpers have heard it.') + (bare ? ' ' + bare : '');
+    var bare = U.noHooksLead(rows.filter(noHooksRow).map(function (r) { return r.tool; })), waits = U.notHeardWords(rows);
+    if (rows.length) sub += ' ' + (heard === rows.length ? 'Every AI helper has heard it.' : heard + ' of ' + rows.length + ' AI helpers have heard it.') + (waits ? ' ' + waits : '') + (bare ? ' ' + bare : '');
     return '<div class="hp-lead"><div class="hp-q">' + (ver.sentence ? '“' + esc(ver.sentence) + '”' : '') + '</div><div class="hp-sub">' + esc(sub) + '</div></div>';
   }
 
@@ -153,7 +158,8 @@
       encodeURIComponent(h.id) + '"><span class="nm">' + U.avatar(U.helperLetter(h)) +
       '<span class="hp-name" title="' + esc(h.name) + '">' + esc(h.name) + '</span>' +
       (U.isMine(h) ? '<span class="mine">yours</span>' : '') +
-      '<span class="hp-prog">' + esc(U.programName(h.tool)) + '</span></span>' +
+      '<span class="hp-prog">' + esc(U.programName(h.tool)) + '</span>' +
+      (h.listed_by ? '<span class="hp-prog hp-listed">' + esc('Listed by ' + h.listed_by) + '</span>' : '') + '</span>' +
       '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
       '<span class="hp-told' + (late ? ' pending' : '') + '">' + (row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
       (said ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
@@ -198,6 +204,7 @@
       out += '<div class="pr"><span class="k">Program</span><span class="v">' + esc(U.programName(h.tool)) +
         (h.laptop ? ', on ' + esc(h.laptop) : '') + '</span></div>';
     }
+    if (h.listed_by) out += '<div class="pr"><span class="k">Listed</span><span class="v">' + esc('Listed by ' + h.listed_by) + '</span></div>';
     var task = tasks(h);
     if (task) out += '<div class="pr"><span class="k">Task</span><span class="v">' + esc(task) + '</span></div>';
     out += '<div class="pr"><span class="k">Last change</span><span class="v">' +
@@ -220,11 +227,14 @@
     }
     if (ver && row) {
       var tl = '', seen = h.last_seen && ms(h.last_seen), at = ms(ver.at);
-      if (seen != null && at != null && seen < at) {
+      if (h.listed_by) {   // a listed helper writes no steps: its first line is the listing
+        var listedAt = listedAtOf(h);
+        tl += '<div class="tl"><span class="t">' + (listedAt ? clockTime(listedAt) : '') + '</span><span>' + esc('Listed by ' + h.listed_by + '.') + '</span></div>';
+      } else if (seen != null && at != null && seen < at) {
         tl += '<div class="tl"><span class="t">' + clockTime(h.last_seen) + '</span><span>Last reported step</span></div>';
       }
       tl += '<div class="tl"><span class="t">' + clockTime(ver.at) + '</span><span>The change was confirmed.' +
-        (wait ? ' It has not heard.' : '') + '</span></div>';
+        (bare ? ' It cannot hear.' : wait ? ' It has not heard.' : '') + '</span></div>';
       if (!wait && row.path && row.path.heard_at) {
         tl += '<div class="tl"><span class="t">' + clockTime(row.path.heard_at) + '</span><span>It heard.</span></div>';
       }

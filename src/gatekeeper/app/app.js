@@ -188,6 +188,10 @@
     var list = seen.length === 1 ? seen[0] : seen.slice(0, -1).join(', ') + ' or ' + seen[seen.length - 1];
     return tools.length + ' cannot hear: ' + appName() + ' has no hooks for ' + list + '.';
   }
+  function notHeardWords(rows) {   // "1 has not heard yet." for the helpers that wait (not those that cannot hear); '' when none
+    var n = rows.filter(function (r) { return r.kind === 'soon' || r.kind === 'late'; }).length;
+    return n ? n + (n === 1 ? ' has' : ' have') + ' not heard yet.' : '';
+  }
   function noHooksPill() { return '<span class="pill soon"><span class="dot hollow"></span>Cannot hear</span>'; }
 
   function toolOf(id) {
@@ -854,7 +858,7 @@
     overturns: overturns,
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
-      noHooks: noHooks, noHooksLine: noHooksLine, noHooksLead: noHooksLead, noHooksPill: noHooksPill,
+      noHooks: noHooks, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,

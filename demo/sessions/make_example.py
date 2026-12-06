@@ -698,10 +698,18 @@ def build(work: Path, target: Path) -> Path:
                 s.at("11:00:00")
                 mine = [a for a in ex.AGENTS if OWNER_OF_AGENT[a[0]] == copy]
                 for aid, name, tool, _person in mine:
+                    if aid in ex.LISTED:  # a person lists it below: it has no hooks, so no session writes it
+                        continue
                     ids[aid] = run({"action": "add_item", "kind": "Agent", "item_id": f"agent-{copy}-{aid.split('-', 1)[1].replace('-', '')}",
                                     "fields": {"name": name, "tool": tool}})
                 for wid, title, agent, choice, paths in ex.WORK:
                     if OWNER_OF_AGENT[agent] != copy:
+                        continue
+                    if agent in ex.LISTED:  # Maya signs one listing: the Agent, its task, its part and who listed it
+                        s.tick(next(seconds))
+                        ids[agent] = f"agent-{copy}-listed{agent.split('-', 1)[1]}"
+                        s.sign_demo(event.build_listing(ex.LISTED[agent], copy, ids[agent], agent, "opencode",
+                                                        f"work-{copy}-listed{wid[5:].replace('-', '')}", title, _cid(choice)))
                         continue
                     work_id = run({"action": "add_item", "kind": "Work", "item_id": f"work-{copy}-{wid[5:].replace('-', '')}",
                                    "fields": {"title": title}})
@@ -714,7 +722,7 @@ def build(work: Path, target: Path) -> Path:
                     run({"action": "add_link", "link": "NEEDS", "from_id": _cid("reminders"),
                          "to_id": _cid("google-sign-in")})
                 for aid, *_ in mine:
-                    if aid == "maya-opencode":  # OpenCode has no hooks here, so it never hears a version
+                    if aid in ex.LISTED:  # listed, so it has no hooks and never hears a version
                         continue
                     heard = run({"action": "add_item", "kind": "Heard", "fields": {},
                                  "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v1"})
@@ -742,7 +750,7 @@ def build(work: Path, target: Path) -> Path:
             s.at("11:02:07")
             for copy in COPIES:
                 for aid, *_ in ex.AGENTS:
-                    if OWNER_OF_AGENT[aid] == copy and aid not in ("theo-codex-1", "maya-opencode"):  # OpenCode has no hooks here
+                    if OWNER_OF_AGENT[aid] == copy and aid not in ("theo-codex-1", "maya-opencode"):  # the listed OpenCode helper has no hooks
                         heard = s.do(copy, {"action": "add_item", "kind": "Heard", "fields": {},
                                             "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v2"})
                         s.do(copy, {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})
