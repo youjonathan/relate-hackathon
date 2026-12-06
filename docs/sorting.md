@@ -112,7 +112,7 @@ The times in the example are scripted. Version 2 is signed at 11:02:00; four hel
 
 ## Coverage
 
-Every report says how much it covers: `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. The first number counts Agents with a Work that got an answer, the second those that HEARD the version. The counts are in `coverage` (`with_work`, `sorted`, `heard`). An Agent whose `tool` is `crew` (a research crew job, `docs/crew.md`) is not a helper: every question above and every count skips it, so a crew job is never one that "has not heard".
+Every report says how much it covers: `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. The first number counts Agents with a Work that got an answer, the second those that HEARD the version. The counts are in `coverage` (`with_work`, `sorted`, `heard`). An Agent whose `tool` is `crew` (a research crew job, `docs/crew.md`) or `talk box` (the talk box's own Agent, `docs/decided.md`) is not a helper (`sorting.NON_HELPER_TOOLS`): every question above and every count skips it, so neither is ever one that "has not heard".
 
 ## The "what if" preview
 
