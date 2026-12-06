@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -703,6 +704,7 @@ def test_a_helper_that_heard_a_later_version_of_another_idea_is_still_told_its_o
                  {"action": "add_link", "link": "OF", "from_id": hid, "to_id": "version-laptop-w2"},
                  {"action": "add_link", "link": "HEARD", "from_id": mine, "to_id": hid}):
         assert up.submit(step)["outcome"]["outcome"] == "accepted"
+    time.sleep(1.1)                    # the signing times have whole seconds: v4 is the newest change
     later(world, up)                   # the pick's version is replaced
     lines = context(prompt(world, session=SESSION_B)).splitlines()
     assert 'Your option "Email link sign-up" was set aside by Maya' in "\n".join(lines), lines
