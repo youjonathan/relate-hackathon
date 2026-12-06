@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import slips
+from . import agentroutes, slips
 from .appwrites import AppWrites, WriteError
 from .eventstate import EventStateError
 from .pagedata import NotFound, PageData, PageDataError
@@ -28,11 +28,12 @@ DEFAULT_PORT = 8770
 MAX_BODY = 1_000_000  # bytes; the most a write request may carry (a record line is at most this)
 ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers", "/api/graph",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
-             "/api/event/suggest/<id>"]
+             "/api/event/suggest/<id>", "/api/agents", "/api/agents/<run>/<n>/diff"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/agents/start", "/api/agents/overnight",
+                   "/api/agents/<run>/<n>/merge"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "agents")
 APP_FILES = {"index.html": "text/html", "look.css": "text/css",
@@ -134,6 +135,8 @@ class Handler(BaseHTTPRequestHandler):
             return ("event_draft", None)
         if path == "/api/answers/drafts":
             return ("answers_draft", None)
+        if agentroutes.is_write(path):
+            return ("agents", path)
         parts = path.split("/")
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
@@ -196,7 +199,8 @@ class Handler(BaseHTTPRequestHandler):
                  "event_suggest": lambda: w.make_event_suggestion(body),
                  "event_draft": lambda: w.make_event_draft(body), "answers_draft": lambda: w.make_answers_draft(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
-                 "sign": lambda: w.sign(draft_id, body)}
+                 "sign": lambda: w.sign(draft_id, body),
+                 "agents": lambda: agentroutes.post(self.server, draft_id, body)}
         self._answer(calls[name])
 
     def do_GET(self):
@@ -239,6 +243,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._answer(self.server.writes.list_suggestions)
             elif path.startswith("/api/suggestions/"):
                 self._answer(lambda: self.server.writes.get_suggestion(path[len("/api/suggestions/"):]))
+            elif path == "/api/agents" or path.startswith("/api/agents/"):
+                self._answer(lambda: agentroutes.get(self.server, path))
             elif path == "/api/graph":
                 versions = parse_qs(url.query).get("version")
                 self._json(200, data.graph(versions[0] if versions else None))
