@@ -110,6 +110,7 @@ class TalkWrites:
                 "draft": rec.get("draft"), "draft_problem": rec.get("draft_problem", ""),
                 "offer": None if rec.get("handout") else rec.get("offer"), "handout": rec.get("handout"),
                 "message_offer": None if message else rec.get("message_offer"), "message": message,
+                "offers_held_back": bool(rec.get("offers_held_back")),
                 "kind": rec.get("kind", "asked"), "for": rec.get("for", []),
                 "version": rec.get("version", ""), "shared": shared, "shared_reason": reason,
                 "mine": rec.get("by") == self.person}
@@ -300,7 +301,7 @@ class TalkWrites:
                 "sentences": turn["sentences"],
                 "rests_on": [{**r, "read": by_id[fid]["read"]} for r, fid in zip(turn["rests_on"], order)],
                 "drafted": turn["drafted"], "draft": None, "draft_problem": checked["draft_problem"],
-                "version": version, "shared": False, "shared_reason": ""}
+                "offers_held_back": checked["offers_held_back"], "version": version, "shared": False, "shared_reason": ""}
         if checked["offer"] is not None:
             o = checked["offer"]
             line = (f"Hand “{ctx['parts'][o['part']]}” to {o['laptop']}'s laptop." if o["laptop"]

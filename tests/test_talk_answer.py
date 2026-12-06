@@ -156,7 +156,7 @@ def test_a_plain_answer_comes_back_cleaned_and_a_change_is_kept():
 
 def test_answered_false_drops_the_sentences_and_any_change():
     out = talk.validate_answer(answer(answered=False, wants=True), FACTS, STATE, PASTED)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": ""}
 
 
 def test_wants_change_false_ignores_the_change():
@@ -520,7 +520,7 @@ def test_drop_a_part_of_the_current_plan_at_eleven_oh_five(plans, standin):
 
 def test_a_question_the_plan_cannot_answer_is_answered_false(plans, standin):
     _, checked, turn = run(plans["v2"], "What will the weather be on Sunday?")
-    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
+    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": ""}
     assert turn["answered"] is False and turn["rests_on"] == [] and standin.calls == 1
 
 
@@ -606,7 +606,7 @@ def test_a_good_plan_is_kept_with_a_quote_only_when_its_words_are_in_the_questio
 def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
     assert talk.validate_answer(answer(state=None), FACTS, None, CHAT)["plan"] is None
     out = talk.validate_answer(answer(answered=False, wants=True, state=None), FACTS, None, CHAT)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": ""}
 
 
 @pytest.mark.parametrize("name,plan,words", [
@@ -704,3 +704,9 @@ def test_the_first_plan_whole_path_against_the_stand_in(standin, tmp_path):
         assert "f1: " + talk.NO_PLAN in sent and talk.NO_PLAN_STATE in sent
     finally:
         data.close()
+
+
+def test_a_look_up_keeps_a_drafted_change_and_holds_the_offers_back():
+    raw = answer(wants=True) | {"handout": {"wants": True, "part": "choice-1", "laptop": "laptop"}}
+    out = talk.validate_answer(raw, FACTS, STATE, PASTED, False, {"parts": ["choice-1"], "laptops": ["laptop"]}, {"f1"})
+    assert out["change"] is not None and out["offer"] is None and out["offers_held_back"] is True
