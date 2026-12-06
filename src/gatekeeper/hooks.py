@@ -1387,6 +1387,8 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
                     made.append(("SAID", "OF")[n - 1])
             elif n == 0 and "taken" in str(outcome.get("reason")):
                 item_there = True  # an earlier run made the item; the links are made below if missing
+                if clash:
+                    _same_line(copy, sid, text, version)
             elif not (n and settled(outcome)):  # a link that is already there counts as done
                 raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
         if item_there and not made and not clash:
@@ -1403,6 +1405,15 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
         raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
                          "recorded, and nothing was noted. Check again before asking twice") from None
     return [f'Recorded for {version}: "{text}" (3 of 3 steps accepted)']
+
+
+def _same_line(copy, said_id: str, text: str, version: str) -> None:
+    """With `clash` and a line already recorded: refuse, before anything more is recorded, a line that differs."""
+    from . import questionhooks
+    try:
+        questionhooks.check_same_line(copy, said_id, text, version)
+    except questionhooks.RaiseError as e:
+        raise HooksError(str(e)) from None
 
 
 def _raise_ways(clash: bool, options) -> list[str]:

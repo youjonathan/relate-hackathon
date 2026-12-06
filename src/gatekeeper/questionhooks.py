@@ -473,6 +473,7 @@ KIND_THERE = "MATCH (k:Kind {name: 'Raised'}) RETURN k.name AS name"
 GRANTS = ("MATCH (h:Helper {name: $helper})-[:CURRENT_SLIP]->(:Slip)-[:ALLOWS]->(l:SlipLine) "
           "RETURN l.verb AS verb, l.kind AS kind, l.fields AS fields, l.link AS link, "
           "l.from_kind AS from_kind, l.to_kind AS to_kind")
+SAID_LINE = "MATCH (s:SaidBack {id: $id}) RETURN s.line AS line"
 RAISED_OPTIONS = "MATCH (r:Raised {id: $id}) RETURN r.options AS options"
 RAISE_LINES = (("add Raised (options, at)", "RAISED"), ("link Raised RAISES SaidBack", "RAISES"),
                ("link Raised RAISED_ON Work", "RAISED_ON"))
@@ -591,6 +592,20 @@ def session_work(folder, session: str, st=None) -> str | None:
     return work.get("id") if isinstance(work, dict) and isinstance(work.get("id"), str) else None
 
 
+def check_same_line(copy_dir, said_id: str, text: str, version: str) -> None:
+    """Raise `RaiseError` when the line already recorded for this helper about `version` is not `text`: the raise
+    would be marked on a line other than the one the helper just wrote, and the old line stays."""
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        found = _run(conn, SAID_LINE, {"id": said_id})
+    finally:
+        conn.close()
+    if found and hooks.said_line(found[0]["line"]) != text:
+        raise RaiseError(f"a different line is already recorded for this helper about {version}; one line for a "
+                         "change, and it stays as it was, so no clash was recorded")
+
+
 def _read_raise(copy_dir, raised_id: str) -> list | None:
     """The ways a recorded raise names, or None when no such raise is recorded."""
     from .pagedata import ReadOnlyConnection
@@ -618,7 +633,8 @@ def record_raise(gate, copy_dir, copy_name: str, agent_id: str, said_id: str, ve
     links = [("RAISES", said_id)] + ([("RAISED_ON", work_id)] if work_id else [])
     part = "the gatekeeper stopped answering part way, so the clash may be only partly recorded; nothing was noted. Run the command again to finish it"
     item_there, made = False, []
-    outcome = hooks.add_item(gate, "Raised", rid, {"options": ways})
+    # note=False, as the say-back's own steps: a stopped `up` leaves nothing queued in pending.jsonl
+    outcome = gate.submit({"action": "add_item", "kind": "Raised", "item_id": rid, "fields": {"options": ways}}, note=False)
     if outcome is None:
         raise RaiseError(down)
     if outcome.get("outcome") == "accepted":
@@ -631,7 +647,7 @@ def record_raise(gate, copy_dir, copy_name: str, agent_id: str, said_id: str, ve
     else:
         raise RaiseError(f"the gatekeeper did not take the clash: {outcome.get('headline')}: {outcome.get('reason')}")
     for link, target in links:
-        outcome = hooks.add_link(gate, link, rid, target)
+        outcome = gate.submit({"action": "add_link", "link": link, "from_id": rid, "to_id": target}, note=False)
         if outcome is None:
             raise RaiseError(part)
         if outcome.get("outcome") == "accepted":
