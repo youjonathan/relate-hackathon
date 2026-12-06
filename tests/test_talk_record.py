@@ -168,7 +168,11 @@ def test_a_version_a_turn_led_to_carries_one_fixed_line_with_who_asked_and_when(
     try:
         before = talk.facts(data, [], talk.handout_context(data))
         assert not any("asked in Talk" in f["line"] for f in before)
-        talkrecords.record_link(world.laptop, "BECAME", tid, V1)
+    finally:
+        data.close()
+    talkrecords.record_link(world.laptop, "BECAME", tid, V1)
+    data = PageData(world.laptop)   # a fresh read sees the new link
+    try:
         got = talk.facts(data, [], talk.handout_context(data))
     finally:
         data.close()

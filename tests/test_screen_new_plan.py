@@ -64,6 +64,7 @@ def test_what_review_posts_is_exactly_what_the_same_fields_typed_by_hand_post(tm
             click("add"), type_("at:2", "Texts"), type_("ad:2", "Reply YES to take a shift"),
             click("add"), type_("at:3", "Reminders"), click("review")]
     by_hand = drafts_posts(run({"answers": answers(first=True), "steps": hand, "posts": REFUSE}, tmp_path))[0]["body"]
+    assert by_plan.pop("talk_turn") == "talkturn-maya-0123456789abcdef"   # only the plan's draft carries the turn it came from
     assert by_plan == by_hand
     assert by_plan == {"sentence": PLAN["sentence"], "reason": PLAN["reason"], "idea_title": "Shift Match",
                        "add": ["Calendar", "Texts", "Reminders"],
@@ -75,7 +76,7 @@ def test_every_field_and_the_parts_can_be_edited_added_or_removed_and_only_the_f
              type_("at:1", "Day view"), type_("ad:2", "Reply YES"), click("add"), type_("at:4", "Dashboard"), click("review")]
     out = run(plan(saved(), steps), tmp_path)
     assert drafts_posts(out)[0]["body"] == {
-        "sentence": "Volunteers take shifts by text", "reason": "", "idea_title": "Shift Mate", "add": ["Day view", "Texts", "Dashboard"],
+        "talk_turn": "talkturn-maya-0123456789abcdef", "sentence": "Volunteers take shifts by text", "reason": "", "idea_title": "Shift Mate", "add": ["Day view", "Texts", "Dashboard"],
         "part_notes": [["Day view", "Pick a day"], ["Texts", "Reply YES"]], "product": PLAN["product"]}
     # a later redraw (the changes answer comes again) never fills it back
     s = run(plan(saved(), [type_("sentence", "Mine"), {"tick": True, "snap": True}, {"tick": True, "snap": True}]), tmp_path)["steps"][-1]["screen"]
