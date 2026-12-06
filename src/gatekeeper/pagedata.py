@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import shutil
+import sys
 import threading
 import tomllib
 from datetime import datetime, timezone
@@ -28,6 +29,7 @@ NAME_FIELDS = ("title", "sentence", "name", "path")
 START_WAIT = 30  # seconds to wait for the read-only server to answer
 QUERY_WAIT = 60
 LAST_GOOD_KEPT = 64  # answers kept for the routes that sort (one for each route and arguments)
+LAST_GOOD_ROUTES = {"change": "/api/changes/{}", "graph": "/api/graph?version={}"}  # the route each key names
 
 _CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(v) }"
 
@@ -621,6 +623,8 @@ class PageData:
             found = ask()
         except sorting.SortingChanged:
             if key in self._last_good:
+                print(f"{LAST_GOOD_ROUTES[key[0]].format(key[1])} served the last good answer: "
+                      f"the store kept changing while sorting {key[1]}", file=sys.stderr, flush=True)
                 return self._last_good[key]
             raise
         self._last_good.pop(key, None)
