@@ -50,7 +50,8 @@ SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
 FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
-               "talk-record.js": "text/javascript", "talk-record.css": "text/css"}   # the queue panel (docs/app-screens.md)
+               "talk-record.js": "text/javascript", "talk-record.css": "text/css",
+               "talk-chat.js": "text/javascript", "talk-chat.css": "text/css", "talk-dock.js": "text/javascript", "talk-dock.css": "text/css"}   # the queue panel (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",
@@ -195,9 +196,9 @@ class Handler(BaseHTTPRequestHandler):
             return ("talk_next_dismiss", None)
         if path == "/api/talk/next/seen" and talk_on():
             return ("talk_next_seen", None)
-        if path == "/api/talk/reply":
+        if path == "/api/talk/reply" and talk_on():
             return ("talk_reply", None)
-        if path == "/api/talk/chat/read":
+        if path == "/api/talk/chat/read" and talk_on():
             return ("talk_chat_read", None)
         if path == "/api/questions/drafts":
             return ("question_draft", None)
@@ -262,13 +263,6 @@ class Handler(BaseHTTPRequestHandler):
             raise WriteError(404, "there is no such question")
         return questionbranches.page_build(w, question_id, body)
 
-    @staticmethod
-    def _talk_chat(ask):
-        """The chat's routes answer 409 with one reason while the switch is off (every other talk address 404s)."""
-        if not talk_on():
-            raise WriteError(409, "the talk box is switched off on this laptop: switches.json")
-        return ask()
-
     def do_POST(self):
         if not self._gate():
             return
@@ -293,8 +287,8 @@ class Handler(BaseHTTPRequestHandler):
                  "talk_message": lambda: self.server.talk.send_message(draft_id, body),
                  "talk_next_dismiss": lambda: self.server.talk_next.dismiss(body),
                  "talk_next_seen": lambda: self.server.talk_next.seen(body),
-                 "talk_reply": lambda: self._talk_chat(lambda: self.server.talk_chat.reply(body)),
-                 "talk_chat_read": lambda: self._talk_chat(lambda: self.server.talk_chat.read(body)),
+                 "talk_reply": lambda: self.server.talk_chat.reply(body),
+                 "talk_chat_read": lambda: self.server.talk_chat.read(body),
                  "question_draft": lambda: self._question_draft(w, body),
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
@@ -360,8 +354,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, switches())
             elif path == "/api/talk" and talk_on():
                 self._answer(self.server.talk.list_turns)
-            elif path == "/api/talk/chat":
-                self._answer(lambda: self._talk_chat(self.server.talk_chat.get))
+            elif path == "/api/talk/chat" and talk_on():
+                self._answer(self.server.talk_chat.get)
             elif path == "/api/talk/next" and talk_on():
                 self._answer(self.server.talk_next.get)
             elif path.startswith("/api/talk/") and talk_on():

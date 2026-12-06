@@ -385,14 +385,14 @@ def test_a_waiting_answer_is_not_unread_and_another_persons_message_in_team_is()
 
 # ---- the switch off ---------------------------------------------------------------------------------------------------
 
-def test_with_the_switch_off_the_chat_answers_409_and_nothing_is_read_written_or_called(example, standin, monkeypatch):  # noqa: F811
+def test_with_the_switch_off_the_chat_answers_like_every_talk_route_and_nothing_is_read_written_or_called(example, standin, monkeypatch):  # noqa: F811
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
     p = Live(example)
     try:
         for method, path, body in (("GET", "/api/talk/chat", None), ("POST", "/api/talk/reply", {"message": "x", "button": "y"}),
                                    ("POST", "/api/talk/chat/read", {"conversation": "you"})):
             status, got = p.request(method, path, body)[:2]
-            assert status == 409 and got["ok"] is False and "switched off" in got["reason"], (path, status, got)
+            assert status == (404 if method == "GET" else 405), (path, status, got)   # as every other talk address
         assert not (example / "talk").exists() and standin.seen == []
     finally:
         p.stop()
@@ -458,3 +458,15 @@ def test_a_message_tap_through_a_real_gatekeeper_records_the_message_and_a_reply
     finally:
         p.stop()
         up.stop()
+
+
+def test_the_frame_serves_the_chat_and_dock_files_the_page_loads():
+    """index.html loads these four; a file missing from FRAME_FILES is a 404 on the real page."""
+    index = (Path(pageserver.__file__).parent / "app" / "index.html").read_text(encoding="utf-8")
+    for name, mime in (("talk-dock.js", "text/javascript"), ("talk-dock.css", "text/css"),
+                       ("talk-chat.js", "text/javascript"), ("talk-chat.css", "text/css")):
+        assert pageserver.APP_FILES.get(name) == mime and f"/app/{name}" in index
+        assert (Path(pageserver.__file__).parent / "app" / name).is_file()
+    import re
+    for name in re.findall(r'(?:src|href)="/app/([^"]+)"', index):
+        assert name in pageserver.APP_FILES, name   # every file the page loads is one the server serves

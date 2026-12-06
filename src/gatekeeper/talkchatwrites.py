@@ -1,6 +1,6 @@
 """The talk box as a chat on the page (docs/talk.md): `GET /api/talk/chat`, `POST /api/talk/reply` and
-`POST /api/talk/chat/read`, served only while the switch `talk` is on (409 otherwise, the one reason that the switch
-is off; every other `/api/talk` address answers like an unknown address).
+`POST /api/talk/chat/read`, served only while the switch `talk` is on (with it off they answer like any unknown address, 404, as every
+other `/api/talk` address does).
 
 The feed is built by `talkchat.py` from what exists. A tapped reply does what the same click does elsewhere, by the
 same code: a hand-off and a message go through `TalkWrites.hand_over` and `send_message` with all their guards, an
