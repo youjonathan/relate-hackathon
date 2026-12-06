@@ -1163,7 +1163,7 @@ def test_parts_does_not_call_a_part_taken_by_a_session_that_is_gone(kitchen, cap
     layout.write_json(record, {"n": 1, "session": "s-gone", "pid": 99999999, "part": {"id": "x", "title": "x"}})
     assert overnight_main(["parts", *kitchen.where()]) == 0
     text = say(capsys)
-    assert "taken:" not in text and text.count("can start") == 2
+    assert "taken:" not in text and text.count("can start") == 4
     assert overnight_main(["parts", *kitchen.where(), "--json"]) == 0
     assert all(p["can_start"] for p in json.loads(say(capsys))["parts"])
 
@@ -1193,9 +1193,7 @@ def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_s
         pytest.skip("just after midnight")
     out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(until=gone.strftime("%H:%M")))
     assert re.search(rf"It stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes, at the cap of 6h, or when", out), out
-    data = kitchen.data()
-    data["runner_pid"] = os.getpid()  # alive, so status reads the run as running
-    layout.write_json(kitchen.run().run_json, data)
+    monkeypatch.setattr(runner, "_runner_alive", lambda data: True)  # no runner was started: read the run as running
     assert overnight_main(["status", *kitchen.where()]) == 0
     text = say(capsys)
     assert re.search(rf"Stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes\.", text), text
