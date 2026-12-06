@@ -377,8 +377,8 @@ CREW_MARKS = [{"thing": "reminders", "target": LINE3, "why": "A reminder the day
 JUDGMENT_AT = "11:29:00"
 JUDGMENT_ID = "judgment-maya-j1"
 JUDGMENT_ANSWER = "yes"
-JUDGMENT_WORDS = ("Yes: the people we are building for answer texts and will not install an app, and handing a shift back "
-                  "is one more reply to add, not a reason to change the idea.")
+JUDGMENT_WORDS = ("Yes. Most of their volunteers are over 60; they answer texts and won't install an app. "
+                  "Handing a shift back can be one more reply: CANCEL.")
 JUDGMENT_EVIDENCE = ["c-problem", "c-cancel", "c-field"]
 
 # who runs which agent's work, and the id each laptop gives the ids it makes

@@ -172,7 +172,8 @@
   // ---- what the data says about each helper on the drawn version ----
   var KIND_OF = { 'stop': 'stop', 'warning': 'warned', 'carry on': 'go' };
   var WORD_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
-  var LINE_OF = { stop: 'Stopped after ', warned: 'Warned after ', go: 'Carried on after ' };
+  var LINE_OF = { stop: 'Heard it, stopped after ', warned: 'Heard it, warned after ', go: 'Heard it, carried on after ' };
+  var BARE_OF = { stop: 'Heard it, stopped', warned: 'Heard it, warned', go: 'Heard it, carried on' };   // no time known
 
   // The programs the kit has hooks for. OpenCode joins this list when its listener is installed by the kit.
   var HOOKED_PROGRAMS = ['claude-code', 'codex'];
@@ -205,7 +206,7 @@
       if (p.lit && KIND_OF[p.answer]) {
         kind = KIND_OF[p.answer];
         var after = (heardAt != null && verAt != null) ? Math.max(0, (heardAt - verAt) / 1000) : null;
-        line = after == null ? WORD_OF[kind] : LINE_OF[kind] + dur(after);
+        line = after == null ? BARE_OF[kind] : LINE_OF[kind] + dur(after);
         wait = after;
       } else if (noHooks(toolOf(p.helper))) {
         kind = 'nohooks'; line = 'Not heard yet'; wait = elapsed;   // waiting will not help: never late

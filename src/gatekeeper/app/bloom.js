@@ -22,7 +22,7 @@
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
   var SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
-  var SECOND_LINES = ['Not heard yet', 'Not heard for 99 h 59 min', 'Stopped after 99 h 59 min', 'Warned after 99 h 59 min', 'Carried on after 99 h 59 min'];
+  var SECOND_LINES = ['Not heard yet', 'Not heard for 99 h 59 min', 'Heard it, stopped after 99 h 59 min', 'Heard it, warned after 99 h 59 min', 'Heard it, carried on after 99 h 59 min'];
   var DOT_W = 13;   // the 8 px dot and its 5 px gap before the second line
   var WORK = 0;          // search steps taken so far in this layout; the search stops starting new tries past WORK_LIMIT
   var WORK_LIMIT = 150000;
