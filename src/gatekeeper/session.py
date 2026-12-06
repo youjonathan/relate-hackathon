@@ -501,6 +501,9 @@ def describe(record) -> str:
             return "a person's statement"
         if isinstance(st, demo.DemoRun):
             return f"{st.person} ran step {st.step}: it worked"
+        if st.what in ("rights", "ask answer"):
+            from . import rights
+            return rights.describe(st)
         if st.what == "event":
             return (f'{st.person} signs the event "{_short(st.name, 60)}" '
                     f"({len(st.lines)} scoring lines, {len(st.items)} required items)")

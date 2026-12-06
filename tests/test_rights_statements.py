@@ -652,3 +652,14 @@ def test_the_command_prints_the_rights_and_the_answers_without_the_lock(world, u
     done = run_command(world.laptop / "nope")
     assert done.returncode == 1 and done.stderr.startswith("error:")
     up.stop()
+
+
+def test_a_saved_session_describes_both_statements_instead_of_raising():
+    from gatekeeper import session
+
+    def plain(text):
+        return {"action": {"action": "person_statement", "statement": text,
+                           "assertion": {"authenticator_data": "a", "client_data_json": "b", "signature": "c"},
+                           "credential": "c"}}
+    assert session.describe(plain(rights_text())) == f"{MAYA} signs the team's rights"
+    assert session.describe(plain(answer_text(answer="no"))) == f"{MAYA} answers ask {ASK1} (no)"

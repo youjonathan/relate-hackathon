@@ -183,6 +183,8 @@ Keys, exactly: `what` (`ask answer`), `person`, `copy`, `askanswer`, `ask`, `ans
 {"answer":"once","ask":"ask-laptop-3f9a1c0be7d24a55","askanswer":"askanswer-laptop-a1","copy":"laptop","person":"maya","replaces":"","what":"ask answer","words":""}
 ```
 
+**For the screens build.** Their signing route calls `rights.facts(store, st)` and `rights.check_facts` for these two statements (and `rights.starter_problem` before a rights statement is signed), never `store.demo_facts`, which cannot read them.
+
 ## Every check
 Exactly the event, answers and judgment statements' checks, in the same order and with the same outcomes (`docs/event.md`, "Every check": `Gatekeeper._change_problem` is the one function; `_decide_person_record` locally and `_arrive_person_record` on arrival share their steps):
 1. The carrier key signs the record and the slip binds it to the record's copy. On arrival a failure is `stopped`.
