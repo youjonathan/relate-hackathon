@@ -354,14 +354,14 @@
   function eventBlock() {
     var st = watched && watched.event;
     if (!st || (!st.json && !st.failed)) return '';
-    if (st.failed) return '<div class="pr-evb"><div class="s12 t3">The event could not be read just now.</div></div>';
+    if (st.failed) return '<div class="pr-ev pr-evb"><div class="s12 t3">The event could not be read just now.</div></div>';
     var j = st.json;
-    if (!j.event) return '<div class="pr-evb"><div class="s12 t3">No event yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
+    if (!j.event) return '<div class="pr-ev pr-evb"><div class="s12 t3">No event yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
     var lines = j.lines || [], done = lines.filter(function (l) { return (l.answered_by || []).length; }).length;
     var line = j.clock && j.clock.line ? String(j.clock.line).replace(/ \(\d{4}-\d\d-\d\dT[^)]*\)/, '') : timeLeft(j.clock);
     var sum = !lines.length ? '' : done === 0 ? plural(lines.length, 'scoring line', 'scoring lines') + ', nothing answers ' + (lines.length === 1 ? 'it' : 'them') + ' yet.'
       : done + ' of ' + plural(lines.length, 'scoring line', 'scoring lines') + ' answered.';
-    return '<div class="pr-evb"><div class="pr-evt">' + esc(j.event.name || 'The event') + '</div>' +
+    return '<div class="pr-ev pr-evb"><div class="pr-evt">' + esc(j.event.name || 'The event') + '</div>' +
       (line ? '<div class="pr-evd">' + esc(line) + '</div>' : '') +
       '<div class="s12 t2">' + (sum ? esc(sum) + ' ' : '') + '<span class="lk" data-go="#/event">See the event</span></div></div>';
   }

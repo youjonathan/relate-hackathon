@@ -45,7 +45,7 @@ def top(html):
 
 def block(html):
     """The event block at the top of the right column."""
-    m = re.search(r'<aside class="ovp pr-side">(<div class="pr-evb">.*?</div>)(?=<div class="hd")', html, re.S)
+    m = re.search(r'<aside class="ovp pr-side">(<div class="pr-ev pr-evb">.*?</div>)(?=<div class="hd")', html, re.S)
     assert m, "no event block in the right column"
     return m.group(1)
 
@@ -103,7 +103,7 @@ def test_with_no_event_one_small_grey_block_and_a_link_to_set_it():
     out = product(event_answer(event=None, clock={"line": "No deadline is set.", "source": None}))
     t = text(block(out["screen"]))
     assert t == "No event yet. Set the event"
-    assert '<div class="pr-evb"><div class="s12 t3">No event yet. ' in out["screen"]
+    assert '<div class="pr-ev pr-evb"><div class="s12 t3">No event yet. ' in out["screen"]
     assert '<span class="lk" data-go="#/event">Set the event</span>' in out["screen"]
     assert "No deadline is set." not in out["screen"] and "See the event" not in out["screen"]
 
