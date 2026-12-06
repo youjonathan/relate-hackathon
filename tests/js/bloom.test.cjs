@@ -318,3 +318,30 @@ test('render: each helper line carries data-helper and data-role, one heard line
     assert.equal(new Set([...heard, ...waiting, ...late]).size, ids.length);
   } finally { delete global.document; }
 });
+
+test('render: with a helper that has not heard in focus, the lines to helpers that have heard stay lit', () => {
+  const dom = fakeDom();
+  global.document = dom.document;
+  global.document.createElement = (t) => { const n = new dom.Node(t); if (t === 'canvas') n.getContext = () => ({ measureText: (s) => ({ width: s.length * 6 }) }); return n; };
+  try {
+    const g = fixture('graph-example.json'), ids = g.paths.map((p) => p.helper);
+    const lateId = ids[0];
+    const run = (focus) => {
+      const wrap = new dom.Node('div');
+      const helpers = Object.fromEntries(ids.map((h) => [h, { kind: h === lateId ? 'late' : 'go', line: 'x' }]));
+      Bloom.render(wrap, { graph: g, version: { id: g.version, sentence: SENTENCE }, view: { helpers, focus, cardSelected: false, justSigned: false }, reducedMotion: true });
+      return wrap;
+    };
+    const lines = (wrap, layerName) => wrap.querySelector(`svg[data-bloom="${layerName}"]`).all().filter((n) => n.attrs['data-role'] === 'heard');
+    const wrap = run(lateId);
+    const core = lines(wrap, 'core'), glow = wrap.querySelector('svg[data-bloom="glow"]').all().filter((n) => n.attrs.stroke);
+    assert.equal(core.length, ids.length - 1);
+    for (const c of core) assert.equal(c.attrs['stroke-opacity'], undefined, 'a heard helper\'s line is at full strength');
+    assert.ok(glow.length >= ids.length - 1, 'heard lines keep a glow');
+    assert.equal(wrap.querySelector('svg[data-bloom="late"]').all().filter((n) => n.attrs['data-role'] === 'late').length, 1);
+    assert.equal(wrap.all().filter((n) => /\bdim\b/.test(n.className || '') && /\bbh\b/.test(n.className)).length, 0);
+    // a focus on a helper that has heard still quiets the others
+    const wrap2 = run(ids[1]);
+    for (const c of lines(wrap2, 'core')) if (c.attrs['data-helper'] !== ids[1]) assert.equal(String(c.attrs['stroke-opacity']), '0.5');
+  } finally { delete global.document; }
+});

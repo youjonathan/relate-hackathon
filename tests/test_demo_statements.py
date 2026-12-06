@@ -263,7 +263,7 @@ def older_kinds(tmp_path) -> Path:
             ('STEP_OF   = [["DemoStep", "Demo"]]\nSHOWS     = [["DemoStep", "Choice"]]\n', ''),
             ('SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]',
              'SIGNED_BY = [["Version", "Person"]]'),
-            ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment"]',
+            ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]',
              'kinds = ["Idea", "Version", "Person"]'),
             (EVENT_LINKS, "")):
         assert old in text, old
@@ -1162,8 +1162,8 @@ def test_a_helper_request_cannot_carry_a_demo_statement_through_up(world, ups):
 def test_a_demo_record_is_described_in_plain_words():
     from gatekeeper import session
     rec = forge_plain(steps_text())
-    assert session.describe(rec) == f"{MAYA} signs the demo steps (2 steps)"
-    assert session.describe(forge_plain(run_text())) == f"{MAYA} ran step {S1}: it worked"
+    assert session.describe(rec) == "Maya confirms the demo steps (2 steps)"
+    assert session.describe(forge_plain(run_text())) == "Maya ran a demo step: it worked"
     assert session.describe(forge_plain("junk")) == "a person's statement"
 
 

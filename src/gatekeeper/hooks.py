@@ -472,7 +472,7 @@ def _list(names: list[str]) -> str:
 
 def opening_text(entry: dict) -> str:
     """The first sentence a helper hears, built from the data only: the part its work serves, who
-    signed the change and when (the laptop's own time). A stopped helper is told to stop; the
+    made the change and when (the laptop's own time). A stopped helper is told to stop; the
     opening names a part only when this change drops it (directly or with the part it is under),
     otherwise it names none. Names are plain and cut short."""
     signer = person_name(entry["signer"])
@@ -487,7 +487,7 @@ def opening_text(entry: dict) -> str:
                 roots.append(plain(w.get("dropped_root_title")))
         served, roots = list(dict.fromkeys(served)), list(dict.fromkeys(roots))
         if not served:
-            return (f"{signer} signed a change" + (f" at {at}." if at else ".")
+            return (f"{signer} made a change" + (f" at {at}." if at else ".")
                     + " The part your task serves is no longer in the product. Stop.")
         withs = [s for s in served if s not in roots]
         when = f"by {signer} at {at}" if at else f"by {signer}"
@@ -498,12 +498,12 @@ def opening_text(entry: dict) -> str:
         else:
             task = "That was your task." if len(served) == 1 else "Those were your tasks."
         return f"{first}. {task} Stop."
-    signed = f"{signer} signed a change at {at}." if at else f"{signer} signed a change."
+    made = f"{signer} made a change at {at}." if at else f"{signer} made a change."
     if answer == "warning":
-        return f"{signed} Your task may be affected."
+        return f"{made} Your task may be affected."
     if answer == "carry on":
-        return f"{signed} Your task carries on."
-    return signed
+        return f"{made} Your task carries on."
+    return made
 
 
 def sentence_text(sentence) -> str:
@@ -517,8 +517,8 @@ def sentence_text(sentence) -> str:
 def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID", codex: bool = False) -> str:
     signer = person_name(entry["signer"])
     lines = [opening_text(entry),
-             f"A change is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
-             f"Signed sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
+             f"A change is current: version {plain(entry['id'], 64)}, made by {signer} at {entry['at'] or 'an unknown time'}.",
+             f"Sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
              dropped_text(entry),
              f"For this helper ({plain(agent_name, 60)}): {meaning(entry, SHARED_SHOWN if codex else None)}"]
     if copy_dir is not None:  # a fact about the command that records the helper's own reading
@@ -537,8 +537,8 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "S
 
 def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
     signer = person_name(entry["signer"])
-    return (f"{opening_text(entry)} The gatekeeper's sorting stops this helper. Version {plain(entry['id'], 64)} was signed by {signer} "
-            f"at {entry['at'] or 'an unknown time'}. Signed sentence from {signer}, word for word: "
+    return (f"{opening_text(entry)} The gatekeeper's sorting stops this helper. This change was made by {signer} "
+            f"at {entry['at'] or 'an unknown time'}. Sentence from {signer}, word for word: "
             f"\"{sentence_text(entry['sentence'])}\" {dropped_text(entry)} "
             f"For this helper: {meaning(entry, shared_shown)}")
 

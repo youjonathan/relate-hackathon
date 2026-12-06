@@ -32,10 +32,11 @@ FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add",
 # a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
 # event, an answers list), not a change of mind: it is signed on the `person_statement` operation
 # and is not counted in New change's "N of M"
-PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-")
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
 EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items", "line_kinds"}
+OVERTURN_DRAFT_FIELDS = {"target", "words"}
 JUDGMENT_DRAFT_FIELDS = {"line", "answer", "words", "evidence", "replaces", "card"}
 EVENT_SOURCE_FIELDS = {"key", "address", "read", "paste", "sha256"}
 EVENT_LINE_FIELDS = {"id", "source", "name", "points", "words", "kind"}
@@ -919,6 +920,24 @@ class AppWrites:
         self._check_text(text)
         self._save_demo_draft(text, st.judgment)
         return 201, {"ok": True, "id": st.judgment, "statement": text,
+                     "note": "a draft is not a team record; it is saved unsigned in the copy's "
+                             "drafts folder"}
+
+    def make_overturn_draft(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/overturns/drafts`: a person's words on one Decided or SaidBack line, saved unsigned as `overturn-...`."""
+        person = self._need_person()
+        if set(body) != OVERTURN_DRAFT_FIELDS:
+            raise WriteError(400, "give exactly target (the id of the line overturned) and words, as text")
+        target, words = _text(body, "target"), _text(body, "words")
+        copy_name = self.copy.name
+        try:
+            text = event.build_overturn(person, copy_name, actions.new_item_id("Overturn", copy_name), target, words)
+        except changes.ChangeError as e:  # a DemoError is one
+            raise WriteError(422, str(e)) from None
+        st = event.parse_overturn(text)
+        self._check_text(text)
+        self._save_demo_draft(text, st.overturn)
+        return 201, {"ok": True, "id": st.overturn, "statement": text,
                      "note": "a draft is not a team record; it is saved unsigned in the copy's "
                              "drafts folder"}
 

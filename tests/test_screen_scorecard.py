@@ -61,18 +61,22 @@ def test_the_scorecard_is_at_the_top_above_the_crew_panel_and_the_notes():
     assert s.index('id="rs-sc"') < s.index('id="rs-crew"') < s.index("A note")
 
 
+def opened(a, line_id="l-fn"):   # the screen after the line's "Show proof" is pressed
+    return run(a, steps=[{"click": {"attrs": {"data-pf": "check:" + line_id}, "tag": "BUTTON"}}])["screen"]
+
+
 def test_a_checkable_line_shows_given_of_points_its_finding_its_proof_and_the_note_link():
-    s = run(ans())["screen"]
+    s = opened(ans())
     t = text(block(s, "Functionality"))
     assert "Checkable" in t and "20 points" in t and "15 of 20" in t and "Found: The demo runs end to end." in t
-    assert "Proof:" in t and 'href="https://x.example/run/1"' in block(s, "Functionality") and "by the crew\u2019s judge (Maya\u2019s crew)" in t and "Crew judge" not in t and "by Maya" not in t
+    assert "Proof https://x.example/run/1" in t and 'href="https://x.example/run/1"' in block(s, "Functionality") and "by the crew\u2019s judge (Maya\u2019s crew)" in t and "Crew judge" not in t and "by Maya" not in t
     assert "not checked yet" in text(block(s, "Documentation"))
 
 
 def test_a_proof_that_is_not_a_web_address_is_text_not_a_link():
     l = [line("l-fn", "Functionality", "checkable", check=dict(CHECK, proof="javascript:alert(1)"))]
-    b = block(run(ans(l))["screen"], "Functionality")
-    assert "<a " not in b and "Proof: javascript:alert(1)" in text(b)
+    b = block(opened(ans(l)), "Functionality")
+    assert "<a " not in b and "Proof javascript:alert(1)" in text(b)
 
 
 def test_a_judgment_line_shows_the_persons_answer_who_and_when_or_that_it_is_needed_and_never_a_number():
@@ -126,7 +130,7 @@ def test_everything_from_the_server_is_escaped():
     l = [line("l-fn", BAD, "checkable", check=dict(CHECK, found=BAD, proof=BAD)),
          line("l-rel", "Relate", "mixed", facts={"note": "n", "title": BAD, "summary": BAD}, judgment=dict(YES, words=BAD)),
          line("l-use", "Usefulness", "judgment", waiting=True, question=BAD, words=BAD)]
-    s = run(ans(l))["screen"]
+    s = opened(ans(l))
     assert "<img" not in s and s.count("&lt;img src=x onerror=alert(1)&gt;") >= 6
 
 

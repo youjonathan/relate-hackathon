@@ -323,7 +323,7 @@ def test_a_copy_with_some_of_the_event_kinds_only_refuses_naming_what_is_missing
     cut = "".join(l for l in cut.splitlines(keepends=True)
                   if not l.lstrip().startswith(('["MARK_', '"RequiredItem", "Answers", "Mark"')))
     cut = cut.replace('"Run", "Event", "ScoringLine",\n', '"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers"]\n', 1)
-    cut = cut.replace('"RequiredItem", "Answers"]\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment"]', '"RequiredItem", "Answers"]')
+    cut = cut.replace('"RequiredItem", "Answers"]\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]', '"RequiredItem", "Answers"]')
     path = tmp_path / "nomark.toml"
     path.write_text(cut)
     kinds = load_kinds(path)
@@ -677,7 +677,7 @@ def test_a_copy_on_the_demo_only_kinds_refuses_the_event_and_still_takes_a_demo(
     text = TEAM_FILE.read_text()
     cut = text[:text.index("# the team's hackathon event")] + text[text.index("[links]"):]
     cut = cut[:cut.index("SUPERSEDES    =")] + cut[cut.index("\n# what only a person's"):]
-    cut = cut.replace('"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment"]',
+    cut = cut.replace('"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]',
                       '"Run"]')
     cut = cut[:cut.index('  ["SUPERSEDES", "Event", "Event"],')] + "]\n"
     cut = cut.replace(', ["ResearchNote", "ResearchNote"]]', ']')
@@ -1085,9 +1085,9 @@ def test_an_event_record_is_described_in_plain_words():
         return {"action": {"action": "person_statement", "statement": text,
                            "assertion": dict(ASSERTION), "credential": "c"}}
     assert session.describe(plain(event_text())) == \
-        f'{MAYA} signs the event "Relate Hackathon" (2 scoring lines, 1 required items)'
+        f'Maya confirms the event "Relate Hackathon" (2 scoring lines, 1 required items)'
     assert session.describe(plain(answers_text())) == \
-        f"{MAYA} signs the answers for event {EV1} (2 marks)"
+        "Maya marks what answers each scoring line (2 marks)"
     assert session.describe(plain("junk")) == "a person's statement"
 
 

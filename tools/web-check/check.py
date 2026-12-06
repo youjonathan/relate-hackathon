@@ -227,7 +227,13 @@ def main():
     sign_rel = int(round(time_ms(sign_at) / 1000)) - first          # the newest signing, in slider seconds
     last_n = len(replay["steps"]) - 1
     n_at = lambda sec: max(s["n"] for s in replay["steps"] if s["at"] and int(round(time_ms(s["at"]) / 1000)) - first <= sec)
-    agents = [m.group(1) for s in replay["steps"] for m in [re.match(r'add Agent "([^"]+)"', s["what"])] if m]
+    all_agents = [m.group(1) for s in replay["steps"] for m in [re.match(r'add Agent "([^"]+)"', s["what"])] if m]
+    # the crew's Agents (tool "crew") are in the database but are no helpers: the page leaves them out of every helper list, count and the Graph
+    crew_agents = [s["entry"]["record"]["action"]["fields"]["name"] for s in replay["steps"]
+                   if s.get("entry") and s["entry"]["record"]["action"].get("action") == "add_item"
+                   and s["entry"]["record"]["action"].get("kind") == "Agent"
+                   and s["entry"]["record"]["action"]["fields"].get("tool") == "crew"]
+    agents = [a for a in all_agents if a not in crew_agents]
     # the first quiet stretch after a signing's real-time window, in slider seconds
     win_ends = [int(round(time_ms(t) / 1000)) - first + AFTER_S for t in signs]
     win_starts = [int(round(time_ms(t) / 1000)) - first - BEFORE_S for t in signs]
@@ -278,7 +284,10 @@ def main():
                 wait_veil_off(page)
                 title = [s for s in index["sessions"] if s["name"] == SESSION][0]
                 assert page.inner_text("#rp-title") == title["title"], "title is %r" % page.inner_text("#rp-title")
-                assert page.inner_text("#rp-note").strip() == title["note"].strip(), "the note is not the session's note"
+                assert page.text_content("#rp-note").strip() == title["note"].strip(), "the note is not the session's note"
+                assert page.inner_text("#rp-about summary") == "About this example", "no 'About this example' click"
+                assert not page.evaluate("document.getElementById('rp-about').open"), "the details are open by default"
+                assert not page.is_visible("#rp-note"), "the note shows in the top bar"
                 status = page.inner_text("#rp-status")
                 assert "Relate is running in this page" in status, "no one-line statement of what is happening"
                 assert "Play is running" in status, "the line does not say Play is running: %r" % status
@@ -287,7 +296,7 @@ def main():
                 m = re.match(r"Step (\d+) of %d\." % last_n, page.inner_text("#rp-step"))
                 assert m, "the step line is %r" % page.inner_text("#rp-step")
                 who = replay["steps"][int(m.group(1))]["origin"]
-                assert not who or who in page.inner_text("#rp-step"), "the step line does not say who"
+                assert not who or who.lower() in page.inner_text("#rp-step").lower(), "the step line does not say who"
                 # the page opens on the Graph
                 assert page.evaluate("location.hash") == "#/graph", "the page does not open on the Graph"
                 shot(page, out, "control-bar.png", clip={"x": 0, "y": 0, "width": WIDTH, "height": 100})
@@ -377,10 +386,9 @@ def main():
                 n = page.eval_on_selector_all("#rp-d-list [data-q]", "bs => bs.length")
                 assert n == 6, "%d queries listed, expected the six of docs/look-at-the-graph.md" % n
                 shown = page.inner_text("#rp-d-id")
-                m = re.search(r"version-[\w-]+", shown)
-                assert m, "no version id shown: %r" % shown
-                newest = [s for s in replay["steps"] if s["entry"] and s["entry"]["record"]["action"]["action"] == "change_of_mind"][-1]
-                assert m.group(0) in newest["entry"]["record"]["action"]["statement"], "%s is not the newest signed version" % m.group(0)
+                # the drawer says in words which change the queries use; a version id is never shown
+                assert not re.search(r"version-[\w-]+", shown), "a version id is shown: %r" % shown
+                assert "newest change that replaces another" in shown, "the drawer does not say which change the queries use: %r" % shown
                 cols, rows, err = run_query(page, button=1)
                 assert not err, err
                 assert cols == ["helper", "work"], "columns %r" % cols
@@ -396,11 +404,11 @@ def main():
                 for i in (0, 2, 3, 4, 5):
                     cols, rows, err = run_query(page, button=i)
                     assert not err and cols and rows, "query %d: %s" % (i + 1, err or "no rows")
-            check("drawer: the six queries from the docs, the version id shown, one click runs one, a plain table", need(drawer))
+            check("drawer: the six queries from the docs, the change named in words, one click runs one, a plain table", need(drawer))
 
             def typed():
                 cols, rows, err = run_query(page, text="MATCH (a:Agent) RETURN count(a) AS agents")
-                assert not err and cols == ["agents"] and rows == [[str(len(agents))]], "got %r %r %r" % (cols, rows, err)
+                assert not err and cols == ["agents"] and rows == [[str(len(all_agents))]], "got %r %r %r" % (cols, rows, err)
                 cols, rows, err = run_query(page, text="MATCH (")
                 assert err.strip(), "an engine error shows no text"
                 shot(page, out, "drawer-typed.png")
@@ -416,7 +424,7 @@ def main():
                 cols, rows, err = run_query(page, text="MATCH (z:Zzz) RETURN count(z) AS n")
                 assert rows == [["0"]], "Reset left the written item: %r %r" % (rows, err)
                 cols, rows, err = run_query(page, text="MATCH (a:Agent) RETURN count(a) AS agents")
-                assert rows == [[str(len(agents))]], "after Reset the session's agents are not all there: %r" % rows
+                assert rows == [[str(len(all_agents))]], "after Reset the session's agents are not all there: %r" % rows
                 shot(page, out, "drawer-reset.png")
                 page.click("#rp-d-close")
             check("Reset: undoes what a judge wrote and replays the session to the shown time", need(reset))
@@ -610,13 +618,13 @@ def main():
             check("opening on the Graph adds no history entry", back_leaves)
 
             def step_name_once():
-                same = [x for x in replay["steps"] if x["origin"] and x["at"] and x["what"].startswith(x["origin"] + " ")]
+                same = [x for x in replay["steps"] if x["origin"] and x["at"] and x["what"].lower().startswith(x["origin"].lower() + " ")]
                 assert same, "the example has no step whose line starts with the person's name"
                 x = same[0]
                 set_slider(page, int(round(time_ms(x["at"]) / 1000)) - first)
                 line = page.inner_text("#rp-step")
                 assert line.startswith("Step %d of" % x["n"]), "the step line is %r" % line
-                assert x["origin"] + ": " + x["origin"] not in line, "the name is said twice: %r" % line
+                assert x["origin"] + ": " not in line, "the name is said twice: %r" % line
             check("the step line says the person's name once", need(step_name_once))
 
             def before_note():
@@ -628,7 +636,7 @@ def main():
                 page.click('[data-q="0"]')
                 page.wait_for_function("() => /0 rows/.test(document.getElementById('rp-d-out').innerText)", timeout=10000)
                 text = page.inner_text("#rp-d-out")
-                assert "slider stands before this change is signed" in text, "the note is %r" % text
+                assert "slider stands before this change is confirmed" in text, "the note is %r" % text
                 page.click("#rp-d-close")
             check("a query with no rows because the slider stands before its change says so", need(before_note))
 

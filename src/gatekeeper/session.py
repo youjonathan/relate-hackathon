@@ -480,8 +480,13 @@ def _short(text, n: int = 40) -> str:
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
+_LINE_NAMES: dict[str, str] = {}  # scoring line id -> its name, from the events described so far
+
+
 def describe(record) -> str:
-    """What a record does, as one short plain phrase."""
+    """What a record does, as one short plain phrase: a person's display name and their words,
+    never an id."""
+    from .hooks import person_name
     if not isinstance(record, dict) or not isinstance(record.get("action"), dict):
         return "a record"
     act = record["action"]
@@ -490,7 +495,7 @@ def describe(record) -> str:
         from . import changes
         try:
             st = changes.parse_statement(act.get("statement"))
-            return f'{st.person} signs {st.version}: "{_short(st.sentence, 60)}"'
+            return f'{person_name(st.person)} changes the plan: "{_short(st.sentence, 60)}"'
         except Exception:
             return "a change"
     if kind == "person_statement":
@@ -499,16 +504,23 @@ def describe(record) -> str:
             st = demo.parse_statement(act.get("statement"))
         except Exception:
             return "a person's statement"
+        who = person_name(st.person)
         if isinstance(st, demo.DemoRun):
-            return f"{st.person} ran step {st.step}: it worked"
+            return f"{who} ran a demo step: it worked"
         if st.what == "event":
-            return (f'{st.person} signs the event "{_short(st.name, 60)}" '
+            for entry in st.lines:
+                _LINE_NAMES[entry.id] = entry.name
+            return (f'{who} confirms the event "{_short(st.name, 60)}" '
                     f"({len(st.lines)} scoring lines, {len(st.items)} required items)")
         if st.what == "judgment":
-            return f"{st.person} signs a judgment on scoring line {st.line} ({st.answer})"
+            line = _LINE_NAMES.get(st.line)
+            return (f"{who} answers a scoring line: {_short(line, 60)} ({st.answer})" if line
+                    else f"{who} answers a scoring line ({st.answer})")
+        if st.what == "overturn":
+            return f'{who} overturns an earlier decision: "{_short(st.words, 60)}"'
         if st.what == "answers":
-            return f"{st.person} signs the answers for event {st.event} ({len(st.marks)} marks)"
-        return f"{st.person} signs the demo steps ({len(st.steps)} steps)"
+            return f"{who} marks what answers each scoring line ({len(st.marks)} marks)"
+        return f"{who} confirms the demo steps ({len(st.steps)} steps)"
     if kind == "upgrade_kinds":
         return "the owner puts newer kinds in force"
     if kind in ("add_item", "add_if_absent"):

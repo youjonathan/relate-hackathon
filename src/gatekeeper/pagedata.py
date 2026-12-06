@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import changes as changes_mod
 from . import labels as labels_mod
-from . import demostate, eventstate, researchstate, saidback
+from . import demostate, eventstate, queuestate, researchstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -49,7 +49,11 @@ HEARD_TIMES = f"MATCH (a:Agent)-[:HEARD]->(h:Heard) WHERE {sorting.NOT_CREW} RET
 
 SAID_BACK = (
     f"MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) WHERE {sorting.NOT_CREW} "
-    "RETURN a.id AS agent, v.id AS version, s.line AS line, s.at AS at ORDER BY agent, version, at")
+    "RETURN a.id AS agent, v.id AS version, s.id AS said, s.line AS line, s.at AS at ORDER BY agent, version, at")
+
+OVERTURNS = (
+    "MATCH (o:Overturn)-[:OVERTURNS]->(t) OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
+    "RETURN o.id AS id, o.words AS words, o.at AS at, t.id AS target, p.name AS by ORDER BY at, id")
 
 GRAPH_ITEMS = (
     "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
@@ -61,7 +65,7 @@ GRAPH_LINKS = (
     "RETURN a.id AS from_id, type(r) AS link, b.id AS to_id ORDER BY from_id, link, to_id")
 
 READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
-                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
+                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "overturns": OVERTURNS, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
 
 
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
@@ -378,6 +382,17 @@ class PageData:
                     "scorecard": scorecard}
         return self._read(ask)
 
+    def queue(self, person: str | None = None) -> dict:
+        """`GET /api/queue`: everything a person must decide, built from what `research` and `event` already read
+        (`queuestate.build`, docs/page-data.md), with the person's own answers kept on this laptop. Reads nothing
+        more than those two answers and the person's file; writes nothing."""
+        def answers_of(idea):
+            try:
+                return self.event(idea, person)
+            except (eventstate.EventStateError, PageDataError, NotFound):
+                return None
+        return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person)
+
     def close(self) -> None:
         self._closed = True
         self.conn.close()
@@ -544,9 +559,10 @@ class PageData:
                 return self._replaced(version_id)
             raise NotFound(f"no change with the id {version_id!r}") from None
         helpers = [self._helper_answer(a) for a in res["agents"]]
-        said = self._said_back()
+        said, overturned = self._said_back(), self._overturned()
         for h in helpers:
-            h["said"], h["said_at"] = said.get((h["id"], version_id), (None, None))
+            h["said"], h["said_at"], h["said_id"] = said.get((h["id"], version_id), (None, None, None))
+            h["said_overturned"] = overturned.get(h["said_id"])
         c = res["coverage"]
         return {
             "found": True, "current": True, "version": res["version"], "fork": res["fork"],
@@ -569,17 +585,45 @@ class PageData:
                 "heard": a["heard"], "heard_at": a["heard_at"], "path": a["path"],
                 "path_missing": a["path_missing"]}
 
-    def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None]]:
-        """{(Agent id, Version id): (cleaned line, its time)} for the lines helpers recorded; empty
-        when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds file lacks them)."""
+    def decided(self, since: str | None = None) -> dict:
+        """`GET /api/decided[?since=ISO]`: the listeners build's read (`gatekeeper.decided.show`, its JSON
+        as it is) with each item's `overturned`; the no-code answer when that module is not here."""
+        try:
+            from . import decided as decided_mod
+        except ImportError:
+            return {"no_code": True, "decided": [], "no_choices_logged": []}
+        try:
+            out = decided_mod.show(self.root, since)
+        except decided_mod.DecidedError as e:
+            raise eventstate.EventStateError(str(e), 400) from None
+        overturned = self._read(self._overturned)
+        for item in out.get("decided", []):
+            item["overturned"] = overturned.get(item["id"])
+        return out
+
+    def _overturned(self) -> dict[str, dict]:
+        """{target id: {"id", "words", "by", "at"}} for the newest Overturn of each Decided or SaidBack
+        item; empty when the copy's kinds have no Overturn or no OVERTURNS link."""
+        if "Overturn" not in self.kinds.fields or "OVERTURNS" not in self.kinds.links:
+            return {}
+        out: dict[str, dict] = {}
+        for r in self._rows(OVERTURNS):  # oldest first, so the newest overturn of a target wins
+            out[r["target"]] = {"id": r["id"], "words": r["words"], "by": r["by"],
+                                "at": r["at"] if isinstance(r["at"], str) else None}
+        return out
+
+    def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None, str]]:
+        """{(Agent id, Version id): (cleaned line, its time, its SaidBack id)} for the lines helpers
+        recorded; empty when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds
+        file lacks them)."""
         if not all(k in self.kinds.fields for k in NOT_DRAWN_KINDS) or not all(
                 k in self.kinds.links for k in NOT_DRAWN_LINKS):
             return {}
-        out: dict[tuple[str, str], tuple[str, str | None]] = {}
+        out: dict[tuple[str, str], tuple[str, str | None, str]] = {}
         for r in self._rows(SAID_BACK):  # oldest first, so the newest line of a pair wins
             line = clean_said(r["line"])
             if line is not None:
-                out[(r["agent"], r["version"])] = (line, r["at"] if isinstance(r["at"], str) else None)
+                out[(r["agent"], r["version"])] = (line, r["at"] if isinstance(r["at"], str) else None, r["said"])
         return out
 
     # ---- helpers ----
@@ -607,7 +651,7 @@ class PageData:
         laptops = self._laptops()
         current = [v["id"] for v in sorting.current_versions(self.conn)]
         heard = {v: {r["agent"]: r for r in sorting.heard(self.conn, v)} for v in current}
-        said = self._said_back()
+        said, overturned = self._said_back(), self._overturned()
         out = []
         for a in agents:
             out.append({
@@ -615,8 +659,10 @@ class PageData:
                 "laptop": laptops.get(a["id"]),
                 "works": list(works.get(a["id"], {}).values()),
                 "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None,
-                           "said": said.get((a["id"], v), (None, None))[0],
-                           "said_at": said.get((a["id"], v), (None, None))[1]}
+                           "said": said.get((a["id"], v), (None, None, None))[0],
+                           "said_at": said.get((a["id"], v), (None, None, None))[1],
+                           "said_id": said.get((a["id"], v), (None, None, None))[2],
+                           "said_overturned": overturned.get(said.get((a["id"], v), (None, None, None))[2])}
                           for v in current for h in [heard[v].get(a["id"])]],
                 "last_seen": seen.get(a["id"])})
         counts = ", ".join(

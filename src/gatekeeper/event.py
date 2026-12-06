@@ -1,7 +1,8 @@
 """The two statements a person signs for the team's event: the event itself (its deadline, its
 scoring lines with their points, its required submission items, each in the page's own words), and
 the marks saying which part answers which scoring line and which demo step shows which required
-item (`docs/event.md`), and a person's own judgment on one scoring line (`docs/judgment.md`).
+item (`docs/event.md`), a person's own judgment on one scoring line (`docs/judgment.md`) and a
+person's overturn of a helper's logged line (`docs/decided.md`, "Overturn").
 
 Like the demo's statements (`demo.py`), each is one exact text signed with a passkey, carried by the
 record action `person_statement`. `build_event` and `build_answers` make the canonical text,
@@ -29,10 +30,13 @@ from .slips import HELPER_NAME
 WHAT_EVENT = "event"
 WHAT_ANSWERS = "answers"
 WHAT_JUDGMENT = "judgment"
+WHAT_OVERTURN = "overturn"
 LINE_KIND_VALUES = ("checkable", "judgment", "mixed")
 ANSWER_VALUES = ("yes", "no", "unsure")
 MAX_EVIDENCE = 20
 WORDS_MAX = 2000
+OVERTURN_WORDS_MAX = 300
+OVERTURN_TARGETS = {"decided-": "Decided", "saidback-": "SaidBack"}  # an overturn's target id starts with its kind
 MAX_SOURCES = 5
 MAX_MARKS = 100
 ADDRESS_MAX = 500
@@ -75,11 +79,16 @@ CARD_KINDS = ("Card",)
 CARD_LINKS = (("ANSWERS", "Judgment", "Card"), ("ASKS_ABOUT", "Card", "ScoringLine"))
 CARD_FIELDS = {"Card": ("at", "question")}
 
+# what an overturn needs (the target's kind is added by what its id says it is)
+OVERTURN_KINDS = ("Overturn", "Person")
+OVERTURN_FIELDS = {"Overturn": ("at", "words")}
+
 _EVENT_KEYS = {"what", "person", "copy", "event", "replaces", "name", "deadline",
                "deadline_words", "sources", "lines", "items"}
 _ANSWERS_KEYS = {"what", "person", "copy", "answers", "idea", "event", "replaces", "marks"}
 _JUDGMENT_KEYS = {"what", "person", "copy", "judgment", "line", "answer", "words", "evidence",
                   "replaces"}
+_OVERTURN_KEYS = {"what", "person", "copy", "overturn", "target", "words"}
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _DATE = re.compile(r"\d{4}-\d\d-\d\d")
 _KEY = re.compile(r"[a-z0-9]{1,20}")
@@ -186,7 +195,42 @@ class JudgmentStatement:
         return self.replaces or self.line
 
 
-Statement = EventStatement | AnswersStatement | JudgmentStatement
+@dataclass(frozen=True)
+class OverturnStatement:
+    person: str
+    copy: str
+    overturn: str  # the new Overturn's id
+    target: str  # the Decided or SaidBack item it overturns
+    words: str  # what the person wants instead
+
+    what = WHAT_OVERTURN
+
+    @property
+    def item_id(self) -> str:
+        return self.overturn
+
+    @property
+    def touches(self) -> str | None:
+        return None  # a refused overturn is never pointed at its target: that would make the target look refused
+
+    @property
+    def replaces(self) -> str:
+        return ""
+
+    @property
+    def target_kind(self) -> str:
+        return target_kind_of(self.target)
+
+
+Statement = EventStatement | AnswersStatement | JudgmentStatement | OverturnStatement
+
+
+def target_kind_of(target: str) -> str:
+    """The kind an overturn's target id says it is (`decided-...` or `saidback-...`)."""
+    for prefix, kind in OVERTURN_TARGETS.items():
+        if target.startswith(prefix):
+            return kind
+    raise DemoError("an overturn's target is a Decided or SaidBack item (its id starts with decided- or saidback-)")
 
 
 def sources_text(st: EventStatement) -> str:
@@ -223,6 +267,9 @@ def mark_id(answers: str, thing: str, target: str) -> str:
 
 
 def _dict(st: Statement) -> dict:
+    if isinstance(st, OverturnStatement):
+        return {"what": WHAT_OVERTURN, "person": st.person, "copy": st.copy,
+                "overturn": st.overturn, "target": st.target, "words": st.words}
     if isinstance(st, JudgmentStatement):
         d = {"what": WHAT_JUDGMENT, "person": st.person, "copy": st.copy,
              "judgment": st.judgment, "line": st.line, "answer": st.answer, "words": st.words,
@@ -299,6 +346,11 @@ def build_judgment(person: str, copy: str, judgment: str, line: str, answer: str
                                     card))
 
 
+def build_overturn(person: str, copy: str, overturn: str, target: str, words: str) -> str:
+    """The canonical text of an overturn: a person's words on one Decided or SaidBack item."""
+    return _built(OverturnStatement(person, copy, overturn, target, words))
+
+
 def _oneline(value, what: str, limit: int = MAX_TEXT, blank_ok: bool = False) -> str:
     """Text for one line: valid text up to `limit` characters, no control or line-break
     character, and not blank unless `blank_ok`."""
@@ -339,7 +391,9 @@ def parse(text) -> Statement:
         return _parse_answers(d)
     if what == WHAT_JUDGMENT:
         return _parse_judgment(d)
-    raise DemoError("the statement is not an event, an answers list or a judgment")
+    if what == WHAT_OVERTURN:
+        return _parse_overturn(d)
+    raise DemoError("the statement is not an event, an answers list, a judgment or an overturn")
 
 
 def parse_event(text) -> EventStatement:
@@ -360,6 +414,13 @@ def parse_judgment(text) -> JudgmentStatement:
     st = parse(text)
     if not isinstance(st, JudgmentStatement):
         raise DemoError("the statement is not a judgment")
+    return st
+
+
+def parse_overturn(text) -> OverturnStatement:
+    st = parse(text)
+    if not isinstance(st, OverturnStatement):
+        raise DemoError("the statement is not an overturn")
     return st
 
 
@@ -543,7 +604,19 @@ def _parse_judgment(d: dict) -> JudgmentStatement:
                              replaces, card)
 
 
+def _parse_overturn(d: dict) -> OverturnStatement:
+    if d.keys() != _OVERTURN_KEYS:
+        raise DemoError(f"an {WHAT_OVERTURN} statement needs exactly: " + ", ".join(sorted(_OVERTURN_KEYS)))
+    person, copy = _who(d)
+    overturn, target = _id(d["overturn"], "overturn id"), _id(d["target"], "target id")
+    target_kind_of(target)
+    words = _oneline(d["words"], "the person's words", OVERTURN_WORDS_MAX)
+    return OverturnStatement(person, copy, overturn, target, words)
+
+
 def _noun(st: Statement) -> str:
+    if isinstance(st, OverturnStatement):
+        return "an overturn"
     if isinstance(st, JudgmentStatement):
         return "a judgment"
     return "an event" if isinstance(st, EventStatement) else "an answers list"
@@ -557,7 +630,16 @@ def require_kinds(kinds: Kinds, st: Statement) -> None:
     what = _noun(st)
     signed = SIGNED_KINDS
     needed_kinds, needed_links, needed_fields = NEEDED_KINDS, NEEDED_LINKS, dict(NEEDED_FIELDS)
-    if isinstance(st, JudgmentStatement):
+    if isinstance(st, OverturnStatement):
+        target_kind = st.target_kind
+        needed_kinds = OVERTURN_KINDS + (target_kind,)
+        needed_links = (("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", target_kind))
+        needed_fields = OVERTURN_FIELDS
+        signed = ("Overturn",)
+        if target_kind not in kinds.fields and kinds.signed_kinds and "Overturn" in kinds.fields:
+            raise DemoError(f"this copy has no {target_kind} kind (the helpers' choice log arrives with the "
+                            f"listeners build), so it cannot take an overturn of a {target_kind} line")
+    elif isinstance(st, JudgmentStatement):
         needed_kinds, needed_links, needed_fields = JUDGMENT_KINDS, JUDGMENT_LINKS, JUDGMENT_FIELDS
         signed = ("Judgment",)
         if st.card is not None:
@@ -633,6 +715,8 @@ class EventFacts:
     # touching the id): a person's judgment naming one is taken, and WEIGHED / ANSWERS are written
     # only to what is present
     refused: frozenset[str] = frozenset()
+    # an overturn: the target's kind in the graph is in `kind_of`; a target this copy refused on
+    # arrival is in `refused`
 
 
 CURRENT_EVENTS = (
@@ -660,6 +744,8 @@ def current_answers(conn, idea: str) -> str | None:
 
 def ids_named(st: Statement) -> list[str]:
     """Every id a statement names, once each."""
+    if isinstance(st, OverturnStatement):
+        return [st.overturn, st.target]
     if isinstance(st, JudgmentStatement):
         out = [st.judgment, st.line, *st.evidence, *([st.card] if st.card else [])]
     elif isinstance(st, AnswersStatement):
@@ -680,6 +766,8 @@ def check_facts(st: Statement, facts: EventFacts, copy_name: str) -> None:
         return _check_answers(st, facts, copy_name)
     if isinstance(st, JudgmentStatement):
         return _check_judgment(st, facts, copy_name)
+    if isinstance(st, OverturnStatement):
+        return _check_overturn(st, facts, copy_name)
     _new_id("Event", st.event, copy_name, "the new event's id")
     if kind_of.get(st.event) is not None:
         raise DemoError(f"id {st.event} is already taken")
@@ -774,3 +862,14 @@ def _check_judgment(st: JudgmentStatement, facts: EventFacts, copy_name: str) ->
             raise DemoError(f"there is no card {st.card} here")
         if facts.card_line != st.line:
             raise DemoError(f"card {st.card} is not about scoring line {st.line}")
+
+
+def _check_overturn(st: OverturnStatement, facts: EventFacts, copy_name: str) -> None:
+    kind_of = facts.kind_of
+    _new_id("Overturn", st.overturn, copy_name, "the new overturn's id")
+    if kind_of.get(st.overturn) is not None:
+        raise DemoError(f"id {st.overturn} is already taken")
+    if kind_of.get(st.target) is None and st.target in facts.refused:
+        return  # a helper's line this copy refused is not a reason to hold a person's overturn
+    if kind_of.get(st.target) != st.target_kind:
+        raise DemoError(f"there is no {st.target_kind} item {st.target} here")

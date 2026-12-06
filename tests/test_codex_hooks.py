@@ -196,7 +196,7 @@ def test_a_signed_change_is_heard_at_the_next_post_tool_use_with_the_signers_wor
     text = context(out)
     assert text.startswith("Google sign-in was dropped by Maya at ") or "Calendar view was dropped by Maya at" in text
     assert "That was your task. Stop." in text or "your task" in text
-    assert 'Signed sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
+    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
     assert "This change drops:" in text and '"Calendar view"' in text and "stop:" in text and '"Drag-to-swap"' in text
     assert heard(world) == ["version-laptop-v1", "version-laptop-v2"]
     h = rows(world, "MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard)-[:OF]->(:Version {id: 'version-laptop-v2'}) RETURN h.at AS at",
@@ -242,7 +242,7 @@ def test_stop_blocks_with_the_facts_once_and_then_says_nothing(world, ups):
     assert code == 0, err
     assert set(out) == {"decision", "reason"} and out["decision"] == "block"
     reason = out["reason"]
-    assert 'Signed sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in reason
+    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in reason
     assert heard(world)[-1] == "version-laptop-v2"
     # the Heard record is what stops a loop: a second Stop, active or not, finds nothing unheard
     for active in (True, False, True, True, False):
@@ -492,6 +492,9 @@ def test_the_claude_code_path_gives_the_same_output_as_before(world, ups, tmp_pa
                               env={**ENV, "PYTHONPATH": str(pythonpath)}, timeout=120)
         assert done.returncode == 0, done.stderr
         out = done.stdout.replace(session, "SESSION").replace(str(pythonpath), "SRC")
+        for was, now in (("signed a change", "made a change"), (", signed by ", ", made by "), ("Signed sentence from", "Sentence from"),
+                         ("Version version-laptop-v1 was signed by", "This change was made by")):
+            out = out.replace(was, now)   # the earlier hooks.py words these three sentences with "signed"
         if not out.strip():
             return out
         spec = json.loads(out).get("hookSpecificOutput", {})   # the note statement is this build's; the rest is as before
@@ -870,7 +873,7 @@ def test_codex_shows_at_most_five_shared_file_reasons_and_cuts_middle_facts_over
     cut = hooks.version_facts(entry_with(40, "Words " * 100), "agent", world.laptop, CS, codex=True)
     lines = cut.splitlines()
     assert len(cut) <= 1400
-    assert lines[0] == hooks.opening_text(entry_with(40)) and lines[1].startswith("Signed sentence from Maya, word for word:")
+    assert lines[0] == hooks.opening_text(entry_with(40)) and lines[1].startswith("Sentence from Maya, word for word:")
     assert lines[-1].startswith("This helper's own reading of this change") and "A change is current" not in cut
 
 
