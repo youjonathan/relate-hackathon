@@ -835,7 +835,8 @@ def merge_worker(root: Path, n: int) -> int:
 
 
 def _spawn_merge(state: _State, kit: layout.Kit, run: RunPaths, n: int) -> None:
-    """Starts the merge worker in its own session, so it outlives this page server, and collects its exit."""
+    """Starts the merge worker in its own session, so it outlives this page server, and collects its exit.
+    The caller holds `state.lock`."""
     src = str(Path(__file__).resolve().parents[1])
     env = dict(os.environ)
     env["PYTHONPATH"] = src + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
@@ -854,8 +855,7 @@ def _spawn_merge(state: _State, kit: layout.Kit, run: RunPaths, n: int) -> None:
     except BaseException:
         (folder / CLICK_FILE).unlink(missing_ok=True)
         raise
-    with state.lock:
-        state.reaped.add(proc.pid)
+    state.reaped.add(proc.pid)  # the caller holds `state.lock`
     threading.Thread(target=proc.wait, name=f"merge-{run.root.name}-{n}", daemon=True).start()
 
 

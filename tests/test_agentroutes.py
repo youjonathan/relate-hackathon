@@ -360,6 +360,11 @@ def ended_run(page, kitchen, parts, test_cmd):
     return run
 
 
+def click_lines(run):
+    """The merge lines the clicks wrote (the runner's own "no test command" lines of the ended run left out)."""
+    return [m for m in layout.read_jsonl(run.merges) if m["reason"] != agentroutes.merge.NO_TEST]
+
+
 def no_temporary_folder(kitchen, run):
     assert not (run.worktrees / "merged").exists()
     listed = subprocess.run(["git", "-C", str(kitchen.repo), "worktree", "list"], capture_output=True, text=True).stdout
@@ -416,7 +421,7 @@ def test_two_clicks_on_two_helpers_of_an_ended_run_leave_no_temporary_folder(pag
     assert page.post(f"/api/agents/{keys[1]}/merge")[0] == 202
     wait_for(lambda: all((agent_of(page, k) or {}).get("merge", {}) and agent_of(page, k)["merge"]["state"] == "done"
                          for k in keys), "both merges", timeout=120)
-    lines = layout.read_jsonl(run.merges)
+    lines = click_lines(run)
     assert sorted((m["n"], m["merged"]) for m in lines) == [(1, True), (2, True)], lines
     assert len(merges_of(kitchen.repo, f"overnight/{run.root.name}/merged")) == 2
     no_temporary_folder(kitchen, run)
@@ -437,7 +442,7 @@ def test_a_click_merge_finishes_after_the_page_server_that_started_it_stops(page
     done = wait_for(lambda: (json.loads(click.read_text()) if json.loads(click.read_text())["state"] == "done" else None),
                     "the worker to finish", timeout=120)
     assert done["merged"] is True and done["tests_passed"] is True
-    assert [(m["n"], m["merged"]) for m in layout.read_jsonl(run.merges)] == [(1, True)]
+    assert [(m["n"], m["merged"]) for m in click_lines(run)] == [(1, True)]
     assert json.loads(run.helper(1).record.read_text())["merge"]["commit"] == done["commit"]
     assert os.getsid(pid) != os.getsid(0) if procs.alive(pid) else True
     no_temporary_folder(kitchen, run)
