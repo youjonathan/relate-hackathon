@@ -14,7 +14,7 @@ The caps, the system prompt and the user-message template live in the `talk` sec
 import re
 import unicodedata
 
-from . import assistant, handout, sorting
+from . import assistant, handout, sorting, talkrecords
 from .assistant import SuggestionError, _strip
 from .eventstate import EventStateError
 from .pagedata import PageDataError
@@ -22,20 +22,30 @@ from .pagedata import PageDataError
 TALK = assistant.CONTRACT["talk"]
 NO_KEY = "No assistant is connected: this page server has no ANTHROPIC_API_KEY."
 NO_STATE = "There is no current version of the product, so no change can be drafted."
+TALK_BOX_TOOL = "talk box"   # the `tool` of the team's one agent, never a helper
 NO_PLAN = "There is no plan yet: nobody has made a first version."
 NO_PLAN_STATE = "There is no plan yet, so no product state; a first plan can be drafted from the words."
 PLAN_CAPS = {"idea": 80, "sentence": 200, "reason": 1000, "product": 2000, "parts": 20, "title": 80,
              "description": 500}
-REFUSED = "The model would not answer this question."
-TOO_LONG = "The answer was too long to use; ask a shorter question."
+# Talk's own failure lines name All-Nighter, as its heading does (the Notes assistant keeps its own)
+REFUSED = "All-Nighter would not answer this question."
+TOO_LONG = "All-Nighter ran out of room before it finished."
+COULD_NOT = "All-Nighter could not answer. Try again in a minute."
+WENT_WRONG = "Something went wrong while asking All-Nighter. Try again."
 # the Notes assistant's own lines for a refusal and a cut-off answer (`assistant._anthropic_answer`), which
 # say "suggestion" and "shorter text"
 _REFUSED_BY_ASSISTANT = "The assistant declined to write a suggestion for this text."
 _CUT_OFF_BY_ASSISTANT = "The assistant ran out of room before it finished."
+MESSAGE_WORDS_MAX = talkrecords.WORDS_MAX
 
 
 class TalkError(Exception):
     """One plain line for the person; never holds a key or a header."""
+
+
+def _own_words(line: str) -> str:
+    """A Notes line in Talk's own words: "The assistant's" and "The assistant" name All-Nighter."""
+    return line.replace("The assistant's", "All-Nighter's").replace("The assistant", "All-Nighter")
 
 
 # ---- the facts --------------------------------------------------------------------------------
@@ -94,18 +104,46 @@ def handout_line(name: str, e: dict, cap: int) -> str:
     return head + _fit(e["why"], max(cap - len(head) - len(who) - 1, 0)) + f" {who}"
 
 
+def _hhmm(at) -> str:
+    m = re.fullmatch(r"\d{4}-\d\d-\d\dT(\d\d:\d\d):\d\dZ", at) if isinstance(at, str) else None
+    return m.group(1) if m else ""
+
+
+def message_line(m: dict, cap: int) -> str:
+    """One message in plain words and where it stands: sent, not heard yet or heard, and what the agent said
+    back. The long parts (the words, the said-back line) are what gets cut."""
+    sent = _hhmm(m["at"])
+    head = f"{_who(m['by'])} sent {m['agent_name'] or m['agent']} a message" + (f" at {sent}: “" if sent else ": “")
+    heard = ("It has not heard it yet." if not m["heard_at"] else
+             f"It heard it at {_hhmm(m['heard_at'])}." if _hhmm(m["heard_at"]) else "It heard it.")
+    said = m["said_back"]
+    tail = f"”. {heard}"
+    room = max(cap - len(head) - len(tail), 0)
+    if not said:
+        return head + _fit(m["words"], room) + tail
+    back_head = " It said back: “"
+    room = max(room - len(back_head) - 1, 0)
+    back = _fit(said["line"], room // 2)
+    return head + _fit(m["words"], room - len(back)) + tail + back_head + back + "”"
+
+
 def handout_context(data) -> dict:
-    """What the handouts need from the plan now: `{"parts": {id: title}, "laptops": [copy names],
-    "current": handout.current(data), "kinds": whether the copy's kinds have handouts}`; the parts are those
-    live under a current version."""
+    """What the handouts and messages need from the plan now: `{"parts": {id: title}, "laptops": [copy names],
+    "current": handout.current(data), "kinds": whether the copy's kinds have handouts, "agents": {id: {"name",
+    "person"}}, "message_kinds": whether they have messages}`; the parts are those live under a current
+    version, the agents the AI helpers (never the talk box's own agent)."""
     from pathlib import Path
     from . import research
     parts = {r["id"]: r["title"] or r["id"] for r in data._read(lambda: sorting.live_choices(data._rows))}
+    agents = {h["id"]: {"name": h["name"], "person": h.get("person") or ""} for h in data.helpers()["helpers"]
+              if h.get("tool") != TALK_BOX_TOOL}
     known = data.copies()
     laptops = sorted({n for n in (known.get("copy"), *(o.get("copy") for o in known.get("others", [])))
                       if isinstance(n, str) and n})
+    kinds = research._kinds_in_force(Path(data.root))
     return {"parts": parts, "laptops": laptops, "current": handout.current(data),
-            "kinds": handout._kinds_allow(research._kinds_in_force(Path(data.root)))}
+            "kinds": handout._kinds_allow(kinds), "agents": agents,
+            "message_kinds": talkrecords._message_kinds_allow(kinds)}
 
 
 def facts(data, turns, handouts=None) -> list[dict]:
@@ -172,6 +210,9 @@ def facts(data, turns, handouts=None) -> list[dict]:
         if name is not None:
             add("Choice", part, handout_line(name, e, cap), "GET /api/talk")
 
+    for m in talkrecords.messages_sent(data):
+        add("Agent", m["agent"], message_line(m, cap), "GET /api/talk")
+
     try:
         ev = data.event()
     except (EventStateError, PageDataError):
@@ -219,7 +260,8 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
     plan at all (it is true when `state` is None unless told otherwise): the schema then holds `wants_plan`
     and `plan`, the first plan's words, in place of `wants_change` and `change`. `offers` (`{"parts": [ids],
     "laptops": [copy names]}`) adds `handout` when there is a plan: `wants`, a `part` of the plan now or "" and
-    a `laptop` the plan knows or ""."""
+    a `laptop` the plan knows or "". `offers["agents"]` (a list of the AI helpers' agent ids) adds `message`:
+    `wants`, an `agent` from that list or "" and the `words`."""
     first = state is None if first is None else first
     cite = {"type": "string"}
     if facts_:
@@ -242,11 +284,16 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
         props["wants_change"] = {"type": "boolean"}
         if state is not None:
             props["change"] = assistant.schema_for(state)
-    if offers is not None and not first:
+    if offers is not None and not first and "parts" in offers:
         props["handout"] = {"type": "object", "properties": {
             "wants": {"type": "boolean"}, "part": {"type": "string", "enum": [*offers["parts"], ""]},
             "laptop": {"type": "string", "enum": [*offers["laptops"], ""]}},
             "required": ["wants", "part", "laptop"], "additionalProperties": False}
+    if offers is not None and not first and "agents" in offers:
+        props["message"] = {"type": "object", "properties": {
+            "wants": {"type": "boolean"}, "agent": {"type": "string", "enum": [*offers["agents"], ""]},
+            "words": {"type": "string"}},
+            "required": ["wants", "agent", "words"], "additionalProperties": False}
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
@@ -288,14 +335,14 @@ def ask(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict:
         elif line.startswith(_CUT_OFF_BY_ASSISTANT):
             line = TOO_LONG
     except Exception:  # never let a message that may hold the key out
-        line = "The assistant could not answer. Try again in a minute."
-    raise TalkError("Something went wrong while asking the assistant. Try again." if key in line else line)
+        line = COULD_NOT
+    raise TalkError(WENT_WRONG if key in line else _own_words(line))
 
 
 # ---- the rules --------------------------------------------------------------------------------
 
 def _bad(why: str) -> TalkError:
-    return TalkError(f"The assistant's answer could not be used: {why}.")
+    return TalkError(f"All-Nighter's answer could not be used: {why}.")
 
 
 def check_plan(raw, asked: str) -> dict:
@@ -343,12 +390,14 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     refuse is not kept: the answer stands with `draft_problem` holding the plain line. With `offers` (as for
     `schema_for`) an answer may also hold `handout`; its offer is kept only when `wants` is true, `part` is a
     part of the plan now and `laptop` a copy name the plan knows or "" (taken back), else it is dropped and
-    the answer stands."""
+    the answer stands. `offers["agents"]` likewise lets an answer hold `message`, kept (as `"message":
+    {"agent", "words"}`) only when `wants` is true, `agent` is one of those ids and `words` are 1 to
+    `MESSAGE_WORDS_MAX` characters with no control character but a newline."""
     first = state is None if first is None else first
     wish = "wants_plan" if first else "wants_change"
     want = {"answered", "sentences", wish} | ({"plan"} if first else {"change"} if state is not None else set())
-    if isinstance(raw, dict) and offers is not None and not first and "handout" in raw:
-        want |= {"handout"}
+    if isinstance(raw, dict) and offers is not None and not first:
+        want |= {k for k, held in (("handout", "parts"), ("message", "agents")) if k in raw and held in offers}
     if not isinstance(raw, dict) or set(raw) != want:
         raise _bad("it does not have the fields of an answer")
     if not isinstance(raw["answered"], bool) or not isinstance(raw[wish], bool):
@@ -357,7 +406,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
         raise _bad("the sentences are not a list")
     if not raw["answered"]:
         return {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None,
-                "draft_problem": ""}
+                "message": None, "draft_problem": ""}
     if not 1 <= len(raw["sentences"]) <= TALK["sentences_max"]:
         raise _bad(f"an answer has 1 to {TALK['sentences_max']} sentences")
     known = {f["id"] for f in facts_}
@@ -406,12 +455,13 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
             except SuggestionError as e:
                 problem = f"The drafted change could not be used: {e}."
     return {"answered": True, "sentences": sentences, "change": change, "plan": plan,
-            "offer": _offer(raw.get("handout"), offers), "draft_problem": problem}
+            "offer": _offer(raw.get("handout"), offers), "message": _message(raw.get("message"), offers),
+            "draft_problem": problem}
 
 
 def _offer(raw, offers):
     """The handout the answer offers, `{"part", "laptop"}`, or None when it offers none or a bad one."""
-    if offers is None or not isinstance(raw, dict) or set(raw) != {"wants", "part", "laptop"}:
+    if offers is None or "parts" not in offers or not isinstance(raw, dict) or set(raw) != {"wants", "part", "laptop"}:
         return None
     part, laptop = raw["part"], raw["laptop"]
     if raw["wants"] is not True or not isinstance(part, str) or not isinstance(laptop, str):
@@ -419,6 +469,47 @@ def _offer(raw, offers):
     if part not in offers["parts"] or (laptop and laptop not in offers["laptops"]):
         return None
     return {"part": part, "laptop": laptop}
+
+
+def _message(raw, offers):
+    """The message the answer offers, `{"agent", "words"}`, or None when it offers none or a bad one."""
+    if offers is None or "agents" not in offers or not isinstance(raw, dict) or set(raw) != {"wants", "agent", "words"}:
+        return None
+    agent, words = raw["agent"], raw["words"]
+    if raw["wants"] is not True or not isinstance(agent, str) or not isinstance(words, str):
+        return None
+    if not agent or agent not in offers["agents"]:
+        return None
+    if any(unicodedata.category(c) == "Cc" and c != "\n" for c in words):
+        return None
+    words = _strip(words)
+    if not 1 <= len(words) <= MESSAGE_WORDS_MAX:
+        return None
+    return {"agent": agent, "words": words}
+
+
+# ---- who a turn is for, and the parts it mentions ------------------------------------------------
+
+def audience(asker: str, everyone: bool = False, drafted: bool = False, laptop_people=(), agent_person: str = "") -> list:
+    """The names a turn is for, `[]` for everyone; the program decides, never the model. An answer is for the
+    asker; a drafted change or first plan (`drafted`) is for everyone; a handout offer adds the people of that
+    laptop (`laptop_people`), a message offer the agent's person (`agent_person`). `everyone` is the asker's
+    own widening."""
+    if everyone or drafted:
+        return []
+    names: list[str] = []
+    for n in (asker, *laptop_people, agent_person):
+        if isinstance(n, str) and n and n not in names:
+            names.append(n)
+    return names
+
+
+def mentions(texts, parts: dict) -> list:
+    """The ids of the parts (`{id: title}`, the live ones) whose title appears in any of `texts`, case-blind and as
+    whole words, sorted."""
+    text = "\n".join(t for t in texts if isinstance(t, str))
+    return sorted(pid for pid, title in parts.items()
+                  if title and re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", text, re.I))
 
 
 # ---- the turn ---------------------------------------------------------------------------------

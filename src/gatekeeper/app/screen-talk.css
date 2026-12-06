@@ -30,6 +30,8 @@
 .tk-in::placeholder{color:var(--text3)}
 .tk-bar{display:flex;align-items:flex-end;gap:12px;margin-top:8px}
 .tk-sent{text-wrap:pretty}
+.tk-for{margin-top:1px}
+.tk-every{display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer}
 .tk-warn{color:var(--attn);margin-top:6px}
 .tk-off{margin-top:20px;display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:18px;color:var(--text2);text-wrap:pretty}
 .tk-off .dot{margin-top:5px;flex:none}

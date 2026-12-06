@@ -7,7 +7,9 @@
 // nothing here makes a change. A turn that carries an offer to hand a part to a laptop (only on the laptop that asked)
 // has a button that posts to /api/talk/<id>/handout; the right column lists who has which part. A turn that carries an offer
 // of a message to one named agent (only on the laptop that asked) shows its words in a box the person may edit and a button
-// that posts them to /api/talk/<id>/message; a sent message shows on every laptop with where it stands. Every text from the server is set as text, never as markup.
+// that posts them to /api/talk/<id>/message; a sent message shows on every laptop with where it stands. Under the box a tick
+// box "Ask everyone" (off by default) makes the post carry everyone: true, and each turn says who it is for ("To Priya",
+// "To Maya and Theo", "To everyone") from its `for` names. Every text from the server is set as text, never as markup.
 // A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -155,11 +157,18 @@
     }
     return h;
   }
+  function forHtml(t) {   // who a turn is for: its `for` names, or everyone when there are none; nothing from an older server
+    if (!Array.isArray(t.for)) return '';
+    var n = t.for.map(function (x) { return U.personName(x); }), to = 'everyone';
+    if (n.length === 1) to = n[0];
+    else if (n.length > 1) to = n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+    return '<div class="tk-for s12 t3">To ' + esc(to) + '</div>';
+  }
   function turnHtml(t) {
     var who = t.mine ? 'You' : U.personName(t.by);
     var at = t.at ? U.clockTime(t.at) : '';
     return '<div class="tk-turn' + (S.focus === t.id ? ' hit' : '') + '" id="tk-' + esc(t.id) + '"><div class="tk-who s12 t3">' +
-      esc(who) + ' asked' + (at ? ' at ' + esc(at) : '') + '</div><div class="tk-q">' + esc(t.asked) + '</div>' + answerHtml(t) + '</div>';
+      esc(who) + ' asked' + (at ? ' at ' + esc(at) : '') + '</div>' + forHtml(t) + '<div class="tk-q">' + esc(t.asked) + '</div>' + answerHtml(t) + '</div>';
   }
 
   // ---- the box ----
@@ -171,6 +180,7 @@
     return '<div class="tk-box"><textarea class="tk-in" rows="3" maxlength="' + ASK_MAX + '" data-tk-f="ask" placeholder="' + esc(hasPlan() ? BOX_HINT : BOX_HINT_FIRST) + '">' +
       esc(asked) + '</textarea><div class="tk-bar"><span class="note tk-sent">' + esc(SENT) + '</span><span class="grow"></span>' +
       '<span class="btn sm' + (askOff() ? ' off' : '') + '" data-tk="ask">Ask</span></div>' +
+      '<label class="tk-every s12 t2"><input type="checkbox" data-tk="everyone"' + (S.everyone ? ' checked' : '') + '> Ask everyone</label>' +
       (S.err ? '<div class="note tk-warn">' + esc(S.err) + '</div>' : '') + '</div>';
   }
 
@@ -266,10 +276,12 @@
     var mine = S;
     if (!S || S.busy || asked.trim() === '') return;
     S.busy = true; S.err = null;
-    App.post('/api/talk', { asked: asked.trim() }).then(function (r) {
+    var post = { asked: asked.trim() };
+    if (S.everyone) post.everyone = true;
+    App.post('/api/talk', post).then(function (r) {
       if (S !== mine) return;
       S.busy = false;
-      if (r.status === 202 && r.body && r.body.id) { asked = ''; S.err = null; loadList(mine); return; }
+      if (r.status === 202 && r.body && r.body.id) { asked = ''; S.everyone = false; S.err = null; loadList(mine); return; }
       S.err = (r.body && r.body.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.';
       App.redraw();
     }, function () {
@@ -332,6 +344,11 @@
     if (a === 'ask') { ask(); return; }
     if (a === 'handout') { handOut(n.getAttribute('data-turn')); return; }
     if (a === 'message') { sendMessage(n.getAttribute('data-turn')); return; }
+    if (a === 'everyone') {   // the tick box is not redrawn, so the cursor and the words stay; the cached drawing is brought level
+      S.everyone = !S.everyone;
+      if (root && lastCtx) root._html = html();
+      return;
+    }
     if (a === 'clear') { S.sel = null; App.redraw(); return; }
     if (a !== 'sentence' && a !== 'mark') return;
     var turn = n.getAttribute('data-turn'), i = Number(n.getAttribute('data-i'));
@@ -390,7 +407,7 @@
     topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
     mount: function (el) {
       root = el;
-      S = { ans: null, sel: null, busy: false, err: null, focus: null, polling: {}, handing: {}, handErr: {}, handGone: {}, msgSending: {}, msgErr: {}, msgGone: {} };
+      S = { ans: null, sel: null, busy: false, everyone: false, err: null, focus: null, polling: {}, handing: {}, handErr: {}, handGone: {}, msgSending: {}, msgErr: {}, msgGone: {} };
       var mine = S;
       loadList(mine).then(function () { slow(mine); });
       if (!el._tk) {   // the container outlives the screen: listen once, the handlers check what is shown

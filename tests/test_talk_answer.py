@@ -155,7 +155,7 @@ def test_a_plain_answer_comes_back_cleaned_and_a_change_is_kept():
 
 def test_answered_false_drops_the_sentences_and_any_change():
     out = talk.validate_answer(answer(answered=False, wants=True), FACTS, STATE, PASTED)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
 
 
 def test_wants_change_false_ignores_the_change():
@@ -216,7 +216,7 @@ def test_wants_change_with_a_version_but_no_usable_state_is_a_problem_not_a_fail
 def test_each_wrong_answer_fails_whole_with_one_plain_line(name, raw, state, words):
     with pytest.raises(TalkError) as e:
         talk.validate_answer(raw, FACTS, state, PASTED)
-    assert words in str(e.value) and str(e.value).startswith("The assistant's answer could not be used: ")
+    assert words in str(e.value) and str(e.value).startswith("All-Nighter's answer could not be used: ")
     assert "\n" not in str(e.value) and str(e.value).endswith(".")
 
 
@@ -280,7 +280,7 @@ def test_the_schema_has_handout_only_with_offers_and_only_when_there_is_a_versio
 
 def test_the_system_prompt_says_when_to_offer_a_handout_in_a_few_plain_sentences():
     s = talk.TALK["system"]
-    tail = s.split("When the person asks to hand a part to a laptop\n")[1].split("\n\nAnswer only in the requested shape.")[0]
+    tail = s.split("When the person asks to hand a part to a laptop\n")[1].split("\n\nWhen the person asks to tell")[0]
     assert "Only when the person asks for a part to go to a laptop, or to be taken back" in tail
     assert "never choose a laptop yourself" in tail and "nothing is handed over until a person clicks" in tail
     assert tail.count(". ") + 1 <= 2 and "signed" not in tail
@@ -333,6 +333,149 @@ def test_the_stand_in_offers_a_handout_when_told_to_and_the_whole_path_checks_it
     assert plain["offer"] is None and plain["answered"] is True
 
 
+# ---- a message to one named agent ------------------------------------------------------------
+
+AGENTS = ["agent-priya-claude2", "agent-theo-codex1"]
+BOTH = {**OFFERS, "agents": AGENTS}
+
+
+def with_message(raw, **over):
+    return {**raw, "message": {"wants": True, "agent": "agent-theo-codex1", "words": "Please check the reminder text.", **over}}
+
+
+def test_the_schema_has_message_only_with_agents_in_the_offers_and_only_when_there_is_a_version():
+    props = talk.schema_for(FACTS, STATE, offers={"agents": AGENTS})["properties"]
+    assert list(props) == ["answered", "sentences", "wants_change", "change", "message"]
+    m = props["message"]
+    assert m["properties"]["wants"] == {"type": "boolean"} and m["required"] == ["wants", "agent", "words"]
+    assert m["properties"]["agent"]["enum"] == [*AGENTS, ""] and m["properties"]["words"] == {"type": "string"}
+    assert m["additionalProperties"] is False
+    assert list(talk.schema_for(FACTS, STATE, offers=BOTH)["properties"])[-2:] == ["handout", "message"]
+    assert "message" not in talk.schema_for(FACTS, STATE, offers=OFFERS)["properties"]
+    assert "message" not in talk.schema_for(FACTS, STATE)["properties"]
+    assert "message" not in talk.schema_for(FACTS, None, offers=BOTH)["properties"]
+    assert talk.schema_for(FACTS, STATE, offers={"agents": []})["properties"]["message"]["properties"]["agent"]["enum"] == [""]
+
+
+def test_the_system_prompt_says_when_to_offer_a_message_in_two_plain_sentences():
+    tail = talk.TALK["system"].split("When the person asks to tell, ask or send a helper something\n")[1].split(
+        "\n\nAnswer only in the requested shape.")[0]
+    assert "Only when the person asks to tell, ask or send one of the AI helpers something" in tail
+    assert "You only draft the words: a person sends them with one click" in tail
+    assert tail.count(". ") + 1 <= 2 and "signed" not in tail
+
+
+def test_a_good_message_offer_is_kept_and_a_bad_one_is_dropped_with_the_answer_standing():
+    good = talk.validate_answer(with_message(answer()), FACTS, STATE, "x", offers=BOTH)
+    assert good["message"] == {"agent": "agent-theo-codex1", "words": "Please check the reminder text."}
+    assert good["offer"] is None and good["answered"] is True
+    padded = talk.validate_answer(with_message(answer(), words="  Hello there.  \n"), FACTS, STATE, "x", offers=BOTH)
+    assert padded["message"]["words"] == "Hello there."
+    two = talk.validate_answer(with_message(answer(), words="Line one.\nLine two."), FACTS, STATE, "x", offers=BOTH)
+    assert two["message"]["words"] == "Line one.\nLine two."
+    ok500 = talk.validate_answer(with_message(answer(), words="w" * 500), FACTS, STATE, "x", offers=BOTH)
+    assert ok500["message"] is not None
+    for bad in (dict(wants=False), dict(agent=""), dict(agent="agent-nobody"), dict(wants="yes"), dict(agent=3),
+                dict(words=""), dict(words="  \n "), dict(words="w" * 501), dict(words="a\x07b"), dict(words=["x"])):
+        got = talk.validate_answer(with_message(answer(), **bad), FACTS, STATE, "x", offers=BOTH)
+        assert got["message"] is None and got["answered"] is True and got["sentences"], bad
+    got = talk.validate_answer({**answer(), "message": {"wants": True, "agent": AGENTS[0]}}, FACTS, STATE, "x", offers=BOTH)
+    assert got["message"] is None and got["answered"] is True
+    got = talk.validate_answer(with_message(answer(answered=False, sentences=[])), FACTS, STATE, "x", offers=BOTH)
+    assert got["message"] is None and got["answered"] is False
+
+
+def test_an_answer_without_message_or_with_no_agents_still_passes_and_offers_nothing():
+    assert talk.validate_answer(answer(), FACTS, STATE, "x", offers=BOTH)["message"] is None
+    assert talk.validate_answer(answer(), FACTS, STATE, "x")["message"] is None
+    assert talk.validate_answer(with_handout(answer()), FACTS, STATE, "x", offers=OFFERS)["message"] is None
+    with pytest.raises(TalkError):   # a message nobody asked the model for is a wrong shape
+        talk.validate_answer(with_message(answer()), FACTS, STATE, "x", offers=OFFERS)
+    with pytest.raises(TalkError):
+        talk.validate_answer(with_message(answer(state=None, wants=False)), FACTS, None, "x", offers=BOTH)
+
+
+def test_the_agents_of_the_context_are_the_helpers_never_the_talk_boxs_own(plans, monkeypatch):
+    data = plans["v2"]
+    real = data.helpers()
+    ctx = talk.handout_context(data)
+    assert ctx["message_kinds"] is True and "agent-theo-codex1" in ctx["agents"]
+    assert ctx["agents"]["agent-theo-codex1"]["name"] == "theo-codex-1"
+    assert set(ctx["agents"]) == {h["id"] for h in real["helpers"]}
+    box = {"id": "agent-maya-talkbox", "name": "All-Nighter", "tool": "talk box", "person": None, "laptop": None, "works": []}
+    monkeypatch.setattr(data, "helpers", lambda: {**real, "helpers": [*real["helpers"], box]})
+    after = talk.handout_context(data)
+    assert "agent-maya-talkbox" not in after["agents"] and set(after["agents"]) == set(ctx["agents"])
+    assert all(isinstance(a["person"], str) for a in after["agents"].values())
+
+
+def test_the_stand_in_offers_a_message_and_the_whole_path_checks_it(plans, standin):
+    data = plans["v2"]
+    ctx = talk.handout_context(data)
+    offers = {"agents": sorted(ctx["agents"])}
+    asked = "Tell theo-codex-1 to check the reminder text"
+    facts = talk.facts(data, [])
+    state = talk.state_for(data)
+    checked = talk.validate_answer(talk.ask(asked, facts, state, offers=offers), facts, state, asked, offers=offers)
+    assert checked["message"] == {"agent": "agent-theo-codex1", "words": "Check the reminder text"}
+    assert checked["change"] is None and "Nothing is sent until a person clicks" in checked["sentences"][0]["text"]
+    sent = standin.seen[-1][2]["output_config"]["format"]["schema"]["properties"]["message"]
+    assert sent["properties"]["agent"]["enum"] == [*sorted(ctx["agents"]), ""]
+    plain = talk.validate_answer(talk.ask("Who has not heard the change?", facts, state, offers=offers), facts, state,
+                                 "Who has not heard the change?", offers=offers)
+    assert plain["message"] is None and plain["answered"] is True
+    unknown = talk.validate_answer(talk.ask("Tell nobody-at-all to hurry", facts, state, offers=offers), facts, state,
+                                   "Tell nobody-at-all to hurry", offers=offers)
+    assert unknown["message"] is None and unknown["answered"] is False
+
+
+# ---- who a turn is for, and the parts it mentions -----------------------------------------------
+
+def test_who_a_turn_is_for_follows_the_programs_rule():
+    assert talk.audience("maya") == ["maya"]
+    assert talk.audience("maya", everyone=True) == []
+    assert talk.audience("maya", drafted=True, laptop_people=["priya"]) == []
+    assert talk.audience("maya", laptop_people=["priya", "maya", "theo"]) == ["maya", "priya", "theo"]
+    assert talk.audience("maya", agent_person="priya") == ["maya", "priya"]
+    assert talk.audience("maya", agent_person="maya") == ["maya"]
+    assert talk.audience("maya", laptop_people=["priya"], agent_person="theo") == ["maya", "priya", "theo"]
+    assert talk.audience("maya", laptop_people=[], agent_person="") == ["maya"]
+
+
+def test_a_turn_mentions_the_live_parts_whose_title_is_a_whole_word_in_the_question_or_the_answer():
+    parts = {"choice-1": "Calendar view", "choice-2": "Reminders", "choice-3": "Sign-up (email)", "choice-4": ""}
+    assert talk.mentions(["Why was the CALENDAR VIEW dropped?"], parts) == ["choice-1"]
+    assert talk.mentions(["Who has not heard the change?", "Reminders go to theo."], parts) == ["choice-2"]
+    assert talk.mentions(["reminders, calendar view and Sign-up (email)!"], parts) == ["choice-1", "choice-2", "choice-3"]
+    assert talk.mentions(["Our reminders2 and subReminders and calendar views"], parts) == []
+    assert talk.mentions([], parts) == [] and talk.mentions(["Reminders"], {}) == []
+    assert talk.mentions(["a Reminders b Reminders"], parts) == ["choice-2"]
+
+
+# ---- Talk's own failure lines --------------------------------------------------------------------
+
+def test_talks_own_failure_lines_name_all_nighter_and_never_the_assistant_or_the_model():
+    lines = [talk.REFUSED, talk.TOO_LONG, talk.COULD_NOT, talk.WENT_WRONG]
+    assert lines == ["All-Nighter would not answer this question.", "All-Nighter ran out of room before it finished.",
+                     "All-Nighter could not answer. Try again in a minute.",
+                     "Something went wrong while asking All-Nighter. Try again."]
+    assert all("assistant" not in l.lower() and "model" not in l.lower() for l in lines)
+    assert str(talk._bad("it has no sentences")) == "All-Nighter's answer could not be used: it has no sentences."
+    assert talk._own_words("The assistant's answer could not be read.") == "All-Nighter's answer could not be read."
+
+
+def test_an_unexpected_failure_is_the_could_not_answer_line_and_a_notes_line_is_put_in_talks_words(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    for exc, line in ((RuntimeError("anything"), talk.COULD_NOT),
+                      (SuggestionError("The assistant's answer could not be read."), "All-Nighter's answer could not be read.")):
+        def boom(request, exc=exc):
+            raise exc
+        monkeypatch.setattr(assistant, "_anthropic_answer", boom)
+        with pytest.raises(TalkError) as e:
+            talk.ask("Hello?", FACTS, None)
+        assert str(e.value) == line
+
+
 # ---- the whole path against the stand-in ------------------------------------------------------
 
 def run(data, asked, standin_=None):
@@ -376,7 +519,7 @@ def test_drop_a_part_of_the_current_plan_at_eleven_oh_five(plans, standin):
 
 def test_a_question_the_plan_cannot_answer_is_answered_false(plans, standin):
     _, checked, turn = run(plans["v2"], "What will the weather be on Sunday?")
-    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
+    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
     assert turn["answered"] is False and turn["rests_on"] == [] and standin.calls == 1
 
 
@@ -392,7 +535,7 @@ def test_the_request_the_stand_in_got_is_the_body(plans, standin):
 
 @pytest.mark.parametrize("mode,words", [
     ("401", "did not accept the key"), ("429", "busy or the key has used its limit"),
-    ("500", "could not answer (code 500)"), ("refusal", "would not answer this question"), ("max_tokens", "too long to use"),
+    ("500", "could not answer (code 500)"), ("refusal", "All-Nighter would not answer this question."), ("max_tokens", "All-Nighter ran out of room before it finished."),
     ("garbage", "could not be read")])
 def test_each_failure_is_one_plain_line_without_the_key(plans, standin, capsys, mode, words):
     standin.mode = mode
@@ -462,7 +605,7 @@ def test_a_good_plan_is_kept_with_a_quote_only_when_its_words_are_in_the_questio
 def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
     assert talk.validate_answer(answer(state=None), FACTS, None, CHAT)["plan"] is None
     out = talk.validate_answer(answer(answered=False, wants=True, state=None), FACTS, None, CHAT)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
 
 
 @pytest.mark.parametrize("name,plan,words", [
