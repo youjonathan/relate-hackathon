@@ -1,6 +1,6 @@
 # Look check
 
-Checks that every piece of visible text in the app holds WCAG AA over the night sky (`docs/app-screens.md`, "The night sky") at 30, 8, 6 and 1 hours left, on Product, AI helpers, the Graph, Event and Product with the event, and once on Product with no event.
+Checks that every piece of visible text in the app holds WCAG AA over the night sky (`docs/app-screens.md`, "The night sky") at 30, 8, 6 and 1 hours left, on Product, AI helpers, the Graph, Event, Research (closed, and with the first evidence and every "How we know" opened), New change, Notes and a change citing a note, all with the research switch on, and once on Product with no event.
 
 ## Run
 From the repo root:

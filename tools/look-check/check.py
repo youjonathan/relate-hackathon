@@ -38,6 +38,7 @@ HIDE = (".sb *, .main *, .sky-on .moonlit, .sky-on .sb .moonlit, .sky-on .main .
 BOXES = r"""() => { const out = []; const w = document.createTreeWalker(document.querySelector('.screen'), NodeFilter.SHOW_TEXT);
  while (w.nextNode()) { const n = w.currentNode; if (!n.textContent.trim()) continue; const el = n.parentElement;
   const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) continue;
+  const cd = el.closest('details'); if (cd && !cd.open && !el.closest('summary')) continue;   // text folded inside a closed section is not drawn
   let clip = {l: 0, t: 0, r: 1440, b: 900};
   for (let a = el; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a);
    if (s.overflow !== 'visible' || s.overflowY !== 'visible' || s.overflowX !== 'visible') { const q = a.getBoundingClientRect();
@@ -120,7 +121,11 @@ def serve_font(route):
             pass
 
 
-def measure(browser, port, hours, name, hash_, sel, out, real):
+# opens the first card's "Evidence" and every "How we know" so the text inside the folds is checked too
+OPEN_RESEARCH = "() => { document.querySelectorAll('.jc-card .fold > summary, .rs-sl .fold > summary').forEach(e => e.click()); }"
+
+
+def measure(browser, port, hours, name, hash_, sel, out, real, opener=None):
     from PIL import Image
     shots = {}
     for mode in ("text", "bg"):
@@ -133,6 +138,8 @@ def measure(browser, port, hours, name, hash_, sel, out, real):
         pg.goto("http://localhost:%d/%s" % (port, hash_), wait_until="domcontentloaded", timeout=60000)
         dawn = 0 if hours is None else (pg.evaluate("(h) => Sky.dawn(h)", hours))
         stills.wait_until(lambda: pg.evaluate(READY, [sel, dawn]), "the %s screen at %s hours" % (name, hours), 40, 0.2)
+        if opener:
+            pg.evaluate(opener)
         stills.nap(1.2)
         if mode == "bg":
             pg.add_style_tag(content=HIDE)
@@ -172,14 +179,21 @@ def main():
     try:
         from playwright.sync_api import sync_playwright
         port = port_from(8800)
-        play, server, folder = stills.play_and_serve("look", stills.PACE_ALL, port, clock=stills.DEMO_CLOCK)
+        play, server, folder = stills.play_and_serve("look", stills.PACE_ALL, port, clock=stills.DEMO_CLOCK,
+                                                  extra_env={"RELATE_SWITCHES_ON": "research"})   # the research screens are checked with their switch on
         helper = stills.get_json(port, "/api/helpers")["helpers"][0]["id"]
         idea = [c for c in stills.get_json(port, "/api/changes")["changes"] if c["current"]][0]["idea_id"]
         real = stills.get_json(port, "/api/event?idea=" + urllib.parse.quote(idea, safe=""))
+        cur_id = [c for c in stills.get_json(port, "/api/changes")["changes"] if c["current"]][0]["id"]
         screens = [("product", "#/product", [".pr-lists", ".pr-ev"]),
                    ("helpers", "#/helpers/" + urllib.parse.quote(helper, safe=""), [".hp-name", ".hpanel .pill"]),
                    ("graph", "#/graph", [".gwrap .gcard", "[data-helper]"]),
-                   ("event", "#/event", [".ev-row"])]
+                   ("event", "#/event", [".ev-row", ".ev-side"]),
+                   ("research", "#/research", [".rs-sc", ".jc-card", ".rs-card"]),
+                   ("research-open", "#/research", [".rs-sc", ".jc-card"], OPEN_RESEARCH),
+                   ("new", "#/new", [".nw-side", ".nw-r .srow"]),
+                   ("notes", "#/notes", [".nt-col", ".asst"]),
+                   ("change-note", "#/change/" + urllib.parse.quote(cur_id, safe=""), [".ch-based"])]
         with sync_playwright() as pw:
             exe, why = stills.pick_browser(pw, args.browser)
             stills.say(why)
@@ -189,8 +203,8 @@ def main():
                 total_below = 0
                 for h, scr in runs:
                     found = []
-                    for name, hash_, sel in scr:
-                        found += measure(browser, port, h, name, hash_, sel, args.out, real)
+                    for name, hash_, sel, *opener in scr:
+                        found += measure(browser, port, h, name, hash_, sel, args.out, real, *opener)
                     found.sort(key=lambda w: w["contrast"] - w["need"])
                     below = [w for w in found if w["contrast"] < w["need"]]
                     total_below += len(below)
