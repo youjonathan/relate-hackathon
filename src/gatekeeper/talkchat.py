@@ -180,7 +180,7 @@ def button(id_, label, kind="reply", href="") -> dict:
 # ---- the person's own state ----------------------------------------------------------------------
 
 def empty_state() -> dict:
-    return {"read": {c: [] for c in CONVERSATIONS}, "read_at": {c: "" for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": []}
+    return {"read": {c: [] for c in CONVERSATIONS}, "read_at": {c: "" for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": [], "news": []}
 
 
 def _state_path(root, person: str) -> Path:
@@ -215,7 +215,7 @@ def read_state(root, person: str | None) -> dict:
     for name in ("later", "asked"):
         if isinstance(found.get(name), list):
             state[name] = [i for i in found[name] if isinstance(i, str)][-LOCAL_KEPT:]
-    for name in ("replies", "said"):
+    for name in ("replies", "said", "news"):
         if isinstance(found.get(name), list):
             state[name] = [i for i in found[name] if isinstance(i, dict)][-LOCAL_KEPT:]
     return state
@@ -556,7 +556,38 @@ def handed_of(handouts: dict, titles: dict) -> list:
 
 # ---- the news --------------------------------------------------------------------------------------
 
-def news_messages(news: dict | None, later: list) -> list:
+def kept_news(messages: list, state: dict, at: str) -> list:
+    """The news lines a read of You covered, as the person's kept messages (`news` in the state, oldest first, at most
+    LOCAL_KEPT): what was on the screen stays there once `looked_at` has moved past it. A line already kept is not
+    kept twice; the "and N more" line is not kept; a summary sentence has no time of its own, so it is kept under an
+    id that holds the time of the read and is dated by it."""
+    have = {m["id"] for m in state["news"]}
+    out = list(state["news"])
+    for m in messages:
+        if m["id"] == "news:more":
+            continue
+        keep = {"id": m["id"], "at": m["at"], "text": m["text"], "note": m["note"],
+                "buttons": [{"id": b["id"], "label": b["label"], "kind": b["kind"], "href": b.get("href", "")} for b in m["buttons"]]}
+        if m["id"].startswith("news:summary:"):
+            keep.update(id=f"news:summary:{at}:{m['id'].rsplit(':', 1)[1]}", at=at)
+        if keep["id"] not in have:
+            have.add(keep["id"])
+            out.append(keep)
+    return out[-LOCAL_KEPT:]
+
+
+def news_messages(news: dict | None, later: list, kept: list = ()) -> list:
+    """What the news shows in You: the lines kept at an earlier read (unless set aside with "Later"), then what is
+    new now, all in time order."""
+    out = [msg(k["id"], "agent", k["text"], k["at"], note=k.get("note") or "",
+               buttons=[button(b["id"], b["label"], b["kind"], b.get("href") or "") for b in k.get("buttons") or []])
+           for k in kept if k["id"][len("news:"):] not in later]
+    have = {m["id"] for m in out}
+    out += [m for m in _live_news(news, later) if m["id"] not in have]
+    return sorted(out, key=lambda m: (not m["at"], m["at"]))   # the undated (a summary just made) after the dated, ties in order
+
+
+def _live_news(news: dict | None, later: list) -> list:
     if not news:
         return []
     out = []
@@ -609,6 +640,12 @@ def build(inp: Inputs) -> dict:
             m["edit"] = {"label": BRIEF_LABEL, "text": brief, "max": BRIEF_MAX, "opener": EDIT_BRIEF}
         handed[m["id"]] = m
     placed = set()
+    # a part handed again (taken back in between, offered again) has one hand-off message, the newest: it goes after the
+    # last tap that named the part, so the first tap's place is not taken by the second one's result
+    last_tap = {}
+    for t in turns:
+        for a in kept.get(t["id"], (0, {}))[1].get("after") or []:
+            last_tap[a] = t["id"]
 
     def said_msg(s):
         return msg(s["id"], "agent", s.get("text") or "", s.get("at") or "", note=s.get("note") or "",
@@ -630,7 +667,7 @@ def build(inp: Inputs) -> dict:
                     _join_note(m, ASKED + "“" + m["text"] + "”.")
             convs[conv] += made
             for a in r.get("after") or []:   # what the tap caused, right after it
-                if a in handed and conv == "team" and a not in placed:
+                if a in handed and conv == "team" and a not in placed and last_tap.get(a) == t["id"]:
                     convs[conv].append(handed[a])
                     placed.add(a)
                 elif a in said and said[a]["conv"] == conv and a not in placed:
@@ -642,7 +679,7 @@ def build(inp: Inputs) -> dict:
     for i, m in handed.items():
         if i not in placed:
             convs["team"].append(m)
-    convs["you"] += news_messages(inp.news, inp.state["later"])
+    convs["you"] += news_messages(inp.news, inp.state["later"], inp.state["news"])
     item = the_item(inp)
     if item is not None:
         conv = conversation_of(item.for_people, person)

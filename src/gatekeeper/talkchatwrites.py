@@ -153,20 +153,27 @@ class TalkChatWrites:
         conv = body.get("conversation")
         if conv not in talkchat.CONVERSATIONS:
             raise WriteError(400, "conversation is team or you")
-        feed, inp, _, _, nstate = self._feed()
-        state = inp.state
-        shown = [m for m in feed[conv]["messages"] if m["status"] != "waiting"]
-        state["read"][conv] = [m["id"] for m in shown][-talkchat.READ_KEPT:]
-        newest = max((m["at"] for m in shown if m["at"]), default="")
-        state["read_at"][conv] = max(state["read_at"][conv], newest)
-        self._write(state)
-        if conv == "you":
-            self._looked(nstate, inp.news)
+        with self._lock:
+            feed, inp, _, _, nstate = self._feed()
+            if conv == "you":   # what the read covers stays in You as the person's own kept messages, then `looked_at` may move
+                shown_news = [m for m in feed["you"]["messages"] if m["id"].startswith("news:")
+                              and m["id"] not in {k["id"] for k in inp.state["news"]}]
+                inp.state["news"] = talkchat.kept_news(shown_news, inp.state, _now())
+                self._write(inp.state)
+                self._looked(nstate, inp.news)
+                feed, inp, _, _, nstate = self._feed()
+            state = inp.state
+            shown = [m for m in feed[conv]["messages"] if m["status"] != "waiting"]
+            state["read"][conv] = [m["id"] for m in shown][-talkchat.READ_KEPT:]
+            newest = max((m["at"] for m in shown if m["at"]), default="")
+            state["read_at"][conv] = max(state["read_at"][conv], newest)
+            self._write(state)
         return 200, self._answer(self._feed()[0])
 
     def _looked(self, nstate: dict, news) -> None:
         """Reading You is looking at the news: `looked_at` moves to the newest news line shown, so the same lines are
-        not news again (the dock has no "Seen" button; `POST /api/talk/next/seen` does the same on the Talk screen)."""
+        not news again; the lines it covered are kept as the person's messages first (`talkchat.kept_news`), so none vanishes
+        (`POST /api/talk/next/seen` does the same for the older next-thing panel, which keeps nothing)."""
         newest = max((l["at"] for l in (news or {}).get("lines") or [] if talknext.TIME_RE.fullmatch(l.get("at") or "")), default="")
         if newest <= (nstate.get("looked_at") or ""):
             return

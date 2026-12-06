@@ -2,7 +2,7 @@
 to a tap on "Who takes <part>?" reflects the hand-off through a real `up` even while the live reader lags, reading You
 moves "Since you last looked" on, and unread reaches zero past the 600 ids the state keeps.
 
-Page servers run in this process on ports from 8790 up, never 8770; the model is the stand-in on 127.0.0.1."""
+Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
 import time
 
@@ -76,20 +76,53 @@ def test_the_answer_to_a_tap_and_the_next_read_show_the_hand_off_and_no_live_que
         up.stop()
 
 
-# ---- finding 4: reading You moves the news on ------------------------------------------------------------------------
+# ---- finding 4: reading You moves the news on, and what it covered stays ------------------------------------------------
 
-def test_reading_you_moves_since_you_last_looked_on_so_the_same_news_is_not_new_again(fullpage):
+def test_reading_you_moves_since_you_last_looked_on_and_keeps_the_lines_as_read_messages(fullpage):
     before = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")]
     assert before
     assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == ""
     status, got = fullpage.post("/api/talk/chat/read", {"conversation": "you"})
     assert status == 200 and got["you"]["unread"] == 0
     assert talknext.read_state(fullpage.copy, "maya")["looked_at"] >= max(m["at"] for m in before if m["at"])
-    assert [m["id"] for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")] == []
+    after = [m for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")]
+    # the same lines are still there, as read messages with their buttons, and are not new again
+    assert [m["id"] for m in after] == [m["id"] for m in before if m["id"] != "news:more"]
+    assert [(m["text"], m["buttons"]) for m in after] == [(m["text"], m["buttons"]) for m in before if m["id"] != "news:more"]
+    assert feed(fullpage)["you"]["unread"] == 0
+    # "Later" still hides one of them
+    with_button = next(m for m in after if any(b["id"] == "later" for b in m["buttons"]))
+    assert reply(fullpage, with_button["id"], "later")[0] == 200
+    assert with_button["id"] not in [m["id"] for m in feed(fullpage)["you"]["messages"]]
     # reading Team does not look at the news
     fresh = talknext.read_state(fullpage.copy, "maya")
     fullpage.post("/api/talk/chat/read", {"conversation": "team"})
     assert talknext.read_state(fullpage.copy, "maya")["looked_at"] == fresh["looked_at"]
+
+
+def test_a_news_line_that_arrives_while_you_is_open_stays_after_the_read_and_is_not_lost_unseen(fullpage, monkeypatch):
+    lines = [{"id": "event-a", "kind": "k", "item": "i", "line": "First thing happened.", "at": "2026-11-28T11:00:00Z", "check": ""}]
+    real = talknext.news
+
+    def news(data, person, looked_at, project=None):
+        found = real(data, person, looked_at, project)
+        mine = [l for l in lines if l["at"] > (looked_at or "")]
+        return {"lines": mine, "total": len(mine)}
+    monkeypatch.setattr(talknext, "news", news)
+    assert [m["text"] for m in feed(fullpage)["you"]["messages"] if m["id"].startswith("news:")] == ["First thing happened."]
+    assert fullpage.post("/api/talk/chat/read", {"conversation": "you"})[0] == 200
+    # a new line arrives while You is open; it shows once, new, and the earlier one has not gone
+    lines.append({"id": "event-b", "kind": "k", "item": "i", "line": "Second thing happened.", "at": "2026-11-28T11:05:00Z", "check": ""})
+    got = feed(fullpage)["you"]
+    assert [m["text"] for m in got["messages"] if m["id"].startswith("news:")] == ["First thing happened.", "Second thing happened."]
+    assert got["unread"] == 1
+    # a line that reached the server between the last poll and the read is kept by the read and shown on the next poll
+    lines.append({"id": "event-c", "kind": "k", "item": "i", "line": "Third thing happened.", "at": "2026-11-28T11:09:00Z", "check": ""})
+    assert fullpage.post("/api/talk/chat/read", {"conversation": "you"})[0] == 200
+    got = feed(fullpage)["you"]
+    assert [m["text"] for m in got["messages"] if m["id"].startswith("news:")] == [
+        "First thing happened.", "Second thing happened.", "Third thing happened."]
+    assert got["unread"] == 0
 
 
 # ---- finding 9: unread reaches zero past the ids the state keeps -----------------------------------------------------
@@ -104,3 +137,24 @@ def test_unread_reaches_zero_after_reading_when_more_messages_than_the_state_kee
     assert feed(page)["team"]["unread"] == 0
     put_turn(page.copy, id="talkturn-maya-ffffffffffffffff", at="2026-11-28T23:00:00Z", by="maya")
     assert feed(page)["team"]["unread"] == 1                          # what comes after is unread again
+
+
+# ---- a part handed twice: the hand-off message goes after the last tap that named the part --------------------------
+
+def test_a_part_handed_a_second_time_shows_its_hand_off_after_the_second_tap():
+    state = talkchat.empty_state()
+    q = lambda name: {"id": "take:texts:q", "text": name + " is free. Who takes Texts?", "note": "", "to": ""}
+    state["replies"] = [
+        {"id": "talkturn-laptop-1", "conv": "team", "at": "2026-11-28T11:00:00Z", "text": "priya-claude", "before": [q("priya-claude")], "after": ["handed:texts"]},
+        {"id": "talkturn-laptop-2", "conv": "team", "at": "2026-11-28T12:00:00Z", "text": "theo-codex-1", "before": [q("theo-codex-1")], "after": ["handed:texts"]},
+    ]
+    turns = [{"id": "talkturn-laptop-0", "at": "2026-11-28T11:30:00Z", "by": "maya", "asked": "take Texts back from priya", "kind": "asked",
+              "for": [], "status": "ready", "answered": True, "sentences": [{"text": "Texts was taken back.", "rests": []}], "rests_on": []}]
+    handed = [{"part": "texts", "title": "Texts", "laptop": "theo", "helper": "theo-codex-1", "at": "2026-11-28T12:00:00Z",
+               "by": "maya", "brief": "Please build Texts.", "handout": "handout-laptop-2"}]
+    inp = talkchat.Inputs(person="maya", turns=turns, state=state, found=None, news=None, take=None, handed=handed, people=["maya"],
+                          decided={"count": 0})
+    texts = [m["text"] for m in talkchat.build(inp)["team"]["messages"]]
+    assert texts[-2:] == ["theo-codex-1", "Handed Texts to theo's laptop, where theo-codex-1 is free."], texts
+    assert texts.count("Handed Texts to theo's laptop, where theo-codex-1 is free.") == 1
+    assert texts[:2] == ["priya-claude is free. Who takes Texts?", "priya-claude"]
