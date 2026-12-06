@@ -288,6 +288,13 @@ def test_each_step_is_one_line_with_a_short_reason_and_its_details_open_with_a_c
     assert "Since then" not in text(again)
 
 
+def test_a_run_missing_from_the_change_log_does_not_say_what_changed():
+    lost = step(2, "s2", "See the shift tables", "run it again", parts=("c-match",), run=RUN1, changes=[
+        {"kind": "no record", "source": LOG, "at": RUN1["at"], "what": "the run's own record is not in this copy's change log, so what changed since cannot be told"}])
+    t = text(run(answer(steps=[lost]))["screen"])
+    assert "Run at 11:20; changes since are not known." in t and "Changed since the run" not in t
+
+
 def test_the_check_s_small_print_is_in_the_right_column():
     out = run()["screen"]
     side = out[out.index("<aside"):]

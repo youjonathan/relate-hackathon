@@ -277,6 +277,106 @@
     return out;
   }
 
+  // ---- the first line a helper hears: hooks.py and PageData._openings ----
+
+  var NAME_MAX = 40;   // hooks.NAME_MAX
+  // hooks.plain: one line, control characters gone, cut short by characters (code points, as Python counts them)
+  function plain(text, n) {
+    if (n === undefined) n = NAME_MAX;
+    var t = String(text === null || text === undefined || text === '' || text === 0 || text === false ? '' : text)
+      .replace(/[\u0000-\u001f\u007f]/g, ' ').split(PY_WHITE).filter(function (x) { return x !== ''; }).join(' ');
+    var cps = Array.from(t);
+    return cps.length <= n ? t : cps.slice(0, n - 1).join('').replace(PY_SPACE_END, '') + '\u2026';
+  }
+  // hooks.person_name: a name stored all in lower case starts with a capital
+  function personName(name) {
+    var n = plain(name === null || name === undefined || name === '' ? 'someone' : name, 60);
+    if (n !== n.toLowerCase() || n === n.toUpperCase()) return n;
+    var cps = Array.from(n);
+    return cps[0].toUpperCase() + cps.slice(1).join('');
+  }
+  // hooks.local_time: a saved UTC time as HH:MM on this computer's clock, or null when it is missing or unreadable
+  function localTime(at) {
+    var m = typeof at === 'string' ? /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)Z$/.exec(at) : null;
+    if (!m) return null;
+    var d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+    if (isNaN(d.getTime()) || d.getUTCMonth() !== m[2] - 1 || d.getUTCDate() !== +m[3] || +m[4] > 23 || +m[5] > 59 || +m[6] > 59) return null;
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function listOf(names) { return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
+  function uniq(list) { return list.filter(function (x, i) { return list.indexOf(x) === i; }); }
+
+  // hooks.opening_text
+  function openingText(entry) {
+    var signer = personName(entry.signer), at = localTime(entry.at), answer = entry.answer;
+    if (answer === 'stop') {
+      var served = [], roots = [];
+      entry.why.forEach(function (w) {
+        if (w.way === 'dropped choice' && w.dropped_root_title) {   // only a part this change drops (or one it is under)
+          served.push(plain(w.choice_title));
+          roots.push(plain(w.dropped_root_title));
+        }
+      });
+      served = uniq(served); roots = uniq(roots);
+      if (!served.length) return signer + ' made a change' + (at ? ' at ' + at + '.' : '.') + ' The part your task serves is no longer in the product. Stop.';
+      var withs = served.filter(function (x) { return roots.indexOf(x) < 0; });
+      var first = listOf(roots) + (roots.length === 1 ? ' was' : ' were') + ' dropped ' + (at ? 'by ' + signer + ' at ' + at : 'by ' + signer);
+      var task;
+      if (withs.length) {
+        first += ', and ' + listOf(withs) + ' with ' + (roots.length === 1 ? 'it' : 'them');
+        task = listOf(served) + (served.length === 1 ? ' was' : ' were') + ' your task' + (served.length === 1 ? '' : 's') + '.';
+      } else task = served.length === 1 ? 'That was your task.' : 'Those were your tasks.';
+      return first + '. ' + task + ' Stop.';
+    }
+    var made = at ? signer + ' made a change at ' + at + '.' : signer + ' made a change.';
+    if (answer === 'warning') return made + ' Your task may be affected.';
+    if (answer === 'carry on') return made + ' Your task carries on.';
+    return made;
+  }
+
+  // hooks._dropped_root: the part the version drops itself that `choice` is dropped under, or null
+  function droppedRoot(below, choice) {
+    if (!below.has(choice)) return null;
+    var ids = [choice];
+    while (below.has(ids[ids.length - 1])) ids.push(below.get(ids[ids.length - 1]).parent);
+    return below.get(ids[ids.length - 2]).title;
+  }
+
+  // hooks.version_entry and hooks.fill_entry
+  function hookEntry(version, heard, res, below, agentId) {
+    var entry = { id: version.id, signer: version.signer, at: version.at, sentence: version.sentence, heard: heard, answer: null, why: [], dropped: [] };
+    var me = res.agents.filter(function (a) { return a.id === agentId; })[0];
+    entry.dropped = res.dropped.map(function (d) { return { id: d.id, title: d.title }; });
+    if (me) {
+      entry.answer = me.answer;
+      entry.why = me.why.map(function (w) {
+        return { way: w.way, choice_title: w.choice_title, dropped_root_title: droppedRoot(below, w.choice), file: w.file, needed_title: w.needed_title };
+      });
+    }
+    return entry;
+  }
+
+  // pagedata._may_have_changed
+  function mayHaveChanged(entry, heardAt, newestWork) {
+    if (entry.answer === 'warning' && entry.why.every(function (w) { return w.way === 'shared file'; })) return true;
+    return typeof heardAt === 'string' && typeof newestWork === 'string' && newestWork > heardAt;
+  }
+
+  // PageData._openings: {Agent id: the first line that helper hears for this version, or null for a helper that
+  // has heard and whose answer could have changed since}
+  function openings(ctx, res) {
+    var S = Sorting(), vid = res.version.id, below = S.droppedUnder(ctx, vid), hear = new Map(), newest = new Map(), out = {};
+    S.heard(ctx, vid).forEach(function (r) { hear.set(r.agent, r); });
+    rows(ctx, 'WORK_TIMES').forEach(function (r) {
+      if (typeof r.at === 'string' && r.at > (newest.has(r.agent) ? newest.get(r.agent) : '')) newest.set(r.agent, r.at);
+    });
+    rows(ctx, 'AGENTS').forEach(function (a) {
+      var h = hear.get(a.id), entry = hookEntry(res.version, !!(h && h.heard), res, below, a.id);
+      out[a.id] = entry.heard && mayHaveChanged(entry, h.at, newest.get(a.id)) ? null : openingText(entry);
+    });
+    return out;
+  }
+
   // PageData._change_sorted
   function changeSorted(ctx, versionId) {
     var res;
@@ -302,7 +402,7 @@
     return {
       found: true, current: true, version: res.version, fork: res.fork, current_versions: res.current_versions,
       dropped: res.dropped.map(function (d) { return { id: d.id, title: d.title }; }),
-      helpers: helpers,
+      helpers: helpers, opening: openings(ctx, res),
       coverage: c.sorted + ' of ' + c.with_work + ' helpers with work sorted; ' + c.heard + ' of ' + c.with_work +
         ' have heard ' + versionId,
       counts: c

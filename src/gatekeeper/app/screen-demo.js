@@ -200,6 +200,9 @@
   function whyOf(st) {
     var run = st.run || {};
     if (st.state === 'worked') return esc(personName(run.who) || 'Someone') + ' ran it' + (clock(run.at) ? ' at ' + clock(run.at) : '') + '.';
+    if (st.state === 'run it again' && (st.changes || []).some(function (c) { return c.kind === 'no record'; })) {   // the run's record is not in the log: what changed cannot be told
+      return 'Run' + (clock(run.at) ? ' at ' + clock(run.at) : '') + '; changes since are not known.';
+    }
     if (st.state === 'run it again') return 'Changed since the run' + (clock(run.at) ? ' at ' + clock(run.at) : '') + '.';
     if (st.state === 'never run') return 'Nobody has run it yet.';
     var r = (st.reasons || [])[0];
@@ -611,6 +614,8 @@
       var box = el.querySelector ? el.querySelector('.dm-wrap') : null, scroll = box ? box.scrollTop : 0;
       var a = typeof document !== 'undefined' ? document.activeElement : null;
       var key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;
+      var fold = a && a.getAttribute && key == null ? a.getAttribute('data-dm') : null;   // a row or fold that opens: focus stays on it
+      var foldId = fold ? a.getAttribute('data-id') : null;
       if (key != null) { s0 = a.selectionStart; s1 = a.selectionEnd; }
       U.setHtml(el, out);
       var again = el.querySelector ? el.querySelector('.dm-wrap') : null;
@@ -618,6 +623,11 @@
       if (key != null && el.querySelector) {
         var n = el.querySelector('[data-f="' + key + '"]');
         if (n) { n.focus(); try { n.setSelectionRange(s0, s1); } catch (e2) { /* not a text field */ } }
+      } else if (fold && /^(step|worked|see)-toggle$/.test(fold) && el.querySelectorAll) {
+        var opens = el.querySelectorAll('[data-dm="' + fold + '"]');
+        for (var i = 0; i < opens.length; i++) {
+          if (opens[i].getAttribute('data-id') === foldId) { if (opens[i].focus) opens[i].focus(); break; }
+        }
       }
     },
     unmount: function () {
