@@ -33,8 +33,9 @@ spec = importlib.util.spec_from_file_location("stills", os.path.join(REPO, "tool
 stills = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stills)
 
-HIDE = (".sb *, .main *, .sky-on .moonlit, .sky-on .sb .moonlit, .sky-on .main .moonlit{color:transparent !important;text-shadow:none !important;text-decoration-color:transparent !important}"
-        ".sb svg:not([data-bloom]), .main svg:not([data-bloom]), .dot, .mk i, .tk i{visibility:hidden !important}")
+HIDE = (".sb *, .main *, .sky-on .moonlit, .sky-on .sb .moonlit, .sky-on .main .moonlit{color:transparent !important;text-decoration-color:transparent !important}"
+        ".sb svg:not([data-bloom]) *, .main svg:not([data-bloom]) *{stroke:transparent !important;fill:transparent !important}"   # an icon's ink only: its own box and halo stay
+        ".dot, .mk i, .tk i{visibility:hidden !important}")
 BOXES = r"""() => { const out = []; const w = document.createTreeWalker(document.querySelector('.screen'), NodeFilter.SHOW_TEXT);
  while (w.nextNode()) { const n = w.currentNode; if (!n.textContent.trim()) continue; const el = n.parentElement;
   const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) continue;
@@ -49,6 +50,23 @@ BOXES = r"""() => { const out = []; const w = document.createTreeWalker(document
    if (R - L < 2 || B - T < 2) continue;
    out.push({off: !!el.closest('[disabled], [aria-disabled="true"], .btn.off'), t: n.textContent.trim().slice(0, 40), c: cs.color, fs: parseFloat(cs.fontSize), fw: +cs.fontWeight, x: L, y: T, w: R - L, h: B - T}); } }
  return out; }"""
+ICONS = r"""() => { const out = [], cs0 = getComputedStyle(document.documentElement);
+ const moon = [parseFloat(cs0.getPropertyValue('--moon-x')), parseFloat(cs0.getPropertyValue('--moon-y'))];
+ const SHAPES = 'path,circle,rect,line,polyline,polygon,ellipse';
+ for (const el of document.querySelectorAll('.sb svg, .main svg')) {
+  if (el.closest('[data-bloom]') || el.matches('[data-bloom]')) continue;
+  const cd = el.closest('details'); if (cd && !cd.open && !el.closest('summary')) continue;
+  let op = 1, hid = false; for (let a = el; a && a !== document.body; a = a.parentElement) { const s = getComputedStyle(a); op *= +s.opacity; if (s.visibility === 'hidden' || s.display === 'none') hid = true; }
+  if (hid || op === 0) continue;
+  const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) continue;
+  const inks = {};
+  for (const sh of el.querySelectorAll(SHAPES)) { const s = getComputedStyle(sh);
+   for (const [c, a] of [[s.stroke, s.strokeOpacity], [s.fill, s.fillOpacity]]) { if (c && c !== 'none' && c.startsWith('rgb')) inks[c + '|' + (+a * op)] = [c, +a * op]; } }
+  if (!Object.keys(inks).length) continue;
+  const ctl = el.closest('button, .btn, a, [role=button], [data-a], [data-go]');
+  out.push({off: !!el.closest('[disabled], [aria-disabled="true"], .btn.off'), inks: Object.values(inks), x: r.left, y: r.top, w: r.width, h: r.height,
+            name: ((ctl && ctl.innerText || '').trim() || el.parentElement.className || el.parentElement.tagName).slice(0, 30)}); }
+ return {moon: moon, icons: out}; }"""
 READY = """([sel, dawn]) => {
   const m = document.querySelector('.main');
   if (!m || document.fonts.status !== 'loaded' || !window.Sky) return false;
@@ -161,6 +179,7 @@ def measure(browser, port, hours, name, hash_, sel, out, real, opener=None):
             stills.nap(0.3)
         else:
             boxes = pg.evaluate(BOXES)
+            moon_icons = pg.evaluate(ICONS)
         png = pg.screenshot()
         if out:
             os.makedirs(out, exist_ok=True)
@@ -181,7 +200,58 @@ def measure(browser, port, hours, name, hash_, sel, out, real, opener=None):
         fg = tuple(round(a * col[i] + (1 - a) * back[i]) for i in range(3))
         large = b["fs"] >= 24 or (b["fs"] >= 18.66 and b["fw"] >= 700)
         found.append({"screen": name, "text": b["t"], "contrast": round(ratio(fg, back), 2), "need": 3.0 if large else 4.5, "size": b["fs"], "at": (round(b["x"]), round(b["y"]))})
-    return found, skipped
+    return found, skipped, moon_cases(bg, moon_icons, name, hours)
+
+
+EDGE_RADIUS = 13      # inside the moon's disc (its own soft rim is at 15 px): nothing but the disc's own fade may change here
+EDGE_STEP = 40        # the largest step in any colour between two neighbouring pixels the moon's own disc allows
+ICON_REACH = 70       # an icon whose box is within this many pixels of the moon's centre is measured against the moon
+ICON_NEED = 3.0       # WCAG 1.4.11, non-text contrast of a control's icon
+
+
+def moon_cases(bg, found, name, hours):
+    """The two cases about the moon, measured on the picture with only the words and the icons' ink made invisible:
+    (a) a rectangle's edge, a plate's or a box's, crossing the moon's disc: a step between two neighbouring pixels
+    inside the disc far larger than the disc's own fade; (b) an icon near the moon whose colour against the
+    brightest thing behind its box is under 3 to 1."""
+    mx, my = found["moon"]
+    issues = []
+    if mx != mx or my != my:
+        return issues
+    px = bg.load()
+    worst = None
+    for y in range(int(my) - EDGE_RADIUS, int(my) + EDGE_RADIUS + 1):
+        for x in range(int(mx) - EDGE_RADIUS, int(mx) + EDGE_RADIUS + 1):
+            if (x - mx) ** 2 + (y - my) ** 2 > EDGE_RADIUS ** 2:
+                continue
+            for dx, dy in ((1, 0), (0, 1)):
+                if (x + dx - mx) ** 2 + (y + dy - my) ** 2 > EDGE_RADIUS ** 2:
+                    continue
+                step = max(abs(a - b) for a, b in zip(px[x, y], px[x + dx, y + dy]))
+                if worst is None or step > worst[0]:
+                    worst = (step, x, y)
+    if worst and worst[0] > EDGE_STEP:
+        issues.append({"screen": name, "case": "moon edge", "value": worst[0], "need": EDGE_STEP, "at": (worst[1], worst[2]),
+                       "text": "a rectangle's edge crosses the moon's disc (a step of %d between two pixels)" % worst[0]})
+    for ic in found["icons"]:
+        if ic["off"]:
+            continue
+        dx = max(ic["x"] - mx, 0, mx - (ic["x"] + ic["w"])); dy = max(ic["y"] - my, 0, my - (ic["y"] + ic["h"]))
+        if dx * dx + dy * dy > ICON_REACH ** 2:
+            continue
+        box = (int(ic["x"]), int(ic["y"]), int(ic["x"] + ic["w"]) + 1, int(ic["y"] + ic["h"]) + 1)
+        back = max((c for _, c in bg.crop(box).getcolors(maxcolors=1 << 24)), key=lum)
+        low = None
+        for css, a in ic["inks"]:
+            col, ca = rgb(css)
+            al = ca * a
+            fg = tuple(round(al * col[i] + (1 - al) * back[i]) for i in range(3))
+            r = ratio(fg, back)
+            low = r if low is None else min(low, r)
+        if low < ICON_NEED:
+            issues.append({"screen": name, "case": "icon over the moon", "value": round(low, 2), "need": ICON_NEED, "at": (round(ic["x"]), round(ic["y"])),
+                           "text": "the icon of %r is %.2f to 1 against the moon (needs %.1f)" % (ic["name"], low, ICON_NEED)})
+    return issues
 
 
 def main():
@@ -219,29 +289,34 @@ def main():
             browser = pw.chromium.launch(headless=True, executable_path=exe)
             try:
                 runs = [(h, screens) for h in hours] + [(None, [("product-noevent", "#/product", [".pr-ev"])])]
-                total_below = total_off = 0
+                total_below = total_off = total_cases = 0
                 for h, scr in runs:
-                    found, off = [], 0
+                    found, off, cases = [], 0, []
                     for name, hash_, sel, *opener in scr:
-                        got, n_off = measure(browser, port, h, name, hash_, sel, args.out, real, *opener)
+                        got, n_off, moon = measure(browser, port, h, name, hash_, sel, args.out, real, *opener)
                         found += got
                         off += n_off
+                        cases += moon
                     found.sort(key=lambda w: w["contrast"] - w["need"])
                     below = [w for w in found if w["contrast"] < w["need"]]
                     total_below += len(below)
+                    total_cases += len(cases)
                     total_off += off
                     key = "none" if h is None else "%g" % h
-                    report[key] = {"checked": len(found), "below": len(below), "skipped_disabled": off, "lowest": found[:6]}
+                    report[key] = {"checked": len(found), "below": len(below), "skipped_disabled": off, "lowest": found[:6], "moon_cases": cases}
                     print("%s hours: %d pieces of text checked, %d below AA, %d in switched-off controls skipped; lowest:" % (key, len(found), len(below), off), flush=True)
                     for w in found[:4]:
                         print("   %.2f (needs %.1f) %s: %r" % (w["contrast"], w["need"], w["screen"], w["text"]), flush=True)
+                    for c in cases:
+                        print("   MOON (%s): %s: %s (at %d,%d)" % (c["case"], c["screen"], c["text"], *c["at"]), flush=True)
                     for w in below:
                         print("   BELOW: %.2f (needs %.1f) %s: %r (%gpx at %d,%d)" % (w["contrast"], w["need"], w["screen"], w["text"], w["size"], *w["at"]), flush=True)
             finally:
                 browser.close()
         print("Skipped: %d piece(s) of text inside disabled controls (exempt, WCAG 1.4.3)." % total_off)
         print("Summary: %d piece(s) of text below AA over %d runs." % (total_below, len(runs)))
-        code = 1 if total_below else 0
+        print("Moon cases: %d (a rectangle's edge crossing the moon's disc, or an icon under 3 to 1 against the moon)." % total_cases)
+        code = 1 if total_below or total_cases else 0
         if args.out:
             json.dump(report, open(os.path.join(args.out, "contrast.json"), "w"), indent=1)
     except stills.Failure as e:
