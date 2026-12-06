@@ -1392,14 +1392,31 @@ class Cmd:
         self.text, self.cwd, self.xargs, self.gitdir, self.source = text, cwd, xargs, gitdir, source
 
 
+SHELLS = ("bash", "sh", "zsh", "ksh", "dash")
+_SHELL_VALUED = ("-o", "-O", "+o", "+O", "--rcfile", "--init-file")  # shell options that take a value
+
+
 def _feeds_a_shell(line: str) -> bool:
     """Whether the line with a heredoc marker sends the body to `bash`, `sh` or `zsh` (the command itself, one
     it is piped to, or `-s`): the body is then commands. A shell given a script file or `-c` reads no body."""
     for cmd in raw_commands(line):
         words = normalise_command(cmd.lstrip(PIPED))[0].split(" ")
-        if words[0] in ("bash", "sh", "zsh") and "-c" not in words:
-            args = [w for w in words[1:] if not w.startswith("-") and not re.match(r"\d*[<>]", w)]
-            if not args or "-s" in words:
+        if words[0] in SHELLS and "-c" not in words:
+            script, i = None, 1
+            while i < len(words):
+                w = words[i]
+                if w in _SHELL_VALUED:
+                    i += 2
+                    continue
+                if w == "--":
+                    i += 1
+                    continue
+                if w.startswith(("-", "+")) or re.match(r"\d*[<>]", w):
+                    i += 1
+                    continue
+                script = w
+                break
+            if script is None or "-s" in words:
                 return True
     return False
 
@@ -1526,7 +1543,7 @@ def raw_commands(text: str, depth: int = 0) -> list[str]:
         if cmd in (SUB_OPEN, SUB_CLOSE):
             continue
         words = normalise_command(cmd.lstrip(PIPED))[0].split(" ")
-        if depth < 2 and words[0] in ("bash", "sh", "zsh") and "-c" in words:
+        if depth < 2 and words[0] in SHELLS and "-c" in words:
             try:
                 parts = shlex.split(cmd.lstrip(PIPED))
                 arg = parts[parts.index("-c") + 1]
@@ -1892,8 +1909,18 @@ def _outside(run, args: list[str], cwd) -> bool:
 
 
 def _find_paths(words: list[str]) -> list[str]:
-    paths = []
-    for w in words[1:]:
+    """The paths a `find` starts from: after its leading options (`-H`, `-L`, `-P`, `-D x`, `-Olevel`),
+    up to the first word of the expression."""
+    paths, i = [], 1
+    while i < len(words):
+        w = words[i]
+        if w in ("-H", "-L", "-P") or re.fullmatch(r"-O\d?", w):
+            i += 1
+        elif w == "-D":
+            i += 2
+        else:
+            break
+    for w in words[i:]:
         if w.startswith(("-", "(", "!")):
             break
         paths.append(w)

@@ -719,3 +719,22 @@ def test_the_starter_branch_delete_pattern_catches_clustered_flags():
         assert hit(text) == ["git-delete-branch"], text
     for text in ("git branch -d x", "git branch -vd x", "git branch -vv", "git branch -a"):
         assert hit(text) == [], text
+
+
+def test_a_shell_option_with_a_value_is_not_a_script_file():
+    for shell in ("bash", "sh", "zsh", "ksh", "dash", "/bin/sh", "/usr/bin/env bash"):
+        for opts in ("", "-s", "-e", "-o pipefail", "-O extglob", "+o nounset", "--rcfile /dev/null", "--init-file x -x", "-eu -o pipefail"):
+            assert hit(f"{shell} {opts} <<'EOF'\nnpm publish\nEOF") == ["pkg-publish"], (shell, opts)
+    assert hit("bash -o pipefail run.sh <<'EOF'\nnpm publish\nEOF") == []  # a script file: the body is its input
+    assert hit("bash -O extglob -c 'ls' <<'EOF'\nnpm publish\nEOF") == []
+    assert hit("cat <<'EOF' | bash -o pipefail\nnpm publish\nEOF") == ["pkg-publish"]
+    assert hit("bash -c 'cd x; npm publish'") == ["pkg-publish"] and hit("dash -c 'npm publish'") == ["pkg-publish"]
+
+
+def test_finds_leading_options_do_not_hide_its_paths():
+    for text in ("find -L ~/Documents -name x | xargs rm", "find -H /etc -name x | xargs rm -f", "find -P /usr -name x | xargs rm",
+                 "find -D tree /usr -name x | xargs rm", "find -O3 /usr -name x | xargs rm", "find -L ~/Documents -name x -delete",
+                 "find -L -H /usr -name x -delete", "find -L /usr -name x -exec rm {} +"):
+        assert hit(text) == ["rm-outside"] or hit(text) == ["find-delete"], text
+    for text in ("find -L . -name x | xargs rm", "find -H src -name x -delete", "find -D tree -O2 . -name x | xargs rm -f"):
+        assert hit(text) == [], text
