@@ -410,7 +410,9 @@ def test_the_program_the_wrapper_starts_gets_the_environment_it_was_given(tmp_pa
 
 def test_a_bad_command_error_does_not_list_the_inner_command(capsys):
     from gatekeeper.overnight.__main__ import main
-    assert main(["nosuchcommand"]) == 1
+    with pytest.raises(SystemExit) as stopped:
+        main(["nosuchcommand"])
+    assert stopped.value.code == 1
     err = capsys.readouterr().err
     assert "invalid choice: 'nosuchcommand'" in err and "choose from parts, start, status, stop, summary, done-when" in err
     assert "_run" not in err

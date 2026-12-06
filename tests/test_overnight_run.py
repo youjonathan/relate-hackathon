@@ -743,11 +743,11 @@ def helper_branch(kitchen, tmp_path, name, files, token_commit=None):
     data = kitchen.data()
     branch = f"overnight/{data['id']}/{name}"
     work = tmp_path / name
-    git(kitchen.repo, "worktree", "add", "-q", "-b", branch, str(work), data["base_commit"])
+    git("worktree", "add", "-q", "-b", branch, str(work), data["base_commit"], cwd=kitchen.repo)
     if token_commit:
         (work / "leak.txt").write_text(f"key={token_commit}\n")
-        git(work, "add", "-A")
-        git(work, "commit", "-qm", "a note", "--no-gpg-sign")
+        git("add", "-A", cwd=work)
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "a note", cwd=work)
         (work / "leak.txt").write_text("clean now\n")
     for path, text in files.items():
         (work / path).parent.mkdir(parents=True, exist_ok=True)
