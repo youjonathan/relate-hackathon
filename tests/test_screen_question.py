@@ -220,6 +220,17 @@ def test_pick_panel_defaults():
     assert 'aria-disabled="true"' not in s.split('data-qu="pick-go"')[0].rsplit("<span", 1)[1]
 
 
+def test_a_nested_question_part_is_not_chosen_or_listed_for_the_new_part():
+    graph = dict(GRAPH, links=[{"from": "choice-2", "to": "choice-1", "link": "PART_OF"},
+                               {"from": "choice-1", "to": V1, "link": "PART_OF"}])
+    q = copy.deepcopy(OPEN_Q)
+    q["under"] = {"id": "choice-2", "title": "Calendar"}
+    s = open_panel(graph=None, answers={f"/api/graph?version={V1}": graph, "/api/questions": ans(q)})["screen"]
+    panel = s.split('data-jf="qu:under"')[1].split("</select>")[0]
+    assert '<option value="" selected>the whole product</option>' in panel
+    assert 'value="choice-1"' in panel and 'value="choice-2"' not in panel
+
+
 def test_the_part_is_the_whole_product_when_the_question_part_is_not_live():
     g = dict(GRAPH, parts={"choice-1": "dropped", "choice-2": "new"})
     s = open_panel(answers={f"/api/graph?version={V1}": g})["screen"]

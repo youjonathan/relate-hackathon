@@ -63,9 +63,14 @@
     for (var i = 0; i < l.length; i++) if (l[i].id === id) return true;
     return false;
   }
-  function partSelect(ctx, key, value) {
+  function isNested(ctx, id) {   // a part with a PART_OF link to another part; the plan's top-level parts have none
+    var g = ctx && ctx.graph, parts = (g && g.parts) || {};
+    return !!(g && (g.links || []).some(function (l) { return l && l.from === id && l.link === 'PART_OF' && parts[l.to]; }));
+  }
+  function partSelect(ctx, key, value, topOnly) {
     var h = '<select class="qu-in" data-jf="' + key + '"><option value=""' + (value === '' ? ' selected' : '') + '>the whole product</option>';
     liveParts(ctx).forEach(function (p) {
+      if (topOnly && isNested(ctx, p.id)) return;
       h += '<option value="' + esc(p.id) + '"' + (value === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     });
     return h + '</select>';
@@ -97,7 +102,7 @@
   function pickValues(q, pk, ctx) {
     var o = optionOf(q, pk.opt) || { title: '' };
     var t = ticked(q, pk);
-    var under = pk.underEd ? pk.under : (q.under && q.under.id && isLive(ctx, q.under.id) ? q.under.id : '');
+    var under = pk.underEd ? pk.under : (q.under && q.under.id && isLive(ctx, q.under.id) && !isNested(ctx, q.under.id) ? q.under.id : '');
     return {
       as: pk.asEd ? pk.as : String(o.title || ''),
       under: under,
@@ -229,7 +234,7 @@
     var v = pickValues(q, pk, ctx), notes = allNotes(q), sw = App.signWords();
     var h = '<div class="qu-sec" id="qu-panel"><div class="qu-st">Pick \u201c' + esc(o.title) + '\u201d</div>' +
       '<label class="qu-f"><span class="qu-fl">Joins the plan as</span><input class="qu-in" type="text" maxlength="' + TITLE_MAX + '" data-jf="qu:as" value="' + esc(v.as) + '"></label>' +
-      '<label class="qu-f"><span class="qu-fl">under</span>' + partSelect(ctx, 'qu:under', v.under) + '</label>' +
+      '<label class="qu-f"><span class="qu-fl">under</span>' + partSelect(ctx, 'qu:under', v.under, true) + '</label>' +
       '<div class="qu-f"><span class="qu-fl">What the pick rests on</span>';
     notes.forEach(function (n) {
       h += '<label class="qu-chk"><input type="checkbox" data-qu="tick" data-note="' + esc(n.id) + '"' + (pk.notes[n.id] ? ' checked' : '') + '><span>' + esc(n.title) + '</span></label>';

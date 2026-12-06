@@ -412,6 +412,32 @@ def test_a_copy_with_two_ideas_asks_with_the_idea_it_is_given(cli_world, clock, 
     assert changes.parse_statement(json.loads(saved(world)[-1].read_text())["statement"]).idea == IDEA
 
 
+def nested_part(app):
+    """The first version, then a change that nests a part under its first part; returns that nested part's id."""
+    version, parts = first_version(app)
+    status, answer = app.page.post("/api/drafts", {"replaces": version, "sentence": "A detail", "reason": "r",
+                                                   "add_under": [[parts[0], "Detail"]]})
+    assert status == 201, answer
+    app.signed(answer["id"])
+    wait_for(lambda: answer["id"] in app.change_ids(), "the nesting change")
+    return [a.split("|")[0] for a in json.loads(answer["statement"])["adds"]][0]
+
+
+def test_a_question_under_a_nested_part_picks_to_the_top_of_the_plan_and_refuses_the_nested_part_as_under(app):
+    nested = nested_part(app)
+    add_note(app)
+    asked_ = ask_one(app, ask={"under": nested})
+    app.signed(asked_["id"])
+    q = wait_for(lambda: questions_of(app), "the question")[0]
+    assert q["under"]["id"] == nested
+    pick = {"question": q["id"], "option": q["options"][0]["id"], "best_call": True}
+    status, answer = post(app, {"pick": pick, "reason": "our call"})
+    assert status == 201, answer
+    add, = json.loads(answer["statement"])["adds"]
+    assert add.split("|")[1] == answer["id"]          # the new version itself: the top of the plan
+    refused(app, {"pick": dict(pick, under=nested), "reason": "our call"}, "is not the new version, a part that is kept")
+
+
 def test_a_copy_with_no_current_version_refuses_in_the_command(cli_world, clock, on, capsys):
     world = cli_world
     world.open(world.laptop)
