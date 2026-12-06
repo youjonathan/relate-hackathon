@@ -253,6 +253,10 @@ The panel on the right ("Assistant"), with no assistant connected (the source is
 
 States: no version: a "No changes yet" box and the panel (blank before `/api/changes` has answered); a first version: the document of that version, with no dropped section unless it carries drop reasons; after a change: the document of the newest version, with every version listed under "Where this came from". A part without a note or reason is not listed.
 
+### Talk
+
+With the switch `talk` on, a chat is docked down the right side of every screen (`talk-dock.js`, `talk-chat.js`): two tabs, Team and You, an amber dot for unread, Hide, and a box to ask about the plan or ask for a change. `#/talk` draws the same chat wide in the main area (`screen-talk.js`), and a change's page shows "From Talk" for a change made from what Talk drafted. A drafted change waits in New change (`#/new/suggested/<id>`, `#/new/plan/<id>`, `#/new/question/<draft id>`) until a person confirms it. With the switch off none of it is drawn. `docs/talk.md` says all of it.
+
 ### The Graph
 
 `screen-graph.js`, `#/graph`. It reads the frame's answers only, and draws the drawing area through `bloom.js` (`Bloom.render`) on every redraw. While the newest version's graph has not arrived the drawing is left as it is. Leaving the Graph keeps its elements, so coming back draws into the same drawing area and the opening light does not play again. With no version the drawing area is empty and the panel says "No change signed yet."
