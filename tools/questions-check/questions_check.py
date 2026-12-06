@@ -487,7 +487,7 @@ def main():
             check(True, "6: the question page says each helper heard the pick")
             page.screenshot(path=str(out / "question-picked.png"))
             cj = api("/api/changes/" + pick_ver)[1]
-            say("note: /api/changes/<pick> keys: %s" % sorted(cj))
+            say("note: /api/changes/<pick> found=%s message=%s helpers=%s" % (cj.get("found"), cj.get("message"), json.dumps(cj.get("helpers"))[:200]))
             hl = (cj.get("helpers") or {}).get("helpers") if isinstance(cj.get("helpers"), dict) else cj.get("helpers")
             if isinstance(hl, list):
                 got = [h2.get("name") or h2.get("id") for h2 in hl if h2.get("heard")]
