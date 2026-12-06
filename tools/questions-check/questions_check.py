@@ -374,6 +374,30 @@ def main():
                 check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
                 check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
+            def screen_rows(txt):   # each helper's row text, cut at the next helper's name
+                at = sorted((txt.find(n), n) for n in ("email-link-sign-up", "text-message-sign-up") if txt.find(n) >= 0)
+                return {n: txt[i:(at[k + 1][0] if k + 1 < len(at) else len(txt))] for k, (i, n) in enumerate(at)}
+
+            def helpers_screen(tag, png, settled=None):
+                page.goto(base + "#/helpers")
+                time.sleep(2.5)
+                t0 = time.time()
+                while settled and not settled(" ".join(page.inner_text("body").split())) and time.time() - t0 < 40:
+                    time.sleep(1)
+                txt = " ".join(page.inner_text("body").split())
+                page.screenshot(path=str(out / png))
+                hj = api("/api/helpers")[1]
+                say("note: /api/helpers (%s): %s" % (tag, json.dumps(hj)[:1800]))
+                say("note: AI helpers screen (%s, after %.0f s more than the first look): %s" % (tag, time.time() - t0, txt[txt.find("AI helpers Mine"):][:900]))
+                return txt, hj
+            before_txt, before_hj = helpers_screen("before the helpers step", "helpers-before-step.png")
+            rows = screen_rows(before_txt)
+            check("0 of 2 have heard" in before_hj.get("coverage", "") and all(not x["heard"][0]["heard"] for x in before_hj["helpers"])
+                  and "0 of 2 AI helpers have heard it" in before_txt and all("Not heard yet" in r for r in rows.values()) and len(rows) == 2,
+                  "6: before either helper steps, /api/helpers says 0 of 2 heard the newest change and the screen says '0 of 2 AI helpers have heard it', each row Not heard yet")
+            check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Maya" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
+                  and "picked by Maya" in rows.get("text-message-sign-up", ""),
+                  "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Email link sign-up, picked for Text message sign-up")
             say("note: the pick and the small change were confirmed while helper files were: %s" % {k: len(files_of(h)) for k, h in helpers.items()})
             g = until(lambda: (lambda r: r if r.get("items") else (say("note: /api/graph?version= answered %s" % json.dumps(r)[:200]) and None))(api("/api/graph?version=" + pick_ver)[1]), "the graph of the pick's change", 30)
             names = {it["id"]: it["name"] for it in g["items"] if it["kind"] == "Choice"}
@@ -486,21 +510,15 @@ def main():
             until(lambda: page.inner_text(".qu-main").count("heard the pick") >= 2, "the question page to say both helpers heard the pick", 30)
             check(True, "6: the question page says each helper heard the pick")
             page.screenshot(path=str(out / "question-picked.png"))
-            cj = api("/api/changes/" + pick_ver)[1]
-            say("note: /api/changes/<pick> found=%s message=%s helpers=%s" % (cj.get("found"), cj.get("message"), json.dumps(cj.get("helpers"))[:200]))
-            hl = (cj.get("helpers") or {}).get("helpers") if isinstance(cj.get("helpers"), dict) else cj.get("helpers")
-            if isinstance(hl, list):
-                got = [h2.get("name") or h2.get("id") for h2 in hl if h2.get("heard")]
-                check(len(got) == 2, "6: the change read of the pick lists both option helpers as having heard it (the AI helpers screen's source): heard by %s of %d" % (len(got), len(hl)))
-            else:
-                check(False, "6: could not find the helpers on /api/changes/<pick>: keys %s" % sorted(cj))
-            page.goto(base + "#/helpers")
             time.sleep(3)
-            ht = " ".join(page.inner_text("body").split())
-            say("note: AI helpers screen: " + ht[:500])
-            check("text-message-sign-up" in ht and "email-link-sign-up" in ht, "6: the AI helpers screen lists both helpers after the pick")
-            check("0 of 2 AI helpers have heard" not in ht, "6: the AI helpers screen does not say '0 of 2 AI helpers have heard it' after both heard the pick: %s" % ht[ht.find("AI helpers Mine"):][:260])
-            page.screenshot(path=str(out / "helpers-heard.png"))
+            ht, after_hj = helpers_screen("after both helpers stepped past the pick and the later change", "helpers-heard.png",
+                                          lambda t: "0 of 2 AI helpers have heard it" not in t)
+            rows = screen_rows(ht)
+            newest = api("/api/changes")[1]["changes"][0]["id"]
+            check("2 of 2 have heard " + newest in after_hj.get("coverage", "") and all(x["heard"][0]["heard"] for x in after_hj["helpers"]),
+                  "6: after both helpers stepped, /api/helpers says: %s" % after_hj.get("coverage"))
+            check("2 of 2 AI helpers have heard it" in ht and len(rows) == 2 and all("Not heard yet" not in r for r in rows.values()),
+                  "6: the AI helpers screen agrees with /api/helpers: %s" % ht[ht.find("AI helpers Mine"):][:330])
             browser.close()
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
         say("questions_check: %d ok, %d failed; pictures in %s" % (NOK[0], len(FAILS), out))
@@ -513,6 +531,9 @@ def main():
     finally:
         stop_all()
         say("stopped every process it started (%s); temporary folder removed" % ", ".join(str(p.pid) for p in children))
+        for name in ("up.log", "up2.log", "pageserver.log"):
+            if (tmp / name).exists():
+                shutil.copy(tmp / name, out / name)
         shutil.rmtree(tmp, ignore_errors=True)
         (out / "checks.txt").write_text("\n".join(transcript) + "\n")
 
