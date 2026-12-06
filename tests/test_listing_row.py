@@ -87,7 +87,7 @@ def test_a_draft_whose_name_is_taken_by_then_cannot_be_confirmed(app):
     put_draft(app.world, parts[1], agent=other, work="work-laptop-listed2")
     rows = listings(app.page)
     assert [r["id"] for r in rows] == [other]
-    assert "a helper named maya-opencode is already here, so that name cannot be listed: choose another name" in rows[0]["problem"]
+    assert "a helper named maya-opencode is already here. Drop this listing and list it again under another name" in rows[0]["problem"]
     status, answer = app.page.post(f"/api/drafts/{other}/challenge")
     assert status == 409 and "already here" in answer["reason"], answer
 
@@ -197,7 +197,7 @@ def test_a_listing_that_no_longer_fits_has_no_confirm_and_says_why():
 
 
 def test_confirm_goes_through_the_draft_confirm_step_and_shows_a_refusal_in_plain_words():
-    reason = "a helper named maya-opencode is already here, so that name cannot be listed: choose another name"
+    reason = "a helper named maya-opencode is already here. Drop this listing and list it again under another name"
     out = screen(steps=[{"click": {"attrs": {"data-hp-confirm": AGENT}}}],
                  extra={f"/api/drafts/{AGENT}/challenge": {"$status": 409, "$body": {"ok": False, "reason": reason}}})
     assert [p["path"] for p in out["posted"]] == [f"/api/drafts/{AGENT}/challenge"]
