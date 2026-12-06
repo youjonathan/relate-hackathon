@@ -526,7 +526,8 @@ def test_in_the_played_example_every_helper_built_its_work_before_the_change_but
                 ("Google sign-in", "built before the change"), ("Google sign-in button", "built before it heard")]
         else:
             assert len(h["built"]) == 1 and h["built"][0]["label"] == "built before the change"
-    assert "all 6 pieces of work labelled" in got["coverage"]
+    # the listed helper's task counts in the total (it serves a part) but has no label: 6 of 7
+    assert "6 of 7 pieces of work labelled" in got["coverage"]
 
 
 def sign_record(seq, copy, at, seen, version="version-maya-2"):
@@ -648,7 +649,7 @@ def test_a_work_taken_after_the_change_and_before_the_agent_heard_it_is_built_be
     assert codex2["built_before_heard"] == 1
     assert all(h["built_before_heard"] == (1 if k == "agent-theo-codex1" else 0)  # theo-codex-1 has its own record
                for k, h in by.items() if k != "agent-theo-codex2")
-    assert "all 7 pieces of work labelled" in got["coverage"]
+    assert "7 of 8 pieces of work labelled" in got["coverage"]   # the listed task counts, unlabelled
 
 
 # ---- "say it back": a helper's own line beside its heard ----
