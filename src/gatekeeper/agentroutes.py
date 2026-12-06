@@ -164,7 +164,7 @@ def _codex_entries(obj: dict) -> list[tuple[str, str]]:
 def _relative(text: str, worktree) -> str:
     """`text` with the helper's own worktree folder taken off the front of the paths inside it
     ("<worktree>/tests/a.py" becomes "tests/a.py"); paths outside the worktree stay as they are. A path
-    that would then start with `~` or `-`, or none of the characters a path starts with (a comma or a colon
+    that would then start with `~`, `-`, `$`, `+` or `=`, or none of the characters a path starts with (a comma or a colon
     after the folder), keeps `./` in front, so it never reads like the home folder or a flag."""
     if not worktree:
         return text
@@ -172,8 +172,8 @@ def _relative(text: str, worktree) -> str:
     with contextlib.suppress(OSError):
         roots.add(str(Path(worktree).resolve()))
     for root in sorted((r for r in roots if r), key=len, reverse=True):
-        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?=[\w.$@%+=])", "", text)
-        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?![\w.$@%+=])", "./", text)
+        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?=[\w.@%])", "", text)
+        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/(?![\w.@%])", "./", text)
         text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"(?![\w./-])", ".", text)
     return text
 

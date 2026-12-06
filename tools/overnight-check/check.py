@@ -11,7 +11,7 @@ summary`, and checks the night one line at a time. Exit 0 when every line is PAS
 - Without `--real`, Claude is the stand-in `tools/real-session/standin_claude.py` (no model, no login, no cost); with
   `--codex`, Codex helpers run the real `codex exec` against a stand-in model in a scratch `CODEX_HOME` (no login).
 - `--real` is the real check: Claude Code helpers under the stored token (macOS login Keychain, through
-  `tools/real-session/claude_token.py`; its value is never read here beyond that module's own call or printed). It
+  `tools/real-session/claude_token.py`; its value is read into this check's memory by that module's call and never shown). It
   costs model use. Without a stored token it prints one line saying the real check waits for the token, makes
   nothing and exits 1. With `--codex` too, the helpers use Codex's own login; this check asks nothing and says that
   Codex's limit cannot be read without spending it.
@@ -354,7 +354,7 @@ def go(args, console: Console) -> int:
         if not claude_token.read_token():
             console.say(WAITING_LINE)
             return 1
-        console.say("a Claude token is stored (it is not read or shown here); the helpers use it through "
+        console.say("a Claude token is stored (it is read into this check's memory and never shown); the helpers use it through "
                     "the run's own environment.")
         if args.codex:
             console.say(CODEX_LIMIT_LINE + ".")
