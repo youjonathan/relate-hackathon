@@ -94,7 +94,7 @@ def test_every_address_answers(server):
         assert got[path]["coverage"], path
     assert got["/api/copies"]["copy"] == "maya-laptop"
     assert [c["id"] for c in got["/api/changes"]["changes"]] == ["version-2", "version-1"]
-    assert got["/api/changes/version-2"]["coverage"] == "5 of 5 helpers with work sorted; 4 of 5 have heard version-2"
+    assert got["/api/changes/version-2"]["coverage"] == "5 of 5 helpers with work sorted; 3 of 5 have heard version-2"
     assert got["/api/helpers"]["coverage"].startswith("5 of 5 helpers")
     assert got["/api/graph"]["paths"] == [] and len(got["/api/graph?version=version-2"]["paths"]) == 5
 
@@ -368,7 +368,7 @@ def test_app_js_draws_again_every_second_with_a_fresh_view():
     assert out["hasInterval"] and out["steps"][1]["renders"] == out["steps"][0]["renders"] + 1
     assert out["renders"][-2]["view"]["helpers"]["h2"]["line"] == "Not heard for 48 s"
     assert out["renders"][-1]["view"]["helpers"]["h2"]["line"] == "Not heard for 53 s"
-    assert "2 not heard for 53 s" in out["tb"]
+    assert "1 not heard for 53 s" in out["tb"]   # h3 runs OpenCode, which has no hooks: it is never late
 
 
 def seconds(text):
@@ -381,7 +381,7 @@ def test_app_js_pill_and_late_helper_label_show_the_same_seconds():
     # the slower poll re-reads the clock from a new copies answer
     slow = run_app({"steps": [{"clock": 5000}, {"interval": True}, {"clock": 6500}, {"fire": 2000}]})
     assert seconds(slow["tb"]) == [48] and seconds(slow["renders"][-1]["view"]["helpers"]["h2"]["line"]) == [48]
-    assert seconds(slow["renders"][-1]["view"]["helpers"]["h3"]["line"]) == [48]
+    assert slow["renders"][-1]["view"]["helpers"]["h3"]["line"] == "Cannot hear"   # OpenCode has no hooks
 
 
 def test_app_js_asks_bloom_to_clear_its_own_area_and_never_empties_it():
