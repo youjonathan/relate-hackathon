@@ -106,6 +106,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Ask | action, match, what, at | what a helper's hook wrote when it refused an action its team's rights keep for a person; a draft, accepted by an AskAnswer; a helper's record, signed by no one |
 | AskAnswer | at, answer, words | a person's signed answer to one Ask: `once`, `always` or `no` |
 | Overturn | at, words | a person's own signed words on one line a helper wrote (a Decided choice or a SaidBack line): what they want instead, one line, at most 300 characters (`docs/decided.md`, "Overturn") |
+| Dependency | name | a library or package a piece of work added, written `<manager>:<name>` (`pypi:sqlalchemy`, `npm:pg`); one item per name (`named_by = "name"`); a helper's record, not signed (`docs/already-built.md`) |
 | Run | at | a person ran a step and signed "I ran it and it worked"; `at` is the record's time |
 | TalkTurn | at, by, asked, answered, answer, rests_on, drafted, version, kind | one turn of the team's talk with the one agent: when it was asked (UTC), who asked, their words (at most 1000 characters), `answered` (`yes` or `no`: the plan does not say), `answer` (a JSON list of at most 4 `[sentence, [index into rests_on, ...]]` pairs, each sentence at most 300 characters), `rests_on` (a JSON list of at most 6 `[kind, item id, line]` triples, each line as it read when asked, at most 200 characters), `drafted` (the sentence of a change it drafted, or empty) `version` (the version current when asked, or empty) and `kind` (`asked`: a person asked and the talk box answered; `says`: the talk box spoke first, `asked` and `by` empty; `reply`: a person's reply to a turn, `asked` holds their words and there is no answer; a missing `kind` reads as `asked`); a helper's record, not signed |
 | Handout | at, laptop, by, why | one part of the plan handed to one laptop: when (UTC), `laptop` (the copy name it goes to, or empty for "taken back from every laptop"), `by` (the person who asked for it through the talk box, or empty when the program chose it) and `why` (one plain line, at most 300 characters); a helper's record, signed by the laptop's helper identity: the team's word, not a person's signature |
@@ -158,6 +159,8 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | MARK_TARGET | Mark | ScoringLine | the scoring line a part answers |
 | MARK_TARGET | Mark | RequiredItem | the required item a demo step shows |
 | WORKS_FOR | Agent | Person | the person the agent works for |
+| ADDED | Work | Dependency | the piece of work added the library (`docs/already-built.md`) |
+| CREATED | Work | File | the piece of work made the file; the File item and its `CHANGED` link are made as for any changed file |
 | NOTED | Agent | ResearchNote | the helper that saved the note |
 | NOTED | Person | ResearchNote | the person who saved the note |
 | SUPPORTS | ResearchNote | ScoringLine, Choice, Version, Idea or Option | the note backs it |
@@ -238,6 +241,9 @@ A change adds a new Version. It has a REPLACES link to the version it replaces, 
 
 - A version is current when no version replaces it.
 - When an idea has more than one current version (a fork), a part is live if it is live under at least one current version: it has a PART_OF path (through any parent parts) to that version, and that same version drops neither it nor any part on the path. A part nested under a dropped part is dropped with it.
+
+## Libraries and created files
+A Dependency, its `ADDED` link from a Work and a `CREATED` link from a Work to a File are written by helpers under their slips (`alreadybuilt.SLIP_LINES`: `add Dependency (name)`, `link Work ADDED Dependency`, `link Work CREATED File`), with no person signing, and only when the `built` switch is on (`docs/already-built.md`). A copy made with the team's file before them takes the newer file as an upgrade (above) and records nothing of the kind until it does.
 
 ## How an agent's work shows
 An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time. A helper that heard a version may add one SaidBack for it: the Agent SAID it, it is OF that version, and it carries the line and the time. A helper may add a Decided item for a choice it made: the Agent DECIDED it, it is ABOUT the Work the Agent was then on, and it carries the texts, the type and the time (`docs/decided.md`).
