@@ -155,6 +155,12 @@ fields = ["at", "rested"]
 fields = ["name"]
 named_by = "name"
 
+# a helper's mark that a signed change clashes with its work: up to three ways the team could go
+# (`options`, a JSON list of titles). One per helper per version. It changes nothing in the plan;
+# a person may ask a question from it. A helper's record: no person's signed change writes it
+[kinds.Raised]
+fields = ["options", "at"]
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
@@ -209,6 +215,9 @@ PICK_OF       = [["Pick", "Question"]]
 PICKED        = [["Pick", "Option"]]
 BECAME        = [["Pick", "Choice"]]
 RESTED_ON     = [["Pick", "ResearchNote"]]
+RAISES        = [["Raised", "SaidBack"]]
+RAISED_ON     = [["Raised", "Work"]]
+ASKED_FROM    = [["Question", "Raised"]]
 
 # a piece of work added a library (`ADDED`) or made a file (`CREATED`; the File item and its CHANGED
 # link are made as for any changed file), so another helper can hear that it exists
@@ -269,4 +278,5 @@ links = [
   ["PICKED", "Pick", "Option"],
   ["BECAME", "Pick", "Choice"],
   ["RESTED_ON", "Pick", "ResearchNote"],
+  ["ASKED_FROM", "Question", "Raised"],
 ]

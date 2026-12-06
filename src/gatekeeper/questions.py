@@ -86,6 +86,13 @@ def pick_item_id(copy: str, version: str, question: str) -> str:
     return f"pick-{copy}-" + hashlib.sha256(f"{version}|{question}".encode("utf-8")).hexdigest()[:16]
 
 
+def raised_item_id(copy_name: str, agent_id: str, version_id: str) -> str:
+    """One raise per helper per version (it comes with the say-back): the id is worked out from both,
+    as `hooks.said_item_id` does for the line."""
+    joined = "\n".join((agent_id, version_id)).encode("utf-8", "surrogatepass")
+    return f"raised-{copy_name}-{hashlib.sha256(joined).hexdigest()[:16]}"
+
+
 def has_keys(st) -> bool:
     """Whether a statement carries any of the four keys."""
     return bool(st.asks or st.options or st.picks or st.rested_on)

@@ -75,7 +75,8 @@ _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work SERVES Option", "link Work CHANGED File",
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
-    "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version")
+    "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
+    "add Raised (options, at)", "link Raised RAISES SaidBack", "link Raised RAISED_ON Work")
 
 
 def __getattr__(name):

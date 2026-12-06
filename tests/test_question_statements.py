@@ -212,9 +212,9 @@ def test_twenty_notes_and_twelve_options_are_the_most():
 def test_the_newer_team_file_only_adds_to_the_one_on_main_before_the_questions():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
-    assert set(new.fields) - set(old.fields) == {"Question", "Option", "Pick", "Dependency"}  # the dependency's comes from the already-built build
+    assert set(new.fields) - set(old.fields) == {"Question", "Option", "Pick", "Dependency", "Raised"}  # the dependency's comes from the already-built build, the raise from the raised clash
     assert set(new.links) - set(old.links) == {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF",
-                                              "PICKED", "BECAME", "RESTED_ON", "ADDED", "CREATED"}
+                                              "PICKED", "BECAME", "RESTED_ON", "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM"}
     assert new.fields["Pick"] == {"at", "rested"} and new.fields["Question"] == {"title", "at"}
     assert ("Work", "Option") in new.links["SERVES"] and ("ResearchNote", "Option") in new.links["SUPPORTS"]
     for link in ("CONTRADICTS", "CONCERNS"):
