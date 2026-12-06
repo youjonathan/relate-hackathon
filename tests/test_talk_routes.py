@@ -1,0 +1,355 @@
+"""The talk box's routes (src/gatekeeper/talkwrites.py, wired in pageserver.py): switched off they answer like an
+unknown address; switched on they answer a question from the plan through a stand-in for Anthropic (started in
+this process, a made-up key, no real call), keep the turn on this laptop, draft a change as a suggestion,
+record the turn through a real `up` and show it on a second copy after both sync.
+
+Page servers run in this process on ports from 8790 up, never 8770."""
+
+import http.client
+import json
+import socket
+import threading
+import time
+
+import pytest
+
+from gatekeeper import pageserver, talk, talkrecords
+from gatekeeper.pagedata import PageData
+from talk_standin import StandIn
+from test_always_on import wait_for
+from test_changes import L, MAYA, first
+import test_changes
+from test_hooks import hook, sign
+from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until
+from test_talk_records import world  # noqa: F401  (the team copies whose helpers may record talk turns)
+from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+
+FAKE_KEY = "sk-ant-test-0123456789-talk-not-a-real-key"
+WHO = "Who has not heard the change?"
+_next_port = [8790]
+
+
+def free_port() -> int:
+    while True:
+        port = _next_port[0]
+        _next_port[0] += 1
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+
+
+class Live:
+    """One page server in this process, in a thread."""
+
+    def __init__(self, copy, person=MAYA):
+        self.port = free_port()
+        self.copy = copy
+        self.server = pageserver.make_server(copy, self.port, person)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def request(self, method, path, body=None, raw=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
+        data = raw if raw is not None else (b"" if body is None else json.dumps(body).encode("utf-8"))
+        c.putrequest(method, path, skip_host=True)
+        c.putheader("Host", f"localhost:{self.port}")
+        c.putheader("Origin", f"http://localhost:{self.port}")
+        c.putheader("Content-Type", "application/json")
+        c.putheader("Content-Length", str(len(data)))
+        c.endheaders()
+        c.send(data)
+        r = c.getresponse()
+        text = r.read().decode("utf-8")
+        c.close()
+        assert "Traceback" not in text
+        return r.status, json.loads(text), text
+
+    def get(self, path):
+        return self.request("GET", path)[:2]
+
+    def post(self, path, body):
+        return self.request("POST", path, body)[:2]
+
+    def done(self, turn_id, timeout=60):
+        """The turn once it is no longer being written."""
+        def check():
+            status, turn = self.get(f"/api/talk/{turn_id}")
+            assert status == 200, turn
+            return turn if turn["status"] != "writing" else None
+        return wait_for(check, "the turn to be answered", timeout)
+
+    def ask(self, text):
+        status, body = self.post("/api/talk", {"asked": text})
+        assert status == 202, body
+        return self.done(body["id"])
+
+    def stop(self):
+        self.server.shutdown()
+        self.thread.join(timeout=10)
+        self.server.server_close()
+        self.server.data.close()
+
+
+@pytest.fixture
+def standin(monkeypatch):
+    s = StandIn()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("RELATE_ANTHROPIC_URL", s.url)
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "talk")
+    yield s
+    s.close()
+
+
+@pytest.fixture(scope="module")
+def example(tmp_path_factory):
+    """The saved example played to 11:05:00: version 2 is current and theo-codex-1 has not heard it."""
+    return played_until(tmp_path_factory.mktemp("example"), AFTER_MAYA_BEFORE_THEO)
+
+
+@pytest.fixture
+def page(example, standin):
+    """A page server on the example's copy, switch on; nothing it writes stays."""
+    p = Live(example)
+    yield p
+    p.stop()
+    import shutil
+    for name in ("talk", "suggestions"):
+        shutil.rmtree(example / name, ignore_errors=True)
+
+
+def everything_under(folder) -> str:
+    return "".join(p.read_text(encoding="utf-8") for p in sorted(folder.rglob("*")) if p.is_file()) if folder.is_dir() else ""
+
+
+# ---- the switch is off ------------------------------------------------------------------------
+
+def test_switched_off_every_talk_address_answers_like_an_unknown_address(example, monkeypatch):
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    s = StandIn()
+    monkeypatch.setenv("RELATE_ANTHROPIC_URL", s.url)
+    page = Live(example)
+    try:
+        assert pageserver.switches().get("talk") is False
+        for method, path, body in (("GET", "/api/talk", None), ("GET", "/api/talk/", None),
+                                   ("GET", "/api/talk/talkturn-maya-0123456789abcdef", None),
+                                   ("GET", "/api/talk/anything", None), ("POST", "/api/talk", {"asked": WHO}),
+                                   ("POST", "/api/talk/", {"asked": WHO})):
+            unknown = "/api/nothing-here" + path[len("/api/talk"):]
+            got = page.request(method, path, body)
+            want = page.request(method, unknown, body)
+            assert got[0] == want[0] and got[2] == want[2], (method, path, got, want)
+        assert page.get("/api/talk")[0] == 404 and page.post("/api/talk", {"asked": WHO})[0] == 405
+        assert s.calls == 0
+        assert not (example / "talk").exists() and not (example / "suggestions").exists()
+        assert page.get("/api/switches") == (200, pageserver.switches()) and page.get("/api/switches")[1]["talk"] is False
+        for path in ("/api/changes", "/api/helpers", "/api/assistant", "/api/suggestions", "/api/event"):
+            assert page.get(path)[0] == 200, path
+        for name in ("screen-talk.js", "screen-talk.css"):   # the files are always served
+            assert page.request("GET", f"/app/{name}")[0] in (200, 404)
+    finally:
+        page.stop()
+        s.close()
+
+
+def test_the_screens_files_are_served_under_app(page):
+    c = http.client.HTTPConnection("127.0.0.1", page.port, timeout=30)
+    for name, kind in (("screen-talk.js", "text/javascript"), ("screen-talk.css", "text/css")):
+        c.request("GET", f"/app/{name}", headers={"Host": f"localhost:{page.port}"})
+        r = c.getresponse()
+        body = r.read()
+        assert r.status == 200 and r.getheader("Content-Type") == f"{kind}; charset=utf-8" and len(body) > 200, name
+    c.close()
+
+
+# ---- the switch is on, the saved example at 11:05 ----------------------------------------------
+
+def test_who_has_not_heard_names_theo_codex_1_with_the_line_it_rests_on(page, standin):
+    first_listing = page.get("/api/talk")[1]
+    assert first_listing["person"] == MAYA and first_listing["source"] == "key" and first_listing["turns"] == []
+    assert first_listing["can_share"] is False and first_listing["why_not_shared"] == talkrecords.NOT_UP
+    turn = page.ask(WHO)
+    assert turn["status"] == "ready" and turn["reason"] == "" and turn["answered"] is True
+    assert turn["by"] == MAYA and turn["mine"] is True and turn["asked"] == WHO and turn["version"] == "version-maya-2"
+    sentence = next(s for s in turn["sentences"] if "theo-codex-1" in s["text"])
+    rests = [turn["rests_on"][i] for i in sentence["rests"]]
+    assert any(r["kind"] == "Agent" and r["item"] == "agent-theo-codex1" and "theo-codex-1 has not heard version 2" in r["line"]
+               and r["read"] == "GET /api/changes/version-maya-2" for r in rests), rests
+    assert turn["drafted"] == "" and turn["draft"] is None
+    # nothing could record it here: kept on this laptop only, with the reason
+    assert turn["shared"] is False and turn["shared_reason"] == talkrecords.NOT_UP
+    listing = page.get("/api/talk")[1]
+    assert [t["id"] for t in listing["turns"]] == [turn["id"]]
+    assert listing["coverage"] == "0 talk turns read from the graph, 1 kept on this laptop only"
+    assert (page.copy / "talk" / f"{turn['id']}.json").is_file()
+    assert standin.calls == 1
+    assert FAKE_KEY not in everything_under(page.copy / "talk")
+
+
+def test_a_question_the_plan_cannot_answer_gets_no_sentences(page):
+    turn = page.ask("What will the weather be on Sunday?")
+    assert turn["status"] == "ready" and turn["answered"] is False and turn["sentences"] == [] and turn["rests_on"] == []
+    assert turn["drafted"] == "" and turn["draft"] is None
+
+
+def test_drop_a_part_drafts_a_change_as_a_suggestion_and_confirms_nothing(page, monkeypatch):
+    sent = []
+    real = talkrecords.record_turn
+
+    def spy(copy, turn_id, turn, person):
+        sent.append((turn_id, turn["asked"]))
+        return real(copy, turn_id, turn, person)
+    monkeypatch.setattr(talkrecords, "record_turn", spy)
+    before = page.get("/api/changes")
+    turn = page.ask("Drop Reminders")
+    assert turn["status"] == "ready" and turn["answered"] is True
+    assert turn["drafted"] == "Drop Reminders." and turn["draft"]["status"] == "ready"
+    status, sug = page.get(f"/api/suggestions/{turn['draft']['id']}")
+    assert status == 200 and sug["kind"] == "talk" and sug["status"] == "ready" and sug["turn"] == turn["id"]
+    assert sug["version"] == "version-maya-2" and sug["pasted"] == "Drop Reminders" and sug["person"] == MAYA
+    reminders = next(p["id"] for p in sug["state"]["parts"] if p["name"] == "Reminders")
+    assert sug["suggestion"]["sentence"] == "Drop Reminders." and sug["suggestion"]["fits"] is True
+    assert [p["keep"] for p in sug["suggestion"]["parts"] if p["part"] == reminders] == [False]
+    assert all(p["keep"] for p in sug["suggestion"]["parts"] if p["part"] != reminders)
+    assert page.get("/api/changes") == before
+    assert sent == [(turn["id"], "Drop Reminders")]
+    assert any(s["id"] == turn["draft"]["id"] for s in page.get("/api/suggestions")[1]["suggestions"])
+
+
+# ---- the refusals ------------------------------------------------------------------------------
+
+def test_the_refusals(example, standin, monkeypatch):
+    nobody = Live(example, person=None)
+    page = Live(example)
+    try:
+        status, body = nobody.post("/api/talk", {"asked": WHO})
+        assert status == 503 and "without --person" in body["reason"]
+        monkeypatch.delenv("ANTHROPIC_API_KEY")
+        status, body = page.post("/api/talk", {"asked": WHO})
+        assert status == 503 and body["reason"] == "no assistant is connected: this page server has no ANTHROPIC_API_KEY"
+        listing = page.get("/api/talk")[1]
+        assert listing["source"] == "none" and listing["turns"] == []
+        monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+        assert page.post("/api/talk", {"asked": ""})[0] == 422
+        assert page.post("/api/talk", {"asked": "  \n "})[0] == 422
+        assert page.post("/api/talk", {"asked": "x" * 1001})[0] == 422
+        assert page.post("/api/talk", {"asked": "a\x00b"})[0] == 422
+        assert page.post("/api/talk", {"asked": "half an emoji \ud83d"})[0] == 422
+        for bad in ({"asked": 5}, {}, {"asked": WHO, "more": 1}, {"ask": WHO}):
+            assert page.post("/api/talk", bad)[0] == 400, bad
+        assert page.request("POST", "/api/talk", raw=b"[1]")[0] == 400
+        assert page.request("POST", "/api/talk", raw=b"not json")[0] == 400
+        assert page.get("/api/talk/talkturn-maya-0123456789abcdef")[0] == 404
+        assert page.get("/api/talk/..%2Fsecret")[0] == 404 and page.get("/api/talk/NOPE")[0] == 404
+        assert standin.calls == 0 and not (example / "talk").exists()
+    finally:
+        nobody.stop()
+        page.stop()
+
+
+def test_a_question_of_1000_characters_is_answered(page):
+    turn = page.ask("w" * 1000)
+    assert turn["status"] == "ready" and turn["answered"] is False
+
+
+def test_the_fourth_question_at_once_is_refused_and_the_three_are_answered(page, standin):
+    gate = threading.Event()
+    answer = standin.answer
+    standin.answer = lambda path, body: (gate.wait(60), answer(path, body))[1]
+    try:
+        ids = []
+        for n in range(3):
+            status, body = page.post("/api/talk", {"asked": f"{WHO} {n}"})
+            assert status == 202, body
+            ids.append(body["id"])
+        wait_for(lambda: standin.calls == 3, "three calls to reach the stand-in")
+        assert all(page.get(f"/api/talk/{i}")[1]["status"] == "writing" for i in ids)
+        status, body = page.post("/api/talk", {"asked": "one too many"})
+        assert status == 429 and "already being answered" in body["reason"]
+        assert len(page.get("/api/talk")[1]["turns"]) == 3
+    finally:
+        gate.set()
+    for i in ids:
+        assert page.done(i)["status"] == "ready"
+    assert page.post("/api/talk", {"asked": WHO})[0] == 202   # room again
+
+
+@pytest.mark.parametrize("mode, line", [("401", "Anthropic did not accept the key this page server has."),
+                                        ("429", "Anthropic is busy or the key has used its limit. Try again in a minute."),
+                                        ("500", "Anthropic could not answer (code 500). Try again in a minute."),
+                                        ("refusal", talk.REFUSED), ("max_tokens", talk.TOO_LONG),
+                                        ("garbage", "Anthropic's answer could not be read.")])
+def test_a_failed_model_call_is_one_plain_line_and_holds_no_key(page, standin, capsys, mode, line):
+    standin.mode = mode
+    turn = page.ask(WHO)
+    assert turn["status"] == "failed" and turn["reason"] == line and turn["sentences"] == [] and turn["draft"] is None
+    assert "suggestion" not in turn["reason"] and "shorter text" not in turn["reason"]
+    listing = page.request("GET", "/api/talk")[2]
+    assert FAKE_KEY not in listing and FAKE_KEY not in json.dumps(turn)
+    assert FAKE_KEY not in everything_under(page.copy / "talk") and FAKE_KEY not in everything_under(page.copy / "suggestions")
+    out = capsys.readouterr()
+    assert FAKE_KEY not in out.out and FAKE_KEY not in out.err
+    assert page.get("/api/talk")[1]["coverage"] == "0 talk turns read from the graph"   # a failed turn is not "kept"
+
+
+def test_a_turn_still_writing_that_no_thread_owns_is_reported_failed(page):
+    stray = page.copy / "talk" / "talkturn-maya-aaaaaaaaaaaaaaaa.json"
+    stray.parent.mkdir(exist_ok=True)
+    stray.write_text(json.dumps({"id": "talkturn-maya-aaaaaaaaaaaaaaaa", "at": "2026-11-28T11:00:00Z", "by": MAYA,
+                                 "asked": WHO, "status": "writing"}), encoding="utf-8")
+    status, turn = page.get("/api/talk/talkturn-maya-aaaaaaaaaaaaaaaa")
+    assert status == 200 and turn["status"] == "failed" and turn["reason"] == "The page server stopped before the answer came."
+    assert page.get("/api/talk")[1]["turns"][0]["status"] == "failed"
+
+
+# ---- two copies, a real `up` on each -------------------------------------------------------------
+
+def graph_rows(root, statement):
+    data = PageData(root)
+    try:
+        return data._read(lambda: data._rows(statement))
+    finally:
+        data.close()
+
+
+def test_a_question_on_one_copy_shows_on_the_other_with_no_draft(world, ups, standin):  # noqa: F811
+    up_a = ups(world.laptop, world.shared, L, every="0.3").ready()
+    sign(world, up_a, first())
+    hook(world, "SessionStart", "tell", extra={"source": "startup"})
+    ups(world.cloud, world.shared, test_changes.C, every="0.3").ready()
+    wait_for(lambda: graph_rows(world.cloud, "MATCH (v:Version) RETURN v.id AS id"), "version 1 on the cloud copy", 60)
+    a, b = Live(world.laptop, "maya"), Live(world.cloud, "priya")
+    try:
+        assert a.get("/api/talk")[1]["can_share"] is True and a.get("/api/talk")[1]["why_not_shared"] == ""
+        turn = a.ask(WHO)
+        assert turn["status"] == "ready" and turn["answered"] is True and turn["shared"] is True and turn["shared_reason"] == ""
+        dropped = a.ask("Drop Shift tables")
+        assert dropped["status"] == "ready" and dropped["draft"]["status"] == "ready" and dropped["shared"] is True
+        assert a.get(f"/api/suggestions/{dropped['draft']['id']}")[1]["kind"] == "talk"
+        # the drafted change is not a change: only turns were added to the graph
+        assert [r["id"] for r in graph_rows(world.laptop, "MATCH (v:Version) RETURN v.id AS id")] == ["version-laptop-v1"]
+        mine = a.get("/api/talk")[1]
+        assert [t["id"] for t in mine["turns"]] == [turn["id"], dropped["id"]] and all(t["shared"] for t in mine["turns"])
+        assert mine["coverage"] == "2 talk turns read from the graph"
+        # the other copy reads both from the graph after the two `up`s sync
+        def arrived():
+            got = b.get("/api/talk")[1]
+            return got if len(got["turns"]) == 2 else None
+        theirs = wait_for(arrived, "both turns on the other copy", 60)
+        assert theirs["person"] == "priya" and theirs["source"] == "key"
+        seen = {t["id"]: t for t in theirs["turns"]}
+        t = seen[turn["id"]]
+        assert t["by"] == "maya" and t["mine"] is False and t["status"] == "ready" and t["asked"] == WHO
+        assert t["answered"] is True and t["sentences"] and t["rests_on"] and t["shared"] is True
+        assert [s["text"] for s in t["sentences"]] == [s["text"] for s in turn["sentences"]]
+        assert [r["line"] for r in t["rests_on"]] == [r["line"] for r in turn["rests_on"]] and all("read" not in r for r in t["rests_on"])
+        d = seen[dropped["id"]]
+        assert d["drafted"] == "Drop Shift tables." and d["draft"] is None and d["mine"] is False
+        assert b.get(f"/api/talk/{turn['id']}")[1]["by"] == "maya"
+        assert not (world.cloud / "talk").exists()   # nothing of it is a file on the other laptop
+    finally:
+        a.stop()
+        b.stop()

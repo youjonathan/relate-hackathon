@@ -22,6 +22,12 @@ from .pagedata import PageDataError
 TALK = assistant.CONTRACT["talk"]
 NO_KEY = "No assistant is connected: this page server has no ANTHROPIC_API_KEY."
 NO_STATE = "There is no current version of the product, so no change can be drafted."
+REFUSED = "The model would not answer this question."
+TOO_LONG = "The answer was too long to use; ask a shorter question."
+# the Notes assistant's own lines for a refusal and a cut-off answer (`assistant._anthropic_answer`), which
+# say "suggestion" and "shorter text"
+_REFUSED_BY_ASSISTANT = "The assistant declined to write a suggestion for this text."
+_CUT_OFF_BY_ASSISTANT = "The assistant ran out of room before it finished."
 
 
 class TalkError(Exception):
@@ -217,6 +223,10 @@ def ask(asked: str, facts_: list[dict], state) -> dict:
         return assistant._anthropic_answer(body(asked, facts_, state))
     except SuggestionError as e:
         line = str(e)
+        if line == _REFUSED_BY_ASSISTANT:
+            line = REFUSED
+        elif line.startswith(_CUT_OFF_BY_ASSISTANT):
+            line = TOO_LONG
     except Exception:  # never let a message that may hold the key out
         line = "The assistant could not answer. Try again in a minute."
     raise TalkError("Something went wrong while asking the assistant. Try again." if key in line else line)

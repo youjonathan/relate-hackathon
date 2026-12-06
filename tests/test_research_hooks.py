@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from gatekeeper import hooks, keys, research
+from gatekeeper import hooks, keys, research, talkrecords
 from gatekeeper.copy import Copy, install_slip
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import L, MAYA, b64, first, second
@@ -55,7 +55,7 @@ def denied(out):
 def test_the_helper_slip_lines_are_the_hooks_own_and_then_the_research_lines():
     lines = hooks.SLIP_LINES
     assert lines[:len(hooks._HOOK_SLIP_LINES)] == hooks._HOOK_SLIP_LINES
-    assert lines[len(hooks._HOOK_SLIP_LINES):] == research.SLIP_LINES
+    assert lines[len(hooks._HOOK_SLIP_LINES):] == research.SLIP_LINES + talkrecords.SLIP_LINES
     assert lines[len(hooks._HOOK_SLIP_LINES) - 1] == "link SaidBack OF Version"   # the existing lines come first
     assert len(set(lines)) == len(lines)
 

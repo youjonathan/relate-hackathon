@@ -1,0 +1,255 @@
+"""The talk box on the page (docs/app-writes.md): the three routes `GET /api/talk`, `GET /api/talk/<id>` and
+`POST /api/talk`, served only while the switch `talk` is on (pageserver.py answers them like an unknown address
+otherwise).
+
+A question is answered on a background thread: the facts and the product state are read in the request, so
+the thread never touches the page's read-only connection. Each turn is first a file `DIR/talk/<id>.json`
+(written whole and moved into place, the question in plain text, this laptop only); a drafted change is saved
+as a Notes suggestion file with `kind` `talk`, so New change opens it as it opens any suggestion; the turn is
+then recorded through the running gatekeeper (`talkrecords.record_turn`), and when it cannot be it stays on
+this laptop with the plain reason. The page shows the turns in the graph together with this laptop's own.
+Nothing here confirms a change, and no key is ever in a file or an answer.
+"""
+
+import json
+import os
+import re
+import secrets
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import assistant, client, talk, talkrecords
+from .appwrites import STOPPED, WriteError
+from .pagedata import PageDataError
+
+TURN_ID = re.compile(r"talkturn-[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{16}")
+TURNS_AT_ONCE = 3   # turns being answered in one server process; more would only spend the key
+NO_KEY = "no assistant is connected: this page server has no ANTHROPIC_API_KEY"
+FAILED = "Something went wrong while answering. Try again."
+CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
+BROKEN = "The question holds a character that cannot be kept."
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class TalkWrites:
+    def __init__(self, copy_dir, person: str | None, data, writes):
+        self.root = Path(copy_dir)
+        self.person = person
+        self.data = data
+        self.writes = writes   # AppWrites: the suggestion files are saved through it
+        self._busy: set[str] = set()   # turn ids whose answer is being written in this process
+        self._lock = threading.Lock()
+
+    # ---- this laptop's own turn files ---------------------------------------------------------
+
+    def _path(self, turn_id) -> Path:
+        if not isinstance(turn_id, str) or not TURN_ID.fullmatch(turn_id):
+            raise WriteError(404, "there is no such turn")
+        return self.root / "talk" / f"{turn_id}.json"
+
+    def _save(self, rec: dict) -> None:
+        folder = self.root / "talk"
+        folder.mkdir(exist_ok=True)
+        final = folder / f"{rec['id']}.json"
+        tmp = folder / f".{rec['id']}.{secrets.token_hex(4)}.tmp"
+        try:
+            tmp.write_text(json.dumps(rec, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, final)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+
+    def _read(self, path: Path, was_running: bool):
+        """The saved turn, or None when the file cannot be read; a turn still "writing" that no running
+        call owns is reported failed."""
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(rec, dict) or rec.get("id") != path.stem:
+            return None
+        if rec.get("status") == "writing" and not was_running:
+            rec = {**rec, "status": "failed", "reason": STOPPED}
+        return rec
+
+    def _locals(self) -> list[dict]:
+        folder = self.root / "talk"
+        files = sorted(folder.glob("talkturn-*.json")) if folder.is_dir() else []
+        with self._lock:   # who is running is asked BEFORE the files are read, as for suggestions
+            running = set(self._busy)
+        out = [self._read(p, p.stem in running) for p in files]
+        return [r for r in out if r is not None]
+
+    # ---- the shape a turn is served in --------------------------------------------------------
+
+    def _shown(self, rec: dict, shared: bool, reason: str) -> dict:
+        return {"id": rec["id"], "at": rec.get("at", ""), "by": rec.get("by", ""), "asked": rec.get("asked", ""),
+                "status": rec.get("status", "failed"), "reason": rec.get("reason", ""),
+                "answered": bool(rec.get("answered")), "sentences": rec.get("sentences", []),
+                "rests_on": rec.get("rests_on", []), "drafted": rec.get("drafted", ""),
+                "draft": rec.get("draft"), "draft_problem": rec.get("draft_problem", ""),
+                "version": rec.get("version", ""), "shared": shared, "shared_reason": reason,
+                "mine": rec.get("by") == self.person}
+
+    def _graph_turn(self, t: dict) -> dict:
+        rec = {"id": t["id"], "at": t["at"], "by": t["by"], "asked": t["asked"], "status": "ready",
+               "answered": t["answered"], "sentences": t["sentences"], "rests_on": t["rests_on"],
+               "drafted": t["drafted"], "version": t["version"]}
+        return self._shown(rec, True, "")
+
+    def _turns(self, limit: int = 50) -> tuple[list[dict], str]:
+        """(every turn in the graph and this laptop's own turns not in it, oldest first; the coverage line)."""
+        graph, coverage = talkrecords.read_turns(self.data, limit)
+        mine = {r["id"]: r for r in self._locals()}
+        out, ids = [], set()
+        for t in graph:
+            own = mine.get(t["id"])
+            ids.add(t["id"])
+            out.append(self._shown(own, True, "") if own else self._graph_turn(t))
+        kept = 0
+        for rec in mine.values():
+            if rec["id"] in ids:
+                continue
+            shared = rec.get("shared") is True
+            if rec.get("status") == "ready" and not shared:
+                kept += 1
+            out.append(self._shown(rec, shared, str(rec.get("shared_reason", ""))))
+        out.sort(key=lambda t: (t["at"], t["id"]))
+        if kept:
+            coverage += f", {kept} kept on this laptop only"
+        return out, coverage
+
+    # ---- the reads ----------------------------------------------------------------------------
+
+    def list_turns(self) -> tuple[int, dict]:
+        try:
+            can, why = talkrecords.may_record(self.root)
+        except Exception:
+            can, why = False, CANNOT_CHECK
+        turns, coverage = self._turns()
+        return 200, {"ok": True, "person": self.person, "source": "key" if assistant._key() else "none",
+                     "can_share": can, "why_not_shared": why, "turns": turns, "coverage": coverage}
+
+    def get_turn(self, turn_id: str) -> tuple[int, dict]:
+        path = self._path(turn_id)
+        with self._lock:
+            running = turn_id in self._busy
+        rec = self._read(path, running) if path.is_file() else None
+        if rec is not None:
+            graph = {t["id"] for t in talkrecords.read_turns(self.data, 10 ** 6)[0]}
+            shared = rec.get("shared") is True or turn_id in graph
+            return 200, self._shown(rec, shared, "" if shared else str(rec.get("shared_reason", "")))
+        for t in talkrecords.read_turns(self.data, 10 ** 6)[0]:
+            if t["id"] == turn_id:
+                return 200, self._graph_turn(t)
+        raise WriteError(404, "there is no such turn")
+
+    # ---- asking -------------------------------------------------------------------------------
+
+    def ask(self, body: dict) -> tuple[int, dict]:
+        """`POST /api/talk`: save the turn as writing, answer 202, and answer on a background thread."""
+        if self.person is None:
+            raise WriteError(503, "this page server was started without --person, so it asks for nobody")
+        unknown = sorted(set(body) - {"asked"})
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the field is asked")
+        asked = body.get("asked")
+        if not isinstance(asked, str):
+            raise WriteError(400, "give asked, as text")
+        if not assistant._key():
+            raise WriteError(503, NO_KEY)
+        if assistant._broken(asked) or talkrecords._BAD_CHAR.search(asked.strip()):
+            raise WriteError(422, BROKEN)
+        asked = asked.strip()
+        if not asked:
+            raise WriteError(422, "there is nothing asked")
+        if len(asked) > talkrecords.ASKED_MAX:
+            raise WriteError(422, f"the question is longer than {talkrecords.ASKED_MAX} characters")
+        name = client.copy_name(self.root)
+        if name is None:
+            raise WriteError(503, "this folder is not a full copy, so nothing can be asked")
+        with self._lock:
+            if len(self._busy) >= TURNS_AT_ONCE:
+                raise WriteError(429, "questions are already being answered; wait for one to finish and "
+                                      "try again")
+        try:
+            earlier, _ = self._turns()
+            ready = [t for t in earlier if t["status"] == "ready"]
+            facts = talk.facts(self.data, ready)
+            state = talk.state_for(self.data)
+            now = talk._current(self.data.changes()["changes"])
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        version = now[0]["id"] if now else ""
+        at = _now()
+        rec = {"id": talkrecords.turn_id(name), "at": at, "by": self.person, "asked": asked, "status": "writing"}
+        with self._lock:
+            if len(self._busy) >= TURNS_AT_ONCE:
+                raise WriteError(429, "questions are already being answered; wait for one to finish and "
+                                      "try again")
+            try:
+                self._save(rec)
+            except OSError:
+                raise WriteError(500, "the turn could not be written to the talk folder") from None
+            self._busy.add(rec["id"])
+        threading.Thread(target=self._answer, args=(rec, facts, state, version), daemon=True).start()
+        return 202, {"ok": True, "id": rec["id"]}
+
+    def _answer(self, rec: dict, facts: list, state, version: str) -> None:
+        """The background work: ask, check, save a drafted change, record, save the end state."""
+        try:
+            try:
+                done = self._finish(rec, facts, state, version)
+            except (talk.TalkError, talkrecords.TalkRecordError) as e:
+                done = {**rec, "status": "failed", "reason": str(e)}
+            except Exception as e:  # never leave a turn "writing"; the message may not be safe
+                print(f"talk turn {rec['id']} failed: {type(e).__name__}", flush=True)
+                done = {**rec, "status": "failed", "reason": FAILED}
+            key = assistant._key()
+            if key and key in json.dumps(done):
+                done = {**rec, "status": "failed", "reason": FAILED}
+            try:
+                self._save(done)
+            except OSError:
+                print(f"talk turn {rec['id']} could not be saved", flush=True)
+        finally:
+            with self._lock:
+                self._busy.discard(rec["id"])
+
+    def _finish(self, rec: dict, facts: list, state, version: str) -> dict:
+        asked = rec["asked"]
+        checked = talk.validate_answer(talk.ask(asked, facts, state), facts, state, asked)
+        turn = talk.to_turn(checked, facts, asked, rec["by"], version, rec["at"])
+        by_id, order = {f["id"]: f for f in facts}, []
+        for s in checked["sentences"]:
+            order += [fid for fid in s["facts"] if fid not in order]
+        done = {**rec, "status": "ready", "reason": "", "answered": turn["answered"],
+                "sentences": turn["sentences"],
+                "rests_on": [{**r, "read": by_id[fid]["read"]} for r, fid in zip(turn["rests_on"], order)],
+                "drafted": turn["drafted"], "draft": None, "draft_problem": checked["draft_problem"],
+                "version": version, "shared": False, "shared_reason": ""}
+        if checked["change"] is not None:
+            done["draft"] = self._save_draft(rec, state, version, checked["change"])
+        try:
+            talkrecords.record_turn(self.root, rec["id"], turn, rec["by"])
+            done["shared"] = True
+        except talkrecords.TalkRecordError as e:
+            done["shared_reason"] = str(e)
+        except Exception as e:
+            print(f"talk turn {rec['id']} could not be recorded: {type(e).__name__}", flush=True)
+            done["shared_reason"] = "The turn could not be recorded."
+        return done
+
+    def _save_draft(self, rec: dict, state: dict, version: str, change: dict) -> dict:
+        """The drafted change as a Notes suggestion file of kind `talk`: {"id", "status"}."""
+        now = datetime.now(timezone.utc)
+        sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
+        self.writes._save_suggestion({
+            "id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": rec["by"], "version": version,
+            "source": "key", "pasted": rec["asked"], "state": state, "status": "ready", "suggestion": change,
+            "kind": "talk", "turn": rec["id"]})
+        return {"id": sid, "status": "ready"}
