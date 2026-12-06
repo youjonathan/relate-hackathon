@@ -808,7 +808,8 @@ def test_a_message_is_offered_then_recorded_on_a_click_and_shows_where_it_stands
         assert again[0] == 409 and again[1]["ok"] is False and len(graph_rows(world.laptop, MESSAGE_ROWS)) == 1
         # the agent hears it and says back one line: the turn shows both, and the next question's facts say so
         hear_and_say_back(up, got["message"], "Done: the reminder text now says 7 pm.")
-        done = page.get(f"/api/talk/{turn['id']}")[1]["message"]
+        done = wait_for(lambda: (m if (m := page.get(f"/api/talk/{turn['id']}")[1]["message"])["said_back"] else None),
+                        "the message to show it was heard and said back", 60)
         assert done["heard_at"].endswith("Z") and done["said_back"]["line"] == "Done: the reminder text now says 7 pm."
         page.ask("What will the weather be on Sunday?")
         said = last_user_message(standin)

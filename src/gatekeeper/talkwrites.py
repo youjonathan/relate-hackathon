@@ -137,8 +137,9 @@ class TalkWrites:
         for t in graph:
             own = mine.get(t["id"])
             ids.add(t["id"])
-            # the graph says what a turn is and who it is for, on every laptop
-            out.append(self._shown({**own, "kind": t["kind"], "for": t["for"]}, True, "", sent.get(t["id"]))
+            # this laptop's own file says what the turn is and who it is for; a read of the graph a moment behind
+            # the record must not show a half-linked turn
+            out.append(self._shown({"kind": t["kind"], "for": t["for"], **own}, True, "", sent.get(t["id"]))
                        if own else self._graph_turn(t, sent.get(t["id"])))
         kept = 0
         for rec in mine.values():
@@ -191,7 +192,7 @@ class TalkWrites:
             graph = {t["id"]: t for t in turns}
             shared = rec.get("shared") is True or turn_id in graph
             if turn_id in graph:
-                rec = {**rec, "kind": graph[turn_id]["kind"], "for": graph[turn_id]["for"]}
+                rec = {"kind": graph[turn_id]["kind"], "for": graph[turn_id]["for"], **rec}
             return 200, self._shown(rec, shared, "" if shared else str(rec.get("shared_reason", "")),
                                     sent.get(turn_id))
         for t in turns:
