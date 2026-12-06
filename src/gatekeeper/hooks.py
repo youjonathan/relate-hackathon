@@ -110,7 +110,11 @@ def may_say_back(kinds, slip) -> bool:
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
 
 
-def restart_note() -> None:
+def restart_note(plain_opening: bool = False) -> None:
+    if plain_opening:
+        print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear which task "
+              "a change touches", file=sys.stderr)
+        return
     print("hooks: the running gatekeeper is older than this code; restart `up` to make hooks fast",
           file=sys.stderr)
 
@@ -723,7 +727,7 @@ class Run:
             return None
         if any(e.get("answer") in ("warning", "carry on") and (not e.get("why") or any("serves" not in w for w in e["why"]))
                for e in view.get("versions", {}).values()):
-            restart_note()  # an older `up` answers without the part names: the opening stays plain
+            restart_note(plain_opening=True)  # an older `up` answers without the part names: the opening stays plain
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
                     notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)

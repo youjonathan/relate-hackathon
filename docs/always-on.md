@@ -36,7 +36,7 @@ Every answer has `"ok"`. A failed answer is `{"ok": false, "error": "<plain reas
 | `heard` | `agent`: the Agent's item id; `version`: a version's id | `{"ok": true, "heard": true or false}`: whether a Heard item the Agent HEARD is OF the version (the id `hooks.heard_item_id` works out). Never writes, and never reads a SaidBack item |
 | `sync` | | `{"ok": true, "sync": {"exported": N, "brought": {outcome: count}, "arrivals": [one `ArrivalOutcome` per arrival that was not skipped]}}` after notes are taken in and a sync is done now |
 
-An `up` keeps the code it started with. After updating the code, restart `up`: an older one answers `unheard`, `start`, `choice` and `heard` with "unknown op", and the hooks (and `claim` and `say-back`) then read through Relate's read-only server (slow) and say so on stderr.
+An `up` keeps the code it started with. After updating the code, restart `up`: an older one answers `unheard`, `start`, `choice` and `heard` with "unknown op", and the hooks (and `claim` and `say-back`) then read through Relate's read-only server (slow) and say so on stderr. An older `up` that answers `unheard` or `start` without the part names each opening needs is not slow: the helper hears every change, but its opening is the plain sentence, and one line on stderr asks for a restart so helpers hear which task a change touches.
 
 ## The client
 `src/gatekeeper/client.py` is all a hook uses.
