@@ -363,7 +363,7 @@ def test_the_schema_has_message_only_with_agents_in_the_offers_and_only_when_the
 
 def test_the_system_prompt_says_when_to_offer_a_message_in_two_plain_sentences():
     tail = talk.TALK["system"].split("When the person asks to tell, ask or send a helper something\n")[1].split(
-        "\n\nWhen the plan does not answer")[0]
+        "\n\nWhose question it is")[0]
     assert "Only when the person asks to tell, ask or send one of the AI helpers something" in tail
     assert "You only draft the words: a person sends them with one click" in tail
     assert tail.count(". ") + 1 <= 2 and "signed" not in tail
@@ -523,7 +523,7 @@ def test_drop_a_part_of_the_current_plan_at_eleven_oh_five(plans, standin):
 
 def test_a_question_the_plan_cannot_answer_is_answered_false(plans, standin):
     _, checked, turn = run(plans["v2"], "What will the weather be on Sunday?")
-    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": ""}
+    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": "", "team_call": None, "decided": None}
     assert turn["answered"] is False and turn["rests_on"] == [] and standin.calls == 1
 
 
@@ -609,7 +609,7 @@ def test_a_good_plan_is_kept_with_a_quote_only_when_its_words_are_in_the_questio
 def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
     assert talk.validate_answer(answer(state=None), FACTS, None, CHAT)["plan"] is None
     out = talk.validate_answer(answer(answered=False, wants=True, state=None), FACTS, None, CHAT)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "offers_held_back": False, "draft_problem": "", "team_call": None, "decided": None}
 
 
 @pytest.mark.parametrize("name,plan,words", [
