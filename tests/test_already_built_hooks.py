@@ -79,6 +79,11 @@ class Helper:
     def work(self):
         return work_id(self.world, self.session)
 
+    def work_ids(self):
+        r = rows(self.world, "MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work) RETURN w.id AS work",
+                 a=hooks.agent_item_id("laptop", self.session))
+        return sorted(x["work"] for x in r)
+
 
 def work_id(world, session):
     r = rows(world, "MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work) RETURN w.id AS work",
@@ -429,3 +434,33 @@ def test_one_built_question_per_hook_run_and_a_record_mode_step_reads_no_facts(w
         assert built[0].get("facts") is False
     else:
         assert built[0].get("facts") is not False
+
+
+def test_marks_waiting_under_an_earlier_work_are_recorded_under_it_after_a_new_claim(world, ups):
+    a = Helper(world, "proja", REMINDERS, mode="record")
+    up = team(world, ups, a)
+    first_work = a.work_ids()[0]
+    up.stop()
+    a.create("src/first_task.py", "x = 1\n")  # waits: the flag is not known yet
+    hooks.claim(world.laptop, SHIFTS, "the next task", folder=a.folder, session=a.session)  # noted while down
+    up2 = start(world, ups)
+    up2.ready()
+    a.create("src/second_task.py", "y = 1\n")
+    a.edit("src/second_task.py", "y = 1", "y = 2")
+    got = graph_names(world, "MATCH (w:Work)-[:CREATED]->(f:File) RETURN w.id + ' ' + f.path AS n")
+    second_work = [w for w in a.work_ids() if w != first_work]
+    assert len(second_work) == 1
+    assert got == sorted([f"{first_work} src/first_task.py", f"{second_work[0]} src/second_task.py"]), got
+    state = json.loads(next((a.folder / ".claude" / "relate-hooks").glob("*.json")).read_text())
+    assert not state.get("built_pending")
+
+
+def test_unheard_with_facts_false_answers_as_without_it_and_built_with_it_answers_the_flag_alone(world, ups):
+    a = Helper(world, "proja", REMINDERS)
+    up = team(world, ups, a)
+    agent = hooks.agent_item_id("laptop", a.session)
+    plain = up.call({"op": "unheard", "agent": agent, "person": None, "all": False})
+    odd = up.call({"op": "unheard", "agent": agent, "person": None, "all": False, "facts": False})
+    assert plain == odd and plain["ok"] and "unchanged" not in plain
+    answer = up.call({"op": "built", "agent": agent, "facts": False})
+    assert set(answer) == {"ok", "last_change", "record"} and answer["record"] is True

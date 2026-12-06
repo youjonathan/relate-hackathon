@@ -301,7 +301,7 @@ def test_the_table_has_five_categories_with_both_wordings():
 
 
 @pytest.mark.parametrize("path,category", [
-    ("src/auth/login.py", "sign-in"), ("app/sign_in.tsx", "sign-in"), ("app/Sign-Up.tsx", "sign-in"),
+    ("src/auth/login.py", "sign-in"), ("app/sign_in.tsx", "sign-in"), ("app/Sign-Up.tsx", None),
     ("src/oauth.py", "sign-in"), ("src/db.py", "database"), ("lib/Database.ts", "database"),
     ("db/seed.sql", "database"), ("src/migrations/0001.py", "database"), ("schema.sql", "database"),
     ("src/db_helpers.py", None), ("src/calendar_view.py", None), ("src/app.py", None), ("README.md", None),
@@ -545,10 +545,45 @@ def test_the_things_on_the_other_side_of_a_same_kind_line_have_no_line_of_their_
             for i in range(5)]
     deps = [dep("lib4", key="dep:dependency-lib4:agent-laptop-a")]
     text, keys = ab.block(facts(same_kind=many, dependencies=deps), [])
-    assert "And 1 more: 1 pair." in text and deps[0]["key"] in keys and "was added by" not in text
+    # that pair names nothing, so its library is not covered: it is counted in "And N more" with the pair
+    assert "And 2 more: 1 pair and 1 library." in text and deps[0]["key"] in keys and "was added by" not in text
     # a created file is covered by its `new:` key
     f = new_file("src/db.py", key="new:file-src/db.py")
     sk = same_kind(theirs={"work": "w", "things": [{"thing": "file-src/db.py", "name": "src/db.py", "kind": "file"}], **PRIYA,
                            "parts": []})
     text, keys = ab.block(facts(same_kind=[sk], files=[f]), [])
     assert "was created by" not in text and f["key"] in keys
+
+
+def test_a_same_kind_line_marks_told_only_the_things_it_names_and_the_rest_are_said_in_their_own_lines():
+    theirs_things = [thing("psycopg"), thing("pymongo"), thing("sqlalchemy"), thing("src/db.py", "file")]
+    sk = same_kind(theirs={"work": "w", "things": theirs_things, **PRIYA, "parts": ["Reminders"]})
+    deps = [dep(n, key=f"dep:dependency-{n}:agent-laptop-a") for n in ("psycopg", "pymongo", "sqlalchemy")]
+    f = new_file("src/db.py", key="new:file-src/db.py")
+    every = facts(same_kind=[sk], dependencies=deps, files=[f])
+    text, keys = ab.block(every, [])
+    lines = text.splitlines()[1:]
+    assert len(lines) == 3 and 'added "psycopg" and "pymongo" and 2 more' in lines[0]
+    assert lines[1].startswith('- "sqlalchemy", a database library, was added by')
+    assert lines[2].startswith('- "src/db.py" was created by')
+    assert deps[0]["key"] in keys and deps[1]["key"] in keys     # named in the line: told
+    assert ab.block(every, keys) == (None, [])                   # each once
+    # the named two are marked told by the line, the others are not
+    assert ab._covered_keys(sk) == [deps[0]["key"], deps[1]["key"]]
+    # a pair only in "And N more" marks none of its things told: they are said in their own lines later
+    many = [same_kind(key=f"s{i}", theirs={"work": "w", "things": [thing(f"lib{i}")], **PRIYA, "parts": []})
+            for i in range(5)]
+    d = dep("lib4", key="dep:dependency-lib4:agent-laptop-a")
+    text, keys = ab.block(facts(same_kind=many, dependencies=[d]), [], max_lines=4)
+    assert "And 2 more" in text and d["key"] in keys
+    shown_text, shown_keys = ab.block(facts(same_kind=many[:1] + [many[4]], dependencies=[d]), [], max_lines=1)
+    assert "lib4" not in shown_text.split("And")[0] and d["key"] in shown_keys
+    assert ab._covered_keys(many[4]) == [d["key"]]  # it would cover it only if its line were shown
+
+
+def test_a_signup_file_is_no_file_word_and_pairing_asks_the_files_own_name_only():
+    assert ab.category_of_file("app/Sign-Up.tsx") is None and ab.category_of_file("src/auth/signup.py") == "sign-in"
+    assert ab.category_of_file("src/db/reminders.py") == "database"          # folder rule: told as shared
+    assert ab.category_of_file("src/db/reminders.py", folder=False) is None  # pairing: own name only
+    assert ab.category_of_file("src/auth.py", folder=False) == "sign-in"
+    assert ab.shared_why("src/db/reminders.py", False) == "category"
