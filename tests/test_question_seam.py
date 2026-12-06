@@ -90,9 +90,9 @@ def test_the_three_routes_answer_the_stubs_over_http(empty, tmp_path, monkeypatc
         page.stop()
 
 
-def test_the_placeholder_screen_files_register_nothing_and_index_loads_them():
+def test_the_screen_files_are_loaded_by_index_after_the_research_screen():
     js = (APP / "screen-question.js").read_text()
-    assert js.lstrip().startswith("(function") and "App.screen" not in js
+    assert "App.screen('question'" in js
     html = (APP / "index.html").read_text()
     assert html.index("screen-research.css") < html.index("screen-question.css")
     assert html.index("screen-research.js") < html.index("screen-question.js")
