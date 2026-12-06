@@ -47,7 +47,7 @@ app = modal.App("relate-full-suite")
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("git", "curl", "ca-certificates", "procps", "lsof")   # procps: ps and pgrep; lsof: the tests use all three
+    .apt_install("git", "curl", "ca-certificates", "procps", "lsof", "rsync", "shellcheck", "python3")   # procps: ps and pgrep; lsof: the tests use all three; rsync, shellcheck and /usr/bin/python3 are what the install.sh and copy tests look for
     .run_commands(   # node 22, as on the laptop (Debian's own package is 18): the screens' tests run in node, and skip without it
         f"curl -fsSL https://nodejs.org/dist/v{NODE_VERSION}/node-v{NODE_VERSION}-linux-x64.tar.gz -o /tmp/node.tar.gz",
         f'echo "{NODE_SHA256}  /tmp/node.tar.gz" | sha256sum -c -',
