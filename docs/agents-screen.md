@@ -65,6 +65,12 @@ All are on the page server (`src/gatekeeper/pageserver.py`), answer JSON, and ne
 
 **The programs come only from the server.** The Claude and Codex commands are the server's own (`claude` and `codex`, or the two test-only settings below, which apply to the runs the overnight route starts); a click inside a running run (a start, a merge) uses that run's own saved commands. No request carries a command, and an extra field in a body is ignored. The tests the merge runs come from the run (`settings.test`), set when the person started it.
 
+## What the routes show, in plain words
+- Output lines show a path inside the agent's own worktree relative to it ("Edit: tests/test_greeting.py"), in tool lines and in texts; paths outside it stay as they are.
+- A final `result` line that repeats the agent's last `text` line (after trimming) is left out, so the last words show once.
+- `POST /api/agents/overnight` returns only the start lines a person needs (the start line, the notes, the cap note, the battery and lid lines and the test-command line); the run's folder and the three command lines (see how it stands, stop it, read the morning summary) are left out.
+- A part is not taken by a session of this kit's agents whose process group is gone, even when the run left no Ended record for it (the engine's own rule), so a merged part of an ended run can start again.
+
 ## Test-only settings
 - `RELATE_AGENTS_CLAUDE_CMD` and `RELATE_AGENTS_CODEX_CMD`: the command that starts Claude Code or Codex, read as words each time a route runs; they replace `claude` and `codex` for the runs `POST /api/agents/overnight` starts (a click inside a running run uses that run's own saved commands) (a stand-in whose script is `standin_claude.py`, or whose file name starts `standin_`, runs with no login).
 - `RELATE_OVERNIGHT_TICK` (seconds between the run's rounds) and `RELATE_REAL_SESSION_TOKEN_SERVICE` (a made-up Keychain service, so the real token is never read): as in `docs/overnight.md`.

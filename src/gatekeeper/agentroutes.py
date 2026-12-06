@@ -62,6 +62,8 @@ PROGRAM_NAMES = summary.PROGRAMS
 CLICK_FILE = "click-merge.json"
 RUNNER_MERGES = "The run merges it itself when its tests pass"
 ALREADY_MERGED = "It is already merged"
+# the start lines the app leaves out: the screen itself shows the folder and how the run stands
+APP_HIDES = ("The run's folder:", "See how it stands:", "Stop it:", "Read the morning summary:")
 NO_RUN = "No run is going: give the stop time and the cap first."
 
 
@@ -159,13 +161,29 @@ def _codex_entries(obj: dict) -> list[tuple[str, str]]:
     return []
 
 
-def stream_to_output(program: str, lines, secrets=()) -> list[dict]:
+def _relative(text: str, worktree) -> str:
+    """`text` with the helper's own worktree folder taken off the front of the paths inside it
+    ("<worktree>/tests/a.py" becomes "tests/a.py"); paths outside the worktree stay as they are."""
+    if not worktree:
+        return text
+    roots = {str(worktree).rstrip("/")}
+    with contextlib.suppress(OSError):
+        roots.add(str(Path(worktree).resolve()))
+    for root in sorted((r for r in roots if r), key=len, reverse=True):
+        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"/", "", text)
+        text = re.sub(r"(?<![\w./-])" + re.escape(root) + r"(?![\w./-])", ".", text)
+    return text
+
+
+def stream_to_output(program: str, lines, secrets=(), worktree=None) -> list[dict]:
     """A helper's stream lines, as [(time, raw line)], turned into plain `{"at","kind","text"}` entries
     (kind "text", "tool", "result" or "error"; each text at most 300 characters on one line). Claude's
     stream-json and Codex's JSON events are read; a line that is not JSON is shown as text. Any of `secrets`
     found in a line is replaced by "[token]" first. Text is data: nothing is removed from it but whitespace,
-    so the screen must show it as text."""
+    so the screen must show it as text. A path inside `worktree` (the helper's own folder) is shown relative to
+    it, and a final "result" line that repeats the last "text" line is left out."""
     out: list[dict] = []
+    last_text = None
     for at, raw in lines:
         raw = str(raw).strip()
         for secret in secrets:
@@ -181,7 +199,15 @@ def stream_to_output(program: str, lines, secrets=()) -> list[dict]:
             found = (_codex_entries if program == "codex" else _claude_entries)(obj)
         else:
             found = [("text", raw)]
-        out += [{"at": at or None, "kind": kind, "text": _cut(text)} for kind, text in found if _cut(text)]
+        for kind, text in found:
+            text = _cut(_relative(_one_line(text), worktree))
+            if not text:
+                continue
+            if kind == "result" and text == last_text:
+                continue
+            if kind == "text":
+                last_text = text
+            out.append({"at": at or None, "kind": kind, "text": text})
     return out
 
 
@@ -415,6 +441,26 @@ def _reads(state: _State, kit: layout.Kit, since: str | None) -> dict:
     return out
 
 
+def _stale_sessions(kit: layout.Kit, skip: Path | None = None) -> set[str]:
+    """As `runner.Night._stale_sessions`: session ids of this kit's helpers (outside the run folder `skip`)
+    whose process groups are gone, so a run that stopped them without an Ended record never keeps a part taken."""
+    out: set[str] = set()
+    try:
+        found = sorted((kit.home / "overnight").glob("*/helpers/*/record.json"))
+    except OSError:
+        return out
+    for path in found:
+        if skip is not None and skip in path.parents:
+            continue
+        record = layout.read_json(path)
+        if not isinstance(record, dict) or not record.get("session"):
+            continue
+        pid = record.get("pid")
+        if not isinstance(pid, int) or not procs.any_left(pid):
+            out.add(record["session"])
+    return out
+
+
 def _night(state: _State, run: RunPaths):
     return state.cached(("night", run.root.name), CACHE_SECONDS, lambda: runner.Night(run))
 
@@ -545,7 +591,8 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "state": state, "state_text": state_text(state), "branch": record.get("branch"),
         "started_at": record.get("started_at"), "ended_at": record.get("ended_at"),
         "plan": plan_line(session, str(part.get("id") or ""), reads["plan"]),
-        "output": stream_to_output(program, _tail_lines(paths.stream), [token] if token else []),
+        "output": stream_to_output(program, _tail_lines(paths.stream), [token] if token else [],
+                                  record.get("worktree")),
         "waiting": waiting, "decided": ctx["decided"].get(id(record), []),
         "merge": merge_info, "can_merge": ok, "merge_why_not": why}, token)
 
@@ -565,6 +612,7 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
         except (OvernightError, OSError, KeyError):
             tonight = {}
     tonight.pop("picked", None)
+    tonight["stale_sessions"] = _stale_sessions(kit, running_run[0].root if running_run else None)
     every = the_plan.get("parts") or []
     titles = {p["id"]: p["title"] for p in every}
     parts = []
@@ -779,7 +827,8 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     _reap(state, data.get("runner_pid"))
     with state.lock:
         state.cache.clear()
-    return 200, {"ok": True, "run": run.root.name, "lines": [line for line in out.getvalue().splitlines() if line.strip()]}
+    return 200, {"ok": True, "run": run.root.name, "lines": [line for line in out.getvalue().splitlines()
+                                                   if line.strip() and not line.startswith(APP_HIDES)]}
 
 
 # ---- merging -------------------------------------------------------------------------------------------------------------
