@@ -132,6 +132,16 @@ fields = ["at", "answer", "words"]
 [kinds.Overturn]
 fields = ["at", "words"]
 
+# one turn of the team's talk with the one agent in the app's Talk screen: when it was asked (`at`, UTC),
+# who asked (`by`), their words (`asked`), whether the plan answered (`answered`, "yes" or "no"), the
+# answer (`answer`, a text holding a JSON list of [sentence, [index of the line it rests on, ...]] pairs),
+# the lines of the plan it rests on (`rests_on`, a text holding a JSON list of [kind, item id, line] triples,
+# the line as it read when asked), the sentence of a change it drafted (`drafted`, or empty) and the version
+# that was current (`version`, or empty). A helper's record, written through the gatekeeper; it changes no
+# plan, and a drafted change counts only when a person confirms it in New change
+[kinds.TalkTurn]
+fields = ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version"]
+
 [links]
 OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]
@@ -177,6 +187,9 @@ JUDGES        = [["Judgment", "ScoringLine"]]
 WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"]]
 OVERTURNS     = [["Overturn", "SaidBack"]]
+ASKED         = [["Person", "TalkTurn"]]
+RESTS_ON      = [["TalkTurn", "Version"], ["TalkTurn", "Choice"], ["TalkTurn", "Agent"], ["TalkTurn", "Work"],
+                 ["TalkTurn", "ScoringLine"], ["TalkTurn", "RequiredItem"], ["TalkTurn", "TalkTurn"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
