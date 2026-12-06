@@ -76,6 +76,9 @@ Answers 200 with the queue's new answer (the same body as `GET /api/queue`), 400
 
 `POST /api/questions/<id>/build` makes a branch for each option of an open question; it answers 501 until the branches step is built.
 
+### Talk's routes
+With the switch `talk` on the page server answers `POST /api/talk` (ask), `POST /api/talk/<id>/handout` (record a turn's open hand-off offer), `POST /api/talk/<id>/message` (send a turn's open message offer), `POST /api/talk/reply` (a tapped button), `POST /api/talk/chat/read`, `POST /api/talk/next/dismiss` and `POST /api/talk/next/seen`, and a change draft or question draft may carry `talk_turn`. They write only files under `DIR/talk/` and records through `up` under the laptop's helper slip, never a confirmed change; with the switch off each answers 405. `docs/talk.md`, "The routes", lists them.
+
 ### The Notes assistant's routes
 Four routes serve the Notes assistant (`docs/assistant.md`). They write only files under `DIR/suggestions/`, send nothing to `up`, hold no key in a file and sign nothing. The write guards below apply to the POST.
 

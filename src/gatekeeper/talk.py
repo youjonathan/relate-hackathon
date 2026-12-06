@@ -246,7 +246,7 @@ def facts(data, turns, handouts=None) -> list[dict]:
     if now:
         read = f'GET /api/changes/{now[0]["id"]}'
         try:
-            shown = data.change(now[0]["id"])
+            shown = data.change(now[0]["id"], last_good=False)
         except sorting.SortingChanged:   # the store kept changing under the sorting: try again, never an answer from it
             raise SortingBusy(COULD_NOT) from None
         label = f'version {num[now[0]["id"]]}'

@@ -212,17 +212,11 @@ def test_whose_agent_it_is_is_decided_by_ids_and_by_the_person_slips(world):
 # ---- the page server's background check ------------------------------------------------------
 
 class Served:
-    """A page server in this process on a port from 8790 up, with its heads-up check every 0.2 seconds."""
+    """A page server in this process on a port the system gives it, with its heads-up check every 0.2 seconds."""
 
     def __init__(self, copy, monkeypatch, person=MAYA):
         monkeypatch.setattr(talkheadsup, "INTERVAL", 0.2)
-        port = 8790
-        while True:
-            try:
-                self.server = pageserver.make_server(copy, port, person)
-                break
-            except OSError:
-                port += 1
+        self.server = pageserver.make_server(copy, 0, person)   # port 0: the system hands out one
 
     def stop(self):
         self.server.server_close()

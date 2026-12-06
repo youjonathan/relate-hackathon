@@ -956,6 +956,8 @@
     var size = lay.size, ob = questionObstacles(lay), small = fontSmall(), name = fontName(), nodes = lay.model.nodes, C = lay.center;
     var list = (questions || []).filter(function (q) { return q && q.id; });
     list = list.filter(function (q) { return q.state === 'open'; }).concat(list.filter(function (q) { return q.state !== 'open'; })).slice(0, Q_MAX);
+    // a question with a pick has a long line to the part it became: it is placed first, so the other questions' boxes are put clear of that line
+    list = list.filter(function (q) { return q.pick; }).concat(list.filter(function (q) { return !q.pick; }));
     var items = [], lines = [], overlaps = 0;
     function take(box, bad) { ob.boxes.push(box); ob.pills.push(box); if (bad) overlaps++; }
     function textBox(type, text, font, h) { return { w: Math.ceil(measure(qcut(text, Q_CUT[type]), font)) + 14, h: h }; }

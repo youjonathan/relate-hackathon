@@ -59,9 +59,13 @@
   function message(S, conversation, m, n, firstOfRun) {
     var pend = S.pending[m.id];
     var live = !pend && m.status !== 'waiting' && m.buttons && m.buttons.length;
+    // an edit with an `opener` keeps its box shut: the brief shows once, as the note, and one small button opens the box
+    var shut = !!(m.edit && m.edit.opener && !S.editing[m.id]);
+    var open = !!(m.edit && m.edit.opener && S.editing[m.id]);
     var body = (m.to ? '<span class="tc-to">' + nb(m.to) + '</span>' : '') + bubble(m, m.status === 'failed' ? 'tc-failed' : '') +
-      (m.note ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m) +
-      (live && m.edit ? editBox(S, conversation, m, n) : '') + (live ? pills(m) : '') +
+      (m.note && !open ? '<span class="tc-note">' + nb(m.note) + '</span>' : '') + restsOn(m) +
+      (live && shut ? '<div class="tc-pills"><button type="button" class="tc-pill tc-small" data-tc-open="' + esc(m.id) + '">' + nb(m.edit.opener) + '</button></div>' : '') +
+      (live && m.edit && !shut ? editBox(S, conversation, m, n) : '') + (live && !shut ? pills(m) : '') +
       (S.errors[m.id] && !pend ? '<span class="tc-err">' + nb(S.errors[m.id]) + '</span>' : '');
     var out;
     if (m.from === 'me' || m.from === 'person') {
@@ -131,6 +135,7 @@
       if (res && typeof res === 'object' && (res.team || res.you)) {
         S.feed = Object.assign({}, S.feed, res);
         S.pending = {};
+        S.editing = {};
       } else if (S.pending[msgId] && S.pending[msgId].token === token) S.pending[msgId].done = true;
       draw(S);
     }, fail);
@@ -139,8 +144,10 @@
   function talkChat(el, conversation, feed, onReply) {
     var S = el.__talkChat;
     if (!S) {
-      S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {} };
+      S = el.__talkChat = { el: el, pending: {}, edits: {}, errors: {}, editing: {} };
       el.addEventListener('click', function (e) {
+        var o = e.target && e.target.closest && e.target.closest('[data-tc-open]');
+        if (o) { S.editing[o.getAttribute('data-tc-open')] = true; draw(S); return; }
         var t = e.target && e.target.closest && e.target.closest('[data-tc-reply]');
         if (t) tap(S, t.getAttribute('data-tc-msg'), t.getAttribute('data-tc-reply'));
       });
@@ -158,7 +165,7 @@
       });
     }
     // a tap that was answered is now in the new feed as a message of its own; one still going keeps its pills away
-    if (S.conversation !== conversation) { S.pending = {}; S.errors = {}; S.edits = {}; }
+    if (S.conversation !== conversation) { S.pending = {}; S.errors = {}; S.edits = {}; S.editing = {}; }
     else Object.keys(S.pending).forEach(function (id) { if (S.pending[id].done) delete S.pending[id]; });
     S.conversation = conversation;
     S.feed = feed || {};

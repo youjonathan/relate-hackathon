@@ -301,11 +301,12 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _talk_turn(name, body) -> str:
         """The optional `talk_turn` field of a change draft or a question draft, taken out of `body` (the draft
-        routes refuse unknown fields) and kept only while the talk switch is on and it is a turn id."""
-        if name not in ("make", "question_draft") or not isinstance(body, dict) or "talk_turn" not in body:
+        routes refuse unknown fields) and kept only if it is a turn id; with the talk switch off nothing is taken out."""
+        if not talk_on() or name not in ("make", "question_draft") or not isinstance(body, dict) \
+                or "talk_turn" not in body:   # with the switch off the body goes on untouched, so the draft routes refuse it
             return ""
         turn = body.pop("talk_turn")
-        return turn if talk_on() and isinstance(turn, str) else ""
+        return turn if isinstance(turn, str) else ""
 
     def _noting(self, turn: str, answer):
         code, out = answer

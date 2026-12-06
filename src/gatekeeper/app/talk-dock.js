@@ -26,7 +26,7 @@
   };
 
   var ui = { open: null, tab: 'team', feed: null, rev: 0, text: '', busy: false, err: '', started: false,
-    reading: {}, newest: {}, scrolled: 0 };
+    reading: {}, readDone: {}, seq: 0, newest: {}, scrolled: 0 };
 
   function store() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
   function isOpen() {
@@ -44,10 +44,19 @@
   }
 
   // ---- reading ----
+  function fresh(f, began) {
+    // an answer the server worked out before a read of a conversation finished may still count it as unread: keep it read
+    ['team', 'you'].forEach(function (k) {
+      if (f[k] && f[k].unread > 0 && (ui.reading[k] || (ui.readDone[k] || 0) > began)) f[k] = Object.assign({}, f[k], { unread: 0 });
+    });
+    return f;
+  }
   function load() {
     if (!App.switchOn('talk')) { setTimeout(load, EVERY_MS); return Promise.resolve(); }
+    var began = ++ui.seq;
     return App.get('/api/talk/chat').then(function (f) {
       if (f && typeof f === 'object' && f.team && f.you) {
+        f = fresh(f, began);
         var was = JSON.stringify(ui.feed);
         if (was !== JSON.stringify(f)) { ui.feed = f; ui.rev++; App.redraw(); }
       }
@@ -56,8 +65,9 @@
   function start() { if (!ui.started) { ui.started = true; load(); } }
 
   function reload() {
+    var began = ++ui.seq;
     return App.get('/api/talk/chat').then(function (f) {
-      if (f && f.team && f.you) { ui.feed = f; ui.rev++; App.redraw(); }
+      if (f && f.team && f.you) { ui.feed = fresh(f, began); ui.rev++; App.redraw(); }
     }, function () { /* the next poll will show it */ });
   }
 
@@ -82,8 +92,8 @@
     var tab = ui.tab;
     ui.reading[tab] = true;
     ui.feed = Object.assign({}, ui.feed); ui.feed[tab] = Object.assign({}, c, { unread: 0 });
-    App.post('/api/talk/chat/read', { conversation: tab }).then(function () { ui.reading[tab] = false; },
-      function () { ui.reading[tab] = false; });
+    var done = function () { ui.reading[tab] = false; ui.readDone[tab] = ++ui.seq; };
+    App.post('/api/talk/chat/read', { conversation: tab }).then(done, done);
   }
 
   // ---- asking ----
