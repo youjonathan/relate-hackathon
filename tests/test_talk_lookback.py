@@ -237,7 +237,7 @@ def test_priya_says_the_limit_in_chat_and_much_later_maya_asks_why_reminders_sto
     standin.look = [{**ANY, "words": "send"}]
     try:
         got = page.ask("why did reminders stop sending?")
-        assert got["status"] == "ready" and got["answered"] is True, got
+        assert got["status"] == "ready" and got["answered"] is True, got["reason"]
         text = " ".join(s["text"] for s in got["sentences"])
         assert "Priya" in text and "22:04" in text, text
         looked = [r for r in got["rests_on"] if r["kind"] == "TalkTurn"]
@@ -290,9 +290,10 @@ def test_a_turn_kept_on_one_laptop_is_never_found_and_nothing_is_looked_back_whe
 
 def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_choice_log(world, ups, standin, monkeypatch):  # noqa: F811
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
-    record(world, "priya", "tell everyone to send 50 a day")
+    times = {record(world, "priya", "tell everyone to send 50 a day"): PRIYA_AT}   # the oldest, whatever the clock says
     for i in range(11):
-        record(world, "maya", f"Chat about thing {i}.")
+        times[record(world, "maya", f"Chat about thing {i}.")] = f"2026-12-06T0{i % 9}:2{i // 9}:00Z"
+    as_read_at(monkeypatch, times)
     page = Live(world.laptop)
 
     part = next(iter(talk.handout_context(page.server.talk.data)["parts"]))
@@ -314,7 +315,7 @@ def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_ch
         assert control["offer"] is not None and control["offer"]["part"] == part, control
         standin.look = [{**ANY, "words": "send"}]
         got = page.ask("tell the helper what Priya said about sending")
-        assert got["status"] == "ready" and got["answered"] is True, got
+        assert got["status"] == "ready" and got["answered"] is True, got["reason"]
         assert got["offer"] is None and got["message_offer"] is None and got["handout"] is None
         assert [r["kind"] for r in got["rests_on"]] == ["TalkTurn"]
     finally:
