@@ -73,16 +73,41 @@ def _iso(epoch) -> str | None:
 
 def claude_readings(stream: Path) -> list[dict]:
     """The readings in a Claude helper's stream, oldest first, each
-    {"at" (the line's stamp), "window" (`rateLimitType`, such as seven_day or five_hour),
+    {"at" (the line's stamp), "window" (such as seven_day or five_hour),
      "percent" (utilization x 100, or None when not given), "status", "resets_at" (UTC or None)}.
 
-    One reading per `rate_limit_event` line (real shape: `rate_limit_info` with `status`, `resetsAt`,
-    `rateLimitType`, `utilization`; seen only with status `allowed_warning`, as Claude reports only
-    past 75%). A hit limit is a reading with status "rejected": either a `rate_limit_event` whose status
-    is `rejected` (the status word is Claude's own), or, best effort since no real example was found, a
-    `result` line that is an error (`is_error`, or `api_error_status` 429) whose text mentions a usage or
-    rate limit; that reading has window "unknown" and percent 100."""
+    Real shape of a `rate_limit_event` line: `rate_limit_info` with `status`, `resetsAt`, `rateLimitType` and
+    `unifiedWindows`, a dict of each window's own `{"utilization", "resetsAt", "status"}` (such as
+    `five_hour`; the week would be `seven_day`); there is no top-level `utilization`. Each window in
+    `unifiedWindows` is its own reading. A top-level `utilization` (an older shape) is a reading of the
+    window named by `rateLimitType`. A top-level status that is not "rejected" and has no percent adds no
+    reading when `unifiedWindows` gives some. A hit limit is a reading with status "rejected": either a
+    `rate_limit_event` whose status is `rejected`, top-level or in a window (the status word is Claude's
+    own), or, best effort since no real example was found, a `result` line that is an error (`is_error`,
+    or `api_error_status` 429) whose text mentions a usage or rate limit; that reading has window
+    "unknown" and percent 100."""
     return _readings_of(_json_lines(stream))
+
+
+def _percent_of(util):
+    return round(float(util) * 100, 2) if isinstance(util, (int, float)) and not isinstance(util, bool) else None
+
+
+def _event_readings(when: str, info: dict) -> list[dict]:
+    windows = info.get("unifiedWindows")
+    windows = {str(k): v for k, v in windows.items() if isinstance(v, dict)} if isinstance(windows, dict) else {}
+    status = str(info.get("status") or "")
+    out = []
+    top_percent = _percent_of(info.get("utilization"))
+    name = str(info.get("rateLimitType") or "unknown")
+    nested_rejected = any(str(w.get("status") or "") == "rejected" for k, w in windows.items() if k == name)
+    if top_percent is not None or not windows or (status == "rejected" and not nested_rejected):
+        out.append({"at": when, "window": name, "percent": top_percent, "status": status,
+                    "resets_at": _iso(info.get("resetsAt"))})
+    for key, win in windows.items():
+        out.append({"at": when, "window": key, "percent": _percent_of(win.get("utilization")),
+                    "status": str(win.get("status") or status), "resets_at": _iso(win.get("resetsAt", info.get("resetsAt")))})
+    return out
 
 
 def _readings_of(objects) -> list[dict]:
@@ -91,16 +116,8 @@ def _readings_of(objects) -> list[dict]:
         kind = obj.get("type")
         if kind == "rate_limit_event":
             info = obj.get("rate_limit_info")
-            if not isinstance(info, dict):
-                continue
-            util = info.get("utilization")
-            out.append({
-                "at": when,
-                "window": str(info.get("rateLimitType") or "unknown"),
-                "percent": round(float(util) * 100, 2) if isinstance(util, (int, float)) else None,
-                "status": str(info.get("status") or ""),
-                "resets_at": _iso(info.get("resetsAt")),
-            })
+            if isinstance(info, dict):
+                out.extend(_event_readings(when, info))
         elif kind == "result" and (obj.get("is_error") or obj.get("api_error_status") == 429):
             if _LIMIT_WORDS.search(str(obj.get("result") or "")):
                 out.append({"at": when, "window": "unknown", "percent": 100.0,
@@ -287,6 +304,20 @@ def check(run: RunPaths, settings: dict, records: list[dict], now: datetime) -> 
         line = f"{line}; {limit_text}" if line else limit_text
     out["line"] = line + tail
     return out
+
+
+def newest_readings(run: RunPaths, records: list[dict]) -> dict:
+    """What the summary says of Claude's usage, read from every Claude helper's stream:
+    {"week": the newest `seven_day` reading with a percent or None, "five_hour": the same for the 5-hour
+    window}. Newest by the line's stamp."""
+    found = []
+    for rec in records:
+        if rec.get("program") == "codex" or not isinstance(rec.get("n"), int):
+            continue
+        found.extend(r for r in claude_readings(run.helper(rec["n"]).stream) if r["percent"] is not None)
+    found.sort(key=lambda r: r["at"])
+    return {"week": next((r for r in reversed(found) if r["window"] == WEEK), None),
+            "five_hour": next((r for r in reversed(found) if r["window"] == "five_hour"), None)}
 
 
 def _last_stamp(stream: Path) -> str:
