@@ -30,7 +30,7 @@ import urllib.request
 SESSION = "demo/sessions/example"
 CLOCK = "datetime(2026, 12, 11, 18, 0, tzinfo=timezone.utc)"   # the page server's clock: 8 hours before the example event's deadline (2026-12-12T02:00Z), as in tools/screen-stills
 LIMIT = 90         # seconds any single wait may take
-GRACE = 10         # seconds the screen gets to read the demo before the still is taken anyway (a build without the layout never reads it)
+GRACE = 10         # seconds the screen gets to draw the demo before the still is taken anyway (a build without the layout never draws it)
 WIDTH, HEIGHT = 1440, 900
 CACHE = os.path.expanduser("~/Library/Caches/ms-playwright")
 SHELL_PATH = "chrome-headless-shell-mac-arm64/chrome-headless-shell"
@@ -189,14 +189,18 @@ def serve(label, port, switches, folder, log_name):
 
 
 def settled(page, port, want_demo, strict, what):
-    """Waits until the screen has drawn its data: the event read (and, with the layout on, the demo read), the
-    fonts, the dock, and its HTML unchanged for 0.6 s. Returns whether the demo was read."""
-    reads = page.evaluate("() => performance.getEntriesByType('resource').map(e => e.name)")
+    """Waits until the screen has drawn its data: the event read, the fonts, the dock, what only this build of Product
+    draws (with the layout on: its root `.pl-ov` and either its demo rows or its "No demo steps yet" line; with it off:
+    the built Product's own `.pr-ov`) and its HTML unchanged for 0.6 s. The sky asks for /api/demo and /api/event
+    itself, so the requests prove nothing; what is drawn does. Returns whether Product drew the demo."""
     state = {"last": None, "since": 0.0, "demo_since": None}
 
     def has(part):
         names = page.evaluate("() => performance.getEntriesByType('resource').map(e => e.name)")
         return any(part in n for n in names)
+
+    def drew_demo():
+        return page.evaluate("() => !!document.querySelector('.pl-ov') && !!document.querySelector('.pl-ov .pl-ds, .pl-ov .pl-nod')")
 
     def test():
         main_ok = page.evaluate("() => { const m = document.querySelector('.main');"
@@ -205,13 +209,17 @@ def settled(page, port, want_demo, strict, what):
         if not (main_ok and has("/api/event")):
             state["last"] = None
             return False
-        if want_demo and not has("/api/demo"):
-            if state["demo_since"] is None:
-                state["demo_since"] = time.monotonic()
-            if time.monotonic() - state["demo_since"] < GRACE:
-                return False
-            if strict:
-                raise Failure("The %s screen never read /api/demo with product_lead on (--strict)." % what)
+        if want_demo:
+            if not drew_demo():
+                if state["demo_since"] is None:
+                    state["demo_since"] = time.monotonic()
+                if time.monotonic() - state["demo_since"] < GRACE:
+                    return False
+                if strict:
+                    raise Failure("The %s screen never drew the demo with product_lead on (--strict)." % what)
+        elif not page.evaluate("() => !!document.querySelector('.pr-ov') && !document.querySelector('.pl-ov')"):
+            state["last"] = None
+            return False
         html = page.evaluate("() => document.body.innerHTML")
         now = time.monotonic()
         if html != state["last"]:
@@ -219,7 +227,7 @@ def settled(page, port, want_demo, strict, what):
             return False
         return now - state["since"] >= 0.6
     wait_until(test, "the %s screen to finish drawing" % what, 60)
-    return has("/api/demo")
+    return want_demo and drew_demo()
 
 
 def run(args):
@@ -307,7 +315,7 @@ def main():
     ap.add_argument("--at", default="11:04,11:09", help="UTC clock times on the example's day, comma-separated (default 11:04,11:09)")
     ap.add_argument("--port", type=int, default=0, help="the page servers' port (a free one by default; never 8770)")
     ap.add_argument("--browser", help="a Chromium headless shell to launch instead of the one found in Playwright's cache")
-    ap.add_argument("--strict", action="store_true", help="fail when the screen with product_lead on never reads /api/demo")
+    ap.add_argument("--strict", action="store_true", help="fail when the screen with product_lead on never draws the demo")
     args = ap.parse_args()
     if args.port == 8770:
         sys.exit("Port 8770 is never used.")
