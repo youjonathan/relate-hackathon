@@ -12,7 +12,6 @@ import json
 import os
 import signal
 import socket
-import shutil
 import stat
 import sys
 import threading
@@ -80,7 +79,9 @@ class AlwaysOn:
         self._started_at = _now()
         self._last_sync: dict | None = None
         self.wake_now = threading.Event()  # a round of the Codex wake is due (docs/always-on.md, "The wake")
-        self._waker = codexwake.Waker(self.copy.root, shutil.which("codex"))
+        self._waker: codexwake.Waker | None = None  # made when the switch `wake` is first found on
+        self._state_lock_waker = threading.Lock()
+        self._closed = False  # the final state file (`up` false) has been written: no later write may undo it
         self._slips = sync_mod.SlipSharing()  # the slip exchange's memory between rounds
         self._waiting: list[dict] = []  # records the last sync left waiting
         self._notes = {"taken": 0, "refused": 0, "unreadable": 0}
@@ -101,18 +102,29 @@ class AlwaysOn:
         if up:
             with contextlib.suppress(GatekeeperError):
                 self._info = self.gk.info()
-        return {"copy": self.copy.name, "up": up, "pid": os.getpid(), "helper": self.helper,
+        out = {"copy": self.copy.name, "up": up, "pid": os.getpid(), "helper": self.helper,
                 "started_at": self._started_at, "socket": str(self.copy.socket_path),
                 "shared": str(self.shared), "every": self.every,
                 "last_sync": self._last_sync, "last_change": self._info["last_change"],
                 "own_records": self._info["own_records"], "positions": self._info["positions"],
                 "waiting": list(self._waiting), "slips_held": self._slips.held,
                 "slips_refused": self._slips.refused_list(), "notes": dict(self._notes),
-                "taking_notes": self._taking_notes,
-                "wake": {"on": switches.is_on("wake"), **self._waker.info()}}
+                "taking_notes": self._taking_notes}
+        if switches.is_on("wake"):  # with the switch off the file has no `wake` key
+            out["wake"] = {"on": True, **self._the_waker().info()}
+        return out
+
+    def _the_waker(self) -> codexwake.Waker:
+        with self._state_lock_waker:
+            if self._waker is None:
+                self._waker = codexwake.Waker(self.copy.root)
+            return self._waker
 
     def write_state(self, up: bool = True) -> None:
         with self._state_lock:
+            if self._closed:
+                return  # after the final write nothing is written, so `"up": true` never comes back
+            self._closed = not up
             _atomic_write(self.copy.state_path, json.dumps(self.state(up), indent=1) + "\n")
 
     def _write_state_quietly(self) -> None:
@@ -246,13 +258,17 @@ class AlwaysOn:
     def _wake_loop(self) -> None:
         """Wake Codex sessions with something unheard, one round each time something may have arrived
         (after a sync round and after an accepted person's change); a round is a no-op with the switch off."""
+        wait = None
         while not self.stop_event.is_set():
-            self.wake_now.wait()
+            self.wake_now.wait(wait)  # a record that waits for its session or a retry is looked at again after `POLL`
             self.wake_now.clear()
+            wait = None
             if self.stop_event.is_set():
                 return
             if switches.is_on("wake"):
-                self._waker.run(self._read, self.copy.kinds, self.copy.name)
+                waker = self._the_waker()
+                waker.run(self._read, self.gk.copy.kinds, self.gk.copy.name, self.stop_event.is_set)
+                wait = codexwake.POLL if waker.deferred else None
                 self._write_state_quietly()
 
     # -- the socket --

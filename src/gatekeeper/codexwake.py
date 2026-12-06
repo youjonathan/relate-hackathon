@@ -2,12 +2,18 @@
 an idle interactive Codex session on this laptop, `up` runs `codex queue --thread <id> --message "..."`
 once for that record. Only an open Codex picks it up (the open TUI watches the queue); an ended thread is
 the joining session's runner's, so `--resume` is never given. The text says only that something arrived:
-the facts reach the agent through its prompt hook, which runs on a queued message (docs/hooks.md).
+the facts reach the agent through its prompt hook, which runs on a queued message and ends its text with the
+line the Claude Code half ends with (`hooks.WAKE_READ` or `hooks.WAKE_QUIET`; docs/hooks.md).
+
+The graph is read on the gatekeeper's writer thread (`read`); the helper-owned state file of a session is read
+here, on the wake thread, as a regular file only and with a size cap, so a helper cannot block signing.
 """
 
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -16,27 +22,73 @@ from pathlib import Path
 
 from . import hooks, sessions, sorting
 
-TEXT = "All-Nighter: something for this session arrived from your team; read it before you go on."
-LIMIT = 15.0  # seconds a `codex queue` call may take
-RETRY_AFTER = 30.0  # seconds before a failed wake is tried again
-TRIES = 3  # failed calls for one record before it is given up on
+
+def _seconds(name: str, default: float) -> float:
+    """A timing, settable by the environment so the tests stay fast."""
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+TEXT = "All-Nighter: something for this session arrived from your team."
+LIMIT = _seconds("RELATE_WAKE_LIMIT", 15.0)  # seconds a `codex queue` call may take
+RETRY_AFTER = _seconds("RELATE_WAKE_RETRY_AFTER", 30.0)  # seconds before a failed wake is tried again
+TRIES = 3  # failed calls for one record (of one session) before it is given up on
+UNKNOWN_WAIT = _seconds("RELATE_WAKE_UNKNOWN_WAIT", 10.0)  # seconds after a record for a session whose hook records no last moment
+POLL = _seconds("RELATE_WAKE_POLL", 2.0)  # seconds between rounds while a record waits for its session or a retry
 FILE = "wake.json"  # in the copy folder: what has been woken, so a restart wakes nothing twice
 THREAD = re.compile(r"\A[0-9A-Za-z][0-9A-Za-z_-]{0,127}\Z")  # a thread id never starts with "-" (an option)
 PREFIX = "codex-thread:"
+IDLE = ("Stop", "SessionStart")  # the last moments after which a session is idle
+STATE_CAP = 2_000_000  # bytes of a session's state file that are read
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def told_overturns(folder, session: str) -> set[str] | None:
-    """The overturns the session's hook has told (its state file in the working folder), or None when
-    that file cannot be read (then nothing is known to be unheard)."""
-    path = Path(folder) / hooks.CODEX_STATE_DIR / f"{hooks.sha16(session)}.json"
+def read_json_file(path) -> dict | None:
+    """A helper-owned JSON file as a dict, or None. Only a regular file is opened (checked before, opened
+    without blocking and without following a link, checked again), and at most STATE_CAP bytes are read."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return None
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        data = b""
+        while len(data) <= STATE_CAP:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            data += chunk
+        if len(data) > STATE_CAP:
+            return None
+        got = json.loads(data.decode("utf-8"))
+        return got if isinstance(got, dict) else None
+    except (OSError, ValueError):
+        return None
+    finally:
+        os.close(fd)
+
+
+def session_state(folder, session: str) -> dict | None:
+    """The session's state file in its working folder (written by its hook), or None when it cannot be read."""
+    return read_json_file(Path(folder) / hooks.CODEX_STATE_DIR / f"{hooks.sha16(session)}.json")
+
+
+def told_overturns(data) -> set[str] | None:
+    """The overturns the session's hook has told, or None when its state file is unknown (then nothing is
+    known to be unheard)."""
+    if data is None:
+        return None
+    try:
         return {i for a in data.get("agents", {}).values() for i in a.get("told_overturns", [])}
-    except (OSError, ValueError, AttributeError):
+    except (AttributeError, TypeError):
         return None
 
 
@@ -45,36 +97,50 @@ def message_query_possible(kinds) -> bool:
     return "Message" in kinds.fields and ("Message", "Agent") in kinds.links.get("TO", ())
 
 
-def pending(conn, copy_name: str, kinds) -> list[dict]:
-    """For each running Codex session made on this copy with a thread to reach: its Agent, thread id and
-    the keys of what it has not heard (a current version the sorting gives it, an overturn of its own line
-    its hook has not told, a talk-box message to it). Read-only; sessions with nothing unheard are left out."""
+def candidates(conn, copy_name: str, kinds, only: str | None = None) -> list[dict]:
+    """For each running Codex session made on this copy with a thread to reach (only `only`'s when given): its
+    Agent, folder, session, thread id and the graph's side of what it may not have heard: the versions it has
+    not heard (a current version the sorting gives it), the ids of the overturns of its own lines and the
+    talk-box messages to it. Read-only and reads no helper-owned file (it runs on the writer thread)."""
     rows = [r for r in sorting.run(conn, sessions.SESSIONS)
             if r["tool"] == hooks.CODEX_TOOL and not r["ended"] and sessions.laptop_of(r["agent"]) == copy_name
+            and (only is None or r["agent"] == only)
             and (r["reach"] or "").startswith(PREFIX) and THREAD.match(r["reach"][len(PREFIX):])]
     out = []
     for r in rows:
         view = hooks.view_on(conn, r["agent"], None, False, with_live=False, kinds=kinds)
-        keys = [f"version:{v['id']}" for v in view["versions"].values() if not v["heard"] and v["answer"] is not None]
-        told = told_overturns(r["folder"], r["session"]) if view.get("overturns") else None
-        keys += [f"overturn:{o['id']}" for o in view.get("overturns") or [] if told is not None and o["id"] not in told]
-        if message_query_possible(kinds):
-            keys += [f"message:{m['id']}" for m in sorting.run(
-                conn, "MATCH (m:Message)-[:TO]->(a:Agent {id: $a}) RETURN m.id AS id ORDER BY id", {"a": r["agent"]})]
-        if keys:
-            out.append({"agent": r["agent"], "thread": r["reach"][len(PREFIX):], "keys": keys})
+        versions = [v["id"] for v in view["versions"].values() if not v["heard"] and v["answer"] is not None]
+        overturns = [o["id"] for o in view.get("overturns") or []] if view.get("overturns") else []
+        messages = [m["id"] for m in sorting.run(
+            conn, "MATCH (m:Message)-[:TO]->(a:Agent {id: $a}) RETURN m.id AS id ORDER BY id", {"a": r["agent"]})] \
+            if message_query_possible(kinds) else []
+        if versions or overturns or messages:
+            out.append({"agent": r["agent"], "thread": r["reach"][len(PREFIX):], "folder": r["folder"],
+                        "session": r["session"], "versions": versions, "overturns": overturns, "messages": messages})
     return out
 
 
+def keys_of(c: dict, data) -> list[str]:
+    """The keys of what the session has not heard: its unheard versions, the overturns its hook has not told
+    (none when its state file is unknown) and the talk-box messages."""
+    told = told_overturns(data)
+    return ([f"version:{v}" for v in c["versions"]]
+            + [f"overturn:{o}" for o in c["overturns"] if told is not None and o not in told]
+            + [f"message:{m}" for m in c["messages"]])
+
+
 class Waker:
-    def __init__(self, copy_dir, codex: str | None):
+    def __init__(self, copy_dir):
         self.path = Path(copy_dir) / FILE
-        self.codex = codex  # the path found at `up`'s start, or None
+        self.codex: str | None = None  # the path of the last lookup
         self.woken: dict[str, str] = {}  # "agent|key" -> when
         self.failed: dict[str, tuple[int, float]] = {}  # "agent|key" -> (failed calls, time of the last)
+        self.first_seen: dict[str, float] = {}  # "agent|key" -> when this program first saw it unheard
+        self.deferred = False  # a record waits for its session to be idle, for a retry or for `codex`
         self.calls = 0
         self.last: dict | None = None
         self.last_error: str | None = None
+        self._said: str | None = None
         try:
             self.woken = dict(json.loads(self.path.read_text(encoding="utf-8")).get("woken", {}))
         except (OSError, ValueError, AttributeError):
@@ -89,55 +155,105 @@ class Waker:
         tmp.write_text(json.dumps({"woken": self.woken}, indent=1) + "\n", encoding="utf-8")
         os.replace(tmp, self.path)
 
-    def run(self, read, kinds, copy_name: str) -> None:
-        """One round: `read(fn)` runs `fn(conn)` on the gatekeeper's writer thread. Never raises."""
+    def run(self, read, kinds, copy_name: str, stop=lambda: False) -> None:
+        """One round: `read(fn)` runs `fn(conn, last)` on the gatekeeper's writer thread (only the graph is read
+        there). `stop()` is checked between sessions and calls. Never raises."""
+        self.deferred = False
         try:
-            todo = read(lambda conn, last: pending(conn, copy_name, kinds))
-            for w in todo:
-                self._wake(w)
+            for c in read(lambda conn, last: candidates(conn, copy_name, kinds)):
+                if stop():
+                    return
+                self._session(c, read, kinds, copy_name, stop)
         except Exception as e:
             self._fail(f"{type(e).__name__}: {e}")
 
     def _fail(self, text: str) -> None:
         self.last_error = f"{_now()} {text}"
-        print(f"warning: wake: {text}", file=sys.stderr, flush=True)
+        if text != self._said:  # the same trouble is said once, not at every round
+            print(f"warning: wake: {text}", file=sys.stderr, flush=True)
+        self._said = text
 
-    def _wake(self, w: dict) -> None:
-        keys = [f"{w['agent']}|{k}" for k in w["keys"]]
-        new = [k for k in keys if k not in self.woken]
+    def _look(self, c: dict, data) -> tuple[str, list[str]]:
+        """("skip" | "defer" | "ready", the unwoken keys): whether this session is to be woken now."""
+        if data is not None and data.get("mode") == "record":
+            return "skip", []  # the hook tells nothing in record mode: a wake would be an empty turn
+        new = [k for k in (f"{c['agent']}|{k}" for k in keys_of(c, data)) if k not in self.woken]
         if not new:
+            return "skip", []
+        now = time.monotonic()
+        for k in new:
+            self.first_seen.setdefault(k, now)
+        moment = data.get("moment") if data is not None else None
+        if isinstance(moment, dict):
+            if moment.get("event") not in IDLE:  # mid-turn: it hears at its next step
+                return "defer", new
+        elif now - max(self.first_seen[k] for k in new) < UNKNOWN_WAIT:
+            return "defer", new
+        return "ready", new
+
+    def _session(self, c: dict, read, kinds, copy_name: str, stop) -> None:
+        how, new = self._look(c, session_state(c["folder"], c["session"]))
+        if how == "defer":
+            self.deferred = True
+        if how != "ready":
             return
-        count, at = max((self.failed.get(k, (0, 0.0)) for k in new), key=lambda x: x[0])
-        if count and time.monotonic() - at < RETRY_AFTER:
+        now = time.monotonic()
+        if all(k in self.failed and now - self.failed[k][1] < RETRY_AFTER for k in new):
+            self.deferred = True  # every one of them failed lately: tried again after RETRY_AFTER
             return
-        if self.codex is None:
-            self._give_up(new, "codex was not found on the path when `up` started")
+        codex = shutil.which("codex")
+        self.codex = codex
+        if codex is None:
+            self.deferred = True  # the records stay pending: `codex` may be there at a later round
+            self._fail("codex was not found on the path; the records stay pending")
+            return
+        if stop():
+            return
+        # right before queueing: is it still unheard, and is its session still idle?
+        again = read(lambda conn, last: candidates(conn, copy_name, kinds, only=c["agent"]))
+        if not again:
+            return
+        how, new = self._look(again[0], session_state(c["folder"], c["session"]))
+        if how == "defer":
+            self.deferred = True
+        if how != "ready" or stop():
             return
         self.calls += 1
         try:
-            done = subprocess.run([self.codex, "queue", "--thread", w["thread"], "--message", TEXT],
+            done = subprocess.run([codex, "queue", "--thread", c["thread"], "--message", TEXT],
                                   capture_output=True, text=True, timeout=LIMIT, stdin=subprocess.DEVNULL,
                                   env=os.environ.copy())
             ok, why = done.returncode == 0, f"exit {done.returncode}: {(done.stderr or done.stdout).strip()[:200]}"
         except subprocess.TimeoutExpired:
-            ok, why = False, f"no answer in {LIMIT:g} s"
+            # the call may have queued the message already: counted as sent, never retried (no second delivery)
+            self._fail(f"`codex queue` for thread {c['thread']} gave no answer in {LIMIT:g} s; counted as sent")
+            self._sent(c, new)
+            return
         except OSError as e:
             ok, why = False, f"{type(e).__name__}: {e}"
         if ok:
-            for k in new:
-                self.woken[k] = _now()
-                self.failed.pop(k, None)
-            self._save()
-            self.last = {"at": _now(), "agent": w["agent"], "thread": w["thread"], "records": len(new)}
-            print(f"up: woke Codex thread {w['thread']} ({len(new)} new record{'s' if len(new) != 1 else ''})",
-                  file=sys.stderr, flush=True)
+            self._sent(c, new)
             return
-        self._fail(f"`codex queue` for thread {w['thread']} failed ({why})")
+        self._fail(f"`codex queue` for thread {c['thread']} failed ({why})")
+        done_for = []
         for k in new:
             n = self.failed.get(k, (0, 0.0))[0] + 1
             self.failed[k] = (n, time.monotonic())
-        if count + 1 >= TRIES:
-            self._give_up(new, f"gave up after {TRIES} failed calls")
+            if n >= TRIES:
+                done_for.append(k)
+        if done_for:
+            self._give_up(done_for, f"gave up after {TRIES} failed calls")
+        self.deferred = self.deferred or any(k not in self.woken for k in new)
+
+    def _sent(self, c: dict, keys: list[str]) -> None:
+        for k in keys:
+            self.woken[k] = _now()
+            self.failed.pop(k, None)
+            self.first_seen.pop(k, None)
+        self._save()
+        self.last = {"at": _now(), "agent": c["agent"], "thread": c["thread"], "records": len(keys)}
+        print(f"up: woke Codex thread {c['thread']} ({len(keys)} new record{'s' if len(keys) != 1 else ''})",
+              file=sys.stderr, flush=True)
 
     def _give_up(self, keys: list[str], why: str) -> None:
         """Count the records as woken so a broken `codex` is not called every round for them."""
@@ -145,4 +261,5 @@ class Waker:
         for k in keys:
             self.woken[k] = f"given up {_now()}"
             self.failed.pop(k, None)
+            self.first_seen.pop(k, None)
         self._save()

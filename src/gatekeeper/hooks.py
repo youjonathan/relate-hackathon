@@ -1327,6 +1327,16 @@ class Run:
         view = self.st.agent(self.key).get("view") or {}
         return text + "\n\n" + (WAKE_READ if told and self.can_say_back(view) else WAKE_QUIET)
 
+    def wake_ending(self, text: str | None) -> str | None:
+        """Codex: the text of a prompt that is `codexwake.TEXT` (a woken session) ends with `WAKE_READ` when this hook
+        told something, else with `WAKE_QUIET`; nothing is added in `record` mode, which tells nothing."""
+        if self.mode == "record":
+            return text
+        told, told_o = self.told_now
+        view = self.st.agent(self.key).get("view") or {}
+        end = WAKE_READ if (told or told_o) and self.can_say_back(view) else WAKE_QUIET
+        return "\n\n".join(filter(None, [text, end]))
+
     # -- files
     def note_shell_start(self) -> None:
         """Codex: a shell call's start time, kept under its `tool_use_id` (older entries dropped)."""
@@ -2587,6 +2597,11 @@ def answer_lines(run: Run) -> list[str]:
     return lines
 
 
+def codexwake_text() -> str:
+    from . import codexwake  # (codexwake imports this module)
+    return codexwake.TEXT
+
+
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
@@ -2643,6 +2658,8 @@ def handle(run: Run) -> dict | None:
             text = "\n\n".join(filter(None, [text, *news]))
     with contextlib.suppress(Abandon):
         run.register_session(run.st.agent(run.key))
+    if run.codex and ev == "UserPromptSubmit" and not run.inner and run.data.get("prompt") == codexwake_text():
+        text = run.wake_ending(text)
     if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on, else the ask
         if not text:
             with contextlib.suppress(Abandon):
@@ -2662,9 +2679,16 @@ def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
     """What the waiter reads of the session (Claude Code only; kept in the session's state, where the hook is
     already running, so no process is added): busy from a prompt or a tool call until its `Stop`, the end of its
     session start (`start_done`) and the end of the session (`ended_at`)."""
-    if run.codex:
-        return
     ev, now = run.event, time.time()
+    if run.codex:  # what `up`'s wake reads: the mode and the last moment (a turn that goes on after its `Stop` is mid-turn)
+        if run.inner:
+            return
+        st.data["mode"] = run.mode
+        if before:
+            st.data["moment"] = {"event": ev, "at": now}
+        elif ev == "Stop" and out:
+            st.data["moment"] = {"event": "StopContinues", "at": now}
+        return
     if before and ev in BUSY_EVENTS:
         st.data["busy"] = now
     elif before and ev == "SessionEnd" and not run.inner:

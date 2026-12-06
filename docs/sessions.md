@@ -80,8 +80,8 @@ PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper slip-install COPY N
 - **A crashed session leaves no Ended record**, so it shows as running until something ends it. A session that is closed by killing the program, or whose computer loses power, never runs its `SessionEnd` moment. Both programs cut `SessionEnd` short, so a slow gatekeeper can lose the end.
 - **A resumed session keeps its end.** An Ended item is never removed (the kinds are add-only), so a session id that ends and is later resumed under the same id still shows as ended.
 - **Reach works only on that laptop.** An address such as a desktop app session id or a socket path means something only on the laptop that made it. A session made on another copy shows its reach as recorded and no socket check; nothing says that address can be used from here.
-- **Codex reach needs `codex queue`**, run by the same user with the same `CODEX_HOME`; the kit does not run it.
-- **Nothing is delivered yet.** This is registration and one read; delivery is a later piece.
+- **Codex reach needs `codex queue`**, run by the same user with the same `CODEX_HOME`; `up` runs it when the switch `wake` is on (see "The wake"), and a program of your own may run it too.
+- **Delivery is the wake's, and only for Codex.** The records are registration and one read; with the switch `wake` on, `up` uses them to wake an idle Codex session ("The wake"), and nothing is delivered to a Claude Code session through them (its waiting hook is `docs/hooks.md`, "Waking an idle session").
 - **The graph is the truth about what the hooks saw**, which is only the sessions that have the hooks installed and a copy and slip that allow the records. A session with no hooks is not listed.
 - **A record names a laptop, not a person's check of it.** The laptop's one helper identity signs every Session and Ended item (`docs/hooks.md`), so the records show which laptop wrote them, and a program that can reach the socket can write a false one.
 
