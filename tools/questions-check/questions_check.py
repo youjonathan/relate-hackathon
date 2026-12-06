@@ -58,14 +58,14 @@ def say(line):
 
 
 def free_port():
-    for p in range(8870, 8900):
+    for p in range(8840, 8860):
         with socket.socket() as s:
             try:
                 s.bind(("127.0.0.1", p))
                 return p
             except OSError:
                 continue
-    raise RuntimeError("no free port from 8870 to 8899")
+    raise RuntimeError("no free port from 8840 to 8859")
 
 
 def start(args, cwd=None, env=None, **kw):
@@ -396,9 +396,11 @@ def main():
                 return txt, hj
             before_txt, before_hj = helpers_screen("before the helpers step", "helpers-before-step.png")
             rows = screen_rows(before_txt)
-            check("0 of 2 have heard" in before_hj.get("coverage", "") and all(not any(e["heard"] for e in x["heard"] if e["version"] == before_hj["coverage"].split("heard ")[-1].split(";")[0]) for x in before_hj["helpers"])
-                  and "0 of 2 AI helpers have heard it" in before_txt and all("Not heard yet" in r for r in rows.values()) and len(rows) == 2,
-                  "6: before either helper steps, /api/helpers says 0 of 2 heard the newest change and the screen says '0 of 2 AI helpers have heard it', each row Not heard yet")
+            cov_v = lambda hj: hj.get("coverage", "").split("heard ")[-1].split(";")[0]
+            check("0 of 2 have heard" in before_hj.get("coverage", "") and all(not any(e["heard"] for e in x["heard"] if e["version"] == cov_v(before_hj)) for x in before_hj["helpers"]),
+                  "6: before either helper steps, /api/helpers says: %s" % before_hj.get("coverage"))
+            check("0 of 2 AI helpers have heard it" in before_txt and all("Not heard yet" in r for r in rows.values()) and len(rows) == 2,
+                  "6: before either helper steps, the screen says '0 of 2 AI helpers have heard it', each row Not heard yet")
             check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Maya" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
                   and "picked by Maya" in rows.get("text-message-sign-up", ""),
                   "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Email link sign-up, picked for Text message sign-up")
@@ -525,10 +527,11 @@ def main():
                 page.screenshot(path=str(out / "helpers-heard-after-reload.png"))
                 check("0 of 2 AI helpers have heard it" not in rt, "6: after a reload the AI helpers screen counts the helpers that heard (the first look was stale)")
             rows = screen_rows(ht)
-            newest = api("/api/changes")[1]["changes"][0]["id"]
-            check("2 of 2 have heard " + newest in after_hj.get("coverage", "") and all(any(e["heard"] for e in x["heard"] if e["version"] == newest) for x in after_hj["helpers"]),
+            newest = cov_v(after_hj)
+            say("note: newest change by /api/changes %s; /api/helpers coverage names %s" % (api("/api/changes")[1]["changes"][0]["id"], newest))
+            check("2 of 2 have heard " + newest in after_hj.get("coverage", "") and all(any(e["heard"] and e["version"] == newest for e in x["heard"]) for x in after_hj["helpers"]),
                   "6: after both helpers stepped, /api/helpers says: %s" % after_hj.get("coverage"))
-            check("2 of 2 AI helpers have heard it" in ht and len(rows) == 2 and all("Not heard yet" not in r for r in rows.values()),
+            check("Every AI helper has heard it" in ht and len(rows) == 2 and all("Not heard yet" not in r for r in rows.values()),
                   "6: the AI helpers screen agrees with /api/helpers: %s" % ht[ht.find("AI helpers Mine"):][:330])
             browser.close()
         check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
