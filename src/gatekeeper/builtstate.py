@@ -126,8 +126,11 @@ def _differ(mine: list, theirs: list) -> bool:
     return any(x["thing"] != y["thing"] for x in mine for y in theirs)
 
 
-def _side(team: Team, work: str, things: list, with_agent: bool = True) -> dict:
-    side = {"work": work, "things": things, "parts": team.parts_of([work])[1]}
+def _side(team: Team, work: str, things: list, with_agent: bool = True, with_ids: bool = False) -> dict:
+    ids, titles = team.parts_of([work])
+    side = {"work": work, "things": things, "parts": titles}
+    if with_ids:   # the queue's card filters by part id
+        side["part_ids"] = ids
     if with_agent:
         side.update(team.who(work))
     return side
@@ -207,7 +210,7 @@ def same_kind(conn) -> list[dict]:
     """Every pair of Work of two helpers who share no Work, across the whole team, where each added or
     created things of one category and at least one thing differs: one entry per (category, pair of Work),
     newest first: `{key, category, a, b, at}`, where `a` and `b` are `{work, things: [{thing, name, kind}],
-    parts, agent, agent_name, person}` ordered by Work id."""
+    parts, part_ids, agent, agent_name, person}` ordered by Work id."""
     team = Team(conn)
     grouped = sorted(_by_work_and_category(team).items())
     pairs: dict[str, dict] = {}
@@ -217,6 +220,6 @@ def same_kind(conn) -> list[dict]:
                 continue
             (wa, ta), (wb, tb) = sorted(((wx, xs), (wy, ys)), key=lambda p: p[0])
             key = f"same:{cat}:{wa}|{wb}"
-            pairs[key] = {"key": key, "category": cat, "a": _side(team, wa, ta), "b": _side(team, wb, tb),
+            pairs[key] = {"key": key, "category": cat, "a": _side(team, wa, ta, with_ids=True), "b": _side(team, wb, tb, with_ids=True),
                           "at": max(_at(team, wx), _at(team, wy))}
     return _newest(list(pairs.values()))
