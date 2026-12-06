@@ -617,7 +617,7 @@ def old_world(tmp_path, monkeypatch):
     assert b"Handout" not in OLD_FILE.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = test_changes.World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], [x for x in hooks._HOOK_SLIP_LINES if "Option" not in x.split()] + list(research.SLIP_LINES), 2)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], [x for x in hooks._HOOK_SLIP_LINES + tuple(research.SLIP_LINES) if "Option" not in x.split()], 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()

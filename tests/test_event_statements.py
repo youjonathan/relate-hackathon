@@ -360,7 +360,7 @@ EVENT_LINKS = [("SUPERSEDES", "Event", "Event"), ("SUPERSEDES", "Answers", "Answ
                ("MARK_TARGET", "Mark", "RequiredItem")]
 
 
-NOTE_LINKS = {"SUPPORTS", "CONTRADICTS", "CONCERNS", "TAGS", "CHECKS", "ASKS_ABOUT", "JUDGES"}  # judgment.md names the rest
+NOTE_LINKS = {"SUPPORTS", "CONTRADICTS", "CONCERNS", "TAGS", "CHECKS", "ASKS_ABOUT", "JUDGES", "RESTS_ON"}  # judgment.md names the rest
 
 
 def test_every_kind_and_link_the_event_writes_is_signed_and_no_slip_line_grants_any():
@@ -695,7 +695,7 @@ def test_a_copy_on_the_demo_only_kinds_refuses_the_event_and_still_takes_a_demo(
     cut = cut.replace('"Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]',
                       '"Run"]')
     cut = cut[:cut.index('  ["SUPERSEDES", "Event", "Event"],')] + "]\n"
-    cut = cut.replace(', ["ResearchNote", "ResearchNote"]]', ']')
+    cut = cut.replace(', ["ResearchNote", "ResearchNote"], ["Handout", "Handout"]]', ']')
     path = tmp_path / "demo-only.toml"
     path.write_text(cut)
     demo_only = load_kinds(path)
