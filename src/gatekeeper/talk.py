@@ -410,8 +410,8 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     back for): something said in the chat is not the team's word, so when any look-up returned a line, the
     offer and the message are both None whatever the sentences cite, and the answer stands.
     `offers_held_back` is true only then, and only when the answer asked for an offer or a message that would
-    otherwise have been kept (false on every other path). A change's quotes may be found in the looked-back lines
-    the answer cites as well as in the question."""
+    otherwise have been kept (false on every other path). A change's quotes may be found in the TalkTurn lines (looked back
+    or among the last turns) the answer cites as well as in the question."""
     first = state is None if first is None else first
     wish = "wants_plan" if first else "wants_change"
     want = {"answered", "sentences", wish} | ({"plan"} if first else {"change"} if state is not None else set())
@@ -455,7 +455,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     if len(cited) > TALK["cited_max"]:
         raise _bad(f"it rests on more than {TALK['cited_max']} lines of the plan")
     change, plan, problem = None, None, ""
-    earlier = "\n".join(f["line"] for f in facts_ if f["id"] in looked and f["id"] in cited)
+    earlier = "\n".join(f["line"] for f in facts_ if f["kind"] == "TalkTurn" and f["id"] in cited)
     if first:
         if raw["wants_plan"]:
             try:

@@ -360,7 +360,7 @@ def test_the_schema_has_message_only_with_agents_in_the_offers_and_only_when_the
 
 def test_the_system_prompt_says_when_to_offer_a_message_in_two_plain_sentences():
     tail = talk.TALK["system"].split("When the person asks to tell, ask or send a helper something\n")[1].split(
-        "\n\nAnswer only in the requested shape.")[0]
+        "\n\nWhen the plan does not answer")[0]
     assert "Only when the person asks to tell, ask or send one of the AI helpers something" in tail
     assert "You only draft the words: a person sends them with one click" in tail
     assert tail.count(". ") + 1 <= 2 and "signed" not in tail
@@ -710,3 +710,23 @@ def test_a_look_up_keeps_a_drafted_change_and_holds_the_offers_back():
     raw = answer(wants=True) | {"handout": {"wants": True, "part": "choice-1", "laptop": "laptop"}}
     out = talk.validate_answer(raw, FACTS, STATE, PASTED, False, {"parts": ["choice-1"], "laptops": ["laptop"]}, {"f1"})
     assert out["change"] is not None and out["offer"] is None and out["offers_held_back"] is True
+
+
+# ---- a recent TalkTurn line can hold a change's quote -------------------------------------------
+
+SAID_LINE = "Priya said at 22:04: \u201cHeads up: the text-message service lets us send 50 a day.\u201d"
+SAID_QUOTE = "the text-message service lets us send 50 a day"
+
+
+def _said_change():
+    change = copy.deepcopy(VALID_CHANGE)
+    change["new_parts"][0]["quote"] = SAID_QUOTE
+    return change
+
+
+def test_a_quote_found_only_in_a_cited_recent_talk_turn_is_kept_and_in_an_uncited_one_is_not():
+    facts = [*FACTS, {"id": "f9", "kind": "TalkTurn", "item": "t-1", "line": SAID_LINE, "read": "GET /api/talk"}]
+    cited = answer([{"text": "Priya said it.", "facts": ["f9", "f1"]}], wants=True, change=_said_change())
+    assert talk.validate_answer(cited, facts, STATE, PASTED)["change"]["new_parts"][0]["quote"] == SAID_QUOTE
+    uncited = answer(wants=True, change=_said_change())   # cites f1 only, so f9's words are not the team's source
+    assert talk.validate_answer(uncited, facts, STATE, PASTED)["change"]["new_parts"][0]["quote"] == ""
