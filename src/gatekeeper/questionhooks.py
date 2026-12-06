@@ -48,6 +48,8 @@ AGENT_OPTIONS = ("MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work)-[:SERVES]->(o:Optio
                  "q.id AS question, q.title AS question_title ORDER BY work")
 OPTION = ("MATCH (o:Option {id: $id})-[:OPTION_OF]->(q:Question) "
           "RETURN o.title AS title, q.id AS question, q.title AS question_title")
+VERSIONS_AT = "MATCH (v:Version) WHERE v.id IN $ids RETURN v.id AS id, v.at AS at ORDER BY at, id"
+HEARD_AT = "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(v:Version) RETURN v.at AS at"
 OPEN_QUESTIONS = ("MATCH (q:Question) WHERE NOT EXISTS { MATCH (:Pick)-[:PICK_OF]->(q) } "
                   "RETURN q.id AS id, q.title AS title, q.at AS at ORDER BY at, id")
 
@@ -128,7 +130,9 @@ def facts(conn, agent_id: str, version_ids) -> dict:
     `rested`, the notes, the options set aside) and `mine` (this Agent's Works on an option of a
     question it picks); `options` is this Agent's Works on options, each with its state and, once
     picked, the pick's signer, time, version and sentence; `open_questions` is each question with no
-    pick and its options. Never writes."""
+    pick and its options. When the pick that decides one of this Agent's options sits in a version
+    that is no longer current, and the Agent has heard no version made since, that `mine` entry is
+    put on the newest current version, so the Agent hears it once. Never writes."""
     if not _run(conn, EXISTS):
         return {}
     ids = sorted(version_ids)
@@ -150,11 +154,29 @@ def facts(conn, agent_id: str, version_ids) -> dict:
     by_question: dict[str, list[dict]] = {}
     for p in _picks(conn, PICKS_OF_QUESTIONS, sorted({r["question"] for r in mine_rows})):
         by_question.setdefault(p["question"], []).append(p)
+    _carry_replaced(conn, agent_id, ids, mine_rows, by_question, versions)
     rows = _run(conn, OPEN_QUESTIONS)
     shown = _options_of(conn, [r["id"] for r in rows])
     return {"versions": versions,
             "options": [_mine(r, _newest(by_question.get(r["question"], []))) for r in mine_rows],
             "open_questions": [{"id": r["id"], "title": r["title"], "options": shown[r["id"]]} for r in rows]}
+
+
+def _carry_replaced(conn, agent_id: str, ids: list[str], mine_rows: list[dict], by_question: dict,
+                    versions: dict) -> None:
+    """Put this Agent's `mine` entry for a pick whose version has been replaced on the newest
+    current version, unless the Agent has heard a version made at or after the pick's version (it
+    heard the sentence then, or heard the version that carried it)."""
+    gone = {q: p for q, p in ((q, _newest(ps)) for q, ps in by_question.items()) if p and p["version"] not in versions}
+    if not (ids and gone and any(r["question"] in gone for r in mine_rows)):
+        return
+    at = {r["id"]: r["at"] or "" for r in _run(conn, VERSIONS_AT, {"ids": sorted({*ids, *(p["version"] for p in gone.values())})})}
+    newest = max(ids, key=lambda i: (at.get(i, ""), i))
+    heard = max((r["at"] or "" for r in _run(conn, HEARD_AT, {"a": agent_id})), default=None)
+    for r in mine_rows:
+        p = gone.get(r["question"])
+        if p and (heard is None or heard < at.get(p["version"], "")):
+            versions[newest]["mine"].append(_mine(r, p))
 
 
 def option_info(conn, option_id: str) -> dict:
@@ -238,6 +260,8 @@ def picks_lines(picks: list[dict], signer: str) -> list[str]:
             names = ", ".join(hooks.quoted(n) for n in notes[:NOTES_SHOWN])
             more = f" and {len(notes) - NOTES_SHOWN} more" if len(notes) > NOTES_SHOWN else ""
             line += f" The pick rests on: {names}{more}."
+        elif p["rested"] == "evidence":
+            line += " The pick rests on notes this laptop does not hold."
         else:
             line += " The pick was the team's best call: nothing clear came back."
         lines.append(line)
@@ -278,6 +302,26 @@ def version_lines(entry: dict, copy_dir=None, session: str = "SESSION_ID") -> tu
     return lead, extra
 
 
+def first_sentence(conn, agent_id: str, version_ids) -> str | None:
+    """The picked or set-aside first sentence for this helper about these versions, or None (the
+    switch is off, nothing is asked of the graph then; or no question touches the helper's options)."""
+    if not on():
+        return None
+    for entry in facts(conn, agent_id, list(version_ids)).get("versions", {}).values():
+        for m in entry["mine"]:
+            if m["state"] != "open":
+                return set_aside_sentence(m) if m["state"] == "set aside" else picked_sentence(m)
+    return None
+
+
+def task_for_intro(work: dict, options: list | None) -> tuple[dict | None, str | None]:
+    """`(work, line)` for the session-start text of a task on an option: the line says whether the
+    option is settled. With the switch off the task is left out, as a session with no task is."""
+    if not on():
+        return None, None
+    return work, task_line(work, options)
+
+
 def task_line(work: dict, options: list | None) -> str | None:
     """The session-start line for a current task on an option, or None (the switch is off, or the
     option is not in the view): the question is open, or the option was picked or set aside."""
@@ -313,9 +357,26 @@ def open_questions_line(open_questions: list | None, copy_dir, session: str = "S
 def set_aside(view: dict | None) -> dict | None:
     """The option (one of the helper's Works) that makes `stop` mode refuse every tool call: any Work
     that serves a set-aside option, whatever task came after it. None when the switch is off."""
-    if not view or not on():
+    if not on() or not view:
         return None
     return next((o for o in view.get("options") or [] if o["state"] == "set aside"), None)
+
+
+def refusal(run, reason: str | None, stopped: dict | None) -> tuple[str | None, list[dict]]:
+    """The reason `stop` mode gives a helper and the unheard versions that reason carries. `reason`
+    is the dropped part's (None when no version stops the helper) and `stopped` the version that
+    stops it. A helper whose option was set aside is given that reason first, then the dropped
+    part's; every current version whose sentence is in the reason is carried."""
+    aside = run.set_aside()
+    carried = {e["id"]: e for e in ([stopped] if stopped else [])}
+    if aside:
+        reason = " ".join(x for x in (deny_reason(aside), reason) if x)
+        found = (run.view() or {"versions": {}})["versions"].get(aside["version"])
+        carried = {e["id"]: e for e in (found, stopped) if e is not None}
+    if not carried:
+        return reason, []
+    pending = run.pending(run.view() or {"versions": {}})
+    return reason, [e for e in carried.values() if e in pending]
 
 
 def deny_reason(m: dict | None) -> str | None:
@@ -333,7 +394,9 @@ def deny_reason(m: dict | None) -> str | None:
 def check_option(gate, copy_dir, option_id: str, session: str) -> None:
     """Ask the running gatekeeper (`option`), else Relate's read-only server when it answers
     "unknown op", whether a task may be recorded on this option; raise `hooks.HooksError` with the
-    plain reason when not, so nothing is recorded."""
+    plain reason when not, so nothing is recorded. With the switch off no task is recorded on an option."""
+    if not on():
+        raise hooks.HooksError("open questions are switched off here, so no task was recorded on an option")
     answer = gate.call({"op": "option", "id": option_id})
     if answer is not None and not answer.get("ok") and hooks.UNKNOWN_OP in str(answer.get("error")):
         hooks.restart_note()

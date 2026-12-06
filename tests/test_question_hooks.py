@@ -7,13 +7,16 @@ Every `up` and every hook is a real subprocess, stopped by its process id. The p
 passkey, so these tests show the checks work, not that a real passkey protects anyone. No model is
 called: the stand-in helper's own stop rule is only checked as a regular expression."""
 
+import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from gatekeeper import hooks, questionhooks, research
+from gatekeeper.changes import build_statement
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, first, second
 from test_codex_hooks import CS, chook
@@ -21,9 +24,10 @@ from test_codex_hooks import context as codex_context
 from test_fast_hooks import assert_same
 from test_hooks import (CHOICE_DRAG, SESSION, agent_id, context, folder_of, hook, rows, sign, start,  # noqa: F401
                         world, write_tool)
-from test_question_statements import O1, O2, Q1, TEXTS, asking, picking
+from test_question_statements import IDEA, O1, O2, Q1, TEXTS, TOP, V3, asking, picking
 from test_research_notes import NOTE1
 
+V4 = "version-laptop-v4"
 SESSION_B = "33333333-aaaa-bbbb-cccc-444444444444"
 SESSION_C = "55555555-aaaa-bbbb-cccc-666666666666"
 SWITCH_ON = {"RELATE_SWITCHES_ON": "questions"}
@@ -52,11 +56,11 @@ def ask_in_after_start(world, up):
     sign(world, up, asking())
 
 
-def claim_option(world, option, title, session=SESSION, extra=()):
+def claim_option(world, option, title, session=SESSION, extra=(), env=SWITCH_ON):
     return subprocess.run(
         [sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(world.laptop), "--option", option,
          "--session", session, *extra, title],
-        capture_output=True, text=True, cwd=folder_of(world), env=ENV, timeout=120)
+        capture_output=True, text=True, cwd=folder_of(world), env={**ENV, **env}, timeout=120)
 
 
 def works_on_options(world, session=SESSION):
@@ -123,7 +127,7 @@ def test_claim_option_records_a_work_that_serves_the_option_and_the_next_start_n
             'question "Which sign-up flow?", which is not settled; its work stays on its own branch.') in context(out)
     # the same session, the switch off: the plain sentence a task has always had
     off, _, _ = hook(world, "SessionStart", "tell", extra={"source": "resume"})
-    assert f'serving the part "{O1}"' in context(off) and "which is not settled" not in context(off)
+    assert "current task" not in context(off) and O1 not in context(off)  # the switch off: the session has no task to name
 
 
 def test_claim_option_refuses_what_it_cannot_record_and_records_nothing(world, ups):
@@ -147,6 +151,7 @@ def test_claim_option_refuses_what_it_cannot_record_and_records_nothing(world, u
 
 
 def test_claim_option_falls_back_to_the_read_only_server_when_up_does_not_know_the_op(world, ups, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
     up = scene(world, ups)
     real = questionhooks.hooks.Gate.call
     monkeypatch.setattr(hooks.Gate, "call", lambda self, r: {"ok": False, "error": "unknown op 'option'"}
@@ -168,6 +173,16 @@ def test_every_helper_hears_the_pick_with_what_it_rests_on(world, ups):
             'the plan as the part "Text message sign-up" (choice-laptop-texts). Set aside and kept: "Email link sign-up". '
             'The pick rests on: "One thing working perfectly".') in text
     assert not any(l.startswith("Your option") for l in text.splitlines())
+
+
+def test_a_pick_that_rested_on_evidence_with_no_note_held_here_does_not_say_best_call(monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    pick_row = {"question": "question-x", "question_title": "Which?", "option": "option-a", "option_title": "A",
+                "part": "choice-a", "part_title": "A", "rested": "evidence", "notes": [], "set_aside": []}
+    held = " ".join(questionhooks.picks_lines([pick_row], "Maya"))
+    assert "The pick rests on notes this laptop does not hold." in held and "best call" not in held
+    best = " ".join(questionhooks.picks_lines([{**pick_row, "rested": "best call"}], "Maya"))
+    assert "The pick was the team's best call: nothing clear came back." in best and "rests on" not in best
 
 
 def test_a_best_call_pick_says_so(world, ups):
@@ -250,6 +265,84 @@ def test_stop_mode_refuses_the_helper_whose_option_was_set_aside_and_nobody_else
     assert context(prompt(world, "stop", SESSION)).splitlines()[0].startswith('Your option "Text message sign-up" was picked')
 
 
+def later(world, up, goes=()):
+    """A small change after the pick: it replaces the version that made the pick."""
+    stays = tuple(p for p in tuple(TOP) + (TEXTS,) if p not in goes)
+    sign(world, up, build_statement(MAYA, "laptop", V4, IDEA, "A small fix to the plan", "typo", V3, stays, goes, ()))
+
+
+def test_tell_mode_a_set_aside_helper_still_hears_it_when_another_change_replaces_the_pick(world, ups):
+    up = scene(world, ups, "tell")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    assert claim_option(world, O1, "Build text sign-up", SESSION).returncode == 0
+    prompt(world, session=SESSION_B)  # hears the asking version
+    pick(world, up)
+    later(world, up)  # the pick's version is replaced before either helper's next step
+    lines = context(prompt(world, session=SESSION_B)).splitlines()
+    assert re.fullmatch(r'Your option "Email link sign-up" was set aside by Maya at \d\d:\d\d, who picked "Text message '
+                        r'sign-up"\. Leave your files and your branch as they are\. Stop\.', lines[0]), lines
+    assert lines[1].startswith("A change is current: version version-laptop-v4") and sum("set aside" in l for l in lines) == 1
+    picked = context(prompt(world, session=SESSION)).splitlines()[0]
+    assert picked.startswith('Your option "Text message sign-up" was picked by Maya at ') and picked.endswith("Carry on.")
+    # said once: a later change does not say it again
+    sign(world, up, build_statement(MAYA, "laptop", "version-laptop-v5", IDEA, "Another fix", "typo", V4,
+                                    tuple(TOP) + (TEXTS,), (), ()))
+    assert "set aside" not in context(prompt(world, session=SESSION_B))
+
+
+def test_stop_mode_still_blocks_when_another_change_replaces_the_pick(world, ups):
+    up = scene(world, ups, "stop")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    pick(world, up)
+    later(world, up)
+    out = refusal(world, SESSION_B)
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert out["hookSpecificOutput"]["permissionDecisionReason"].startswith('Your option "Email link sign-up" was set aside')
+
+
+def test_a_helper_stopped_for_a_dropped_part_and_a_set_aside_option_is_given_both_reasons(world, ups):
+    up = scene(world, ups, "stop")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    assert subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "claim", "--copy", str(world.laptop), "--choice",
+                           CHOICE_DRAG, "--session", SESSION_B, "drag"], capture_output=True, text=True,
+                          cwd=folder_of(world), env=ENV, timeout=120).returncode == 0
+    pick(world, up)
+    later(world, up, goes=("choice-laptop-calendar",))  # the version that drops the part (drag is under it) replaces the pick's
+    reason = refusal(world, SESSION_B)["hookSpecificOutput"]["permissionDecisionReason"]
+    aside, dropped = reason.find("was set aside by Maya"), reason.find("was dropped by Maya")
+    assert 0 <= aside < dropped, reason
+    assert "The gatekeeper's sorting stops this helper." in reason and "A small fix to the plan" in reason
+    heard = rows(world, "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(v:Version) RETURN v.id AS id",
+                 a=agent_id(world, SESSION_B))
+    assert V4 in {r["id"] for r in heard}  # the version whose sentence the refusal carried is heard
+
+
+def test_the_ai_helpers_first_line_is_the_option_sentence_for_an_option_helper(world, ups, monkeypatch):
+    from gatekeeper.pagedata import ReadOnlyConnection
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    up = scene(world, ups, "tell")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    pick(world, up)
+    conn = ReadOnlyConnection(world.laptop / "graph")
+    try:
+        mine, other = agent_id(world, SESSION_B), agent_id(world, SESSION)
+        line = questionhooks.first_sentence(conn, mine, [V3])
+        assert line.startswith('Your option "Email link sign-up" was set aside by Maya at ') and line.endswith("Stop.")
+        assert questionhooks.first_sentence(conn, other, [V3]) is None  # no work on an option: the usual opening
+        monkeypatch.delenv("RELATE_SWITCHES_ON")
+        assert questionhooks.first_sentence(conn, mine, [V3]) is None
+    finally:
+        conn.close()
+
+
+def test_the_set_aside_check_asks_nothing_of_up_with_the_switch_off(monkeypatch):
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    run = hooks.Run.__new__(hooks.Run)
+    run.mode = "stop"
+    monkeypatch.setattr(hooks.Run, "view", lambda self, *a, **k: pytest.fail("the view was read with the switch off"))
+    assert run.set_aside() is None
+
+
 def test_tell_and_record_modes_stop_nobody(world, ups):
     up = scene(world, ups, "tell")
     assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
@@ -287,6 +380,90 @@ def test_with_the_switch_off_a_helper_hears_and_is_stopped_exactly_as_before(wor
     assert "set aside" not in after and "settles the question" not in after and "Stop." not in after
     out, _, _ = hook(world, "SessionStart", "stop", session=SESSION_C, extra={"source": "startup"}, env={})
     assert "Open questions" not in context(out)
+
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "main_hook_texts.json").read_text(encoding="utf-8"))
+SRC = str(Path(hooks.__file__).resolve().parents[1])
+LIVE = [["choice-a", "Drag to reorder"], ["choice-b", "List view"]]
+ASKS_PICKS_MINE = {
+    "asks": [{"id": "question-x", "title": "Which?", "options": [{"id": "option-a", "title": "A"}]}],
+    "picks": [{"question": "question-x", "question_title": "Which?", "option": "option-a", "option_title": "A",
+               "part": "choice-a", "part_title": "A", "rested": "evidence", "notes": ["n"], "set_aside": []}],
+    "mine": [{"work": "w", "work_title": "t", "option": "option-b", "option_title": "B", "question": "question-x",
+              "question_title": "Which?", "state": "set aside", "by": "maya", "at": "2026-12-06T11:02:00Z",
+              "version": "version-x2", "sentence": "s", "part": "choice-a", "part_title": "A", "picked_title": "A"}]}
+
+
+def main_text(text):
+    """A text from the fixture, with this checkout's own program paths put back in."""
+    return text.replace("<SRC>", SRC).replace("<PYTHON>", sys.executable)
+
+
+def fixture_entry(name):
+    sample = {"no answer": {}, "carry on": {"answer": "carry on"}, "warning": {"answer": "warning"},
+              "stop": {"answer": "stop"}, "long": {"answer": "carry on"}}[name]
+    why_drop = [{"way": "dropped choice", "choice_title": "Drag to reorder", "dropped_root_title": "Drag to reorder",
+                 "file": None, "needed_title": None, "dropped_titles": []}]
+    why_shared = [{"way": "shared file", "choice_title": None, "dropped_root_title": None, "file": "a.py",
+                   "needed_title": None, "dropped_titles": ["Drag to reorder"]}]
+    drag = [{"id": "c1", "title": "Drag to reorder"}]
+    e = {"id": "version-x2", "signer": "maya", "at": "2026-12-06T11:02:00Z", "sentence": "Drop drag and drop; keep the list.",
+         "heard": False, "answer": None, "why": [], "dropped": [], **sample}
+    if name == "warning":
+        e.update(why=why_shared, dropped=drag)
+    if name == "stop":
+        e.update(why=why_drop, dropped=drag)
+    if name == "long":
+        e.update(sentence="s" * 1400, dropped=[{"id": f"c{i}", "title": f"part {i} " + "x" * 30} for i in range(40)])
+    return {**e, **ASKS_PICKS_MINE}  # question facts the switch off must leave out
+
+
+def test_with_the_switch_off_every_text_is_the_text_main_gave(monkeypatch):
+    """The reference texts in tests/fixtures/main_hook_texts.json were made by `main`'s own code."""
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    copy = "/copies/laptop"
+    for key, expected in FIXTURE["version_facts"].items():
+        name, codex, with_copy = key.split("|")
+        found = hooks.version_facts(fixture_entry(name), "agent", copy if with_copy == "copy=True" else None,
+                                    "SESSION-1", codex == "codex=True", option_copy=copy)
+        assert found == main_text(expected), key
+    for key, expected in FIXTURE["deny_reason"].items():
+        name, shown = key.split("|")
+        assert hooks.deny_reason(fixture_entry(name), None if shown == "None" else int(shown)) == main_text(expected), key
+    option_work = {"id": "w", "title": "t", "choice": "option-b", "option": "option-b"}
+    options = [ASKS_PICKS_MINE["mine"][0]]
+    assert hooks.intro_text(copy, LIVE, option_work, None, options) == main_text(FIXTURE["intro_text"]["no work"])
+    assert hooks.intro_text(copy, LIVE, option_work, "SESSION-1", options) == main_text(FIXTURE["intro_text"]["no work, codex"])
+    assert hooks.intro_text(copy, [], option_work, None, options) == main_text(FIXTURE["intro_text"]["no part live"])
+    part_work = {"id": "w", "title": "drag", "choice": "choice-a"}
+    assert hooks.intro_text(copy, LIVE, part_work, None, options) == main_text(FIXTURE["intro_text"]["work on a part"])
+    assert questionhooks.first_sentence(lambda *a: pytest.fail("the graph was asked with the switch off"), "agent-x", ["v"]) is None
+
+
+def test_with_the_switch_off_a_note_refuses_an_option_and_a_question_as_main_did(monkeypatch):
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    found = {"q1": ("Question", "Which?"), "o1": ("Option", "Text"), "c1": ("Choice", "Part"), "n1": ("ResearchNote", "n")}
+    said = {}
+    for item in ("q1", "o1", "n1"):
+        with pytest.raises(research.ResearchError) as e:
+            research._check_targets([("SUPPORTS", item)], found)
+        said[item] = str(e.value)
+    assert said["q1"] == FIXTURE["research"]["q1"] and said["n1"] == FIXTURE["research"]["n1"]
+    assert said["o1"] == FIXTURE["research"]["missing"].replace("missing", "o1")  # an unknown id's refusal
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    research._check_targets([("SUPPORTS", "o1")], found)
+    with pytest.raises(research.ResearchError, match="change, an idea or an option, so nothing"):
+        research._check_targets([("SUPPORTS", "q1")], found)
+
+
+def test_with_the_switch_off_claim_option_and_a_note_on_an_option_record_nothing(world, ups):
+    up = scene(world, ups, "tell", env={})
+    works, notes = count(world, "Work"), count(world, "ResearchNote")
+    done = claim_option(world, O1, "x", env={})
+    assert done.returncode == 1 and done.stderr.strip().count("\n") == 0 and "switched off" in done.stderr
+    noted = note_cmd(world, "--supports", O1, env={})
+    assert noted.returncode == 1 and f"no item has the id {O1}, so nothing was recorded" in noted.stderr
+    assert count(world, "Work") == works and count(world, "ResearchNote") == notes and not works_on_options(world)
 
 
 def test_a_copy_with_no_question_is_what_it_was(world, ups):
@@ -375,29 +552,25 @@ def test_codex_hears_the_same_words_within_its_cap_and_does_the_claim_option(wor
     assert refused["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
-def test_the_codex_text_keeps_the_question_lines_when_it_is_cut_to_the_cap(world, ups):
+def test_the_codex_text_keeps_the_question_lines_when_it_is_cut_to_the_cap(world, ups, monkeypatch):
     entry = {"id": "version-x", "signer": "maya", "at": "2026-12-06T11:02:00Z", "sentence": "s" * 1400, "heard": False,
              "answer": "carry on", "why": [], "dropped": [{"id": f"c{i}", "title": f"part {i} " + "x" * 30} for i in range(40)],
              "asks": [{"id": "question-laptop-q1", "title": "Which sign-up flow?",
                        "options": [{"id": f"option-laptop-{i}", "title": f"option number {i} " + "y" * 20} for i in range(12)]}],
              "picks": [], "mine": []}
-    import os
-    os.environ["RELATE_SWITCHES_ON"] = "questions"
-    try:
-        text = hooks.version_facts(entry, "agent", world.laptop, "S", codex=True, option_copy=world.laptop)
-    finally:
-        del os.environ["RELATE_SWITCHES_ON"]
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    text = hooks.version_facts(entry, "agent", world.laptop, "S", codex=True, option_copy=world.laptop)
     assert len(text) <= hooks.CODEX_CONTEXT_MAX
     assert "This change asks a question" in text and text.splitlines()[0].startswith("Maya made a change")
 
 
 # ---- research: an option as a note's target -----------------------------------------------------
 
-def note_cmd(world, *args, session=SESSION):
+def note_cmd(world, *args, session=SESSION, env=SWITCH_ON):
     return subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "note", "--copy", str(world.laptop), "--session",
                            session, "--title", "Volunteer interview", "--summary", "never reads email on her phone",
                            "--address", "https://example.org/interview", *args],
-                          capture_output=True, text=True, cwd=folder_of(world), env=ENV, timeout=120)
+                          capture_output=True, text=True, cwd=folder_of(world), env={**ENV, **env}, timeout=120)
 
 
 def test_a_note_may_support_contradict_or_concern_an_option(world, ups):
@@ -410,7 +583,8 @@ def test_a_note_may_support_contradict_or_concern_an_option(world, ups):
     assert linked == [{"link": "SUPPORTS", "option": O1}, {"link": "CONTRADICTS", "option": O2}]
     more = subprocess.run([sys.executable, "-m", "gatekeeper.hooks", "note-link", "--copy", str(world.laptop), "--session",
                            SESSION, "--note", rows(world, "MATCH (n:ResearchNote {title: 'Volunteer interview'}) RETURN n.id AS id")[0]["id"],
-                           "--concerns", O1], capture_output=True, text=True, cwd=folder_of(world), env=ENV, timeout=120)
+                           "--concerns", O1], capture_output=True, text=True, cwd=folder_of(world),
+                          env={**ENV, **SWITCH_ON}, timeout=120)
     assert more.returncode == 0, more.stderr
 
 
@@ -433,7 +607,7 @@ def test_the_slip_lines_name_the_new_links():
 
 # ---- the words ---------------------------------------------------------------------------------
 
-def test_no_pronoun_for_a_person_and_no_signed_in_any_text():
+def test_no_pronoun_for_a_person_and_no_signed_in_any_text(monkeypatch):
     entry = {"id": "version-x", "signer": "maya", "at": "2026-12-06T11:02:00Z", "sentence": "text first", "heard": False,
              "answer": None, "why": [], "dropped": [],
              "asks": [{"id": "question-a", "title": "Which?", "options": [{"id": "option-a", "title": "A"}, {"id": "option-b", "title": "B"}]}],
@@ -447,15 +621,11 @@ def test_no_pronoun_for_a_person_and_no_signed_in_any_text():
                        "question_title": "Which?", "state": "picked", "by": "maya", "at": "2026-12-06T11:02:00Z",
                        "version": "version-x", "sentence": "text first", "part": "choice-a", "part_title": "A", "picked_title": "A"}]}
     view = {"options": [dict(entry["mine"][0])], "open_questions": [{"id": "question-b", "title": "T", "options": [{"id": "option-c", "title": "C"}]}]}
-    import os
-    os.environ["RELATE_SWITCHES_ON"] = "questions"
-    try:
-        texts = [questionhooks.deny_reason(entry["mine"][0]),
-                 questionhooks.open_questions_line(view["open_questions"], "/copy", "S"),
-                 questionhooks.task_line({"id": "w", "title": "t"}, view["options"]),
-                 *sum(questionhooks.version_lines(entry, "/copy", "S"), [])]
-    finally:
-        del os.environ["RELATE_SWITCHES_ON"]
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    texts = [questionhooks.deny_reason(entry["mine"][0]),
+             questionhooks.open_questions_line(view["open_questions"], "/copy", "S"),
+             questionhooks.task_line({"id": "w", "title": "t"}, view["options"]),
+             *sum(questionhooks.version_lines(entry, "/copy", "S"), [])]
     assert all(texts) and len(texts) >= 6
     for t in texts:
         assert not re.search(r"\b(he|she|him|her|his|hers|himself|herself)\b", t, re.I), t
