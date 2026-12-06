@@ -851,6 +851,7 @@
   // otherwise, and nothing here moves a mark, a label or a line the layout placed: each question, its options and their
   // notes are boxes placed afterwards in the free room around what is already there.
   var Q_PADS = [5, 2, 0], Q_MAX = 6, Q_OPTIONS = 8, Q_NOTES = 3;
+  var Q_LINE_COST = 600;
   var Q_CUT = { q: 30, o: 24, n: 26 };
 
   function qcut(t, n) { t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -873,11 +874,11 @@
 
   // what is already drawn: marks, their labels, the card, the tags, and the lines as sampled points
   function questionObstacles(lay) {
-    var boxes = [], pts = [];
+    var boxes = [], pts = [], labels = [];
     lay.marks.forEach(function (m) {
       var r = m.type === 'helper' ? 12 : 8;
       boxes.push({ x: m.x - r, y: m.y - r, w: 2 * r, h: 2 * r });
-      if (m.label) boxes.push({ x: m.label.x, y: m.label.y, w: m.label.w, h: m.label.h });
+      if (m.label) { var lb = { x: m.label.x, y: m.label.y, w: m.label.w, h: m.label.h }; boxes.push(lb); labels.push(lb); }
     });
     boxes.push({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h });
     (lay.furniture || []).forEach(function (f) { boxes.push({ x: f.x, y: f.y, w: f.w, h: f.h }); });
@@ -888,17 +889,31 @@
       var n = Math.max(6, Math.min(120, Math.ceil(Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) * 1.15 / 6)));
       for (var i = 0; i <= n; i++) pts.push(curveAt(q, i / n));
     });
-    return { boxes: boxes, pts: pts };
+    return { boxes: boxes, pts: pts, labels: labels };
+  }
+
+  // how many labels of the marks the straight line from a to b runs through (a question's line must keep clear of every label)
+  function lineOverLabels(ob, a, b) {
+    var n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3)), hits = 0;
+    for (var k = 0; k < ob.labels.length; k++) {
+      for (var i = 0; i <= n; i++) {
+        if (inRect({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n }, ob.labels[k], 2)) { hits++; break; }
+      }
+    }
+    return hits;
   }
 
   // the best free place for a box of w by h, near `centre`, preferring a direction; the cost of a candidate is its distance, a
   // large number for each thing it would overlap, and a small one for each line of the graph it would lie on
-  function qplace(ob, size, w, h, centre, dists, pref, wide, extra) {
+  function qplace(ob, size, w, h, centre, dists, pref, wide, extra, soft) {
     var best = null;
-    for (var pi = 0; pi < Q_PADS.length && (!best || best.bad); pi++) best = qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, Q_PADS[pi]);
+    for (var pi = 0; pi < Q_PADS.length && (!best || best.bad || best.line); pi++) {   // a thinner margin is tried while something overlaps or a line runs over a label
+      var next = qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, Q_PADS[pi], soft);
+      if (next && (!best || next.bad < best.bad || (next.bad === best.bad && next.line < best.line))) best = next;
+    }
     return best;
   }
-  function qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, pad) {   // the room is looked for with a wide margin first, then a thin one
+  function qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, pad, soft) {   // the room is looked for with a wide margin first, then a thin one
     var best = null;
     for (var di = 0; di < dists.length; di++) {
       for (var a = 0; a < 360; a += 15) {
@@ -915,8 +930,10 @@
           if ((inRect(mid, b, 1) || inRect({ x: (centre.x * 3 + cx) / 4, y: (centre.y * 3 + cy) / 4 }, b, 1) || inRect({ x: (centre.x + cx * 3) / 4, y: (centre.y + cy * 3) / 4 }, b, 1)) && !inRect(link, b, 1) && !inRect(centre, b, 1)) cost += 300;
         }
         if (extra) { var e = extra(box, { x: cx, y: cy }); bad += e; }
+        var line = soft ? soft(box, { x: cx, y: cy }) : 0;
+        cost += line * Q_LINE_COST;   // a line over a label costs more than any distance, less than an overlap
         cost += bad * 10000;
-        if (!best || cost < best.cost) best = { box: box, cost: cost, bad: bad };
+        if (!best || cost < best.cost) best = { box: box, cost: cost, bad: bad, line: line };
       }
     }
     return best;
@@ -935,7 +952,7 @@
       var onCard = !(q.under && nodePoint(q.under.id));
       var qs = textBox('q', q.title, name, 24);
       var qd = []; for (var d = onCard ? 90 : 34; d <= 460; d += 14) qd.push(d);
-      var qp = qplace(ob, size, qs.w, qs.h, anchor, qd, null, 0);
+      var qp = qplace(ob, size, qs.w, qs.h, anchor, qd, null, 0, null, function (box, c) { return lineOverLabels(ob, c, anchor); });
       if (!qp) return;
       take(qp.box, qp.bad);
       var qbox = qp.box, qc = boxCentre(qbox);
@@ -947,7 +964,10 @@
       opts.forEach(function (o, i) {
         var os = textBox('o', o.title, small, 20), pref = out + (i - (opts.length - 1) / 2) * (opts.length > 4 ? 40 : 55);
         var od = []; for (var dd = 60; dd <= 420; dd += 12) od.push(dd);
-        var op = qplace(ob, size, os.w, os.h, qc, od, pref, 0.3);
+        var picked = q.pick && q.pick.option === o.id && q.pick.became && nodePoint(q.pick.became.id);   // its line to the part it became is kept clear of labels too
+        var op = qplace(ob, size, os.w, os.h, qc, od, pref, 0.3, null, function (box, c) {
+          return lineOverLabels(ob, qc, c) + (picked ? lineOverLabels(ob, c, picked) : 0);
+        });
         if (!op) return;
         take(op.box, op.bad);
         var ob2 = op.box, oc = boxCentre(ob2);
@@ -969,7 +989,7 @@
             }
             return null;
           }
-          var np = qplace(ob, size, ns.w, ns.h, oc, nd, nout + (j - (notes.length - 1) / 2) * 50, 0.3, function (box, c) { return stanceFree(c, box) ? 0 : 1; });
+          var np = qplace(ob, size, ns.w, ns.h, oc, nd, nout + (j - (notes.length - 1) / 2) * 50, 0.3, function (box, c) { return stanceFree(c, box) ? 0 : 1; }, function (box, c) { return lineOverLabels(ob, oc, c); });
           if (!np) return;
           var nb = np.box, nc = boxCentre(nb);
           var sb = stanceFree(nc, nb) || stanceAt(nc, 0.5);   // asked before the note's own box is counted, as it was when the place was chosen
