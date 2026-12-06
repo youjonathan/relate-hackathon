@@ -28,8 +28,9 @@ from .schema import ITEM_ID, MAX_TEXT
 KIND = "TalkTurn"
 FIELDS = ("at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version", "kind")
 # `asked`: a person asked and the talk box answered; `says`: the talk box spoke first (`asked` and `by` may be
-# empty); `reply`: a person's reply to a turn (`asked` holds their words, no answer)
-KINDS = ("asked", "says", "reply")
+# empty); `reply`: a person's reply to a turn (`asked` holds their words, no answer); `helper`: an AI helper's question
+# to the team (`asked` holds its words, `by` its name, no answer; the Talk list leaves it out for now)
+KINDS = ("asked", "says", "reply", "helper")
 MESSAGE = "Message"
 MESSAGE_FIELDS = ("at", "by", "words")
 WORDS_MAX = 500
@@ -52,6 +53,17 @@ MESSAGE_LINES = (
     f"link Heard OF {MESSAGE}",
     f"link SaidBack OF {MESSAGE}")
 
+# the slip lines for the two links from a turn to what it led to (a change; a line the talk box decided)
+LINK_LINES = (
+    f"link {KIND} BECAME Version",
+    f"link Decided DECIDED_IN {KIND}")
+ASKED_TEAM_LINE = f"link Agent ASKED_TEAM {KIND}"
+NEWER_LINES = (*LINK_LINES, ASKED_TEAM_LINE)
+NO_ASK_KINDS = "This copy's kinds have no AI helper questions to the team yet; ./start offers the upgrade."
+NO_ASK_SLIP = "This laptop's helper slip does not allow AI helper questions to the team yet; ./start offers a newer one."
+NO_LINK_KINDS = "This copy's kinds have no links from a talk turn to what it led to yet; ./start offers the upgrade."
+NO_LINK_SLIP = "This laptop's helper slip does not allow those links yet; ./start offers a newer one."
+
 # the slip lines the laptop's helper needs to record a turn
 SLIP_LINES = (
     f"add {KIND} ({', '.join(FIELDS)})",
@@ -60,7 +72,8 @@ SLIP_LINES = (
     *handout.SLIP_LINES,
     *MESSAGE_LINES,
     f"link {KIND} FOR Person",
-    f"link {KIND} MENTIONS Choice")
+    f"link {KIND} MENTIONS Choice",
+    *NEWER_LINES)
 
 NO_KINDS = "This copy's kinds have no talk turns yet; ./start offers the upgrade."
 NO_SLIP = "This laptop's helper slip does not allow talk turns yet; ./start offers a newer one."
@@ -140,8 +153,8 @@ def fields_of(turn: dict, kind: str | None = None) -> dict:
     """The record's text fields for a turn dict. Raises TalkRecordError, with a plain line, for a turn that
     breaks a cap. The `answer` and `rests_on` JSON are fitted into `schema.MAX_TEXT` by shortening the
     longest lines at a word, with "…"; no line is dropped or moved. `kind` (else the turn's own, else `asked`)
-    is `asked`, `says` or `reply`: only a `says` turn may have empty words and no asker, and a `reply`
-    carries no answer."""
+    is `asked`, `says`, `reply` or `helper`: only a `says` turn may have empty words and no asker, a `reply`
+    carries no answer and a `helper` turn (an AI helper's question) has its name in `by` and no answer."""
     if not isinstance(turn, dict):
         raise TalkRecordError("the turn is not a set of fields, so it was not recorded")
     turn_kind = turn.get("kind", "asked") if kind is None else kind
@@ -150,7 +163,7 @@ def fields_of(turn: dict, kind: str | None = None) -> dict:
     at = turn.get("at")
     if not isinstance(at, str) or not _AT.fullmatch(at):
         raise TalkRecordError("the time asked is not written YYYY-MM-DDTHH:MM:SSZ, so the turn was not recorded")
-    by = _text(turn.get("by", ""), "name of who asked", BY_MAX, required=turn_kind != "says")
+    by = _text(turn.get("by", ""), "name of who asked", BY_MAX, required=turn_kind not in ("says", "helper"))
     asked = _text(turn.get("asked", ""), "question", 10 ** 6, required=turn_kind != "says")
     if len(asked) > ASKED_MAX:   # a pasted chat is kept in part: its first words, cut at a word
         asked = _shorten(asked, len(asked) - ASKED_MAX)
@@ -174,8 +187,8 @@ def fields_of(turn: dict, kind: str | None = None) -> dict:
             raise TalkRecordError(f"{item!r} is not the id of an item, so the turn was not recorded")
         triples.append([kind, item, _text(r.get("line"), "line the answer rests on", LINE_MAX)])
     sentences = turn.get("sentences")
-    if turn_kind == "reply" and (answered or sentences):
-        raise TalkRecordError("a reply carries no answer, so the turn was not recorded")
+    if turn_kind in ("reply", "helper") and (answered or sentences):
+        raise TalkRecordError(f"a {turn_kind} carries no answer, so the turn was not recorded")
     if not isinstance(sentences, list):
         raise TalkRecordError("the answer's sentences are not a list, so the turn was not recorded")
     if not answered and sentences:
@@ -257,14 +270,15 @@ def _message_kinds_allow(kinds) -> bool:
 
 
 def _slip_allows(slip, kinds, lines=None) -> bool:
-    """Whether the slip holds every one of `lines` (default `SLIP_LINES`). False, never an error, when the
+    """Whether the slip holds every one of `lines` (default `SLIP_LINES` without `NEWER_LINES`, which only
+    `may_link` and `may_ask_team` ask for). False, never an error, when the
     slip is missing or a line names a kind or link the kinds in force lack."""
     if slip is None:
         return False
     from . import slips
     held = {g.line() for g in slip.grants}
     try:
-        return all(slips.parse_grant(line, kinds).line() in held for line in (SLIP_LINES if lines is None else lines))
+        return all(slips.parse_grant(line, kinds).line() in held for line in (SLIP_LINES[:-len(NEWER_LINES)] if lines is None else lines))
     except (slips.SlipError, ValueError):
         return False
 
@@ -423,15 +437,19 @@ _TURNS = ("MATCH (t:TalkTurn) OPTIONAL MATCH (p:Person)-[:ASKED]->(t) "
           "t.kind AS kind, p.name AS asked_by ORDER BY t.at, t.id")
 _FOR = "MATCH (t:TalkTurn)-[:FOR]->(p:Person) RETURN t.id AS turn, p.name AS name ORDER BY p.name"
 _MENTIONS = "MATCH (t:TalkTurn)-[:MENTIONS]->(c:Choice) RETURN t.id AS turn, c.id AS part ORDER BY c.id"
+BECAME_QUERY = "MATCH (t:TalkTurn)-[:BECAME]->(v:Version) RETURN t.id AS turn, v.id AS version ORDER BY v.id"
+DECIDED_IN_QUERY = "MATCH (d:Decided)-[:DECIDED_IN]->(t:TalkTurn) RETURN d.id AS decided, t.id AS turn ORDER BY d.id"
 
 
-def read_turns(data, limit: int = 50) -> tuple[list[dict], str]:
+def read_turns(data, limit: int = 50, helpers: bool = False) -> tuple[list[dict], str]:
     """(the newest `limit` talk turns in the graph, oldest first; a coverage line). Each turn is the turn dict
     with `id`, `asked_by` (the name of the Person linked by `ASKED`, or "" when there is none), `kind` (a
     missing one reads as `asked`), `for` (the names of the people it is for, sorted; `[]` for everyone) and
-    `mentions` (the ids of the parts it mentions, sorted). Read through
+    `mentions` (the ids of the parts it mentions, sorted) and `became` (the ids of the versions it led to by `BECAME`,
+    sorted; `[]` when this copy's kinds lack the link). Read through
     `data`'s own read-only connection (`PageData._read`), never a new one. A copy whose kinds have no TalkTurn
-    gives no turns and a coverage line that says so."""
+    gives no turns and a coverage line that says so. A `helper` turn (an AI helper's question) is left out unless
+    `helpers` is true."""
     from . import research
     if not _kinds_allow(research._kinds_in_force(Path(data.root))):
         return [], "this copy's kinds have no talk turns, so none were read"
@@ -441,13 +459,20 @@ def read_turns(data, limit: int = 50) -> tuple[list[dict], str]:
         for_of.setdefault(r["turn"], []).append(_str(r["name"]))
     for r in data._read(lambda: data._rows(_MENTIONS)):
         mentions_of.setdefault(r["turn"], []).append(_str(r["part"]))
+    became_of = {}
+    if _link_kinds_allow(research._kinds_in_force(Path(data.root))):
+        for r in data._read(lambda: data._rows(BECAME_QUERY)):
+            became_of.setdefault(r["turn"], []).append(_str(r["version"]))
     turns = []
     for row in rows:
         turn = parse_fields(row)
+        if turn["kind"] == "helper" and not helpers:
+            continue
         turn["id"] = _str(row.get("id"))
         turn["asked_by"] = _str(row.get("asked_by"))
         turn["for"] = for_of.get(turn["id"], [])
         turn["mentions"] = mentions_of.get(turn["id"], [])
+        turn["became"] = became_of.get(turn["id"], [])
         turns.append(turn)
     turns.sort(key=lambda t: (t["at"], t["id"]))
     shown = turns[-limit:] if limit > 0 else []
@@ -639,3 +664,132 @@ def messages_sent(data) -> list:
     return [{"id": _str(r["id"]), "at": _str(r.get("at")), "by": _str(r.get("by")), "words": _str(r.get("words")),
              "agent": _str(r.get("agent")), "agent_name": _str(r.get("agent_name")), "turn": _str(r.get("turn")),
              "heard_at": heard.get(r["id"]), "said_back": said.get(r["id"])} for r in rows]
+
+
+# ---- the links from a turn to what it led to ----------------------------------------------------
+
+def _link_kinds_allow(kinds) -> bool:
+    return (KIND in kinds.fields and ("Decided" in kinds.fields)
+            and ((KIND, "Version") in kinds.links.get("BECAME", ()))
+            and (("Decided", KIND) in kinds.links.get("DECIDED_IN", ())))
+
+
+def may_link(copy_dir) -> tuple[bool, str]:
+    """Whether this copy's kinds and the laptop's helper slip allow `BECAME` and `DECIDED_IN`: (True, "") or
+    (False, the plain reason)."""
+    from . import research
+    copy = Path(copy_dir)
+    kinds = research._kinds_in_force(copy)
+    if not _link_kinds_allow(kinds):
+        return False, NO_LINK_KINDS
+    helper = _helper_name(copy)
+    if helper is None:
+        return False, NOT_UP
+    from .copy import Copy, load_slipbook
+    try:
+        book, _ = load_slipbook(Copy.open(copy))
+    except Exception:
+        return False, NO_LINK_SLIP
+    if not _slip_allows(book.current(helper), kinds, LINK_LINES):
+        return False, NO_LINK_SLIP
+    return True, ""
+
+
+def record_link(copy_dir, link: str, from_id: str, to_id: str) -> bool:
+    """Write `BECAME` (a turn to a Version) or `DECIDED_IN` (a Decided to a turn) through the running gatekeeper
+    as the laptop's helper. Both items must be in the graph with the right kinds. Returns True when the link
+    is there now (made, or already there). Raises TalkRecordError with one plain line when it could not be
+    written; writing again adds nothing."""
+    from . import research
+    copy = Path(copy_dir)
+    wants = {"BECAME": (KIND, "Version"), "DECIDED_IN": ("Decided", KIND)}
+    if link not in wants:
+        raise TalkRecordError(f"{link} is not a link a talk turn writes")
+    for value in (from_id, to_id):
+        if not isinstance(value, str) or not ITEM_ID.fullmatch(value):
+            raise TalkRecordError("an id is not a valid id, so the link was not recorded")
+    ok, why = may_link(copy)
+    if not ok:
+        raise TalkRecordError(why)
+    try:
+        found = research.read_items(copy, [from_id, to_id])
+    except research.ResearchError as e:
+        raise TalkRecordError(str(e)) from None
+    if found.get(from_id, ("",))[0] != wants[link][0] or found.get(to_id, ("",))[0] != wants[link][1]:
+        return False
+    try:
+        research._run(_Gate(copy), [research._link_step(link, from_id, to_id)], False, "link")
+    except research.ResearchError as e:
+        raise TalkRecordError(str(e)) from None
+    return True
+
+
+# ---- an AI helper's question to the team --------------------------------------------------------
+
+def may_ask_team(copy_dir) -> tuple[bool, str]:
+    """Whether this copy's kinds and the laptop's helper slip allow an AI helper's question to the team: (True,
+    "") or (False, the plain reason). `ASKED_TEAM` is a link of its own, never `ASKED`."""
+    from . import research
+    copy = Path(copy_dir)
+    kinds = research._kinds_in_force(copy)
+    if not (_kinds_allow(kinds) and ("Agent", KIND) in kinds.links.get("ASKED_TEAM", ())):
+        return False, NO_ASK_KINDS
+    helper = _helper_name(copy)
+    if helper is None:
+        return False, NOT_UP
+    from .copy import Copy, load_slipbook
+    try:
+        book, _ = load_slipbook(Copy.open(copy))
+    except Exception:
+        return False, NO_ASK_SLIP
+    slip = book.current(helper)
+    if not (_slip_allows(slip, kinds) and _slip_allows(slip, kinds, (ASKED_TEAM_LINE,))):
+        return False, NO_ASK_SLIP
+    return True, ""
+
+
+def record_helper_question(copy_dir, agent_id: str, words: str, session: str | None = None) -> str:
+    """An AI helper asks the team: record a `TalkTurn` of kind `helper` (`asked` = the words, cleaned and cut as a
+    person's question is; `by` = the agent's name; `at` now, UTC; no answer) and `ASKED_TEAM` from the Agent to
+    it, through the running gatekeeper as the laptop's helper. Returns the new turn's id; raises TalkRecordError
+    with one plain line, writing nothing, when the agent is not in the graph or the kinds or the slip lack the
+    link. `session` is the caller's own label for the call and is not recorded. Answering is not done here."""
+    from datetime import datetime, timezone
+    from . import research
+    copy = Path(copy_dir)
+    if not isinstance(agent_id, str) or not ITEM_ID.fullmatch(agent_id):
+        raise TalkRecordError("the agent's id is not a valid id, so the question was not recorded")
+    name = client.copy_name(copy)
+    if name is None:
+        raise TalkRecordError(f"{copy} is not a copy folder")
+    ok, why = may_ask_team(copy)
+    if not ok:
+        raise TalkRecordError(why)
+    try:
+        found = research.read_items(copy, [agent_id])
+    except research.ResearchError as e:
+        raise TalkRecordError(str(e)) from None
+    if found.get(agent_id, ("",))[0] != "Agent":
+        raise TalkRecordError(f"{agent_id} is not an AI helper in the plan, so the question was not recorded")
+    turn = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "by": found[agent_id][1][:BY_MAX],
+            "asked": words, "answered": False, "sentences": [], "rests_on": [], "drafted": "", "version": ""}
+    try:
+        fields = fields_of(turn, "helper")
+    except TalkRecordError as e:
+        raise TalkRecordError(str(e).replace("the turn was not recorded", "the question was not recorded")) from None
+    ctx = _Gate(copy)
+    try:
+        answer = ctx.gate.call({"op": "ping"})
+    except hooks.Abandon:
+        raise TalkRecordError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
+    if ctx.gate.down or answer is None or not answer.get("ok"):
+        raise TalkRecordError(NOT_UP)
+    tid = turn_id(name)
+    sent = {k: v for k, v in fields.items() if k != "at"}
+    steps = [("turn", {"action": "add_item", "kind": KIND, "item_id": tid, "fields": sent}),
+             research._link_step("ASKED_TEAM", agent_id, tid)]
+    try:
+        research._run(ctx, steps, True, "question")
+    except research.ResearchError as e:
+        raise TalkRecordError(str(e)) from None
+    return tid

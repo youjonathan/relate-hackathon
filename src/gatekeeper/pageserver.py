@@ -257,6 +257,7 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return
         w: AppWrites = self.server.writes
+        turn = self._talk_turn(name, body)   # the talk turn a change or question was drafted from, when it says so
         calls = {"make": lambda: w.make_draft(body), "admission": lambda: w.admission(body),
                  "suggest": lambda: w.make_suggestion(body),
                  "demo_draft": lambda: w.make_demo_draft(body), "demo_run": lambda: w.make_demo_run(body),
@@ -276,7 +277,25 @@ class Handler(BaseHTTPRequestHandler):
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
-        self._answer(calls[name])
+        ask = calls[name]
+        if turn:
+            ask = lambda ask=ask: self._noting(turn, ask())
+        self._answer(ask)
+
+    @staticmethod
+    def _talk_turn(name, body) -> str:
+        """The optional `talk_turn` field of a change draft or a question draft, taken out of `body` (the draft
+        routes refuse unknown fields) and kept only while the talk switch is on and it is a turn id."""
+        if name not in ("make", "question_draft") or not isinstance(body, dict) or "talk_turn" not in body:
+            return ""
+        turn = body.pop("talk_turn")
+        return turn if talk_on() and isinstance(turn, str) else ""
+
+    def _noting(self, turn: str, answer):
+        code, out = answer
+        if code == 201 and isinstance(out, dict) and isinstance(out.get("id"), str):
+            self.server.talk.note_version(turn, out["id"])
+        return code, out
 
     def do_GET(self):
         if not self._gate():

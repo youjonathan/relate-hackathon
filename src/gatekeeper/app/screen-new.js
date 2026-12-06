@@ -221,6 +221,8 @@
     if (needs.length) out.needs = needs;
     var based = basedIds();
     if (based.length) out.based_on = based;
+    var tk = (S.sg && S.sg.data) || (S.pl && S.pl.data);   // a change Talk drafted: the turn's id goes with the draft, so the record ties them
+    if (tk && tk.kind === 'talk' && typeof tk.turn === 'string' && tk.turn) out.talk_turn = tk.turn;
     var product = S.product != null ? S.product : (m.ver && m.ver.product) || '';
     if (nonEmpty(product)) out.product = product.trim();
     return out;

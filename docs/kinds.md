@@ -199,6 +199,8 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | ASKED_IN | Message | TalkTurn | the talk turn the message was offered in (made only when that turn is in the graph) |
 | FOR | TalkTurn | Person | a person the turn is for; a turn with no `FOR` link is for everyone |
 | MENTIONS | TalkTurn | Choice | a live part of the plan the turn's question or answer names |
+| BECAME | TalkTurn | Version | the change a person confirmed from what the turn drafted (a helper's link, written by the laptop that recorded the turn; the name is also the signed link from Pick to Choice) |
+| DECIDED_IN | Decided | TalkTurn | the turn whose answer the talk box wrote a "Decided by All-Nighter" line for |
 | HANDS | Handout | Choice | the part the handout gives to a laptop |
 | REPLACES | Handout | Handout | the newer handout of a part replaces the earlier one it overrules or follows |
 | ASKS | Version | Question | the change that asked the question (signed) |

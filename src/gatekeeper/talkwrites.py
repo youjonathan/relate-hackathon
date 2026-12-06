@@ -117,12 +117,14 @@ class TalkWrites:
                 "decided_problem": str(rec.get("decided_problem") or "") if rec.get("status") == "ready" else "",
                 "kind": rec.get("kind", "asked"), "for": rec.get("for", []),
                 "version": rec.get("version", ""), "shared": shared, "shared_reason": reason,
-                "mine": rec.get("by") == self.person}
+                "mine": rec.get("by") == self.person,
+                "became": sorted(set(rec.get("became") or []))}
 
     def _graph_turn(self, t: dict, sent: dict | None = None) -> dict:
         rec = {"id": t["id"], "at": t["at"], "by": t["by"], "asked": t["asked"], "status": "ready",
                "answered": t["answered"], "sentences": t["sentences"], "rests_on": t["rests_on"],
-               "drafted": t["drafted"], "version": t["version"], "kind": t["kind"], "for": t["for"]}
+               "drafted": t["drafted"], "version": t["version"], "kind": t["kind"], "for": t["for"],
+               "became": t.get("became", [])}
         return self._shown(rec, True, "", sent)
 
     def _sent_by_turn(self) -> dict:
@@ -144,7 +146,8 @@ class TalkWrites:
             ids.add(t["id"])
             # this laptop's own file says what the turn is and who it is for; a read of the graph a moment behind
             # the record must not show a half-linked turn
-            out.append(self._shown({"kind": t["kind"], "for": t["for"], **own}, True, "", sent.get(t["id"]))
+            out.append(self._shown({"kind": t["kind"], "for": t["for"], **own,
+                                "became": [*t.get("became", []), *(own.get("became") or [])]}, True, "", sent.get(t["id"]))
                        if own else self._graph_turn(t, sent.get(t["id"])))
         kept = 0
         for rec in mine.values():
@@ -347,12 +350,49 @@ class TalkWrites:
             talkrecords.record_turn(self.root, rec["id"], turn, rec["by"], kind="asked", for_people=for_people,
                                     mentions=mentioned)
             done["shared"] = True
+            self._link_decided(rec["id"], done["decided"])
         except talkrecords.TalkRecordError as e:
             done["shared_reason"] = str(e)
         except Exception as e:
             print(f"talk turn {rec['id']} could not be recorded: {type(e).__name__}", flush=True)
             done["shared_reason"] = "The turn could not be recorded."
         return done
+
+    def _link_decided(self, turn_id: str, decided_: dict | None) -> None:
+        """`DECIDED_IN` from the line the talk box just decided to this turn. The line's id is worked out from the
+        agent and the cleaned words (`hooks.decided_item_id`), the same way `decided.record` works it out, so it is
+        found without reading `decided.py`'s return. Nothing is said when the kinds or slip lack the link."""
+        if not decided_ or not talkrecords.may_link(self.root)[0]:
+            return
+        try:
+            name = client.copy_name(self.root)
+            chose, why, over = decided.clean_texts(decided_["chose"], decided_["why"], "")
+            did = hooks.decided_item_id(name, f"agent-{name}-talkbox", decided.CHOICE, chose, why, over)
+            talkrecords.record_link(self.root, "DECIDED_IN", did, turn_id)
+        except Exception as e:   # a missing link never fails the turn
+            print(f"talk turn {turn_id}: DECIDED_IN not written ({type(e).__name__})", flush=True)
+
+    def note_version(self, turn_id, version) -> None:
+        """Keep `version` (the id of a draft made from this turn's drafted change or question) in the turn's file
+        under `became` (a list, this laptop only); the background check writes `BECAME` once that version is in the graph. Nothing is
+        kept for a turn that is not this laptop's own file."""
+        if not isinstance(version, str) or not talkrecords.ITEM_ID.fullmatch(version):
+            return
+        try:
+            path = self._path(turn_id)
+        except WriteError:
+            return
+        with self._lock:
+            rec = self._read(path, turn_id in self._busy) if path.is_file() else None
+            if rec is None or rec.get("status") != "ready":
+                return
+            kept = list(rec.get("became") or [])
+            if version in kept:
+                return
+            try:
+                self._save({**rec, "became": [*kept, version]})
+            except OSError:
+                print(f"talk turn {turn_id}: the draft's version could not be kept", flush=True)
 
     def _idea_id(self) -> str:
         """The id of the idea whose current version the plan is now ("" when there is none or no id)."""
