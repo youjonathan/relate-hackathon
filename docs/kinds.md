@@ -181,7 +181,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | SUPERSEDES | Judgment | Judgment | the new judgment replaces an earlier one of the same line (signed) |
 | RECORDED_BY | Judgment | Person | the person who signed the judgment (signed) |
 | RECORDED_BY | Overturn | Person | the person who signed the overturn (signed) |
-| OVERTURNS | Overturn | SaidBack | the said-back line the person overturns (signed); the pair to Decided comes with the listeners build's kind |
+| OVERTURNS | Overturn | SaidBack, Decided | the said-back line or the logged choice the person overturns (signed) |
 
 Work hangs under a part by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
 

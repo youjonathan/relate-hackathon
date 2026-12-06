@@ -52,7 +52,7 @@ def overturn(world, up, target, words=WORDS, n=1):
     text = event.build_overturn(MAYA, "laptop", f"overturn-laptop-t{n}", target, words)
     got = up.call({"op": "person_statement", "person": MAYA, "statement": text,
                    "assertion": world.sign(text), "credential": world.credential()})
-    assert got["ok"] and got["outcome"]["outcome"] == "accepted", got
+    assert got["ok"] and got["outcome"]["outcome"] == "accepted", got["outcome"].get("reason")
     return f"overturn-laptop-t{n}"
 
 
@@ -77,7 +77,7 @@ def test_an_overturn_is_told_once_at_the_next_step_as_facts(world, ups, kind):
     step(world, name="warm.py")  # the session's own records are made by now
     oid = overturn(world, up, target)
     before = everything(world)
-    text = step(world)
+    text = step(world, event_name="UserPromptSubmit")  # (a file edit would record its file)
     at = hooks.local_time(overturn_at(world, oid))
     what = "a choice you logged" if kind == "decided" else "a line you said back"
     assert f"Maya overturned {what} at {at}." in text
