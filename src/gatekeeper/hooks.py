@@ -53,7 +53,7 @@ CODEX_STATE_DIR = Path(".codex") / "relate-hooks"
 CODEX_SETTINGS = Path(".codex") / "hooks.json"
 CODEX_EXCLUDES = ("/.codex/hooks.json", "/.codex/relate-hooks/")
 CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
-BASE_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments installed with every switch off (Codex adds `Stop`)
+BASE_EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments installed with every switch off (with `SessionEnd`, and Codex's `Stop`)
 PATCH_TOOLS = ("apply_patch", "Edit", "Write")  # the names Codex's file edits may arrive under
 PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to):[ \t]*(.+?)[ \t]*$", re.M)
 SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
@@ -117,12 +117,12 @@ def __getattr__(name):
 
 
 def events_for(copy_dir, codex: bool = False) -> tuple[str, ...]:
-    """The moments installed for this copy now: main's with every switch off. `wake` adds the session's end (both programs)
-    and, for Claude Code, `Stop`; `sayback_ask` adds Claude Code's `Stop` (its ask comes at a turn's end)."""
+    """The moments installed for this copy now: `SessionEnd` always (both programs; a session's end is recorded whatever the
+    switches say), then main's. `wake` adds Claude Code's `Stop`; `sayback_ask` adds it too (its ask comes at a turn's end)."""
     wake = switches.is_on(SWITCH_WAKE, copy_dir)
     full = CODEX_EVENTS if codex else EVENTS
     return tuple(e for e in full if e in BASE_EVENTS or (e == "Stop" and (codex or wake or switches.is_on(SWITCH_ASK, copy_dir)))
-                 or (e == "SessionEnd" and wake))
+                 or e == "SessionEnd")
 
 
 def kinds_allow_say_back(kinds) -> bool:
@@ -2743,9 +2743,7 @@ def handle(run: Run) -> dict | None:
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
-    if ev == "SessionEnd":  # nothing but the end record, and never any output; with the `wake` switch off, nothing at all
-        if not switches.is_on(SWITCH_WAKE, run.copy):
-            return None
+    if ev == "SessionEnd":  # nothing but the end record, and never any output; in every mode and whatever the switches say
         with contextlib.suppress(Abandon):
             run.end_session()
         return None
@@ -2793,9 +2791,11 @@ def handle(run: Run) -> dict | None:
 def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
     """What the waiter reads of the session (Claude Code only; kept in the session's state, where the hook is
     already running, so no process is added): busy from a prompt or a tool call until its `Stop`, the end of its
-    session start (`start_done`) and the end of the session (`ended_at`). With the `wake` switch off nothing is
-    written: the hooks do what they did before the switch."""
+    session start (`start_done`) and the end of the session (`ended_at`). With the `wake` switch off only a Codex
+    session's `mode` is written (in the save the run makes anyway), so a wake turned on later skips a `record` session."""
     if not switches.is_on(SWITCH_WAKE, run.copy):
+        if run.codex and not run.inner:
+            st.data["mode"] = run.mode
         return
     if before:
         st.data["wake_hooks"] = WAKE_HOOKS  # which hooks made this state: the wake reads marks only from hooks that write them

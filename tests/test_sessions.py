@@ -40,12 +40,6 @@ def no_messaging_variables(monkeypatch):
         monkeypatch.delitem(ENV, name, raising=False)
 
 
-@pytest.fixture
-def ending_on(monkeypatch):
-    """The `wake` switch on in the hooks' environment: a `SessionEnd` records the end only then."""
-    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")
-
-
 def own(session=SESSION, host=None, sock=None, pid="4242", attended="1"):
     """The environment of a Claude Code session's own hook: its session id, whether a person is attending,
     its process id, and (when given) the desktop app's session id and the messaging socket."""
@@ -242,7 +236,7 @@ def test_older_kinds_behave_as_before(tmp_path, monkeypatch, ups):
 
 # ---- the end ----------------------------------------------------------------------------------
 
-def test_session_end_adds_an_ended_item_and_nothing_else(world, ups, ending_on):
+def test_session_end_adds_an_ended_item_and_nothing_else(world, ups):
     up = begin(world, ups)
     before = rows(world, "MATCH (n) RETURN count(n) AS n")[0]["n"]
     out, code, err = hook(world, "SessionEnd", extra={"reason": "prompt_input_exit"})
@@ -256,7 +250,20 @@ def test_session_end_adds_an_ended_item_and_nothing_else(world, ups, ending_on):
     up.stop()
 
 
-def test_codex_session_end_adds_an_ended_item(world, ups, ending_on):
+def test_with_every_switch_off_a_closed_session_is_recorded_as_ended_and_is_no_longer_listed_running(world, ups, monkeypatch):
+    monkeypatch.delitem(ENV, "RELATE_SWITCHES_ON", raising=False)  # the switches are off for the hooks and for `up`
+    up = begin(world, ups)
+    assert chook(world, "SessionStart", extra={"source": "startup"})[1] == 0
+    assert read(world).stdout.startswith("2 sessions running in laptop:")
+    assert hook(world, "SessionEnd", extra={"reason": "prompt_input_exit"})[1] == 0
+    assert chook(world, "SessionEnd")[1] == 0
+    assert sorted(e["agent"] for e in ended_of(world)) == sorted([agent(), hooks.agent_item_id("laptop", CS)])
+    done = read(world)
+    assert done.stdout.startswith("0 sessions running in laptop:"), done.stdout
+    up.stop()
+
+
+def test_codex_session_end_adds_an_ended_item(world, ups):
     up = start(world, ups)
     sign(world, up, first())
     assert chook(world, "SessionStart", extra={"source": "startup"})[1] == 0
@@ -266,7 +273,7 @@ def test_codex_session_end_adds_an_ended_item(world, ups, ending_on):
     up.stop()
 
 
-def test_session_end_with_the_gatekeeper_down_is_noted_and_taken_in_later(world, ups, ending_on):
+def test_session_end_with_the_gatekeeper_down_is_noted_and_taken_in_later(world, ups):
     up = begin(world, ups)
     assert up.stop() == 0
     out, code, err = hook(world, "SessionEnd", extra={})
@@ -345,7 +352,7 @@ def three_sessions(world, ups, tmp_socket):
     return up
 
 
-def test_the_read_lists_running_sessions_with_their_task_and_what_they_have_not_heard(world, ups, tmp_path, ending_on):
+def test_the_read_lists_running_sessions_with_their_task_and_what_they_have_not_heard(world, ups, tmp_path):
     sock = tmp_path / "4242.sock"
     sock.write_text("")
     up = three_sessions(world, ups, sock)

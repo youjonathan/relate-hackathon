@@ -534,10 +534,10 @@ def test_a_run_switched_on_for_up_alone_reaches_the_codex_hooks_and_a_record_mod
     up.stop()
 
 
-def test_a_session_whose_hooks_ran_with_the_switch_off_is_left_alone_but_an_older_hook_is_woken(world, ups, fake, monkeypatch):
+def test_a_state_with_the_version_mark_but_no_mode_or_moment_is_left_alone_but_an_older_hook_is_woken(world, ups, fake, monkeypatch):
     wake_on(monkeypatch, UNKNOWN_WAIT=1.0)
     up = begun(world, ups)
-    edit_state(world, lambda d: (d.pop("mode"), d.pop("moment")))  # these hooks ran, and left no marks (the switch was off for them)
+    edit_state(world, lambda d: (d.pop("mode"), d.pop("moment")))  # the version mark with no mode or moment: not a state these hooks leave
     sign(world, up, second())
     quiet(up)
     time.sleep(1.5)
@@ -546,6 +546,35 @@ def test_a_session_whose_hooks_ran_with_the_switch_off_is_left_alone_but_an_olde
     edit_state(world, lambda d: d.pop("wake_hooks"))  # no version mark: an older hook that writes no marks at all
     quiet(up)
     calls_after(fake, 1, "a call for the older hook after the unknown-moment wait")
+    up.stop()
+
+
+def test_a_codex_session_that_closed_with_the_switch_off_is_not_queued_when_wake_is_turned_on_later(world, ups, fake, monkeypatch):
+    up = begun(world, ups)  # the switch is off for `up` and for the hooks
+    assert chook(world, "SessionEnd")[1] == 0
+    up.stop()
+    wake_on(monkeypatch, UNKNOWN_WAIT=0.2)
+    up = start(world, ups)  # `wake` on now
+    sign(world, up, second())
+    quiet(up)
+    quiet(up)
+    assert fake.all() == []  # the record was made, but its thread is closed: nothing is queued to it
+    up.stop()
+
+
+def test_hooks_that_ran_in_record_mode_with_the_switch_off_leave_a_mode_that_a_later_wake_skips(world, ups, fake, monkeypatch):
+    up = start(world, ups)  # the switch is off for `up` and for the hooks
+    sign(world, up, first())
+    assert chook(world, "SessionStart", "record", CS, extra={"source": "startup"})[1] == 0
+    state = json.loads(state_file(world).read_text())
+    assert state["mode"] == "record" and "moment" not in state and "wake_hooks" not in state
+    sign(world, up, second())
+    wake_on(monkeypatch)  # now `wake` is on
+    waker = codexwake.Waker(world.laptop)
+    c = {"agent": hooks.agent_item_id("laptop", CS), "versions": ["version-laptop-v2"], "overturns": []}
+    assert waker._look(c, codexwake.session_state(project(world)[0], CS)) == ("skip", [])
+    state["mode"] = "tell"  # (the same state with a mode that tells is not skipped)
+    assert waker._look(c, state)[0] != "skip"
     up.stop()
 
 

@@ -181,7 +181,7 @@ class Waker:
         if data is not None and data.get("mode") == "record":
             return "skip", []  # the hook tells nothing in record mode: a wake would be an empty turn
         if data is not None and data.get("wake_hooks") and not (data.get("mode") and isinstance(data.get("moment"), dict)):
-            return "skip", []  # these hooks ran and left no mode or moment (the switch was off for them): nothing is known, and the older-hook wait is only for hooks that never write them
+            return "skip", []  # a state with the version mark but no mode or moment (hooks write both together with `wake` on, so this is not one they leave): nothing is known, and the older-hook wait is only for hooks that never write the mark
         new = [k for k in (f"{c['agent']}|{k}" for k in keys_of(c, data)) if k not in self.woken]
         if not new:
             return "skip", []
