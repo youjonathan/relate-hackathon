@@ -4,8 +4,10 @@
 and the things of the same kind (two database libraries) each side made. `same_kind` is every such pair
 across the team, which the card in the queue reads. Each read is a few named Cypher queries run on any
 connection `sorting.run` takes; nothing is locked and nothing is written. A store whose kinds have no
-Dependency yet answers the same as one where nothing was added.
+Dependency yet answers the same as one where nothing was added; every other read error is raised.
 """
+
+import fnmatch
 
 from . import alreadybuilt
 from .sorting import NOT_CREW, run
@@ -28,14 +30,47 @@ CREATED = ("MATCH (w:Work)-[:CREATED]->(f:File) "
 CHANGED = ("MATCH (w:Work)-[:CHANGED]->(f:File) "
            "RETURN w.id AS work, f.id AS thing, f.path AS name ORDER BY work, thing")
 
+# the reads that only a store whose kinds hold Dependency, ADDED and CREATED can answer
+KIND_READS = (ADDED, CREATED)
+HEALTHY = "MATCH (a:Agent) RETURN a.id AS id LIMIT 1"
+
+# lock files: never "a file both changed", never a created file told as shared
+LOCK_FILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock",
+              "poetry.lock", "uv.lock", "Pipfile.lock", "pdm.lock", "Cargo.lock", "go.sum")
+
+# things that go together are one thing, never a pair: a name's family (decision: two things pair only across families)
+FAMILY_GROUPS = (("npm:prisma", "npm:@prisma/client"), ("npm:chart.js", "npm:react-chartjs-2"),
+                 ("npm:next-auth", "npm:@auth/core"))
+FAMILY_PREFIXES = ("npm:passport", "npm:@clerk/", "npm:@auth0/", "npm:supertokens-", "npm:@kinde-oss/", "npm:@nivo/",
+                   "npm:d3")
+# database libraries have a role; two of them pair only within one role
+DRIVERS = ("pypi:psycopg", "pypi:psycopg2", "pypi:psycopg2-binary", "pypi:asyncpg", "pypi:pymysql", "pypi:mysqlclient",
+           "pypi:mysql-connector-python", "pypi:aiosqlite", "pypi:pymongo", "pypi:motor", "npm:pg", "npm:mysql2",
+           "npm:mysql", "npm:better-sqlite3", "npm:sqlite3", "npm:sqlite", "npm:mongodb", "npm:@libsql/client",
+           "npm:@neondatabase/serverless", "pypi:neo4j", "npm:neo4j-driver")
+CACHES = ("pypi:redis", "npm:redis", "npm:ioredis")
+
 QUERIES = {"agent_works": AGENT_WORKS, "added": ADDED, "created": CREATED, "changed": CHANGED}
 
 
 def _rows(conn, statement: str) -> list[dict]:
+    """The rows of one read. Only a store whose kinds lack Dependency answers a read of what was added or
+    created with nothing (the store still answers a read of its Agents); any other error is raised."""
     try:
         return run(conn, statement)
-    except Exception:  # a store made before the kinds were added has no such label or link
-        return []
+    except Exception:
+        if statement in KIND_READS:
+            try:
+                run(conn, HEALTHY)
+            except Exception:
+                raise
+            else:
+                return []
+        raise
+
+
+def is_lock_file(path) -> bool:
+    return str(path or "").replace("\\", "/").rsplit("/", 1)[-1] in LOCK_FILES
 
 
 class Team:
@@ -60,6 +95,14 @@ class Team:
         session's), the one with the shortest name, then the smallest id."""
         agents = self.works.get(work_id, {}).get("agents") or ()
         return min(agents, key=lambda a: (len(self.agents[a]["name"] or ""), a), default=None)
+
+    def person_of(self, work_id: str) -> set[str]:
+        """The people the Agents that took this Work work for (none for an Agent with no person)."""
+        return {self.agents[a]["person"] for a in self.works.get(work_id, {}).get("agents", ()) if self.agents[a]["person"]}
+
+    def same_person_and_part(self, w1: str, w2: str) -> bool:
+        """Whether two pieces of work are of one person and serve a part in common."""
+        return bool(self.person_of(w1) & self.person_of(w2) and set(self.works[w1]["parts"]) & set(self.works[w2]["parts"]))
 
     def parts_of(self, work_ids) -> tuple[list[str], list[str]]:
         """(part ids, part titles) of the given Work, each part once, in id order."""
@@ -114,21 +157,52 @@ def _by_work_and_category(team: Team) -> dict:
             continue
         group = out.setdefault((t["work"], t["category"]), [])
         row = {"thing": t["thing"], "name": t["name"], "kind": t["kind"]}
-        if row not in group:
-            group.append(row)
+        if row not in [{k: g[k] for k in row} for g in group]:
+            group.append({**row, "manager": t["manager"], "category": t["category"]})
     for group in out.values():
         group.sort(key=lambda r: r["thing"])
     return out
 
 
+def family(thing: dict) -> str:
+    """What a library is one thing with: `prisma` and `@prisma/client` are one family, `passport` and
+    `passport-local` are one, and every other name is its own."""
+    full = f"{thing.get('manager')}:{thing['name']}".lower()
+    for group in FAMILY_GROUPS:
+        if full in group:
+            return group[0]
+    for prefix in FAMILY_PREFIXES:
+        if full.startswith(prefix) and (prefix.endswith(("/", "-")) or full == prefix or full.startswith(prefix + "-")):
+            return prefix
+    return full
+
+
+def role(thing: dict) -> str:
+    """A database library's role: `driver`, `cache` or `library`."""
+    full = f"{thing.get('manager')}:{thing['name']}".lower()
+    return "driver" if full in DRIVERS else "cache" if full in CACHES else "library"
+
+
+def pairs_with(x: dict, y: dict) -> bool:
+    """Whether two things of one category are two different things: a library with a library (of another
+    family, and for the database of the same role) or a file with a file (another file)."""
+    if x["kind"] != y["kind"] or x["thing"] == y["thing"]:
+        return False
+    if x["kind"] == "file":
+        return True
+    if family(x) == family(y):
+        return False
+    return x["category"] != "database" or role(x) == role(y)
+
+
 def _differ(mine: list, theirs: list) -> bool:
-    """Whether some thing on one side is not the same item as some thing on the other."""
-    return any(x["thing"] != y["thing"] for x in mine for y in theirs)
+    """Whether some thing on one side pairs with some thing on the other."""
+    return any(pairs_with(x, y) for x in mine for y in theirs)
 
 
 def _side(team: Team, work: str, things: list, with_agent: bool = True, with_ids: bool = False) -> dict:
     ids, titles = team.parts_of([work])
-    side = {"work": work, "things": things, "parts": titles}
+    side = {"work": work, "things": [{k: t[k] for k in ("thing", "name", "kind")} for t in things], "parts": titles}
     if with_ids:   # the queue's card filters by part id
         side["part_ids"] = ids
     if with_agent:
@@ -143,9 +217,12 @@ def facts_for(conn, agent_id: str) -> dict:
     mine_works = set(team.agents.get(agent_id, {}).get("works", ()))
     mine_agents = {agent_id} | {a for w in mine_works for a in team.works[w]["agents"]}
     my_part_ids, _ = team.parts_of(mine_works)
+    my_people = {team.agents[a]["person"] for a in mine_agents if a in team.agents and team.agents[a]["person"]}
 
     def other(work_id: str) -> bool:
-        return work_id not in mine_works and not (team.works[work_id]["agents"] & mine_agents)
+        if work_id in mine_works or team.works[work_id]["agents"] & mine_agents:
+            return False
+        return not (team.person_of(work_id) & my_people and set(team.works[work_id]["parts"]) & set(my_part_ids))
 
     dependencies: dict[str, dict] = {}
     for r in team.added:
@@ -162,7 +239,7 @@ def facts_for(conn, agent_id: str) -> dict:
 
     files: dict[str, dict] = {}
     for r in team.created:
-        if r["work"] not in team.works or not other(r["work"]):
+        if r["work"] not in team.works or not other(r["work"]) or is_lock_file(r["name"]):
             continue
         ids, titles = team.parts_of([r["work"]])
         why = alreadybuilt.shared_why(r["name"], bool(set(ids) & set(my_part_ids)))
@@ -180,7 +257,7 @@ def facts_for(conn, agent_id: str) -> dict:
     for r in team.changed:
         if r["thing"] not in mine_files or r["work"] not in team.works or not other(r["work"]):
             continue
-        if alreadybuilt.manifest_kind(r["name"]) is not None:
+        if alreadybuilt.manifest_kind(r["name"]) is not None or is_lock_file(r["name"]):
             continue
         who = team.who(r["work"])
         key = f"file:{r['thing']}:{who['agent']}"
@@ -218,7 +295,8 @@ def same_kind(conn) -> list[dict]:
     pairs: dict[str, dict] = {}
     for i, ((wx, cat), xs) in enumerate(grouped):
         for (wy, ycat), ys in grouped[i + 1:]:
-            if ycat != cat or wx == wy or team.works[wx]["agents"] & team.works[wy]["agents"] or not _differ(xs, ys):
+            if ycat != cat or wx == wy or team.works[wx]["agents"] & team.works[wy]["agents"] \
+                    or team.same_person_and_part(wx, wy) or not _differ(xs, ys):
                 continue
             (wa, ta), (wb, tb) = sorted(((wx, xs), (wy, ys)), key=lambda p: p[0])
             key = f"same:{cat}:{wa}|{wb}"

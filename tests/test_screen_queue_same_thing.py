@@ -28,9 +28,11 @@ def test_the_panel_shows_the_card_with_its_reason_and_its_two_buttons():
     assert "Open in New change" not in t and "Leave it" not in t and "sign" not in t.lower()
 
 
-def test_same_thing_make_a_change_goes_to_new_change_and_closes_the_panel():
-    out = run(steps=[ROW, {"click": {"attrs": {"data-q": "go", "data-go": "#/new"}}}])
+def test_same_thing_make_a_change_posts_opened_then_goes_to_new_change_and_closes_the_panel():
+    out = run(steps=[ROW, {"click": {"attrs": {"data-q": "go", "data-go": "#/new", "data-id": CARD["id"]}}}])
+    assert {"opened": CARD["id"]} in posted(out)
     assert out["steps"][-1]["hash"] == "#/new" and out["steps"][-1]["els"]["qp"] == ""
+    assert 'data-id="%s"' % CARD["id"] in out["steps"][0]["els"]["qp"]
 
 
 def test_not_the_same_posts_the_dismiss_and_the_card_goes():

@@ -245,7 +245,9 @@ def build(research: dict, answers_of, state: dict, person: str | None = None, sa
              *_same_thing_items(same_kind)]
     items = sorted((i for i in every if i["id"] not in state["settled"]), key=lambda i: (i["at"] or "", i["id"]))
     current = {i["id"] for i in items}
-    since = [i["id"] for i in items if state["seen_at"] and _newer(i["at"], state["seen_at"])]
+    # new since the last look: made after it, or (a "same thing" card) never asked of this person before
+    since = [i["id"] for i in items if state["seen_at"] and (_newer(i["at"], state["seen_at"])
+                                                            or (i["kind"] == "same-thing" and i["id"] not in state["asked"]))]
     reports = _newest_reports(research)
     newest = max(reports, key=lambda p: p[1].get("at") or "")[1]["id"] if reports else None
     dismissed = {k for k, v in state["settled"].items() if v == "dismissed"}
