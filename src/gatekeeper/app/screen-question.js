@@ -63,9 +63,14 @@
     for (var i = 0; i < l.length; i++) if (l[i].id === id) return true;
     return false;
   }
-  function partSelect(ctx, key, value) {
+  function isNested(ctx, id) {   // a part with a PART_OF link to another part; the plan's top-level parts have none
+    var g = ctx && ctx.graph, parts = (g && g.parts) || {};
+    return !!(g && (g.links || []).some(function (l) { return l && l.from === id && l.link === 'PART_OF' && parts[l.to]; }));
+  }
+  function partSelect(ctx, key, value, topOnly) {
     var h = '<select class="qu-in" data-jf="' + key + '"><option value=""' + (value === '' ? ' selected' : '') + '>the whole product</option>';
     liveParts(ctx).forEach(function (p) {
+      if (topOnly && isNested(ctx, p.id)) return;
       h += '<option value="' + esc(p.id) + '"' + (value === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     });
     return h + '</select>';
@@ -97,7 +102,7 @@
   function pickValues(q, pk, ctx) {
     var o = optionOf(q, pk.opt) || { title: '' };
     var t = ticked(q, pk);
-    var under = pk.underEd ? pk.under : (q.under && q.under.id && isLive(ctx, q.under.id) ? q.under.id : '');
+    var under = pk.underEd ? pk.under : (q.under && q.under.id && isLive(ctx, q.under.id) && !isNested(ctx, q.under.id) ? q.under.id : '');
     return {
       as: pk.asEd ? pk.as : String(o.title || ''),
       under: under,
@@ -131,7 +136,9 @@
       h += '<div class="qu-det"><span class="t3">Rested on</span><span class="qu-links">' + p.rested_on.map(function (n) {
         return link(noteRoute(n.note), n.title || n.note);
       }).join('') + '</span></div>';
-    } else {
+    } else if (p.rested === 'evidence') {
+      h += '<div class="qu-det"><span class="t3">Rested on notes this laptop does not hold</span></div>';
+    } else if (p.rested === 'best call') {
       h += '<div class="qu-det"><span class="t3">Best call</span><span>nothing clear came back</span></div>';
     }
     var aside = (q.options || []).filter(function (o) { return o.state === 'set aside'; }).map(function (o) { return esc(o.title); });
@@ -188,11 +195,10 @@
   }
 
   // ---- the right column of a question: the build, then the pick panel ----
-  function shq(t) { return '"' + String(t).replace(/(["\\$`])/g, '\\$1') + '"'; }
-  function claimLine(o) {
-    var a = S.ans || {}, copy = a.copy_dir || a.copy_path || (typeof a.copy === 'string' ? a.copy : '') || 'DIR';
-    return 'python -m gatekeeper.hooks claim --copy ' + (/^[\w@%+=:,.\/-]+$/.test(copy) ? copy : shq(copy)) +
-      ' --option ' + o.id + ' ' + shq('Build ' + oneLine(o.title));
+  function claimLine(o) { return o && typeof o.claim === 'string' ? o.claim : ''; }   // the server builds the line
+  function optionTitle(q, id) {   // an option's title by its id; the id when the question has no such option
+    var o = optionOf(q, id);
+    return o && o.title ? String(o.title) : String(id || '');
   }
   function buildHtml(q) {
     var a = S.ans || {}, b = S.build;
@@ -204,7 +210,7 @@
       if (b.foot) h += '<div class="note qu-foot">' + esc(b.foot) + '</div>';
       if (b.records) {
         h += '<div class="qu-recs">' + b.records.map(function (r) {
-          var line = r && typeof r === 'object' ? [r.option_title || r.option, r.branch, r.folder].filter(Boolean).join(' \u00b7 ') : String(r);
+          var line = r && typeof r === 'object' ? [optionTitle(q, r.option), r.branch, r.folder].filter(Boolean).join(' \u00b7 ') : String(r);
           return '<div class="qu-rec qu-mono">' + esc(line) + '</div>';
         }).join('') + '</div>';
       }
@@ -213,6 +219,7 @@
       (q.options || []).forEach(function (o) {
         if (o.state !== 'open') return;
         var line = claimLine(o);
+        if (!line) return;
         h += '<div class="qu-claim"><div class="qu-cn">' + esc(o.title) + '</div><div class="qu-code">' + esc(line) + '</div>' +
           '<div class="acts"><span class="btn sm" role="button" tabindex="0" data-qu="copy" data-option="' + esc(o.id) + '">' +
           (S.copied[o.id] ? 'Copied' : 'Copy') + '</span></div></div>';
@@ -227,7 +234,7 @@
     var v = pickValues(q, pk, ctx), notes = allNotes(q), sw = App.signWords();
     var h = '<div class="qu-sec" id="qu-panel"><div class="qu-st">Pick \u201c' + esc(o.title) + '\u201d</div>' +
       '<label class="qu-f"><span class="qu-fl">Joins the plan as</span><input class="qu-in" type="text" maxlength="' + TITLE_MAX + '" data-jf="qu:as" value="' + esc(v.as) + '"></label>' +
-      '<label class="qu-f"><span class="qu-fl">under</span>' + partSelect(ctx, 'qu:under', v.under) + '</label>' +
+      '<label class="qu-f"><span class="qu-fl">under</span>' + partSelect(ctx, 'qu:under', v.under, true) + '</label>' +
       '<div class="qu-f"><span class="qu-fl">What the pick rests on</span>';
     notes.forEach(function (n) {
       h += '<label class="qu-chk"><input type="checkbox" data-qu="tick" data-note="' + esc(n.id) + '"' + (pk.notes[n.id] ? ' checked' : '') + '><span>' + esc(n.title) + '</span></label>';
@@ -364,6 +371,7 @@
     var v = askValues(ctx), opts = [];
     a.opts.forEach(function (t) { var x = oneLine(t).trim(); if (x) opts.push(x); });
     var body = { ask: { title: v.title, under: v.under, options: opts }, sentence: oneLine(v.sentence).trim(), reason: oneLine(a.reason).trim() };
+    if (ctx && ctx.ver && ctx.ver.idea_id) body.idea = ctx.ver.idea_id;
     writeDraft(a, body, function (s) { return !!questionIdOf(s); }, function (s) {
       a.said = true; a.goTo = questionIdOf(s);
     });
@@ -420,6 +428,7 @@
     var o = q && optionOf(q, optId);
     if (!o) return;
     var line = claimLine(o);
+    if (!line) return;
     try {
       var cb = typeof navigator !== 'undefined' && navigator.clipboard;
       if (cb && cb.writeText) cb.writeText(line).then(function () { if (S) { S.copied[optId] = true; App.redraw(); } }, function () { /* the line stays on the page to copy by hand */ });
@@ -480,6 +489,7 @@
 
   var def = {
     nav: 'product',
+    unknownWhenOff: true,   // with the switch off, its address opens what an unknown address opens
     topbar: function (ctx) {
       if (!ensure(ctx)) return '';
       if (S.id === 'new') return crumb('Ask a question');

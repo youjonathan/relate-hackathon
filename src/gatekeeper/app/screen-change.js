@@ -89,15 +89,18 @@
       if (offered.length && q.asked_in !== versionId) {
         out += line(q, 'Offered ' + offered.map(function (o) { return quoted(o.title); }).join(', ') + ' for ' + quoted(q.title));
       }
-      if (q.pick && q.pick.version === versionId) {
-        var p = q.pick;
-        var how = p.rested === 'evidence'
-          ? '; rested on: ' + (p.rested_on || []).map(function (n) { return quoted(n.title); }).join(', ')
-          : '; best call';
+      var picks = Array.isArray(q.all_picks) && q.all_picks.length ? q.all_picks : (q.pick ? [q.pick] : []);
+      picks.forEach(function (p) {
+        if (p.version !== versionId) return;
+        var how = p.rested === 'best call' ? '; best call'
+          : p.rested === 'evidence'
+            ? ((p.rested_on || []).length ? '; rested on: ' + p.rested_on.map(function (n) { return quoted(n.title); }).join(', ')
+              : '; rested on notes this laptop does not hold')
+            : '';
         out += line(q, 'Picked ' + quoted(p.option_title) + ' for ' + quoted(q.title) + how);
-        var aside = opts.filter(function (o) { return o.state === 'set aside'; });
+        var aside = opts.filter(function (o) { return o.id !== p.option; });
         if (aside.length) out += line(q, 'Set aside, kept: ' + aside.map(function (o) { return quoted(o.title); }).join(', '));
-      }
+      });
     });
     return out ? '<div class="ch-qs">' + out + '</div>' : '';
   }
