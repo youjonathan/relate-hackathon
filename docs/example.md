@@ -110,7 +110,7 @@ At 11:29:00 **Maya answers one card**: a signed judgment on Usefulness, answerin
 
 ## The start and end of `./try`'s output
 
-The full report also lists the queries for warnings, carry on, not heard, heard late and said back.
+The full report also lists the queries for warnings, carry on, not heard, heard late and said back, and a CANNOT HEAR section for maya-opencode, the helper Maya listed because OpenCode has no hooks (`docs/listed-helpers.md`).
 
 ```
 Version 2 (the current version of Shift Match), made by Maya: "Volunteers sign up by text message, not in an app."
@@ -140,5 +140,5 @@ SAID BACK version 2: 2 of 5 helpers
   The query (with $v = 'version-maya-2'):
     ...
 
-5 of 5 helpers with work sorted; 5 of 5 have heard version 2
+5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear
 ```

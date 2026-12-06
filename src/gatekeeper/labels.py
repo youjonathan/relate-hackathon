@@ -9,7 +9,7 @@ here talks to Relate or checks a signature.
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import changes
+from . import changes, event
 from .records import parse_entry, saw
 
 BEFORE_CHANGE = "built before the change"
@@ -77,6 +77,14 @@ class _Records:
                     except changes.ChangeError:
                         continue
                     self._change(st, rec)
+                case "person_statement":
+                    try:
+                        listing = event.parse_listing(act["statement"])
+                    except (event.DemoError, changes.ChangeError, KeyError):
+                        continue
+                    # a listed helper's task is a piece of work under the idea: its SERVES link counts it, and as
+                    # no record of its own adds it, it is counted and not labelled (docs/labels.md)
+                    self.links.append(("SERVES", listing.work, listing.part, rec))
 
     def _item(self, item_id: str, kind: str, rec: dict) -> None:
         if item_id not in self.added or _order(rec) < _order(self.added[item_id]):

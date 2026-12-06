@@ -667,12 +667,19 @@
   // ---- helpers ----
 
   // PageData._laptops: {Agent id: the copy whose change-log record added it}, from the log's first such record
-  // among the records this copy took
+  // among the records this copy took; a listed helper's is the copy its listing names
   function laptops(ctx) {
     var found = new Map();
     ctx.entries.forEach(function (e) {
       if (e.kind !== 'own' && e.kind !== 'received') return;
       var rec = e.record, act = rec && rec.action;
+      if (act && typeof act === 'object' && act.action === 'person_statement') {
+        var st = null;
+        try { st = JSON.parse(act.statement); } catch (x) { st = null; }
+        if (st && typeof st === 'object' && st.what === 'list-helper' && typeof st.agent === 'string' &&
+            typeof st.copy === 'string' && !found.has(st.agent)) found.set(st.agent, st.copy);
+        return;
+      }
       if (act && typeof act === 'object' && act.action === 'add_item' && act.kind === 'Agent' &&
           typeof act.item_id === 'string' && typeof rec.copy === 'string' && !found.has(act.item_id)) {
         found.set(act.item_id, rec.copy);
@@ -713,7 +720,7 @@
     var said = saidBack(ctx), over = overturned(ctx), listed = listedBy(ctx);
     var out = agents.map(function (a) {
       return {
-        id: a.id, name: a.name, tool: a.tool, person: a.person,
+        id: a.id, name: a.name, tool: a.tool, person: a.person !== null && a.person !== undefined ? a.person : (listed.has(a.id) ? listed.get(a.id) : null),
         laptop: lap.has(a.id) ? lap.get(a.id) : null,
         listed_by: listed.has(a.id) ? listed.get(a.id) : null,
         works: works.has(a.id) ? Array.from(works.get(a.id).values()) : [],

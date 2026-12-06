@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import changes as changes_mod
-from . import hooks
+from . import event, hooks
 from . import labels as labels_mod
 from . import alreadybuilt, builtstate, demostate, eventstate, queuestate, researchstate, saidback
 from . import sorting
@@ -795,7 +795,8 @@ class PageData:
         out = []
         for a in agents:
             out.append({
-                "id": a["id"], "name": a["name"], "tool": a["tool"], "person": a["person"],
+                "id": a["id"], "name": a["name"], "tool": a["tool"],
+                "person": a["person"] or listed.get(a["id"]),  # a listed helper's owner is the person who listed it
                 "laptop": laptops.get(a["id"]),
                 "listed_by": listed.get(a["id"]),
                 "works": list(works.get(a["id"], {}).values()),
@@ -819,13 +820,22 @@ class PageData:
 
     def _laptops(self) -> dict[str, str]:
         """{Agent id: the copy whose change-log record added it}, from the log's first such record
-        among the records this copy took (its own and the received ones, never a refused one)."""
+        among the records this copy took (its own and the received ones, never a refused one); a listed
+        helper's is the copy its listing names (`docs/listed-helpers.md`)."""
         found: dict[str, str] = {}
         for e in self._log_entries()[0]:
             if e.get("kind") not in ("own", "received"):
                 continue
             rec = e.get("record")
             act = rec.get("action") if isinstance(rec, dict) else None
+            if isinstance(act, dict) and act.get("action") == "person_statement":
+                try:
+                    st = event.parse(act.get("statement"))
+                except Exception:
+                    continue
+                if isinstance(st, event.ListingStatement):
+                    found.setdefault(st.agent, st.copy)
+                continue
             if (isinstance(act, dict) and act.get("action") == "add_item" and act.get("kind") == "Agent"
                     and isinstance(act.get("item_id"), str) and isinstance(rec.get("copy"), str)):
                 found.setdefault(act["item_id"], rec["copy"])

@@ -77,6 +77,13 @@
     return ws.length && typeof ws[0].at === 'string' ? ws[0].at : null;
   }
 
+  // Two helpers can hold one name (two laptops each listed or added one): the laptop is shown beside the name.
+  function sameName(ctx, h, cls) {
+    if (!h.laptop) return '';
+    var same = helperList(ctx).filter(function (o) { return o.name === h.name; });
+    return same.length > 1 ? '<span class="' + cls + '">on ' + esc(h.laptop) + '</span>' : '';
+  }
+
   function tasks(h) {
     return (h.works || []).map(function (w) { return w.title; }).filter(Boolean).join(', ');
   }
@@ -126,7 +133,7 @@
   // A person's listing of a helper that has no hooks is saved as an unsigned draft (`list-helper`). Each one is a row here
   // that says what confirming records; nothing is recorded until the person presses Confirm and uses their passkey.
   function stop(reason) { return /[.!?]$/.test(reason) ? reason : reason + '.'; }
-  function pendingHtml() {
+  function pendingHtml(ctx) {   // a played copy is named "maya-replay" but shows the laptop it replays, as the rest of the screen does
     if (!pending.length) return '';
     var h = '<div class="hp-pend">';
     pending.forEach(function (p) {
@@ -213,7 +220,7 @@
       '<span class="hp-name" title="' + esc(h.name) + '">' + esc(h.name) + '</span>' +
       (U.isMine(h) ? '<span class="mine">yours</span>' : '') +
       '<span class="hp-prog">' + esc(U.programName(h.tool)) + '</span>' +
-      (h.listed_by ? '<span class="hp-prog hp-listed">' + esc('Listed by ' + h.listed_by) + '</span>' : '') + '</span>' +
+      (h.listed_by ? '<span class="hp-prog hp-listed">' + esc('Listed by ' + U.personName(h.listed_by)) + '</span>' : '') + sameName(ctx, h, 'hp-prog') + '</span>' +
       '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
       '<span class="hp-told' + (late ? ' pending' : '') + '">' + (row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
       (said ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
@@ -230,7 +237,7 @@
 
   function tableHtml(ctx, list, selectedId) {
     var built = list.some(function (h) { return !!builtOf(ctx, h); });   // the column shows only when something is in it
-    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) + pendingHtml() +
+    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) + pendingHtml(ctx) +
       '<div class="th h6"><span>Helper</span><span>Task</span><span>What it heard</span>' + (built ? '<span>Built before it heard</span>' : '') + '</div>';
     groups(ctx, list).forEach(function (g) {
       h += '<div class="thd">' + ico(LAPTOP_ICON) + esc(g.name) + '<span class="n">' + g.list.length + '</span>' +
@@ -253,12 +260,12 @@
     var row = rowOf(ctx, h), ver = ctx.ver;
     var owner = U.ownerOf(h), name = owner ? U.personName(owner) : null;
     var out = '<aside class="hpanel"><div class="ph">' + U.avatar(U.helperLetter(h)) +
-      '<span class="hp-pname" title="' + esc(h.name) + '">' + esc(h.name) + '</span><span class="ib" data-go="#/helpers">' + ico(CLOSE_ICON) + '</span></div>';
+      '<span class="hp-pname" title="' + esc(h.name) + '">' + esc(h.name) + '</span>' + sameName(ctx, h, 'hp-prog') + '<span class="ib" data-go="#/helpers">' + ico(CLOSE_ICON) + '</span></div>';
     if (h.tool) {
       out += '<div class="pr"><span class="k">Program</span><span class="v">' + esc(U.programName(h.tool)) +
         (h.laptop ? ', on ' + esc(h.laptop) : '') + '</span></div>';
     }
-    if (h.listed_by) out += '<div class="pr"><span class="k">Listed</span><span class="v">' + esc('Listed by ' + h.listed_by) + '</span></div>';
+    if (h.listed_by) out += '<div class="pr"><span class="k">Listed</span><span class="v">' + esc('Listed by ' + U.personName(h.listed_by)) + '</span></div>';
     var task = tasks(h);
     if (task) out += '<div class="pr"><span class="k">Task</span><span class="v">' + esc(task) + '</span></div>';
     out += '<div class="pr"><span class="k">Last change</span><span class="v">' +
@@ -283,7 +290,7 @@
       var tl = '', seen = h.last_seen && ms(h.last_seen), at = ms(ver.at);
       if (h.listed_by) {   // a listed helper writes no steps: its first line is the listing
         var listedAt = listedAtOf(h);
-        tl += '<div class="tl"><span class="t">' + (listedAt ? clockTime(listedAt) : '') + '</span><span>' + esc('Listed by ' + h.listed_by + '.') + '</span></div>';
+        tl += '<div class="tl"><span class="t">' + (listedAt ? clockTime(listedAt) : '') + '</span><span>' + esc('Listed by ' + U.personName(h.listed_by) + '.') + '</span></div>';
       } else if (seen != null && at != null && seen < at) {
         tl += '<div class="tl"><span class="t">' + clockTime(h.last_seen) + '</span><span>Last reported step</span></div>';
       }

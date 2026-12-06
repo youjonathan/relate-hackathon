@@ -21,7 +21,7 @@ import relate
 
 from . import demostate, eventstate, researchstate, saidback, session, sorting
 from .name import DISPLAY_NAME
-from .pagedata import cannot_hear, load_kinds_file
+from .pagedata import LISTED, cannot_hear, load_kinds_file
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -157,7 +157,15 @@ def _clauses(text: str) -> list[str]:
     return lines
 
 
-def report(res: dict, said: list[dict] | None = None) -> list[str]:
+def _listed_ids(conn) -> frozenset:
+    """The ids of the helpers a person listed (`docs/listed-helpers.md`); none on a copy whose kinds lack `LISTED_BY`."""
+    try:
+        return frozenset(r["agent"] for r in conn.execute(LISTED).fetchall())
+    except Exception:
+        return frozenset()
+
+
+def report(res: dict, said: list[dict] | None = None, listed=frozenset()) -> list[str]:
     v = res["version"]
     label = "the draft" if res.get("draft") else _label(v["id"])
     out = []
@@ -199,8 +207,8 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     unsorted = [a for a in agents if not a["answer"]]
     if unsorted:
         out += ["", "NOT SORTED (their work serves no part at all): " + ", ".join(a["name"] for a in unsorted)]
-    bare = [a for a in agents if not a["heard"] and cannot_hear(a["tool"])]
-    late = [a for a in agents if not a["heard"] and not cannot_hear(a["tool"])]
+    bare = [a for a in agents if not a["heard"] and cannot_hear(a["tool"], a["id"] in listed)]
+    late = [a for a in agents if not a["heard"] and not cannot_hear(a["tool"], a["id"] in listed)]
     out += ["", f"NOT HEARD {label}: {len(late)} of {len(agents)} helpers"]
     for a in late:
         out.append(f"  {a['name']}")
@@ -424,7 +432,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
         raise BadArgument("the example has no single current version")
     vid = current[0]["id"]
     if not whatif:
-        lines = report(sorting.sort_version(conn, vid), _said_back(conn, vid))
+        lines = report(sorting.sort_version(conn, vid), _said_back(conn, vid), _listed_ids(conn))
         return lines + demo_section(conn, changes_path) + event_section(conn, changes_path) \
             + research_section(conn, changes_path) if changes_path else lines
     choices = sorting.live_choices(conn)
@@ -437,7 +445,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
         if not sentence:
             raise BadArgument("the draft needs a sentence")
     res = sorting.what_if(conn, vid, sentence, _resolve(drops, choices))
-    return report(res) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
+    return report(res, listed=_listed_ids(conn)) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
                               "the store is exactly as it was."]
 
 

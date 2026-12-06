@@ -20,7 +20,7 @@ from gatekeeper.event import build_listing
 from gatekeeper.kinds import load as load_kinds
 from gatekeeper.pagedata import PageData
 from gatekeeper.store import same_snapshot
-from test_changes import C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, memory_only, second, snap
+from test_changes import C, L, MAYA, ORIGIN, TEAM_FILE, World, b64, first, kinds_in, memory_only, second, snap, store_helper_key
 from test_research_notes import helper_slip_text
 from test_screen_no_hooks import LEAD, LINE, helpers_spec, maya_row
 
@@ -286,6 +286,12 @@ def test_hooked_programs_are_one_list_in_python_and_the_screens_copy_agrees():
     js = (ROOT / "src" / "gatekeeper" / "app" / "app.js").read_text(encoding="utf-8")
     mirrored = re.search(r"var HOOKED_PROGRAMS = \[([^\]]*)\]", js).group(1)
     assert tuple(re.findall(r"'([^']+)'", mirrored)) == hooks.PROGRAMS
+    answers_js = (ROOT / "web" / "answers" / "pagedata.js").read_text(encoding="utf-8")
+    web = re.search(r"var HOOK_PROGRAMS = \[([^\]]*)\]", answers_js).group(1)
+    assert tuple(re.findall(r"'([^']+)'", web)) == hooks.PROGRAMS
+    answers_js = (ROOT / "web" / "answers" / "pagedata.js").read_text(encoding="utf-8")
+    web = re.search(r"var HOOK_PROGRAMS = \[([^\]]*)\]", answers_js).group(1)
+    assert tuple(re.findall(r"'([^']+)'", web)) == hooks.PROGRAMS
 
 
 def test_a_listed_helper_reads_as_cannot_hear_and_never_as_waiting(world, monkeypatch):
@@ -398,3 +404,173 @@ def test_the_command_checks_the_listing_and_writes_an_unsigned_draft(world, caps
     assert cli.main(base[:-1] + ["choice-laptop-nope"]) == 1
     assert "there is no part choice-laptop-nope here" in capsys.readouterr().err
     assert len(list((Path(world.laptop) / "drafts").glob("*.json"))) == 1
+
+
+# ---- a listed helper has a laptop and an owner, and counts as one that cannot hear ----------------------
+
+def real_row(world):
+    with PageData(world.laptop) as data:
+        return next(h for h in data.helpers()["helpers"] if h["id"] == AGENT)
+
+
+def test_the_real_read_gives_a_listed_helper_the_laptop_its_listing_names_and_its_lister_as_owner(world):
+    laptop = listed(world)
+    laptop.close()
+    row = real_row(world)
+    assert row["laptop"] == "laptop" and row["person"] == row["listed_by"] == MAYA
+
+
+def test_cannot_hear_is_one_rule_listed_or_a_program_without_hooks():
+    from gatekeeper import pagedata
+    assert pagedata.cannot_hear("opencode", False) and pagedata.cannot_hear("opencode", True)
+    assert pagedata.cannot_hear("claude-code", True) and not pagedata.cannot_hear("claude-code", False)
+    assert not pagedata.cannot_hear(None, False)
+
+
+def test_the_screens_show_the_real_reads_listed_helper_under_its_laptop_and_in_mine(world, monkeypatch):
+    laptop = listed(world)
+    laptop.close()
+    row = real_row(world)
+    s = helpers_spec(monkeypatch)
+    for h in s["answers"]["/api/helpers"]["helpers"]:
+        if h["id"] == "agent-maya-opencode":   # the real read's values, not hand-set ones
+            for key in ("tool", "person", "laptop", "listed_by"):
+                h[key] = row[key]
+    s["answers"]["/api/copies"].update({"copy": "laptop", "person": MAYA})
+    out = hp.go(s)
+    t = re.sub(r"\s+", " ", maya_row(out))
+    assert "Listed by Maya" in t and "yours" in t
+    assert any(g.startswith("laptop 1") for g in hp.groups(out["screen"]))
+    s["hash"] = "#/helpers/agent-maya-opencode"
+    assert "OpenCode, on laptop" in hp.text(hp.panel(hp.go(s)))
+
+
+def test_a_listed_helper_whose_program_has_hooks_still_cannot_hear(monkeypatch):
+    s = helpers_spec(monkeypatch, tool="claude-code")
+    for h in s["answers"]["/api/helpers"]["helpers"]:
+        if h["id"] == "agent-maya-opencode":
+            h["listed_by"] = "Maya"
+    out = hp.go(s)
+    t = re.sub(r"\s+", " ", maya_row(out))
+    assert "Cannot hear" in t and "cannot hear" in t and "Waiting for its next step" not in out["screen"]
+    late = hp.go(dict(s, now="2026-11-28T13:02:00Z"))
+    assert "pill attn" not in late["screen"]
+
+
+# ---- the same name on two copies; a helper never takes a listed name ---------------------------
+
+def open_both(world):
+    laptop = with_idea(world)
+    store_helper_key(Copy.open(world.cloud), MAYA, world.carrier)   # Maya signs on both laptops
+    cloud = world.open(world.cloud)
+    for rec in laptop.own_records():
+        assert cloud.receive(rec).outcome == "received"
+    return laptop, cloud
+
+
+def theo_on_cloud(world):
+    """Theo is a person on the cloud copy, with a passkey of his own; both copies hold his slip."""
+    passkey, carrier = passkeys.SoftwarePasskey(), keys.generate_keypair()[0]
+    data = (f'helper = "theo"\nversion = 1\nkey = "{keys.public_key_b64(carrier.public_key())}"\ncopy = "cloud"\n'
+            f'passkey = "{passkeys.b64u_encode(passkey.public_key_spki_der)}"\n'
+            f'credential = "{passkeys.b64u_encode(passkey.credential_id)}"\n'
+            f'origin = "{ORIGIN}"\nallow = ["add Choice (text, title)"]\n').encode()
+    for root in (world.laptop, world.cloud):
+        install_slip(Copy.open(root), data, keys.sign(world.owner, data))
+    store_helper_key(Copy.open(world.cloud), "theo", carrier)
+    return passkey
+
+
+def test_two_copies_that_list_one_name_both_keep_both_and_agree(world):
+    passkey = theo_on_cloud(world)
+    laptop, cloud = open_both(world)
+    cloud_agent = "agent-cloud-listed0a1b2c3d"
+    assert sign(world, laptop, listing()).outcome == "accepted"
+    text = listing(agent=cloud_agent, work="work-cloud-listed1", copy="cloud", person="theo")
+    out = sign(world, cloud, text, person="theo", assertion=passkey.assertion(text.encode(), ORIGIN),
+               credential=passkeys.b64u_encode(passkey.credential_id))
+    assert out.outcome == "accepted", out      # the cloud does not hold the laptop's listing yet
+    for a, b in ((laptop, cloud), (cloud, laptop)):
+        for rec in a.own_records():
+            if rec["action"].get("action") == "person_statement":
+                assert b.receive(rec).outcome == "received", rec
+    assert same_snapshot(memory_only(snap(laptop)), memory_only(snap(cloud)))
+    assert {AGENT, cloud_agent} <= ids(laptop)[0] and {AGENT, cloud_agent} <= ids(cloud)[0]
+    laptop.close()
+    cloud.close()
+    for root in (world.laptop, world.cloud):
+        with PageData(root) as data:
+            names = sorted((h["name"], h["laptop"]) for h in data.helpers()["helpers"] if h["listed_by"])
+        assert names == [("maya-opencode", "cloud"), ("maya-opencode", "laptop")]
+
+
+def test_two_copies_that_add_one_agent_name_both_keep_both(world):
+    laptop, cloud = open_both(world)
+    for gk, who, copy in ((laptop, L, "laptop"), (cloud, C, "cloud")):
+        out = gk.submit(who, {"action": "add_item", "kind": "Agent", "item_id": f"agent-{copy}-0123456789abcdef",
+                              "fields": {"name": "relate abcd1234", "tool": "claude-code"}})
+        assert out.outcome == "accepted", out
+    for a, b in ((laptop, cloud), (cloud, laptop)):
+        for rec in a.own_records():
+            if rec["action"].get("item_id", "").startswith("agent-"):
+                assert b.receive(rec).outcome == "received", rec
+    assert same_snapshot(memory_only(snap(laptop)), memory_only(snap(cloud)))
+
+
+def test_an_ordinary_agent_cannot_take_a_listed_name_or_any_name_already_here(world):
+    laptop = listed(world)
+    before = snap(laptop)
+    out = laptop.submit(L, {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-0123456789abcdef",
+                            "fields": {"name": "maya-opencode", "tool": "claude-code"}})
+    assert out.outcome == "invalid" and "already here" in out.reason
+    assert snap(laptop) == before
+    ok = {"action": "add_item", "kind": "Agent", "item_id": "agent-laptop-0123456789abcdef",
+          "fields": {"name": "relate abcd1234", "tool": "claude-code"}}
+    assert laptop.submit(L, ok).outcome == "accepted"
+    out = laptop.submit(L, dict(ok, item_id="agent-laptop-fedcba9876543210"))
+    assert out.outcome == "invalid" and "already here" in out.reason
+
+
+# ---- every link a helper writes from a listed Agent or its Work is refused -------------------------
+
+@pytest.fixture
+def barred_steps(world):
+    """The three links the review got accepted from a raw helper request, each with its target in place."""
+    laptop = listed(world)
+    kinds = Copy.open(world.laptop).kinds
+    file_id = actions.named_item_id("File", {"path": "a.txt"}, kinds)
+    assert laptop.submit(L, {"action": "add_if_absent", "kind": "File", "fields": {"path": "a.txt"}}).outcome == "accepted"
+    person = next(x[2] for x in snap(laptop)["links"] if x[0] == AGENT and x[1] == "LISTED_BY")
+    return laptop, [("WORKS_FOR", AGENT, person), ("CHANGED", WORK, file_id), ("SERVES", WORK, CAL)]
+
+
+IDS = ["WORKS_FOR from the agent", "CHANGED from its task", "SERVES from its task"]
+
+
+@pytest.mark.parametrize("which", [0, 1, 2], ids=IDS)
+def test_no_helper_writes_a_link_from_a_listed_agent_or_its_work(barred_steps, which):
+    laptop, steps = barred_steps
+    link, frm, to = steps[which]
+    before = snap(laptop)
+    out = laptop.submit(L, {"action": "add_link", "link": link, "from_id": frm, "to_id": to})
+    assert out.outcome == "invalid" and "a helper a person listed" in out.reason, out
+    assert snap(laptop) == before
+
+
+@pytest.mark.parametrize("which", [0, 1, 2], ids=IDS)
+def test_the_same_links_are_refused_when_they_arrive_from_another_copy(world, barred_steps, which, monkeypatch):
+    from gatekeeper.store import Store
+    laptop, steps = barred_steps
+    link, frm, to = steps[which]
+    data = helper_slip_text(L, "laptop", world.helper_keys[L][1], hooks.SLIP_LINES + research.SLIP_LINES)   # the laptop helper's slip, on the cloud too
+    install_slip(Copy.open(world.cloud), data, keys.sign(world.owner, data))
+    cloud = world.open(world.cloud)
+    for rec in laptop.own_records():
+        assert cloud.receive(rec).outcome == "received"
+    with monkeypatch.context() as m:   # a copy that does not refuse it, as a raw or older copy would not
+        m.setattr(Store, "_refuse_for_listed", lambda self, action, local=False: None)
+        assert laptop.submit(L, {"action": "add_link", "link": link, "from_id": frm, "to_id": to}).outcome == "accepted"
+    rec = [r for r in laptop.own_records() if r["action"].get("link") == link and r["action"].get("from_id") == frm][-1]
+    out = cloud.receive(rec)
+    assert out.outcome != "received" and "a helper a person listed" in out.reason, out
+    assert (frm, link, to) not in {tuple(x) for x in snap(cloud)["links"]}

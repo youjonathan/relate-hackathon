@@ -177,8 +177,9 @@
 
   // The programs the kit has hooks for. OpenCode joins this list when its listener is installed by the kit.
   var HOOKED_PROGRAMS = ['claude-code', 'codex'];
-  // An Agent with a program that is not in the list has no hooks; an Agent with no program keeps the usual waiting.
-  function noHooks(tool) { return tool != null && tool !== '' && HOOKED_PROGRAMS.indexOf(tool) < 0; }
+  // A helper cannot hear when a person listed it (`listed`) or when its program is not in the list (no hooks);
+  // an Agent with no program keeps the usual waiting.
+  function noHooks(tool, listed) { return !!listed || (tool != null && tool !== '' && HOOKED_PROGRAMS.indexOf(tool) < 0); }
   function appName() { return displayName() || 'This app'; }
   function noHooksLine(tool) { return appName() + ' has no hooks for ' + programName(tool) + ', so it cannot hear.'; }
   function noHooksLead(tools) {   // "1 cannot hear: All-Nighter has no hooks for OpenCode." for the programs of the helpers with no hooks
@@ -199,6 +200,11 @@
     for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].tool;
     return null;
   }
+  function cannotHearId(id) {
+    var list = helperList();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return noHooks(list[i].tool, list[i].listed_by);
+    return false;
+  }
 
   function worked(ver, graph, now) {
     var verAt = ms(ver.at);
@@ -212,7 +218,7 @@
         var after = (heardAt != null && verAt != null) ? Math.max(0, (heardAt - verAt) / 1000) : null;
         line = after == null ? BARE_OF[kind] : LINE_OF[kind] + dur(after);
         wait = after;
-      } else if (noHooks(toolOf(p.helper))) {
+      } else if (cannotHearId(p.helper)) {
         kind = 'nohooks'; line = 'Not heard yet'; wait = elapsed;   // waiting will not help: never late
       } else if (elapsed != null && elapsed >= LATE_AFTER_S) {
         kind = 'late'; line = 'Not heard for ' + dur(elapsed); wait = elapsed;
@@ -860,7 +866,7 @@
     util: {
       noHooks: noHooks, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
-      cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
+      cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine, thisLaptop: thisLaptop,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
       topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, foldHtml: foldHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }

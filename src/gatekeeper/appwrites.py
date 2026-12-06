@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (actions, assistant, changes, client, demo, demostate, event, eventstate, eventtext, passkeys,
+from . import (actions, assistant, changes, client, hooks, demo, demostate, event, eventstate, eventtext, passkeys,
                researchstate, slips, sorting)
 from .client import GatekeeperDown, NoAnswer
 from .copy import Copy, CopyError, load_slipbook
@@ -354,6 +354,25 @@ class AppWrites:
             raise WriteError(422, "the draft file's name is not its listing's id")
         return st
 
+    def _listing_problem(self, st: event.ListingStatement, store: Store, facts) -> tuple[str | None, str | None]:
+        """`(part title, problem)` for a listing against this copy's graph: why it cannot be confirmed now, in plain
+        words, else None. Called inside a read. The row and the challenge's refusal say the same words."""
+        rows = _Plain(self.data.conn).execute(
+            "MATCH (c:Choice {id: $id}) RETURN c.title AS title", {"id": st.part}).fetchall()
+        part = rows[0]["title"] if rows else None
+        problem = None
+        try:
+            event.require_kinds(self.copy.kinds, st)
+            demo.check_facts(st, facts, self.copy.name)
+        except (demo.DemoError, changes.ChangeError, actions.InvalidAction) as e:
+            problem = str(e)
+            if part:
+                problem = problem.replace(f"part {st.part}", f"part \u201c{part}\u201d")
+        if problem is None and self.person and st.person != self.person:
+            problem = (f"this listing is for {hooks.person_name(st.person)}, but {hooks.person_name(self.person)} is the "
+                       f"person confirming on this laptop, so only {hooks.person_name(st.person)} can confirm it here")
+        return part, problem
+
     def listings(self) -> tuple[int, dict]:
         """`GET /api/listings`: each listing a person has asked for that nobody has confirmed yet, one row each,
         with the words that say what confirming records and `problem`: why it cannot be confirmed now (the part
@@ -373,20 +392,7 @@ class AppWrites:
                 facts = store.demo_facts(st)
                 if facts.kind_of.get(st.agent) is not None:
                     continue  # confirmed already
-                rows = _Plain(self.data.conn).execute(
-                    "MATCH (c:Choice {id: $id}) RETURN c.title AS title", {"id": st.part}).fetchall()
-                part = rows[0]["title"] if rows else None
-                problem = None
-                try:
-                    event.require_kinds(self.copy.kinds, st)
-                    demo.check_facts(st, facts, self.copy.name)
-                except (demo.DemoError, changes.ChangeError, actions.InvalidAction) as e:
-                    problem = str(e)
-                    if part:
-                        problem = problem.replace(f"part {st.part}", f"part \u201c{part}\u201d")
-                if problem is None and self.person and st.person != self.person:
-                    problem = (f"This listing is for {st.person}, but {self.person} is the person confirming on this "
-                               f"laptop, so only {st.person} can confirm it here.")
+                part, problem = self._listing_problem(st, store, facts)
                 out.append({"id": st.agent, "name": st.name, "program": st.program, "task": st.title,
                             "part": st.part, "part_title": part, "laptop": st.copy, "person": st.person,
                             "statement": event.to_text(st), "problem": problem})
@@ -401,8 +407,13 @@ class AppWrites:
 
     def drop_listing(self, draft_id: str) -> tuple[int, dict]:
         """`POST /api/drafts/<id>/drop`: delete a pending listing's draft file and nothing else. Only a listing draft
-        can be dropped here; a confirmed listing is not ended (docs/listed-helpers.md)."""
-        self._listing_draft(draft_id)
+        can be dropped here, and only by the person it names, as only that person confirms it; a confirmed listing
+        is not ended (docs/listed-helpers.md)."""
+        person = self._need_person()
+        st = self._listing_draft(draft_id)
+        if st.person != person:
+            raise WriteError(409, f"this listing is for {hooks.person_name(st.person)}, but {hooks.person_name(person)} is "
+                                  f"the person on this laptop, so only {hooks.person_name(st.person)} can drop it here")
         try:
             self._draft_path(draft_id, ("agent-",)).unlink()
         except OSError:
@@ -456,7 +467,7 @@ class AppWrites:
         person = self._need_person()
         named = draft.statement.person
         if named != person:
-            raise WriteError(409, f"this draft names {named}, not {person}, "
+            raise WriteError(409, f"this draft names {hooks.person_name(named)}, not {hooks.person_name(person)}, "
                                   "who is the person confirming on this laptop")
         book, _ = load_slipbook(self.copy)
         slip = book.current(person)
@@ -464,6 +475,18 @@ class AppWrites:
             raise WriteError(409, f"{person} has no passkey or GitHub account added by the owner on this copy yet, "
                                   "so nothing can be confirmed")
         return slip
+
+    def _check_listing(self, st: event.ListingStatement) -> None:
+        """A listing that no longer fits is refused in the row's own words (409)."""
+        def ask():
+            store = Store(_Plain(self.data.conn), self.copy.kinds)
+            return self._listing_problem(st, store, store.demo_facts(st))[1]
+        try:
+            problem = self.data._read(ask)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if problem:
+            raise WriteError(409, "This cannot be confirmed now: " + (problem if problem[-1] in ".!?" else problem + "."))
 
     def _check_demo(self, draft: DemoDraft) -> None:
         """Ask `up` whether a demo statement still fits, before any passkey is asked for."""
@@ -475,6 +498,8 @@ class AppWrites:
         draft = self._signable(draft_id)
         if isinstance(draft, DemoDraft):
             self._need_person()
+            if isinstance(draft.statement, event.ListingStatement):
+                self._check_listing(draft.statement)
             self._check_demo(draft)
         slip = self._slip(draft)
         if slip.form == "github":  # signed in the desktop app, no passkey and no origin

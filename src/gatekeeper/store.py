@@ -1,5 +1,6 @@
 """The one writer of the Relate store: gathers facts, applies one action, dumps a snapshot."""
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -18,7 +19,8 @@ from .cypher import (statement_for, statements_for_answers, statements_for_chang
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
 from . import demo, event
 
-LISTED_BARRED = ("HEARD", "SAID", "NOTED", "TOOK")  # the links of a helper's own steps: a listed helper has none
+# every link a helper writes starting at a listed Agent or at its listed Work is refused: only the person's
+# `list-helper` statement writes them (`docs/listed-helpers.md`)
 from .demo import DemoFacts, DemoRun, DemoSteps, StepFact
 from .kinds import Kinds
 from . import clashes, permissions, records
@@ -538,14 +540,15 @@ class Store:
     # ---- writing -----------------------------------------------------------
 
     def apply(self, action: Action, helper: str, facts: Facts | None = None,
-              at: str | None = None, origin: str | None = None) -> ApplyResult:
+              at: str | None = None, origin: str | None = None, local: bool = False) -> ApplyResult:
         """Apply one action as one statement in one transaction; never a partial write.
 
         `at` and `origin` are the record's own time and copy: an add-only copy sets an item's
-        `at` field from the first and checks the new item's id against the second. An
+        `at` field from the first and checks the new item's id against the second. `local` is a new
+        request on this copy: only then is a helper name already held by an Agent refused. An
         `add_if_absent` for an item already there writes nothing and is `applied`."""
         try:
-            self._refuse_for_listed(action)
+            self._refuse_for_listed(action, local)
             actual = self.facts_for(action)
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
@@ -581,21 +584,30 @@ class Store:
         finally:
             conn.autocommit = True
 
-    def _refuse_for_listed(self, action: Action) -> None:
+    def _refuse_for_listed(self, action: Action, local: bool = False) -> None:
         """A listed helper (a person's signed listing: an Agent with a LISTED_BY link) has no hooks and no
-        key, so no record may say it heard, said back, noted or took work, and no helper may make an
-        Agent with a listed helper's kind of id (`docs/listed-helpers.md`)."""
-        if isinstance(action, (AddItem, AddIfAbsent)) and action.kind == "Agent" \
-                and action.item_id.rsplit("-", 1)[-1].startswith(event.LISTED_ID_MARK):
-            raise InvalidAction("an id that begins agent-<copy>-listed is a listed helper's: only a person's "
-                                "signed listing makes one, so no helper can add it")
-        if isinstance(action, AddLink) and action.link in LISTED_BARRED and "LISTED_BY" in self.kinds.links:
+        key, so no helper may write a link that starts at it or at its listed Work, and no helper may make
+        an Agent with a listed helper's kind of id (`docs/listed-helpers.md`). A new request on this copy
+        cannot make an Agent with a name any Agent already holds; a record from another copy is never
+        refused for a name, so the copies agree."""
+        if isinstance(action, (AddItem, AddIfAbsent)) and action.kind == "Agent":
+            if action.item_id.rsplit("-", 1)[-1].startswith(event.LISTED_ID_MARK):
+                raise InvalidAction("an id that begins agent-<copy>-listed is a listed helper's: only a person's "
+                                    "signed listing makes one, so no helper can add it")
+            name = action.fields.get("name")
+            if local and isinstance(name, str) and self._kind(action.item_id) is None and self._conn.execute(
+                    "MATCH (a:Agent {name: $n}) RETURN a.id AS id", {"n": name}).fetchall():
+                raise InvalidAction(f"a helper named {name} is already here, so that name cannot be used: "
+                                    "choose another name")
+        if isinstance(action, AddLink) and "LISTED_BY" in self.kinds.links:
             rows = self._conn.execute(
-                "MATCH (a:Agent {id: $id})-[:LISTED_BY]->(:Person) RETURN a.id AS id",
+                "MATCH (a:Agent {id: $id})-[:LISTED_BY]->(:Person) RETURN a.id AS id", {"id": action.from_id}).fetchall()
+            rows = rows or self._conn.execute(
+                "MATCH (a:Agent)-[:LISTED_BY]->(:Person) MATCH (a)-[:TOOK]->(w:Work {id: $id}) RETURN w.id AS id",
                 {"id": action.from_id}).fetchall()
             if rows:
-                raise InvalidAction(f"{action.from_id} is a helper a person listed: it has no hooks and cannot hear, so "
-                                    f"nothing is recorded as coming from it ({action.link} is refused)")
+                raise InvalidAction(f"{action.from_id} belongs to a helper a person listed: it has no hooks and cannot hear, "
+                                    f"so only the person's listing writes links from it ({action.link} is refused)")
 
     def apply_change(self, st: Statement, at: str, origin: str) -> ApplyResult:
         """Check a change of mind against the graph, then write all of it in one transaction:
@@ -618,12 +630,15 @@ class Store:
         what = f"signed version {st.version}" + (f" of idea {st.idea}" if st.idea_title else "")
         return ApplyResult("applied", f"{st.person} {what}")
 
-    def apply_person_statement(self, st: demo.Statement, at: str, origin: str) -> ApplyResult:
+    def apply_person_statement(self, st: demo.Statement, at: str, origin: str, arrived: bool = False) -> ApplyResult:
         """Check a person's statement (demo steps, a demo run, an event or answers) against the graph, then write all of
         it in one transaction, as `apply_change` does for a change. The statement's signature is
-        checked by the caller, never here."""
+        checked by the caller, never here. `arrived` is a record from another copy or one replayed: a
+        listing is then never refused because another helper holds its name (`docs/listed-helpers.md`)."""
         try:
             facts = self.demo_facts(st)
+            if arrived and isinstance(st, event.ListingStatement):
+                facts = dataclasses.replace(facts, name_taken=False)
             demo.check_facts(st, facts, origin)
             person_id = named_item_id("Person", {"name": st.person}, self.kinds)
             if self._kind(person_id) not in (None, "Person"):

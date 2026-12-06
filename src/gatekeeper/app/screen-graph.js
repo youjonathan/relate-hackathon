@@ -42,9 +42,11 @@
 
   // ---- the side panel ----
   function heardCounts(rows) {
-    var n = { stop: 0, warned: 0, go: 0, notHeard: 0 };
+    var n = { stop: 0, warned: 0, go: 0, notHeard: 0, cannot: 0 };
     rows.forEach(function (r) {
-      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++; else n.notHeard++;
+      if (r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go') n[r.kind]++;
+      else if (r.kind === 'nohooks') n.cannot++;   // it cannot hear: never counted as not heard
+      else n.notHeard++;
     });
     return n;
   }
@@ -73,11 +75,13 @@
       else if (r.kind === 'go') seg += '<i style="flex:1;background:var(--go)"></i>';
     });
     if (n.notHeard) seg += '<i style="flex:' + n.notHeard + ';background:var(--line2)"></i>';
+    if (n.cannot) seg += '<i style="flex:' + n.cannot + ';background:var(--line2)"></i>';
     var words = [];
     if (n.stop) words.push(n.stop + ' stopped');
     if (n.warned) words.push(n.warned + ' warned');
     if (n.go) words.push(n.go + ' carried on');
     if (n.notHeard) words.push(n.notHeard + ' not heard yet');
+    if (n.cannot) words.push(n.cannot + ' cannot hear');
     var h = '<div style="font:700 15px/20px var(--font-heading);letter-spacing:-.01em;margin:10px 0 8px">' +
       esc(ver.sentence) + '</div>';
     if (ver.signer) {
@@ -186,10 +190,10 @@
 
   function toastHtml(ver, work) {
     if (work.elapsed == null || work.elapsed >= work.lateAfterS) return '';
-    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length;
+    var n = heardCounts(work.rows), heard = n.stop + n.warned + n.go, total = work.rows.length - n.cannot;
     if (!total || heard >= total) return '';
     return '<div class="toast"><span class="dot acc"></span><b>' + (ver.signer ? esc(U.personName(ver.signer)) + ' made this change.' : 'Change confirmed.') + '</b><span class="t2">Each AI hears it at its next step: ' +
-      heard + ' of ' + total + ' so far</span><span class="bar"><i style="width:' +
+      heard + ' of ' + total + ' so far' + (n.cannot ? '; ' + n.cannot + ' cannot hear' : '') + '</span><span class="bar"><i style="width:' +
       Math.round(100 * heard / total) + '%"></i></span></div>';
   }
 

@@ -111,6 +111,13 @@
           if (st) self._change(st, rec);
           break;
         }
+        case 'person_statement': {   // a listed helper's task is a piece of work under the idea: counted, never labelled (docs/labels.md)
+          var listing = null;
+          try { listing = JSON.parse(act.statement); } catch (x) { listing = null; }
+          if (listing && typeof listing === 'object' && listing.what === 'list-helper' && typeof listing.work === 'string' &&
+              typeof listing.part === 'string') self.links.push({ link: 'SERVES', from: listing.work, to: listing.part, rec: rec });
+          break;
+        }
       }
     });
   }

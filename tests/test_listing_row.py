@@ -96,7 +96,41 @@ def test_a_listing_for_another_person_is_not_confirmable_on_this_laptop(app):
     _, parts = app.first_signed()
     put_draft(app.world, parts[0], person="theo")
     rows = listings(app.page)
-    assert "only theo can confirm it here" in rows[0]["problem"]
+    assert "only Theo can confirm it here" in rows[0]["problem"] and "Maya is the person" in rows[0]["problem"]
+    status, answer = app.page.post(f"/api/drafts/{AGENT}/challenge")   # the refusal reads as the row does
+    assert status == 409 and answer["reason"] == "This cannot be confirmed now: " + rows[0]["problem"] + ".", answer
+
+
+def test_the_refusal_for_a_draft_that_no_longer_fits_says_the_rows_words(app):
+    v1, parts = app.first_signed()
+    v2, _ = app.second_draft(v1, parts)
+    app.signed(v2)
+    wait_for(lambda: v2 in app.change_ids(), "version 2")
+    put_draft(app.world, parts[0])
+    row = listings(app.page)[0]
+    status, answer = app.page.post(f"/api/drafts/{AGENT}/challenge")
+    assert status == 409 and answer["reason"] == "This cannot be confirmed now: " + row["problem"] + ".", answer
+
+
+def test_only_the_person_a_draft_names_can_drop_it(app):
+    _, parts = app.first_signed()
+    put_draft(app.world, parts[0], person="theo")
+    status, answer = app.page.post(f"/api/drafts/{AGENT}/drop")
+    assert status == 409 and "only Theo can drop it here" in answer["reason"], answer
+    assert (Path(app.world.laptop) / "drafts" / f"{AGENT}.json").exists()
+
+
+def test_a_page_server_without_a_person_cannot_drop_a_listing(app, world):
+    _, parts = app.first_signed()
+    put_draft(app.world, parts[0])
+    page = Page(world.laptop, free_port(), person=None)
+    try:
+        status, answer = page.post(f"/api/drafts/{AGENT}/drop")
+        assert status == 503 and "--person" in answer["reason"], answer
+        assert page.post("/api/drafts", {"idea_title": "x", "sentence": "s"})[0] == 503   # as the other draft routes
+    finally:
+        page.stop()
+    assert (Path(world.laptop) / "drafts" / f"{AGENT}.json").exists()
 
 
 def test_dropping_removes_only_the_draft(app):
@@ -175,3 +209,11 @@ def test_drop_posts_to_the_drop_address_and_the_row_goes():
                  extra={f"/api/drafts/{AGENT}/drop": {"ok": True}, "/api/listings": [{"listings": [ROW]}, {"listings": []}]})
     assert [p["path"] for p in out["posted"]] == [f"/api/drafts/{AGENT}/drop"]
     assert "Confirm" not in out["steps"][-1]["screen"]
+
+
+def test_the_pending_row_shows_the_laptop_the_rest_of_the_screen_uses():
+    copies = {"copy": "maya-replay", "replay_of": "maya", "served_at": hp.NOW, "own_records": 0, "person": "maya",
+              "others": [{"copy": "maya-replay", "newest_record_at": hp.NOW, "last_received_at": hp.NOW}]}
+    out = screen({"laptop": "maya-replay"}, extra={"/api/copies": copies})
+    t = re.sub(r"\s+", " ", hp.text(out["screen"]))
+    assert "on the laptop maya." in t and "maya-replay" not in t
