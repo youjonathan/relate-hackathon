@@ -269,14 +269,15 @@ def test_two_parts_run_finish_merge_and_the_run_stops_with_no_parts(kitchen):
     done = kitchen.cli(*kitchen.argv("--foreground", until=until))
     assert done.returncode == 0, done.stdout + done.stderr
     out = done.stdout
-    assert out.startswith("All-Nighter starts now on 2 parts (Shift tables and Google sign-in). It stops at ")
+    assert out.startswith("All-Nighter starts now on 2 parts (Shift tables and Google sign-in). It stops ")
+    assert re.match(r"[^\n]*It stops (at \d\d:\d\d|tomorrow at \d\d:\d\d, in \d+ minutes?), at the cap of 6h of helper time", out)  # near midnight: tomorrow
     assert "or when no parts are left." in out and "Closing the lid puts a Mac to sleep" in out
     assert f"{runner.SCRIPT} status" in out and f"{runner.SCRIPT} stop" in out and f"{runner.SCRIPT} summary" in out
     ended = kitchen.cli("status", *kitchen.where())
     assert ended.returncode == 0, ended.stderr
     assert "Stops at" not in ended.stdout and "Was set to stop at " in ended.stdout
     assert "It stopped because no parts were left." in ended.stdout and "(no-parts)" not in ended.stdout
-    assert "Waiting for you: 0" in ended.stdout and "of Claude's week" not in ended.stdout and "Cap: 6h." in ended.stdout
+    assert "Waiting for you: 0" in ended.stdout and "of Claude's week" not in ended.stdout and "Cap: 6h of helper time." in ended.stdout
     again = kitchen.cli("stop", *kitchen.where())
     assert "The run had already ended. It stopped because no parts were left." in again.stdout
     run, data = kitchen.run(), kitchen.data()
@@ -961,8 +962,10 @@ def test_an_hours_cap_the_helpers_cannot_use_up_before_the_stop_time_gets_one_no
     big = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), until=until, cap="80", helpers=2))
     assert big.returncode == 0, big.stdout + big.stderr
     assert big.stdout.count("Note: the cap of 80 helper-hours is more than 1 helper can use before ") == 1  # one part: one helper
-    stop_cmd = f"{runner.SCRIPT} stop --project {kitchen.repo} --home {kitchen.home}"
-    assert f"If you meant 80% of Claude's week, stop this run ({stop_cmd}) and start it again with --cap 80%." in big.stdout
+    assert ("If you meant 80% of Claude's week, stop this run (the \"Stop it\" command below) and start it again "
+            "with --cap 80%.") in big.stdout
+    assert big.stdout.index("If you meant 80%") < big.stdout.index("Stop it: ")
+    assert big.stdout.count(f"{runner.SCRIPT} stop") == 1  # the stop command is printed once, on the "Stop it" line
     assert "so the stop time will end the run first." in big.stdout
     assert "(less than 0.1 helper-hours)" in big.stdout  # two minutes of two helpers: never "about 0"
     assert big.stdout.index("starts now on") < big.stdout.index("Note: the cap of 80")
@@ -1192,7 +1195,7 @@ def test_a_stop_time_that_has_gone_today_says_tomorrow_and_how_far_away_in_the_s
     if gone.date() != datetime.now().date():
         pytest.skip("just after midnight")
     out = start_in_process(kitchen, monkeypatch, capsys, kitchen.argv(until=gone.strftime("%H:%M")))
-    assert re.search(rf"It stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes, at the cap of 6h, or when", out), out
+    assert re.search(rf"It stops tomorrow at {gone.strftime('%H:%M')}, in 23 hours \d+ minutes, at the cap of 6h of helper time, or when", out), out
     monkeypatch.setattr(runner, "_runner_alive", lambda data: True)  # no runner was started: read the run as running
     assert overnight_main(["status", *kitchen.where()]) == 0
     text = say(capsys)
@@ -1210,7 +1213,7 @@ def test_a_percent_cap_is_said_as_a_part_of_claudes_week(kitchen, capsys, monkey
 
 def test_the_percent_range_says_75_to_100(kitchen, capsys):
     text = refused(kitchen, capsys, kitchen.argv(cap="120%"), "from 75% to 100% of Claude's week")
-    assert "(helper-hours such as 6 work for any program)" in text and "more than 0%" not in text
+    assert "helper-hours such as 6 (they work for any program)" in text and text.count("helper-hours such as 6") == 1 and "more than 0%" not in text
     refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
 
 
@@ -1218,15 +1221,21 @@ def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(kitc
     done = kitchen.cli("start", *kitchen.where())
     assert done.returncode == 1 and done.stdout == "", done.stdout
     lines = done.stderr.strip().splitlines()
-    assert len(lines) == 1 and lines[0].startswith("error: --parts, --until and --cap are not given: "), done.stderr
-    for words in ("--parts names the parts of the plan the helpers may work on, by id or exact title, for example --parts ",
-                  f"`{runner.SCRIPT} parts --project {kitchen.repo} --home {kitchen.home}` lists them",
-                  "--until is the time the run stops, in your local time, for example --until 08:00",
-                  "--cap is the most the helpers may use: helper-hours, all helpers together, such as --cap 6, or, with a "
-                  "stored Claude token, a percent of Claude's week such as --cap 80%"):
-        assert words in lines[0], words
+    where = f"--project {kitchen.repo} --home {kitchen.home}"
+    assert len(lines) == 1, done.stderr
+    assert lines[0] == (f'error: --parts, --until and --cap are needed, for example: {runner.SCRIPT} start --parts "Add a greeting '
+                        f'function" --until 08:00 --cap 6 {where} (helper-hours; with a stored Claude token, 80% of Claude\'s '
+                        f'week works too). {runner.SCRIPT} parts {where} lists the parts.'), lines[0]
     only = kitchen.cli("start", "--parts", CHOICE_MATCH, "--until", "08:00", *kitchen.where())
-    assert only.returncode == 1 and only.stderr.startswith("error: --cap is not given: ") and len(only.stderr.strip().splitlines()) == 1
+    assert only.returncode == 1 and len(only.stderr.strip().splitlines()) == 1
+    assert only.stderr.strip() == ("error: --cap is needed: the most the helpers may use, in helper-hours (all together), for "
+                                   "example --cap 6; with a stored Claude token, a percent of Claude's week such as --cap 80% also works")
+    no_until = kitchen.cli("start", "--parts", CHOICE_MATCH, "--cap", "6", *kitchen.where())
+    assert no_until.stderr.strip() == ("error: --until is needed: the time the run stops, in your local time, for example "
+                                       "--until 08:00")
+    no_parts = kitchen.cli("start", "--until", "08:00", "--cap", "6", *kitchen.where())
+    assert no_parts.stderr.startswith('error: --parts is needed: the parts the helpers may work on, by id or exact title, for example '
+                                      '--parts "Add a greeting function" (') and no_parts.stderr.rstrip().endswith("lists them)")
     assert not kitchen.runs()
     helped = kitchen.cli("start", "--help")
     assert helped.returncode == 0 and "--parts" in helped.stdout and "--until" in helped.stdout and "--cap" in helped.stdout
@@ -1236,3 +1245,30 @@ def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(kitc
 def test_a_part_that_matches_nothing_points_to_the_parts_command(kitchen, capsys):
     text = refused(kitchen, capsys, kitchen.argv(parts=("Nothing like it",)), "no part matches 'Nothing like it'")
     assert f"listed by {runner.SCRIPT} parts --project {kitchen.repo} --home {kitchen.home}" in text
+
+
+def test_status_with_no_runs_prints_a_start_command_that_carries_the_project_and_the_home(kitchen, capsys):
+    assert overnight_main(["status", *kitchen.where()]) == 1
+    text = say(capsys)
+    assert text.startswith("error: no All-Nighter run found; start one with ")
+    assert f"{runner.SCRIPT} start --parts ... --until ... --cap ... --project {kitchen.repo} --home {kitchen.home}" in text
+
+
+def test_a_missing_setting_error_carries_the_idea(kitchen, capsys):
+    assert overnight_main(["start", *kitchen.where(), "--idea", "idea-x"]) == 1
+    text = say(capsys)
+    assert text.count("--idea idea-x") == 2 and f"{runner.SCRIPT} parts --project {kitchen.repo} --home {kitchen.home} --idea idea-x lists" in text
+
+
+def test_status_of_a_run_that_is_still_stopping_after_its_stop_time_says_so(kitchen, capsys, monkeypatch):
+    start_in_process(kitchen, monkeypatch, capsys, kitchen.argv())
+    run = kitchen.run()
+    data = layout.read_json(run.run_json)
+    gone = datetime.now(timezone.utc) - timedelta(minutes=1)
+    data["settings"]["until"] = gone.strftime("%Y-%m-%dT%H:%M:%SZ")
+    layout.write_json(run.run_json, data)
+    monkeypatch.setattr(runner, "_runner_alive", lambda data: True)
+    assert overnight_main(["status", *kitchen.where()]) == 0
+    text = say(capsys)
+    assert f"Its stop time, {runner._hm(data['settings']['until'])}, has passed; it is stopping." in text
+    assert "Stops " not in text and "in 0 minutes" not in text

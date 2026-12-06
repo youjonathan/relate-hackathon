@@ -49,6 +49,9 @@ LIMIT_NOTE = re.compile(r"Claude's (.+?) limit was reached")
 # the card the runner saves for a helper that changed the hook files in its folder (`Night.tampered_card`)
 TAMPERED = "Helper {n} changed the hook launcher in its folder"
 TAMPERED_ENDED = "was stopped because it changed the hook files in its folder"
+# how `merge.try_merge` words a branch it refused for safety
+UNSAFE_REASONS = ("it changes the hooks' own files", "a commit of it holds the stored Claude token")
+UNSAFE_TAKE = 'Do not merge it as it is: see its card under "Waiting for you".'
 TAMPERED_NO_MERGE = "the helper changed the hook files in its folder and was stopped, so no merge was tried"
 GAP_WORDS = {
     "slept": "The laptop slept",
@@ -293,6 +296,23 @@ def _tampered(record: dict, saved_cards) -> bool:
         for c in saved_cards)
 
 
+def _unsafe_branch(record: dict, last: dict | None, tampered: bool, saved_cards) -> bool:
+    """Whether the run refused this helper's branch for safety, so it must not be merged as it is: its newest
+    merge try was refused for the stored Claude token or for changing the hooks' own files (`merge.try_merge`),
+    the run saved the card for that refusal (it names the branch), or the helper was stopped for changing the
+    hook files in its folder (`tampered`)."""
+    if tampered:
+        return True
+    reason = str((last or {}).get("reason") or "")
+    if not (last or {}).get("merged") and reason.startswith(UNSAFE_REASONS):
+        return True
+    branch, n = record.get("branch"), record.get("n")
+    return bool(branch) and any(
+        isinstance(c, dict) and c.get("n") == n and c.get("source") == "refused-call"
+        and str(c.get("question") or "").startswith((f"{branch} changes ", f"{branch} holds the stored Claude token"))
+        for c in saved_cards)
+
+
 def _branch_state(worktree) -> dict | None:
     if not worktree:
         return None
@@ -313,17 +333,6 @@ def _checklist(found) -> dict | None:
     return {"all_passed": bool(found.get("all_passed")), "items": items}
 
 
-def _accept_command(run_json: dict, part_id) -> str:
-    """The command that accepts a drafted list, written in full the way the start lines write theirs: the
-    script's full path, then `--project` and `--home`, then `--idea` when the run has one."""
-    from . import runner
-    where = "".join(f" --{flag} {shlex.quote(str(run_json[flag]))}"
-                    for flag in ("project", "home") if run_json.get(flag))
-    idea = (run_json.get("settings") or {}).get("idea")
-    where += f" --idea {shlex.quote(str(idea))}" if idea else ""
-    return f"{shlex.quote(str(runner.SCRIPT))} done-when {shlex.quote(str(part_id))} --accept{where}"
-
-
 def _draft_cards(run_json: dict, helpers: list[dict], records: list[dict]) -> list[dict]:
     """A card for each part whose helper drafted a 'done when' list that no person has accepted yet; one
     card per part. An item no helper can ever meet carries its reason in `refused` ({k: why}); a part
@@ -340,9 +349,11 @@ def _draft_cards(run_json: dict, helpers: list[dict], records: list[dict]) -> li
         seen.add(part.get("id"))
         name = part.get("title") or part.get("id")
         merged = any(h["merged"] for h in helpers if h["part"].get("id") == part.get("id"))
+        accept = layout.command(f"done-when {shlex.quote(str(part.get('id')))} --accept", run_json.get("project"),
+                                run_json.get("home"), (run_json.get("settings") or {}).get("idea"))
         out.append({"id": f"done-when-{part.get('id')}", "part": part, "n": record.get("n"),
                     "question": f"Helper {record.get('n')} drafted a 'done when' list for {name}; "
-                                f"accept it with: {_accept_command(run_json, part.get('id'))}",
+                                f"accept it with: {accept}",
                     "items": list(data.get("items") or []), "source": "done-when-draft",
                     "refused": donewhen.refused_items(data),
                     "note": ("This part is already merged tonight, so accepting the list only affects later runs."
@@ -456,7 +467,9 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
             first = "Its work is committed on its branch. "
         else:
             first = "It committed no work. "
-        if committed:
+        if committed and _unsafe_branch(record, last, tampered, saved_cards):
+            first += UNSAFE_TAKE
+        elif committed:
             first += (f"If you want it, run `git merge {branch}` in {project}"
                       + (", or press Merge on the Agents screen (that needs the run's test command)." if test_cmd else "."))
         # a helper that ended with nothing to take and no question to answer has nothing to say
@@ -565,15 +578,6 @@ def _error_line(run_json: dict) -> str | None:
     return None
 
 
-def _cap_words(cap) -> str:
-    cap = cap if isinstance(cap, dict) else {}
-    try:
-        value = f"{float(cap.get('value')):g}"
-    except (TypeError, ValueError):
-        return ""
-    return f"{value}% of Claude's week" if cap.get("kind") == "percent" else f"{value}h of helper time"
-
-
 def _hours_words(hours: float) -> str:
     return "less than 0.1" if 0 < hours < 0.05 else f"{hours:.1f}"
 
@@ -584,7 +588,7 @@ def _usage_part(run: RunPaths, run_json: dict, records: list[dict]) -> dict | No
     no readable cap."""
     settings = run_json.get("settings") or {}
     cap = settings.get("cap")
-    words = _cap_words(cap)
+    words = usage.cap_words(cap)
     if not words:
         return None
     read = usage.newest_readings(run, records)
@@ -632,7 +636,7 @@ def _stop_sentence(run_json: dict) -> str:
             return f"It stopped because Claude's {window or 'usage'} limit was reached."
         if cause == "codex-limit":
             return "It stopped because Codex's usage limit was reached."
-        words = _cap_words(settings.get("cap"))
+        words = usage.cap_words(settings.get("cap"))
         return "It stopped at the usage cap you set" + (f" ({words})." if words else ".")
     return "It ended."
 
@@ -979,7 +983,7 @@ def cmd_summary(args) -> int:
     project = Path(args.project) if getattr(args, "project", None) else None
     home = Path(args.home) if getattr(args, "home", None) else None
     kit = layout.find_kit(project, home)
-    run = layout.open_run(kit.home, getattr(args, "run", None))
+    run = layout.open_run(kit.home, getattr(args, "run", None), getattr(args, "project", None))
     summary = write(run)
     print(json.dumps(summary, indent=2, sort_keys=True) if getattr(args, "json", False) else as_text(summary), end="")
     if getattr(args, "json", False):

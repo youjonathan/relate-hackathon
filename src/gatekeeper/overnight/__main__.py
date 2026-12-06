@@ -8,13 +8,22 @@ from pathlib import Path
 from .layout import DISPLAY, OvernightError
 
 
+class Parser(argparse.ArgumentParser):
+    """The parser's own errors (an unknown option, a missing value, a bad choice, no command) are one
+    `error: ...` line and exit 1, as every other error of the command is, not the usage text and exit 2."""
+
+    def error(self, message: str):
+        print(f"error: {' '.join(str(message).split())}; see --help", file=sys.stderr)
+        self.exit(1)
+
+
 def add_where(sub) -> None:
     sub.add_argument("--project", metavar="DIR", help="the project's folder (default: the current folder)")
     sub.add_argument("--home", metavar="DIR", help="the kit home (default: the one the project's kit file names)")
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="all-nighter",
         description=f"{DISPLAY}: AI coding helpers work through the parts of your team's plan while you sleep, "
                     "each in its own git worktree, and write a morning summary.")
@@ -25,7 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_where(parts)
     parts.add_argument("--json", action="store_true", help="print the parts as JSON for a program to read, not as words")
 
-    start = commands.add_parser("start", help="start a run")
+    start = commands.add_parser(
+        "start", help="start a run",
+        usage="%(prog)s --parts P [P ...] --until TIME --cap CAP [--test CMD] [--test-timeout MIN] [--codex] [--codex-only] "
+              "[--helpers N] [--model M] [--idea ID] [--project DIR] [--home DIR] [--claude CMD] [--codex-cmd CMD] "
+              "[--modal] [--foreground] [-h]")
     # the three settings have no defaults and are required, but `cmd_start` checks them, so a missing one
     # is one `error:` line (exit 1) that says what it is, not argparse's usage text
     start.add_argument("--parts", nargs="+", metavar="P", help="required: the parts to work, by id or exact title")

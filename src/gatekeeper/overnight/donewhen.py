@@ -225,19 +225,19 @@ def verdict(items: list[str], report: dict) -> dict:
 
 # ---- the command ---------------------------------------------------------------------------
 
-def _show(part: dict, data: dict | None, project=None, home=None) -> None:
+def _show(part: dict, data: dict | None, project=None, home=None, idea=None) -> None:
     label = f"{part['title']} ({part['id']})"
     if data is None:
         pid = shlex.quote(str(part["id"]))
         print(f"No 'done when' list for {label}. Write one with: "
-              + command(f"done-when {pid} --add 'the first thing that must be true' 'the next'", project, home))
+              + command(f"done-when {pid} --add 'the first thing that must be true' 'the next'", project, home, idea))
         return
     if data["status"] == "accepted":
         who = "written by a person" if data.get("by") == "person" else "drafted by a helper and accepted"
         print(f"'Done when' list for {label}: accepted, {who}. A helper must report each item before its work counts as finished.")
     else:
         print(f"'Done when' list for {label}: a draft from a helper, not used yet. "
-              "Accept it with: " + command(f"done-when {shlex.quote(str(part['id']))} --accept", project, home))
+              "Accept it with: " + command(f"done-when {shlex.quote(str(part['id']))} --accept", project, home, idea))
     for k, item in enumerate(data["items"], 1):
         print(f"  {k}. {item}")
 
@@ -248,11 +248,12 @@ def cmd_done_when(args) -> int:
     from .layout import find_kit
     project = Path(args.project) if getattr(args, "project", None) else None
     home = Path(args.home) if getattr(args, "home", None) else None
+    idea = getattr(args, "idea", None)
     kit = find_kit(project, home)
-    the_plan = plan.read_plan(kit.copy, getattr(args, "idea", None))
+    the_plan = plan.read_plan(kit.copy, idea)
     picked, errors = plan.pick(the_plan, [args.part])
     if errors:
-        raise OvernightError("; ".join(errors) + parts_hint(errors, getattr(args, 'project', None), getattr(args, 'home', None)))
+        raise OvernightError("; ".join(errors) + parts_hint(errors, getattr(args, 'project', None), getattr(args, 'home', None), idea))
     part = {"id": picked[0]["id"], "title": picked[0]["title"]}
     add = getattr(args, "add", None)
     if add and getattr(args, "accept", False):
@@ -265,7 +266,7 @@ def cmd_done_when(args) -> int:
             raise OvernightError("every item was empty")
         print(f"Saved {len(data['items'])} item{'' if len(data['items']) == 1 else 's'} for {part['title']}. "
               "A helper on this part must report each one.")
-        _show(part, data, project, home)
+        _show(part, data, project, home, idea)
         return 0
     if getattr(args, "accept", False):
         old = load(kit.home, part["id"])
@@ -275,10 +276,10 @@ def cmd_done_when(args) -> int:
             print(f"The list for {part['title']} is already accepted.")
             return 0
         data = accept(kit.home, part["id"])
-        _show(part, data, project, home)
+        _show(part, data, project, home, idea)
         for k, why in sorted(refused_items(data).items()):
             print(f"Warning: item {k} names a call no helper can make ({why}), so a helper can never finish "
                   f"this part while it stays; write the list again with --add if you want the part to be able to finish.")
         return 0
-    _show(part, load(kit.home, part["id"]), project, home)
+    _show(part, load(kit.home, part["id"]), project, home, idea)
     return 0

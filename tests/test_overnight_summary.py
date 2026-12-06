@@ -796,13 +796,14 @@ def test_the_accept_command_carries_the_idea_quoted(tmp_path, stand_ins):
     data = layout.read_json(run.run_json)
     data["settings"]["idea"] = "idea two's"
     layout.write_json(run.run_json, data)
-    command = summary._accept_command(layout.read_json(run.run_json), "p-a")
+    data0 = layout.read_json(run.run_json)
+    command = layout.command("done-when p-a --accept", data0["project"], data0["home"], data0["settings"]["idea"])
     assert command.endswith(f" --idea {shlex.quote('idea two' + chr(39) + 's')}")
     assert f"--project {shlex.quote(str(tmp_path / 'my kit' / 'proj'))}" in command
     home = shlex.quote(str(tmp_path / "my kit" / "home"))
     assert f"--home {home} --idea " in command
     data["settings"]["idea"] = None
-    assert "--idea" not in summary._accept_command(data, "p-a")
+    assert "--idea" not in layout.command("done-when p-a --accept", data["project"], data["home"], data["settings"]["idea"])
 
 
 def test_a_helper_stopped_for_changing_the_hook_files_is_told_so(tmp_path, stand_ins):
@@ -815,6 +816,52 @@ def test_a_helper_stopped_for_changing_the_hook_files_is_told_so(tmp_path, stand
     assert one["ended_text"] == "was stopped because it changed the hook files in its folder"
     assert one["not_merged_reason"] == "the helper changed the hook files in its folder and was stopped, so no merge was tried"
     assert two["ended_text"] == "was stopped" and "before it finished" in two["not_merged_reason"]
+
+
+def _refused_run(tmp_path, stand_ins, reason=None, card=None, end="finished"):
+    """A run with one helper that has committed work (a work-in-progress commit) and was refused for safety:
+    by its newest merge record (`reason`), by a saved card (`card`), or by neither."""
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, end=end, wip_commit="abc")
+    branch = f"overnight/{RUN_ID}/p-cal"
+    if reason:
+        layout.append_jsonl(run.merges, {"n": 1, "branch": branch, "merged": False, "commit": None,
+                                         "tests_passed": None, "reason": reason, "at": STOP})
+    if card:
+        stand_ins["cards"] = [{"id": "c", "part": CAL, "n": 1, "source": "refused-call", "question": card.format(branch=branch)}]
+    return run
+
+
+NO_MERGE_LINE = 'Its work is committed on its branch. Do not merge it as it is: see its card under "Waiting for you".'
+
+
+def test_no_merge_line_for_a_branch_whose_history_holds_the_claude_token(tmp_path, stand_ins):
+    run = _refused_run(tmp_path, stand_ins, reason="a commit of it holds the stored Claude token")
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert take == NO_MERGE_LINE
+    assert f"git merge overnight/{RUN_ID}/p-cal" not in summary.as_text(summary.build(run))
+
+
+def test_no_merge_line_for_a_branch_that_changes_the_hooks_own_files(tmp_path, stand_ins):
+    run = _refused_run(tmp_path, stand_ins, reason="it changes the hooks' own files: .relate-hook")
+    assert summary.build(run)["helpers"][0]["take_it"] == NO_MERGE_LINE
+    # the saved card alone is enough too, even with no merge record (the record may be missing)
+    other = _refused_run(tmp_path / "c", stand_ins, card="{branch} changes .relate-hook; may that stay out of the merge?")
+    assert summary.build(other)["helpers"][0]["take_it"] == NO_MERGE_LINE
+    token = _refused_run(tmp_path / "t", stand_ins, card="{branch} holds the stored Claude token in its history; it is not merged. Who removes it?")
+    assert summary.build(token)["helpers"][0]["take_it"] == NO_MERGE_LINE
+
+
+def test_no_merge_line_for_a_helper_stopped_for_changing_the_hook_files(tmp_path, stand_ins):
+    run = _refused_run(tmp_path, stand_ins, end="stopped",
+                       card="Helper 1 changed the hook launcher in its folder, so it was stopped; its branch is not merged.")
+    assert summary.build(run)["helpers"][0]["take_it"] == NO_MERGE_LINE
+
+
+def test_other_refusals_still_get_the_merge_line(tmp_path, stand_ins):
+    run = _refused_run(tmp_path, stand_ins, reason="the tests failed")
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert "If you want it, run `git merge overnight/" in take and "Do not merge" not in take
 
 
 def test_a_time_that_cannot_be_read_never_crashes_the_summary(tmp_path, stand_ins):

@@ -107,11 +107,6 @@ def _cap_text(cap: dict) -> str:
     return f"{shown}%" if cap.get("kind") == "percent" else f"{shown}h"
 
 
-def _cap_words(cap: dict) -> str:
-    """The cap in words for a person: `75% of Claude's week` or `6h` (helper-hours, all helpers together)."""
-    return _cap_text(cap) + (" of Claude's week" if cap.get("kind") == "percent" else "")
-
-
 def parse_until(text: str, now: datetime | None = None) -> datetime:
     """The stop time as an aware UTC time: HH:MM local time (the next time it comes) or an ISO time (a
     time with no zone is local). It must be in the future and at most 24 hours away."""
@@ -248,26 +243,32 @@ def cmd_parts(args) -> int:
 # ---- start ---------------------------------------------------------------------------------
 
 def _need_settings(args, project, home) -> None:
-    """The three settings have no defaults: one `error:` line says what each missing one is, with an example."""
-    missing = []
+    """The three settings have no defaults: one `error:` line says what is missing, with an example."""
+    idea = getattr(args, "idea", None)
+    parts_cmd = layout.command("parts", project, home, idea)
+    missing = {}
     if not getattr(args, "parts", None):
-        missing.append("--parts names the parts of the plan the helpers may work on, by id or exact title, "
-                       f"for example --parts shift-tables (`{layout.command('parts', project, home)}` lists them)")
+        missing["--parts"] = ("the parts the helpers may work on, by id or exact title, "
+                              f"for example --parts \"Add a greeting function\" ({parts_cmd} lists them)")
     if not getattr(args, "until", None):
-        missing.append("--until is the time the run stops, in your local time, for example --until 08:00")
+        missing["--until"] = "the time the run stops, in your local time, for example --until 08:00"
     if not getattr(args, "cap", None):
-        missing.append("--cap is the most the helpers may use: helper-hours, all helpers together, such as --cap 6, "
-                       "or, with a stored Claude token, a percent of Claude's week such as --cap 80%")
+        missing["--cap"] = ("the most the helpers may use, in helper-hours (all together), for example --cap 6; "
+                            "with a stored Claude token, a percent of Claude's week such as --cap 80% also works")
+    if len(missing) == 1:
+        (name, what), = missing.items()
+        raise OvernightError(f"{name} is needed: {what}")
     if missing:
-        names = [m.split(" ", 1)[0] for m in missing]
-        raise OvernightError(f"{_names(names)} {'is' if len(names) == 1 else 'are'} not given: " + "; ".join(missing))
+        example = layout.command('start --parts "Add a greeting function" --until 08:00 --cap 6', project, home, idea)
+        raise OvernightError(f"{_names(list(missing))} are needed, for example: {example} (helper-hours; with a stored "
+                             f"Claude token, 80% of Claude's week works too). {parts_cmd} lists the parts.")
 
 
 def cmd_start(args) -> int:
     """`all-nighter start ...`: checks the settings, makes the run folder and detaches the runner (or
     runs it here with --foreground). Returns the exit code."""
     project, home = _where(args)
-    _need_settings(args, project, home)
+    _need_settings(args, getattr(args, "project", None), getattr(args, "home", None))
     kit = find_kit(project, home)
     if not up_running(kit):
         raise OvernightError(layout.not_running_line(kit.project))
@@ -280,7 +281,8 @@ def cmd_start(args) -> int:
         raise OvernightError("the idea has two current versions: a person must pick a version first")
     picked, errors = plan.pick(the_plan, list(args.parts))
     if errors:
-        raise OvernightError("; ".join(errors) + layout.parts_hint(errors, getattr(args, 'project', None), getattr(args, 'home', None)))
+        raise OvernightError("; ".join(errors) + layout.parts_hint(errors, getattr(args, "project", None),
+                                                                  getattr(args, "home", None), getattr(args, "idea", None)))
     if not picked:
         raise OvernightError("no part was picked")
     until = parse_until(args.until)
@@ -353,7 +355,7 @@ def cmd_start(args) -> int:
     stop_cmd = layout.command("stop", getattr(args, "project", None), getattr(args, "home", None))
     print(f"{DISPLAY} starts now on {len(picked)} part{'' if len(picked) == 1 else 's'} "
           f"({_names([p['title'] for p in picked])}). It stops {when_text(settings['until'])}, at the cap of "
-          f"{_cap_words(cap)}, or when no parts are left.")
+          f"{usage.cap_words(cap)}, or when no parts are left.")
     if cap["kind"] == "hours":
         count = min(settings["helpers"], len(picked))  # no more helpers than parts can run at once
         room = count * (until - datetime.now(timezone.utc)).total_seconds() / 3600
@@ -366,8 +368,8 @@ def cmd_start(args) -> int:
             bare = re.fullmatch(r"\s*\d+(\.\d+)?\s*", str(args.cap)) is not None
             if bare and use_claude and usage.MIN_REPORTED_PERCENT <= cap["value"] <= 100:
                 shown = f"{cap['value']:g}%"
-                line += (f" If you meant {shown} of Claude's week, stop this run ({stop_cmd}) and start it again "
-                         f"with --cap {shown}.")
+                line += (f" If you meant {shown} of Claude's week, stop this run (the \"Stop it\" command below) and "
+                         f"start it again with --cap {shown}.")
             print(line)
     for line in power.start_lines(power.on_battery()):
         print(line)
@@ -1188,7 +1190,7 @@ def cmd_status(args) -> int:
     """`all-nighter status [RUN] [--home DIR] [--project DIR] [--json]`: prints how a run stands."""
     project, home = _where(args)
     kit = find_kit(project, home)
-    run = open_run(kit.home, getattr(args, "run", None))
+    run = open_run(kit.home, getattr(args, "run", None), getattr(args, "project", None))
     state = state_of(run)
     if getattr(args, "json", False):
         print(json.dumps(state, indent=2, sort_keys=True))
@@ -1201,11 +1203,14 @@ def cmd_status(args) -> int:
     else:
         head = "not running: its process is gone and it left no stop record"
     print(f"{DISPLAY} run {data['id']}: {head}")
-    if state["running"]:
+    passed = parse_utc(settings["until"]) <= datetime.now(timezone.utc)
+    if state["running"] and passed:
+        stop_line = f"Its stop time, {_hm(settings['until'])}, has passed; it is stopping."
+    elif state["running"]:
         stop_line = f"Stops {when_text(settings['until'])}."
     else:
         stop_line = f"Was set to stop at {_hm(settings['until'])}."
-    print(f"Started {_hm(data.get('started_at'))}. {stop_line} Cap: {_cap_words(settings['cap'])}.")
+    print(f"Started {_hm(data.get('started_at'))}. {stop_line} Cap: {usage.cap_words(settings['cap'])}.")
     print("Usage: " + (state["usage"]["line"] or "no reading yet"))
     if not state["helpers"]:
         print("No helper has started yet.")
@@ -1284,7 +1289,7 @@ def cmd_stop(args) -> int:
     when its process is not answering."""
     project, home = _where(args)
     kit = find_kit(project, home)
-    run = open_run(kit.home, getattr(args, "run", None))
+    run = open_run(kit.home, getattr(args, "run", None), getattr(args, "project", None))
     data = read_json(run.run_json) or {}
     if data.get("stopped_at"):
         print(f"The run had already ended. {summary._stop_sentence(data)}")
