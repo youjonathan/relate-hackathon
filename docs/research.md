@@ -20,7 +20,7 @@ Each link from a note says a stance, and goes from the note to a scoring line, a
 - `CONTRADICTS`: the note argues against it.
 - `CONCERNS`: the note is about it, for or against nothing.
 
-`NOTED` goes from the Agent (or Person) who added the note to it. `REPLACES` from a note to a note says a newer reading of the same source replaces the older one. The links are a helper's claim, only added, never edited or removed.
+`NOTED` goes from the Agent (or Person) who added the note to it. `REPLACES` from a note to a note says a newer reading of the same source replaces the older one. The links are a helper's claim, only added, never edited or removed. An option is a target only while the `questions` switch is on; with it off, a note naming an option's id is refused as an id no item has ("no item has the id ..., so nothing was recorded"), and the refusal for any other kind ("... is a Question, not a scoring line, a part, a signed change or an idea") keeps its words; with it on, that refusal ends "a signed change, an idea or an option".
 
 ## The gatekeeper's rule for notes
 This is the build's choice, and Jonathan's to change. Helpers add notes and their `NOTED`, `SUPPORTS`, `CONTRADICTS`, `CONCERNS` and `REPLACES` links under their slips, with no person signing: a note is research, not a change of plan. A note never changes the plan. It becomes part of what the plan rests on only when a person's signed change cites it (next section). No slip line can grant `BASED_ON`, and notes are add-only, so no edit or remove lines are given.
