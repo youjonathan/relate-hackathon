@@ -428,6 +428,21 @@ def test_a_long_name_is_cut_to_one_line_with_the_full_text_in_a_title_and_a_long
     assert re.search(r"\.hp-task,\.hp-built\{[^}]*overflow-wrap:anywhere", css)
 
 
+def test_a_long_helper_name_is_cut_in_the_row_so_the_letter_the_name_and_yours_share_a_line():
+    long_name = "email-link-sign-up 8cb10464"
+    mine = helper("agent-long", long_name, "claude-code", "maya", "laptop", ["Build Email link sign-up"], HEARD, HEARD)
+    html = run(helpers=[mine])["screen"]
+    assert ('<span class="av">E</span><span class="hp-name" title="%s">%s</span><span class="mine">yours</span>'
+            '<span class="hp-prog">Claude Code</span>' % (long_name, long_name)) in html
+    css = open("src/gatekeeper/app/screen-helpers.css", encoding="utf-8").read()
+    cap = re.search(r"\.hp-row \.nm \.hp-name\{([^}]*)\}", css).group(1)
+    # the cap leaves room for the 18 px letter, the two 8 px gaps and "yours": a name past it is cut, never wrapped to its own line
+    assert cap == "max-width:calc(100% - 70px)"
+    assert ".hp-name,.hp-pname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap" in css
+    # the example's names are well inside the cap: 190 px column - 8 px padding - 70 px = 112 px of name
+    assert all(len(h["name"]) <= 14 for h in HELPERS)
+
+
 def test_a_ticking_value_changes_in_its_own_element_and_the_rest_is_not_replaced():
     out = go(dict(spec(), steps=[{"clock": 2000}, {"interval": True}, {"clock": 5000}, {"interval": True}]))
     a, b = out["steps"][1], out["steps"][3]
