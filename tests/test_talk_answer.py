@@ -69,9 +69,10 @@ def answer(sentences=None, answered=True, wants=False, change=None, state=STATE)
 
 def test_the_contract_holds_the_talk_caps_and_the_relay_copy_is_byte_identical():
     t = assistant.CONTRACT["talk"]
-    assert {k: t[k] for k in t if k not in ("system", "user_template")} == {
+    assert {k: t[k] for k in t if k not in ("system", "user_template", "lookback_tool")} == {
         "asked_max_chars": 20000, "facts_max": 200, "fact_line_max": 200, "sentences_max": 4,
-        "sentence_max": 300, "cited_max": 6, "turns_in_facts": 10, "max_tokens": 4000}
+        "sentence_max": 300, "cited_max": 6, "turns_in_facts": 10, "max_tokens": 4000,
+        "lookback_max_calls": 2, "lookback_max_turns": 5, "lookback_line_max": 300}
     assert "{{facts}}" in t["user_template"] and "<asked>\n{{asked}}\n</asked>" in t["user_template"]
     assert (ROOT / "relay" / "src" / "contract.json").read_bytes() == assistant.CONTRACT_PATH.read_bytes()
 
