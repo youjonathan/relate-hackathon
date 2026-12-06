@@ -6,7 +6,7 @@ Run from the repo root:
 It plays demo/sessions/example whole into a new folder under $TMPDIR, gives the played copy a helper that may
 record (tools/talk-check/make_helper.py), runs `up` on it, the stand-in for Anthropic (tests/talk_standin.py: no
 key, no real call) and the page server on a port from 8990 up with RELATE_SWITCHES_ON=talk,questions, and opens the
-app as Maya in headless Chromium at 1440 x 900. Every program it starts has TZ=UTC. It takes talk-waits, talk-after,
+app as Maya in headless Chromium at 1440 x 900. Every program it starts has TZ=UTC. It takes talk-waits, talk-after, talk-next,
 talk-you, talk-demo, talk-hidden and talk-wide, then product-off and demo-off from a second page server with the
 talk switch off, checks in the page's DOM what each must show, prints one line per check and exits 1 on any FAIL.
 Everything it starts is stopped by process id (tools/talk-check/README.md). It reuses tools/screen-stills/stills.py.
@@ -85,6 +85,11 @@ PROBE = """() => {
     who: (document.querySelector('.td-who') || {}).textContent || '',
     hide: q('.td-hide').filter(vis).length,
     box: q('.td-in').filter(vis).length,
+    edits: q('.td .tc-edit').filter(vis).length,
+    briefNotes: q('.td .tc-note').filter(n => n.textContent.includes('Brief for the helper')).length,
+    briefAny: (document.querySelector('.td-body') || {innerText: ''}).innerText.split('Brief for the helper').length - 1,
+    editBtn: q('.td [data-tc-open]').filter(vis).map(b => b.textContent.trim()),
+    notes: q('.td .tc-note').map(n => n.textContent.trim()),
   };
 }"""
 
@@ -161,6 +166,8 @@ def run(args):
             check(len(asked) == 1 and "Texts" in asked[0], "waits: the opening item asks 'Who takes Texts?' (%r)" % (asked[:1],))
             check(len(p["buttons"]) >= 3 and "Not yet" in p["buttons"] and any(b.startswith(("priya-claude", "theo-codex")) for b in p["buttons"]),
                   "waits: reply buttons for the free helpers and Not yet (%s)" % ", ".join(p["buttons"]))
+            check(p["edits"] == 0 and p["briefAny"] == 0 and p["editBtn"] == [], "waits: no brief box before the tap (%d boxes, %d mentions of a brief)" % (p["edits"], p["briefAny"]))
+            check(any(n.endswith("more things wait.") for n in p["notes"]), "waits: the note line 'N more things wait.' shows (%s)" % p["notes"])
             check(p["marked"] == 0 and p["mine"] == [], "waits: no reply button is marked and nothing of Maya's is shown yet")
             check(p["dots"] == 1 and p["dotOn"] == ["you"], "waits: one amber dot, on You (dots %d on %s)" % (p["dots"], p["dotOn"]))
             check(p["hide"] == 1 and p["box"] == 1, "waits: Hide and the box at the foot are there")
@@ -170,6 +177,7 @@ def run(args):
             tap = next(b for b in p["buttons"] if b.startswith("priya-claude"))
             page.click('.tc-pill[data-tc-reply]:has-text("%s")' % tap)
             S.wait_until(lambda: any(b.startswith("Handed") for b in js(page, PROBE)["bubbles"]), "the agent's 'Handed' line", 40, 0.2)
+            S.wait_until(lambda: any(b.startswith("Next:") for b in js(page, PROBE)["bubbles"]), "the agent's 'Next' step", 40, 0.2)
             S.nap(1.0)
             q = js(page, PROBE)
             check(tap in q["mine"], "after: her tap shows as her own message (%s)" % q["mine"])
@@ -181,8 +189,26 @@ def run(args):
             order = js(page, "() => [...document.querySelectorAll('.td .tc-b')].map(b => b.classList.contains('tc-me') || !!b.closest('.tc-me'))")
             first_me = order.index(True) if True in order else -1
             check(first_me >= 0 and any(b.startswith("Handed") for b in q["bubbles"][first_me:]), "after: the agent's line comes after her tap")
+            check(q["briefAny"] == 1 and q["briefNotes"] == 1 and q["edits"] == 0 and q["editBtn"] == ["Edit the brief"],
+                  "after: the brief shows once, as its grey note, with one small 'Edit the brief' button and no box (%d mentions, %d boxes, buttons %s)" % (q["briefAny"], q["edits"], q["editBtn"]))
+            nxt = [b for b in q["bubbles"] if b.startswith("Next:")]
+            check(len(nxt) == 1 and nxt[0].startswith("Next: Groundwork has no builder, and theo-codex-1 is still free. After that, ") and nxt[0].endswith(" for the team."),
+                  "after: the agent says the Next step (%r)" % (nxt[:1],))
+            check(q["buttons"] == ["Go on", "Later"], "after: the Next step has the reply pills Go on and Later (%s)" % q["buttons"])
+            check(not any("priya-claude" in b and b != tap for b in q["buttons"]) and not any("priya-claude" in b for b in q["bubbles"] if b != tap and b.startswith(("Next:", "priya-claude", "theo-codex"))),
+                  "after: priya-claude is not offered again for Groundwork")
             check(q["dots"] <= 1 and q["dotOn"] in ([], ["you"]), "after: at most one amber dot (%d on %s)" % (q["dots"], q["dotOn"]))
             shoot(page, out, "talk-after", "Product, after the tap")
+
+            # 2b. Go on: the next item's full question
+            page.click('.tc-pill[data-tc-reply]:has-text("Go on")')
+            S.wait_until(lambda: any("Who takes Groundwork" in b for b in js(page, PROBE)["bubbles"]), "the Groundwork question", 40, 0.2)
+            S.nap(1.0)
+            g = js(page, PROBE)
+            check(g["buttons"] == ["theo-codex-1", "Not yet"], "next: Go on shows the full question with theo-codex-1 and Not yet only (%s)" % g["buttons"])
+            check("Go on" in g["mine"], "next: her 'Go on' shows as her own message (%s)" % g["mine"])
+            check(g["edits"] == 0, "next: still no brief box before the tap")
+            shoot(page, out, "talk-next", "Product, after Go on")
 
             # 3. Maya's own chat
             page.click('.td-tab[data-tab="you"]')
