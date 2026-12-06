@@ -21,7 +21,7 @@ MAX_NEEDS_STEPS = 10_000  # a safety stop; the spread ends by itself when nothin
 CREW_TOOL = "crew"
 TALKBOX_TOOL = "talk box"
 NON_HELPER_TOOLS = (CREW_TOOL, TALKBOX_TOOL)
-NOT_CREW = "(a.tool IS NULL OR NOT a.tool IN [" + ", ".join(f"'{t}'" for t in NON_HELPER_TOOLS) + "])"
+NOT_CREW = "(a.tool IS NULL OR (" + " AND ".join(f"a.tool <> '{t}'" for t in NON_HELPER_TOOLS) + "))"
 
 # a version is current when no version replaces it
 _CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(%s) }"
