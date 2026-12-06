@@ -121,7 +121,9 @@ One folder per run, `<kit home>/overnight/<run id>/` (the run id is the UTC star
 ## Not built
 - Overturning one Decided line (`docs/decided.md`).
 - Helpers on a Modal machine (`--modal`).
-- The Agents screen in the app (start, watch, review and merge helpers from a screen).
+
+## The Agents screen in the app
+The app has a screen, `#/agents`, that starts a Claude Code or Codex helper on a part with one click, shows each helper's live output grouped by part (with whether it is on the current plan, what waits on a person and its Decided lines), shows its changes beside the plan part, merges its branch with a click when the run's tests pass, and starts a whole run ("Pull an all-nighter") over chosen parts. It uses the commands above through the page server's `/api/agents` routes; the three settings are still only the person's. See `docs/agents-screen.md`; the check is `tools/agents-check/check.py`.
 
 ## Tests and the check
 - Tests: `tests/test_overnight_seam.py`, `_plan`, `_claude`, `_codex`, `_power`, `_workspace`, `_merge`, `_usage`, `_cards`, `_prompt`, `_summary`, `_run`, `_donewhen`, `_safety` and `_check`. They use temporary folders and homes and a stand-in `claude`; the Keychain is never read and no model is called.
