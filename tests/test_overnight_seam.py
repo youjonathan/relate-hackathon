@@ -262,11 +262,20 @@ def test_parser():
     assert started.returncode == 0 and "--cap" in started.stdout and "--foreground" in started.stdout
     assert "the usage cap: helper-hours, such as 6" in " ".join(started.stdout.split())
     missing = run_cli("start", "--parts", "a", "--until", "08:00")
-    assert missing.returncode == 1 and missing.stdout == "" and missing.stderr.startswith("error: --cap is not given: ")
+    assert missing.returncode == 1 and missing.stdout == "" and missing.stderr.startswith("error: --cap is needed: ")
     assert len(missing.stderr.strip().splitlines()) == 1  # one line, not the usage text
     assert "--cap" in started.stdout and "--parts" in started.stdout and "--until" in started.stdout
     too_many = run_cli("start", "--parts", "a", "--until", "08:00", "--cap", "80%", "--helpers", "5")
-    assert too_many.returncode == 2
+    # the parser's own errors are one `error:` line and exit 1, not the usage text and exit 2
+    assert too_many.returncode == 1 and too_many.stdout == "" and "usage:" not in too_many.stderr
+    assert too_many.stderr.startswith("error: argument --helpers: invalid choice: 5") and too_many.stderr.rstrip().endswith("see --help")
+    assert len(too_many.stderr.strip().splitlines()) == 1
+    for argv in (("start", "--parts"), ("done-when",), ()):
+        bad = run_cli(*argv)
+        assert bad.returncode == 1 and bad.stdout == "" and bad.stderr.startswith("error: ") and "usage:" not in bad.stderr, argv
+        assert len(bad.stderr.strip().splitlines()) == 1 and bad.stderr.rstrip().endswith("see --help"), argv
+    usage_line = " ".join(started.stdout.split("options:")[0].split())
+    assert "--parts P [P ...] --until TIME --cap CAP [--test CMD]" in usage_line  # the three settings have no brackets
 
 
 def test_parser_dispatch(monkeypatch):
