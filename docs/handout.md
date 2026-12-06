@@ -7,7 +7,7 @@ The choice of which laptop takes which open part of the plan is made in one plac
 ```
 from gatekeeper import handout
 handout.assign(open_parts, laptops, names=None, files_by=None)
-handout.record(copy_dir, part, laptop, why, by="", replaces=None)   # -> the Handout's id
+handout.record(copy_dir, part, laptop, why, by="", replaces=None, brief="")   # -> the Handout's id
 handout.current(data)                                               # -> {part id: {...}}
 handout.hand_out(copy_dir, open_parts, laptops, names=None, files_by=None)
 handout.SLIP_LINES
@@ -68,6 +68,7 @@ A `Handout` (kind in `kinds/team.toml`, `docs/kinds.md`) says "this part of the 
 - `laptop`: the copy name the part goes to, or `""` for "taken back from every laptop".
 - `by`: `""` when the program chose it, else the name of the person who asked through the talk box.
 - `why`: one plain line, at most 300 characters.
+- `brief`: the helper's brief, up to 2000 characters, `""` for none (and for a Handout made before the field existed). Talk writes it when a part goes to a laptop (what the part is, what done looks like, the team's own words where they matter, which other part it touches); the person can edit it before the click on "Hand it over". The overnight run's runner puts it in the helper's prompt under one fixed heading as data, never as instructions, and the part's done-when list comes first. A longer brief is refused with one plain line, never cut; a take-back has none.
 - `at`: set by the gatekeeper when it signs the record, never sent.
 
 Its links: `HANDS` from the Handout to the part (a `Choice`), and `REPLACES` from the Handout to the earlier Handout for the same part that it overrules or follows.
@@ -75,7 +76,7 @@ Its links: `HANDS` from the Handout to the part (a `Choice`), and `REPLACES` fro
 A Handout is signed by the laptop's helper identity, under that helper's slip, like a claim or a said-back line. It is the team's word, not a person's signature: no passkey or confirm is behind it, it changes no plan, and a person's `by` only says who asked. The slip lines are `handout.SLIP_LINES`:
 
 ```
-add Handout (at, laptop, by, why)
+add Handout (at, laptop, by, why, brief)
 link Handout HANDS Choice
 link Handout REPLACES Handout
 ```
@@ -84,7 +85,7 @@ and `talkrecords.SLIP_LINES` ends with them, so `./start` offers a newer helper 
 
 ## record
 
-`record(copy_dir, part, laptop, why, by="", replaces=None)` writes the Handout through `up`'s socket as the laptop's helper, the way `talkrecords.record_turn` writes a turn: the item, `HANDS`, and `REPLACES` when `replaces` is given. It returns the Handout's id (`handout-<copy>-<16 hex>`). It raises `HandoutError`, one plain line, when:
+`record(copy_dir, part, laptop, why, by="", replaces=None)` writes the Handout through `up`'s socket as the laptop's helper, the way `talkrecords.record_turn` writes a turn: the item (with its brief), `HANDS`, and `REPLACES` when `replaces` is given. It returns the Handout's id (`handout-<copy>-<16 hex>`). It raises `HandoutError`, one plain line, when:
 
 - `up` is not running ("The gatekeeper is not running, so nothing was recorded.");
 - the kinds in force have no `Handout` ("This copy's kinds have no handouts yet; ./start offers the upgrade.");
@@ -92,13 +93,13 @@ and `talkrecords.SLIP_LINES` ends with them, so `./start` offers a newer helper 
 - the part is not a part in the plan now (live under a current version);
 - `laptop` is neither `""` nor a copy name the plan knows (`PageData.copies()`: this copy and every copy whose records it holds);
 - `replaces` is not a Handout of that part;
-- the `why` is empty, longer than 300 characters or holds a control character, or `by` is longer than 100.
+- the `why` is empty, longer than 300 characters or holds a control character, `by` is longer than 100, or the `brief` is longer than 2000 characters or holds a control character other than a newline.
 
 `may_record(copy_dir)` gives `(True, "")` or `(False, the plain reason)` for the first three.
 
 ## current
 
-`current(data)` takes a `PageData` and gives `{part id: {"handout", "laptop", "by", "why", "at"}}` for every part that has a Handout: the one in force. One rule:
+`current(data)` takes a `PageData` and gives `{part id: {"handout", "laptop", "by", "why", "at", "brief"}}` for every part that has a Handout: the one in force. One rule:
 
 1. A Handout that another Handout `REPLACES` is not in force.
 2. Of the rest for one part (two laptops wrote before their graphs were in step), a person's (`by` not empty) wins over the program's, then the earliest `at`, then the smaller `laptop` name, then the smaller id.

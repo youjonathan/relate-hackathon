@@ -8,11 +8,12 @@ laptop. `record`, `current` and `hand_out` write and read the Handout through th
 This module imports nothing heavy at load: a hook run imports `hooks`, which reads `SLIP_LINES` through
 `talkrecords` (tests/test_fast_hooks.py). Everything else is imported inside the functions that need it."""
 
+import re
 import secrets
 from pathlib import Path
 
 KIND = "Handout"
-FIELDS = ("at", "laptop", "by", "why")
+FIELDS = ("at", "laptop", "by", "why", "brief")
 
 # the slip lines the laptop's helper needs to record a handout
 SLIP_LINES = (
@@ -22,6 +23,7 @@ SLIP_LINES = (
 
 WHY_MAX = 300
 BY_MAX = 100
+BRIEF_MAX = 2000
 
 NO_KINDS = "This copy's kinds have no handouts yet; ./start offers the upgrade."
 NO_SLIP = "This laptop's helper slip does not allow handouts yet; ./start offers a newer one."
@@ -176,6 +178,20 @@ def _text(value, what: str, limit: int, required: bool) -> str:
         raise HandoutError(str(e).replace("the turn was not recorded", "the handout was not recorded")) from None
 
 
+def clean_brief(value) -> str:
+    """The brief cleaned: trimmed, line ends made plain, no control character but a newline. Raises
+    HandoutError, one plain line, for text with a bad character or one longer than `BRIEF_MAX` (never cut)."""
+    if not isinstance(value, str):
+        raise HandoutError("the brief is not text, so the handout was not recorded")
+    cleaned = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if re.search(r"[\x00-\x09\x0b-\x1f\x7f]", cleaned):
+        raise HandoutError("the brief holds a character that cannot be kept, so the handout was not recorded")
+    if len(cleaned) > BRIEF_MAX:
+        raise HandoutError(f"the brief is {len(cleaned)} characters, longer than the {BRIEF_MAX} allowed, "
+                           "so the handout was not recorded")
+    return cleaned
+
+
 def _plan(data) -> set[str]:
     """The ids of the parts in the plan now (live under a current version)."""
     from . import sorting
@@ -183,7 +199,7 @@ def _plan(data) -> set[str]:
 
 
 _HANDOUTS = ("MATCH (h:Handout)-[:HANDS]->(c:Choice) RETURN h.id AS id, h.at AS at, h.laptop AS laptop, "
-             "h.by AS by, h.why AS why, c.id AS part ORDER BY h.id")
+             "h.by AS by, h.why AS why, h.brief AS brief, c.id AS part ORDER BY h.id")
 _REPLACED = "MATCH (r:Handout)-[:REPLACES]->(h:Handout) RETURN h.id AS id"
 
 
@@ -192,7 +208,7 @@ def _s(value) -> str:
 
 
 def current(data) -> dict:
-    """{part id: {"handout", "laptop", "by", "why", "at"}} for every part that has a Handout: the one in
+    """{part id: {"handout", "laptop", "by", "why", "at", "brief"}} for every part that has a Handout: the one in
     force. A Handout another one REPLACES is not in force; of the rest for one part (two laptops wrote before
     their graphs were in step) a person's (`by` not empty) wins over the program's, then the earliest `at`,
     then the smaller laptop name. Read through `data`'s own read-only connection; a copy whose kinds have no
@@ -207,18 +223,18 @@ def current(data) -> dict:
         if r["id"] in replaced or not isinstance(r.get("part"), str):
             continue
         entry = {"handout": r["id"], "laptop": _s(r.get("laptop")), "by": _s(r.get("by")),
-                 "why": _s(r.get("why")), "at": _s(r.get("at"))}
+                 "why": _s(r.get("why")), "at": _s(r.get("at")), "brief": _s(r.get("brief"))}
         rank = (entry["by"] == "", entry["at"], entry["laptop"], entry["handout"])
         if r["part"] not in best or rank < best[r["part"]][0]:
             best[r["part"]] = (rank, entry)
     return {part: best[part][1] for part in sorted(best)}
 
 
-def record(copy_dir, part, laptop, why, by="", replaces=None) -> str:
+def record(copy_dir, part, laptop, why, by="", replaces=None, brief="") -> str:
     """Record a Handout through the running gatekeeper as the laptop's helper: the item, `HANDS` to the part
     and, when `replaces` names an earlier Handout of the same part, `REPLACES` to it. `laptop` is a copy name
     the plan knows, or "" for "taken back from every laptop"; `by` is "" when the program chose it, else the
-    person who asked. Returns the Handout's id; raises HandoutError with one plain line when nothing was
+    person who asked; `brief` is the helper's brief (at most `BRIEF_MAX` characters, "" for none). Returns the Handout's id; raises HandoutError with one plain line when nothing was
     recorded."""
     from . import actions, client, hooks, research, talkrecords
     from .pagedata import PageData, PageDataError
@@ -227,6 +243,7 @@ def record(copy_dir, part, laptop, why, by="", replaces=None) -> str:
         raise HandoutError("the part and the laptop must be text, so nothing was recorded")
     why = _text(why, "reason", WHY_MAX, True)
     by = _text(by, "name of who asked", BY_MAX, False)
+    brief = clean_brief(brief)
     name = client.copy_name(copy)
     if name is None:
         raise HandoutError(f"{copy} is not a copy folder")
@@ -264,7 +281,7 @@ def record(copy_dir, part, laptop, why, by="", replaces=None) -> str:
         raise HandoutError(f"{replaces} is not a handout of the part {part}, so nothing was recorded.")
     hid = handout_id(name)
     steps = [("handout", {"action": "add_item", "kind": KIND, "item_id": hid,
-                          "fields": {"laptop": laptop, "by": by, "why": why}}),
+                          "fields": {"laptop": laptop, "by": by, "why": why, "brief": brief}}),
              research._link_step("HANDS", hid, part),
              *([research._link_step("REPLACES", hid, replaces)] if replaces else [])]
     try:

@@ -102,7 +102,8 @@ def hand_offer(facts: dict, state, asked: str):
     cite = next((i for i, l in facts.items() if part["name"] in l), next(iter(facts), None))
     text = (f'{part["name"]} would go to {laptop}\'s laptop. Nothing is handed over until a person clicks.' if laptop
             else f'{part["name"]} would be taken back from every laptop. Nothing is handed over until a person clicks.')
-    return {"text": text, "facts": [cite]}, {"wants": True, "part": part["id"], "laptop": laptop}
+    return {"text": text, "facts": [cite]}, {"wants": True, "part": part["id"], "laptop": laptop,
+                                    "brief": f'{part["name"]} is a part of the plan. Done when it works.' if laptop else ""}
 
 
 def _plain(text: str) -> str:
@@ -163,7 +164,7 @@ def rules(content: str, schema=None) -> dict:
                       "new_parts": []}
     if state is not None:
         out["change"] = change
-    wanted = {"wants": False, "part": "", "laptop": ""}
+    wanted = {"wants": False, "part": "", "laptop": "", "brief": ""}
     hand = hand_offer(facts, state, asked)
     if hand and hand[0]["facts"][0]:
         out["answered"], out["sentences"], wanted = True, [hand[0]], hand[1]

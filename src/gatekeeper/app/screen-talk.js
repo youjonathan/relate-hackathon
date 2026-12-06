@@ -40,6 +40,8 @@
   var GONE_B = '”, which is no longer in the plan.';
   var HAND_WAIT = 'Handing it over…';
   var HAND_FAIL = 'The part could not be handed over.';
+  var BRIEF_LABEL = 'Brief for the helper';
+  var BRIEF_MAX = 2000;       // the longest brief the server takes
 
   var MSG_MAX = 500;          // the longest message the server takes
   var MSG_WAIT = 'Sending…';
@@ -58,6 +60,7 @@
 
   var S = null;               // the shown screen's state; null when it is not shown
   var edited = {};            // the words of each unsent message, as the person left them
+  var editedBrief = {};       // the brief of each unsent handout, as the person left it
   var asked = '';             // what is in the box; kept while the person moves between screens
   var lastCtx = null;
   var root = null;
@@ -122,15 +125,19 @@
     }
     return '<div class="tk-draft t2">' + esc(U.personName(t.by)) + ' was given a drafted ' + what + ': “' + esc(t.drafted) + '”</div>';
   }
+  function briefText(t) { return Object.prototype.hasOwnProperty.call(editedBrief, t.id) ? editedBrief[t.id] : String((t.offer && t.offer.brief) || ''); }
   function handoutHtml(t) {   // the offer of a handout: on the asking laptop only, a button until it is used
     if (!t.mine) return '';
     var o = t.offer, line = o && o.line ? o.line : '';
     if (t.handout && t.handout.id) {
-      return '<div class="tk-hand"><div class="tk-dh t3">Handed over.</div>' + (line ? '<div class="t2">' + esc(line) + '</div>' : '') + '</div>';
+      var hb = t.handout.brief ? '<div class="t3">' + BRIEF_LABEL + '</div><div class="tk-brief t2">' + esc(t.handout.brief) + '</div>' : '';
+      return '<div class="tk-hand"><div class="tk-dh t3">Handed over.</div>' + (line ? '<div class="t2">' + esc(line) + '</div>' : '') + hb + '</div>';
     }
     if (!o || !line) return '';
     var gone = S.handGone[t.id], wait = !!S.handing[t.id], why = S.handErr[t.id];
-    return '<div class="tk-hand"><div>' + esc(line) + '</div>' +
+    var area = o.laptop && !gone ? '<div class="t3">' + BRIEF_LABEL + '</div><textarea class="tk-in" rows="6" maxlength="' + BRIEF_MAX +
+      '" data-tk-f="brief" data-turn="' + esc(t.id) + '">' + esc(briefText(t)) + '</textarea>' : '';
+    return '<div class="tk-hand"><div>' + esc(line) + '</div>' + area +
       (wait ? '<div class="tk-wait t2">' + HAND_WAIT + '</div>' : '') +
       (why ? '<div class="note tk-warn">' + esc(why) + '</div>' : '') +
       (gone ? '' : '<div><span class="btn sm' + (wait ? ' off' : '') + '" data-tk="handout" data-turn="' + esc(t.id) + '">Hand it over</span></div>') + '</div>';
@@ -351,7 +358,9 @@
     var mine = S;
     if (!S || S.handing[id] || S.handGone[id]) return;
     S.handing[id] = true; delete S.handErr[id];
-    App.post('/api/talk/' + enc(id) + '/handout', {}).then(function (r) {
+    var t = turnById(id), body = {};
+    if (t && t.offer && t.offer.laptop) body.brief = briefText(t);
+    App.post('/api/talk/' + enc(id) + '/handout', body).then(function (r) {
       if (S !== mine) return;
       if (r.status === 200 && r.body && r.body.ok !== false) {   // the button stays in its waiting state until the turn is read again
         loadList(mine).then(function () { if (S === mine) { delete S.handing[id]; App.redraw(); } });
@@ -442,6 +451,15 @@
     var t = e.target;
     if (!S || !t || !t.getAttribute) return;
     var f = t.getAttribute('data-tk-f');
+    if (f === 'brief') {   // the brief of an unsent handout: kept as typed, sent with the click
+      var bid = t.getAttribute('data-turn'), bt = turnById(bid);
+      if (!bt || !bt.offer) return;
+      editedBrief[bid] = String(t.value == null ? '' : t.value);
+      delete S.handErr[bid];
+      grow(t);
+      if (lastCtx && root) root._html = html();
+      return;
+    }
     if (f === 'msg') {   // the words of an unsent message: only its button is changed in place
       var id = t.getAttribute('data-turn'), turn = turnById(id);
       if (!turn || !turn.message_offer) return;

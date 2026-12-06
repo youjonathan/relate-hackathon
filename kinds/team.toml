@@ -197,10 +197,11 @@ fields = ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "ver
 
 # one part of the plan handed to one laptop: when (`at`, UTC), the copy name of the laptop it goes to
 # (`laptop`, or empty for "taken back from every laptop"), who asked for it through the talk box (`by`, or
-# empty when the program chose it) and one plain line saying why (`why`). A helper's record, written through
-# the gatekeeper by the laptop's helper identity: the team's word, not a person's signature
+# empty when the program chose it), one plain line saying why (`why`) and the brief for the helper
+# (`brief`, up to 2000 characters, empty when none). A helper's record, written through the gatekeeper by
+# the laptop's helper identity: the team's word, not a person's signature
 [kinds.Handout]
-fields = ["at", "laptop", "by", "why"]
+fields = ["at", "laptop", "by", "why", "brief"]
 
 # a person's message to one named agent, sent from the talk box after the person's click: when (`at`, UTC),
 # who clicked (`by`) and the words (`words`, 1 to 500 characters). A helper's record, written through the

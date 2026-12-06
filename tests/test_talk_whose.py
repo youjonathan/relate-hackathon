@@ -172,11 +172,11 @@ def test_a_decided_line_is_dropped_when_the_answer_drafts_a_change_a_first_plan_
     drafting["change"] = copy.deepcopy(__import__("test_talk_answer").VALID_CHANGE)
     got = talk.validate_answer(drafting, FACTS, STATE, "drop it", offers=parts)
     assert got["change"] is not None and got["decided"] is None
-    hand = raw(dec=decide(), handout={"wants": True, "part": "reminders", "laptop": "laptop"},
+    hand = raw(dec=decide(), handout={"wants": True, "part": "reminders", "laptop": "laptop", "brief": ""},
                message={"wants": False, "agent": "", "words": ""})
     got = talk.validate_answer(hand, FACTS, STATE, "Q?", offers=parts)
     assert got["offer"] is not None and got["decided"] is None
-    msg = raw(dec=decide(), handout={"wants": False, "part": "", "laptop": ""},
+    msg = raw(dec=decide(), handout={"wants": False, "part": "", "laptop": "", "brief": ""},
               message={"wants": True, "agent": "agent-laptop-1", "words": "Please stop."})
     got = talk.validate_answer(msg, FACTS, STATE, "Q?", offers=parts)
     assert got["message"] is not None and got["decided"] is None
@@ -208,7 +208,7 @@ def reply_with(call=None, dec=None, answered=True):
                "team_call": call or {"is": False, "class": "", "ask": dict(NO_ASK)},
                "decided": dec or {"wants": False, "chose": "", "why": "", "rests": []}}
         if "handout" in props:
-            out["handout"] = {"wants": False, "part": "", "laptop": ""}
+            out["handout"] = {"wants": False, "part": "", "laptop": "", "brief": ""}
         if "message" in props:
             out["message"] = {"wants": False, "agent": "", "words": ""}
         return out

@@ -435,13 +435,21 @@ class TalkWrites:
 
     def hand_over(self, turn_id: str, body: dict) -> tuple[int, dict]:
         """`POST /api/talk/<id>/handout`: record the turn's open offer as a Handout through the running
-        gatekeeper, by the page server's person, replacing the one in force for that part. The model records
+        gatekeeper, by the page server's person, replacing the one in force for that part. An optional
+        `{"brief"}` is the person's edited brief (422 when over the limit); a taking back has none. The model records
         nothing; only this click does."""
         path = self._path(turn_id)
         if self.person is None:
             raise WriteError(503, "this page server was started without --person, so it hands over for nobody")
-        if body:
-            raise WriteError(400, "this address takes an empty body")
+        unknown = sorted(set(body) - {"brief"})
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the only field is brief")
+        edited = None
+        if "brief" in body:
+            try:
+                edited = handout.clean_brief(body["brief"])
+            except handout.HandoutError as e:
+                raise WriteError(422, str(e)) from None
         with self._lock:
             rec = self._read(path, turn_id in self._busy) if path.is_file() else None
             if rec is None:
@@ -450,6 +458,7 @@ class TalkWrites:
             if rec.get("status") != "ready" or not isinstance(offer, dict) or rec.get("handout") or turn_id in self._handing:
                 raise WriteError(409, OFFER_USED)
             self._handing.add(turn_id)
+        brief = (edited if edited is not None else str(offer.get("brief") or "")) if offer["laptop"] else ""
         try:
             try:
                 held = handout.current(self.data).get(offer["part"])
@@ -458,13 +467,14 @@ class TalkWrites:
             why = f"Asked for in Talk: “{' '.join(rec.get('asked', '').split())[:200]}”"
             try:
                 hid = handout.record(self.root, offer["part"], offer["laptop"], why, by=self.person,
-                                     replaces=held["handout"] if held else None)
+                                     replaces=held["handout"] if held else None, brief=brief)
             except handout.HandoutError as e:
                 reason = str(e)
                 code = 409 if "is not a part in the plan now" in reason or "is not a copy name" in reason else 503
                 raise WriteError(code, reason) from None
             try:
-                self._save({**rec, "handout": {"id": hid, "part": offer["part"], "laptop": offer["laptop"]}})
+                self._save({**rec, "handout": {"id": hid, "part": offer["part"], "laptop": offer["laptop"],
+                                                "brief": brief}})
             except OSError:
                 raise WriteError(500, "the handout was recorded but the turn could not be updated here") from None
             return 200, {"ok": True, "handout": hid}

@@ -192,7 +192,7 @@ LOOKED_FACTS = [*FACTS, {"id": "f2", "kind": "TalkTurn", "item": "t-old", "line"
 
 def answer(cites, **over):
     raw = {"answered": True, "sentences": [{"text": "Something was said.", "facts": cites}], "wants_change": False,
-           "handout": {"wants": True, "part": "choice-1", "laptop": "laptop"},
+           "handout": {"wants": True, "part": "choice-1", "laptop": "laptop", "brief": ""},
            "message": {"wants": True, "agent": "agent-1", "words": "Go ahead."},
            "team_call": {"is": False, "class": "", "ask": {"wants": False, "title": "", "options": [], "under": ""}},
            "decided": {"wants": False, "chose": "", "why": "", "rests": []}}
@@ -212,14 +212,14 @@ def test_any_look_up_drops_offers_and_messages_and_the_answer_stands():
         assert got["answered"] is True and got["offer"] is None and got["message"] is None
         assert got["offers_held_back"] is True
     kept = checked(answer(["f2"]), set())   # nothing was looked back for
-    assert kept["offer"] == {"part": "choice-1", "laptop": "laptop"} and kept["message"]["agent"] == "agent-1"
+    assert kept["offer"] == {"part": "choice-1", "laptop": "laptop", "brief": ""} and kept["message"]["agent"] == "agent-1"
     assert kept["offers_held_back"] is False
 
 
 def test_nothing_is_held_back_when_the_model_asked_for_nothing_or_asked_badly():
-    none = {"handout": {"wants": False, "part": "", "laptop": ""}, "message": {"wants": False, "agent": "", "words": ""}}
+    none = {"handout": {"wants": False, "part": "", "laptop": "", "brief": ""}, "message": {"wants": False, "agent": "", "words": ""}}
     assert checked(answer(["f1"], **none), {"f2"})["offers_held_back"] is False
-    bad = {"handout": {"wants": True, "part": "nope", "laptop": "laptop"}, "message": {"wants": False, "agent": "", "words": ""}}
+    bad = {"handout": {"wants": True, "part": "nope", "laptop": "laptop", "brief": ""}, "message": {"wants": False, "agent": "", "words": ""}}
     assert checked(answer(["f1"], **bad), {"f2"})["offers_held_back"] is False
     gone = checked(answer(["f1"]) | {"answered": False}, {"f2"})
     assert gone["answered"] is False and gone["offers_held_back"] is False
@@ -279,7 +279,7 @@ def what_the_real_model_said(plan_sentence):
                        "new_parts": [{"title": "Text-message limit",
                                       "description": "The text-message service lets the team send 50 a day.",
                                       "quote": SAID}]},
-            "handout": {"wants": False, "part": "", "laptop": ""},
+            "handout": {"wants": False, "part": "", "laptop": "", "brief": ""},
             "message": {"wants": False, "agent": "", "words": ""}}
     return reply
 
@@ -395,7 +395,7 @@ def test_an_offer_resting_on_a_looked_back_line_never_reaches_a_helper_or_the_ch
         out = {"answered": True, "sentences": [{"text": "It is so.", "facts": cites[:1]}], "wants_change": False,
                "change": {"fits": False, "why_not": "", "sentence": "", "reason": "", "product": "", "parts": [],
                           "new_parts": []},
-               "handout": {"wants": True, "part": part, "laptop": "laptop"}}
+               "handout": {"wants": True, "part": part, "laptop": "laptop", "brief": ""}}
         if "message" in props:
             out["message"] = {"wants": False, "agent": "", "words": ""}
         return out
