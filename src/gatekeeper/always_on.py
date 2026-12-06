@@ -421,6 +421,8 @@ class AlwaysOn:
         notes = research.may_note(self.gk.copy.kinds, slip)
 
         def read(conn, last):
+            if request.get("facts") is False:
+                return {"ok": True, "last_change": last, "record": record}
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
@@ -502,7 +504,8 @@ class AlwaysOn:
     def _op_built(self, request) -> dict:
         """What the team's other helpers built, for one agent (`builtstate.facts_for`), and whether the
         copy's kinds and this laptop's helper slip let the hooks record a library and a created file. With
-        `since` equal to the last change number: `unchanged` and no facts. Never writes."""
+        `"facts": false` only that flag and the last change number, the facts unread. With `since` equal
+        to the last change number: `unchanged` and no facts. Never writes."""
         agent, since = request.get("agent"), request.get("since")
         if not isinstance(agent, str) or not agent:
             return _error('this needs an "agent" (text)')
@@ -512,6 +515,8 @@ class AlwaysOn:
         record = alreadybuilt.may_record(self.gk.copy.kinds, self.gk._book.current(self.helper))
 
         def read(conn, last):
+            if request.get("facts") is False:
+                return {"ok": True, "last_change": last, "record": record}
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True, "record": record}
             return {"ok": True, "last_change": last, "facts": builtstate.facts_for(conn, agent), "record": record}

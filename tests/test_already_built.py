@@ -97,7 +97,8 @@ def test_a_file_that_cannot_be_read_or_is_no_object_is_off_unless_the_env_names_
 
 @pytest.mark.parametrize("path,kind", [
     ("requirements.txt", "requirements"), ("api/requirements-dev.txt", "requirements"),
-    ("requirements/base.txt", "requirements"), ("a/Requirements/dev.txt", "requirements"),
+    ("requirements/base.txt", "requirements"), ("Requirements/dev.txt", "requirements"),
+        ("a/Requirements/dev.txt", None), ("docs/requirements/judging.txt", None), ("requirements/a/b.txt", None),
     ("pyproject.toml", "pyproject"), ("web/package.json", "package"),
     ("notes.txt", None), ("requirements.md", None), ("package-lock.json", None), ("src/db.py", None), ("", None)])
 def test_which_files_are_manifests(path, kind):
@@ -363,9 +364,9 @@ def test_the_designs_example_block_exactly():
         '- Your task, Shift tables, added "peewee", and Priya\'s helper "shop-1a2b3c4d" (for Reminders) added '
         '"sqlalchemy": both are database libraries. A person on the team is asked whether they are the same thing.\n'
         '- Your task, Shift tables, changes "src/app.py", which Priya\'s helper "shop-1a2b3c4d" (for Reminders) also changes.\n'
-        '- "sqlalchemy", a database library, was added by Priya\'s helper "shop-1a2b3c4d" for Reminders.\n'
         '- "src/db.py" was created by Priya\'s helper "shop-1a2b3c4d" for Reminders.')
-    assert keys == [same_kind()["key"], same_file()["key"], dep()["key"], new_file()["key"]]
+    # the library is said in the same-kind line, so its own fact is counted as told, with no line
+    assert keys == [same_kind()["key"], same_file()["key"], new_file()["key"], dep()["key"]]
 
 
 def test_the_cap_shows_four_and_counts_the_rest_by_kind():
@@ -481,3 +482,73 @@ def test_importing_the_module_pulls_in_nothing_that_reads_the_graph():
                           env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"
+
+
+# ---- review round 1 --------------------------------------------------------------------------
+
+def test_a_prose_line_in_a_requirements_file_gives_no_name():
+    prose = "Teams must demo live\nProjects use Relate\nSubmit by Friday.\n"
+    assert ab.dependency_names("requirements/judging.txt", prose) == []
+    assert ab.dependency_names("requirements.txt", prose) == []
+    real = "flask>=2\nrequests [socks] >= 2\nsqlalchemy\nattrs ; python_version>'3'\nold (>=1.0)\nfoo @ https://x/y.whl\n"
+    assert ab.dependency_names("requirements/dev.txt", real) == ["pypi:flask", "pypi:requests", "pypi:sqlalchemy",
+                                                                 "pypi:attrs", "pypi:old"]
+    assert ab.dependency_names("docs/requirements/dev.txt", real) == []
+
+
+def test_git_head_text_reads_a_folder_below_the_repos_top(tmp_path):
+    top = tmp_path / "repo"
+    (top / "app").mkdir(parents=True)
+    (top / "app" / "requirements.txt").write_text("flask\n")
+    (top / "requirements.txt").write_text("top\n")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(top)], check=True)
+    subprocess.run(["git", "-C", str(top), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(top), "-c", "user.name=t", "-c", "user.email=t@e.x", "commit", "-qm", "x"], check=True)
+    assert ab.git_head_text(top / "app", "requirements.txt") == "flask\n"
+    assert ab.git_head_text(top, "requirements.txt") == "top\n"
+
+
+def test_a_manifest_is_read_up_to_the_cap_only(tmp_path, monkeypatch):
+    big = tmp_path / "requirements.txt"
+    big.write_text("flask\n" + "x" * 50)
+    monkeypatch.setattr(ab, "TEXT_MAX", 20)
+    reads = []
+    real_open = open
+
+    def spy(*a, **k):
+        f = real_open(*a, **k)
+        if str(a[0]).endswith("requirements.txt"):
+            orig = f.read
+            f.read = lambda n=-1: (reads.append(n), orig(n))[1]
+        return f
+    monkeypatch.setattr("builtins.open", spy)
+
+    class R:
+        folder = tmp_path
+        data = {}
+        codex = False
+    assert ab._added_to(R, "requirements.txt", {}) == []
+    assert reads and all(isinstance(n, int) and 0 < n <= 21 for n in reads), reads
+
+
+def test_the_things_on_the_other_side_of_a_same_kind_line_have_no_line_of_their_own():
+    sk = same_kind()
+    their_dep = dep("sqlalchemy", key="dep:dependency-sqlalchemy:agent-laptop-a")
+    other = dep("redis", key="dep:dependency-redis:agent-laptop-a")
+    text, keys = ab.block(facts(same_kind=[sk], dependencies=[their_dep, other]), [])
+    assert text.count("sqlalchemy") == 1 and '"redis", ' in text
+    assert their_dep["key"] in keys and other["key"] in keys and sk["key"] in keys
+    # the next step says nothing more about it
+    assert ab.block(facts(same_kind=[sk], dependencies=[their_dep]), keys) == (None, [])
+    # also when the same-kind entry is only counted in "And N more"
+    many = [same_kind(key=f"s{i}", theirs={"work": "w", "things": [thing(f"lib{i}")], **PRIYA, "parts": []})
+            for i in range(5)]
+    deps = [dep("lib4", key="dep:dependency-lib4:agent-laptop-a")]
+    text, keys = ab.block(facts(same_kind=many, dependencies=deps), [])
+    assert "And 1 more: 1 pair." in text and deps[0]["key"] in keys and "was added by" not in text
+    # a created file is covered by its `new:` key
+    f = new_file("src/db.py", key="new:file-src/db.py")
+    sk = same_kind(theirs={"work": "w", "things": [{"thing": "file-src/db.py", "name": "src/db.py", "kind": "file"}], **PRIYA,
+                           "parts": []})
+    text, keys = ab.block(facts(same_kind=[sk], files=[f]), [])
+    assert "was created by" not in text and f["key"] in keys

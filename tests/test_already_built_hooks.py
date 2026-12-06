@@ -247,14 +247,14 @@ def test_codex_records_an_added_file_and_a_built_fact_waits_for_the_next_step_no
 def test_with_the_gatekeeper_down_a_file_and_a_library_are_noted_and_taken_in_once(world, ups):
     a = Helper(world, "proja", REMINDERS)
     up = team(world, ups, a)
-    a.prompt()  # learns that this copy and slip allow recording
-    up.stop()
+    up.stop()  # nothing has told the helper yet that this copy and slip allow recording
     assert a.create("src/new_mod.py", "x = 1\n") is None
     assert a.edit("requirements.txt", "flask\n", "flask\nsqlalchemy\n") is None
     assert a.prompt() is None  # nothing is heard while down
     assert a.create("src/new_mod.py", "x = 2\n") is None  # the same file again: nothing noted twice
     up2 = start(world, ups)
     up2.ready()
+    assert a.create("src/new_mod.py", "x = 3\n") is None  # the first step with the answer known: the waiting marks go in
     work = a.work()
     assert graph_names(world, "MATCH (:Work {id: '%s'})-[:CREATED]->(f:File) RETURN f.path AS n" % work) == ["src/new_mod.py"]
     assert graph_names(world, "MATCH (:Work {id: '%s'})-[:ADDED]->(d:Dependency) RETURN d.name AS n" % work) \
@@ -312,3 +312,120 @@ def test_a_manifest_edited_by_a_shell_call_is_read_against_git_and_what_the_sess
     a.post("Bash", {"command": "make"}, {"bashEditDiff": {"changedFiles": [str(a.folder / "src" / "app.py")]}})
     assert graph_names(world, "MATCH (:Work {id: '%s'})-[:CREATED]->(f:File) RETURN f.path AS n" % a.work()) \
         == ["src/fresh.py"]
+
+
+# ---- review round 1 --------------------------------------------------------------------------
+
+def test_a_lost_built_answer_at_session_start_costs_the_hook_nothing_else(world, ups, monkeypatch):
+    team(world, ups)
+    off_helper, on_helper = Helper(world, "projone", REMINDERS), Helper(world, "projtwo", REMINDERS)
+
+    def said(h, out):
+        text = text_of(out)
+        for old, new in ((str(h.folder), "FOLDER"), (h.session, "SESSION"), (h.session[:8], "SHORT"), (h.name, "NAME")):
+            text = text.replace(old, new)
+        return text
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "")
+    off = said(off_helper, off_helper.run("SessionStart", {"source": "startup"}))
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
+    real = client.call
+
+    def slow(copy, request, *a, **k):
+        if request.get("op") == "built":
+            raise client.NoAnswer("no answer in time")
+        return real(copy, request, *a, **k)
+    monkeypatch.setattr(client, "call", slow)
+    on = said(on_helper, on_helper.run("SessionStart", {"source": "startup"}))
+    assert on == off
+
+
+@pytest.mark.parametrize("mode", ["record", "tell"])
+def test_what_is_made_while_up_is_down_before_the_flag_is_known_goes_in_once_later(world, ups, mode):
+    a = Helper(world, "proja", REMINDERS, mode=mode)
+    up = team(world, ups, a)
+    up.stop()
+    a.create("src/new_mod.py", "x = 1\n")
+    a.edit("requirements.txt", "flask\n", "flask\nsqlalchemy\n")
+    up2 = start(world, ups)
+    up2.ready()
+    a.edit("src/new_mod.py", "x = 1", "x = 2")  # a step with the answer now known
+    work = a.work()
+    assert graph_names(world, "MATCH (:Work {id: '%s'})-[:CREATED]->(f:File) RETURN f.path AS n" % work) == ["src/new_mod.py"]
+    assert graph_names(world, "MATCH (:Work {id: '%s'})-[:ADDED]->(d:Dependency) RETURN d.name AS n" % work) == ["pypi:sqlalchemy"]
+    a.edit("src/new_mod.py", "x = 2", "x = 3")
+    assert rows(world, "MATCH ()-[r:CREATED]->() RETURN count(r) AS n") == [{"n": 1}]
+    assert rows(world, "MATCH ()-[r:ADDED]->() RETURN count(r) AS n") == [{"n": 1}]
+
+
+def test_what_waits_is_dropped_when_the_answer_is_known_to_be_no(world, ups, monkeypatch):
+    a = Helper(world, "proja", REMINDERS, mode="record")
+    up = team(world, ups, a)
+    up.stop()
+    a.create("src/new_mod.py", "x = 1\n")
+    up2 = start(world, ups)
+    up2.ready()
+    real = client.call
+    said = {"no": True}
+
+    def no(copy, request, *args, **kw):
+        out = real(copy, request, *args, **kw)
+        if said["no"] and request.get("op") == "built" and out and out.get("ok"):
+            out = {**out, "record": False}
+        return out
+    monkeypatch.setattr(client, "call", no)
+    a.edit("src/app.py", "pass", "return 1")
+    said["no"] = False
+    a.edit("src/app.py", "return 1", "return 2")
+    assert rows(world, "MATCH ()-[r:CREATED]->() RETURN count(r) AS n") == [{"n": 0}]
+
+
+def test_a_requirements_page_of_prose_gives_no_library_and_a_real_one_does(world, ups):
+    a, b = Helper(world, "proja", REMINDERS), Helper(world, "projb", SHIFTS)
+    team(world, ups, a, b)
+    a.create("docs/requirements/judging.txt", "Teams must demo live\nProjects use Relate\n")
+    assert graph_names(world, "MATCH (d:Dependency) RETURN d.name AS n") == []
+    assert b.prompt() is None or "judging" not in text_of(b.prompt())
+    a.create("requirements/dev.txt", "pytest\n")
+    assert graph_names(world, "MATCH (d:Dependency) RETURN d.name AS n") == ["pypi:pytest"]
+
+
+def test_a_session_folder_below_its_repos_top_is_read_against_git_with_its_prefix(world, ups):
+    a = Helper(world, "proja", REMINDERS)
+    top = a.folder
+    app = top / "app"
+    (app / "src").mkdir(parents=True)
+    (app / "requirements.txt").write_text("flask\n")
+    git("add", ".", cwd=top)
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "two", cwd=top)
+    a.folder = app
+    team(world, ups, a)
+    path = app / "requirements.txt"
+    path.write_text("flask\nsqlalchemy\n")  # a shell call changed it: read against HEAD, in the folder below the top
+    a.post("Bash", {"command": "make"}, {"bashEditDiff": {"changedFiles": [str(path)]}})
+    new = app / "src" / "fresh.py"
+    new.write_text("x\n")
+    a.post("Bash", {"command": "make"}, {"bashEditDiff": {"changedFiles": [str(new)]}})
+    work = a.work()
+    assert graph_names(world, "MATCH (d:Dependency) RETURN d.name AS n") == ["pypi:sqlalchemy"]
+    assert graph_names(world, "MATCH (:Work {id: '%s'})-[:CREATED]->(f:File) RETURN f.path AS n" % work) == ["src/fresh.py"]
+
+
+@pytest.mark.parametrize("mode", ["tell", "record"])
+def test_one_built_question_per_hook_run_and_a_record_mode_step_reads_no_facts(world, ups, monkeypatch, mode):
+    a = Helper(world, "proja", REMINDERS, mode=mode)
+    team(world, ups, a)
+    a.create("src/new_one.py", "x\n")
+    asked = []
+    real = client.call
+
+    def counting(copy, request, *x, **k):
+        asked.append(request)
+        return real(copy, request, *x, **k)
+    monkeypatch.setattr(client, "call", counting)
+    a.edit("src/new_one.py", "x", "y")
+    built = [r for r in asked if r.get("op") == "built"]
+    assert len(built) == 1, built
+    if mode == "record":
+        assert built[0].get("facts") is False
+    else:
+        assert built[0].get("facts") is not False
