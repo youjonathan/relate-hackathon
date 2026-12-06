@@ -24,7 +24,7 @@ from test_app_writes import Page
 from test_changes import C, L, World
 from test_pageserver import ROOT, run_app
 from test_question_reads import NEW_LINES, NOTE2, T, note, other_idea, picked
-from test_question_statements import IDEA, O1, O3, Q1, Q2
+from test_question_statements import IDEA, O1, O3, Q1, Q2, TEXTS, V3
 from test_research_notes import helper_slip_text
 from test_screen_question import QID, SCREEN as QUESTION_SCREEN
 from test_screen_questions_graph import graph
@@ -137,12 +137,22 @@ def test_every_route_that_is_not_a_question_route_answers_the_same_with_the_swit
     assert len(off) >= 10   # the plain routes, each change's page and each change's graph
 
 
-@pytest.mark.xfail(strict=True, reason="finding: /api/graph lists every kind the copy has but SaidBack, so its Question, Option and "
-                   "Pick items and their links are in the answer, and the Graph screen lays them out, whatever the switch says")
-def test_the_graph_route_holds_no_question_with_the_switch_off(shown):
-    for path, (status, answer) in shown["off"]["routes"].items():
-        text = json.dumps(answer)
-        assert "question-" not in text and "option-laptop" not in text and '"Question"' not in text, path
+def test_the_graph_route_holds_no_question_item_or_link_whatever_the_switch_says(shown):
+    gone = {"Question", "Option", "Pick"}
+    links = {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON"}
+    for key in ("off", "on"):
+        graphs = {p: a for p, (s, a) in shown[key]["routes"].items() if p.startswith("/api/graph")}
+        assert len(graphs) >= 4   # the whole graph and one for each change
+        for path, answer in graphs.items():
+            assert gone.isdisjoint(i["kind"] for i in answer["items"]), (key, path)
+            assert links.isdisjoint(l["link"] for l in answer["links"]), (key, path)
+            ids = {i["id"] for i in answer["items"]}
+            assert not [i for i in ids if i.startswith(("question-", "option-", "pick-"))], (key, path)
+            # no Work SERVES Option and no note SUPPORTS, CONTRADICTS or CONCERNS an Option: no end is an item left out
+            assert all(l["from"] in ids and l["to"] in ids for l in answer["links"]), (key, path)
+        # the new part a pick made is still a part of the version
+        answer = graphs[f"/api/graph?version={V3}"]
+        assert answer["parts"].get(TEXTS) == "new" and any(i["id"] == TEXTS for i in answer["items"]), key
 
 
 def test_the_queue_has_no_question_item_with_the_switch_off_and_is_the_same_minus_questions_with_it_on(shown):
