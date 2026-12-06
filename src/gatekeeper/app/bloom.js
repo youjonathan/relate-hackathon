@@ -946,7 +946,7 @@
       var opts = (q.options || []).slice(0, Q_OPTIONS), placed = {};
       opts.forEach(function (o, i) {
         var os = textBox('o', o.title, small, 20), pref = out + (i - (opts.length - 1) / 2) * (opts.length > 4 ? 40 : 55);
-        var od = []; for (var dd = 60; dd <= 300; dd += 12) od.push(dd);
+        var od = []; for (var dd = 60; dd <= 420; dd += 12) od.push(dd);
         var op = qplace(ob, size, os.w, os.h, qc, od, pref, 0.3);
         if (!op) return;
         take(op.box, op.bad);
@@ -958,16 +958,22 @@
         var notes = (o.evidence || []).slice(0, Q_NOTES), nout = Math.atan2(oc.y - qc.y, oc.x - qc.x) * 180 / Math.PI;
         notes.forEach(function (n, j) {
           var ns = textBox('n', n.title, small, 18), sw = Math.ceil(measure(n.stance || '', small)) + 8;
-          var nd = []; for (var d3 = 56; d3 <= 240; d3 += 12) nd.push(d3);
-          var np = qplace(ob, size, ns.w, ns.h, oc, nd, nout + (j - (notes.length - 1) / 2) * 50, 0.3, function (box, c) {
-            var sb = { x: (oc.x + c.x) / 2 - sw / 2, y: (oc.y + c.y) / 2 - 7, w: sw, h: 14 };   // the stance word on the line is free too
-            for (var m = 0; m < ob.boxes.length; m++) if (qhit(sb, ob.boxes[m], 0)) return 1;
-            return 0;
-          });
+          var nd = []; for (var d3 = 56; d3 <= 420; d3 += 12) nd.push(d3);
+          function stanceAt(c, t) { return { x: oc.x + (c.x - oc.x) * t - sw / 2, y: oc.y + (c.y - oc.y) * t - 7, w: sw, h: 14 }; }
+          function stanceFree(c) {   // the stance word stands on the line: half way, else nearer either end
+            var T = [0.5, 0.62, 0.38, 0.72, 0.28];
+            for (var ti = 0; ti < T.length; ti++) {
+              var sbx = stanceAt(c, T[ti]), ok = true;
+              for (var m = 0; m < ob.boxes.length && ok; m++) if (qhit(sbx, ob.boxes[m], 0)) ok = false;
+              if (ok) return sbx;
+            }
+            return null;
+          }
+          var np = qplace(ob, size, ns.w, ns.h, oc, nd, nout + (j - (notes.length - 1) / 2) * 50, 0.3, function (box, c) { return stanceFree(c) ? 0 : 1; });
           if (!np) return;
           take(np.box, np.bad);
           var nb = np.box, nc = boxCentre(nb);
-          var sb = { x: (oc.x + nc.x) / 2 - sw / 2, y: (oc.y + nc.y) / 2 - 7, w: sw, h: 14 };
+          var sb = stanceFree(nc) || stanceAt(nc, 0.5);
           ob.boxes.push(sb);
           items.push({ key: 'n:' + o.id + ':' + n.note, type: 'n', id: n.note, text: qcut(n.title, Q_CUT.n), full: n.title, state: o.state, x: nb.x, y: nb.y, w: nb.w, h: nb.h, go: '#/research/' + encodeURIComponent(n.note) });
           items.push({ key: 'st:' + o.id + ':' + n.note, type: 'st', text: String(n.stance || ''), stance: n.stance, state: o.state, x: sb.x, y: sb.y, w: sb.w, h: sb.h });
