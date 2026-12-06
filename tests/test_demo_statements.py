@@ -263,7 +263,7 @@ def older_kinds(tmp_path) -> Path:
             ('STEP_OF   = [["DemoStep", "Demo"]]\nSHOWS     = [["DemoStep", "Choice"]]\n', ''),
             ('SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]',
              'SIGNED_BY = [["Version", "Person"]]'),
-            ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn"]',
+            ('kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",\n         "RequiredItem", "Answers", "Mark", "LineKinds", "Judgment", "Overturn",\n         "Question", "Option", "Pick"]',
              'kinds = ["Idea", "Version", "Person"]'),
             (EVENT_LINKS, "")):
         assert old in text, old
