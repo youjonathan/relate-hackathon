@@ -597,7 +597,7 @@ class Store:
                 raise ChangeError(f"id {person_id} is already taken by something else")
             steps = statements_for_change(st, st.person, person_id, at, self.kinds,
                                           notes={n for n in (*st.based_on, *questions.notes_named(st))
-                                                 if facts.kind_of.get(n) == "ResearchNote"})
+                                                 if facts.kind_of.get(n) in ("ResearchNote", "Raised")})
         except InvalidAction as e:
             return ApplyResult("invalid", str(e))
         if (failed := self._write_batch(steps, "the change")) is not None:

@@ -206,7 +206,14 @@ def test_the_read_says_switched_on_false_and_still_answers_as_data(shown):
     status, answer = shown["off"]["questions"]
     assert status == 200 and answer["switched_on"] is False
     on = shown["on"]["questions"][1]
-    assert {k: v for k, v in answer.items() if k != "switched_on"} == {k: v for k, v in on.items() if k != "switched_on"}
+    assert "raised" not in answer and all("raised_from" not in q for q in answer["questions"])   # the raise reads are switch-on only
+
+    def bare(a):
+        return {k: ([{n: m for n, m in q.items() if n != "raised_from"} for q in v] if k == "questions" else
+                    {n: m for n, m in v.items() if n != "raised"} if k == "queries" else v)
+                for k, v in a.items() if k not in ("switched_on", "raised")}
+
+    assert bare(answer) == bare(on)
 
 
 def test_drafting_a_question_an_offer_and_a_pick_answers_409_with_one_line_and_writes_nothing(shown):

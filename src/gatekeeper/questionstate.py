@@ -63,9 +63,18 @@ HEARD_VERSIONS = (
     "MATCH (a:Agent)-[:HEARD]->(h:Heard)-[:OF]->(v:Version) WHERE v.id IN $versions "
     "RETURN a.id AS agent, v.id AS version, max(h.at) AS at ORDER BY agent, version")
 
+RAISED = (
+    "MATCH (r:Raised)-[:RAISES]->(s:SaidBack) OPTIONAL MATCH (s)-[:OF]->(v:Version) OPTIONAL MATCH (v)-[:OF]->(i:Idea) "
+    "OPTIONAL MATCH (a:Agent)-[:SAID]->(s) OPTIONAL MATCH (r)-[:RAISED_ON]->(w:Work) "
+    "OPTIONAL MATCH (w)-[:SERVES]->(c:Choice) OPTIONAL MATCH (q:Question)-[:ASKED_FROM]->(r) "
+    "RETURN r.id AS id, s.line AS line, r.options AS options, r.at AS at, a.id AS agent, a.name AS agent_name, "
+    "a.tool AS tool, v.id AS version, i.id AS idea, c.id AS part, c.title AS part_title, w.id AS work, "
+    "q.id AS question, q.at AS question_at ORDER BY id, version, agent, work, part, question_at, question")
+
 QUERIES = {"questions": QUESTIONS, "options": OPTIONS, "evidence": EVIDENCE, "replaced_notes": REPLACED,
            "picks": PICKS, "rested_on": RESTED_ON, "work": WORK, "work_files": WORK_FILES,
            "replaced_versions": REPLACED_VERSIONS, "heard_versions": HEARD_VERSIONS}
+RAISED_QUERIES = {"raised": RAISED}
 
 STANCE_WORDS = {"SUPPORTS": "supports", "CONTRADICTS": "contradicts", "CONCERNS": "is about"}
 
@@ -149,7 +158,36 @@ def _from_version(version: str, newer_of: dict[str, set[str]]) -> set[str]:
     return seen
 
 
-def read(conn, idea: str | None = None, laptops: dict | None = None, copy_dir=None) -> dict:
+def _titles(value) -> list[str]:
+    """A raise's `options`: its JSON list of titles; anything else is no options."""
+    try:
+        found = json.loads(value) if isinstance(value, str) else []
+    except ValueError:
+        return []
+    return [t for t in found if isinstance(t, str)] if isinstance(found, list) else []
+
+
+def raised(conn, laptops: dict | None = None) -> list[dict]:
+    """The helpers' raises (a helper's mark that a signed change clashes with its work), newest first: the line it
+    said back, up to three ways the team could go, the helper, the version and idea, the part its work serves (null
+    when it had none), its work (an id or null) and the question asked from it (the earliest, or null). One query;
+    a copy whose kinds have no `Raised` has none, and Relate answers an unknown label with no rows, not an error.
+    `laptops` is {agent id: the copy that added it}."""
+    laptops = laptops or {}
+    found: dict[str, dict] = {}
+    for r in sorting.run(conn, RAISED):
+        found.setdefault(r["id"], r)
+    out = [{"id": r["id"], "line": r["line"], "options": _titles(r["options"]), "at": r["at"],
+            "agent": {"id": r["agent"], "name": r["agent_name"], "tool": r["tool"],
+                      "laptop": laptops.get(r["agent"])},
+            "version": r["version"], "idea": r["idea"],
+            "part": {"id": r["part"], "title": r["part_title"]} if r["part"] else None,
+            "work": r["work"], "question": r["question"]} for r in found.values()]
+    return sorted(out, key=lambda r: (r["at"] or "", r["id"]), reverse=True)
+
+
+def read(conn, idea: str | None = None, laptops: dict | None = None, copy_dir=None, with_raised: bool = True,
+         raised_rows: list[dict] | None = None) -> dict:
     """The questions of the copy (those asked in a version of `idea` when it is given), as docs/page-data.md
     says. `laptops` is {agent id: the copy that added it}; a helper not in it has `laptop` null. `copy_dir` is the
     copy's folder: each option's `claim` line names it (null without it)."""
@@ -179,6 +217,11 @@ def read(conn, idea: str | None = None, laptops: dict | None = None, copy_dir=No
     heard = {(r["agent"], r["version"]): r["at"]
              for r in (sorting.run(conn, HEARD_VERSIONS, {"versions": versions}) if versions else [])}
 
+    from_raise: dict[str, dict] = {}
+    if with_raised:
+        for r in (raised(conn, laptops) if raised_rows is None else raised_rows):
+            if r["question"]:
+                from_raise.setdefault(r["question"], {"id": r["id"], "line": r["line"], "agent": r["agent"]["name"]})
     out = []
     for q in questions.values():
         if idea is not None and q["idea"] != idea:
@@ -211,7 +254,8 @@ def read(conn, idea: str | None = None, laptops: dict | None = None, copy_dir=No
                     "asked_in": q["version"], "idea": q["idea"],
                     "under": {"id": q["part"], "title": q["part_title"]} if q["part"] else None,
                     "state": "open" if pick is None else "picked", "options": opts, "pick": pick,
-                    "picks": len(picks), "all_picks": all_picks})
+                    "picks": len(picks), "all_picks": all_picks,
+                    **({"raised_from": from_raise.get(q["id"])} if with_raised else {})})
     open_ = sorted((q for q in out if q["pick"] is None), key=lambda q: (q["at"] or "", q["id"]), reverse=True)
     settled = sorted((q for q in out if q["pick"] is not None),
                      key=lambda q: (q["pick"]["at"] or "", q["pick"]["id"]), reverse=True)
@@ -236,11 +280,19 @@ def page_read(data, idea: str | None) -> tuple[int, dict]:
     from . import questionbranches
     from .pagedata import PageDataError
     copy_dir = str(Path(data.root).resolve())
+    on = switches.on("questions")
     try:
+        rows: list[dict] | None = None
+        if on and "Raised" in data.kinds.fields:  # a copy whose kinds have no Raised holds none
+            rows = data._read(lambda: raised(Reader(data.conn), data._laptops()))
         if "Question" in data.kinds.fields:
-            state = data._read(lambda: read(Reader(data.conn), idea, data._laptops(), copy_dir))
+            state = data._read(lambda: read(Reader(data.conn), idea, data._laptops(), copy_dir, with_raised=on,
+                                            raised_rows=rows or []))
         else:  # a copy whose kinds have no Question holds none
             state = {"questions": [], "open": 0, "settled": 0, "queries": dict(QUERIES)}
+        if on:
+            state["raised"] = rows or []
+            state["queries"] = {**state["queries"], **RAISED_QUERIES}
     except PageDataError as e:
         return 503, {"ok": False, "reason": f"the read-only server could not answer: {e}"}
     for q in state["questions"]:
@@ -248,7 +300,7 @@ def page_read(data, idea: str | None) -> tuple[int, dict]:
             rec = option_record(copy_dir, q["id"], o["id"])
             o["branch"] = rec.get("branch") if rec else None
             o["folder"] = rec.get("folder") if rec else None
-    return 200, {"ok": True, "switched_on": switches.on("questions"),
+    return 200, {"ok": True, "switched_on": on,
                  "can_build": bool(getattr(questionbranches, "BUILT", False) and getattr(data, "project", None) is not None),
                  "copy_dir": copy_dir, **state}
 
