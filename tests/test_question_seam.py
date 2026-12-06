@@ -1,0 +1,110 @@
+"""The seam the open-questions pieces plug into: the switches module, the three routes (stubs answer 501), the
+placeholder screen files and the question modules' stub functions. No model call; the page server is a subprocess on
+a port from 8840 up, stopped by its process id."""
+
+import json
+import socket
+from pathlib import Path
+
+import pytest
+
+from gatekeeper import pageserver, questionbranches, questiondraft, questionstate, switches
+import test_always_on
+from test_app_writes import Page
+from test_research_reads import empty  # noqa: F401  (a fixture)
+
+APP = Path(pageserver.__file__).resolve().parent / "app"
+NOT_BUILT = (501, {"ok": False, "reason": "not built yet"})
+
+
+def port_from_8840() -> int:
+    for port in range(8840, 8900):
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("no free port from 8840 to 8899")
+
+
+# ---- switches.py --------------------------------------------------------------------------------
+
+@pytest.fixture
+def file(tmp_path, monkeypatch):
+    monkeypatch.delenv(switches.ENV, raising=False)
+    monkeypatch.setattr(switches, "FILE", tmp_path / "switches.json")
+    return switches.FILE
+
+
+def test_read_follows_the_file(file):
+    file.write_text('{"a": true, "b": false, "c": "yes", "d": 1}')
+    assert switches.read() == {"a": True, "b": False, "c": False, "d": False}
+    assert switches.on("a") and not switches.on("b") and not switches.on("c") and not switches.on("unknown")
+
+
+def test_missing_file_bad_json_and_a_non_object_switch_nothing_on(file):
+    assert switches.read() == {}
+    file.write_text("{not json")
+    assert switches.read() == {} and not switches.on("a")
+    file.write_text("[true]")
+    assert switches.read() == {}
+
+
+def test_the_environment_turns_a_name_on(file, monkeypatch):
+    file.write_text('{"a": false}')
+    monkeypatch.setenv(switches.ENV, " a, new ,")
+    assert switches.read() == {"a": True, "new": True}
+    assert switches.on("new") and not switches.on("other")
+
+
+def test_the_real_file_has_questions_off_and_keeps_its_order():
+    assert list(json.loads((APP / "switches.json").read_text())) == ["research", "queue", "decided", "questions"]
+    assert json.loads((APP / "switches.json").read_text())["questions"] is False
+    assert pageserver.switches() == switches.read()
+
+
+# ---- the routes ---------------------------------------------------------------------------------
+
+def test_the_three_routes_answer_the_stubs_over_http(empty, tmp_path, monkeypatch):
+    monkeypatch.setitem(test_always_on.ENV, "HOME", str(tmp_path))   # never the real home
+    assert "/api/questions" in pageserver.ADDRESSES
+    assert "/api/questions/drafts" in pageserver.WRITE_ADDRESSES and "/api/questions/<id>/build" in pageserver.WRITE_ADDRESSES
+    page = Page(empty.laptop, port_from_8840())
+    try:
+        assert page.get("/api/questions") == NOT_BUILT
+        assert page.get("/api/questions?idea=idea-laptop-x") == NOT_BUILT
+        assert page.post("/api/questions/drafts", {"kind": "ask"}) == NOT_BUILT
+        assert page.post("/api/questions/question-laptop-q1/build", {}) == NOT_BUILT
+        for bad in ("Bad_Id", "1abc", "a" * 70):
+            status, answer = page.post(f"/api/questions/{bad}/build", {})
+            assert status == 404 and answer == {"ok": False, "reason": "there is no such question"}, (bad, answer)
+        assert page.post("/api/questions/question-laptop-q1/build", {}, origin=None)[0] == 403
+        assert page.post("/api/questions/question-laptop-q1", {})[0] == 405
+        assert page.get("/api/questions", host="evil.example")[0] == 403
+        status, _ = page.get("/app/screen-question.js")
+        assert status == 200
+        assert page.get("/app/screen-question.css")[0] == 200
+        assert page.get("/api/switches")[1]["questions"] is False
+    finally:
+        page.stop()
+
+
+def test_the_placeholder_screen_files_register_nothing_and_index_loads_them():
+    js = (APP / "screen-question.js").read_text()
+    assert js.lstrip().startswith("(function") and "App.screen" not in js
+    html = (APP / "index.html").read_text()
+    assert html.index("screen-research.css") < html.index("screen-question.css")
+    assert html.index("screen-research.js") < html.index("screen-question.js")
+    assert {"screen-question.js", "screen-question.css"} <= set(pageserver.APP_FILES)
+
+
+# ---- the stubs ----------------------------------------------------------------------------------
+
+def test_the_stubs_answer_not_built_yet(capsys):
+    assert questionstate.page_read(None, None) == NOT_BUILT
+    assert questiondraft.page_draft(None, {}) == NOT_BUILT
+    assert questionbranches.page_build(None, "question-laptop-q1", {}) == NOT_BUILT
+    for call in (lambda: questionstate.cli([]), lambda: questiondraft.cli("ask", []), lambda: questionbranches.cli("build", [])):
+        assert call() == 1
+    assert capsys.readouterr().err == "error: not built yet\n" * 3
