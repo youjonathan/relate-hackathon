@@ -7,6 +7,7 @@ The routes only read the graph and write the person's own file under `DIR/talk/n
 
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -85,7 +86,7 @@ def test_switched_off_both_addresses_answer_like_an_unknown_address_and_nothing_
 
 def test_the_first_thing_is_the_open_question_with_what_happened_the_notes_and_a_suggestion(page, standin):
     answer = settled(page)
-    assert set(answer) == {"ok", "item", "more", "happened", "for", "suggestion"} and answer["ok"] is True
+    assert set(answer) == {"ok", "item", "more", "happened", "for", "suggestion", "news"} and answer["ok"] is True
     item = answer["item"]
     assert item["kind"] == "question" and item["key"] == Q1 and item["opens"] == f"#/question/{Q1}"
     assert answer["more"] == 0 and answer["for"] == []
@@ -217,3 +218,234 @@ def test_the_blocks_files_are_served_under_app_and_listed(page):
         assert r.status == 200 and r.getheader("Content-Type") == f"{kind}; charset=utf-8" and len(body) > 200, name
     c.close()
     assert "/api/talk/next" in pageserver.ADDRESSES and "/api/talk/next/dismiss" in pageserver.WRITE_ADDRESSES
+
+
+# ---- since you last looked ----------------------------------------------------------------------
+
+import test_demo_state as dstate  # noqa: E402
+from gatekeeper.pagedata import PageData  # noqa: E402
+from gatekeeper import talknext  # noqa: E402
+from test_changes import L  # noqa: E402
+
+STAMP = "2026-11-28T11:%02d:00Z"
+NEWS_FILE = Path("talk") / "next" / "maya.json"
+
+
+def news_world(world, clock):
+    """The demo test's laptop: version 1 at 11:00, Priya's first work under Calendar view (11:00), a demo whose four steps
+    were all run at 11:20; then at 11:30 a second work under Shift tables (so its step must run again), at 11:32 a work
+    under Google sign-in (no step shows it), at 11:35 a hand-off of Calendar view, at 11:36 a message to Priya and at
+    11:37 her said-back line about version 1."""
+    gk = dstate.scene(world, clock)
+    for minute, fn in ((30, lambda: dstate.take(gk, 2, dstate.MATCHING)), (32, lambda: dstate.take(gk, 3, dstate.SIGNIN)),
+                       (35, lambda: handed(gk)), (36, lambda: messaged(gk)), (37, lambda: said_back(gk))):
+        clock.t = STAMP % minute
+        fn()
+    world.close_all()
+
+
+def handed(gk):
+    put(gk, action="add_item", kind="Handout", item_id="handout-laptop-h1", fields={"laptop": "cloud", "by": "maya", "why": "Priya is free"})
+    put(gk, action="add_link", link="HANDS", from_id="handout-laptop-h1", to_id=dstate.CAL)
+
+
+def messaged(gk):
+    put(gk, action="add_item", kind="Message", item_id="message-laptop-m1", fields={"by": "maya", "words": "Do the calendar next"})
+    put(gk, action="add_link", link="SENT_TO", from_id="message-laptop-m1", to_id="agent-laptop-a1")
+
+
+def said_back(gk):
+    put(gk, action="add_item", kind="SaidBack", item_id="said-laptop-s1", fields={"line": "Calendar first.", "at": STAMP % 37})
+    put(gk, action="add_link", link="SAID", from_id="agent-laptop-a1", to_id="said-laptop-s1")
+    put(gk, action="add_link", link="OF", from_id="said-laptop-s1", to_id=dstate.V1)
+
+
+def put(gk, **request):
+    return dstate.put(gk, L, **request)
+
+
+@pytest.fixture
+def newsy(world, clock, standin, on):
+    news_world(world, clock)
+    p = Live(world.laptop)
+    yield p
+    p.stop()
+
+
+def news_settled(page, timeout=30):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status, answer = page.get("/api/talk/next")
+        assert status == 200, answer
+        if (answer["news"]["summary"] or {"state": "ready"})["state"] != "working":
+            return answer["news"]
+        time.sleep(0.05)
+    raise AssertionError("the summary never settled")
+
+
+def looked(page, at):
+    folder = page.copy / "talk" / "next"
+    folder.mkdir(parents=True, exist_ok=True)
+    (page.copy / NEWS_FILE).write_text(json.dumps({"shown": {}, "dismissed": {}, "looked_at": at}), encoding="utf-8")
+
+
+def test_the_news_lines_come_in_fixed_words_with_the_demo_check_of_the_part_they_are_about(newsy, standin, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY")   # no key: the newest four lines show, with the count of the rest
+    answer = newsy.get("/api/talk/next")[1]
+    n = answer["news"]
+    assert set(n) == {"lines", "summary", "more", "looked_at"} and n["looked_at"] == ""
+    assert n["more"] == 3 and n["summary"] == {"state": "none"} and standin.calls == 0
+    assert [set(l) for l in n["lines"]] == [{"id", "line", "at", "check"}] * 4
+    by_id = {l["id"]: l for l in n["lines"]}
+    assert list(by_id) == ["claim:work-laptop-w3", "handout:handout-laptop-h1", "message:message-laptop-m1", f"said:said-laptop-s1"]
+    ran = dstate.RUN_AT
+    assert by_id["claim:work-laptop-w3"] == {"id": "claim:work-laptop-w3", "line": "Priya started “task 3” at 2026-11-28T11:32:00Z",
+                                           "at": STAMP % 32, "check": "No demo step shows it yet."}
+    assert by_id["handout:handout-laptop-h1"]["line"] == "“Calendar view” was handed to cloud's laptop at 2026-11-28T11:35:00Z (Maya asked for it)"
+    assert by_id["handout:handout-laptop-h1"]["check"] == f"Its demo step worked at {ran}."
+    assert by_id["message:message-laptop-m1"]["line"] == "Maya sent Priya a message at 2026-11-28T11:36:00Z: “Do the calendar next”. It has not heard it yet."
+    assert by_id["message:message-laptop-m1"]["check"] == ""   # a message is about no part
+    said = by_id["said:said-laptop-s1"]
+    assert said["line"] == "Priya said back at 2026-11-28T11:37:00Z: “Calendar first.”"
+    assert said["check"].startswith(f"“Calendar view”: Its demo step worked at {ran}. ") and "“task 3”" not in said["check"]
+    assert "“Shift tables”: Its demo step has not been run since its last change." in said["check"]
+    assert "“Google sign-in”: No demo step shows it yet." in said["check"]
+
+
+def test_the_three_demo_states_on_a_copy_with_a_demo_whose_steps_show_parts(newsy):
+    with PageData(newsy.copy) as data:
+        by_part = talknext.demo_steps_by_part(data)
+        assert [s["state"] for s in by_part[dstate.CAL]] == ["worked"] and [s["state"] for s in by_part[dstate.MATCHING]] == ["run it again"]
+        assert dstate.SIGNIN not in by_part
+        assert talknext.check_text([(dstate.CAL, "Calendar view")], by_part) == f"Its demo step worked at {dstate.RUN_AT}."
+        assert talknext.check_text([(dstate.MATCHING, "Shift tables")], by_part) == "Its demo step has not been run since its last change."
+        assert talknext.check_text([(dstate.SIGNIN, "Google sign-in")], by_part) == "No demo step shows it yet."
+        assert talknext.check_text([], by_part) == ""
+        lines = {l["id"]: l["check"] for l in talknext.news(data, "maya", "")["lines"]}
+        assert lines["claim:work-laptop-w1"] == f"Its demo step worked at {dstate.RUN_AT}."
+        assert lines["claim:work-laptop-w2"] == "Its demo step has not been run since its last change."
+        assert lines["claim:work-laptop-w3"] == "No demo step shows it yet."
+        assert lines[f"change:{dstate.V1}"] == ""
+
+
+def test_a_copy_with_no_demo_says_no_demo_step_shows_the_part_and_a_line_about_no_part_says_nothing(world, clock, standin, on):
+    gk = world.open(world.laptop)
+    clock.t = "2026-11-28T11:00:00Z"
+    assert world.submit(gk, dstate.v1_text()).outcome == "accepted"
+    put(gk, action="add_item", kind="Agent", item_id="agent-laptop-a1", fields={"name": "Priya", "tool": "claude-code"})
+    clock.t = STAMP % 5
+    dstate.take(gk, 1, dstate.CAL)
+    world.close_all()
+    with PageData(world.laptop) as data:
+        lines = {l["id"]: l["check"] for l in talknext.news(data, "maya", "")["lines"]}
+    assert lines == {f"change:{dstate.V1}": "", "claim:work-laptop-w1": "No demo step shows it yet."}
+
+
+def test_few_lines_show_as_they_are_with_no_summary_and_no_call(newsy, standin):
+    looked(newsy, STAMP % 31)
+    n = newsy.get("/api/talk/next")[1]["news"]
+    assert [l["id"] for l in n["lines"]] == ["claim:work-laptop-w3", "handout:handout-laptop-h1", "message:message-laptop-m1", "said:said-laptop-s1"]
+    assert n["more"] == 0 and n["summary"] is None and n["looked_at"] == STAMP % 31 and standin.calls == 0
+    looked(newsy, STAMP % 35)   # a line at the very time looked is not new
+    assert [l["id"] for l in newsy.get("/api/talk/next")[1]["news"]["lines"]] == ["message:message-laptop-m1", "said:said-laptop-s1"]
+
+
+def test_seen_sets_looked_at_to_now_keeps_it_per_person_and_the_news_starts_again_from_there(newsy):
+    assert newsy.get("/api/talk/next")[1]["news"]["lines"]
+    status, body = newsy.post("/api/talk/next/seen", {})
+    assert status == 200 and body["news"]["lines"] == [] and body["news"]["more"] == 0 and body["news"]["summary"] is None
+    kept = json.loads((newsy.copy / NEWS_FILE).read_text(encoding="utf-8"))
+    assert kept["looked_at"] == body["news"]["looked_at"] and kept["looked_at"] > "2026-12-01"
+    assert newsy.get("/api/talk/next")[1]["news"]["lines"] == []
+    assert not (newsy.copy / "talk" / "next" / "theo.json").exists()
+    assert newsy.post("/api/talk/next/seen", {"extra": 1})[0] == 400
+
+
+def test_more_than_four_lines_are_summed_up_once_in_the_background_and_the_summary_is_kept_for_the_same_lines(newsy, standin):
+    first = news_settled(newsy)
+    s = first["summary"]
+    assert s["state"] == "ready" and first["more"] == 3 and len(first["lines"]) == 4
+    assert [x["rests"] for x in s["sentences"]] == [["said:said-laptop-s1"], ["message:message-laptop-m1"], ["handout:handout-laptop-h1"], ["claim:work-laptop-w3"]]
+    assert s["sentences"][0]["lines"][0]["check"].startswith("“Calendar view”: Its demo step worked at")
+    assert standin.calls == 1
+    for _ in range(3):
+        assert news_settled(newsy)["summary"] == s
+    assert standin.calls == 1 and len(list((newsy.copy / "talk" / "next" / "news").glob("*.json"))) == 1
+    content = standin.seen[0][2]["messages"][0]["content"]
+    assert "n7: Priya said back at 2026-11-28T11:37:00Z" in content and "Check: “Calendar view”: Its demo step worked" in content
+    looked(newsy, STAMP % 29)   # another set of lines (six) is another call
+    assert news_settled(newsy)["summary"]["state"] == "ready" and standin.calls == 2
+
+
+def test_a_summary_is_kept_for_each_person(world, clock, standin, on):
+    news_world(world, clock)
+    a, b = Live(world.laptop), Live(world.laptop, person="theo")
+    try:
+        news_settled(a)
+        assert news_settled(b)["summary"]["state"] == "ready" and standin.calls == 2
+    finally:
+        a.stop()
+        b.stop()
+
+
+def test_a_summary_that_cites_a_line_that_does_not_exist_is_refused_with_one_plain_reason_and_the_lines_still_show(newsy, standin):
+    standin.news_reply = {"sentences": [{"text": "Things happened.", "rests": ["n99"]}]}
+    n = news_settled(newsy)
+    assert n["summary"] == {"state": "failed", "reason": "The assistant's answer could not be used: sentence 1 cites a line that does not exist."}
+    assert len(n["lines"]) == 4 and n["more"] == 3
+    assert list((newsy.copy / "talk" / "next").glob("news/*.json")) == []
+
+
+def test_a_summary_that_states_a_demo_result_without_citing_a_demo_line_is_refused(newsy, standin):
+    standin.news_reply = {"sentences": [{"text": "The demo step for Calendar view worked.", "rests": ["n6"]}]}   # n6 is the message: no check
+    n = news_settled(newsy)
+    assert n["summary"]["state"] == "failed" and n["summary"]["reason"].endswith("sentence 1 states a demo result that no line it cites says.")
+    standin.news_reply = {"sentences": [{"text": "The demo step for Calendar view worked.", "rests": ["n7"]}]}   # n7 is the said-back line, whose check says worked
+    standin.mode = "ok"
+    looked(newsy, STAMP % 0)   # a different set of lines, so the refusal is not remembered for it
+    assert news_settled(newsy)["summary"]["state"] == "ready"
+
+
+def test_a_failed_call_is_one_plain_reason_and_the_key_is_in_no_file_and_no_answer(newsy, standin):
+    standin.mode = "429"
+    n = news_settled(newsy)
+    assert n["summary"] == {"state": "failed", "reason": "Anthropic is busy or the key has used its limit. Try again in a minute."}
+    standin.mode = "ok"
+    news_settled(newsy)
+    kept = "".join(p.read_text(encoding="utf-8") for p in sorted((newsy.copy / "talk").rglob("*")) if p.is_file())
+    assert FAKE_KEY not in kept and FAKE_KEY not in newsy.request("GET", "/api/talk/next")[2]
+
+
+def test_no_key_means_no_summary_and_no_call(newsy, standin, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    n = newsy.get("/api/talk/next")[1]["news"]
+    assert n["summary"] == {"state": "none"} and n["more"] == 3 and len(n["lines"]) == 4 and standin.calls == 0
+
+
+def test_a_page_server_with_no_person_has_no_news_and_cannot_mark_it_seen(world, clock, standin, on):
+    news_world(world, clock)
+    page = Live(world.laptop, person=None)
+    try:
+        assert page.get("/api/talk/next")[1]["news"] == {"lines": [], "summary": None, "more": 0, "looked_at": ""}
+        assert page.post("/api/talk/next/seen", {})[0] == 503
+        assert standin.calls == 0
+    finally:
+        page.stop()
+
+
+def test_switched_off_the_seen_address_answers_like_an_unknown_address_and_the_news_is_not_read(world, clock, standin, monkeypatch):
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    news_world(world, clock)
+    page = Live(world.laptop)
+    try:
+        for method, path in (("POST", "/api/talk/next/seen"), ("GET", "/api/talk/next/seen"), ("GET", "/api/talk/next")):
+            unknown = "/api/nothing-here" + path[len("/api/talk"):]
+            got, want = page.request(method, path, {}), page.request(method, unknown, {})
+            assert got[0] == want[0] and got[2] == want[2], (method, path, got, want)
+        assert standin.calls == 0 and not (world.laptop / "talk").exists()
+    finally:
+        page.stop()
+
+
+def test_the_seen_address_is_listed(page):
+    assert "/api/talk/next/seen" in pageserver.WRITE_ADDRESSES

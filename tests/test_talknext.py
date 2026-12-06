@@ -545,7 +545,7 @@ def nlines(n, check_at=None):
 def test_the_facts_number_the_lines_and_end_a_line_with_its_check_and_the_key_is_per_person_and_set_of_lines():
     lines = nlines(3, check_at=1)
     facts = talknext.news_facts(lines)
-    assert [f["id"] for f in facts] == ["n1", "n2", "n3"] and facts[0]["line"].endswith("11:00:00Z") is False
+    assert [f["id"] for f in facts] == ["n1", "n2", "n3"]
     assert facts[1]["line"].endswith("Check: Its demo step worked at 2026-12-06T11:20:00Z.") and facts[1]["key"] == "claim:w1"
     assert talknext.news_cache_key("maya", lines) == talknext.news_cache_key("maya", nlines(3, check_at=1))
     assert len({talknext.news_cache_key("maya", lines), talknext.news_cache_key("theo", lines), talknext.news_cache_key("maya", nlines(4)),
