@@ -20,7 +20,7 @@ from gatekeeper.copy import Copy, install_slip
 from gatekeeper.pagedata import PageData
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, REPO, TEAM_FILE, World, first
-from test_hooks import agent_id, rows, sign, started  # noqa: F401
+from test_hooks import agent_id, rows, sign, started, start as start_up  # noqa: F401
 from test_research_notes import helper_slip_text
 from test_screen_change import V2, change2, spec, text
 from test_talk_records import V1, a_turn, links, world  # noqa: F401  (the `world` fixture)
@@ -30,8 +30,7 @@ HARNESS = REPO / "tests" / "js" / "app_harness.cjs"
 
 def recorded(world, ups):
     """A running laptop with version 1 confirmed and one talk turn recorded in the graph; returns (up, turn id)."""
-    up, _ = started(world, ups)
-    sign(world, up, first())
+    up, _ = started(world, ups)   # version 1 is confirmed by `started`
     tid = talkrecords.turn_id("laptop")
     talkrecords.record_turn(world.laptop, tid, a_turn(asked="Why did we drop Google sign-in?"), MAYA)
     return up, tid
@@ -102,38 +101,44 @@ def test_link_became_links_only_a_kept_version_that_is_in_the_graph_and_only_tur
     try:
         lines = talkheadsup.link_became(world.laptop, data)
         assert lines == [f"Linked talk turn {tid} to the change {V1} it became"]
-        assert talkheadsup.link_became(world.laptop, data) == []   # already linked: nothing again
+    finally:
+        data.close()
+    data = PageData(world.laptop)   # a fresh read: the link is there, so nothing is written again
+    try:
+        assert talkheadsup.link_became(world.laptop, data) == []
     finally:
         data.close()
     assert links(world, "BECAME") == [(tid, V1)]   # the cloud's turn file is not this copy's to link
     up.stop()
 
 
-def test_link_became_says_and_writes_nothing_when_the_slip_lacks_the_link(world, ups):
-    up, tid = recorded(world, ups)
-    up.stop()
-    lines = tuple(x for x in hooks.SLIP_LINES if x not in talkrecords.NEWER_LINES)
-    data = helper_slip_text(test_changes.L, "laptop", world.helper_keys[test_changes.L][1], lines, 2)
-    install_slip(Copy.open(world.laptop), data, keys.sign(world.owner, data))
-    up = started(world, ups)[0]
-    (world.laptop / "talk").mkdir(exist_ok=True)
-    (world.laptop / "talk" / f"{tid}.json").write_text(json.dumps({"id": tid, "became": [V1]}), encoding="utf-8")
-    assert talkrecords.may_link(world.laptop) == (False, talkrecords.NO_LINK_SLIP)
-    assert talkrecords.may_record(world.laptop) == (True, "")   # the turn itself is still recorded
-    d = PageData(world.laptop)
+def test_link_became_says_and_writes_nothing_when_the_slip_lacks_the_link(tmp_path, ups):
+    w = World(tmp_path)
     try:
-        assert talkheadsup.link_became(world.laptop, d) == []
+        lines = tuple(x for x in hooks.SLIP_LINES if x not in talkrecords.NEWER_LINES)
+        data = helper_slip_text(test_changes.L, "laptop", w.helper_keys[test_changes.L][1], lines)
+        install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
+        up, _ = started(w, ups)
+        tid = talkrecords.turn_id("laptop")
+        talkrecords.record_turn(w.laptop, tid, a_turn(), MAYA)
+        (w.laptop / "talk").mkdir(exist_ok=True)
+        (w.laptop / "talk" / f"{tid}.json").write_text(json.dumps({"id": tid, "became": [V1]}), encoding="utf-8")
+        assert talkrecords.may_link(w.laptop) == (False, talkrecords.NO_LINK_SLIP)
+        assert talkrecords.may_record(w.laptop) == (True, "")   # the turn itself is still recorded
+        d = PageData(w.laptop)
+        try:
+            assert talkheadsup.link_became(w.laptop, d) == []
+        finally:
+            d.close()
+        assert links(w, "BECAME") == []
+        up.stop()
     finally:
-        d.close()
-    assert links(world, "BECAME") == []
-    up.stop()
+        w.close_all()
 
 
-def test_note_version_keeps_a_draft_version_in_the_turns_file_once(world, ups, tmp_path):
+def test_note_version_keeps_a_draft_version_in_the_turns_file_once(world):
     root = world.laptop
-    root.mkdir(exist_ok=True)
-    data = PageData(root) if (root / "graph").exists() else None
-    w = talkwrites.TalkWrites(root, MAYA, data, None)
+    w = talkwrites.TalkWrites(root, MAYA, None, None)
     tid = "talkturn-laptop-0123456789abcdef"
     w._save({"id": tid, "status": "ready", "by": MAYA})
     w.note_version(tid, "version-laptop-aaaa")
@@ -143,8 +148,6 @@ def test_note_version_keeps_a_draft_version_in_the_turns_file_once(world, ups, t
     w.note_version(tid, "not an id!")
     assert json.loads((root / "talk" / f"{tid}.json").read_text())["became"] == ["version-laptop-aaaa", "version-laptop-bbbb"]
     assert w._shown(json.loads((root / "talk" / f"{tid}.json").read_text()), False, "")["became"] == ["version-laptop-aaaa", "version-laptop-bbbb"]
-    if data:
-        data.close()
 
 
 def test_the_draft_routes_take_a_talk_turn_only_with_the_switch_on_and_never_refuse_it(monkeypatch):
@@ -191,7 +194,7 @@ def run_change(switch_on, turns):
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not on the path here, so the app is not run without a browser")
-    s = spec(extra={"/api/switches": {"talk": switch_on}, "/api/talk": {"turns": turns}})
+    s = dict(spec(extra={"/api/switches": {"talk": switch_on}, "/api/talk": {"turns": turns}}), steps=[{"fire": 12000}])
     run = subprocess.run([node, str(HARNESS), json.dumps(s), "screen-change.js", "talk-record.js"], capture_output=True,
                          text=True, timeout=60, env=dict(os.environ, TZ="UTC"))
     assert run.returncode == 0, run.stdout[-2000:] + run.stderr[-2000:]
@@ -207,7 +210,7 @@ TURN = {"id": "talkturn-maya-0123456789abcdef", "at": "2026-11-28T11:02:00Z", "b
 def test_a_change_from_talk_shows_who_asked_and_when_with_a_link_to_the_turn():
     out = run_change(True, [TURN])
     t = text(out["screen"])
-    assert "From Talk: maya asked at 11:02: “Why <b>did</b> we drop Google sign-in?”" in t.replace("&lt;", "<").replace("&gt;", ">")
+    assert "From Talk : Maya asked at 11:02: “Why <b>did</b> we drop Google sign-in?”" in t.replace("&lt;", "<").replace("&gt;", ">")
     assert 'data-go="#/talk/talkturn-maya-0123456789abcdef"' in out["screen"] and "<b>did" not in out["screen"]
     assert out["fetched"].count("/api/talk") >= 1
 
@@ -251,10 +254,10 @@ def test_a_helper_question_is_a_helper_turn_tied_by_asked_team_and_left_out_of_t
 
 def test_a_helper_question_is_refused_plainly_by_kinds_without_asked_team_and_writes_nothing(tmp_path, monkeypatch, ups):
     older = tmp_path / "team-without-asked-team.toml"
-    older.write_text("".join(l for l in TEAM_FILE.read_text().splitlines(keepends=True) if not l.startswith("ASKED_TEAM")))
-    assert "ASKED_TEAM" not in older.read_text()
+    older.write_text("".join(l for l in TEAM_FILE.read_text().splitlines(keepends=True) if not l.startswith("ASKED_TEAM ")))
+    assert "ASKED_TEAM" not in kinds_mod.loads(older.read_bytes()).links
     monkeypatch.setattr(test_changes, "TEAM_FILE", older)
-    w = World(tmp_path / "w")
+    w = World(tmp_path)
     try:
         lines = tuple(x for x in hooks.SLIP_LINES if x != talkrecords.ASKED_TEAM_LINE)
         data = helper_slip_text(test_changes.L, "laptop", w.helper_keys[test_changes.L][1], lines)

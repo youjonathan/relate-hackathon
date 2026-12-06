@@ -108,7 +108,7 @@ def test_the_slip_lines_are_the_design_lines_and_a_slip_may_hold_each():
     for line in handout.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "Handout" not in kinds.signed_kinds and not any("Handout" in l for l in kinds.signed_links)
-    n = len(talkrecords.SLIP_LINES) - 7   # the message lines, FOR and MENTIONS follow the handout lines
+    n = len(talkrecords.SLIP_LINES) - 10   # the message lines, FOR, MENTIONS and the three newer links follow the handout lines
     assert talkrecords.SLIP_LINES[n - 3:n] == handout.SLIP_LINES
     from gatekeeper import alreadybuilt   # the already-built lines come last
     assert hooks.SLIP_LINES[:-len(alreadybuilt.SLIP_LINES)][-len(talkrecords.SLIP_LINES):][n - 3:n] == handout.SLIP_LINES
@@ -124,7 +124,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_handouts():
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert set(new.fields) - set(old.fields) == {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick",
                                                            "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency"}   # and the sessions', decided, rights' and already-built ones, from their lines
-    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED"}
+    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM"}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("Handout", "Handout")}
     assert new.signed_kinds - old.signed_kinds == {"Question", "Option", "Pick", "Rights", "RightsLine", "RightsClass", "AskAnswer"}
     assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),

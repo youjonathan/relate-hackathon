@@ -192,6 +192,8 @@ TEAM_LINKS = {
     "ASKED_IN": {("Message", "TalkTurn")},
     "FOR": {("TalkTurn", "Person")},
     "MENTIONS": {("TalkTurn", "Choice")},
+    "DECIDED_IN": {("Decided", "TalkTurn")},
+    "ASKED_TEAM": {("Agent", "TalkTurn")},
     "ASKS": {("Version", "Question")},
     "ASKED_UNDER": {("Question", "Choice")},
     "OPTION_OF": {("Option", "Question")},
@@ -199,7 +201,7 @@ TEAM_LINKS = {
     "PICKS": {("Version", "Pick")},
     "PICK_OF": {("Pick", "Question")},
     "PICKED": {("Pick", "Option")},
-    "BECAME": {("Pick", "Choice")},
+    "BECAME": {("Pick", "Choice"), ("TalkTurn", "Version")},
     "RESTED_ON": {("Pick", "ResearchNote")},
     "ADDED": {("Work", "Dependency")},
     "CREATED": {("Work", "File")},
@@ -215,7 +217,7 @@ def test_team_content():
         "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 40 and len(data["links"]) == 62
+    assert len(data["kinds"]) == 40 and len(data["links"]) == 64
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
