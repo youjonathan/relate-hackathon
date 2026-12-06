@@ -372,7 +372,8 @@ def test_the_session_start_race_never_gives_the_waiter_the_start_text(world, ups
         waiter.join(30)
         assert told and "version-laptop-v1" in told["hookSpecificOutput"]["additionalContext"], trial
         assert got["w"] is None, (trial, got["w"])
-        assert "version-laptop-v1" in heard_versions(world, session)  # told once, by the start hook
+        with hooks.State(folder_of(world), session) as st:
+            assert st.data["agents"]["main"]["told"] == ["version-laptop-v1"]  # told once, by the start hook
 
 
 def test_a_session_start_hook_that_never_runs_is_waited_for_only_a_while(world, ups, monkeypatch):
@@ -504,7 +505,8 @@ def test_the_launcher_runs_the_waiter_of_a_kit_that_has_wait(tmp_path):
     kit = (clone / ".git" / "relate-kit.env")
     kit.write_text(kit.read_text().replace(f"RELATE_SRC='{tmp_path / 'src'}'", f"RELATE_SRC='{src}'"))
     done = subprocess.run([str(clone / ".relate-hook"), "claude-code", "wait"], input=json.dumps(
-        {"session_id": SESSION, "hook_event_name": "Stop", "cwd": str(clone)}), capture_output=True, text=True, cwd=clone, timeout=60)
+        {"session_id": SESSION, "hook_event_name": "Stop", "cwd": str(clone)}), capture_output=True, text=True, cwd=clone, timeout=60,
+        env={k: v for k, v in os.environ.items() if k != "RELATE_SWITCHES_ON"})
     assert done.returncode == 0  # the `wake` switch is off: it ends at once, quietly
     assert done.stderr == ""
 
