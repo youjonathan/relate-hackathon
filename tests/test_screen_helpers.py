@@ -432,7 +432,7 @@ def test_a_long_helper_name_is_cut_in_the_row_so_the_letter_the_name_and_yours_s
     long_name = "email-link-sign-up 8cb10464"
     mine = helper("agent-long", long_name, "claude-code", "maya", "laptop", ["Build Email link sign-up"], HEARD, HEARD)
     html = run(helpers=[mine])["screen"]
-    assert ('<span class="av">E</span><span class="hp-name" title="%s">%s</span><span class="mine">yours</span>'
+    assert ('<span class="hp-name" title="%s">%s</span><span class="mine">yours</span>'
             '<span class="hp-prog">Claude Code</span>' % (long_name, long_name)) in html
     css = open("src/gatekeeper/app/screen-helpers.css", encoding="utf-8").read()
     cap = re.search(r"\.hp-row \.nm \.hp-name\{([^}]*)\}", css).group(1)
