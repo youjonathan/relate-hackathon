@@ -21,6 +21,7 @@ from test_changes import C, L, MAYA, REPO, TEAM_FILE, World, first
 from test_hooks import sign, start as start_up
 from test_research_notes import helper_slip_text
 
+QUESTION_LINKS = {"ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON"}   # the open questions' own (their line)
 OLD_FILE = REPO / "tests" / "fixtures" / "team-before-talk.toml"  # the team kinds before talk turns and handouts
 CAL, SIGNIN, DRAG, MATCH = ("choice-laptop-calendar", "choice-laptop-signin", "choice-laptop-drag",
                             "choice-laptop-matching")
@@ -119,10 +120,11 @@ def test_ids_start_as_a_team_copy_wants_and_never_repeat():
 def test_the_newer_team_file_only_adds_to_the_one_before_handouts():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"TalkTurn", "Handout"}
-    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS"}
+    assert set(new.fields) - set(old.fields) == {"TalkTurn", "Handout", "Question", "Option", "Pick"}
+    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", *QUESTION_LINKS}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("Handout", "Handout")}
-    assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
+    assert new.signed_kinds - old.signed_kinds == {"Question", "Option", "Pick"}
+    assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == set()
 
 
 # ---- record: each refusal in one plain line -----------------------------------------------------
@@ -295,7 +297,7 @@ def old_world(tmp_path, monkeypatch):
     assert b"Handout" not in OLD_FILE.read_bytes()
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
-    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks._HOOK_SLIP_LINES + research.SLIP_LINES, 2)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], [x for x in hooks._HOOK_SLIP_LINES if "Option" not in x.split()] + research.SLIP_LINES, 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()

@@ -90,16 +90,17 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     new = load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
     assert kindsupgrade.problems(new, old) != []
-    later = {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Question", "Option", "Pick"}  # the judgment's kinds (docs/judgment.md) come after
+    later = {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Question", "Option", "Pick",
+             "TalkTurn", "Handout"}  # the judgment's kinds (docs/judgment.md) come after
     assert set(new.fields) - set(old.fields) - later == {"ResearchNote", "ResearchRun", "ResearchReport"}
     assert new.fields["ResearchNote"] == {"title", "summary", "address", "sha256", "read", "at"}
     for kind in old.fields:  # nothing on an existing kind changes
         assert new.fields[kind] == old.fields[kind]
     assert set(new.links) - set(old.links) - {"TAGS", "CHECKS", "CHECKED_IN", "ASKS_ABOUT", "CARD_IN", "JUDGES",
                                               "WEIGHED", "ANSWERS", "OVERTURNS", "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS",
-                                              "PICK_OF", "PICKED", "BECAME", "RESTED_ON"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
+                                              "PICK_OF", "PICKED", "BECAME", "RESTED_ON", "ASKED", "RESTS_ON", "HANDS"} == {"NOTED", "SUPPORTS", "CONTRADICTS", "CONCERNS", "BASED_ON", "RUN_OF",
                                                "STARTED_BY", "FOUND_IN", "REPORTS_ON"}
-    assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote")}
+    assert new.links["REPLACES"] - old.links["REPLACES"] == {("ResearchNote", "ResearchNote"), ("Handout", "Handout")}
     assert new.links["NOTED"] == {("Agent", "ResearchNote"), ("Person", "ResearchNote")}
     for stance in research.STANCES:
         assert new.links[stance] == {("ResearchNote", t) for t in research.TARGETS} | {("ResearchNote", "Option")}
