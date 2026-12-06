@@ -465,13 +465,21 @@ def test_the_stored_token_is_replaced_in_the_diff_and_its_file_paths(page, kitch
     assert code == 200, answer
     run_id = answer["run"]
     final = wait_ended(page, None, "the run to end")
+    # no read of the Agents screen goes on while the helper's folder is committed to: the page's own reads take
+    # no git lock, and this commit is also tried again should anything else hold one for a moment
     record = json.loads(run_paths(kitchen, run_id).helper(1).record.read_text())
     folder = os.path.join(record["worktree"], f"notes-{token}.txt")
     with open(folder, "w") as handle:
         handle.write(f"the token is {token}\n")
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", record["worktree"]]
-    subprocess.run([*git, "add", "-A"], check=True)
-    subprocess.run([*git, "commit", "-q", "--no-verify", "-m", "a note"], check=True)
+    for attempt in range(5):
+        added = subprocess.run([*git, "add", "-A"], capture_output=True, text=True)
+        done = subprocess.run([*git, "commit", "-q", "--no-verify", "-m", "a note"], capture_output=True, text=True) \
+            if added.returncode == 0 else added
+        if done.returncode == 0:
+            break
+        time.sleep(0.5)
+    assert done.returncode == 0, done.stderr
     code, diff = page.get(f"/api/agents/{run_id}/1/diff")
     assert code == 200
     assert token not in json.dumps(diff)
@@ -579,3 +587,79 @@ def test_the_diff_route_reads_no_decided_lines(page, kitchen, monkeypatch):
     monkeypatch.setattr(decided, "show", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Decided lines were read")))
     page.server.agents_state.cache.clear()
     assert page.get(f"/api/agents/{answer['run']}/1/diff")[0] == 200
+
+
+def add_helper(run, n, branch, **extra):
+    """A second helper record for the run, on `branch`."""
+    record = json.loads(run.helper(1).record.read_text())
+    record = dict(record, n=n, branch=branch, merge=None, session=None, **extra)
+    run.helper(n).root.mkdir(parents=True, exist_ok=True)
+    run.helper(n).record.write_text(json.dumps(record))
+    return record
+
+
+def test_a_helper_that_changed_nothing_is_not_shown_as_merged(page, kitchen):
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
+    integration = json.loads(run.run_json.read_text())["integration_branch"]
+    branch = f"overnight/{run.root.name}/empty"
+    subprocess.run(["git", "-C", str(kitchen.repo), "branch", branch, integration], check=True)
+    add_helper(run, 2, branch)
+    page.server.agents_state.cache.clear()
+    key = f"{run.root.name}/2"
+    assert page.post(f"/api/agents/{key}/merge")[0] == 202
+    wait_for(lambda: (agent_of(page, key) or {}).get("merge", {}) and agent_of(page, key)["merge"]["state"] == "done",
+             "the click to end", timeout=120)
+    shown = agent_of(page, key)
+    assert shown["merge"]["merged"] is False and shown["merge"]["reason"] == "it has nothing new to merge"
+    assert [m["merged"] for m in layout.read_jsonl(run.merges) if m["n"] == 2] == [False]
+    # a branch that went in by a merge commit is still answered "already merged"
+    assert agentroutes._contained(kitchen_kit(kitchen), branch, integration) is False
+
+
+def kitchen_kit(kitchen):
+    return layout.find_kit(kitchen.repo, kitchen.home)
+
+
+def test_a_merge_worker_that_is_gone_shows_stopped_and_can_be_pressed_again(page, kitchen):
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
+    key = f"{run.root.name}/1"
+    click = run.helper(1).root / "click-merge.json"
+    # a process id that lives but is not the worker (this test's own process): a reused id
+    click.write_text(json.dumps({"state": "running", "pid": os.getpid(), "started_at": layout.utc_now()}))
+    page.server.agents_state.cache.clear()
+    shown = agent_of(page, key)
+    assert shown["merge"]["merged"] is False and shown["merge"]["state"] == "done"
+    assert shown["merge"]["reason"] == "The merge stopped before it finished; press Merge to try again."
+    assert shown["can_merge"] is True
+    # a process id that is gone
+    click.write_text(json.dumps({"state": "running", "pid": 2 ** 22 + 12345, "started_at": layout.utc_now()}))
+    page.server.agents_state.cache.clear()
+    assert agent_of(page, key)["merge"]["reason"].startswith("The merge stopped")
+    # a file the page server wrote a long time ago and no worker ever took up
+    click.write_text(json.dumps({"state": "running", "pid": None, "started_at": "2020-01-01T00:00:00Z"}))
+    page.server.agents_state.cache.clear()
+    assert agent_of(page, key)["can_merge"] is True
+    # and a worker's own command line names the worker and this run folder
+    assert agentroutes._worker_alive(os.getpid(), run.root, 1) is False
+
+
+def test_the_stored_token_is_replaced_in_waiting_questions_and_every_helper_text(page, kitchen, monkeypatch):
+    token = "sk-ant-oat01-MADEUPMADEUPMADEUP"
+    monkeypatch.setattr(safety, "stored_token", lambda: token)
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(1))
+    key = f"{run.root.name}/1"
+    from gatekeeper.overnight import cards
+    part = {"id": "p", "title": "A part"}
+    cards.save(run, [cards._card(part, 1, f"May I run curl with {token}?", "e", f"it holds {token}", "refused-call",
+                                 f"curl -H {token} x")])
+    data = json.loads(run.run_json.read_text())
+    data["notes"] = [f"a note with {token}"]
+    data["usage_line"] = f"used {token}"
+    run.run_json.write_text(json.dumps(data))
+    page.server.agents_state.cache.clear()
+    code, answer = page.get("/api/agents")
+    assert code == 200
+    assert token not in json.dumps(answer)
+    waiting = next(a for a in answer["agents"] if a["key"] == key)["waiting"]
+    assert waiting and "[token]" in waiting[0]["question"] and "[token]" in waiting[0]["call"] and "[token]" in waiting[0]["why_person"]
+    assert "[token]" in answer["run"]["notes"][0]

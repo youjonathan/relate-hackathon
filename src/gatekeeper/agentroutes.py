@@ -380,6 +380,19 @@ def _hide(text: str, token: str | None) -> str:
     return text.replace(token, "[token]") if token and text else text
 
 
+def _hide_all(value, token: str | None):
+    """`value` (text, or lists and dicts of it) with the stored token replaced everywhere in its text."""
+    if not token:
+        return value
+    if isinstance(value, str):
+        return _hide(value, token)
+    if isinstance(value, list):
+        return [_hide_all(v, token) for v in value]
+    if isinstance(value, dict):
+        return {k: _hide_all(v, token) for k, v in value.items()}
+    return value
+
+
 def _reads(state: _State, kit: layout.Kit, since: str | None) -> dict:
     """The reads through Relate, kept 5 seconds: the plan, the sessions, the Decided lines; and the token."""
     def make():
@@ -419,21 +432,37 @@ def _tried(merges: list[dict], record: dict) -> list[dict]:
     return [m for m in merges if m.get("n") == record.get("n") and m.get("branch") == record.get("branch")]
 
 
+STOPPED_MERGE = "The merge stopped before it finished; press Merge to try again."
+
+
+def _worker_alive(pid, run_root: Path, n: int) -> bool:
+    """Whether `pid` is this click's merge worker: alive, and its command line names `gatekeeper.agentroutes merge`
+    with this run folder and helper number (a reused process id is not the worker)."""
+    if not procs.alive(pid):
+        return False
+    words = procs.command_of(pid).split()
+    return ("gatekeeper.agentroutes" in words and "merge" in words and str(run_root) in words
+            and words[-1:] == [str(n)])
+
+
 def _click_of(run: RunPaths, n: int) -> dict | None:
-    return layout.read_json(run.helper(n).root / CLICK_FILE)
+    """The click's file; a file that says "running" while its worker is gone reads as "stopped"."""
+    click = layout.read_json(run.helper(n).root / CLICK_FILE)
+    if not click or click.get("state") != "running":
+        return click
+    if click.get("pid") is None:  # written by the page server just before the process started
+        try:
+            fresh = datetime.now(timezone.utc) - layout.parse_utc(click.get("started_at")) < timedelta(seconds=30)
+        except (ValueError, TypeError):
+            fresh = False
+    else:
+        fresh = _worker_alive(click["pid"], run.root, n)
+    return click if fresh else dict(click, state="stopped")
 
 
 def _click_running(click: dict | None) -> bool:
-    """Whether a click's merge process is at work: its file says running and its process lives (a file with no
-    process id yet is the page server's own, written a moment before the start)."""
-    if not click or click.get("state") != "running":
-        return False
-    if click.get("pid") is None:  # written by the page server just before the process started
-        try:
-            return datetime.now(timezone.utc) - layout.parse_utc(click.get("started_at")) < timedelta(seconds=30)
-        except (ValueError, TypeError):
-            return False
-    return procs.alive(click["pid"])
+    """Whether a click's merge process is at work (`_click_of` has already checked the process)."""
+    return bool(click and click.get("state") == "running")
 
 
 def _merge_view(merges: list[dict], record: dict, click: dict | None) -> dict | None:
@@ -454,6 +483,9 @@ def _merge_view(merges: list[dict], record: dict, click: dict | None) -> dict | 
     if click and click.get("state") == "done" and click.get("merged"):
         return {"state": "done", "merged": True, "tests_passed": click.get("tests_passed"),
                 "reason": click.get("reason"), "commit": click.get("commit"), "at": click.get("at")}
+    if click and click.get("state") == "stopped":
+        return {"state": "done", "merged": False, "tests_passed": None, "reason": STOPPED_MERGE, "commit": None,
+                "at": click.get("started_at")}
     if tried:
         last = tried[-1]
         return {"state": "done", "merged": False, "tests_passed": last.get("tests_passed"),
@@ -506,7 +538,7 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
     waiting = [{"id": c.get("id"), "question": c.get("question"), "why_person": c.get("why_person"),
                 "source": c.get("source"), "call": c.get("call")}
                for c in ctx["cards"][run.root.name] if c.get("n") == n]
-    return {
+    return _hide_all({
         "key": f"{run.root.name}/{n}", "run": run.root.name, "n": n, "program": program,
         "program_name": PROGRAM_NAMES.get(program, program), "part": {"id": part.get("id"), "title": part.get("title")},
         "state": state, "state_text": state_text(state), "branch": record.get("branch"),
@@ -514,7 +546,7 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "plan": plan_line(session, str(part.get("id") or ""), reads["plan"]),
         "output": stream_to_output(program, _tail_lines(paths.stream), [token] if token else []),
         "waiting": waiting, "decided": ctx["decided"].get(id(record), []),
-        "merge": merge_info, "can_merge": ok, "merge_why_not": why}
+        "merge": merge_info, "can_merge": ok, "merge_why_not": why}, token)
 
 
 def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[RunPaths, dict] | None) -> dict:
@@ -552,16 +584,16 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
             "not_live": not_live}
 
 
-def _run_view(data: dict, running: bool) -> dict:
+def _run_view(data: dict, running: bool, token: str | None = None) -> dict:
     settings = data.get("settings") or {}
-    return {"id": data.get("id"), "running": running, "started_at": data.get("started_at"),
+    return _hide_all({"id": data.get("id"), "running": running, "started_at": data.get("started_at"),
             "stopped_at": data.get("stopped_at"), "stop_reason": data.get("stop_reason"),
             "ended_line": summary._stop_sentence(data) if data.get("stopped_at") else None,
             "until": settings.get("until"), "cap": settings.get("cap"),
             "cap_text": runner._cap_text(settings.get("cap") or {}), "test": settings.get("test"),
             "helpers": settings.get("helpers"), "parts": settings.get("parts") or [],
             "usage_line": data.get("usage_line"), "integration_branch": data.get("integration_branch"),
-            "notes": [str(n) for n in data.get("notes") or []]}
+            "notes": [str(n) for n in data.get("notes") or []]}, token)
 
 
 def _codex_ok(state: _State) -> bool:
@@ -594,10 +626,10 @@ def get_agents(server) -> tuple[int, dict]:
             agents.append(_agent_entry(r, d, record, ctx))
     answer = {"ok": True, "project": str(kit.project), "token_stored": bool(reads.get("token_stored")),
               "codex": _codex_ok(state), "plan": _plan_view(state, kit, reads, running_run),
-              "run": _run_view(newest[1], bool(alive.get(newest[0].root.name))) if newest else None,
+              "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("token")) if newest else None,
               "agents": agents}
     if reads["plan_error"]:
-        answer["plan_error"] = reads["plan_error"]
+        answer["plan_error"] = _hide(reads["plan_error"], reads.get("token"))
     return 200, answer
 
 
@@ -615,8 +647,11 @@ def _find_helper(kit: layout.Kit, run_id: str, n: str) -> tuple[RunPaths, dict, 
 
 
 def _git(kit: layout.Kit, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(safety.git_args("-C", str(kit.project), *args), capture_output=True, text=True,
-                          env=safety.git_env(), timeout=60)
+    """A read-only git call: it takes no optional lock (`--no-optional-locks`), so it never makes a running helper's
+    own `git add` or `commit` fail with "Another git process seems to be running"."""
+    env = dict(safety.git_env(), GIT_OPTIONAL_LOCKS="0")
+    return subprocess.run(safety.git_args("--no-optional-locks", "-C", str(kit.project), *args), capture_output=True,
+                          text=True, env=env, timeout=60)
 
 
 def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
@@ -653,8 +688,8 @@ def _diff(server, run_id: str, n: str) -> tuple[int, dict]:
             note = p.get("note") or ""
     items = (data.get("settings") or {}).get("done_when", {}).get(part.get("id"))
     return 200, {"ok": True, "key": f"{run.root.name}/{int(n)}", "branch": branch, "against": integration,
-                 "part": {"id": part.get("id"), "title": part.get("title"), "note": note,
-                          "done_when": [str(i) for i in items] if items else None},
+                 "part": _hide_all({"id": part.get("id"), "title": part.get("title"), "note": note,
+                                   "done_when": [str(i) for i in items] if items else None}, token),
                  "files": files, "diff": text, "cut": cut}
 
 
@@ -686,13 +721,13 @@ def _start(server, body: dict) -> tuple[int, dict]:
     try:
         record = runner.start_one(kit, run, part_id, program)
     except OvernightError as e:
-        return 409, {"ok": False, "reason": str(e)}
+        return 409, {"ok": False, "reason": _hide(str(e), _token_of(state))}
     _reap(state, record.get("pid"))
     with state.lock:
         state.cache.clear()
     if record.get("end_reason"):  # a failed claim: the helper never worked
         words = " ".join(str(record.get("claim_line") or "").split()) or state_text(record["end_reason"])
-        return 409, {"ok": False, "reason": words}
+        return 409, {"ok": False, "reason": _hide(words, _token_of(state))}
     code, answer = get_agents(server)
     entry = next((a for a in answer["agents"] if a["key"] == f"{run.root.name}/{record['n']}"), None)
     return 200, {"ok": True, "started": True, "agent": entry}
@@ -749,8 +784,17 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
 # ---- merging -------------------------------------------------------------------------------------------------------------
 
 def _contained(kit: layout.Kit, branch: str, integration: str) -> bool:
-    """Whether the helper's branch is already inside the run's branch (`git merge-base --is-ancestor`)."""
-    return _git(kit, "merge-base", "--is-ancestor", f"refs/heads/{branch}", f"refs/heads/{integration}").returncode == 0
+    """Whether the helper's branch tip went into the run's branch by a merge: a merge commit on the run's branch
+    has the tip as its second parent. A branch with no commits of its own is inside the run's branch but was
+    never merged, so it is not counted."""
+    tip = _git(kit, "rev-parse", "--verify", "-q", f"refs/heads/{branch}")
+    if tip.returncode != 0 or not tip.stdout.strip():
+        return False
+    tip = tip.stdout.strip()
+    log = _git(kit, "rev-list", "--merges", "--parents", f"refs/heads/{integration}", "--not", tip)
+    if log.returncode != 0:
+        return False
+    return any(len(line.split()) >= 3 and line.split()[2] == tip for line in log.stdout.splitlines())
 
 
 def _click_merge(run: RunPaths, data: dict, n: int) -> dict:

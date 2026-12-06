@@ -178,8 +178,9 @@ def test_no_signed_plan_says_so():
 
 def test_a_running_run_shows_the_stop_time_the_cap_and_the_usage_line():
     t = text(run(answer(run=RUN))["screen"])
-    assert "All-Nighter is running: stops at 07:00, cap 6 helper-hours" in t
-    assert "1.5 of 6 helper-hours used" in t
+    assert "All-Nighter is running: it stops at 07:00, at the cap of 6 helper-hours. Used so far: 1.5 of 6 helper-hours used." in t
+    t = text(run(answer(run=dict(RUN, usage_line=None)))["screen"])
+    assert "All-Nighter is running: it stops at 07:00, at the cap of 6 helper-hours." in t and "Used so far" not in t
 
 
 def test_an_ended_run_shows_its_ended_line_and_no_run_shows_nothing():
@@ -410,6 +411,19 @@ def test_the_right_body_is_posted_and_the_returned_lines_are_shown():
     assert 'data-ag="done"' in out["screen"]
     closed = run(steps=[OPEN] + fill(act("go"), act("done")), extra={"/api/agents/overnight": {"ok": True, "run": "r", "lines": lines}})
     assert 'class="ag-panel"' not in closed["screen"]
+
+
+def test_start_codex_drops_a_cap_typed_earlier_as_a_percent():
+    needs = {"ok": True, "started": False, "needs_settings": True, "reason": "No run is going: give the stop time and the cap first."}
+    out = run(answer(token=True), steps=[OPEN, act("cap-kind", value="percent"), type_into("cap", "80"), act("close-panel"),
+                                         act("start", part="p-drag", program="codex")],
+              extra={"/api/agents/start": needs})
+    assert 'data-f="cap" value=""' in out["screen"] and "helper-hours, all helpers together" in text(out["screen"])
+    out = run(answer(token=True), steps=[OPEN, act("cap-kind", value="percent"), type_into("cap", "80"), act("close-panel"),
+                                         act("start", part="p-drag", program="codex"), type_into("until", "07:00"),
+                                         type_into("cap", "6"), act("go")],
+              extra={"/api/agents/start": needs, "/api/agents/overnight": {"ok": True, "run": "r", "lines": ["ok"]}})
+    assert posts(out, "/api/agents/overnight")[0]["cap"] == "6"
 
 
 def test_the_percent_cap_codex_test_command_and_helper_count_are_posted():
