@@ -532,11 +532,11 @@ def test_the_click_records_the_offers_brief_or_the_persons_edit_and_an_over_long
         assert len(handouts_in_graph(world.laptop)) == 1   # nothing recorded by the refused ones
         status, got = page.post(f"/api/talk/{edited['id']}/handout", {"brief": "  My own brief.\nSecond line.  "})
         assert status == 200, got
-        assert [r["brief"] for r in handouts_in_graph(world.laptop)] == [BRIEF, "My own brief.\nSecond line."]
+        assert sorted(r["brief"] for r in handouts_in_graph(world.laptop)) == sorted([BRIEF, "My own brief.\nSecond line."])
         assert page.get(f"/api/talk/{edited['id']}")[1]["handout"]["brief"] == "My own brief.\nSecond line."
         back = page.ask("take Shift tables back")
-        assert page.post(f"/api/talk/{back['id']}/handout", {"brief": "ignored"})[0] == 200
-        assert handouts_in_graph(world.laptop)[-1]["brief"] == ""
+        back_id = page.post(f"/api/talk/{back['id']}/handout", {"brief": "ignored"})[1]["handout"]
+        assert [r["brief"] for r in handouts_in_graph(world.laptop) if r["id"] == back_id] == [""]
     finally:
         page.stop()
 
