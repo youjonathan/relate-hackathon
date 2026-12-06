@@ -393,6 +393,6 @@ def test_the_restart_note_prints_once_a_session_and_the_copy_is_opened_once(worl
     monkeypatch.setattr(copy_module.Copy, "open", staticmethod(lambda *a, **k: opened.append(a) or real_open(*a, **k)))
     capsys.readouterr()
     for n in range(4):
-        step(world, name=f"note{n}.py")  # each file step moves the change number: the view is read again
+        in_process(world)  # each file step moves the change number, so the view is read again
     assert capsys.readouterr().err.count("when a person overturns one of their lines") == 1
     assert len(opened) <= 1
