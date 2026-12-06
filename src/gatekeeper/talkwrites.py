@@ -172,6 +172,8 @@ class TalkWrites:
         turns, coverage = self._turns()
         try:
             self._mark_changed(turns)
+        except talk.SortingBusy as e:
+            raise WriteError(503, str(e)) from None
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         try:
@@ -266,6 +268,8 @@ class TalkWrites:
             lookback = talklookback.Lookback(talkrecords.read_turns(self.data, 10 ** 6)[0],
                                              ctx["parts"] if ctx else {},
                                              skip={f["item"] for f in facts if f["kind"] == "TalkTurn"})
+        except talk.SortingBusy as e:
+            raise WriteError(503, str(e)) from None
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         version = now[0]["id"] if now else ""
@@ -374,7 +378,7 @@ class TalkWrites:
 
     def note_version(self, turn_id, version) -> None:
         """Keep `version` (the id of a draft made from this turn's drafted change or question) in the turn's file
-        under `became` (a list, this laptop only); the background check writes `BECAME` once that version is in the graph. Nothing is
+        under `became` (a list, this laptop only); the background check writes `LED_TO` once that version is in the graph. Nothing is
         kept for a turn that is not this laptop's own file."""
         if not isinstance(version, str) or not talkrecords.ITEM_ID.fullmatch(version):
             return

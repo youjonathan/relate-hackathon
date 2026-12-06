@@ -32,6 +32,11 @@ REFUSED = "All-Nighter would not answer this question."
 TOO_LONG = "All-Nighter ran out of room before it finished."
 COULD_NOT = "All-Nighter could not answer. Try again in a minute."
 WENT_WRONG = "Something went wrong while asking All-Nighter. Try again."
+
+
+class SortingBusy(PageDataError):
+    """The store kept changing under the sorting (`sorting.SortingChanged`): "try again", never an answer. Its text
+    is Talk's own failure line; a read that wants a quiet skip catches `PageDataError`, as it does for any read."""
 # the Notes assistant's own lines for a refusal and a cut-off answer (`assistant._anthropic_answer`), which
 # say "suggestion" and "shorter text"
 _REFUSED_BY_ASSISTANT = "The assistant declined to write a suggestion for this text."
@@ -190,7 +195,7 @@ def from_talk_line(turn: dict, cap: int = 200) -> str:
 
 
 def from_talk_lines(data, cap: int = 200) -> list[tuple[str, str]]:
-    """`[(version id, line)]` for each version a talk turn led to (`BECAME`), oldest turn first. Reads the graph's
+    """`[(version id, line)]` for each version a talk turn led to (`LED_TO`), oldest turn first. Reads the graph's
     talk turns through `data`; nothing when this copy's kinds lack the link."""
     try:
         turns = talkrecords.read_turns(data, 10 ** 6)[0]
@@ -240,7 +245,10 @@ def facts(data, turns, handouts=None) -> list[dict]:
 
     if now:
         read = f'GET /api/changes/{now[0]["id"]}'
-        shown = data.change(now[0]["id"])
+        try:
+            shown = data.change(now[0]["id"])
+        except sorting.SortingChanged:   # the store kept changing under the sorting: try again, never an answer from it
+            raise SortingBusy(COULD_NOT) from None
         label = f'version {num[now[0]["id"]]}'
         means = {"stop": "stop", "warning": "a warning", "carry on": "carry on"}
         for h in shown.get("helpers", []):
