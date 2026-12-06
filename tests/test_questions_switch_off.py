@@ -133,6 +133,15 @@ def without_option_openings(off, on):
     """Both answers of a change's page minus the `opening` lines that differ: the line of a helper whose task is on an
     option is the option sentence with the switch on, and with it off exactly the usual opening (`hooks.opening_text`)."""
     off_body, on_body = settled(off)[1], settled(on)[1]
+    if isinstance(off_body, dict) and isinstance(on_body, dict) and "paths" in off_body:
+        # the graph's paths: a helper that heard and whose task is on an option has no answer with the switch off,
+        # `carry on` or `stop` with it on (the AI helpers screen counts it as heard)
+        differ = [p["helper"] for p, q in zip(off_body["paths"], on_body["paths"]) if p["answer"] != q["answer"]]
+        for p, q in zip(off_body["paths"], on_body["paths"]):
+            if p["helper"] in differ:
+                assert p["answer"] is None and q["answer"] in ("carry on", "stop") and p["lit"] and q["lit"], (p, q)
+        strip = lambda body: {**body, "paths": [{**p, "answer": None} if p["helper"] in differ else p for p in body["paths"]]}
+        return (200, strip(off_body)), (200, strip(on_body)), len(differ)
     if not (isinstance(off_body, dict) and isinstance(on_body, dict) and "opening" in off_body):
         return off, on, 0
     differ = [h for h in off_body["opening"] if off_body["opening"][h] != on_body["opening"][h]]

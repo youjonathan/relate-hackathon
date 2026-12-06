@@ -437,8 +437,19 @@ def fixture_entry(name):
 
 
 def test_with_the_switch_off_every_text_is_the_text_main_gave(monkeypatch):
-    """The reference texts in tests/fixtures/main_hook_texts.json were made by `main`'s own code."""
+    """The reference texts in tests/fixtures/main_hook_texts.json were made by `main`'s own code, on a laptop in
+    Pacific time (the words hold clock times): the zone is pinned so the test is the same on every machine."""
     monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    try:
+        check_main_texts()
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def check_main_texts():
     copy = "/copies/laptop"
     for key, expected in FIXTURE["version_facts"].items():
         name, codex, with_copy = key.split("|")
