@@ -697,6 +697,20 @@
 
   function go(hash) { location.hash = hash; }
 
+  // The Talk dock's one mount (talk-dock.js, the switch `talk`): the panel lives in this element, inside the main
+  // card under the top bar. Moving the chat elsewhere later means changing this function alone. Made only once the
+  // switch is on, so with it off the page has no trace of it.
+  function talkHost() {
+    if (!els.td) {
+      var h = document.getElementById('td');
+      if (!h && els.scr && els.scr.parentNode && document.createElement) {
+        h = document.createElement('div'); h.id = 'td'; els.scr.parentNode.appendChild(h);
+      }
+      els.td = h;
+    }
+    return els.td;
+  }
+
   function guard(what, f) {
     try { return f(); } catch (e) { console.error(what + ' failed: ' + e); return undefined; }
   }
@@ -720,6 +734,10 @@
     var ctx = makeCtx(r);
     if (window.Sky) guard('sky', function () { window.Sky.update(ctx); });   // the little things: a shooting star when the last helper hears
     if (current.name !== r.name) enter(r.name, ctx);
+    if (window.App && window.App.talkDock) {   // the chat's dock (talk-dock.js): drawn only while its switch is on
+      if (switchOn('talk')) { var th = talkHost(); if (th) guard('talkDock', function () { window.App.talkDock.frame(th, ctx); }); }
+      else if (els.td) guard('talkDock', function () { window.App.talkDock.off(els.td); });
+    }
     setHtml(els.sb, sidebarHtml(ctx, def ? def.nav : ''));
     if (window.App && window.App.queue) guard('queue', function () { window.App.queue.draw(els.qp, ctx); });
     setHtml(els.tb, def && def.topbar ? guard(r.name + '.topbar', function () { return def.topbar(ctx); }) || '' : '');
