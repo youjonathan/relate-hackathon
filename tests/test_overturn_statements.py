@@ -170,7 +170,12 @@ def test_no_slip_line_grants_an_overturn():
                  "link Overturn RECORDED_BY Person"):
         with pytest.raises(slips.SlipError):
             slips.parse_grant(line, kinds)
-    assert not [l for l in hooks.SLIP_LINES if "Overturn" in l]
+    # a helper may say a line back about an overturn, and nothing else that names one: never an Overturn, never a link from one
+    assert [l for l in hooks.SLIP_LINES if "Overturn" in l] == ["link SaidBack OF Overturn"]
+    for line in hooks.SLIP_LINES:
+        grant = slips.parse_grant(line, kinds)
+        assert not (grant.verb == "add" and grant.kind == "Overturn")
+        assert not (grant.verb == "link" and grant.from_kind == "Overturn")
 
 
 def test_the_kinds_of_the_team_file_hold_the_decided_pair_and_still_sign_overturns():
