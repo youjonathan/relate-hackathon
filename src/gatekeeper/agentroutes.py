@@ -8,7 +8,8 @@ server's own settings (`claude` and `codex`), never from a request. Two test-onl
 saved commands.
 
     GET  /api/agents                      the plan's parts (with what each needs), the newest run, and the helpers of the
-                                          runs of the last 24 hours; `plan_error` when the plan cannot be read
+                                          runs of the last 24 hours; `plan_error` when the plan cannot be read; each part's `working` names the
+                                          running agents on it when two or more are
     GET  /api/agents/<run>/<n>/diff       what a helper's branch changed, beside the plan part (read-only git)
     POST /api/agents/start                {"part", "program"}: one helper in the run that is going; 200 `started` true,
                                           or 200 `started` false with `needs_settings` when no run is going; 409 refusals
@@ -65,9 +66,26 @@ ALREADY_MERGED = "It is already merged"
 # the start lines the app leaves out: the screen itself shows the folder and how the run stands
 APP_HIDES = ("The run's folder:", "See how it stands:", "Stop it:", "Read the morning summary:")
 NO_RUN = "No run is going: give the stop time and the cap first."
+# the engine's terminal advice, said again in screen words
+CAP_NOTE_TAIL = "If you meant a percent of Claude's week, stop this run and start it again with the percent choice."
+KIT_ADVICE = "Start the kit in the project's folder (its start program), then come back."
+_CAP_TAIL = re.compile(r"If you meant (?!another project).*$")
+_KIT_CUT = re.compile(r"(?::| ?,) (?:in that folder|which the kit's own start)|\. If you meant another project")
 
 
 # ---- the stream, as plain lines ----------------------------------------------------------------
+
+def screen_words(text) -> str:
+    """An engine line or error in the words the screen uses: the hours-cap note keeps its first sentence and says
+    what to do for a percent; the kit errors drop the terminal advice (a folder to change into, a program to run)
+    and say to start the kit in the project's folder."""
+    text = str(text)
+    if "--project DIR" in text or "not this program's start" in text:
+        found = _KIT_CUT.search(text)
+        head = text[:found.start()] if found else text
+        return head.rstrip(" .,:") + ". " + KIT_ADVICE
+    return _CAP_TAIL.sub(CAP_NOTE_TAIL, text)
+
 
 def _one_line(text) -> str:
     return " ".join(str(text if text is not None else "").split())
@@ -351,7 +369,7 @@ def _kit_of(server) -> layout.Kit:
     try:
         kit = layout.find_kit(project)
     except OvernightError as e:
-        raise WriteError(409, str(e)) from None
+        raise WriteError(409, screen_words(e)) from None
     if Path(kit.copy).resolve() != Path(server.writes.root).resolve():
         raise WriteError(409, "the project's kit belongs to another copy than the one this page server shows, "
                               "so the Agents screen leaves it alone")
@@ -580,6 +598,23 @@ def _agent_entry(run: RunPaths, data: dict, record: dict, ctx: dict) -> dict:
         "merge": merge_info, "can_merge": ok, "merge_why_not": why}, token)
 
 
+def working_by_part(session_list: list[dict], stale=()) -> dict[str, list[dict]]:
+    """{part id: [{"name", "program", "laptop"}]} for the parts two or more agents are working on now: the sessions
+    with no Ended record whose current (latest) task serves the part, leaving out this kit's helpers whose process
+    groups are gone (`stale`: their session ids). Read from the same links the Graph and AI helpers screens read."""
+    by_part: dict[str, list[dict]] = {}
+    for s in session_list:
+        if s.get("ended") or s.get("session") in stale:
+            continue
+        for served in ((s.get("task") or {}).get("serves") or []):
+            row = {"name": s.get("name"), "program": s.get("program"), "laptop": s.get("laptop")}
+            mine = by_part.setdefault(served["id"], [])
+            if row not in mine:
+                mine.append(row)
+    return {pid: sorted(rows, key=lambda r: (str(r["name"]), str(r["laptop"]))) for pid, rows in by_part.items()
+            if len(rows) >= 2}
+
+
 def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[RunPaths, dict] | None) -> dict:
     the_plan = reads["plan"]
     if the_plan is None:
@@ -599,6 +634,7 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
     tonight["stale_sessions"] = set(state.cached(("stale", str(kit.home), str(skip)), CACHE_SECONDS,
                                                  lambda: runner.stale_sessions(kit.home, skip)))
     every = the_plan.get("parts") or []
+    working = working_by_part(reads["sessions"], tonight["stale_sessions"])
     titles = {p["id"]: p["title"] for p in every}
     parts = []
     for part in every:
@@ -610,6 +646,7 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
         listed = donewhen.load(kit.home, part["id"])
         parts.append({"id": part["id"], "title": part["title"], "note": part.get("note") or "",
                       "parent": part.get("parent"), "can_start": reason is None, "why_not": reason,
+                      "working": working.get(part["id"], []),
                       "needs": [{"id": n, "title": titles[n]} for n in part.get("needs") or [] if n in titles],
                       "done_when": ({"items": [str(i) for i in listed["items"]],
                                      "status": "accepted" if listed.get("status") == "accepted" else "draft"}
@@ -755,7 +792,7 @@ def _start(server, body: dict) -> tuple[int, dict]:
     try:
         record = runner.start_one(kit, run, part_id, program)
     except OvernightError as e:
-        return 409, {"ok": False, "reason": _hide(str(e), _token_of(state))}
+        return 409, {"ok": False, "reason": _hide(screen_words(e), _token_of(state))}
     _reap(state, record.get("pid"))
     with state.lock:
         state.cache.clear()
@@ -804,7 +841,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
         with contextlib.redirect_stdout(out):
             runner.cmd_start(args)
     except OvernightError as e:
-        return 400, {"ok": False, "reason": str(e)}
+        return 400, {"ok": False, "reason": screen_words(e)}
     made = [(r, d) for r, d in _runs(kit) if r.root.name not in before]
     if not made:
         return 500, {"ok": False, "reason": "the run was started but its folder was not found"}
@@ -812,7 +849,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     _reap(state, data.get("runner_pid"))
     with state.lock:
         state.cache.clear()
-    return 200, {"ok": True, "run": run.root.name, "lines": [line for line in out.getvalue().splitlines()
+    return 200, {"ok": True, "run": run.root.name, "lines": [screen_words(line) for line in out.getvalue().splitlines()
                                                    if line.strip() and not line.startswith(APP_HIDES)]}
 
 

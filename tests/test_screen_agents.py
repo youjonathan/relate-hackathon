@@ -523,3 +523,35 @@ def test_entering_the_review_from_the_list_fetches_the_diff_and_the_back_link_re
     back = run(answer(agents=[agent()]), steps=[{"click": {"attrs": {"data-go": "#/agents/run-1/1"}}}, {"click": {"attrs": {"data-go": "#/agents"}}}],
                extra={"/api/agents/run-1/1/diff": DIFF})
     assert back["hash"] == "#/agents" and "Start Claude Code" in text(back["screen"])
+
+
+# ---- two agents on one part ----
+
+def two_on(part_index=0, names=("priya-claude", "theo-codex-1")):
+    plan = copy.deepcopy(PLAN)
+    plan["parts"][part_index]["working"] = [{"name": n, "program": "claude-code", "laptop": "priya"} for n in names]
+    return plan
+
+
+def test_a_part_with_two_agents_shows_the_line_and_the_group_head_mark():
+    out = run(answer(agents=[agent(1), agent(2)], plan=two_on()))
+    html = out["screen"]
+    line = "2 agents on this part: priya-claude, theo-codex-1"
+    assert re.findall(r'<div class="ag-pnote ag-on t3"[^>]*>' + re.escape(line) + "</div>", html)
+    head = re.search(r'<div class="hd ag-gh">(.*?)</div>', html).group(1)
+    assert "2 agents on this part" in text(head) and "Calendar view" in text(head)
+    t = text(html)
+    for word in ("duplicate", "conflict", "clash", "warning"):
+        assert word not in t.lower()
+    assert 'title="priya-claude: Claude Code, on priya; theo-codex-1: Claude Code, on priya"' in html
+
+
+def test_one_agent_or_none_on_a_part_shows_no_mark():
+    for plan in (two_on(names=("priya-claude",)), two_on(names=()), copy.deepcopy(PLAN)):
+        t = text(run(answer(agents=[agent(1)], plan=plan))["screen"])
+        assert "on this part" not in t
+
+
+def test_the_names_of_agents_on_a_part_go_through_esc():
+    html = run(answer(agents=[agent(1)], plan=two_on(names=(EVIL, "theo-codex-1"))))["screen"]
+    assert "<img" not in html and "&lt;img src=x onerror=alert(1)&gt;" in html

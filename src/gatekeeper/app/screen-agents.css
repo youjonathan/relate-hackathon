@@ -21,6 +21,7 @@
 .ag-kids{margin:4px 0 0 8px;padding-left:10px;border-left:1px solid var(--line)}
 .ag-kids>.ag-part:first-child{border-top:0}
 .ag-err{font-size:12px;line-height:16px;color:var(--stop);overflow-wrap:anywhere;text-wrap:pretty}
+.ag-on{overflow-wrap:anywhere;text-wrap:pretty}
 /* the agents */
 .ag-main{flex:1;min-width:0;padding:12px 20px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:20px}
 .ag-main>*{flex:none}
@@ -91,3 +92,4 @@
 .ag-dh{color:var(--text3)}
 .ag-dm{color:var(--text3)}
 .ag-cut{padding:0 2px}
+.ag-gh .ag-on{margin-left:8px;color:var(--text3)}
