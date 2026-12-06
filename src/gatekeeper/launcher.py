@@ -52,9 +52,14 @@ if [ -z "$good" ] || [ "$good" != "$total" ]; then
 fi
 RELATE_PY= RELATE_SRC= RELATE_PROGRAM= RELATE_COPY= RELATE_MODE= RELATE_PERSON=
 . "$kit"
-# Claude Code's before-a-tool-call moment matters only in stop mode: no Python is started otherwise
-if [ "$moment" = pre-tool ] && [ "$RELATE_MODE" != stop ]; then
-  exit 0
+# Claude Code's before-a-tool-call moment: the action classes look only at a shell command or an
+# `mcp__` tool, so outside stop mode no Python is started for any other tool (the tool's name is read
+# with grep from the hook's JSON, which is kept to be passed on)
+if [ "$moment" = pre-tool ]; then
+  input=$(cat)
+  if [ "$RELATE_MODE" != stop ] && ! printf '%s' "$input" | grep -Eq '"tool_name"[[:space:]]*:[[:space:]]*"(Bash|mcp__)'; then
+    exit 0
+  fi
 fi
 if [ -z "$RELATE_PY" ] || [ ! -x "$RELATE_PY" ]; then
   printf '%s\n' "relate hooks: the python in this clone's kit file is missing ($RELATE_PY); run the hooks install again" >&2
@@ -70,6 +75,11 @@ export PYTHONPATH DO_NOT_TRACK
 if [ -n "$RELATE_PROGRAM" ]; then export RELATE_PROGRAM; else unset RELATE_PROGRAM; fi
 set -- --program "$program"
 [ "$via" = 1 ] && set -- "$@" --via-shared "$folder"
+if [ "$moment" = pre-tool ]; then
+  printf '%s' "$input" | "$RELATE_PY" -m gatekeeper.hooks run --copy "$RELATE_COPY" --mode "$RELATE_MODE" \
+    --person "$RELATE_PERSON" "$@"
+  exit 0
+fi
 exec "$RELATE_PY" -m gatekeeper.hooks run --copy "$RELATE_COPY" --mode "$RELATE_MODE" \
   --person "$RELATE_PERSON" "$@"
 '''
