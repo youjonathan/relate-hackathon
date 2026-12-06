@@ -181,7 +181,7 @@ def test_a_copy_without_the_kinds_tells_nothing_and_changes_nothing(tmp_path, mo
     monkeypatch.setattr(test_changes, "TEAM_FILE", kinds_without_overturn(tmp_path))
     w = test_hooks.World(tmp_path)
     try:
-        lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES)
+        lines = "".join(f'  "{a}",\n' for a in hooks.SLIP_LINES if "Overturn" not in a)
         data = (f'helper = "{test_changes.L}"\nversion = 2\nkey = "{test_changes.b64(w.helper_keys[test_changes.L][1])}"\n'
                 f'copy = "laptop"\nallow = [\n{lines}]\n').encode()
         install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))

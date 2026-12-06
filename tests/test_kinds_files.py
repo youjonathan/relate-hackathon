@@ -129,7 +129,7 @@ TEAM_KINDS = {
 }
 
 TEAM_LINKS = {
-    "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
+    "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("SaidBack", "Overturn"), ("Demo", "Idea"),
            ("Run", "DemoStep")},
     "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
