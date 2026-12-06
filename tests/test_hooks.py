@@ -457,18 +457,19 @@ def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(
     assert post[0] == existing["hooks"]["PostToolUse"][0]  # theirs, untouched and first
     ours = [h for g in post[1:] for h in g["hooks"]]
     assert len(ours) == 1 and "-m gatekeeper.hooks run --copy" in ours[0]["command"] and "--mode tell" in ours[0]["command"]
-    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "SessionEnd"}  # no PreToolUse in tell
+    assert set(merged["hooks"]) == {"PostToolUse", "Stop", "SessionStart", "UserPromptSubmit", "SessionEnd", "PreToolUse"}  # PreToolUse in every mode (the action classes)
+    assert [g["matcher"] for g in merged["hooks"]["PreToolUse"]] == ["Bash|mcp__.*"]  # outside stop only for shell and mcp tools
     # the second working folder of the same repo is covered
     assert (other / ".claude" / "settings.local.json").exists()
     # the file is not tracked and git does not list it
     assert git("status", "--porcelain", cwd=repo).strip() == ""
     assert git("status", "--porcelain", cwd=other).strip() == ""
     assert subprocess.run(["git", "check-ignore", "-q", ".claude/settings.local.json"], cwd=repo).returncode == 0
-    # installing again changes nothing more; stop mode adds the pre-tool entry
+    # installing again changes nothing more; stop mode makes the pre-tool entry match every tool
     cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "tell", cwd=repo)
     assert json.loads((repo / ".claude" / "settings.local.json").read_text()) == merged
     cli("install", str(repo), "--copy", str(world.laptop), "--person", MAYA, "--mode", "stop", cwd=repo)
-    assert "PreToolUse" in json.loads((repo / ".claude" / "settings.local.json").read_text())["hooks"]
+    assert [g["matcher"] for g in json.loads((repo / ".claude" / "settings.local.json").read_text())["hooks"]["PreToolUse"]] == ["*"]
     status = cli("status", str(other), cwd=repo)
     assert "2 of 2 working folders have the hooks" in status.stdout and "(stop mode" in status.stdout
     # uninstall removes only ours, in both working folders

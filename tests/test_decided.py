@@ -201,7 +201,7 @@ def test_older_kinds_refuse_the_command_and_say_nothing_to_the_helper(tmp_path, 
     monkeypatch.setattr(test_changes, "TEAM_FILE", old)
     w = test_changes.World(tmp_path)
     try:
-        install_slip_without(w, DECIDED_LINES, version=2)
+        install_slip_without(w, DECIDED_LINES + ("add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work"), version=2)
         up = start(w, ups)
         sign(w, up, first())
         out, code, err = hook(w, "SessionStart", extra={"source": "startup"})

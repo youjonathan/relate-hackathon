@@ -395,7 +395,7 @@ def stub_python(tmp):
     return stub, mark
 
 
-def test_claude_codes_before_a_tool_call_starts_no_python_unless_the_mode_is_stop(world):
+def test_claude_codes_before_a_tool_call_starts_no_python_for_other_tools_unless_the_mode_is_stop(world):
     repo = repo_with_commit(world.tmp)
     assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
     assert commands(repo, ".claude/settings.json")["PreToolUse"] == CLAUDE_PRE
@@ -407,6 +407,13 @@ def test_claude_codes_before_a_tool_call_starts_no_python_unless_the_mode_is_sto
         kit.write_text(kit.read_text().replace("RELATE_MODE='record'", f"RELATE_MODE='{mode}'").replace("RELATE_MODE='tell'", f"RELATE_MODE='{mode}'"))
         ran = run_command(CLAUDE_PRE, repo, pre)
         assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "") and not mark.exists(), mode
+    for tool in ("Bash", "mcp__slack__send_message"):  # the action classes look at these in every mode
+        for mode in ("record", "tell"):
+            kit.write_text(kit.read_text().replace("RELATE_MODE='record'", f"RELATE_MODE='{mode}'").replace("RELATE_MODE='tell'", f"RELATE_MODE='{mode}'"))
+            ran = run_command(CLAUDE_PRE, repo, {**pre, "tool_name": tool, "tool_input": {"command": "ls"}})
+            assert ran.returncode == 0 and mark.exists(), (tool, mode)
+            mark.unlink()
+    kit.write_text(kit.read_text().replace("RELATE_MODE='record'", "RELATE_MODE='tell'"))
     ran = run_command(CLAUDE_CMD, repo, claude_start(SESSION, repo, "PostToolUse"))  # any other moment starts it
     assert ran.returncode == 0 and mark.exists()
     mark.unlink()

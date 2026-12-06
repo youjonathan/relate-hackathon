@@ -56,7 +56,7 @@ PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move
 SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
 SHARED_MARK = str(LAUNCHER_PATH)  # what marks a shared hook command as this program's own
 SHARED_CLAUDE_COMMAND = f'"$CLAUDE_PROJECT_DIR"/{LAUNCHER_PATH} claude-code'
-SHARED_CLAUDE_PRE_COMMAND = SHARED_CLAUDE_COMMAND + " pre-tool"  # the launcher starts no Python unless the mode is stop
+SHARED_CLAUDE_PRE_COMMAND = SHARED_CLAUDE_COMMAND + " pre-tool"  # the launcher starts Python for a shell or `mcp__` tool in every mode, for any tool in stop mode
 SHARED_CODEX_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" codex'
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
                  "the folder when asked, then type /hooks and trust each Relate hook. A reinstall that changes "
@@ -73,7 +73,7 @@ SHARED_SHOWN = 5  # Codex: the most shared-file reasons shown for one version
 GIT_WAIT = 5.0  # seconds a `git status` for a shell call's changed files may take
 CODEX_CONTEXT_MAX = 6000  # Codex shows only about 2,500 tokens of one hook's text and cuts the rest
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-# the events this program is installed for; PreToolUse only in stop mode
+# the events this program is installed for, each in every mode
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd")
 
 
@@ -86,7 +86,8 @@ _HOOK_SLIP_LINES = (
     "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
     "add Session (session, reach, folder)", "link Agent REGISTERED Session",
     "add Ended (at)", "link Agent ENDED Ended",
-    "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work")
+    "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work",
+    "add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work")
 
 
 def __getattr__(name):
@@ -1346,6 +1347,596 @@ def perform_helper_command(run: Run) -> dict | None:
                                    "updatedInput": {"command": command}}}
 
 
+# ---- the team's rights: the action classes the before-a-tool-call hook applies (docs/rights.md) ----
+
+CLASS_ORDER = ("publish", "send", "spend", "delete")
+STARTER_FILE = Path(__file__).resolve().parents[2] / "kinds" / "rights-starter.json"
+SHELL_LOOK = 4000  # the first characters of a command that are looked at
+MATCH_BUDGET = 0.2  # seconds of the hook's own processor time for all the matching of one call (a loaded laptop must not make a match)
+RIGHTS_KEEP = 5.0  # seconds the rights are kept in the session state
+GH_WAIT = 3.0  # seconds `gh` may take to say whether a repo is private
+VISIBILITY_KEEP = 300.0  # seconds a repo's visibility is kept
+ASK_WHAT_MAX = 100  # characters of `what` in a refusal
+ACTION_PHRASE = {"publish": "publish something", "send": "send something to people",
+                 "spend": "spend money or create an account", "delete": "delete something"}
+WRAPPERS = ("sudo", "env", "command", "time", "nohup", "exec", "nice")
+_ASSIGN = re.compile(r"""\A[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|\S)*(?:\s+|\Z)""")
+_SECRET_NAME = re.compile(r"""\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD)[A-Za-z0-9_]*)=(?:'[^']*'|"[^"]*"|\S*)""", re.I)
+_BEARER = re.compile(r"(\bBearer\s+)\S+", re.I)
+_AUTH = re.compile(r"(\bAuthorization:\s*)(?!\*\*\*)\S+", re.I)
+_URL_PASS = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
+_LONG_RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
+_TEMP_DIRS = ("/tmp", "/private/tmp", "/var/tmp", "/private/var/folders")
+
+
+class MatchTimeout(Exception):
+    pass
+
+
+def _closing(text: str, i: int, close: str) -> int:
+    """The index of the `close` that ends what opens just before `i` (quotes inside are skipped);
+    the end of the text when there is none."""
+    depth, n, q = 1, len(text), None
+    while i < n:
+        c = text[i]
+        if q:
+            if c == "\\" and q == '"':
+                i += 1
+            elif c == q:
+                q = None
+        elif c == "\\":
+            i += 1
+        elif c in "'\"":
+            q = c
+        elif close == ")" and c == "(":
+            depth += 1
+        elif c == close:
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return n
+
+
+def split_commands(text: str, depth: int = 0) -> list[str]:
+    """The simple commands of a shell text: split at `;`, `&&`, `||`, `|`, `&` and line breaks outside
+    quotes; the insides of `$( )`, backticks and `( )` and the argument of `bash -c` (two levels) are
+    scanned too. A quote scanner, not a shell."""
+    out: list[str] = []
+    buf: list[str] = []
+
+    def flush():
+        s = "".join(buf).strip()
+        buf.clear()
+        if s:
+            out.append(s)
+
+    i, n, q = 0, len(text), None
+    while i < n:
+        c = text[i]
+        if q:
+            buf.append(c)
+            if c == "\\" and q == '"' and i + 1 < n:
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if c == q:
+                q = None
+            elif q == '"' and c == "$" and text[i + 1:i + 2] == "(":
+                end = _closing(text, i + 2, ")")
+                out.extend(split_commands(text[i + 2:end], depth))
+            elif q == '"' and c == "`":
+                end = text.find("`", i + 1)
+                end = n if end < 0 else end
+                out.extend(split_commands(text[i + 1:end], depth))
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            buf.append(text[i:i + 2])
+            i += 2
+            continue
+        if c in "'\"":
+            q = c
+            buf.append(c)
+        elif c == "$" and text[i + 1:i + 2] == "(":
+            end = _closing(text, i + 2, ")")
+            out.extend(split_commands(text[i + 2:end], depth))
+            buf.append(text[i:end + 1])
+            i = end
+        elif c == "`":
+            end = text.find("`", i + 1)
+            end = n if end < 0 else end
+            out.extend(split_commands(text[i + 1:end], depth))
+            buf.append(text[i:end + 1])
+            i = end
+        elif c == "(":
+            end = _closing(text, i + 1, ")")
+            out.extend(split_commands(text[i + 1:end], depth))
+            flush()
+            i = end
+        elif c in ";\n|" or (c == "&" and text[i - 1:i] not in ("<", ">") and text[i + 1:i + 2] != ">"):
+            flush()
+            if c in "|&" and text[i + 1:i + 2] == c:
+                i += 1
+        else:
+            buf.append(c)
+        i += 1
+    flush()
+    found = []
+    for cmd in out:
+        norm = normalise_command(cmd)
+        if not norm:
+            continue
+        found.append(norm)
+        words = norm.split(" ")
+        if depth < 2 and words[0] in ("bash", "sh", "zsh") and "-c" in words:
+            try:
+                parts = shlex.split(cmd)
+                arg = parts[parts.index("-c") + 1]
+            except (ValueError, IndexError):
+                continue
+            found.extend(split_commands(arg, depth + 1))
+    return found
+
+
+def normalise_command(cmd: str) -> str:
+    """One simple command with its leading `NAME=value` words and wrappers (`sudo`, `env`, ...) dropped
+    and single spaces between words."""
+    cmd = cmd.strip()
+    while True:
+        m = _ASSIGN.match(cmd)
+        if m:
+            cmd = cmd[m.end():]
+            continue
+        word = cmd.split(None, 1)
+        if word and word[0] in WRAPPERS:
+            cmd = word[1].lstrip() if len(word) > 1 else ""
+            valued = {"sudo": ("-u", "-g", "-C", "-h", "-p"), "nice": ("-n",), "env": ("-u",)}.get(word[0], ())
+            while cmd.startswith("-"):  # the wrapper's own options (and the value some take)
+                opt, _, rest = cmd.partition(" ")
+                cmd = rest.lstrip()
+                if opt in valued:
+                    cmd = cmd.partition(" ")[2].lstrip()
+                if opt == "--":
+                    break
+            continue
+        break
+    return " ".join(cmd.split())
+
+
+def clean_what(text: str) -> str:
+    """What an Ask holds: the text cleaned, secrets taken out, cut to 200 characters."""
+    text = saidback.clean(text)
+    text = _SECRET_NAME.sub(lambda m: m.group(1) + "=***", text)
+    text = _BEARER.sub(lambda m: m.group(1) + "***", text)
+    text = _AUTH.sub(lambda m: m.group(1) + "***", text)
+    text = _URL_PASS.sub("://***@", text)
+    text = _LONG_RUN.sub(lambda m: "***" if re.search(r"[A-Za-z]", m.group()) and re.search(r"\d", m.group()) else m.group(), text)
+    return saidback.shown(text) or ""
+
+
+def ask_item_id(copy_name: str, agent_id: str, action: str, match: str, what: str, generation: int) -> str:
+    return f"{actions.id_prefix('Ask', copy_name)}{sha16(agent_id, action, match, what, str(generation))}"
+
+
+def starter_rights() -> dict | None:
+    """The starter copy of the rights (`kinds/rights-starter.json`, read from the checkout this runs
+    from), in the shape `up` answers with; None when it cannot be read."""
+    try:
+        data = json.loads(STARTER_FILE.read_text(encoding="utf-8"))
+        return {"source": "starter", "id": None, "lines": data["lines"], "classes": data["classes"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def pattern_of(entry, is_bash: bool):
+    """(name, test, regex) of a bash pattern or (name, "", regex) of a tool pattern, from the starter's
+    objects or the signed record's lists; None when it is neither."""
+    try:
+        if isinstance(entry, dict):
+            name, test, regex = entry["name"], entry.get("test", ""), entry["regex"]
+        elif is_bash:
+            name, test, regex = entry
+        else:
+            (name, regex), test = entry, ""
+        if isinstance(name, str) and isinstance(test, str) and isinstance(regex, str):
+            return name, test, regex
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
+def ordered_patterns(rights: dict):
+    """(class key, who, kind, name, test, regex) in the order the spec says: the classes in their order,
+    in a class `bash` before `tools`."""
+    classes = {c.get("key"): c for c in rights.get("classes", []) if isinstance(c, dict)}
+    for key in CLASS_ORDER:
+        c = classes.get(key)
+        if not c or c.get("who") not in ("person", "draft", "ai"):
+            continue
+        for kind, field in (("bash", "bash"), ("tool", "tools")):
+            for entry in c.get(field) or []:
+                p = pattern_of(entry, kind == "bash")
+                if p:
+                    yield key, c["who"], kind, *p
+
+
+def git_out(cwd, *args, wait: float = 3.0) -> str | None:
+    try:
+        done = subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True, timeout=wait,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def github_repo(url: str) -> tuple[str, str] | None:
+    m = re.match(r"\A(?:https?://(?:[^/@]+@)?github\.com/|(?:ssh://)?git@github\.com[:/])([^/\s]+)/([^/\s]+?)(?:\.git)?/?\Z", url)
+    return (m.group(1), m.group(2)) if m else None
+
+
+def is_local_url(url: str) -> bool:
+    return url.startswith(("/", "./", "../", "~", "file://"))
+
+
+def repo_is_private(run, owner: str, repo: str) -> bool:
+    """Whether `gh` says the repo is private, within 3 seconds, with no prompts; kept 5 minutes."""
+    key = f"{owner}/{repo}".lower()
+    cache = run.st.data.setdefault("visibility", {})
+    hit = cache.get(key)
+    if isinstance(hit, list) and time.time() - hit[0] < VISIBILITY_KEEP:
+        return bool(hit[1])
+    private = False
+    try:
+        done = subprocess.run(["gh", "api", f"repos/{owner}/{repo}", "--jq", ".private"], capture_output=True, text=True,
+                              timeout=GH_WAIT, stdin=subprocess.DEVNULL, cwd=str(run.cwd),
+                              env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+        private = done.returncode == 0 and done.stdout.strip() == "true"
+    except (OSError, subprocess.SubprocessError):
+        private = False
+    cache[key] = [time.time(), private]
+    return private
+
+
+def test_remote_public(run, cmd: str) -> bool:
+    """`remote-public`: false when the push goes to a local path or a private GitHub repo."""
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return True
+    gdir = None
+    for i, w in enumerate(words[:-1]):
+        if w == "-C":
+            gdir = words[i + 1]
+    cwd = os.path.join(run.cwd, os.path.expanduser(gdir)) if gdir else run.cwd
+    try:
+        rest = words[words.index("push") + 1:]
+    except ValueError:
+        return True
+    remote = next((w for w in rest if not w.startswith("-")), None)
+    if remote is None:
+        remote = next((w.split("=", 1)[1] for w in rest if w.startswith("--repo=")), None)
+    if remote is None:
+        up = git_out(cwd, "rev-parse", "--abbrev-ref", "@{u}")
+        remote = up.split("/", 1)[0] if up else "origin"
+    url = remote if ("://" in remote or is_local_url(remote) or re.match(r"\A[^/\s]+@[^/\s]+:", remote)) \
+        else git_out(cwd, "remote", "get-url", remote)
+    if not url:
+        return True
+    if is_local_url(url):
+        return False
+    gh = github_repo(url)
+    if gh is None:
+        return True
+    return not repo_is_private(run, *gh)
+
+
+def test_other_repo(run, cmd: str) -> bool:
+    """`other-repo`: true when the command names a repo other than the folder's `origin`."""
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return True
+    named = None
+    for i, w in enumerate(words):
+        if w in ("-R", "--repo") and i + 1 < len(words):
+            named = words[i + 1]
+        elif w.startswith("--repo="):
+            named = w.split("=", 1)[1]
+        elif named is None:
+            m = re.match(r"https://github\.com/([^/\s]+)/([^/\s]+?)(?:\.git)?(?:/|\Z)", w)
+            if m:
+                named = f"{m.group(1)}/{m.group(2)}"
+    if named is None:
+        return False
+    named = re.sub(r"\A(?:https?://)?github\.com/", "", named).removesuffix(".git").lower()
+    origin = git_out(run.cwd, "remote", "get-url", "origin")
+    gh = github_repo(origin) if origin else None
+    if gh is None:
+        return True
+    return named != f"{gh[0]}/{gh[1]}".lower()
+
+
+def test_outside_folder(run, cmd: str) -> bool:
+    """`outside-folder`: true when a path argument is outside the working folder and the temporary folders."""
+    try:
+        words = shlex.split(cmd)
+    except ValueError:
+        return True
+    if not words:
+        return False
+    if words[0] == "find":
+        args = []
+        for w in words[1:]:
+            if w.startswith(("-", "(", "!")):
+                break
+            args.append(w)
+    else:
+        args = [w for w in words[1:] if not w.startswith("-")]
+    home = os.path.expanduser("~")
+    tmp = os.environ.get("TMPDIR")
+    safe = [os.path.realpath(run.folder), *(os.path.realpath(d) for d in _TEMP_DIRS), *([os.path.realpath(tmp)] if tmp else [])]
+    for a in args:
+        if "`" in a or re.search(r"\$(?!HOME\b|TMPDIR\b|PWD\b|\{HOME\}|\{TMPDIR\}|\{PWD\})", a):
+            return True
+        a = a.replace("${HOME}", home).replace("$HOME", home).replace("${TMPDIR}", tmp or "").replace("$TMPDIR", tmp or "")
+        a = a.replace("${PWD}", str(run.cwd)).replace("$PWD", str(run.cwd))
+        a = os.path.expanduser(a)
+        m = re.search(r"[*?\[]", a)
+        if m:
+            a = a[:m.start()].rsplit("/", 1)[0] or "."
+        path = os.path.realpath(a if os.path.isabs(a) else os.path.join(run.cwd, a))
+        if not any(path == d or path.startswith(d.rstrip("/") + "/") for d in safe if d):
+            return True
+    return False
+
+
+TESTS = {"remote-public": test_remote_public, "other-repo": test_other_repo, "outside-folder": test_outside_folder}
+
+
+def _alarm(_signum, _frame):
+    raise MatchTimeout
+
+
+def find_match(run, rights: dict, subject: tuple[str, object]):
+    """The first pattern, in the spec's order, that the call matches and whose test is true:
+    `(class, who, pattern name, what)`, or None. `subject` is ("bash", [simple commands]) or
+    ("tool", the tool name). The matching has 200 milliseconds in all; a pattern still running when it
+    runs out counts as a match."""
+    import signal
+    kind, value = subject
+    deadline = time.process_time() + MATCH_BUDGET
+    can_alarm = hasattr(signal, "setitimer")
+    for key, who, pkind, name, test, regex in ordered_patterns(rights):
+        if pkind != kind or not 1 <= len(regex) <= 300:
+            continue
+        left = deadline - time.process_time()
+        hit = None
+        try:
+            if left <= 0:
+                raise MatchTimeout
+            if can_alarm:
+                old = signal.signal(signal.SIGVTALRM, _alarm)
+                signal.setitimer(signal.ITIMER_VIRTUAL, left)
+            try:
+                rx = re.compile(regex)
+                if kind == "tool":
+                    hit = value if rx.fullmatch(value) else None
+                else:
+                    hit = next((c for c in value if rx.match(c)), None)
+            finally:
+                if can_alarm:
+                    signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+                    signal.signal(signal.SIGVTALRM, old)
+        except MatchTimeout:
+            hit = value if kind == "tool" else (value[0] if value else "")
+        except re.error:
+            continue
+        if hit is None:
+            continue
+        if test and test in TESTS and kind == "bash":
+            try:
+                if not TESTS[test](run, hit):
+                    continue
+            except Exception:
+                pass  # a test that cannot be run counts as true
+        return key, who, name
+    return None
+
+
+def rights_subject(run: Run):
+    """What the rights are applied to in this call: ("bash", [simple commands]) for a shell command that
+    is not one of the helper's own commands, ("tool", name) for an `mcp__` tool, else None."""
+    tool, tin = run.data.get("tool_name"), run.data.get("tool_input") or {}
+    if tool == "Bash":
+        cmd = str(tin.get("command") or "")[:SHELL_LOOK] if isinstance(tin, dict) else ""
+        if not cmd.strip() or helper_form(cmd):
+            return None
+        return "bash", split_commands(cmd)
+    if isinstance(tool, str) and tool.startswith("mcp__"):
+        return "tool", tool
+    return None
+
+
+def subject_what(run: Run, subject) -> str:
+    if subject[0] == "tool":
+        return str(subject[1])
+    return clean_what(str((run.data.get("tool_input") or {}).get("command") or "")[:SHELL_LOOK])
+
+
+def fetch_rights(run: Run) -> tuple[dict | None, list]:
+    """The rights in force and the answers to this helper's asks, from the running gatekeeper (kept 5
+    seconds); the starter copy and no answers when `up` is down or too old to know the operation."""
+    ag = run.st.agent(run.key)
+    kept = ag.get("rights")
+    if isinstance(kept, dict) and time.time() - kept.get("at", 0) < RIGHTS_KEEP and isinstance(kept.get("rights"), dict):
+        return kept["rights"], kept.get("answers") or []
+    answer = run.gate.call({"op": "rights", "agent": run.agent_id})
+    if answer is not None and answer.get("ok") and isinstance(answer.get("rights"), dict):
+        rights = answer["rights"]
+        answers = [a for a in answer.get("answers") or [] if isinstance(a, dict) and isinstance(a.get("ask"), str)]
+        ag["rights"] = {"at": time.time(), "rights": rights, "answers": answers}
+        return rights, answers
+    if answer is not None and not answer.get("ok") and UNKNOWN_OP not in str(answer.get("error")):
+        pass  # any other trouble: the starter copy, as for an older `up`
+    return starter_rights(), []
+
+
+def current_answer(answers: list, ask_id: str) -> dict | None:
+    mine = [a for a in answers if a.get("ask") == ask_id and a.get("answer") in ("once", "always", "no")]
+    return max(mine, key=lambda a: str(a.get("at") or "")) if mine else None
+
+
+def answer_key(a: dict) -> str:
+    return sha16(str(a.get("ask")), str(a.get("answer")), str(a.get("at")), str(a.get("words")))
+
+
+def quoted_words(a: dict) -> str:
+    words = saidback.clean(a.get("words") or "")
+    return f' "{words}".' if words else ""
+
+
+def write_ask(run: Run, ask_id: str, action: str, name: str, what: str) -> tuple[bool, str]:
+    """Write the Ask and its links through the running gatekeeper (noted when it is down). (True, "")
+    when it is in the graph or noted; (False, one plain reason) otherwise."""
+    with contextlib.suppress(Abandon):
+        run.register()
+    steps = [{"action": "add_item", "kind": "Ask", "item_id": ask_id, "fields": {"action": action, "match": name, "what": what}},
+             {"action": "add_link", "link": "ASKED", "from_id": run.agent_id, "to_id": ask_id}]
+    work = run.st.data.get("work")
+    if work:
+        steps.append({"action": "add_link", "link": "ABOUT", "from_id": ask_id, "to_id": work["id"]})
+    try:
+        for n, request in enumerate(steps):
+            outcome = run.gate.submit(request, note=False)
+            if outcome is None:  # down: all the steps are noted, in order, and taken in at the next start
+                for later in steps[n:]:
+                    client.note(run.copy, {"op": "submit", "request": later})
+                    run.gate.noted += 1
+                return True, ""
+            if n == 0 and not (settled(outcome) or "taken" in str(outcome.get("reason"))):
+                return False, plain(outcome.get("reason") or outcome.get("headline") or "the gatekeeper did not take it", 120)
+            if n and not settled(outcome):
+                return False, plain(outcome.get("reason") or outcome.get("headline") or "the gatekeeper did not take it", 120)
+    except Abandon:
+        return False, "the gatekeeper did not answer in time"
+    return True, ""
+
+
+def check_rights(run: Run, subject) -> dict | None:
+    """The before-a-tool-call check of the action classes, in every mode. A deny for a match a person
+    keeps (an Ask is written), None to let the call through."""
+    if subject[0] == "bash" and not subject[1]:
+        return None
+    rights, answers = fetch_rights(run)
+    if rights is None:
+        return None
+    found = find_match(run, rights, subject)
+    if found is None:
+        return None
+    action, who, name = found
+    what = subject_what(run, subject)
+    ag = run.st.agent(run.key)
+    if who == "ai":
+        decided_line(run, action, what)
+        return None
+    asks = ag.setdefault("asks", {})
+    for a in answers:  # an `always` for the team: its class and pattern pass (until a later answer replaces it)
+        if a.get("answer") == "always" and current_answer(answers, a["ask"]) is a:
+            known = asks.get(a["ask"]) or {}
+            if (a.get("action") or known.get("action"), a.get("match") or known.get("match")) == (action, name):
+                return None
+    phrase = ACTION_PHRASE[action]
+    short = what[:ASK_WHAT_MAX]
+    key = sha16(run.agent_id, action, name, what)
+    chain = ag.setdefault("chains", {}).setdefault(key, [])  # this helper's asks for K, generation 0, 1, ...
+    current = asks.get(chain[-1]) if chain else None
+    if current is not None:
+        ans = current_answer(answers, chain[-1])
+        if ans is None:
+            return pre_tool(f"Still waiting for a person to answer the ask about: {short}. Carry on with other work.")
+        elif ans["answer"] == "no":
+            return pre_tool(f"A person answered No to: {short}.{quoted_words(ans)} Do not run it. Carry on with other work, or say what else you need.")
+        elif ans["answer"] == "always":
+            return None
+        else:  # once
+            used = ag.setdefault("used", [])
+            if answer_key(ans) not in used:
+                used.append(answer_key(ans))
+                return None
+    generation = len(chain)  # a try that could not be written is not in the chain, so its id is tried again
+    ask_id = ask_item_id(run.copy_name, run.agent_id, action, name, what, generation)
+    ok, reason = write_ask(run, ask_id, action, name, what)
+    if ok:
+        if ask_id not in chain:
+            chain.append(ask_id)
+        asks[ask_id] = {"action": action, "match": name, "what": what, "noted": run.gate.down}
+        return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person, so an ask was added to the "
+                       "team's queue (Allow once, Always for this team, or No). Carry on with other work; you will hear the "
+                       "answer at your next step. Do not run it again until then.")
+    told = ag.setdefault("no_ask_told", [])
+    if key in told:
+        return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person. Do not run it. Carry on with other work.")
+    told.append(key)
+    return pre_tool(f"This would {phrase}: {short}. The team's rights keep that for a person, but no ask could be added to the "
+                   f"queue ({reason}). Do not run it. Carry on with other work.")
+
+
+def decided_line(run: Run, action: str, what: str) -> None:
+    """The team's rights let the AI decide this action: the call goes through and one Decided line says so."""
+    try:
+        with contextlib.suppress(Abandon):
+            run.register()
+        decide(run.copy, f"went ahead with a {action} action: {what}"[:120], f"the team's rights let the AI decide {action}"[:120],
+               "asking a person", False, run.folder, run.session)
+    except (HooksError, Abandon):
+        pass
+
+
+def rights_news(run: Run, look: bool) -> list[str]:
+    """What the helper is told at a moment that speaks to it, in every mode: the answers to its asks it has
+    not heard, and (at a session start or a prompt) that the team's rights changed since it last looked."""
+    lines = answer_lines(run)
+    if look:
+        rights, _ = fetch_rights(run)
+        if rights:
+            ag = run.st.agent(run.key)
+            now_who = {f"{kind}:{e['key']}": e["who"] for kind, field in (("line", "lines"), ("class", "classes"))
+                       for e in rights.get(field) or [] if isinstance(e, dict) and e.get("key") and e.get("who")}
+            before = ag.get("rights_who")
+            ag["rights_who"] = now_who
+            if isinstance(before, dict):
+                changed = [f"{k.split(':', 1)[1]}: {before[k]} to {now_who[k]}" for k in now_who if k in before and before[k] != now_who[k]]
+                if changed:
+                    lines.append("The team's rights changed: " + "; ".join(changed))
+    return lines
+
+
+def answer_lines(run: Run, refresh: bool = False) -> list[str]:
+    """One line for each answer to this helper's asks that it has not been told, once."""
+    ag = run.st.agent(run.key)
+    asks = ag.get("asks")
+    if not asks:
+        return []
+    _, answers = fetch_rights(run)
+    told = ag.setdefault("told_answers", [])
+    lines = []
+    for ask_id, info in asks.items():
+        a = current_answer(answers, ask_id)
+        if a is None or answer_key(a) in told:
+            continue
+        told.append(answer_key(a))
+        what = f"({plain(info.get('what'), ASK_WHAT_MAX)})"
+        if a["answer"] == "once":
+            lines.append(f"A person answered your ask {what}: allow once. Run it again and it will pass, once.")
+        elif a["answer"] == "always":
+            lines.append(f"A person answered your ask {what}: always for this team. This kind of action "
+                         f"({info.get('action')}, {info.get('match')}) now passes for every helper.")
+        else:
+            lines.append(f"A person answered your ask {what}: no.{quoted_words(a)} Do not run it.")
+    return lines
+
+
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
@@ -1353,7 +1944,8 @@ def handle(run: Run) -> dict | None:
         if run.codex:
             run.note_shell_start()
         does = helper_command(run)  # Codex: a claim, say-back or decide is done here, in every mode
-        if run.mode != "stop" and not does:
+        subject = None if does else rights_subject(run)  # the action classes apply in every mode
+        if run.mode != "stop" and not does and subject is None:
             return None
         reason = None
         if run.mode == "stop":
@@ -1366,6 +1958,10 @@ def handle(run: Run) -> dict | None:
                         run.record_heard([e])
         if reason is None:
             if not does:
+                if subject is None:
+                    return None
+                with contextlib.suppress(Abandon):
+                    return check_rights(run, subject)
                 return None
             with contextlib.suppress(Abandon):
                 return perform_helper_command(run)
@@ -1386,6 +1982,10 @@ def handle(run: Run) -> dict | None:
         with contextlib.suppress(Abandon):
             run.record_files()
     text = run.hear(intro=(ev == "SessionStart"))
+    with contextlib.suppress(Abandon):
+        news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit"))
+        if news:
+            text = "\n\n".join(filter(None, [text, *news]))
     with contextlib.suppress(Abandon):
         run.register_session(run.st.agent(run.key))
     if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on
@@ -1774,9 +2374,9 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
     strip_ours(hooks)
     command = hook_command(copy_dir, mode, person)
     for event in EVENTS:
-        if event == "PreToolUse" and mode != "stop":
-            continue
-        group = {"matcher": "*", "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
+        # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
+        matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
+        group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
         if event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
             group = {"hooks": group["hooks"]}
         hooks.setdefault(event, []).append(group)
@@ -1944,7 +2544,7 @@ def read_kit(folder) -> dict | None:
 
 def shared_groups(codex: bool) -> list[tuple[str, dict]]:
     """Our entries for the shared file: one command each, the same bytes on every laptop and in
-    every mode (Claude Code's PreToolUse is always there; the hook says nothing outside `stop`)."""
+    every mode (Claude Code's PreToolUse is always there; the launcher starts Python for it only for a shell or `mcp__` tool outside `stop`)."""
     out = []
     for event in (CODEX_EVENTS if codex else EVENTS):
         command = SHARED_CODEX_COMMAND if codex else (SHARED_CLAUDE_PRE_COMMAND if event == "PreToolUse" else SHARED_CLAUDE_COMMAND)
