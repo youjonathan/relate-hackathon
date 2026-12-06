@@ -11,7 +11,7 @@ import pytest
 from gatekeeper import talk
 from gatekeeper.changes import build_statement
 from gatekeeper.pagedata import PageData
-from test_always_on import ups  # noqa: F401  (the `ups` fixture)
+from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import L, MAYA
 from test_hooks import sign
 from test_talk_records import world  # noqa: F401
@@ -43,6 +43,16 @@ def f(kind, item, line):
 
 def r(kind, item, line):
     return {"kind": kind, "item": item, "line": line}
+
+
+def v2_is_read(page):
+    """Wait until the page server's own read-only reader shows version 2 as the current one: the reader follows
+    the writer's log and lags by a fraction of a second behind a signed change, so a read right after `sign` can
+    still show version 1 (docs/relate-notes.md)."""
+    def check():
+        got = page.get("/api/changes")[1]["changes"]
+        return any(v["id"] == "version-laptop-v2" and v["current"] for v in got) or None
+    wait_for(check, "the page server to read version 2", 30)
 
 
 # ---- changed_since ----------------------------------------------------------------------------
@@ -116,6 +126,7 @@ def test_an_answer_that_rested_on_a_part_line_says_so_when_the_line_changes_and_
         assert not [l for l in page.get("/api/talk/next")[1]["news"]["lines"] if "rested on" in l["line"]]
 
         sign(world, up, v2())
+        v2_is_read(page)
         got = {t["id"]: t for t in page.get("/api/talk")[1]["turns"]}
         assert got[weeks["id"]]["changed"] == [{"was": OLD_LINE, "now": NEW_LINE}]
         assert got[other["id"]]["changed"] == []
@@ -147,6 +158,7 @@ def test_a_part_that_is_dropped_is_no_longer_in_the_plan(world, ups, standin):  
         weeks = page.ask("What does the calendar show?")
         assert weeks["status"] == "ready", weeks
         sign(world, up, v2(goes=(CAL,)))
+        v2_is_read(page)
         got = {t["id"]: t for t in page.get("/api/talk")[1]["turns"]}
         now = got[weeks["id"]]["changed"]
         assert len(now) == 1 and now[0]["was"] == OLD_LINE
