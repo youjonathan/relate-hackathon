@@ -74,9 +74,12 @@ GIT_WAIT = 5.0  # seconds a `git status` for a shell call's changed files may ta
 CODEX_CONTEXT_MAX = 6000  # Codex shows only about 2,500 tokens of one hook's text and cuts the rest
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 TALK_SWITCH = "talk"  # the talk box's switch (`app/switches.json`): the ask-team command and the delivery of its answers
-ASK_TEAM_DONE = "Your question is recorded. The answer comes as a message at your next step."
+ASK_TEAM_DONE = "Your question is recorded. The team's answer is shown to this helper at a later step, once someone answers."
+ASK_TEAM_RECORD_ONLY = "Your question is recorded. This session only records, so the team's answer will not be shown here."
+ASK_TEAM_RECORDED = "Your question is recorded."  # when the mode of this session cannot be read
 ASK_TEAM_OFF = "The talk box is switched off, so your question was not recorded."
-MESSAGES_SHOWN = 5  # the most unheard messages one view carries to a helper
+MESSAGES_SHOWN = 5  # the most messages one step shows a helper
+MESSAGES_VIEW = 200  # the most unheard messages the view carries (the hook cuts to MESSAGES_SHOWN after leaving out those it showed)
 MESSAGE_TEXT_MAX = 500  # a message's words and a question shown with it are cut here (a message is at most 500 characters)
 # the events this program is installed for, each in every mode
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd")
@@ -204,6 +207,19 @@ def decide_allowed(copy_dir) -> bool:
         return slip_allows_decided(book.current(helper))
     except Exception:
         return False
+
+
+def may_hear_messages(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record a Message heard: the copy's kinds have Message and
+    Heard with `Heard OF Message`, and its slip grants `add Heard (at)`, `link Agent HEARD Heard` and
+    `link Heard OF Message`. Without it no message is shown (it could never be recorded heard)."""
+    if slip is None or "Message" not in kinds.fields or "Heard" not in kinds.fields:
+        return False
+    if ("Heard", "Message") not in kinds.links.get("OF", ()) or ("Agent", "Heard") not in kinds.links.get("HEARD", ()):
+        return False
+    adds = any(g.verb == "add" and g.kind == "Heard" and "at" in g.fields for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and {("Agent", "HEARD", "Heard"), ("Heard", "OF", "Message")} <= links
 
 
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
@@ -572,29 +588,50 @@ def talk_on() -> bool:
     return switches.on(TALK_SWITCH)
 
 
+# the messages sent to one Agent with the talk turn each answers: one query on any Relate connection; `mine` is
+# the turn's id when this same Agent asked it of the team (`ASKED_TEAM`), else null
+_MESSAGES_TO = ("MATCH (m:Message)-[:SENT_TO]->(a:Agent {id: $a}) "
+                "OPTIONAL MATCH (a)-[:HEARD]->(h:Heard)-[:OF]->(m) "
+                "OPTIONAL MATCH (m)-[:ASKED_IN]->(t:TalkTurn) "
+                "OPTIONAL MATCH (a)-[:ASKED_TEAM]->(mine:TalkTurn) WHERE mine.id = t.id "
+                "RETURN m.id AS id, m.at AS at, m.by AS by, m.words AS words, h.id AS heard, "
+                "t.id AS turn, t.asked AS asked, t.kind AS kind, mine.id AS mine "
+                "ORDER BY m.at, m.id")
+
+
 def messages_to(conn, agent_id: str) -> list[dict]:
-    """The messages sent to this Agent that it has not heard (`talkrecords.messages_for`), oldest first and at
-    most `MESSAGES_SHOWN`, each with `asked`, the words of the talk turn it answers ("" when it has none in the
-    graph). A copy whose kinds lack Message gives []."""
-    from . import sorting, talkrecords
+    """The messages sent to this Agent that it has not heard, oldest first and at most `MESSAGES_VIEW`, each
+    `{"id", "at", "by", "words", "turn", "asked"}`. `asked` is the words of the turn the message answers only when
+    that is a `helper` turn this same Agent asked the team ("" for every other message, a message sent from a
+    person's own talk turn among them). A copy whose kinds lack Message gives []."""
+    from . import sorting
     try:
-        found = talkrecords.messages_for(conn, agent_id)[:MESSAGES_SHOWN]
-        for m in found:
-            m["asked"] = ""
-            if m["turn"]:
-                rows = sorting.run(conn, "MATCH (t:TalkTurn {id: $id}) RETURN t.asked AS asked", {"id": m["turn"]})
-                m["asked"] = str(rows[0].get("asked") or "") if rows else ""
+        rows = sorting.run(conn, _MESSAGES_TO, {"a": agent_id})
     except Exception:   # a copy that cannot answer tells the helper nothing, and the rest of its view stands
         return []
-    return found
+    heard = {r["id"] for r in rows if r.get("heard") is not None}
+    out, seen = [], set()
+    for r in rows:
+        if r["id"] in heard or r["id"] in seen:
+            continue
+        seen.add(r["id"])
+        mine = r.get("mine") is not None and r.get("kind") == "helper"
+        out.append({"id": str(r["id"]), "at": str(r.get("at") or ""), "by": str(r.get("by") or ""),
+                    "words": str(r.get("words") or ""), "turn": str(r.get("turn") or ""),
+                    "asked": str(r.get("asked") or "") if mine else ""})
+        if len(out) == MESSAGES_VIEW:
+            break
+    return out
 
 
-def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True) -> dict:
+def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True,
+            messages: bool = True) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
     for it and why, what the version drops), the choices that are live (when `with_live`), and
     whether the Person exists. Only unheard versions are sorted unless `all_versions` (stop mode
-    needs every answer). The running `up` answers from this on its own store connection."""
+    needs every answer). `messages` is false for a slip that cannot record `Heard` OF `Message`: none are read.
+    The running `up` answers from this on its own store connection."""
     from . import sorting
     have = {r["id"] for r in sorting.run(conn, "MATCH (a:Agent {id: $id}) RETURN a.id AS id", {"id": agent_id})}
     person = bool(person_id) and bool(sorting.run(
@@ -617,7 +654,7 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     for vid, found in asked.pop("versions", {}).items():
         versions[vid].update(found)
     view.update(asked)
-    if talk_on():  # the answers to the helper's questions to the team (docs/hooks.md, "Messages"); nothing is read with the switch off
+    if messages and talk_on():  # the team's messages to the helper (docs/hooks.md, "Asking the team"); nothing is read with the switch off
         sent = messages_to(conn, agent_id)
         if sent:
             view["messages"] = sent
@@ -867,8 +904,9 @@ def intro_text(copy_dir, live: list, work: dict | None, session: str | None = No
 
 
 def message_text(m: dict) -> str:
-    """One message to a helper in plain words: the answer to the question it was sent for, when the question is
-    known, and who sent it (a person's name; none for a message the program wrote)."""
+    """One message to a helper in plain words: the answer to the question it was sent for, only when the message
+    answers a question this helper asked the team (`asked` is "" for every other message), and who sent it
+    (a person's name; none for a message the program wrote)."""
     words = quoted(m.get("words"), MESSAGE_TEXT_MAX)
     by = plain(m.get("by"), 60)
     sender = f" (sent by {by})" if by else ""
@@ -880,7 +918,7 @@ def message_text(m: dict) -> str:
 def ask_team_statement(copy_dir, session: str) -> str:
     """The sentence of the session opening on the ask-team command: when to use it, and the command."""
     return ("A question for the team, one this helper cannot settle itself, is recorded by running the command below; "
-            "the team's answer comes as a message at the helper's next step: " + ask_team_command(copy_dir, session))
+            "the team's answer is shown to the helper at a later step, once someone answers: " + ask_team_command(copy_dir, session))
 
 
 NOTE_STATEMENT = ("Something read for this project (a page, a thread, a talk, another team's entry) is saved "
@@ -1094,6 +1132,7 @@ class Run:
             view = read_view(self.copy, self.agent_id, self.person_id, all_versions)
         except Exception:
             return None
+        view.pop("messages", None)  # an `up` that old has no word on whether a message can be recorded heard
         view.update(last_change=status["status"].get("last_change"), all=all_versions, say_back=None, notes=None)
         ag["view"] = view
         return view
@@ -1190,7 +1229,7 @@ class Run:
             parts.append(facts)
             told.append(e)
             used += len(facts) + 2
-        shown, news = self.message_news(view, used)  # the team's answers to this helper's questions
+        shown, again, news = self.message_news(view, used)  # the team's messages to this helper
         if news:
             parts.append(news)
             used += len(news) + 2
@@ -1204,47 +1243,54 @@ class Run:
                 self.record_heard(told)
             except Abandon:
                 pass
-        if shown and not self.gate.down:
+        if (shown or again) and not self.gate.down:
             try:
-                self.record_messages_heard(shown)
+                self.record_messages_heard(shown + again)
             except Abandon:
                 pass
         return text
 
-    def message_news(self, view: dict, used: int) -> tuple[list[dict], str | None]:
-        """The messages sent to this Agent that it has not been shown, as one block of plain words (each with the
-        question it answers), and the messages it holds; ([], None) when the view carries none, the `talk` switch is
-        off here, or all were shown. Nothing is read or kept with the switch off."""
+    def message_news(self, view: dict, used: int) -> tuple[list[dict], list[dict], str | None]:
+        """The messages sent to this Agent that it has not been shown, as one block of plain words, in three parts:
+        the messages shown now (at most `MESSAGES_SHOWN`, taken after leaving out those it was shown before, so the
+        sixth is never hidden behind five already shown), the messages it was shown at an earlier step that the view
+        still carries (their heard record is tried again, quietly), and the block. Each shown id is kept in the
+        session state before anything is recorded, so a message is never shown twice, even when the gatekeeper
+        refuses or is slow. ([], [], None) when the view carries none, the `talk` switch is off here, or all were
+        shown. Nothing is read or kept with the switch off."""
         sent = view.get("messages")
         if not sent or not talk_on():
-            return [], None
-        told = self.st.agent(self.key).get("told_messages") or []
+            return [], [], None
+        ag = self.st.agent(self.key)
+        told = ag.get("told_messages") or []
+        again = [m for m in sent if m["id"] in told][:MESSAGES_SHOWN]
         limit = CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX
         shown, lines = [], []
         for m in sent:
             if m["id"] in told:
                 continue
+            if len(shown) == MESSAGES_SHOWN:
+                break
             line = message_text(m)
             if used + len(line) + 2 > limit and (shown or used):
                 break  # the rest follow at the next step
             shown.append(m)
             lines.append(line)
             used += len(line) + 2
-        return shown, ("\n\n".join(lines) if lines else None)
+        if shown:
+            kept = ag.setdefault("told_messages", [])
+            kept.extend(m["id"] for m in shown)
+            del kept[:-200]
+        return shown, again, ("\n\n".join(lines) if lines else None)
 
-    def record_messages_heard(self, shown: list[dict]) -> None:
-        """Mark each shown message heard the way a version is (a Heard item the Agent HEARD that is OF it), and
-        keep its id in the session state, so it is never shown twice even when the record is refused (an older
-        slip or kinds)."""
-        ag = self.st.agent(self.key)
-        for m in shown:
+    def record_messages_heard(self, messages: list[dict]) -> None:
+        """Mark each message heard the way a version is (a Heard item the Agent HEARD that is OF it). Its id is
+        already in the session state, so a refused record shows it again to no one."""
+        for m in messages:
             hid = heard_item_id(self.copy_name, self.agent_id, m["id"])
             add_item(self.gate, "Heard", hid, {})
             add_link(self.gate, "OF", hid, m["id"])
             add_link(self.gate, "HEARD", self.agent_id, hid)
-            told = ag.setdefault("told_messages", [])
-            told.append(m["id"])
-            del told[:-200]
 
     # -- files
     def note_shell_start(self) -> None:
@@ -1389,8 +1435,9 @@ def codex_guard_reason(run: Run) -> str | None:
         cmd = str(tin.get("command") or "")
         if len(cmd) <= FORM_MAX and helper_form(cmd):
             return None
-        if NEAR_MISS.match(cmd):
-            return NEAR_MISS_WHY
+        miss = near_miss_why(cmd)
+        if miss:
+            return miss
         low = cmd.lower()
         names = (str(run.copy).lower(), copy_real.lower(), ".codex", "hooks.json", "relate-hooks",
                  "hooks install", "hooks uninstall", "dangerously-bypass-hook-trust")
@@ -1422,8 +1469,9 @@ def guard_reason(run: Run) -> str | None:
         cmd = str(tin.get("command") or "")
         if len(cmd) <= FORM_MAX and helper_form(cmd):
             return None
-        if NEAR_MISS.match(cmd):
-            return NEAR_MISS_WHY
+        miss = near_miss_why(cmd)
+        if miss:
+            return miss
         names = (str(run.copy), copy_real, "settings.local.json", ".claude/settings", "relate-hooks",
                  f"-m {MODULE} install", f"-m {MODULE} uninstall", "disableAllHooks")
         if any(n in cmd for n in names):
@@ -1465,10 +1513,10 @@ ASK_TEAM_FORM = re.compile(_START + rf"ask-team(?:[ \t]+{_LINE_WORD}+)*[ \t]*\Z"
 
 
 def helper_form(cmd: str) -> bool:
-    """Whether the command is exactly one `claim`, `say-back`, `decide`, `note`, `note-link` or `ask-team`
-    command and nothing else."""
+    """Whether the command is exactly one `claim`, `say-back`, `decide`, `note` or `note-link` command (and
+    `ask-team`, with the `talk` switch on) and nothing else."""
     return bool(CLAIM_FORM.match(cmd) or SAY_BACK_FORM.match(cmd) or DECIDE_FORM.match(cmd)
-                or NOTE_FORM.match(cmd) or ASK_TEAM_FORM.match(cmd))
+                or NOTE_FORM.match(cmd) or (ASK_TEAM_FORM.match(cmd) and talk_on()))
 
 
 # a longer command never matches the forms: the check stays quick at any length, and a hook that
@@ -1476,12 +1524,23 @@ def helper_form(cmd: str) -> bool:
 FORM_MAX = 4000
 
 # a command that starts like a claim or say-back but is not the strict form: its own refusal reason
-NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note|ask-team)\b")
-NEAR_MISS_WHY = ("this looks like a claim, say-back, decide, note, note-link or ask-team command but is not one the hooks pass: it must be "
-                 "that one command alone, at most 4000 characters, with each argument a plain word, "
-                 "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
-                 "string with no ' inside, and nothing after it; say the line again in such a string "
-                 "(leave out quotes, $ and backslashes)")
+NEAR_MISS = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+(?:claim|say-back|decide|note-link|note)\b")
+NEAR_MISS_ASK = re.compile(rf"\A[ \t]*[^\n;&|`<>()]*?-m[ \t]+{re.escape(MODULE)}[ \t]+ask-team\b")
+_NEAR_MISS_REST = ("command but is not one the hooks pass: it must be "
+                   "that one command alone, at most 4000 characters, with each argument a plain word, "
+                   "one double-quoted string with no \" $ ` or backslash inside, or one single-quoted "
+                   "string with no ' inside, and nothing after it; say the line again in such a string "
+                   "(leave out quotes, $ and backslashes)")
+NEAR_MISS_WHY = "this looks like a claim, say-back, decide, note or note-link " + _NEAR_MISS_REST
+NEAR_MISS_ASK_WHY = "this looks like a claim, say-back, decide, note, note-link or ask-team " + _NEAR_MISS_REST
+
+
+def near_miss_why(cmd: str) -> str | None:
+    """The refusal reason for a command that starts like one of the helper's commands but is not the strict form,
+    or None. `ask-team` is named only with the `talk` switch on; with it off the words are what they were."""
+    if talk_on():
+        return NEAR_MISS_ASK_WHY if NEAR_MISS.match(cmd) or NEAR_MISS_ASK.match(cmd) else None
+    return NEAR_MISS_WHY if NEAR_MISS.match(cmd) else None
 
 
 class CommandParser(argparse.ArgumentParser):
@@ -1596,7 +1655,7 @@ def perform_helper_command(run: Run) -> dict | None:
         elif sub == "decide":
             lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         elif sub == "ask-team":
-            lines = ask_team(run.copy, ns.words, run.folder, run.session)
+            lines = ask_team(run.copy, ns.words, run.folder, run.session, run.mode)
         else:
             lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.clash, ns.option, run.st)
     except HooksError as e:
@@ -2883,11 +2942,24 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
     return [f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"]
 
 
-def ask_team(copy_dir, words: str, folder=None, session: str | None = None) -> list[str]:
+def installed_mode(base, program: str) -> str | None:
+    """The mode this working folder's hooks were installed in, read the way `status` reads it (the entries in the
+    program's settings file, else this clone's kit file); None when it cannot be read."""
+    try:
+        found = status_in(base, CODEX_SETTINGS if program == CODEX_TOOL else SETTINGS).get("mode")
+        if found not in MODES:
+            found = (read_kit(base) or {}).get("RELATE_MODE")
+        return found if found in MODES else None
+    except Exception:
+        return None
+
+
+def ask_team(copy_dir, words: str, folder=None, session: str | None = None, mode: str | None = None) -> list[str]:
     """Record this session's Agent's question to the team (`talkrecords.record_helper_question`, which holds every
     check) and return the one line to print; raises HooksError with one plain line, nothing recorded, when the
     `talk` switch is off, the session or the gatekeeper is not there, or the copy's kinds or this laptop's slip
-    cannot take it."""
+    cannot take it. The line says whether the team's answer will be shown: not in `record` mode, which tells a
+    helper nothing (`mode` is the hook's own when a hook runs it, else read from the install)."""
     if not talk_on():
         raise HooksError(ASK_TEAM_OFF)
     base, session = find_session(folder, session, "the question", strict=True)
@@ -2904,7 +2976,8 @@ def ask_team(copy_dir, words: str, folder=None, session: str | None = None) -> l
         raise HooksError("the gatekeeper was asked but did not answer in time; nothing was recorded") from None
     except Exception as e:  # an older copy or gatekeeper never crashes the helper's command
         raise HooksError(f"the question could not be recorded here ({type(e).__name__}); nothing was recorded") from None
-    return [ASK_TEAM_DONE]
+    mode = mode or installed_mode(base, program_of(base, session))
+    return [ASK_TEAM_RECORD_ONLY if mode == "record" else ASK_TEAM_DONE if mode else ASK_TEAM_RECORDED]
 
 
 def _same_line(copy, said_id: str, text: str, version: str) -> None:
@@ -3561,7 +3634,7 @@ def main(argv=None) -> int:
     d.add_argument("--session")
     d.add_argument("--folder")
     from . import research
-    a = sub.add_parser("ask-team", help="ask the team a question; the answer comes as a message at this helper's next step")
+    a = sub.add_parser("ask-team", help="ask the team a question; the answer is shown to this helper at a later step, once someone answers")
     a.add_argument("--copy", required=True)
     a.add_argument("--session")
     a.add_argument("--folder")
