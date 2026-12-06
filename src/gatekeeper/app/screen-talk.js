@@ -1,0 +1,301 @@
+// The Talk screen (docs/app-screens.md), behind the switch `talk`: one box where anyone on the team asks about the plan
+// or asks for a change. It reads GET /api/talk (the team's conversation, oldest first), asks GET /api/talk/<id> again
+// every 1.5 s for a turn still being written, and writes only POST /api/talk. Each sentence of an answer carries
+// numbered marks for the lines of the plan it rests on; pressing a sentence or a mark shows those lines word for word
+// in the right column, each with a link to the screen that shows it. A drafted change is opened in New change
+// (#/new/suggested/<id>); nothing here makes a change. Every text from the server is set as text, never as markup.
+// A classic script that registers with window.App.
+(function () {
+  'use strict';
+
+  var U = App.util;
+  var esc = U.esc;
+
+  var TURN_EVERY_MS = 1500;   // a turn being written is asked for again this often
+  var LIST_EVERY_MS = 5000;   // the whole conversation is read again this often (the team's other questions)
+  var ASK_MAX = 1000;         // the longest question the server takes
+  var BOX_HINT = 'Ask about the plan, or ask for a change';
+  var SENT = 'What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude on this laptop’s own key.';
+  var NO_KEY = 'Talk is not connected yet. To connect it, start this page with your own Anthropic key in ANTHROPIC_API_KEY. ' +
+    'Until then you can read what the team has asked, but you cannot ask.';
+  var REASONS = {
+    422: 'That cannot be asked. It must have words, and be at most ' + ASK_MAX + ' characters.',
+    429: 'Three questions are being answered already. Wait a moment, then ask again.',
+    503: 'Talk is not connected: this page has no Anthropic key, or no person set.'
+  };
+
+  var S = null;               // the shown screen's state; null when it is not shown
+  var asked = '';             // what is in the box; kept while the person moves between screens
+  var lastCtx = null;
+  var root = null;
+
+  function enc(id) { return encodeURIComponent(id); }
+  function displayName() {
+    var m = typeof document !== 'undefined' && document.querySelector ? document.querySelector('meta[name="display-name"]') : null;
+    return m && m.getAttribute('content') || '';
+  }
+  function turns() { return S && S.ans && Array.isArray(S.ans.turns) ? S.ans.turns : []; }
+  function turnById(id) {
+    var t = turns();
+    for (var i = 0; i < t.length; i++) if (t[i].id === id) return t[i];
+    return null;
+  }
+  function connected() { return !!(S && S.ans && S.ans.source === 'key'); }
+  function askOff() { return S.busy || asked.trim() === ''; }
+
+  // ---- where a cited line is shown ----
+  function linkOf(r) {   // { to, word } for a cited line, or null when no screen shows it
+    var id = r.item ? enc(r.item) : '';
+    if (!id) return null;
+    if (r.kind === 'Version') return { to: '#/change/' + id, word: 'Open the change' };
+    if (r.kind === 'Choice') return { to: '#/product/' + id, word: 'Open the part' };
+    if (r.kind === 'Agent') return { to: '#/helpers/' + id, word: 'Open the AI helper' };
+    if (r.kind === 'ScoringLine' || r.kind === 'RequiredItem') return { to: '#/event', word: 'Open the event' };
+    if (r.kind === 'TalkTurn') return { to: '#/talk/' + id, word: 'Open that question' };
+    return null;
+  }
+  function readOf(r) { return r.read ? String(r.read).replace(/^GET\s+/, '') : ''; }
+
+  // ---- the conversation ----
+  function marksHtml(t, s) {
+    var h = '';
+    (s.rests || []).forEach(function (i) {
+      var on = S.sel && S.sel.turn === t.id && S.sel.mark === i;
+      h += '<span class="tag tk-m' + (on ? ' on' : '') + '" data-tk="mark" data-turn="' + esc(t.id) + '" data-i="' + i + '">' + (i + 1) + '</span>';
+    });
+    return h;
+  }
+  function sentenceHtml(t, s, i) {
+    var on = S.sel && S.sel.turn === t.id && S.sel.sentence === i;
+    return '<span class="tk-sn"><span class="tk-s' + (on ? ' on' : '') + '" data-tk="sentence" data-turn="' + esc(t.id) + '" data-i="' + i + '">' +
+      esc(s.text) + '</span>' + marksHtml(t, s) + '</span>';
+  }
+  function draftHtml(t) {
+    if (!t.drafted) return '';
+    if (t.draft && t.draft.id && t.mine) {
+      return '<div class="tk-draft"><div class="tk-dh t3">Drafted change</div><div>' + esc(t.drafted) + '</div>' +
+        '<div class="note">Nothing changes until someone confirms it.</div>' +
+        '<div><span class="btn sm" data-go="#/new/suggested/' + enc(t.draft.id) + '">Open in New change</span></div></div>';
+    }
+    return '<div class="tk-draft t2">' + esc(U.personName(t.by)) + ' was given a drafted change: “' + esc(t.drafted) + '”</div>';
+  }
+  function answerHtml(t) {
+    if (t.status === 'writing') return '<div class="tk-wait t2">Reading the plan…</div>';
+    if (t.status === 'failed') return '<div class="tk-fail">' + esc(t.reason || 'No answer could be written.') + '</div>';
+    var h = '';
+    if (t.answered) {
+      (t.sentences || []).forEach(function (s, i) { h += sentenceHtml(t, s, i); });
+      h = '<div class="tk-ans">' + h + '</div>';
+    } else {
+      h = '<div class="tk-ans t3">The plan does not say.</div>';
+    }
+    h += draftHtml(t);
+    if (t.shared === false) {
+      h += '<div class="note tk-keep">Kept on this laptop only' + (t.shared_reason ? ': ' + esc(t.shared_reason) : '.') + '</div>';
+    }
+    return h;
+  }
+  function turnHtml(t) {
+    var who = t.mine ? 'You' : U.personName(t.by);
+    var at = t.at ? U.clockTime(t.at) : '';
+    return '<div class="tk-turn' + (S.focus === t.id ? ' hit' : '') + '" id="tk-' + esc(t.id) + '"><div class="tk-who s12 t3">' +
+      esc(who) + ' asked' + (at ? ' at ' + esc(at) : '') + '</div><div class="tk-q">' + esc(t.asked) + '</div>' + answerHtml(t) + '</div>';
+  }
+
+  // ---- the box ----
+  function boxHtml() {
+    if (!S.ans) return '';
+    if (!connected()) {
+      return '<div class="tk-off"><span class="dot attn"></span><span>' + esc(NO_KEY) + '</span></div>';
+    }
+    return '<div class="tk-box"><textarea class="tk-in" rows="3" maxlength="' + ASK_MAX + '" data-tk-f="ask" placeholder="' + esc(BOX_HINT) + '">' +
+      esc(asked) + '</textarea><div class="tk-bar"><span class="note tk-sent">' + esc(SENT) + '</span><span class="grow"></span>' +
+      '<span class="btn sm' + (askOff() ? ' off' : '') + '" data-tk="ask">Ask</span></div>' +
+      (S.err ? '<div class="note tk-warn">' + esc(S.err) + '</div>' : '') + '</div>';
+  }
+
+  // ---- the right column ----
+  function defaultSide() {
+    return '<div class="tk-sh">What it answers from</div>' +
+      '<ul class="tk-ul"><li>Who has heard the latest change</li><li>What each AI helper is working on</li>' +
+      '<li>What answers each scoring line</li><li>What was dropped, and why</li><li>The team’s earlier questions</li></ul>' +
+      '<div class="tk-never">It never makes a change: it drafts one, and a person confirms it in New change.</div>' +
+      '<div class="note">Press a sentence, or a number beside it, to see the lines of the plan it rests on.</div>';
+  }
+  function restsSide(t) {
+    var sel = S.sel, rest = t.rests_on || [], idx = [], quote = '';
+    if (sel.mark != null) idx = [sel.mark];
+    else if (t.sentences && t.sentences[sel.sentence]) {
+      idx = t.sentences[sel.sentence].rests || [];
+      quote = '<div class="tk-quote t2">“' + esc(t.sentences[sel.sentence].text) + '”</div>';
+    }
+    var h = '<div class="tk-sh">What this rests on</div>' + quote;
+    idx.forEach(function (i) {
+      var r = rest[i];
+      if (!r) return;
+      var l = linkOf(r), read = readOf(r);
+      h += '<div class="tk-line"><span class="tag tk-m">' + (i + 1) + '</span><div class="tk-lb"><div class="tk-lt">' + esc(r.line) + '</div>' +
+        (read ? '<div class="s12 t3 tk-read">Read from ' + esc(read) + '</div>' : '') +
+        (l ? '<div><span class="lk s12" data-go="' + esc(l.to) + '">' + esc(l.word) + '</span></div>' : '') + '</div></div>';
+    });
+    return h + '<div><span class="lk s12" data-tk="clear">Back to what it answers from</span></div>';
+  }
+  function sideHtml() {
+    var t = S.sel ? turnById(S.sel.turn) : null;
+    return t ? restsSide(t) : defaultSide();
+  }
+
+  function html() {
+    if (!S.ans) return '';
+    var name = displayName();
+    var list = turns(), h = '';
+    list.forEach(function (t) { h += turnHtml(t); });
+    if (!list.length) h = '<div class="note tk-none">Nobody has asked anything yet.</div>';
+    return '<div class="tk-row"><div class="tk-wrap"><div class="tk-col"><div class="tk-name">Talk' + (name ? ' to ' + esc(name) : '') + '</div>' +
+      '<div class="tk-quiet t2">Ask about the plan, or ask for a change. It answers only from what is in the plan, and a drafted change waits for someone to confirm it.</div>' +
+      '<div class="tk-conv">' + h + '</div>' + boxHtml() + '</div></div><aside class="tk-side">' + sideHtml() + '</aside></div>';
+  }
+
+  // ---- reading ----
+  function loadList(mine) {
+    return App.get('/api/talk').then(function (a) {
+      if (S !== mine) return;
+      S.ans = a && typeof a === 'object' ? a : null;
+      watchWriting(mine);
+      App.redraw();
+    }, function () { /* keep the last good answer */ });
+  }
+  function watchWriting(mine) {   // each turn still being written is asked for again until it is ready or failed
+    turns().forEach(function (t) {
+      if (t.status !== 'writing' || S.polling[t.id]) return;
+      S.polling[t.id] = true;
+      function tick() {
+        if (S !== mine) return;
+        App.get('/api/talk/' + enc(t.id)).then(function (j) {
+          if (S !== mine) return;
+          var n = j && j.turn ? j.turn : j;
+          var list = turns();
+          for (var i = 0; i < list.length; i++) if (list[i].id === t.id && n && n.id === t.id) list[i] = n;
+          if (n && n.status !== 'writing') { delete S.polling[t.id]; App.redraw(); loadList(mine); return; }
+          App.redraw();
+          setTimeout(tick, TURN_EVERY_MS);
+        }, function () { if (S === mine) setTimeout(tick, TURN_EVERY_MS); });
+      }
+      setTimeout(tick, TURN_EVERY_MS);
+    });
+  }
+  function slow(mine) {
+    setTimeout(function () {
+      if (S !== mine) return;
+      loadList(mine).then(function () { slow(mine); });
+    }, LIST_EVERY_MS);
+  }
+
+  // ---- asking ----
+  function ask() {
+    var mine = S;
+    if (!S || S.busy || asked.trim() === '') return;
+    S.busy = true; S.err = null;
+    App.post('/api/talk', { asked: asked.trim() }).then(function (r) {
+      if (S !== mine) return;
+      S.busy = false;
+      if (r.status === 202 && r.body && r.body.id) { asked = ''; S.err = null; loadList(mine); return; }
+      S.err = (r.body && r.body.reason) || REASONS[r.status] || 'The server answered ' + r.status + '.';
+      App.redraw();
+    }, function () {
+      if (S !== mine) return;
+      S.busy = false; S.err = 'The server could not be reached.'; App.redraw();
+    });
+    App.redraw();
+  }
+
+  // ---- events ----
+  function onClick(e) {
+    if (!S) return;
+    var n = e.target && e.target.closest ? e.target.closest('[data-tk]') : null;
+    if (!n) return;
+    var a = n.getAttribute('data-tk');
+    if (a === 'ask') { ask(); return; }
+    if (a === 'clear') { S.sel = null; App.redraw(); return; }
+    if (a !== 'sentence' && a !== 'mark') return;
+    var turn = n.getAttribute('data-turn'), i = Number(n.getAttribute('data-i'));
+    var same = S.sel && S.sel.turn === turn && (a === 'mark' ? S.sel.mark === i : S.sel.mark == null && S.sel.sentence === i);
+    S.sel = same ? null : { turn: turn, sentence: a === 'sentence' ? i : null, mark: a === 'mark' ? i : null };
+    App.redraw();
+  }
+  function onInput(e) {
+    var t = e.target;
+    if (!S || !t || !t.getAttribute || t.getAttribute('data-tk-f') !== 'ask') return;
+    asked = String(t.value == null ? '' : t.value);
+    S.err = null;
+    // Typing does not redraw: the box stays the same element, so an input method keeps its composition. Only the
+    // Ask button, and a refusal's line, are changed in place; the cached drawing is brought level.
+    if (!root) return;
+    var b = root.querySelector ? root.querySelector('[data-tk="ask"]') : null;
+    if (b) b.className = 'btn sm' + (askOff() ? ' off' : '');
+    var w = root.querySelector ? root.querySelector('.tk-warn') : null;
+    if (w && w.parentNode) w.parentNode.removeChild(w);
+    if (lastCtx) root._html = html();
+  }
+  function onKey(e) {
+    if (S && e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && connected()) {
+      if (e.preventDefault) e.preventDefault();
+      ask();
+    }
+  }
+  var listeners = null;
+
+  function toTurn(el, ctx) {   // #/talk/<turn id> brings that turn into view once
+    var id = ctx && ctx.params && ctx.params[0];
+    if (!id || S.focus === id || !turnById(id)) return;
+    S.focus = id;
+    App.redraw();
+    var n = el.querySelector ? el.querySelector('#tk-' + id) : null;
+    if (n && n.scrollIntoView) n.scrollIntoView({ block: 'start' });
+  }
+
+  var SCROLLERS = ['.tk-wrap', '.tk-side'];
+  App.screen('talk', {
+    built: true, nav: 'talk',
+    topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
+    mount: function (el) {
+      root = el;
+      S = { ans: null, sel: null, busy: false, err: null, focus: null, polling: {} };
+      var mine = S;
+      loadList(mine).then(function () { slow(mine); });
+      if (!el._tk) {   // the container outlives the screen: listen once, the handlers check what is shown
+        el._tk = true;
+        el.addEventListener('click', onClick);
+        el.addEventListener('input', onInput);
+      }
+      listeners = [['keydown', onKey]];
+      listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
+    },
+    draw: function (el, ctx) {
+      if (!S) return;
+      lastCtx = ctx;
+      var out = html();
+      if (el._html === out) { toTurn(el, ctx); return; }
+      var kept = SCROLLERS.map(function (sel) { var b = el.querySelector ? el.querySelector(sel) : null; return b ? b.scrollTop : 0; });
+      var a = typeof document !== 'undefined' ? document.activeElement : null;
+      var typing = !!(a && a.getAttribute && a.getAttribute('data-tk-f')), s0, s1;
+      if (typing) { s0 = a.selectionStart; s1 = a.selectionEnd; }
+      U.setHtml(el, out);
+      SCROLLERS.forEach(function (sel, i) {   // a redraw keeps each column where it was
+        var b = el.querySelector ? el.querySelector(sel) : null;
+        if (b && kept[i]) b.scrollTop = kept[i];
+      });
+      if (typing) {   // and the cursor stays in the box
+        var box = el.querySelector ? el.querySelector('.tk-in') : null;
+        if (box && box.focus) { box.focus(); try { box.setSelectionRange(s0, s1); } catch (x) { /* not a text field */ } }
+      }
+      toTurn(el, ctx);
+    },
+    unmount: function () {
+      (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+      listeners = null;
+      S = null; lastCtx = null; root = null;
+    },
+    state: function () { return S; }   // for tests
+  });
+})();
