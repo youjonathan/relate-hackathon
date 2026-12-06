@@ -936,3 +936,64 @@ def test_a_record_with_odd_fields_is_read_as_far_as_it_goes(tmp_path, stand_ins)
     s = summary.build(run)
     assert s["helpers"][0]["folder"] is None
     assert "Helper 1" in summary.as_text(s)
+
+
+# ---- the merge line is offered only for the commit that was checked -------------------------------------------------
+
+def test_a_saved_clean_check_offers_the_merge_line_only_while_the_branch_is_at_the_checked_commit(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path, commit_on_branch=True)
+    project = Path(layout.read_json(run.run_json)["project"])
+    tip = git("rev-parse", branch, cwd=project).strip()
+    record = layout.read_json(run.helper(1).record)
+    record["unsafe"] = {"reason": None, "tip": tip}
+    layout.write_json(run.helper(1).record, record)
+    assert f"If you want it, run `git merge {branch}`" in summary.build(run)["helpers"][0]["take_it"]
+    tree = git("rev-parse", f"{branch}^{{tree}}", cwd=project).strip()
+    newer = git(*COMMIT, "commit-tree", tree, "-p", tip, "-m", "three", cwd=project).strip()
+    git("update-ref", f"refs/heads/{branch}", newer, cwd=project)  # it moves, to a new commit past the start
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert "git merge" not in take
+    assert take.endswith("The branch moved after it was checked, so look at it before you merge it.")
+    record["unsafe"] = {"reason": None}  # a saved clean check that names no commit: the check is made again
+    layout.write_json(run.helper(1).record, record)
+    assert f"If you want it, run `git merge {branch}`" in summary.build(run)["helpers"][0]["take_it"]
+    assert "moved" not in summary.build(run)["helpers"][0]["take_it"]
+
+
+def test_a_saved_clean_check_whose_branch_cannot_be_read_says_so_and_not_that_it_moved(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path, commit_on_branch=True)
+    project = Path(layout.read_json(run.run_json)["project"])
+    tip = git("rev-parse", branch, cwd=project).strip()
+    record = layout.read_json(run.helper(1).record)
+    record["unsafe"] = {"reason": None, "tip": tip}
+    record["wip_commit"] = "abc1234"  # it did commit; but the branch is gone from the project now
+    layout.write_json(run.helper(1).record, record)
+    git("worktree", "remove", "--force", str(run.worktrees / "p-cal"), cwd=project)
+    git("branch", "-D", branch, cwd=project)
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert "its branch could not be read" in take and "moved" not in take and "git merge" not in take
+
+
+def test_a_branch_the_check_found_unsafe_keeps_its_reason_even_if_it_moved(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path, commit_on_branch=True)
+    record = layout.read_json(run.helper(1).record)
+    record["unsafe"] = {"reason": "a commit of it holds the stored Claude token", "tip": "0" * 40}
+    layout.write_json(run.helper(1).record, record)
+    assert summary.build(run)["helpers"][0]["take_it"].endswith(
+        "Do not merge it as it is: a commit of it holds the stored Claude token.")
+
+
+def test_commits_past_start_are_counted_in_the_projects_folder_not_the_helpers(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path, commit_on_branch=False)
+    project = Path(layout.read_json(run.run_json)["project"])
+    decoy = tmp_path / "decoy"
+    git("clone", "-q", str(project), str(decoy), cwd=tmp_path)
+    git("checkout", "-q", "-b", branch, cwd=decoy)
+    (decoy / "z.txt").write_text("z\n")
+    git(*COMMIT, "add", ".", cwd=decoy)
+    git(*COMMIT, "commit", "-qm", "decoy", cwd=decoy)
+    record = layout.read_json(run.helper(1).record)
+    record["worktree"] = str(decoy)  # a helper that points its folder elsewhere
+    layout.write_json(run.helper(1).record, record)
+    assert summary._commits_past_start(layout.read_json(run.run_json), record, "") == 0
+    assert summary.build(run)["helpers"][0]["take_it"] == "It committed no work."

@@ -185,6 +185,9 @@ class HelperPaths:
     prompt = property(lambda s: s.root / "prompt.md")
 
 
+SHALLOW_AT_START = "shallow-at-start"
+
+
 @dataclass(frozen=True)
 class RunPaths:
     root: Path
@@ -202,6 +205,9 @@ class RunPaths:
     demo_start = property(lambda s: s.root / "demo-start.json")
     demo_end = property(lambda s: s.root / "demo-end.json")
     stop_request = property(lambda s: s.root / "stop-request.json")
+    # the project's own shallow file as it was when the run started (empty when it had none): the safety
+    # checks read history with this copy, so a helper's later change to `.git/shallow` is ignored
+    shallow_at_start = property(lambda s: s.root / SHALLOW_AT_START)
 
     def helper(self, n: int) -> HelperPaths:
         return HelperPaths(self.helpers / f"{int(n):02d}")

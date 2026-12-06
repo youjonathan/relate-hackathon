@@ -9,6 +9,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,28 +28,54 @@ FALLBACK_IDENTITY = {"user.name": layout.DISPLAY, "user.email": "all-nighter@loc
 COMMITTING = ("commit", "merge", "revert", "cherry-pick", "rebase", "am", "pull", "stash")
 
 
-def _git(folder: Path, *args: str, identity: bool = False, read: bool = False) -> subprocess.CompletedProcess:
+GIT_TIMEOUT = 120  # seconds any one read of the safety check may take
+HISTORY_TIMEOUT = 300  # seconds the history read of the safety check may take
+
+
+def _timed_out(folder: Path, args, seconds) -> subprocess.CompletedProcess:
+    done = subprocess.CompletedProcess(["git", "-C", str(folder), *args], 124, "",
+                                       f"fatal: git took too long (more than {seconds:g} seconds) and was stopped")
+    done.timed_out = True
+    return done
+
+
+def _slow(done: subprocess.CompletedProcess) -> None:
+    """Raises `CouldNotCheck` for a git call `_git` stopped for taking too long."""
+    if getattr(done, "timed_out", False):
+        raise CouldNotCheck("git took too long")
+
+
+def _git(folder: Path, *args: str, identity: bool = False, read: bool = False, timeout: float | None = None,
+         shallow_file=None) -> subprocess.CompletedProcess:
     """A git command in `folder`, with no hook of the folder's running (`core.hooksPath=/dev/null`: a
     helper can write its own) and no login in the environment. A command that makes a commit (a merge, even
     with `--no-commit`, a revert and the like) uses the run's fallback name and email when git has none.
-    With `read=True` (a read of history or of changes the safety checks rely on) the shallow file is switched
-    off too (`safety.read_env`)."""
-    env = safety.read_env() if read else safety.git_env()
+    With `read=True` (a read of history or of changes the safety check relies on) the shallow file is the one
+    the run saved (`shallow_file`), else empty, and lazy fetching is off (`safety.read_env`), and the read has
+    a time limit (`timeout` seconds, else `GIT_TIMEOUT`): one that runs past it is stopped with its whole
+    process group (SIGTERM, then SIGKILL, so git removes its lock) and returns exit code 124 with `.timed_out`
+    true and a plain line in `stderr`, which callers treat as any failure. A call that is not a read has no
+    time limit (the commit of a helper's work and the merge itself may take as long as they take) unless
+    `timeout` is given."""
+    seconds = (GIT_TIMEOUT if read else None) if timeout is None else timeout
+    env = safety.read_env(shallow_file=shallow_file) if read else safety.git_env()
     pre = ()
     verbs = [a for a in args if not a.startswith("-") and "=" not in a][:1]
-    if identity or (verbs and verbs[0] in COMMITTING):
-        # git's own `EMAIL` is a fallback below `user.email`, but a `-c user.email=` would beat it: so an
-        # email in git's config is kept, and a non-empty `EMAIL` is passed on as `-c user.email=` (git ignores
-        # `EMAIL` under `user.useConfigOnly`, and `-c` is accepted there; `GIT_AUTHOR_*` and `GIT_COMMITTER_*`
-        # beat `-c`, so they still win)
-        fallback = dict(FALLBACK_IDENTITY)
-        if env.get("EMAIL", "").strip():
-            fallback["user.email"] = env["EMAIL"].strip()
-        missing = [key for key in fallback if not subprocess.run(
-            safety.git_args("-C", str(folder), "config", key), capture_output=True, text=True, env=env).stdout.strip()]
-        pre = tuple(part for key in missing for part in ("-c", f"{key}={fallback[key]}"))
-    return subprocess.run(["git", *safety.GIT_SAFE, *pre, "-C", str(folder), *args], capture_output=True,
-                          text=True, env=env)
+    try:
+        if identity or (verbs and verbs[0] in COMMITTING):
+            # git's own `EMAIL` is a fallback below `user.email`, but a `-c user.email=` would beat it: so an
+            # email in git's config is kept, and a non-empty `EMAIL` is passed on as `-c user.email=` (git ignores
+            # `EMAIL` under `user.useConfigOnly`, and `-c` is accepted there; `GIT_AUTHOR_*` and `GIT_COMMITTER_*`
+            # beat `-c`, so they still win)
+            fallback = dict(FALLBACK_IDENTITY)
+            if env.get("EMAIL", "").strip():
+                fallback["user.email"] = env["EMAIL"].strip()
+            missing = [key for key in fallback if not safety.run_limited(
+                safety.git_args("-C", str(folder), "config", key), env, seconds, text=True).stdout.strip()]
+            pre = tuple(part for key in missing for part in ("-c", f"{key}={fallback[key]}"))
+        return safety.run_limited(["git", *safety.GIT_SAFE, *pre, "-C", str(folder), *args], env, seconds, text=True)
+    except subprocess.TimeoutExpired:
+        return _timed_out(folder, args, seconds)
 
 
 def _head(folder: Path) -> str | None:
@@ -250,11 +277,23 @@ class CouldNotCheck(Exception):
     ran under it. The text is plain words, never a token."""
 
 
-HISTORY_TIMEOUT = 300  # seconds the history read of the safety check may take
+def _resolve(folder: Path, name: str, shallow_file=None) -> str | None:
+    """The id of the commit `name` stands for, else None. Raises `CouldNotCheck` when git takes too long."""
+    done = _git(folder, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}", read=True, shallow_file=shallow_file)
+    _slow(done)
+    return done.stdout.strip() or None if done.returncode == 0 else None
 
 
-def _commit_exists(folder: Path, name: str) -> bool:
-    return _git(folder, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}", read=True).returncode == 0
+def _commit_exists(folder: Path, name: str, shallow_file=None) -> bool:
+    return _resolve(folder, name, shallow_file) is not None
+
+
+def branch_tip(folder: Path, branch: str) -> str | None:
+    """The commit id `branch` points at now, else None (also when git cannot say or takes too long)."""
+    try:
+        return _resolve(Path(folder), branch)
+    except CouldNotCheck:
+        return None
 
 
 def token_expected(settings) -> bool:
@@ -283,18 +322,70 @@ def saved_start(log_path: Path | None) -> tuple[str | None, bool]:
     return (start if isinstance(start, str) and start else None), token_expected(run_json.get("settings"))
 
 
-def _hook_files_changed(tree: Path, branch: str, base: str = "HEAD") -> list[str]:
+def saved_shallow(log_path: Path | None) -> str | None:
+    """The copy of the project's shallow file the run saved when it started (`layout.SHALLOW_AT_START` in the run
+    folder), found from a helper's test log (`<run folder>/helpers/<nn>/tests.txt`); None when there is none
+    (then the reads treat the project as not shallow)."""
+    if not log_path:
+        return None
+    found = Path(log_path).parent.parent.parent / layout.SHALLOW_AT_START
+    return str(found) if found.is_file() else None
+
+
+LINK_MODES = ("120000", "160000")  # a symbolic link, a submodule: both can stand for another folder
+HOOK_ROOTS = (".claude", ".codex", ".relate-hook")
+
+
+def _folded(path: str) -> str:
+    """`path` as this Mac's disk compares names: decomposed, with case folded (`ſ`, the long s, counts as `s`)."""
+    return unicodedata.normalize("NFD", path).casefold()
+
+
+HOOK_FILES_FOLDED = tuple(_folded(name) for name in HOOK_FILES)
+HOOK_FOLDERS_FOLDED = tuple(_folded(name) for name in HOOK_FOLDERS)
+
+
+def _is_hook_path(path: str) -> bool:
+    """Whether `path` is one of the hooks' own files, compared without regard to case or accents (this Mac's disk
+    does not tell `.CLAUDE/Settings.json` or `.claude/ſettings.json` from `.claude/settings.json`)."""
+    low = _folded(path)
+    return low in HOOK_FILES_FOLDED or low.startswith(HOOK_FOLDERS_FOLDED) or low.startswith(".relate-hook/")
+
+
+def _is_hook_link(path: str, old_mode: str, new_mode: str) -> bool:
+    """Whether the change adds, changes or removes a link (or submodule) at or under `.claude`, `.codex` or
+    `.relate-hook`: a link there can stand for another folder, so what lands in it lands in the hooks' own place."""
+    low = _folded(path)
+    return (old_mode in LINK_MODES or new_mode in LINK_MODES) and any(
+        low == root or low.startswith(root + "/") for root in HOOK_ROOTS)
+
+
+def _hook_files_changed(tree: Path, branch: str, base: str = "HEAD", shallow_file=None) -> list[str]:
     """The hooks' own files the branch changes since `base` (the commit it started from; `HEAD` of the folder
-    unless one is given). Read with the safe settings (no replace objects, no graft file, no text conversion,
-    no outside diff program). Raises `CouldNotCheck` when git cannot list them."""
-    done = _git(tree, "diff", "--name-only", "--no-renames", *safety.READ_DIFF, "-z", f"{base}...{branch}", read=True)
+    unless one is given): the files named in `HOOK_FILES` and under `HOOK_FOLDERS`, compared without regard to
+    case, and any link or submodule added, changed or removed at or under `.claude`, `.codex` or
+    `.relate-hook`. Read with the safe settings (no replace objects, no graft file, no text conversion, no
+    outside diff program). Raises `CouldNotCheck` when git cannot list them or takes too long."""
+    done = _git(tree, "diff", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none", *safety.READ_DIFF,
+                "-z", f"{base}...{branch}", read=True, shallow_file=shallow_file)
+    _slow(done)
     if done.returncode != 0:
         raise CouldNotCheck("git could not list what the branch changes")
-    names = [n for n in done.stdout.split("\0") if n]
-    return sorted(n for n in names if n in HOOK_FILES or n.startswith(HOOK_FOLDERS))
+    parts = [p for p in done.stdout.split("\0")]
+    found = set()
+    i = 0
+    while i + 1 < len(parts):  # `:old new oldsha newsha status` NUL `path` NUL
+        meta, path = parts[i], parts[i + 1]
+        i += 2
+        fields = meta.lstrip(":").split()
+        if len(fields) < 5:
+            continue
+        if _is_hook_path(path) or _is_hook_link(path, fields[0], fields[1]):
+            found.add(path)
+    return sorted(found)
 
 
-def _history_holds_token(folder: Path, start: str, branch: str, expected: bool) -> bool:
+def _history_holds_token(folder: Path, start: str, branch: str, expected: bool, shallow_file=None) -> bool:
     """Whether a commit in `start..branch` holds the stored token. With no token readable: False when this
     run's helpers did not use one, `CouldNotCheck` when they did. Raises `CouldNotCheck` for a git failure
     or a read past `HISTORY_TIMEOUT`."""
@@ -304,15 +395,39 @@ def _history_holds_token(folder: Path, start: str, branch: str, expected: bool) 
             raise CouldNotCheck(NO_TOKEN_READ)
         return False
     try:
-        return safety.history_holds(folder, start, branch, token, timeout=HISTORY_TIMEOUT, strict=True)
+        return safety.history_holds(folder, start, branch, token, timeout=HISTORY_TIMEOUT, strict=True,
+                                    shallow_file=shallow_file)
     except subprocess.TimeoutExpired:
         raise CouldNotCheck("reading its history took too long") from None
     except RuntimeError:
         raise CouldNotCheck("git could not read its history") from None
 
 
+def unsafe_check(folder: Path, branch: str, integration: str, fallback_start: str | None = None,
+                 start: str | None = None, expected_token: bool = False,
+                 shallow_file=None) -> tuple[str | None, str]:
+    """`(reason, tip)`: why `branch` must not be merged as it is (else None), and the commit id the branch
+    pointed at when it was read. The branch is looked up by name once; both checks read that commit, so the
+    answer is for exactly that commit. See `unsafe_reason` for the rest."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise CouldNotCheck("the project's folder is not there")
+    tip = _resolve(folder, branch, shallow_file) if branch else None
+    if not tip:
+        raise CouldNotCheck("the branch is not in the project's repository")
+    start = start or fallback_start or ""
+    found = _resolve(folder, start, shallow_file) if start else None
+    if not found:
+        raise CouldNotCheck("where the branch started cannot be found")
+    names = _hook_files_changed(folder, tip, found, shallow_file)
+    if names:
+        return HOOKS_REASON + ", ".join(names), tip
+    held = _history_holds_token(folder, found, tip, expected_token, shallow_file)
+    return (TOKEN_REASON if held else None), tip
+
+
 def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: str | None = None,
-                  start: str | None = None, expected_token: bool = False) -> str | None:
+                  start: str | None = None, expected_token: bool = False, shallow_file=None) -> str | None:
     """Why `branch` must not be merged as it is, else None: the two checks `try_merge` runs, read-only
     (through the run's safe git settings), for a branch no merge was tried on. It changes the hooks' own
     files, or a commit since it started holds the stored Claude token. `folder` is the project's own folder,
@@ -320,22 +435,13 @@ def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: s
     branch started at `start` (the commit the helper's branch was made from, saved in its record), else
     `fallback_start` (the run's `base_commit`): never a merge base with a branch (`integration` is not read:
     a helper can move any branch, and a moved one leaves nothing to check). None means checked and clean.
-    `expected_token` is whether this run's Claude helpers used the stored token (`token_expected`). Raises
-    `CouldNotCheck` when any of it cannot be done: a git command fails, the history read runs past
-    `HISTORY_TIMEOUT`, the branch or its start is not found, or the token cannot be read though
-    `expected_token`."""
-    folder = Path(folder)
-    if not folder.is_dir():
-        raise CouldNotCheck("the project's folder is not there")
-    if not branch or not _commit_exists(folder, branch):
-        raise CouldNotCheck("the branch is not in the project's repository")
-    start = start or fallback_start or ""
-    if not start or not _commit_exists(folder, start):
-        raise CouldNotCheck("where the branch started cannot be found")
-    names = _hook_files_changed(folder, branch, start)
-    if names:
-        return HOOKS_REASON + ", ".join(names)
-    return TOKEN_REASON if _history_holds_token(folder, start, branch, expected_token) else None
+    `expected_token` is whether this run's Claude helpers used the stored token (`token_expected`).
+    `shallow_file` is the copy of the project's shallow file saved at the run's start (`saved_shallow`), else
+    the project counts as not shallow. Each read of the check has a time limit (`GIT_TIMEOUT`, 120 seconds; the
+    history read `HISTORY_TIMEOUT`, 300); a read past it is stopped with SIGTERM, then SIGKILL. Raises `CouldNotCheck` when any of it cannot be done: a git command fails or takes too
+    long, the branch or its start is not found, or the token cannot be read though `expected_token`. The
+    commit the answer is for is `unsafe_check`'s second part."""
+    return unsafe_check(folder, branch, integration, fallback_start, start, expected_token, shallow_file)[0]
 
 
 def _person_line(number: int) -> str:
@@ -377,21 +483,25 @@ def _recover_half_merge(tree: Path) -> str | None:
 
 
 def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
-              locked: bool = False, start: str | None = None, expected_token: bool | None = None) -> dict:
+              locked: bool = False, start: str | None = None, expected_token: bool | None = None,
+              shallow_file: str | None = None) -> dict:
     """`_try_merge` under `merge_lock` (blocking, held for the whole merge), so two merges into one run's
     branch (the runner's and the app's Merge click) never overlap. With `locked=True` the caller already
     holds `merge_lock` for that worktree and it is not taken again. Once the lock is held, a merge left half
     done in the worktree is undone first and the result says so (`"recovered"`). `start` (where the branch
     began) and `expected_token` (whether the run's Claude helpers used the stored token) are what the safety
-    checks use; when not given they are read from what the run saved next to `log_path` (`saved_start`)."""
+    checks use; when not given they are read from what the run saved next to `log_path` (`saved_start`).
+    `shallow_file` (the project's shallow file as the run saved it at its start) is read from there too
+    (`saved_shallow`) when not given."""
     tree = Path(integration_worktree)
     saved = saved_start(log_path)
     start = start or saved[0]
     expected_token = saved[1] if expected_token is None else expected_token
+    shallow_file = shallow_file or saved_shallow(log_path)
 
     def go() -> dict:
         recovered = _recover_half_merge(tree)
-        result = _try_merge(tree, branch, test_cmd, timeout_min, log_path, start, bool(expected_token))
+        result = _try_merge(tree, branch, test_cmd, timeout_min, log_path, start, bool(expected_token), shallow_file)
         return {**result, "recovered": recovered} if recovered else result
 
     if locked:
@@ -401,8 +511,9 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
 
 
 def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
-               start: str | None = None, expected_token: bool = False) -> dict:
-    """Merges `branch` with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
+               start: str | None = None, expected_token: bool = False, shallow_file: str | None = None) -> dict:
+    """Merges `branch` (the commit it points at when the checks begin: it is looked up by name once, that commit
+    is checked, and that same commit, never the name again, is merged) with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
     group, with the time limit, under macOS's `sandbox-exec` when this computer has it; output to `log_path`),
     commits only if it passes, else aborts. The test command gets a temporary folder of its own (a short one
     under the system's temporary folder, removed after it ends) and an environment with no `PYTHONSAFEPATH` and no `PYTHONPATH`; if it moves HEAD or the branch,
@@ -425,12 +536,13 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
         return {"merged": False, "commit": None, "tests_passed": None, "reason": NO_TEST}
     start = start or "HEAD"
     try:
-        if not _commit_exists(tree, branch):
+        tip = _resolve(tree, branch, shallow_file)
+        if not tip:
             raise CouldNotCheck("the branch is not in the project's repository")
-        if not _commit_exists(tree, start):
+        if not _commit_exists(tree, start, shallow_file):
             raise CouldNotCheck("where the branch started cannot be found")
-        changed = _hook_files_changed(tree, branch, start)
-        held = False if changed else _history_holds_token(tree, start, branch, expected_token)
+        changed = _hook_files_changed(tree, tip, start, shallow_file)
+        held = False if changed else _history_holds_token(tree, start, tip, expected_token, shallow_file)
     except CouldNotCheck as error:
         return {"merged": False, "commit": None, "tests_passed": None,
                 "reason": f"{NOT_CHECKED} ({error}), so nothing was merged"}
@@ -443,7 +555,7 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
                         _person_line(11))
     branch_ref = _git(tree, "symbolic-ref", "-q", "HEAD").stdout.strip() or None
     before = _head(tree)
-    done = _git(tree, "merge", "--no-ff", "--no-commit", branch)
+    done = _git(tree, "merge", "--no-ff", "--no-commit", tip)
     if done.returncode != 0:
         text = done.stdout + done.stderr
         _abort(tree)
@@ -456,7 +568,10 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
     if _git(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode != 0:
         return {"merged": False, "commit": None, "tests_passed": None, "reason": "it has nothing new to merge"}
     merge_head = _git(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").stdout.strip()
-    tip = _git(tree, "rev-parse", "-q", "--verify", f"refs/heads/{branch}").stdout.strip() or None
+    if merge_head != tip:  # what is pending is not the commit that was checked
+        _abort(tree)
+        return {"merged": False, "commit": None, "tests_passed": None,
+                "reason": "git began a merge of another commit than the one checked, so nothing was merged"}
     temp = temp_folder_for(log_path)
     staged = _tree_id(tree)
     argv = safety.sandboxed_command(str(test_cmd), tree, temp=temp)

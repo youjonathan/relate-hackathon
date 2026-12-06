@@ -64,6 +64,7 @@ def make_integration(kit: Kit, run: RunPaths, run_id: str) -> dict:
     if done.returncode != 0 or not base_branch:
         raise OvernightError("the project is on no branch (a detached head); switch to a branch first")
     base_commit = git(kit.project, "rev-parse", "HEAD")
+    safety.save_shallow_file(kit.project, run.shallow_at_start)  # before any helper can change `.git/shallow`
     branch = f"overnight/{run_id}/merged"
     worktree = run.worktrees / "merged"
     git(kit.project, "worktree", "add", "-b", branch, str(worktree), base_commit)
