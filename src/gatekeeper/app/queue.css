@@ -5,7 +5,7 @@
 .qp-h{display:flex;align-items:center;gap:8px;min-width:0}
 .qp-l{display:flex;flex-direction:column;gap:8px}
 .qi{border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:8px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
-.qi-t{font:590 13px/18px Inter,system-ui,sans-serif;overflow-wrap:anywhere;text-wrap:pretty}
+.qi-t{font:700 13px/18px var(--font-text);overflow-wrap:anywhere;text-wrap:pretty}
 .qi-w{overflow-wrap:anywhere;text-wrap:pretty}
 .qi-h{display:flex;align-items:center;gap:6px;color:var(--attn)}
 .qi-a{margin-top:2px}
