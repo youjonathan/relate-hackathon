@@ -220,6 +220,19 @@
       var x = a.at || '', y = b.at || '';
       return (x === y ? Sorting().cmp(b.id, a.id) : (x < y ? 1 : -1));
     });
+    // PageData._log_places: the change log's order is the true order; a version the log holds no change
+    // record of goes below every version it does (the sort is stable, so (at, id) order stays among those)
+    var place = new Map();
+    (ctx.entries || []).forEach(function (e, i) {
+      if (e.kind !== 'own' && e.kind !== 'received') return;
+      var act = e.record && e.record.action;
+      if (!act || typeof act !== 'object' || act.action !== 'change_of_mind') return;
+      var st = Labels().parseStatement(act.statement);
+      if (st && !place.has(st.version)) place.set(st.version, i);
+    });
+    out.sort(function (a, b) {
+      return (place.has(b.id) ? place.get(b.id) : -1) - (place.has(a.id) ? place.get(a.id) : -1);
+    });
     return out;
   }
 
