@@ -272,10 +272,11 @@ def merge_lock(integration_worktree: Path):
 
 def _recover_half_merge(tree: Path) -> str | None:
     """When the integration worktree is in the middle of a merge (its `MERGE_HEAD` exists: the process that
-    began it died), undoes it with `git merge --abort`. Returns a plain line about it, else None."""
+    began it died), undoes it with `git merge --abort` and cleans the worktree. Returns a plain line about it, else None."""
     if _git(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode != 0:
         return None
     _abort(tree)
+    _clean(tree)  # what the dead process's test run left (edited tracked files, new files) goes too
     return "an unfinished merge was undone first"
 
 

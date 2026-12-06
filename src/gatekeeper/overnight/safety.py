@@ -39,8 +39,10 @@ CACHE_FOLDER_NAME = "all-nighter-caches"
 CACHE_NAMES = ("UV_CACHE_DIR", "npm_config_cache", "XDG_CACHE_HOME", "PIP_CACHE_DIR", "YARN_CACHE_FOLDER")
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 # every git command the run makes inside a helper's or the integration folder: no hook of the helper's runs
-# (a helper can write `core.hooksPath` into a file of the tree) and no repository-chosen program starts
-GIT_SAFE = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+# (a helper can write `core.hooksPath` into a file of the tree) and no repository-chosen program starts;
+# `--no-optional-locks`: a read (`git status`) never takes the index lock, so a helper's own `git add` or
+# `commit` at that moment is not refused
+GIT_SAFE = ("--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
 # an ssh that can use no key and no agent, and never asks
 NO_KEY_SSH = ("ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none "
               "-o IdentityFile=/dev/null")

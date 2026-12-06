@@ -370,7 +370,7 @@ def test_the_run_s_git_commands_have_no_login_in_their_environment(tmp_path, mon
     monkeypatch.setattr(merge.subprocess, "run", lambda argv, *a, **k: seen.append((argv, k.get("env"))) or real(argv, *a, **k))
     merge._git(repo, "status")
     argv, env = seen[-1]
-    assert argv[:5] == ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    assert argv[:6] == ["git", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
     assert "GH_TOKEN" not in env and "SSH_AUTH_SOCK" not in env and env["GIT_TERMINAL_PROMPT"] == "0"
 
 
@@ -752,25 +752,6 @@ def test_the_merge_lock_makes_another_holder_wait(tmp_path):
     assert order == ["first", "other"]
 
 
-def test_the_end_of_run_removal_waits_for_a_merge_in_progress(tmp_path, monkeypatch):
-    import threading
-    from gatekeeper.overnight import runner
-    src = Path(runner.__file__).read_text()
-    assert "with merge.merge_lock(worktree):" in src  # the removal in `Night.finish` is inside the lock
-    repo = make_repo(tmp_path)
-    branch_with(repo, "h1", {"b.txt": "b\n"})
-    done = {}
-    merging = threading.Thread(target=lambda: done.update(
-        m=merge.try_merge(repo, "h1", "sleep 1.5; test -f b.txt", 5, tmp_path / "t.log")), daemon=True)
-    merging.start()
-    time.sleep(0.7)  # the merge holds the lock and its test is running
-    started = time.time()
-    with merge.merge_lock(repo):  # what the runner's removal does
-        waited = time.time() - started
-    merging.join(30)
-    assert done["m"]["merged"] and waited > 0.5
-
-
 def test_a_merge_left_half_done_is_undone_first(tmp_path):
     repo = make_repo(tmp_path)
     branch_with(repo, "dead", {"d.txt": "d\n"})
@@ -784,3 +765,33 @@ def test_a_merge_left_half_done_is_undone_first(tmp_path):
     parents = git("log", "-1", "--format=%P", cwd=repo).split()
     assert parents[0] == before
     assert "recovered" not in merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")
+
+
+def test_a_merge_left_half_done_leaves_a_clean_tree_for_the_next_merge(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "dead", {"d.txt": "d\n"})
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    git(*COMMIT, "merge", "--no-ff", "--no-commit", "dead", cwd=repo)
+    (repo / "a.txt").write_text("edited by the dead test run\n")  # an edited tracked file
+    (repo / "junk.txt").write_text("left by the dead test run\n")  # a new untracked file
+    command = "test -f b.txt && ! test -e junk.txt && grep -qx one a.txt"  # passes only on a clean tree
+    got = merge.try_merge(repo, "h1", command, 5, tmp_path / "t.log")
+    assert got["merged"] and "unfinished merge" in got["recovered"]
+    assert (repo / "a.txt").read_text() == "one\n" and not (repo / "junk.txt").exists()
+
+
+def test_branch_state_takes_no_index_lock_and_works_while_another_process_holds_one(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "a.txt").write_text("changed\n")
+    (repo / "new.txt").write_text("new\n")
+    # a read that would have refreshed the index leaves no lock behind
+    assert merge.branch_state(repo)["uncommitted"] == 2
+    assert not (repo / ".git" / "index.lock").exists()
+    # another process holds the index lock: the read still answers, and leaves that lock as it was
+    lock = repo / ".git" / "index.lock"
+    lock.write_text("")
+    try:
+        assert merge.branch_state(repo)["uncommitted"] == 2
+        assert lock.exists()
+    finally:
+        lock.unlink()

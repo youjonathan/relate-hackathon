@@ -120,6 +120,16 @@ class RefusedPartOfALongCommand(unittest.TestCase):
             self.assertEqual(cards._segments(command), [f"cat {opener}", "ls"], opener)
         self.assertEqual(cards._segments('echo "a \\" ; git push" && ls'), ['echo "a \\" ; git push"', "ls"])
 
+    def test_a_here_string_is_not_a_here_document(self):
+        command = 'cat <<< "hello"\ngit push origin main'
+        self.assertEqual(cards._segments(command), ['cat <<< "hello"', "git push origin main"])
+        self.assertEqual(cards.refused_part(command), "git push origin main")
+
+    def test_a_shift_inside_arithmetic_is_not_a_here_document(self):
+        for command in ("x=$((1<<3))\ngit push origin main", "x=$(( (1<<3) + 1 ))\ngit push origin main"):
+            self.assertEqual(cards._segments(command), [command.split("\n")[0], "git push origin main"], command)
+            self.assertEqual(cards.refused_part(command), "git push origin main")
+
     def test_denial_text_is_narrowed_to_its_first_refused_part(self):
         denial = "Permission to use Bash with command tail -3; git push 2>&1 has been denied."
         self.assertEqual(cards.refused_part("whatever", denial), "git push 2>&1")

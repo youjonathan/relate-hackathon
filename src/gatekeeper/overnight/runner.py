@@ -1074,7 +1074,11 @@ def start_one(kit: Kit, run: RunPaths, part_id: str, program: str) -> dict:
         _claude_ready(night.settings.get("claude_cmd") or "claude", night.environ)
     elif not _command_ok(night.settings.get("codex_cmd") or "codex"):
         raise OvernightError("codex could not be run; is codex installed?")
-    reason = plan.why_not(the_plan, part, night.tonight(_records(run)), [part])
+    # tonight's parts: the run's picked parts, the parts its helpers work or worked on, and the clicked part
+    records = _records(run)
+    ids = {p["id"] for p in night.settings["parts"]} | {(r.get("part") or {}).get("id") for r in records} | {part_id}
+    tonight_parts = [p for p in the_plan["parts"] if p["id"] in ids]
+    reason = plan.why_not(the_plan, part, night.tonight(records), tonight_parts)
     if reason is not None:
         raise OvernightError(f"{part['title']} cannot start: {reason}")
     record = night.start_helper(the_plan, part, program)
