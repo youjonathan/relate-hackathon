@@ -128,6 +128,8 @@ def test_a_copy_whose_kinds_have_no_raise_refuses_in_one_plain_line(tmp_path, mo
     w = test_changes.World(tmp_path)
     try:
         lines = tuple(l for l in dict.fromkeys(hooks.SLIP_LINES + research.SLIP_LINES) if "Raised" not in l)
+        from test_raised_seam import lines_for_old_kinds
+        lines = lines_for_old_kinds(lines)
         from test_research_notes import helper_slip_text
         for root, name, copy in ((w.laptop, L, "laptop"), (w.cloud, C, "cloud")):
             data = helper_slip_text(name, copy, w.helper_keys[name][1], lines)

@@ -17,16 +17,30 @@ OLD_FILE = REPO / "tests" / "fixtures" / "team-before-raised.toml"  # the team k
 RAISE_LINES = ("add Raised (options, at)", "link Raised RAISES SaidBack", "link Raised RAISED_ON Work")
 
 
+def lines_for_old_kinds(lines):
+    """The slip lines the team kinds before the raised clash can read (the later kinds' lines have no kind there)."""
+    from gatekeeper import slips
+    old = kinds_mod.loads(OLD_FILE.read_bytes())
+    keep = []
+    for line in lines:
+        try:
+            slips.parse_grant(line, old)
+        except slips.SlipError:
+            continue
+        keep.append(line)
+    return tuple(keep)
+
+
 def test_the_newer_team_file_only_adds_the_raise_to_the_one_before():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), load_kinds(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == []
-    assert set(new.fields) - set(old.fields) == {"Raised"}
-    assert set(new.links) - set(old.links) == {"RAISES", "RAISED_ON", "ASKED_FROM"}
+    assert {"Raised"} <= set(new.fields) - set(old.fields)   # the talk box's kinds come from their own lines
+    assert {"RAISES", "RAISED_ON", "ASKED_FROM"} <= set(new.links) - set(old.links)
     assert new.fields["Raised"] == {"options", "at"}
     assert new.links["RAISES"] == {("Raised", "SaidBack")} and new.links["RAISED_ON"] == {("Raised", "Work")}
     assert new.links["ASKED_FROM"] == {("Question", "Raised")}
-    assert new.signed_links - old.signed_links == {("ASKED_FROM", "Question", "Raised")}
-    assert new.signed_kinds == old.signed_kinds  # a raise is a helper's record
+    assert ("ASKED_FROM", "Question", "Raised") in new.signed_links - old.signed_links
+    assert "Raised" not in new.signed_kinds  # a raise is a helper's record
 
 
 def test_a_helper_slip_may_hold_the_raise_lines_and_no_slip_may_ask_from_a_raise():

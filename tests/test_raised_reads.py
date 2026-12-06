@@ -138,6 +138,8 @@ def test_a_copy_whose_kinds_have_no_raised_reads_none_without_an_error(tmp_path,
     old = kinds_mod.loads(OLD_FILE.read_bytes())
     assert "Raised" not in old.fields
     lines = tuple(l for l in dict.fromkeys(hooks.SLIP_LINES + research.SLIP_LINES) if "Raised" not in l)
+    from test_raised_seam import lines_for_old_kinds
+    lines = lines_for_old_kinds(lines)
     from gatekeeper import keys
     from gatekeeper.copy import Copy, install_slip
     from test_research_notes import helper_slip_text

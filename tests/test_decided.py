@@ -76,6 +76,7 @@ def old_team_text() -> str:
                   TEAM_FILE.read_text(), flags=re.S)
     text = re.sub(r"\nDECIDED +=[^\n]*\nABOUT +=[^\n]*", "", text)
     text = text.replace('OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]', 'OVERTURNS     = [["Overturn", "SaidBack"]]')
+    text = text.replace('DECIDED_IN    = [["Decided", "TalkTurn"]]\n', "")   # the record's link names Decided
     return text.replace('  ["OVERTURNS", "Overturn", "Decided"],\n', "")
 
 
@@ -203,7 +204,7 @@ def test_older_kinds_refuse_the_command_and_say_nothing_to_the_helper(tmp_path, 
     monkeypatch.setattr(test_changes, "TEAM_FILE", old)
     w = test_changes.World(tmp_path)
     try:
-        install_slip_without(w, DECIDED_LINES + ("add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work"), version=2)
+        install_slip_without(w, DECIDED_LINES + ("add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work", "link Decided DECIDED_IN TalkTurn"), version=2)
         up = start(w, ups)
         sign(w, up, first())
         out, code, err = hook(w, "SessionStart", extra={"source": "startup"})

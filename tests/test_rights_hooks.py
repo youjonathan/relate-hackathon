@@ -475,7 +475,7 @@ def test_kinds_without_ask_are_not_checked_either(tmp_path, monkeypatch, ups, fa
     assert "Ask" not in kinds_mod.load(BEFORE_RIGHTS).fields
     w = test_changes.World(tmp_path)
     try:
-        install_slip_without(w, ASK_LINES + tuple(x for x in hooks.SLIP_LINES if {"Option", "TalkTurn", "Handout", "Message", "Dependency", "CREATED"} & set(x.split())), version=2)   # the lines the older kinds have no kind for
+        install_slip_without(w, ASK_LINES + tuple(x for x in hooks.SLIP_LINES if {"Option", "TalkTurn", "Handout", "Message", "Dependency", "CREATED", "Raised"} & set(x.split())), version=2)   # the lines the older kinds have no kind for
         up = start(w, ups)
         sign(w, up, first())
         hook(w, "SessionStart", extra={"source": "startup"})

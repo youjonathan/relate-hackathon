@@ -184,5 +184,8 @@ def test_a_failing_raise_check_leaves_up_answering_everything_but_raise(monkeypa
     up.helper = "laptop-helper"
     up.gk = SimpleNamespace(_book=SimpleNamespace(current=lambda helper: None), copy=SimpleNamespace(kinds=None))
     up._read = lambda fn: fn(None, 7)
+    monkeypatch.setattr(hooks, "may_register_sessions", lambda kinds, slip: True)
+    monkeypatch.setattr(hooks, "may_decide", lambda kinds, slip: True)
     answer = up._view({"agent": "agent-1", "person": None}, with_live=False)
-    assert answer == {"ok": True, "last_change": 7, "view": {"versions": []}, "say_back": True, "notes": True}
+    assert answer == {"ok": True, "last_change": 7, "view": {"versions": []}, "say_back": True, "notes": True,
+                      "sessions": True, "decided": True}

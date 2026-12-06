@@ -52,6 +52,9 @@ def make_world(tmp_path, lines, old_kinds=False, monkeypatch=None):
     if old_kinds:
         import test_changes
         monkeypatch.setattr(test_changes, "TEAM_FILE", test_changes.REPO / "tests" / "fixtures" / "team-before-raised.toml")
+    if old_kinds:
+        from test_raised_seam import lines_for_old_kinds
+        lines = lines_for_old_kinds(lines)
     w = World(tmp_path)
     body = "".join(f'  "{a}",\n' for a in lines)
     data = (f'helper = "{L}"\nversion = 2\nkey = "{b64(w.helper_keys[L][1])}"\ncopy = "laptop"\n'
