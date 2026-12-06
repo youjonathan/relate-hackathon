@@ -197,19 +197,22 @@ def test_hand_out_gives_a_part_whose_files_this_laptop_changed_first(world, ups)
     assert got["why"] == "Shift tables is open, and this laptop's helpers already changed its files."
 
 
-def test_a_taken_back_part_shows_as_taken_back_and_may_be_handed_out_again(world, ups):
+def test_a_taken_back_part_shows_as_taken_back_and_stays_out_of_hand_out(world, ups):
     up_a, up_b = two_copies(world, ups)
     hid = handout.record(world.laptop, CAL, "laptop", "first")
     time.sleep(1.1)
     back = handout.record(world.laptop, CAL, "", "Maya asked for it back.", by=MAYA, replaces=hid)
     got = now_of(world.laptop)[CAL]
     assert got["handout"] == back and got["laptop"] == "" and got["by"] == MAYA
-    # a part that is taken back is not handed to a laptop, so hand_out may give it again, replacing the taking-back
-    time.sleep(1.1)
-    again = handout.hand_out(world.laptop, [CAL], BOTH, NAMES)
-    assert again["part"] == CAL
-    assert now_of(world.laptop)[CAL]["handout"] == again["handout"]
-    assert now_of(world.laptop)[CAL]["laptop"] == "laptop"
+    before = items_of(world.laptop)
+    # a part a person took back is never handed out by the program: nothing is recorded for it
+    assert handout.hand_out(world.laptop, [CAL], BOTH, NAMES) is None
+    assert items_of(world.laptop) == before and now_of(world.laptop)[CAL]["handout"] == back
+    other = handout.hand_out(world.laptop, [CAL, SIGNIN], BOTH, NAMES)
+    assert other["part"] == SIGNIN   # the others still go out
+    # only a person handing it through the talk box moves it again
+    again = handout.record(world.laptop, CAL, "laptop", "Maya handed it back.", by=MAYA, replaces=back)
+    assert now_of(world.laptop)[CAL]["handout"] == again
     sync_all(world, up_a, up_b)
     assert now_of(world.cloud) == now_of(world.laptop)
 

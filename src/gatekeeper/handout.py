@@ -276,8 +276,8 @@ def record(copy_dir, part, laptop, why, by="", replaces=None) -> str:
 
 def hand_out(copy_dir, open_parts, laptops, names=None, files_by=None):
     """Hand this laptop (the copy's own name) its part, if it gets one: leave out of `open_parts` every part
-    `current` hands to a laptop, run `assign`, and when this laptop gets a part record a Handout for this
-    laptop only (`by` "", the why from `assign`, replacing the one in force for that part if there is one).
+    that has a Handout in force (handed to a laptop, or taken back by a person), run `assign`, and when this
+    laptop gets a part record a Handout for this laptop only (`by` "", the why from `assign`).
     Returns {"part", "handout", "why"}, or None. Never records a Handout for another laptop."""
     from . import client
     from .pagedata import PageData, PageDataError
@@ -295,10 +295,9 @@ def hand_out(copy_dir, open_parts, laptops, names=None, files_by=None):
             raise HandoutError(f"the plan could not be read ({e}), so nothing was handed out") from None
     finally:
         data.close()
-    left = [p for p in open_parts if not (held.get(p) or {}).get("laptop")]
+    left = [p for p in open_parts if p not in held]
     got = assign(left, laptops, names, files_by).get(me)
     if not got or got["part"] is None:
         return None
-    old = held.get(got["part"])
-    hid = record(copy_dir, got["part"], me, got["why"], by="", replaces=old["handout"] if old else None)
+    hid = record(copy_dir, got["part"], me, got["why"], by="")
     return {"part": got["part"], "handout": hid, "why": got["why"]}
