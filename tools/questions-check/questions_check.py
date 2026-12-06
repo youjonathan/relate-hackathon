@@ -387,9 +387,6 @@ def main():
                 check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
                 check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
-            for h in helpers.values():
-                os.kill(h["proc"].pid, signal.SIGCONT)
-            say("note: both stand-in helpers released (SIGCONT)")
             def screen_rows(txt):   # each helper's row text, cut at the next helper's name
                 at = sorted((txt.find(n), n) for n in ("email-link-sign-up", "text-message-sign-up") if txt.find(n) >= 0)
                 return {n: txt[i:(at[k + 1][0] if k + 1 < len(at) else len(txt))] for k, (i, n) in enumerate(at)}
@@ -419,6 +416,9 @@ def main():
             check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Maya" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
                   and "picked by Maya" in rows.get("text-message-sign-up", ""),
                   "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Email link sign-up, picked for Text message sign-up")
+            for h in helpers.values():
+                os.kill(h["proc"].pid, signal.SIGCONT)
+            say("note: both stand-in helpers released (SIGCONT)")
             say("note: the pick and the small change were confirmed while helper files were: %s" % {k: len(files_of(h)) for k, h in helpers.items()})
             g = until(lambda: (lambda r: r if r.get("items") else (say("note: /api/graph?version= answered %s" % json.dumps(r)[:200]) and None))(api("/api/graph?version=" + pick_ver)[1]), "the graph of the pick's change", 30)
             names = {it["id"]: it["name"] for it in g["items"] if it["kind"] == "Choice"}

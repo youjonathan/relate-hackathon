@@ -729,6 +729,7 @@ def test_a_copy_whose_kinds_have_no_said_back_gives_null_everywhere(tmp_path):
     text = old.replace('[kinds.SaidBack]\nfields = ["line", "at"]\n', "")
     text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"]]\n', "").replace('  ["OVERTURNS", "Overturn", "SaidBack"],\n', "")
     text = text.replace(', ["SaidBack", "Version"]', "").replace('SAID      = [["Agent", "SaidBack"]]\n', "")
+    text = text.replace('RAISES        = [["Raised", "SaidBack"]]\n', "")
     assert "SaidBack" not in text.split("[signed]")[0]
     (d / "kinds.toml").write_text(text, encoding="utf-8")
     with PageData(d) as pd:
