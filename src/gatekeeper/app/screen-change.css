@@ -32,3 +32,7 @@
 /* the question lines under a change's sentence (only while the `questions` switch is on) */
 .ch-qs{display:flex;flex-direction:column;gap:2px;margin-top:8px}
 .ch-ql{cursor:pointer;overflow-wrap:anywhere;text-wrap:pretty}
+/* the chat is docked and open (about 420 px): the laptops column goes under the change */
+body.td-open .split:has(>.ch-detail){flex-direction:column;overflow-y:auto}
+body.td-open .split>.ch-detail{flex:none;overflow:visible}
+body.td-open .ch-props{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:12px 49px 24px;overflow:visible}

@@ -58,3 +58,7 @@ textarea.qu-in{resize:vertical}
 .qu-foot{color:var(--attn)}
 .qu-said{color:var(--go)}
 [data-qu]{cursor:pointer}
+/* the chat is docked and open (about 420 px): the right column goes under the question */
+body.td-open .qu-wrap{flex-direction:column;overflow-y:auto}
+body.td-open .qu-main{flex:none;overflow:visible}
+body.td-open .qu-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 32px;overflow:visible}

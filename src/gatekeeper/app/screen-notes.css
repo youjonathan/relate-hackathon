@@ -19,3 +19,8 @@
 .nt-empty{align-items:center}
 .split>.nt{flex:1 1 auto;width:auto;max-width:none;min-width:0}
 .split>.asst{width:340px;flex:none}
+/* the chat is docked and open (about 420 px): the assistant panel goes under the document */
+body.td-open .split:has(>.asst){flex-direction:column;overflow-y:auto}
+body.td-open .split>.nt{flex:none;overflow:visible}
+body.td-open .split>.asst{width:auto;flex:none;border-left:0;border-top:1px solid var(--line)}
+body.td-open .split>.asst .asst-b{flex:none;overflow:visible}
