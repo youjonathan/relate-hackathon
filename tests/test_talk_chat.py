@@ -78,7 +78,7 @@ def test_the_feed_for_the_example_has_the_item_in_team_and_the_news_in_you(fullp
     assert [(b["id"], b["label"], b["kind"]) for b in q["buttons"]] == [
         ("helper:agent-priya-claude1", "priya-claude", "reply"), ("helper:agent-theo-codex1", "theo-codex-1", "reply"),
         ("notyet", "Not yet", "reply")]
-    assert q["edit"]["label"] == "Brief for the helper" and q["edit"]["max"] == 2000 and q["edit"]["text"]
+    assert q["edit"] is None and q["note"] == "5 more things wait."   # no brief box before the tap
     assert all(m["from"] == "agent" and m["to"] == "" for m in f["team"]["messages"])
     assert "would pick" not in json.dumps(f) and "pick" not in q["text"].lower()   # the agent names no pick
     news = f["you"]["messages"]
@@ -220,11 +220,11 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda *a, **k: seen.append((a[1:4], k)) or "handout-maya-0123456789abcdef")
     f = feed(fullpage)
     q = by_id(f, "team", ":q")
-    status, body = reply(fullpage, q["id"], "helper:agent-priya-claude1", "Take Texts, please.")
+    status, body = reply(fullpage, q["id"], "helper:agent-priya-claude1")
     assert status == 200, body
     ((part, laptop, why), kw) = seen[0]
     assert part == "choice-maya-texts" and laptop and why == "Chosen in Talk: priya-claude takes “Texts”"
-    assert kw == {"by": "maya", "replaces": None, "brief": "Take Texts, please."}
+    assert kw == {"by": "maya", "replaces": None, "brief": "Please build “Texts”. No one is building it yet."}
     mine = [m for m in body["team"]["messages"] if m["from"] == "me"]
     assert [m["text"] for m in mine] == ["priya-claude"]
     # with the handout in the record the item is gone and the agent says what was done; the brief stays editable
@@ -235,7 +235,8 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
     assert by_id(body, "team", "take:choice-maya-texts:q") is None
     said = by_id(body, "team", "handed:choice-maya-texts")
     assert said["text"] == f"Handed Texts to {laptop}'s laptop, where priya-claude is free."
-    assert said["edit"] == {"label": "Brief for the helper", "text": "Take Texts, please.", "max": 2000}
+    assert said["edit"] == {"label": "Brief for the helper", "text": "Take Texts, please.", "max": 2000, "opener": "Edit the brief"}
+    assert said["note"] == "Brief for the helper: Take Texts, please."   # the brief shows once, as the note
     assert [b["label"] for b in said["buttons"]] == ["Update the brief"]
     seen.clear()
     status, body = reply(fullpage, said["id"], "brief", "A better brief.")
@@ -245,7 +246,7 @@ def test_a_tap_on_who_takes_hands_the_part_to_that_helpers_laptop_and_the_agent_
 def test_a_tap_that_cannot_hand_over_is_one_plain_line_and_changes_nothing(fullpage):
     q = by_id(feed(fullpage), "team", ":q")
     status, body = reply(fullpage, q["id"], "helper:agent-priya-claude1", "x" * 2001)
-    assert status == 422 and body["ok"] is False and "2001 characters" in body["reason"]
+    assert status == 422 and body["ok"] is False and "no words to edit" in body["reason"]   # no brief box before the tap
     status, body = reply(fullpage, q["id"], "helper:agent-priya-claude1")   # no `up` on this copy: today's guard
     assert status in (503, 409) and "\n" not in body["reason"]
     assert by_id(feed(fullpage), "team", ":q") is not None and feed(fullpage)["team"]["messages"][-1]["from"] == "agent"
@@ -339,7 +340,7 @@ def test_the_sentences_follow_what_the_record_says():
 
 
 def test_a_handed_part_is_not_unbuilt_and_the_sig_changes_with_the_set_of_free_helpers_and_the_version():
-    free, other = helper("h1"), helper("h2")
+    free, other = helper("h1", laptop="priya"), helper("h2", laptop="priya")
     held = {"b": {"laptop": "maya", "by": "maya", "why": "w", "at": "t", "brief": "", "handout": "h"}}
     assert take([free], held=held)["part"]["id"] == "a"   # b is handed, so a (30 points) beats c (25)
     assert take([free], held={"b": {**held["b"], "laptop": ""}})["part"]["id"] == "b"      # taken back: unbuilt again
@@ -470,3 +471,94 @@ def test_the_frame_serves_the_chat_and_dock_files_the_page_loads():
     import re
     for name in re.findall(r'(?:src|href)="/app/([^"]+)"', index):
         assert name in pageserver.APP_FILES, name   # every file the page loads is one the server serves
+
+
+# ---- a helper just handed a part is not offered again (the offering rule) ----------------------------------------
+
+def test_a_laptop_holding_a_hand_off_no_helper_has_claimed_yet_is_left_out_of_the_offer_but_stays_free():
+    """The offering rule: "free" is still "its latest claim is its current task". Only when the program offers helpers for
+    "Who takes <part>?" it leaves out a helper whose laptop holds a hand-off that no helper on that laptop has claimed."""
+    on_priya, on_theo = helper("p", laptop="priya"), helper("t", laptop="theo")
+    held = {"b": {"laptop": "priya", "by": "maya", "why": "w", "at": "2026-11-28T12:00:00Z", "brief": "", "handout": "h"}}
+    live = {"a", "b", "c"}
+    assert [f["id"] for f in talkchat.free_helpers([on_priya, on_theo], live)] == ["p", "t"]           # free: unchanged
+    assert [f["id"] for f in talkchat.free_helpers([on_priya, on_theo], live, held)] == ["t"]          # offered: not p
+    assert [f["id"] for f in take([on_priya, on_theo], held=held)["free"]] == ["t"]
+    assert take([on_priya], held=held) is None                                                          # nobody left to offer
+    # claimed on that laptop at or after the hand-off: the rule no longer holds it back
+    claimed = helper("p", laptop="priya", works=[("w", "2026-11-28T12:01:00Z", ["b"])])
+    assert talkchat.unclaimed_laptops([claimed, on_theo], held) == set()
+    early = helper("p", laptop="priya", works=[("w", "2026-11-28T11:00:00Z", ["b"])])                   # claimed before it
+    assert talkchat.unclaimed_laptops([early], held) == {"priya"}
+    other_part = helper("p", laptop="priya", works=[("w", "2026-11-28T12:01:00Z", ["a"])])
+    assert talkchat.unclaimed_laptops([other_part], held) == {"priya"}
+    assert talkchat.unclaimed_laptops([on_priya], {"b": {**held["b"], "laptop": ""}}) == set()          # taken back
+
+
+def test_after_the_tap_priya_claude_is_not_offered_again_for_the_next_part(fullpage, monkeypatch):
+    monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda *a, **k: "handout-maya-0123456789abcdef")
+    laptop = fullpage.get("/api/helpers")[1]["helpers"]
+    laptop = next(h["laptop"] for h in laptop if h["id"] == "agent-priya-claude1")
+    held = {"choice-maya-texts": {"handout": "handout-maya-0123456789abcdef", "laptop": laptop, "by": "maya",
+                                  "why": "Chosen in Talk: priya-claude takes “Texts”", "at": "2026-11-28T12:00:00Z", "brief": "b"}}
+    monkeypatch.setattr(handout, "current", lambda data: held)
+    q = by_id(feed(fullpage), "team", "take:choice-maya-groundwork:q")
+    assert q is not None and "priya-claude" not in q["text"] and "priya-claude" not in [b["label"] for b in q["buttons"]]
+    assert [b["label"] for b in q["buttons"]] == ["theo-codex-1", "Not yet"]
+
+
+# ---- the "Next" step -----------------------------------------------------------------------------------------------
+
+def test_after_a_tap_on_the_opening_item_the_next_one_comes_as_a_next_step_with_go_on_and_later(fullpage, monkeypatch):
+    held = {}
+    def record(root, part, laptop, why, **k):
+        held[part] = {"handout": "handout-maya-0123456789abcdef", "laptop": laptop, "by": "maya", "why": why,
+                      "at": "2026-11-28T12:00:00Z", "brief": k.get("brief") or ""}
+        return "handout-maya-0123456789abcdef"
+    monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", record)
+    monkeypatch.setattr(handout, "current", lambda data: held)
+    q = by_id(feed(fullpage), "team", ":q")
+    status, body = reply(fullpage, q["id"], "helper:agent-priya-claude1")
+    assert status == 200, body
+    step = by_id(body, "team", "take:choice-maya-groundwork:step")
+    assert step is not None and by_id(body, "team", "take:choice-maya-groundwork:q") is None
+    assert step["text"] == ("Next: Groundwork has no builder, and theo-codex-1 is still free. "
+                            "After that, 5 more things wait for the team.")
+    assert [(b["label"], b["kind"]) for b in step["buttons"]] == [("Go on", "reply"), ("Later", "reply")]
+    assert by_id(body, "team", "take:choice-maya-groundwork:happened") is None
+    # "Go on": the item's full question
+    status, body = reply(fullpage, step["id"], "go")
+    assert status == 200, body
+    full = by_id(body, "team", "take:choice-maya-groundwork:q")
+    assert full and full["text"] == "theo-codex-1 is free, since its part was cut. Who takes Groundwork?" and by_id(body, "team", ":step") is None
+    assert [m["text"] for m in body["team"]["messages"] if m["from"] == "me"][-1] == "Go on"
+
+
+def test_later_on_the_next_step_hides_the_item_for_that_person_as_not_yet_does(fullpage, monkeypatch):
+    held = {}
+    monkeypatch.setattr("gatekeeper.talkchatwrites.handout.record", lambda root, part, laptop, why, **k: held.update(
+        {part: {"handout": "handout-maya-0123456789abcdef", "laptop": laptop, "by": "maya", "why": why, "at": "2026-11-28T12:00:00Z",
+                "brief": k.get("brief") or ""}}) or "handout-maya-0123456789abcdef")
+    monkeypatch.setattr(handout, "current", lambda data: held)
+    q = by_id(feed(fullpage), "team", ":q")
+    body = reply(fullpage, q["id"], "helper:agent-priya-claude1")[1]
+    status, body = reply(fullpage, "take:choice-maya-groundwork:step", "later")
+    assert status == 200, body
+    assert not any(m["id"].startswith("take:choice-maya-groundwork") for m in body["team"]["messages"])
+    state = talkchat.read_state(fullpage.copy, "maya")
+    assert "take:choice-maya-groundwork" in state["held"]
+    assert reply(fullpage, "take:choice-maya-groundwork:step", "nope")[0] in (404, 409)
+
+
+def test_the_next_step_words_follow_the_record_when_no_helper_is_free_or_nothing_more_waits():
+    part = talkchat.Item(id="take:p", text="t", buttons=[], subject="Groundwork has no builder, and theo is still free.", after=1)
+    assert talkchat.next_line(part) == "Next: Groundwork has no builder, and theo is still free. After that, 1 more thing waits for the team."
+    queue = talkchat.Item(id="next:k", text="t", buttons=[], subject="Which colour?", after=0)
+    assert talkchat.next_line(queue) == "Next: Which colour?"          # nothing more waits: nothing said about it
+    free = lambda *n: [{"id": x, "name": x, "laptop": "l", "cut": False} for x in n]
+    take_ = {"part": {"id": "g", "title": "Groundwork"}, "n": 1, "m": 5, "p": 15, "total": 100, "free": free("a", "b", "c"), "sig": "s"}
+    inp = talkchat.Inputs(person="maya", turns=[], state=talkchat.empty_state(), found=None, news=None, take=take_, handed=[],
+                          people=["maya"], decided={"count": 0})
+    item = talkchat.take_item(inp)
+    assert item.subject == "Groundwork has no builder, and a, b and c are still free." and item.after == 0
+    assert "brief" not in str(item.edit)

@@ -231,3 +231,28 @@ def test_loading_the_script_changes_nothing_a_person_sees():
     assert loaded["fetched"] == base["fetched"] and loaded["errors"] == []
     probe = {"hash": "", "steps": [{"eval": "Object.keys(App).sort().join()"}]}
     assert set(run_app(probe, CHAT)["steps"][0]["value"].split(",")) - set(run_app(probe)["steps"][0]["value"].split(",")) == {"talkChat"}
+
+
+def test_a_brief_with_an_opener_shows_once_as_the_note_and_opens_its_box_only_from_the_small_button():
+    handed = msg("handed:p", "Handed Texts to priya's laptop, where priya-claude is free.", note="Brief for the helper: Please build “Texts”.",
+                 buttons=[reply_btn("brief", "Update the brief")],
+                 edit={"label": "Brief for the helper", "text": "Please build “Texts”.", "max": 2000, "opener": "Edit the brief"})
+    html, steps, _ = draw(feed(handed), steps=[
+        {"click": {"attrs": {"data-tc-open": "handed:p"}, "tag": "BUTTON"}},
+        {"input": {"attrs": {"data-tc-edit": "handed:p"}, "value": "A better brief."}},
+        tap("handed:p", "brief"), {"eval": "window.__calls"}])
+    assert "Brief for the helper: Please build" in html and "tc-edit" not in html and "Update the brief" not in html
+    assert html.count(">Edit the brief</button>") == 1
+    opened = scr(steps[0])
+    assert "<textarea" in opened and "Update the brief" in opened and "Edit the brief" not in opened
+    assert "Brief for the helper: Please build" not in opened     # the second copy is gone while the box is open
+    assert steps[3]["value"] == [["handed:p", "brief", "A better brief."]]
+
+
+def test_a_next_step_is_a_bubble_with_go_on_and_later_pills():
+    step = msg("take:g:step", "Next: Groundwork has no builder, and theo-codex-1 is still free. After that, 5 more things wait for the team.",
+               buttons=[reply_btn("go", "Go on"), reply_btn("later", "Later")])
+    html, steps, _ = draw(feed(step), steps=[tap("take:g:step", "go"), {"eval": "window.__calls"}])
+    assert "Next: Groundwork has no builder" in html and ">Go on</button>" in html and ">Later</button>" in html
+    assert "tc-edit" not in html
+    assert steps[1]["value"] == [["take:g:step", "go", None]]

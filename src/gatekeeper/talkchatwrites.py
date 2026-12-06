@@ -143,6 +143,7 @@ class TalkChatWrites:
             state = inp.state
             said = self._do(mid, bid, text, found, conv, inp, helpers, held, nstate, state)
             self._keep(mid, btn["label"], conv, found, state, said)
+            self._step_to_next(mid, bid, state)
         return 200, self._answer(self._feed()[0])
 
     # ---- what each button does ----------------------------------------------------------------------
@@ -159,6 +160,8 @@ class TalkChatWrites:
             return None
         if mid.endswith(":ask") and bid == "ask":
             return self._ask_team(mid[:-len(":ask")], inp, state)
+        if mid.endswith(":step") and mid.startswith(("take:", "next:")):
+            return self._step(mid[:-len(":step")], bid, inp, held, nstate, state)
         if mid.startswith("take:") and mid.endswith(":q"):
             return self._take(mid[5:-2], bid, edited, inp, held, state)
         if mid.startswith("handed:") and bid == "brief":
@@ -169,6 +172,32 @@ class TalkChatWrites:
             state["later"] = [*state["later"], mid[5:]][-talkchat.LOCAL_KEPT:]
             return None
         raise WriteError(404, "that message has no such button")
+
+    def _step(self, item_id, bid, inp, held, nstate, state):
+        """The "Next: ..." step: "Go on" shows that item's full question; "Later" hides the item for this person the
+        way "Not yet" does."""
+        if bid == "go":
+            state["step"] = {**state["step"], item_id: "on"}
+            return None
+        if bid != "later":
+            raise WriteError(404, "that message has no such button")
+        if item_id.startswith("take:"):
+            return self._take(item_id[5:], "notyet", None, inp, held, state)
+        return self._next(item_id[5:], "notyet", nstate)
+
+    def _step_to_next(self, mid, bid, state):
+        """After a tap on an item's question, the item that comes next is first offered as a "Next: ..." step (the
+        design's 2d.png), kept per person; "Go on" in `_step` ends it."""
+        if not mid.startswith(("take:", "next:")) or not (mid.endswith(":q") or (mid.endswith(":step") and bid == "later")):
+            return
+        try:
+            after = talkchat.the_item(self._inputs()[0])
+        except WriteError:
+            return
+        if after is None or after.id == mid.rsplit(':', 1)[0] or after.id in state["step"]:
+            return
+        state["step"] = {**state["step"], after.id: "wait"}
+        self._write(state)
 
     def _hand_error(self, e: handout.HandoutError):
         reason = str(e)

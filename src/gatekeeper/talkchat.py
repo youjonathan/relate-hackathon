@@ -70,6 +70,11 @@ DRAFTED = "Drafted: {what}. It waits in New change until a person confirms it."
 MORE_WAIT = "{n} more thing{s} wait{es}."          # stand-in
 AND_MORE = "and {n} more"                          # the design's own words for the news's rest
 UPDATE_BRIEF = "Update the brief"                  # stand-in
+EDIT_BRIEF = "Edit the brief"                      # stand-in
+GO_ON = "Go on"                                    # the design's own words (2d.png)
+NEXT = "Next: {subject}"
+NEXT_FREE = " {names} {is_are} still free."
+NEXT_AFTER = " After that, {n} more thing{s} {wait} for the team."
 SEE_LOG = "See the choice log"
 NO_KEY = ("Talk is not connected yet. To connect it, start this page with your own Anthropic key in ANTHROPIC_API_KEY. "
           "Until then you can read what the team has asked, but you cannot ask.")
@@ -98,6 +103,8 @@ class Item:
     for_people: list = field(default_factory=list)
     edit: dict | None = None
     rests_on: list = field(default_factory=list)
+    subject: str = ""                # what "Next: ..." says about this item
+    after: int = 0                   # how many more things wait after it
 
 
 @dataclass
@@ -173,7 +180,7 @@ def button(id_, label, kind="reply", href="") -> dict:
 # ---- the person's own state ----------------------------------------------------------------------
 
 def empty_state() -> dict:
-    return {"read": {c: [] for c in CONVERSATIONS}, "held": {}, "later": [], "replies": [], "said": [], "asked": []}
+    return {"read": {c: [] for c in CONVERSATIONS}, "held": {}, "step": {}, "later": [], "replies": [], "said": [], "asked": []}
 
 
 def _state_path(root, person: str) -> Path:
@@ -197,6 +204,9 @@ def read_state(root, person: str | None) -> dict:
                 state["read"][c] = [i for i in ids if isinstance(i, str)][-READ_KEPT:]
     if isinstance(found.get("held"), dict):
         state["held"] = {k: v for k, v in found["held"].items() if isinstance(k, str) and isinstance(v, str)}
+    if isinstance(found.get("step"), dict):
+        state["step"] = {k: v for k, v in list(found["step"].items())[-LOCAL_KEPT:]
+                         if isinstance(k, str) and v in ("wait", "on")}
     for name in ("later", "asked"):
         if isinstance(found.get(name), list):
             state[name] = [i for i in found[name] if isinstance(i, str)][-LOCAL_KEPT:]
@@ -374,14 +384,38 @@ def current_tasks(helpers: list, live: set) -> dict:
     return out
 
 
-def free_helpers(helpers: list, live: set) -> list:
+def unclaimed_laptops(helpers: list, handouts: dict) -> set:
+    """The laptops that hold a hand-off no helper on that laptop has claimed yet: a Handout in force that names the
+    laptop, and no helper of that laptop with a claim, made at or after the hand-off, that serves the part."""
+    out = set()
+    for part, h in (handouts or {}).items():
+        laptop = h.get("laptop")
+        if not laptop:
+            continue
+        claimed = any(
+            x.get("laptop") == laptop and x.get("tool") not in sorting.NON_HELPER_TOOLS
+            and any(part in [c["id"] for c in w.get("choices") or []] and (w.get("at") or "") >= (h.get("at") or "")
+                    for w in x.get("works") or [])
+            for x in helpers)
+        if not claimed:
+            out.add(laptop)
+    return out
+
+
+def free_helpers(helpers: list, live: set, handouts: dict | None = None) -> list:
     """The helpers that are free, in the record's own order, each `{"id", "name", "laptop", "cut"}`: one with no
     claim, or whose latest claim serves parts that are none of them in the current version (`cut` true). A claim
-    that serves no part at all is still a task, so its helper is not free."""
+    that serves no part at all is still a task, so its helper is not free.
+
+    Free keeps that one meaning. Separately, when the program OFFERS helpers for "Who takes <part>?", it leaves out
+    any helper whose laptop holds a hand-off that no helper on that laptop has claimed yet (`unclaimed_laptops`):
+    that laptop has been given work and its helper has not started it, so it is not offered a second part. This
+    rule is applied only where `handouts` is given."""
     tasks = current_tasks(helpers, live)
+    waiting = unclaimed_laptops(helpers, handouts or {})
     out = []
     for h in helpers:
-        if h.get("tool") in sorting.NON_HELPER_TOOLS:
+        if h.get("tool") in sorting.NON_HELPER_TOOLS or (h.get("laptop") or "") in waiting:
             continue
         t = tasks.get(h["id"])
         if t is None or (t["parts"] and not t["live"]):
@@ -399,7 +433,7 @@ def take_part(helpers: list, event: dict | None, handouts: dict, versions: list)
         return None
     parts = list(event.get("parts") or [])
     live = {p["id"] for p in parts}
-    free = free_helpers(helpers, live)
+    free = free_helpers(helpers, live, handouts)
     if not free:
         return None
     served = {p for t in current_tasks(helpers, live).values() for p in t["parts"]}
@@ -444,9 +478,12 @@ def take_item(inp: Inputs) -> Item | None:
         more = inp.found["more"] + (1 if inp.found["item"] else 0)
     note = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
     buttons = [button("helper:" + f["id"], f["name"]) for f in take["free"]] + [button("notyet", NOT_YET)]
+    names = [f["name"] for f in take["free"]]
+    subject = (f"{title} has no builder, and" + NEXT_FREE.format(names=join_names(names), is_are="is" if len(names) == 1 else "are")).strip()
+    # no brief box before the tap: the brief shows once, in the agent's "Handed ..." message
     return Item(id="take:" + take["part"]["id"], text=free_sentence(take["free"]) + " " + TAKE_QUESTION.format(part=title),
                 buttons=buttons, note=note, happened=TAKE_ANSWERS.format(part=title, n=take["n"], m=take["m"], p=take["p"], total=take["total"]),
-                edit={"label": BRIEF_LABEL, "text": TAKE_BRIEF.format(part=title), "max": BRIEF_MAX})
+                subject=subject, after=more)
 
 
 def queue_item(inp: Inputs) -> Item | None:
@@ -466,7 +503,8 @@ def queue_item(inp: Inputs) -> Item | None:
     tail = MORE_WAIT.format(n=more, s="" if more == 1 else "s", es="s" if more == 1 else "") if more else ""
     note = " ".join(x for x in ((why if not why or why[-1] in ".?!" else why + "."), tail) if x)
     return Item(id="next:" + item["key"], text=CALL + str(item.get("title") or ""), buttons=buttons, note=note,
-                happened=plain_times(found.get("happened") or ""), for_people=found.get("for") or [])
+                happened=plain_times(found.get("happened") or ""), for_people=found.get("for") or [],
+                subject=str(item.get("title") or "") + ".", after=more)
 
 
 ITEM_BUILDERS = (take_item, queue_item)
@@ -478,6 +516,14 @@ def the_item(inp: Inputs) -> Item | None:
         if found is not None:
             return found
     return None
+
+
+def next_line(item: Item) -> str:
+    """The agent's "Next: ..." step, in the record's own words: what the next item is about, who is still free when
+    it is a part no one builds, and how many more things wait after it (nothing said when none do)."""
+    n = item.after
+    tail = NEXT_AFTER.format(n=n, s="" if n == 1 else "s", wait="waits" if n == 1 else "wait") if n else ""
+    return NEXT.format(subject=item.subject) + tail
 
 
 def handed_messages(handed: list) -> list:
@@ -562,7 +608,8 @@ def build(inp: Inputs) -> dict:
         mine, brief = m.pop("_by") == person, m.pop("_brief")
         if mine:
             m["buttons"] = [button("brief", UPDATE_BRIEF)]
-            m["edit"] = {"label": BRIEF_LABEL, "text": brief, "max": BRIEF_MAX}
+            # the brief shows once, as the grey note; the box opens only from the small button
+            m["edit"] = {"label": BRIEF_LABEL, "text": brief, "max": BRIEF_MAX, "opener": EDIT_BRIEF}
         convs["team"].append(m)
     convs["you"] += news_messages(inp.news, inp.state["later"])
     item = the_item(inp)
@@ -570,10 +617,14 @@ def build(inp: Inputs) -> dict:
         conv = conversation_of(item.for_people, person)
         if conv is not None:
             to = to_label(item.for_people) if conv == "team" else ""
-            if item.happened:
-                convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
-            convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
-                                   edit=item.edit))
+            if inp.state["step"].get(item.id) == "wait" and item.subject:
+                convs[conv].append(msg(item.id + ":step", "agent", next_line(item), "", to=to,
+                                       buttons=[button("go", GO_ON), button("later", LATER)]))
+            else:
+                if item.happened:
+                    convs[conv].append(msg(item.id + ":happened", "agent", item.happened, "", to=to))
+                convs[conv].append(msg(item.id + ":q", "agent", item.text, "", to=to, note=item.note, buttons=item.buttons,
+                                       edit=item.edit))
     out = {"person": person}
     names = [who(n) for n in inp.people]
     for c in CONVERSATIONS:
