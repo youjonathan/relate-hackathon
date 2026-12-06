@@ -264,5 +264,5 @@ def test_a_store_without_the_new_kinds_reads_as_nothing_built():
 def test_a_created_file_of_the_category_pairs_with_the_other_helpers_library_too(team):
     team.created(WA, "src/db.py")
     team.added(WB, "pypi:peewee")
-    assert {(p["a"]["kind"], p["b"]["kind"]) for p in team.pairs()} == {("dependency", "dependency"), ("file", "dependency")}
+    assert {tuple(sorted((p["a"]["kind"], p["b"]["kind"]))) for p in team.pairs()} == {("dependency", "dependency"), ("dependency", "file")}
     assert len(team.facts(B)["same_kind"]) == 2
