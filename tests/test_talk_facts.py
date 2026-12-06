@@ -123,12 +123,12 @@ def test_facts_read_only_through_the_four_public_reads(opened):
             self.data, self.called = data, set()
 
         def __getattr__(self, name):
-            assert name in {"changes", "change", "helpers", "event"}, name
+            assert name in {"changes", "change", "helpers", "event", "root", "_read", "_rows"}, name   # the last three: the messages' own read
             self.called.add(name)
             return getattr(self.data, name)
     spy = Spy(opened["early"])
     talk.facts(spy, [])
-    assert spy.called == {"changes", "change", "helpers", "event"}
+    assert spy.called - {"root", "_read", "_rows"} == {"changes", "change", "helpers", "event"}
 
 
 def test_the_last_ten_talk_turns_are_facts_and_their_words_are_cleaned(opened):

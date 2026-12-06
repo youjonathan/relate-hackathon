@@ -675,9 +675,23 @@ def test_a_drafted_change_is_for_everyone_a_handout_offer_for_the_asker_and_that
     page = Live(world.laptop)
     try:
         assert page.server.talk._people_of("laptop") == [MAYA] and page.server.talk._people_of("cloud") == []
+        data = PageData(world.laptop)   # this copy's plan has no line that names the part, so the stand-in is told what to answer
+        try:
+            state = talk.state_for(data)
+        finally:
+            data.close()
+        gone = next(p for p in state["parts"] if p["name"] == "Shift tables")
+        standin.reply = {"answered": True, "sentences": [{"text": "Shift tables would be dropped.", "facts": ["f1"]}],
+                         "wants_change": True,
+                         "change": {"fits": True, "why_not": "", "sentence": "Drop Shift tables.", "reason": "A person asked.",
+                                    "product": state["product"] or "A product.", "new_parts": [],
+                                    "parts": [{"part": p["id"], "keep": p["id"] != gone["id"],
+                                               "drop_reason": "" if p["id"] != gone["id"] else "A person asked.", "quote": ""}
+                                              for p in state["parts"] if p["under"] is None]}}
         drop = page.ask("Drop Shift tables")
+        standin.reply = None
         assert drop["draft"] is not None, drop
-        assert drop["shared"] is True and drop["for"] == []
+        assert drop["shared"] is True and drop["for"] == [], drop["shared_reason"]
         hand = page.ask(HAND)
         assert hand["offer"]["laptop"] == "laptop" and hand["shared"] is True and hand["for"] == [MAYA]
         rows = [(r["turn"], r["name"]) for r in turn_rows(world.laptop, FOR_ROWS)]

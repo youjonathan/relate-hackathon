@@ -155,7 +155,7 @@ def test_a_plain_answer_comes_back_cleaned_and_a_change_is_kept():
 
 def test_answered_false_drops_the_sentences_and_any_change():
     out = talk.validate_answer(answer(answered=False, wants=True), FACTS, STATE, PASTED)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
 
 
 def test_wants_change_false_ignores_the_change():
@@ -280,7 +280,7 @@ def test_the_schema_has_handout_only_with_offers_and_only_when_there_is_a_versio
 
 def test_the_system_prompt_says_when_to_offer_a_handout_in_a_few_plain_sentences():
     s = talk.TALK["system"]
-    tail = s.split("When the person asks to hand a part to a laptop\n")[1].split("\n\nAnswer only in the requested shape.")[0]
+    tail = s.split("When the person asks to hand a part to a laptop\n")[1].split("\n\nWhen the person asks to tell")[0]
     assert "Only when the person asks for a part to go to a laptop, or to be taken back" in tail
     assert "never choose a laptop yourself" in tail and "nothing is handed over until a person clicks" in tail
     assert tail.count(". ") + 1 <= 2 and "signed" not in tail
@@ -519,7 +519,7 @@ def test_drop_a_part_of_the_current_plan_at_eleven_oh_five(plans, standin):
 
 def test_a_question_the_plan_cannot_answer_is_answered_false(plans, standin):
     _, checked, turn = run(plans["v2"], "What will the weather be on Sunday?")
-    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
+    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
     assert turn["answered"] is False and turn["rests_on"] == [] and standin.calls == 1
 
 
@@ -605,7 +605,7 @@ def test_a_good_plan_is_kept_with_a_quote_only_when_its_words_are_in_the_questio
 def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
     assert talk.validate_answer(answer(state=None), FACTS, None, CHAT)["plan"] is None
     out = talk.validate_answer(answer(answered=False, wants=True, state=None), FACTS, None, CHAT)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "message": None, "draft_problem": ""}
 
 
 @pytest.mark.parametrize("name,plan,words", [

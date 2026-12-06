@@ -397,7 +397,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     wish = "wants_plan" if first else "wants_change"
     want = {"answered", "sentences", wish} | ({"plan"} if first else {"change"} if state is not None else set())
     if isinstance(raw, dict) and offers is not None and not first:
-        want |= {k for k in ("handout", "message") if k in raw}
+        want |= {k for k, held in (("handout", "parts"), ("message", "agents")) if k in raw and held in offers}
     if not isinstance(raw, dict) or set(raw) != want:
         raise _bad("it does not have the fields of an answer")
     if not isinstance(raw["answered"], bool) or not isinstance(raw[wish], bool):
