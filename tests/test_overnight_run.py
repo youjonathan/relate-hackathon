@@ -1013,3 +1013,24 @@ def test_a_codex_helper_that_changes_its_git_file_is_stopped_with_a_card_and_not
         assert merges_of(kitchen.repo, kitchen.data()["integration_branch"]) == []
     finally:
         standin.stop()
+
+
+def test_codex_only_is_refused_with_a_percent_cap(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)
+    refused(kitchen, capsys, kitchen.argv("--codex-only", "--codex-cmd", sys.executable, claude_cmd=False, cap="80%"),
+            "a percent cap reads the week of the Claude subscription, and no Claude helper runs under a stored token "
+            "tonight; give helper-hours such as 6")
+
+
+def test_codex_only_needs_no_claude_and_the_first_helper_is_codex(kitchen, capsys, monkeypatch):
+    monkeypatch.setattr(claude, "preflight", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Claude was checked")))
+    monkeypatch.setattr(claude, "helper_env", lambda *a, **k: (_ for _ in ()).throw(AssertionError("a Claude token was read")))
+    monkeypatch.setattr(codex, "verify_hooks", lambda kit, worktree: (False, "no hooks in this test"))
+    code = foreground(kitchen, "--codex-only", "--codex-cmd", sys.executable, claude_cmd=False, minutes=1)
+    text = say(capsys)
+    assert code == 0, text
+    settings = kitchen.data()["settings"]
+    assert settings["claude"] is False and settings["codex"] is True
+    records = kitchen.records()
+    assert records and all(r["program"] == "codex" for r in records)
+    assert records[0]["program"] == "codex"
