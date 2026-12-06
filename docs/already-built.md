@@ -72,7 +72,7 @@ A file another helper created is told when (a) that helper's work serves a part 
 | Category | A helper hears | A person reads | Libraries (pypi, npm) | File words |
 | --- | --- | --- | --- | --- |
 | `database` | a database library | the database | sqlalchemy, sqlmodel, peewee, pony, tortoise-orm, psycopg, psycopg2, asyncpg, pymongo, motor, redis, duckdb, supabase, neo4j and more; pg, mysql2, better-sqlite3, mongoose, prisma, drizzle-orm, typeorm, sequelize, knex, kysely and more | db, database, schema, migrations |
-| `sign-in` | a sign-in library | sign-in | authlib, flask-login, django-allauth, fastapi-users, msal and more; next-auth, passport, `passport-*`, `@clerk/*`, `@auth0/*`, lucia, better-auth and more | auth, login, signin, signup, oauth, authentication |
+| `sign-in` | a sign-in library | sign-in | authlib, flask-login, django-allauth, fastapi-users, msal and more; next-auth, passport, `passport-*`, `@clerk/*`, `@auth0/*`, lucia, better-auth and more | auth, login, signin, oauth, authentication |
 | `web framework` | a web framework | the web server | flask, fastapi, django, starlette, sanic, tornado and more; express, koa, fastify, hono, `@nestjs/core` | none |
 | `http client` | an HTTP client | calling other services | requests, httpx, aiohttp; axios, got, node-fetch, ky, superagent, undici | none |
 | `charts` | a chart library | charts | matplotlib, plotly, altair, bokeh; recharts, chart.js, d3, echarts, `@nivo/*` and more | none |

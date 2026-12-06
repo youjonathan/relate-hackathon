@@ -143,7 +143,7 @@ def _things(team: Team) -> list[dict]:
                 cat, name = alreadybuilt.category_of_dependency(r["name"]), bare
             else:
                 manager, name = "", r["name"]
-                cat = alreadybuilt.category_of_file(r["name"])
+                cat = alreadybuilt.category_of_file(r["name"], folder=False)
             out.append({"kind": kind, "thing": r["thing"], "name": name, "manager": manager, "category": cat,
                         "work": r["work"], "at": _at(team, r["work"])})
     return out

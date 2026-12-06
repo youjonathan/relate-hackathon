@@ -426,3 +426,18 @@ def test_in_a_real_store_a_second_session_of_the_same_person_on_the_same_part_is
     assert [x["agent"] for x in f["same_file"]] == [B]   # only B, who has no person, also changed src/app.py
     assert team.facts(A)["dependencies"] == [] and team.pairs() == []
     assert {x["agent"] for x in team.facts(B)["dependencies"]} == {A, "agent-laptop-e"}
+
+
+@pytest.mark.parametrize("x, y", [("src/db/reminders.py", "src/db/shifts.py"), ("src/auth/login.py", "src/auth/signup.py"),
+                                  ("migrations/001_reminders.sql", "migrations/002_shifts.sql")])
+def test_two_files_in_one_folder_or_with_no_word_of_their_own_are_no_pair(x, y):
+    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], created=[("w1", x), ("w2", y)])
+    assert builtstate.same_kind(conn) == [] and builtstate.facts_for(conn, "a1")["same_kind"] == []
+
+
+def test_files_named_for_one_thing_pair_and_a_file_in_a_category_folder_is_still_told_as_shared():
+    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], created=[("w1", "src/auth.py"), ("w2", "app/login.tsx")])
+    assert len(builtstate.same_kind(conn)) == 1
+    conn = fake([("a1", "maya", "w1", "p1"), ("a2", "theo", "w2", "p2")], created=[("w2", "src/db/reminders.py")])
+    [shared] = builtstate.facts_for(conn, "a1")["files"]
+    assert shared["path"] == "src/db/reminders.py" and shared["why"] == "category"

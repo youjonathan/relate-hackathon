@@ -421,8 +421,6 @@ class AlwaysOn:
         notes = research.may_note(self.gk.copy.kinds, slip)
 
         def read(conn, last):
-            if request.get("facts") is False:
-                return {"ok": True, "last_change": last, "record": record}
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)

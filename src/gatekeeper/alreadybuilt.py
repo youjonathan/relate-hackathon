@@ -261,7 +261,7 @@ CATEGORIES = {
                  "pypi:fastapi-users", "pypi:oauthlib", "pypi:requests-oauthlib", "pypi:msal",
                  "npm:next-auth", "npm:@auth/core", "npm:passport", "npm:passport-*", "npm:@clerk/*",
                  "npm:@auth0/*", "npm:lucia", "npm:better-auth", "npm:supertokens-*", "npm:@kinde-oss/*"),
-        "files": ("auth", "login", "signin", "signup", "oauth", "authentication")},
+        "files": ("auth", "login", "signin", "oauth", "authentication")},
     "web framework": {
         "helper": "a web framework", "plural": "web frameworks", "person": "the web server",
         "deps": ("pypi:flask", "pypi:fastapi", "pypi:django", "pypi:starlette", "pypi:quart", "pypi:sanic",
@@ -309,12 +309,13 @@ def _stem_and_parent(path) -> tuple[str, str]:
     return _squash(stem), _squash(parts[-2]) if len(parts) > 1 else ""
 
 
-def category_of_file(path) -> str | None:
-    """The category of a file: its name without the extension, or its parent folder's name, is one of
-    the category's file words (lower case, with `-`, `_`, `.` and spaces removed)."""
+def category_of_file(path, folder: bool = True) -> str | None:
+    """The category of a file: its name without the extension, or (with `folder`) its parent folder's
+    name, is one of the category's file words (lower case, with `-`, `_`, `.` and spaces removed).
+    Pairing two helpers' files asks with `folder` false: only the file's own name says what it is."""
     stem, parent = _stem_and_parent(path)
     for word, cat in _FILE_WORDS:
-        if word in (stem, parent):
+        if word in (stem, parent if folder else stem):
             return cat
     return None
 
@@ -456,10 +457,11 @@ _LINES = {"same_kind": _same_kind_line, "same_file": _same_file_line,
 
 
 def _covered_keys(fact: dict) -> list[str]:
-    """The keys of the `dependencies` and `files` facts about the things on a same-kind entry's other side."""
+    """The keys of the `dependencies` and `files` facts about the things a same-kind line names on the
+    other side (at most `NAMES_SHOWN`); the others are said in lines of their own."""
     theirs = fact.get("theirs") or {}
     out = []
-    for t in theirs.get("things") or []:
+    for t in (theirs.get("things") or [])[:NAMES_SHOWN]:
         if _thing_is_file(t):
             out.append(f"new:{t.get('thing')}")
         else:
@@ -483,7 +485,9 @@ def block(facts, told, max_lines: int = 4) -> tuple[str | None, list[str]]:
                 continue
             seen.add(key)
             fresh.append((name, fact))
-            if name == "same_kind":  # the other side's things are said in this line: no line of their own
+            # the things this line names are said in it: no line of their own (a pair that only lands
+            # in "And N more" names nothing, so it covers nothing)
+            if name == "same_kind" and len(fresh) <= max_lines:
                 for key in _covered_keys(fact):
                     if key not in seen:
                         seen.add(key)
@@ -732,9 +736,10 @@ def record(run) -> None:
         if not work:
             return
         rels = run.changed_paths()
-        waiting = run.st.data.setdefault("built_pending", {})
-        pending = waiting.get(work["id"]) or []
-        if not rels and not pending:
+        waiting = run.st.data.get("built_pending")
+        if not isinstance(waiting, dict):
+            waiting = {}
+        if not rels and not any(waiting.values()):
             return
         try:
             _ask(run, facts=run.mode != "record")  # learns whether this copy and slip allow it
@@ -752,31 +757,36 @@ def record(run) -> None:
                 if flag is not False:
                     todo += [f"added:{name}" for name in found]
         if flag is None:  # not known yet: keep what was found
+            pending = waiting.get(work["id"]) or []
             for mark in todo:
                 if mark not in pending and len(pending) < PENDING_MAX:
                     pending.append(mark)
             if pending:
                 waiting[work["id"]] = pending
+                run.st.data["built_pending"] = waiting
             return
         if flag is False:
-            waiting.pop(work["id"], None)
+            run.st.data.pop("built_pending", None)
             return
-        done = run.st.data.setdefault("built_done", {}).setdefault(work["id"], [])
-        marks = list(dict.fromkeys(pending + todo))
-        waiting[work["id"]] = marks  # kept until all are taken in, should the answer be lost part way
-        for mark in marks:
-            if mark in done:
-                continue
-            what, value = mark.split(":", 1)
-            if what == "created":
-                link = hooks.add_link(run.gate, "CREATED", work["id"], hooks.named_id(run.copy, "File", value))
-            else:
-                run.gate.submit({"action": "add_if_absent", "kind": "Dependency", "fields": {"name": value}})
-                link = hooks.add_link(run.gate, "ADDED", work["id"], dependency_id(value))
-            if run.gate.down or hooks.settled(link):  # down: both are noted and taken in later
-                done.append(mark)
-                run.built_asked = None  # the graph changed: what `hear` reads next must show it
-        waiting.pop(work["id"], None)
+        # every Work's waiting marks are recorded under that Work's own id, this call's under the current one
+        marks_of = {w: list(m) for w, m in waiting.items() if isinstance(m, list) and m}
+        marks_of[work["id"]] = list(dict.fromkeys(marks_of.get(work["id"], []) + todo))
+        run.st.data["built_pending"] = {w: m for w, m in marks_of.items() if m}  # kept until all are taken in
+        for wid, marks in marks_of.items():
+            done = run.st.data.setdefault("built_done", {}).setdefault(wid, [])
+            for mark in marks:
+                if mark in done:
+                    continue
+                what, value = mark.split(":", 1)
+                if what == "created":
+                    link = hooks.add_link(run.gate, "CREATED", wid, hooks.named_id(run.copy, "File", value))
+                else:
+                    run.gate.submit({"action": "add_if_absent", "kind": "Dependency", "fields": {"name": value}})
+                    link = hooks.add_link(run.gate, "ADDED", wid, dependency_id(value))
+                if run.gate.down or hooks.settled(link):  # down: both are noted and taken in later
+                    done.append(mark)
+                    run.built_asked = None  # the graph changed: what `hear` reads next must show it
+        run.st.data.pop("built_pending", None)
     except hooks.Abandon:
         return
     except Exception as e:  # a failing record never stops the helper's call
