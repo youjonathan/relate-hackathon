@@ -4,6 +4,7 @@ import json
 import re
 
 from test_pageserver import run_app
+from test_screen_new import APP
 from test_screen_product import SCREEN, answers_after, text
 from test_screen_suggested import ROUTE as SUG_ROUTE, SUG_URL, run_new, saved
 
@@ -224,7 +225,7 @@ def test_a_turn_kept_on_this_laptop_only_says_so_with_its_reason():
 
 def test_the_box_has_its_words_and_the_line_says_where_what_you_ask_goes():
     s = go(talk(turn()))["screen"]
-    assert 'placeholder="Ask about the plan, or ask for a change"' in s and 'maxlength="1000"' in s
+    assert 'placeholder="Ask about the plan, or ask for a change"' in s and 'maxlength="20000"' in s
     assert "What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude on this laptop’s own key." in text(s)
 
 
@@ -261,7 +262,7 @@ def refused(tmp_path, status, body):
 
 def test_a_refusal_is_shown_in_plain_words(tmp_path):
     assert "The question is empty." in refused(tmp_path, 422, {"ok": False, "reason": "The question is empty."})
-    assert "That cannot be asked. It must have words, and be at most 1000 characters." in refused(tmp_path, 422, {})
+    assert "That cannot be asked. It must have words, and be at most 20000 characters." in refused(tmp_path, 422, {})
     assert "Talk is not connected: this page has no Anthropic key, or no person set." in refused(tmp_path, 503, {})
     assert "no assistant is connected: this page server has no ANTHROPIC_API_KEY" in refused(
         tmp_path, 503, {"reason": "no assistant is connected: this page server has no ANTHROPIC_API_KEY"})
@@ -304,3 +305,62 @@ def test_a_notes_suggestions_heading_is_unchanged():
     right = run_new(saved("ready"))["screen"].split('<div class="np-r nw-r">')[1]
     assert "Written from what you pasted. It can be wrong: check each line." in right
     assert 'data-nw="sg-edit">Edit what I pasted' in right and "Back to Talk" not in right and "Written from what you asked" not in right
+
+
+# ---- a team with no plan yet: the box drafts the first plan ----
+FIRST = "suggestion-20261206-ab12cd34"
+QUIET_FIRST = ("Tell it what you are building, in your own words or by pasting your team’s chat, and it drafts your first plan. "
+               "A person confirms it in New change.")
+HINT_FIRST = "What are you building? Your own words, or your team’s chat pasted"
+
+
+def test_with_a_plan_or_an_older_server_the_words_are_the_ordinary_ones():
+    for has_plan in ({}, {"has_plan": True}):
+        s = go(talk(turn(), **has_plan))["screen"]
+        assert 'placeholder="Ask about the plan, or ask for a change"' in s and QUIET_FIRST not in text(s) and HINT_FIRST not in s
+        assert "It answers only from what is in the plan" in text(s)
+
+
+def test_with_no_plan_the_quiet_line_and_the_placeholder_say_to_tell_it_what_you_are_building():
+    s = go(talk(has_plan=False))["screen"]
+    assert QUIET_FIRST in text(s) and "It answers only from what is in the plan" not in text(s)
+    assert 'placeholder="%s"' % HINT_FIRST in s and 'maxlength="20000"' in s
+    assert "Talk to All-Nighter" in text(s) and "Nobody has asked anything yet." in text(s)
+    assert 'data-tk="ask"' in s and "go to Anthropic’s Claude on this laptop’s own key." in text(s)
+
+
+def test_the_box_takes_a_pasted_chat_of_twenty_thousand_characters_and_posts_it_trimmed():
+    chat = "Maya: we are building a volunteer app\n" * 500
+    assert len(chat) < 20000
+    out = go(talk(has_plan=False), steps=[type_("  " + chat + " "), click("ask")], extra={"/api/talk": {"$status": 202, "$body": {"id": TID2}}})
+    assert posts(out) == [("/api/talk", {"asked": chat.strip()})]
+
+
+def test_the_box_grows_with_its_words_up_to_a_height_and_never_beyond_the_screen():
+    css = (APP / "screen-talk.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.tk-in\{[^}]*\}", css, re.S).group(0)
+    assert "field-sizing:content" in rule and re.search(r"max-height:min\(40vh,\s*320px\)", rule) and "overflow-y:auto" in rule
+
+
+def test_a_first_plan_drafted_on_this_laptop_opens_in_new_change_as_a_plan_and_a_change_still_as_a_change():
+    t = turn(version="", drafted="Shift Match: volunteers take shifts in an app", draft={"id": FIRST, "status": "ready", "first": True})
+    s = go(talk(t, has_plan=False))["screen"]
+    assert "Drafted first plan" in text(s) and "Shift Match: volunteers take shifts in an app" in text(s)
+    assert "Nothing changes until someone confirms it." in text(s) and "Open in New change" in text(s)
+    assert 'data-go="#/new/plan/%s"' % FIRST in s and "#/new/suggested" not in s
+    c = turn(drafted="Drop Calendar view", draft={"id": "suggestion-1", "status": "ready", "first": False})
+    s = go(talk(c))["screen"]
+    assert 'data-go="#/new/suggested/suggestion-1"' in s and "#/new/plan" not in s and "Drafted change" in text(s)
+
+
+def test_a_first_plan_on_another_laptop_is_only_told_about():
+    t = turn(id=TID2, by="priya", mine=False, version="", drafted="Shift Match: volunteers take shifts in an app", draft=None)
+    s = go(talk(t, has_plan=False))["screen"]
+    assert "Priya was given a drafted first plan: “Shift Match: volunteers take shifts in an app”" in text(s)
+    assert "Open in New change" not in s and "#/new/" not in s
+
+
+def test_no_word_signed_is_on_the_first_plan_words():
+    t = turn(version="", drafted="Shift Match", draft={"id": FIRST, "status": "ready", "first": True})
+    s = go(talk(t, has_plan=False))["screen"]
+    assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(s), re.I), text(s)

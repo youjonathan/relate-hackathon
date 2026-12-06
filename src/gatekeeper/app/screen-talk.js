@@ -3,7 +3,8 @@
 // every 1.5 s for a turn still being written, and writes only POST /api/talk. Each sentence of an answer carries
 // numbered marks for the lines of the plan it rests on; pressing a sentence or a mark shows those lines word for word
 // in the right column, each with a link to the screen that shows it. A drafted change is opened in New change
-// (#/new/suggested/<id>); nothing here makes a change. Every text from the server is set as text, never as markup.
+// (#/new/suggested/<id>), a drafted first plan, when the team has no plan yet, in New change too (#/new/plan/<id>);
+// nothing here makes a change. Every text from the server is set as text, never as markup.
 // A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -13,8 +14,12 @@
 
   var TURN_EVERY_MS = 1500;   // a turn being written is asked for again this often
   var LIST_EVERY_MS = 5000;   // the whole conversation is read again this often (the team's other questions)
-  var ASK_MAX = 1000;         // the longest question the server takes
+  var ASK_MAX = 20000;        // the longest question the server takes (room for a pasted chat)
   var BOX_HINT = 'Ask about the plan, or ask for a change';
+  var BOX_HINT_FIRST = 'What are you building? Your own words, or your team’s chat pasted';
+  var QUIET = 'Ask about the plan, or ask for a change. It answers only from what is in the plan, and a drafted change waits for someone to confirm it.';
+  var QUIET_FIRST = 'Tell it what you are building, in your own words or by pasting your team’s chat, and it drafts your first plan. A person confirms it in New change.';
+  var GROW_MAX = 320;         // the box grows with its words up to this many pixels, then scrolls
   var SENT = 'What you ask, and the plan’s lines (names of people and helpers included), go to Anthropic’s Claude on this laptop’s own key.';
   var NO_KEY = 'Talk is not connected yet. To connect it, start this page with your own Anthropic key in ANTHROPIC_API_KEY. ' +
     'Until then you can read what the team has asked, but you cannot ask.';
@@ -40,7 +45,13 @@
     for (var i = 0; i < t.length; i++) if (t[i].id === id) return t[i];
     return null;
   }
+  function hasPlan() { return !(S && S.ans && S.ans.has_plan === false); }   // an older server says nothing: there is a plan
   function connected() { return !!(S && S.ans && S.ans.source === 'key'); }
+  function grow(box) {   // browsers without field-sizing: the box takes the height of its words, up to GROW_MAX
+    if (!box || !box.style || typeof CSS !== 'undefined' && CSS.supports && CSS.supports('field-sizing', 'content')) return;
+    box.style.height = 'auto';
+    box.style.height = Math.min(box.scrollHeight || 0, GROW_MAX) + 'px';
+  }
   function askOff() { return S.busy || asked.trim() === ''; }
 
   // ---- where a cited line is shown ----
@@ -70,14 +81,18 @@
     return '<span class="tk-sn"><span class="tk-s' + (on ? ' on' : '') + '" data-tk="sentence" data-turn="' + esc(t.id) + '" data-i="' + i + '">' +
       esc(s.text) + '</span>' + marksHtml(t, s) + '</span>';
   }
+  function isFirstPlan(t) {   // a drafted first plan: the asking laptop's draft says so, other laptops know it from the turn having no version
+    return t.draft && typeof t.draft.first === 'boolean' ? t.draft.first : !t.version;
+  }
   function draftHtml(t) {
     if (!t.drafted) return '';
+    var first = isFirstPlan(t), what = first ? 'first plan' : 'change';
     if (t.draft && t.draft.id && t.mine) {
-      return '<div class="tk-draft"><div class="tk-dh t3">Drafted change</div><div>' + esc(t.drafted) + '</div>' +
+      return '<div class="tk-draft"><div class="tk-dh t3">Drafted ' + what + '</div><div>' + esc(t.drafted) + '</div>' +
         '<div class="note">Nothing changes until someone confirms it.</div>' +
-        '<div><span class="btn sm" data-go="#/new/suggested/' + enc(t.draft.id) + '">Open in New change</span></div></div>';
+        '<div><span class="btn sm" data-go="#/new/' + (first ? 'plan' : 'suggested') + '/' + enc(t.draft.id) + '">Open in New change</span></div></div>';
     }
-    return '<div class="tk-draft t2">' + esc(U.personName(t.by)) + ' was given a drafted change: “' + esc(t.drafted) + '”</div>';
+    return '<div class="tk-draft t2">' + esc(U.personName(t.by)) + ' was given a drafted ' + what + ': “' + esc(t.drafted) + '”</div>';
   }
   function answerHtml(t) {
     if (t.status === 'writing') return '<div class="tk-wait t2">Reading the plan…</div>';
@@ -108,7 +123,7 @@
     if (!connected()) {
       return '<div class="tk-off"><span class="dot attn"></span><span>' + esc(NO_KEY) + '</span></div>';
     }
-    return '<div class="tk-box"><textarea class="tk-in" rows="3" maxlength="' + ASK_MAX + '" data-tk-f="ask" placeholder="' + esc(BOX_HINT) + '">' +
+    return '<div class="tk-box"><textarea class="tk-in" rows="3" maxlength="' + ASK_MAX + '" data-tk-f="ask" placeholder="' + esc(hasPlan() ? BOX_HINT : BOX_HINT_FIRST) + '">' +
       esc(asked) + '</textarea><div class="tk-bar"><span class="note tk-sent">' + esc(SENT) + '</span><span class="grow"></span>' +
       '<span class="btn sm' + (askOff() ? ' off' : '') + '" data-tk="ask">Ask</span></div>' +
       (S.err ? '<div class="note tk-warn">' + esc(S.err) + '</div>' : '') + '</div>';
@@ -152,7 +167,7 @@
     list.forEach(function (t) { h += turnHtml(t); });
     if (!list.length) h = '<div class="note tk-none">Nobody has asked anything yet.</div>';
     return '<div class="tk-row"><div class="tk-wrap"><div class="tk-col"><div class="tk-name">Talk' + (name ? ' to ' + esc(name) : '') + '</div>' +
-      '<div class="tk-quiet t2">Ask about the plan, or ask for a change. It answers only from what is in the plan, and a drafted change waits for someone to confirm it.</div>' +
+      '<div class="tk-quiet t2">' + esc(hasPlan() ? QUIET : QUIET_FIRST) + '</div>' +
       '<div class="tk-conv">' + h + '</div>' + boxHtml() + '</div></div><aside class="tk-side">' + sideHtml() + '</aside></div>';
   }
 
@@ -228,6 +243,7 @@
     if (!S || !t || !t.getAttribute || t.getAttribute('data-tk-f') !== 'ask') return;
     asked = String(t.value == null ? '' : t.value);
     S.err = null;
+    grow(t);
     // Typing does not redraw: the box stays the same element, so an input method keeps its composition. Only the
     // Ask button, and a refusal's line, are changed in place; the cached drawing is brought level.
     if (!root) return;
@@ -287,6 +303,7 @@
       });
       if (typing) {   // and the cursor stays in the box
         var box = el.querySelector ? el.querySelector('.tk-in') : null;
+        grow(box);
         if (box && box.focus) { box.focus(); try { box.setSelectionRange(s0, s1); } catch (x) { /* not a text field */ } }
       }
       toTurn(el, ctx);
