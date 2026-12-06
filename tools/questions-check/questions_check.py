@@ -387,9 +387,6 @@ def main():
                 check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
                 check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
-            for h in helpers.values():
-                os.kill(h["proc"].pid, signal.SIGCONT)
-            say("note: both stand-in helpers released (SIGCONT)")
             def screen_rows(txt):   # each helper's row text, cut at the next helper's name
                 at = sorted((txt.find(n), n) for n in ("email-link-sign-up", "text-message-sign-up") if txt.find(n) >= 0)
                 return {n: txt[i:(at[k + 1][0] if k + 1 < len(at) else len(txt))] for k, (i, n) in enumerate(at)}
@@ -419,6 +416,9 @@ def main():
             check("Email link sign-up" in rows.get("email-link-sign-up", "") and "set aside by Maya" in rows.get("email-link-sign-up", "") and "Stop." in rows.get("email-link-sign-up", "")
                   and "picked by Maya" in rows.get("text-message-sign-up", ""),
                   "6: before it steps, each option helper's row says what it will hear first: set aside and Stop for Email link sign-up, picked for Text message sign-up")
+            for h in helpers.values():
+                os.kill(h["proc"].pid, signal.SIGCONT)
+            say("note: both stand-in helpers released (SIGCONT)")
             say("note: the pick and the small change were confirmed while helper files were: %s" % {k: len(files_of(h)) for k, h in helpers.items()})
             g = until(lambda: (lambda r: r if r.get("items") else (say("note: /api/graph?version= answered %s" % json.dumps(r)[:200]) and None))(api("/api/graph?version=" + pick_ver)[1]), "the graph of the pick's change", 30)
             names = {it["id"]: it["name"] for it in g["items"] if it["kind"] == "Choice"}
@@ -643,18 +643,12 @@ def main():
             page.wait_for_selector(".pr-qh")
             page.click('[data-q="toggle"]')
             page.wait_for_selector(".qp .qi")
-            try:
-                until(lambda: "A helper says a change clashes with its work" in page.inner_text(".qp"), "the queue card for the raise", 45)
-                qi = " ".join(page.inner_text(".qp").split())
-                check("Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
-                      "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
-            except AssertionError:
-                # Known gap in the product, not counted as a failure here: GET /api/questions holds the raise, GET /api/queue has no card for it
-                # (PageData._questions_for_queue reads questionstate.read, whose answer has no `raised`; only page_read adds it).
-                say("note: NO QUEUE CARD for the raise although GET /api/questions holds it with question null. /api/questions raised: %s"
-                    % json.dumps([{k: r.get(k) for k in ("id", "version", "question")} for r in questions().get("raised") or []]))
-                say("note: /api/queue items: %s" % json.dumps([i["id"] for i in api("/api/queue")[1]["items"]]))
-                say("note: the panel says: " + " ".join(page.inner_text(".qp").split())[:300])
+            end = time.time() + 45
+            while time.time() < end and "A helper says a change clashes with its work" not in page.inner_text(".qp"):
+                time.sleep(0.3)
+            qi = " ".join(page.inner_text(".qp").split())
+            check("A helper says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
+                  "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
             time.sleep(1.5)
             page.screenshot(path=str(out / "queue-raised.png"))
             page.click('[data-q="close"]')

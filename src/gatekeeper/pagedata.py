@@ -503,8 +503,8 @@ class PageData:
             reader = demostate.Reader(self.conn)
             if "Raised" not in self.kinds.fields:   # a copy whose kinds have no Raised holds none
                 return {**questionstate.read(reader, with_raised=False), "raised": []}
-            rows, from_raise = questionstate._raised_read(reader, self._laptops())
-            return {**questionstate.read(reader, laptops=self._laptops(), raised_from=from_raise), "raised": rows}
+            rows, from_raise = questionstate.raised_read(reader)   # the queue's cards name no laptop
+            return {**questionstate.read(reader, raised_from=from_raise), "raised": rows}
         return self._read(read)
 
     def close(self) -> None:

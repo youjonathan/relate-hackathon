@@ -173,10 +173,10 @@ def raised(conn, laptops: dict | None = None) -> list[dict]:
     when it had none), its work (an id or null) and the question asked from it (the earliest, or null). One query;
     a copy whose kinds have no `Raised` has none, and Relate answers an unknown label with no rows, not an error.
     `laptops` is {agent id: the copy that added it}."""
-    return _raised_read(conn, laptops)[0]
+    return raised_read(conn, laptops)[0]
 
 
-def _raised_read(conn, laptops: dict | None = None) -> tuple[list[dict], dict[str, dict]]:
+def raised_read(conn, laptops: dict | None = None) -> tuple[list[dict], dict[str, dict]]:
     """`raised`'s answer and, for every question with an `ASKED_FROM` link (not only each raise's earliest), the
     `raised_from` it shows: {question id: {id, line, agent name}}."""
     laptops = laptops or {}
@@ -228,7 +228,7 @@ def read(conn, idea: str | None = None, laptops: dict | None = None, copy_dir=No
 
     from_raise: dict[str, dict] = {}
     if with_raised:
-        from_raise = _raised_read(conn, laptops)[1] if raised_from is None else raised_from
+        from_raise = raised_read(conn, laptops)[1] if raised_from is None else raised_from
     out = []
     for q in questions.values():
         if idea is not None and q["idea"] != idea:
@@ -292,7 +292,7 @@ def page_read(data, idea: str | None) -> tuple[int, dict]:
         rows: list[dict] | None = None
         from_raise: dict[str, dict] = {}
         if on and "Raised" in data.kinds.fields:  # a copy whose kinds have no Raised holds none
-            rows, from_raise = data._read(lambda: _raised_read(Reader(data.conn), data._laptops()))
+            rows, from_raise = data._read(lambda: raised_read(Reader(data.conn), data._laptops()))
         if "Question" in data.kinds.fields:
             state = data._read(lambda: read(Reader(data.conn), idea, data._laptops(), copy_dir, with_raised=on,
                                             raised_from=from_raise))

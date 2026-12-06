@@ -420,7 +420,10 @@ class AlwaysOn:
         say_back = hooks.may_say_back(self.gk.copy.kinds, slip)
         notes = research.may_note(self.gk.copy.kinds, slip)
         from . import questionhooks
-        may_raise = questionhooks.may_raise(self.gk.copy.kinds, slip)
+        try:
+            may_raise = questionhooks.may_raise(self.gk.copy.kinds, slip)
+        except Exception:   # a failing raise check tells no helper about raising (as an older `up`); the other answers stand
+            may_raise = False
 
         def read(conn, last):
             if since is not None and since == last:
