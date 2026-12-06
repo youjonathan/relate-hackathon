@@ -7,8 +7,9 @@
 @font-face{font-family:"Fraunces";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/fraunces/Fraunces-var.woff2") format("woff2")}
 @font-face{font-family:"Doto";font-style:normal;font-weight:100 900;font-display:swap;src:url("fonts/doto/Doto-var.woff2") format("woff2")}
 @font-face{font-family:"Shantell Sans";font-style:normal;font-weight:300 800;font-display:swap;src:url("fonts/shantell-sans/ShantellSans-latin-var.woff2") format("woff2")}
-/* where the heading face is set (every rule that reads --font-heading, and the Graph's inline heads): soft and a little wonky, held at Atkinson's x-height so lines keep their length */
-.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-ct,.pr-evt,[style*="var(--font-heading)"]{font-variation-settings:"SOFT" 100,"WONK" 1;font-size-adjust:.496}
+/* where the heading face is set (every rule that reads --font-heading, and the Graph's inline heads): soft and a little wonky, held at Atkinson's x-height so lines keep their length.
+   !important because every heading rule sets its face with the font shorthand (some inline), which resets both properties */
+.ov-name,.d-title,.field,.np-q,.nt-t,.crumb,.hpanel .ph,.gcard .s,.dm-name,.dm-answer,.dm-sh,.hp-q,.nw-side .nw-sh,.nw-title .nw-in,.ev-name,.ev-sec,.ev-big,.ev-score .ev-text,.rs-h1,.rs-h2,.rs-ct,.pr-evt,[style*="var(--font-heading)"]{font-variation-settings:"SOFT" 100,"WONK" 1 !important;font-size-adjust:.496 !important}
 :root{
   /* surfaces */ --bg:#08090A; --panel:#0F1012; --raised:#16171B; --overlay:#1D1F25;
   /* lines */    --line:#23252a; --line2:#34343a;

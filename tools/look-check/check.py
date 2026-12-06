@@ -68,6 +68,13 @@ OPEN_DEMO = """async () => {
 # gives the sky a clock that stands `h` hours before the deadline in the page's own event answer
 WEB_HOURS = """async (h) => { const j = await (await fetch('/api/event')).json();
   Sky.setNow(() => Date.parse(j.clock.at) - h * 3600000); }"""
+# the judges' page has one fold, the control bar's "About this example"; its Product has none of the app's folds
+OPEN_ABOUT = """async () => {
+  const d = document.getElementById('rp-about');
+  if (d && !d.open) d.querySelector('summary').click();
+  await new Promise(r => setTimeout(r, 120));
+  return [d ? 1 : 0, d ? 1 : 0, d && !d.open ? 1 : 0];
+}"""
 READY = """([sel, dawn]) => {
   const m = document.querySelector('.main');
   if (!m || document.fonts.status !== 'loaded' || !window.Sky) return false;
@@ -229,7 +236,7 @@ def main():
             browser = pw.chromium.launch(headless=True, executable_path=exe)
             try:
                 # the judges' page (web/index.html through python's http.server over the repo's top folder, as docs/web-page.md says):
-                # its Graph and Product, the second with its folds opened; the Demo screen is not on that page
+                # its Graph and Product, the second with the control bar's "About this example" opened (the page's only fold); the Demo screen is not on that page
                 webport = port_from(8841)
                 stills.start("static server for the judges' page", ["-m", "http.server", str(webport), "--bind", "127.0.0.1", "--directory", REPO],
                              log_path=os.path.join(tempfile.mkdtemp(prefix="look-static-", dir=os.environ.get("TMPDIR") or "/tmp"), "static.log"))   # a log file: a pipe nobody reads fills and stops the server
@@ -237,7 +244,7 @@ def main():
                 stills.wait_until(lambda: socket.socket().connect_ex(("127.0.0.1", webport)) == 0, "the static server", 20, 0.2)
                 web_screens = [("web-graph", "#/graph", [".gwrap .gcard", "[data-helper]"]),
                                ("web-product", "#/product", [".pr-lists"]),
-                               ("web-product-open", "#/product", [".pr-lists"], OPEN_FOLDS)]
+                               ("web-product-open", "#/product", [".pr-lists"], OPEN_ABOUT)]
                 runs = [(h, screens) for h in hours] + [(None, [("product-noevent", "#/product", [".pr-ev"])])]
                 total_below = total_off = 0
                 for h, scr in runs:

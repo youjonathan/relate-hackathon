@@ -86,3 +86,15 @@ def test_the_page_server_serves_no_other_name_under_fonts(server):  # noqa: F811
                  "/app/fonts/../look.css", "/app/fonts/%2e%2e/look.css", "/app/fonts/fraunces/../doto/OFL.txt",
                  "/app/fonts/other/OFL.txt", "/app/FONTS/fraunces/OFL.txt"):
         assert call_full(port, path)[0] == 404, path
+
+
+def test_the_preload_hrefs_are_the_font_face_urls():
+    """A typo in a preload would fetch a file nobody uses (and, with crossorigin, a second copy): each href is the @font-face url under the page's own prefix."""
+    urls = {url for _, url, _ in font_faces()}
+    for page, prefix in ((APP / "index.html", "/app/"), (ROOT / "web" / "index.html", "../src/gatekeeper/app/")):
+        html = page.read_text(encoding="utf-8")
+        hrefs = [m.group(1) for m in re.finditer(r'<link rel="preload"[^>]*as="font"[^>]*href="([^"]+)"', html)]
+        assert hrefs, page
+        for href in hrefs:
+            assert href.startswith(prefix) and href[len(prefix):] in urls, (page.name, href)
+        assert len(set(hrefs)) == len(hrefs), page
