@@ -232,7 +232,7 @@ def test_in_it_now_for_a_first_version_has_no_last_change_and_nests():
     assert '<span class="c1">In it now<span class="n">7</span></span>' in s
     assert 'class="mk new"' not in s and 'acc">new<' not in s
     drag = [r for r in now if "Drag-to-swap" in r][0]
-    assert 'class="o1 pr-row ind' in drag and 'class="nm" style="padding-left:24px"' in drag   # the indent is on the name
+    assert 'class="o1 pr-row ind' in drag and 'style="padding-left:24px"' in drag.split('<span class="mk')[0] and 'class="nm">' in drag   # the whole row is indented
     names = names_in(now)
     assert names.index("Drag-to-swap") == names.index("Calendar view") + 1
 

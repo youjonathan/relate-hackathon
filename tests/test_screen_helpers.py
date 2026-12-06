@@ -45,8 +45,7 @@ HELPERS = [
     helper("agent-priya-claude1", "priya-claude", "claude-code", None, "priya", ["Drag-to-swap"], HEARD, HEARD),
     helper("agent-maya-opencode", "maya-opencode", "opencode", None, "maya", ["Reminders"], HEARD, HEARD),
 ]
-# each helper's entry in the change's sorting: its answer and why, and the path from the version to its work (the page tells
-# the helper's first line from these, as hooks.opening_text does)
+# each helper's entry in the change's sorting: its answer and why, and the path from the version to its work
 SORTING = {
     "agent-maya-opencode": ("warning", [{"way": "needs", "choice": "c-rem", "choice_title": "Reminders"}], {"items": [], "links": []}),
     "agent-priya-claude1": ("stop", [{"way": "dropped choice", "choice": "c-drag", "choice_title": "Drag-to-swap"}],
@@ -57,6 +56,12 @@ SORTING = {
                           {"items": [{"id": "c-g", "kind": "Choice", "name": "Google sign-in"}], "links": [{"link": "DROPS", "from": VER, "to": "c-g"}]}),
     "agent-theo-codex2": ("carry on", [], {"items": [], "links": []}),
 }
+OPENING = {  # the change answer's `opening`: the line the page server works out with the hooks' code, for every helper
+    "agent-maya-opencode": "Maya made a change at 11:02. Your task may be affected.",
+    "agent-priya-claude1": "Calendar view was dropped by Maya at 11:02, and Drag-to-swap with it. Drag-to-swap was your task. Stop.",
+    "agent-priya-claude2": "Maya made a change at 11:02. Your task may be affected.",
+    "agent-theo-codex1": "Google sign-in was dropped by Maya at 11:02. That was your task. Stop.",
+    "agent-theo-codex2": "Maya made a change at 11:02. Your task carries on."}
 ANSWERS = {  # helper id: (answer, seconds to hear)
     "agent-maya-opencode": ("warning", 7), "agent-priya-claude1": ("stop", 7), "agent-priya-claude2": ("warning", 7),
     "agent-theo-codex1": (None, None), "agent-theo-codex2": ("carry on", 7)}
@@ -83,6 +88,7 @@ def spec(everyone_heard=False, built=None, helpers=None, now=NOW, replaces=(), *
                                           "idea": "Shift Match", "signer": "maya", "at": SIGNED, "current": True, "replaces": list(replaces)}]},
             "/api/graph?version=" + VER: {"version": VER, "items": [], "links": [], "parts": {}, "paths": paths},
             "/api/changes/" + VER: {"found": True, "helpers": sorted_helpers,
+                                    "opening": {h["id"]: OPENING.get(h["id"]) for h in helpers},
                                     "dropped": [{"id": "c-cal", "title": "Calendar view"}, {"id": "c-drag", "title": "Drag-to-swap"}, {"id": "c-g", "title": "Google sign-in"}]},
             "/api/helpers": {"helpers": helpers},
             "/api/copies": {"copy": "maya", "replay_of": None, "served_at": now, "own_records": 0, "person": "maya",
@@ -160,6 +166,21 @@ def test_every_row_has_the_name_the_program_under_it_the_task_the_pill_and_the_f
     assert '<span class="pill attn"><span class="dot hollow attn"></span>Not heard yet</span>' in html
     assert '<span class="pill"><span class="dot stop"></span>Stopped</span>' in html
     assert '<span class="pill"><span class="dot go"></span>Carried on</span>' in html
+
+
+def test_the_page_builds_no_line_of_its_own_and_shows_only_when_a_helper_heard_when_the_server_gives_none():
+    s = spec()
+    opening = s["answers"]["/api/changes/" + VER]["opening"]
+    opening["agent-theo-codex2"] = None          # heard, and the graph cannot say the line is still the one it heard
+    opening["agent-priya-claude1"] = "Words only the server could write."
+    by = by_name(go(s)["screen"])
+    assert by["theo-codex-2"] == "T theo-codex-2 Codex Shift tables Carried on Heard at 11:02."
+    assert by["priya-claude"].endswith("Stopped Words only the server could write.")
+    opening["agent-theo-codex1"] = None          # the frame still calls it not heard, the change answer says it heard: never "Heard at" then
+    assert by_name(go(s)["screen"])["theo-codex-1"].endswith("Not heard yet Waiting for its next step.")
+    del s["answers"]["/api/changes/" + VER]["opening"]   # a server with no line: no line, and nothing built by the page
+    by = by_name(go(s)["screen"])
+    assert by["priya-claude"].endswith("Stopped") and by["theo-codex-1"].endswith("Not heard yet Waiting for its next step.")
 
 
 def test_the_heard_times_are_not_in_the_table_but_the_panel_keeps_the_wait():

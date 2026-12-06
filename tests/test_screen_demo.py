@@ -188,7 +188,7 @@ def test_the_version_that_cut_a_part_links_to_its_page_when_the_page_knows_it():
 def test_a_never_run_step_says_nobody_signed_it_and_can_be_run():
     row = step_rows(run_open()["screen"])[3]
     assert "Never run" in text(row) and "Nobody has confirmed that this step ran and worked." in text(row)
-    assert 'data-dm="ran" data-id="s4"' in row
+    assert 'data-dm="ran" data-id="s4" role="button" tabindex="0"' in row   # reachable by keyboard
 
 
 def test_a_worked_step_says_who_when_and_what_worked_means_without_a_project_folder():
@@ -288,6 +288,13 @@ def test_each_step_is_one_line_with_a_short_reason_and_its_details_open_with_a_c
     assert "Since then" not in text(again)
 
 
+def test_a_run_missing_from_the_change_log_does_not_say_what_changed():
+    lost = step(2, "s2", "See the shift tables", "run it again", parts=("c-match",), run=RUN1, changes=[
+        {"kind": "no record", "source": LOG, "at": RUN1["at"], "what": "the run's own record is not in this copy's change log, so what changed since cannot be told"}])
+    t = text(run(answer(steps=[lost]))["screen"])
+    assert "Run at 11:20; changes since are not known." in t and "Changed since the run" not in t
+
+
 def test_the_check_s_small_print_is_in_the_right_column():
     out = run()["screen"]
     side = out[out.index("<aside"):]
@@ -375,6 +382,24 @@ def runs_spec(extra=None, draft=None, passkey=None, person="maya", ans=None):
 ADMITTED = {"ok": True, "person": "maya", "state": "admitted", "fingerprint": "AAAA-BBBB", "slip_origin": None}
 
 
+def test_enter_and_space_on_i_ran_it_press_it(stub):
+    for key in ("Enter", " "):
+        s = runs_spec(passkey=ADMITTED)
+        s["steps"] = [{"keydown": {"key": key, "attrs": {"data-dm": "ran", "data-id": "s4"}}}]
+        out = run_signing(s, stub)
+        assert [p["body"] for p in out["posted"] if p["path"] == "/api/demo/runs"] == ['{"step":"s4"}'], key
+
+
+def test_every_button_of_the_run_panel_is_a_keyboard_stop_and_enter_presses_it(stub):
+    s = runs_spec(passkey=ADMITTED)
+    s["steps"] = [click("ran", id="s4")]
+    panel = run_signing(s, stub)["screen"]
+    run = panel[panel.index('class="dm-run"'):]
+    assert 'data-dm="run-sign" role="button" tabindex="0"' in run and 'data-dm="run-cancel" role="button" tabindex="0"' in run
+    s["steps"] = [click("ran", id="s4"), {"keydown": {"key": "Enter", "attrs": {"data-dm": "run-cancel"}}}]
+    assert 'class="dm-run"' not in run_signing(s, stub)["screen"]   # Enter on Cancel closes it
+
+
 def test_pressing_i_ran_it_makes_the_run_draft_and_shows_the_exact_statement(stub):
     s = runs_spec(passkey=ADMITTED)
     s["steps"] = [click("ran", id="s4")]
@@ -424,7 +449,7 @@ def test_a_person_with_no_admitted_passkey_is_sent_to_new_change_with_one_line_a
         out = run_signing(s, stub)
         assert not [p for p in out["posted"] if p["path"] == "/api/demo/runs"]
         assert "You have no admitted passkey on this page, so nothing can be confirmed yet. Make one in New change; this step stays as it is." in text(out["screen"])
-        assert 'data-go="#/new">Open New change' in out["screen"]
+        assert 'data-go="#/new" role="button" tabindex="0">Open New change' in out["screen"]
     nobody = runs_spec(passkey=ADMITTED, person=None, ans=answer(person=None))
     nobody["steps"] = [click("ran", id="s4")]
     gone = run_signing(nobody, stub)

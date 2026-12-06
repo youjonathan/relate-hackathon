@@ -482,8 +482,10 @@ class AppWrites:
         def ask():
             reader = demostate.Reader(self.data.conn)
             the_idea = self._idea_of(reader, idea)
-            # the deadline line is always here, with or without a demo: the event's when one is signed
-            clock = demostate.deadline_line(None, None, demostate.event_deadline(reader))
+            # the deadline line is always here, with or without a demo: the event's when one is signed, else the demo's
+            current = demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": the_idea})) if the_idea else None
+            demo_deadline = reader(demostate.DEMO_FACTS, {"d": current})[0]["deadline"] if current else None
+            clock = demostate.deadline_line(demo_deadline, None, demostate.event_deadline(reader))
             if the_idea is None:
                 return {"ok": True, "idea": None, "demo": None, "parts": [], "person": self.person,
                         "deadline": clock}
@@ -494,7 +496,7 @@ class AppWrites:
             out = {"ok": True, "idea": the_idea, "demo": None,
                    "parts": [{"id": c, "title": t} for c, t in sorted(parts.items())],
                    "person": self.person, "deadline": clock}
-            if demo.pick_current(reader(demo.CURRENT_DEMOS, {"i": the_idea})) is not None:
+            if current is not None:
                 out["demo"] = demostate.demo_and_cut(
                     reader, self.root / "changes.jsonl", the_idea, project=self.project)["state"]
             return out
