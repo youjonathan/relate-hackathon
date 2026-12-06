@@ -36,6 +36,33 @@ def make_store(tmp_path):
         s.close()
 
 
+def reads_the_real_keychain_item(module_name: str) -> bool:
+    """The All-Nighter's test modules never read the real Keychain item: `tests/test_overnight_*.py` and `tests/test_agentroutes.py`."""
+    return module_name.startswith("test_overnight_") or module_name == "test_agentroutes"
+
+
+def never_asked_for_the_default(asked: list) -> None:
+    from gatekeeper.overnight import safety
+    assert safety.claude_token.SERVICE not in asked, "a test read the real Keychain item (the default service)"
+
+
+@pytest.fixture(autouse=True)
+def all_nighter_tests_never_read_the_real_keychain(request, monkeypatch):
+    """In an All-Nighter test module the stored-token service is a made-up name that holds nothing, and a read
+    of the real default service fails the test that made it. Other modules are left as they are."""
+    if not reads_the_real_keychain_item(request.module.__name__.rsplit(".", 1)[-1]):
+        yield
+        return
+    from gatekeeper.overnight import safety
+    claude_token = safety.claude_token
+    monkeypatch.setenv(claude_token.SERVICE_ENV, "relate-all-nighter-test-holds-nothing")
+    monkeypatch.setattr(safety, "_token", safety._UNSET)
+    asked, real_name = [], claude_token.service_name
+    monkeypatch.setattr(claude_token, "service_name", lambda service=None: asked.append(real_name(service)) or asked[-1])
+    yield
+    never_asked_for_the_default(asked)
+
+
 _TEAM_FILE = Path(__file__).resolve().parent.parent / "kinds" / "team.toml"
 _UNSIGNED_DIR = Path(tempfile.mkdtemp(prefix="unsigned-team-"))
 atexit.register(shutil.rmtree, _UNSIGNED_DIR, ignore_errors=True)

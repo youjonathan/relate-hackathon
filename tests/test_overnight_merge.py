@@ -795,3 +795,55 @@ def test_branch_state_takes_no_index_lock_and_works_while_another_process_holds_
         assert lock.exists()
     finally:
         lock.unlink()
+
+
+# ---- unsafe_reason: a check that cannot be made is not "clean" -----------------------------------------------------
+
+def test_unsafe_reason_raises_for_a_folder_that_is_not_a_repository_and_for_a_missing_branch(tmp_path):
+    repo = make_repo(tmp_path)
+    with pytest.raises(merge.CouldNotCheck):
+        merge.unsafe_reason(repo, "no-such-branch", "merged")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    with pytest.raises(merge.CouldNotCheck):
+        merge.unsafe_reason(plain, "merged", "merged")
+    with pytest.raises(merge.CouldNotCheck):
+        merge.unsafe_reason(tmp_path / "gone", "merged", "merged")
+
+
+def test_unsafe_reason_raises_when_the_start_cannot_be_found(tmp_path):
+    repo = make_repo(tmp_path)
+    with pytest.raises(merge.CouldNotCheck):
+        merge.unsafe_reason(repo, "merged", "no-such-branch", None)
+    with pytest.raises(merge.CouldNotCheck):
+        merge.unsafe_reason(repo, "merged", "no-such-branch", "0" * 40)
+
+
+def test_unsafe_reason_is_none_for_a_clean_branch_and_gives_the_history_read_a_time_limit(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    git("branch", "side", cwd=repo)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    seen = {}
+    real = merge.safety.history_holds
+    def spy(*args, **kw):
+        seen.update(kw)
+        return real(*args, **kw)
+    monkeypatch.setattr(merge.safety, "history_holds", spy)
+    assert merge.unsafe_reason(repo, "side", "merged") is None
+    assert seen["timeout"] == merge.HISTORY_TIMEOUT and seen["strict"] is True
+
+
+def test_unsafe_reason_raises_when_the_history_read_runs_too_long_or_fails(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    git("branch", "side", cwd=repo)
+    monkeypatch.setattr(merge.safety, "stored_token", lambda: SECRET)
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired("git", 1)
+    monkeypatch.setattr(merge.safety, "history_holds", slow)
+    with pytest.raises(merge.CouldNotCheck, match="too long"):
+        merge.unsafe_reason(repo, "side", "merged")
+    def broken(*a, **k):
+        raise RuntimeError("git failed")
+    monkeypatch.setattr(merge.safety, "history_holds", broken)
+    with pytest.raises(merge.CouldNotCheck, match="history"):
+        merge.unsafe_reason(repo, "side", "merged")

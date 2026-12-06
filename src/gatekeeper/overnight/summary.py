@@ -313,24 +313,30 @@ def _unsafe_branch(record: dict, last: dict | None, tampered: bool, saved_cards)
         for c in saved_cards)
 
 
-def _checked_unsafe(record: dict, run_json: dict, integration: str) -> str | None:
-    """Why the branch must not be merged as it is, from the check the runner saved in the record when the
-    helper ended (`runner.check_unsafe`); for a record with no saved check (a run made before it), the same
-    two checks made now (`merge.unsafe_reason`, read-only). None when it is clean or cannot be checked."""
+UNCHECKED_TAKE = ("It could not be checked for the stored Claude token or for changes to the hooks' own files, "
+                  "so look at it before you merge it")
+
+
+def _checked_unsafe(record: dict, run_json: dict, integration: str) -> tuple[str | None, str | None]:
+    """(why the branch must not be merged as it is, else None; why it could not be checked, else None), from
+    the check the runner saved in the record when the helper ended (`runner.check_unsafe`); for a record with
+    no saved check (a run made before it), the same two checks made now in the project's own folder
+    (`merge.unsafe_reason`, read-only). A check that cannot be made is the second part, never "clean"."""
     saved = record.get("unsafe")
     if isinstance(saved, dict) and "reason" in saved:
-        return str(saved["reason"]) if saved["reason"] else None
+        if saved.get("checked") is False:
+            return None, str(saved.get("why") or "no reason was given")
+        return (str(saved["reason"]) if saved["reason"] else None), None
     branch = record.get("branch")
     if not isinstance(branch, str) or not branch:
-        return None
-    project = run_json.get("project")
-    for folder in (record.get("worktree"), project):
-        if isinstance(folder, str) and folder and Path(folder).is_dir():
-            try:
-                return merge.unsafe_reason(Path(folder), branch, integration, run_json.get("base_commit"))
-            except Exception:  # a folder git cannot read has nothing to report
-                continue
-    return None
+        return None, "it has no branch"
+    try:
+        return merge.unsafe_reason(Path(str(run_json.get("project") or "")), branch, integration,
+                                   run_json.get("base_commit")), None
+    except merge.CouldNotCheck as error:
+        return None, str(error)
+    except Exception:  # a folder git cannot read is not a clean branch
+        return None, "the check itself failed"
 
 
 def _branch_state(worktree) -> dict | None:
@@ -487,9 +493,11 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
             first = "Its work is committed on its branch. "
         else:
             first = "It committed no work. "
-        why = _checked_unsafe(record, run_json, integration) if committed else None
+        why, unchecked = _checked_unsafe(record, run_json, integration) if committed else (None, None)
         if why:
             first += f"Do not merge it as it is: {why}."
+        elif unchecked:
+            first += f"{UNCHECKED_TAKE} ({unchecked})."
         elif committed and _unsafe_branch(record, last, tampered, saved_cards):
             first += UNSAFE_TAKE
         elif committed:

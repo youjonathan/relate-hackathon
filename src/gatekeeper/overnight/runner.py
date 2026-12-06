@@ -820,17 +820,22 @@ class Night:
 
     def check_unsafe(self, record: dict, part: dict, worktree: Path) -> None:
         """For a branch that stays unmerged: the two checks the merge runs (the hooks' own files, the stored
-        token in its history), once, saved in the record as `unsafe` ({"reason": text or None}), so the summary
-        never offers a `git merge` line for a branch that holds either. A hit also saves the card a refused
-        merge would. A branch that cannot be checked saves nothing."""
+        token in its history), once, in the project's own folder (never the helper's: a helper controls its own
+        folder, and with its `.git` link gone every git call there fails), saved in the record as `unsafe`
+        ({"reason": text or None}), so the summary never offers a `git merge` line for a branch that holds
+        either. A hit also saves the card a refused merge would. A check that cannot be made (a git command
+        failed, the history read took more than a few minutes, the branch or its start is not found) is saved
+        as {"reason": None, "checked": false, "why": words}, and the summary says the branch was not checked."""
         n = int(record["n"])
         branch = record.get("branch")
-        folder = worktree if worktree.is_dir() else self.kit.project  # the branch is in the repository either way
         try:
-            reason = merge.unsafe_reason(folder, branch, self.data.get("integration_branch") or "",
+            reason = merge.unsafe_reason(self.kit.project, branch, self.data.get("integration_branch") or "",
                                          self.data.get("base_commit"))
         except Exception as error:  # a check that cannot run must not stop the night
-            log(self.run, f"helper {n:02d}: its branch could not be checked for safety: {error}")
+            why = str(error) if isinstance(error, merge.CouldNotCheck) else "the check itself failed"
+            log(self.run, f"helper {n:02d}: its branch could not be checked for safety: {why}")
+            record["unsafe"] = {"reason": None, "checked": False, "why": why}
+            write_json(self.run.helper(n).record, record)
             return
         record["unsafe"] = {"reason": reason}
         write_json(self.run.helper(n).record, record)

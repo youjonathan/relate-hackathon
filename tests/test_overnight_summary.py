@@ -732,6 +732,26 @@ def test_a_set_wip_commit_counts_as_committed_work(tmp_path, stand_ins):
     assert summary.build(run)["helpers"][0]["take_it"].startswith("Its work is committed on its branch.")
 
 
+def test_a_branch_that_could_not_be_checked_says_so_and_gets_no_merge_line(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, end="stopped", wip_commit="abc",
+               unsafe={"reason": None, "checked": False, "why": "git could not list what the branch changes"})
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert take == ("Its work is committed on its branch. It could not be checked for the stored Claude token or for "
+                    "changes to the hooks' own files, so look at it before you merge it "
+                    "(git could not list what the branch changes).")
+    assert "git merge" not in take
+
+
+def test_with_no_saved_check_a_branch_that_is_not_there_is_not_called_clean(tmp_path, stand_ins):
+    run, branch = git_repo_run(tmp_path, commit_on_branch=True)
+    record = layout.read_json(run.helper(1).record)
+    record["branch"] = f"overnight/{RUN_ID}/no-such-branch"
+    layout.write_json(run.helper(1).record, record)
+    take = summary.build(run)["helpers"][0]["take_it"]
+    assert "look at it before you merge it" in take and "git merge" not in take
+
+
 def test_work_that_could_not_be_committed_says_that_instead(tmp_path, stand_ins):
     run, branch = git_repo_run(tmp_path, commit_on_branch=False)
     data = layout.read_json(run.run_json)

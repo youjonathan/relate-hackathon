@@ -119,13 +119,18 @@ def files_holding(worktree: Path, secret: str) -> list[str]:
     return sorted(found)
 
 
-def history_holds(folder: Path, base: str, branch: str, secret: str) -> bool:
+def history_holds(folder: Path, base: str, branch: str, secret: str, timeout: float | None = None,
+                  strict: bool = False) -> bool:
     """Whether any commit in `base..branch` (its message or its changes, binary files as text) holds
-    `secret`. Read here in Python: the secret is never in an argument. With no secret, False."""
+    `secret`. Read here in Python: the secret is never in an argument. With no secret, False. With a
+    `timeout` (seconds) a read that runs past it raises `subprocess.TimeoutExpired`; `strict` raises
+    `RuntimeError` when git fails (otherwise a failed read is an empty history)."""
     if not secret or len(secret) < 8:
         return False
     done = subprocess.run(git_args("-C", str(folder), "log", "-p", "-a", "--format=%B", f"{base}..{branch}"),
-                          capture_output=True, env=git_env())
+                          capture_output=True, env=git_env(), timeout=timeout)
+    if strict and done.returncode != 0:
+        raise RuntimeError("git could not read the history")
     return secret.encode() in done.stdout
 
 

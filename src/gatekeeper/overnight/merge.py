@@ -247,24 +247,53 @@ HOOKS_REASON = "it changes the hooks' own files: "
 TOKEN_REASON = "a commit of it holds the stored Claude token"
 
 
+class CouldNotCheck(Exception):
+    """The branch could not be checked for the token and the hooks' own files: git failed, took too long, or
+    the branch or its start commit is not there. The text is plain words, never a token."""
+
+
+HISTORY_TIMEOUT = 300  # seconds the history read of `unsafe_reason` may take
+
+
+def _commit_exists(folder: Path, name: str) -> bool:
+    return _git(folder, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}").returncode == 0
+
+
 def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: str | None = None) -> str | None:
     """Why `branch` must not be merged as it is, else None: the two checks `try_merge` runs, read-only
     (through the run's safe git settings), for a branch no merge was tried on. It changes the hooks' own
-    files, or a commit since it left `integration` holds the stored Claude token. `folder` is any folder of the
-    project's repository; the branch left `integration` at their merge base (`fallback_start`, the run's first
-    commit, when that cannot be found). None too when that start cannot be found."""
+    files, or a commit since it left `integration` holds the stored Claude token. `folder` is the project's
+    own folder, never a helper's (a helper controls its own: with its `.git` link gone every git call there
+    fails). The branch left `integration` at their merge base (`fallback_start`, the run's first commit, when
+    that cannot be found). None means checked and clean. Raises `CouldNotCheck` when any of it cannot be
+    done: a git command fails, the history read runs past `HISTORY_TIMEOUT`, or the branch or its start is
+    not found."""
     folder = Path(folder)
-    found = _git(folder, "merge-base", integration, branch)
-    start = found.stdout.strip() if found.returncode == 0 else ""
+    if not folder.is_dir():
+        raise CouldNotCheck("the project's folder is not there")
+    if not branch or not _commit_exists(folder, branch):
+        raise CouldNotCheck("the branch is not in the project's repository")
+    found = _git(folder, "merge-base", integration, branch) if integration else None
+    start = found.stdout.strip() if found is not None and found.returncode == 0 else ""
     start = start or fallback_start or ""
-    if not start:
-        return None
-    changed = _hook_files_changed(folder, branch, start)
-    if changed:
-        return HOOKS_REASON + ", ".join(changed)
+    if not start or not _commit_exists(folder, start):
+        raise CouldNotCheck("where the branch started cannot be found")
+    done = _git(folder, "diff", "--name-only", "--no-renames", "-z", f"{start}...{branch}")
+    if done.returncode != 0:
+        raise CouldNotCheck("git could not list what the branch changes")
+    names = sorted(n for n in done.stdout.split("\0") if n and (n in HOOK_FILES or n.startswith(HOOK_FOLDERS)))
+    if names:
+        return HOOKS_REASON + ", ".join(names)
     token = safety.stored_token()
-    if token and safety.history_holds(folder, start, branch, token):
-        return TOKEN_REASON
+    if token:
+        try:
+            held = safety.history_holds(folder, start, branch, token, timeout=HISTORY_TIMEOUT, strict=True)
+        except subprocess.TimeoutExpired:
+            raise CouldNotCheck("reading its history took too long") from None
+        except RuntimeError:
+            raise CouldNotCheck("git could not read its history") from None
+        if held:
+            return TOKEN_REASON
     return None
 
 
