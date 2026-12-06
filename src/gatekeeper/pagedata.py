@@ -255,9 +255,16 @@ class _LogFacts:
             name = act.get("action")
             if name == "add_link":
                 self.links.append((act["link"], act["from_id"], act["to_id"], r["copy"], r["seq"]))
+            elif name == "change_of_mind":   # a confirmed change writes its needs as NEEDS links, with the change's own record
+                self.rewrites.append((r["copy"], r["seq"]))
+                try:
+                    for n in changes_mod.parse_statement(act["statement"]).needs:
+                        self.links.append(("NEEDS", n.part, n.needs, r["copy"], r["seq"]))
+                except changes_mod.ChangeError:
+                    pass
             elif name == "add_item" and act.get("item_id") and act["item_id"] not in self.items:
                 self.items[act["item_id"]] = (r["copy"], r["seq"], r.get("seen") or {})
-            elif name in ("change_of_mind", "remove_item") or (name == "remove_link" and act.get("link") in ANSWER_LINKS):
+            elif name == "remove_item" or (name == "remove_link" and act.get("link") in ANSWER_LINKS):
                 self.rewrites.append((r["copy"], r["seq"]))
 
     def hearing(self, agent: str, version: str):
@@ -288,8 +295,8 @@ def _same_as_heard(facts: _LogFacts, agent: str, version: str, answer, why: list
     old = [(ln, f, t) for ln, f, t, c, q in facts.links if _before(c, q, hearing)]
     own = {t for ln, f, t in old if ln == "TOOK" and f == agent}
     serves = {(f, t) for ln, f, t in old if ln == "SERVES" and f in own}
-    if answer is None:   # no recorded work now, so none then
-        return not own and not any(ln == "TOOK" and f == agent for ln, f, t, c, q in facts.links)
+    if answer is None:   # no work serves a part now, so none did then: its words were the same
+        return True
     if not serves:
         return False
     if answer == "carry on":

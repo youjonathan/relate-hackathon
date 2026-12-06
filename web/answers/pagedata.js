@@ -365,8 +365,17 @@
       if (e.kind !== 'own' && e.kind !== 'received') return;
       var r = e.record, act = r.action, name = act.action;
       if (name === 'add_link') f.links.push([act.link, act.from_id, act.to_id, r.copy, r.seq]);
+      else if (name === 'change_of_mind') {   // a confirmed change writes its needs ("part|needed") as NEEDS links, with the change's own record
+        f.rewrites.push([r.copy, r.seq]);
+        var st = null;
+        try { st = JSON.parse(act.statement); } catch (e) { st = null; }
+        if (st && Array.isArray(st.needs)) st.needs.forEach(function (n) {
+          var i = typeof n === 'string' ? n.indexOf('|') : -1;
+          if (i > 0) f.links.push(['NEEDS', n.slice(0, i), n.slice(i + 1), r.copy, r.seq]);
+        });
+      }
       else if (name === 'add_item' && act.item_id && !f.items.has(act.item_id)) f.items.set(act.item_id, [r.copy, r.seq, r.seen || {}]);
-      else if (name === 'change_of_mind' || name === 'remove_item' || (name === 'remove_link' && ANSWER_LINKS.indexOf(act.link) >= 0)) f.rewrites.push([r.copy, r.seq]);
+      else if (name === 'remove_item' || (name === 'remove_link' && ANSWER_LINKS.indexOf(act.link) >= 0)) f.rewrites.push([r.copy, r.seq]);
     });
     return f;
   }
@@ -391,9 +400,7 @@
     var own = new Set();
     old.forEach(function (l) { if (l[0] === 'TOOK' && l[1] === agent) own.add(l[2]); });
     var serves = old.filter(function (l) { return l[0] === 'SERVES' && own.has(l[1]); });
-    if (answer === null || answer === undefined) {
-      return own.size === 0 && !f.links.some(function (l) { return l[0] === 'TOOK' && l[1] === agent; });
-    }
+    if (answer === null || answer === undefined) return true;   // no work serves a part now, so none did then: its words were the same
     if (!serves.length) return false;
     if (answer === 'carry on') return true;
     var servedChoice = function (c) { return serves.some(function (l) { return l[2] === c; }); };
@@ -790,5 +797,6 @@
   A.helpers = helpers;
   A.graph = graph;
   A.cleanSaid = cleanSaid;
+  A.openingLogic = { logFacts: logFacts, sameAsHeard: sameAsHeard };   // for tests/test_opening_log_rule.py
   if (typeof module !== 'undefined' && module.exports) module.exports = A;
 })(typeof window !== 'undefined' ? window : globalThis);
