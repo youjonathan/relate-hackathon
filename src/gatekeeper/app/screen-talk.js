@@ -5,7 +5,9 @@
 // in the right column, each with a link to the screen that shows it. A drafted change is opened in New change
 // (#/new/suggested/<id>), a drafted first plan, when the team has no plan yet, in New change too (#/new/plan/<id>);
 // nothing here makes a change. A turn that carries an offer to hand a part to a laptop (only on the laptop that asked)
-// has a button that posts to /api/talk/<id>/handout; the right column lists who has which part. Every text from the server is set as text, never as markup.
+// has a button that posts to /api/talk/<id>/handout; the right column lists who has which part. A turn that carries an offer
+// of a message to one named agent (only on the laptop that asked) shows its words in a box the person may edit and a button
+// that posts them to /api/talk/<id>/message; a sent message shows on every laptop with where it stands. Every text from the server is set as text, never as markup.
 // A classic script that registers with window.App.
 (function () {
   'use strict';
@@ -33,7 +35,12 @@
   var HAND_WAIT = 'Handing it over…';
   var HAND_FAIL = 'The part could not be handed over.';
 
+  var MSG_MAX = 500;          // the longest message the server takes
+  var MSG_WAIT = 'Sending…';
+  var MSG_FAIL = 'The message could not be sent.';
+
   var S = null;               // the shown screen's state; null when it is not shown
+  var edited = {};            // the words of each unsent message, as the person left them
   var asked = '';             // what is in the box; kept while the person moves between screens
   var lastCtx = null;
   var root = null;
@@ -111,6 +118,27 @@
       (why ? '<div class="note tk-warn">' + esc(why) + '</div>' : '') +
       (gone ? '' : '<div><span class="btn sm' + (wait ? ' off' : '') + '" data-tk="handout" data-turn="' + esc(t.id) + '">Hand it over</span></div>') + '</div>';
   }
+  function msgWords(t) { return Object.prototype.hasOwnProperty.call(edited, t.id) ? edited[t.id] : String(t.message_offer.words || ''); }
+  function msgOff(t) { return !!S.msgSending[t.id] || msgWords(t).trim() === ''; }
+  function messageHtml(t) {   // a sent message on every laptop, else the offer on the asking laptop only
+    var m = t.message;
+    if (m && m.id) {
+      var name = esc(m.name || m.agent || ''), me = S.ans && S.ans.person, h = '<div class="tk-hand">';
+      if (me && m.by === me) h += '<div class="tk-dh t3">Sent to ' + name + '.</div><div>' + esc(m.words) + '</div>';
+      else h += '<div>' + esc(U.personName(m.by)) + ' sent ' + name + ' a message: “' + esc(m.words) + '”</div>';
+      h += '<div class="t2">' + (m.heard_at ? 'It heard it at ' + esc(U.clockTime(m.heard_at)) + '.' : 'It has not heard it yet.') + '</div>';
+      if (m.said_back && m.said_back.line) h += '<div class="t2">It said back: “' + esc(m.said_back.line) + '”</div>';
+      return h + '</div>';
+    }
+    var o = t.message_offer;
+    if (!t.mine || !o || !o.agent) return '';
+    var gone = S.msgGone[t.id], wait = !!S.msgSending[t.id], why = S.msgErr[t.id];
+    return '<div class="tk-hand"><textarea class="tk-in" rows="3" maxlength="' + MSG_MAX + '" data-tk-f="msg" data-turn="' + esc(t.id) + '">' +
+      esc(msgWords(t)) + '</textarea>' +
+      (wait ? '<div class="tk-wait t2">' + MSG_WAIT + '</div>' : '') +
+      (why ? '<div class="note tk-warn">' + esc(why) + '</div>' : '') +
+      (gone ? '' : '<div><span class="btn sm' + (msgOff(t) ? ' off' : '') + '" data-tk="message" data-turn="' + esc(t.id) + '">Send to ' + esc(o.name || o.agent) + '</span></div>') + '</div>';
+  }
   function answerHtml(t) {
     if (t.status === 'writing') return '<div class="tk-wait t2">Reading the plan…</div>';
     if (t.status === 'failed') return '<div class="tk-fail">' + esc(t.reason || 'No answer could be written.') + '</div>';
@@ -121,7 +149,7 @@
     } else {
       h = '<div class="tk-ans t3">The plan does not say.</div>';
     }
-    h += draftHtml(t) + handoutHtml(t);
+    h += draftHtml(t) + handoutHtml(t) + messageHtml(t);
     if (t.shared === false) {
       h += '<div class="note tk-keep">Kept on this laptop only' + (t.shared_reason ? ': ' + esc(t.shared_reason) : '.') + '</div>';
     }
@@ -272,6 +300,29 @@
     App.redraw();
   }
 
+  function sendMessage(id) {
+    var mine = S, t = turnById(id);
+    if (!S || !t || !t.message_offer || S.msgSending[id] || S.msgGone[id]) return;
+    var words = msgWords(t).trim();
+    if (words === '') return;
+    S.msgSending[id] = true; delete S.msgErr[id];
+    App.post('/api/talk/' + enc(id) + '/message', { words: words }).then(function (r) {
+      if (S !== mine) return;
+      if (r.status === 200 && r.body && r.body.ok !== false) {   // the button stays in its waiting state until the turn is read again
+        loadList(mine).then(function () { if (S === mine) { delete S.msgSending[id]; App.redraw(); } });
+        return;
+      }
+      delete S.msgSending[id];
+      S.msgErr[id] = (r.body && r.body.reason) || MSG_FAIL;
+      if (r.status === 409) S.msgGone[id] = true;
+      App.redraw();
+    }, function () {
+      if (S !== mine) return;
+      delete S.msgSending[id]; S.msgErr[id] = 'The server could not be reached.'; App.redraw();
+    });
+    App.redraw();
+  }
+
   // ---- events ----
   function onClick(e) {
     if (!S) return;
@@ -280,6 +331,7 @@
     var a = n.getAttribute('data-tk');
     if (a === 'ask') { ask(); return; }
     if (a === 'handout') { handOut(n.getAttribute('data-turn')); return; }
+    if (a === 'message') { sendMessage(n.getAttribute('data-turn')); return; }
     if (a === 'clear') { S.sel = null; App.redraw(); return; }
     if (a !== 'sentence' && a !== 'mark') return;
     var turn = n.getAttribute('data-turn'), i = Number(n.getAttribute('data-i'));
@@ -289,7 +341,20 @@
   }
   function onInput(e) {
     var t = e.target;
-    if (!S || !t || !t.getAttribute || t.getAttribute('data-tk-f') !== 'ask') return;
+    if (!S || !t || !t.getAttribute) return;
+    var f = t.getAttribute('data-tk-f');
+    if (f === 'msg') {   // the words of an unsent message: only its button is changed in place
+      var id = t.getAttribute('data-turn'), turn = turnById(id);
+      if (!turn || !turn.message_offer) return;
+      edited[id] = String(t.value == null ? '' : t.value);
+      delete S.msgErr[id];
+      grow(t);
+      var mb = root && root.querySelector ? root.querySelector('[data-tk="message"][data-turn="' + id + '"]') : null;
+      if (mb) mb.className = 'btn sm' + (msgOff(turn) ? ' off' : '');
+      if (lastCtx && root) root._html = html();
+      return;
+    }
+    if (f !== 'ask') return;
     asked = String(t.value == null ? '' : t.value);
     S.err = null;
     grow(t);
@@ -325,7 +390,7 @@
     topbar: function () { return '<div class="crumb"><span>Talk</span></div><span class="grow"></span>' + U.topRight('Search'); },
     mount: function (el) {
       root = el;
-      S = { ans: null, sel: null, busy: false, err: null, focus: null, polling: {}, handing: {}, handErr: {}, handGone: {} };
+      S = { ans: null, sel: null, busy: false, err: null, focus: null, polling: {}, handing: {}, handErr: {}, handGone: {}, msgSending: {}, msgErr: {}, msgGone: {} };
       var mine = S;
       loadList(mine).then(function () { slow(mine); });
       if (!el._tk) {   // the container outlives the screen: listen once, the handlers check what is shown
@@ -351,7 +416,8 @@
         if (b && kept[i]) b.scrollTop = kept[i];
       });
       if (typing) {   // and the cursor stays in the box
-        var box = el.querySelector ? el.querySelector('.tk-in') : null;
+        var f = a.getAttribute('data-tk-f'), tid = a.getAttribute('data-turn');
+        var box = el.querySelector ? el.querySelector(f === 'msg' ? '[data-tk-f="msg"][data-turn="' + tid + '"]' : '[data-tk-f="ask"]') : null;
         grow(box);
         if (box && box.focus) { box.focus(); try { box.setSelectionRange(s0, s1); } catch (x) { /* not a text field */ } }
       }
