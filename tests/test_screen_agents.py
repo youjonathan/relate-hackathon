@@ -476,6 +476,20 @@ def test_the_review_fetches_the_diff_and_shows_the_plan_part_beside_the_files_an
     assert text(out["tb"]) == "Agents › Calendar view Pull an all-nighter"
 
 
+def test_the_review_shows_the_plans_done_when_list_whatever_the_diff_carries():
+    drafted = copy.deepcopy(PLAN)
+    drafted["parts"][0]["done_when"] = {"items": ["A helper drafted this"], "status": "draft"}
+    settings = dict(DIFF, part=dict(DIFF["part"], done_when=["Only the run's settings list"]))
+    ans = answer(agents=[agent()], plan=drafted)
+    t = text(run(ans, hash_="#/agents/run-1/1", extra={"/api/agents/run-1/1/diff": settings})["screen"])
+    assert "Done when (not accepted yet)" in t and "A helper drafted this" in t and "Only the run's settings list" not in t
+    late = copy.deepcopy(PLAN)   # a list accepted after the run started: the diff has none, the plan has it
+    late["parts"][0]["done_when"] = {"items": ["Accepted later"], "status": "accepted"}
+    t = text(run(answer(agents=[agent()], plan=late), hash_="#/agents/run-1/1",
+                 extra={"/api/agents/run-1/1/diff": dict(DIFF, part=dict(DIFF["part"], done_when=[]))})["screen"])
+    assert "Accepted later" in t and "not accepted yet" not in t
+
+
 def test_the_review_of_a_running_agent_with_no_files_says_the_changes_come_when_it_ends():
     empty = dict(DIFF, files=[], diff="")
     line = "Its changes show here once it ends: the run commits its work when the agent stops."

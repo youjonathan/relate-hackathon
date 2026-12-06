@@ -345,15 +345,16 @@
     var pid = a ? a.part.id : (d && d.part ? d.part.id : null);
     plan().parts.forEach(function (p) { if (p.id === pid) planPart = p; });
     var back = '<span class="lk ag-back" data-go="#/agents">Back to Agents</span>';
-    var part = d && d.part ? d.part : (planPart ? { title: planPart.title, note: planPart.note, done_when: planPart.done_when ? planPart.done_when.items : null } : null);
+    var part = d && d.part ? d.part : planPart;   // the title and note; the Done when list is always the plan's own (the diff's is the run's settings)
+    var doneWhen = planPart && planPart.done_when && planPart.done_when.items ? planPart.done_when.items : null;
     var left = '<div class="ag-rev-l">' + back;
     if (!a && !d) left += '<div class="note ag-quiet">' + (S.diffFail ? 'No agent with this number here.' : 'Reading the changes…') + '</div>';
     if (part) {
       left += '<div class="ag-rt">' + esc(oneLine(part.title)) + '</div><div class="ag-lab t3">The plan part it answers</div>';
       left += part.note ? '<div class="ag-rnote">' + esc(String(part.note)) + '</div>' : '<div class="note">This part has no note.</div>';
-      if (part.done_when && part.done_when.length) {
-        left += '<div class="ag-lab t3">Done when' + (planPart && planPart.done_when && planPart.done_when.status === 'draft' ? ' (not accepted yet)' : '') + '</div>';
-        part.done_when.forEach(function (it) { left += '<div class="ag-li"><span class="tk"><i></i></span><span>' + esc(oneLine(it)) + '</span></div>'; });
+      if (doneWhen && doneWhen.length) {
+        left += '<div class="ag-lab t3">Done when' + (planPart.done_when.status === 'draft' ? ' (not accepted yet)' : '') + '</div>';
+        doneWhen.forEach(function (it) { left += '<div class="ag-li"><span class="tk"><i></i></span><span>' + esc(oneLine(it)) + '</span></div>'; });
       }
     }
     if (a) {
