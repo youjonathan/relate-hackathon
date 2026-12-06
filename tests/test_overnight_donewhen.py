@@ -248,3 +248,24 @@ def test_an_unknown_part_and_bad_use_are_one_line_errors(where, capsys):
     assert overnight_main(["done-when", PART["id"], "--add", *[f"i{n}" for n in range(13)], *args]) == 1
     assert "at most 12" in say(capsys)
     assert donewhen.load(home, PART["id"]) is None
+
+
+def test_every_printed_command_carries_the_project_the_home_and_the_idea(where, capsys):
+    args, home = where
+    idea = "idea-maya-shiftapp"
+    carried = f" {' '.join(args)} --idea {idea}"
+    assert overnight_main(["done-when", PART["id"], *args, "--idea", idea]) == 0
+    text = say(capsys)
+    assert "Write one with: " in text and f"'the first thing that must be true' 'the next'{carried}" in text
+    donewhen.save_draft(home, PART, ["drafted item"])
+    assert overnight_main(["done-when", PART["id"], *args, "--idea", idea]) == 0
+    assert f"--accept{carried}" in say(capsys)
+    assert overnight_main(["done-when", "Nothing like it", *args, "--idea", idea]) == 1
+    assert f"listed by {layout.SCRIPT} parts{carried}" in say(capsys)
+    assert overnight_main(["done-when", PART["id"], *args]) == 0  # no idea given: none printed
+    assert "--idea" not in say(capsys)
+
+
+def test_one_command_helper_writes_the_command_in_full():
+    assert layout.command("status") == f"{layout.SCRIPT} status"
+    assert layout.command("parts", "/p x", "/h", "i1") == f"{layout.SCRIPT} parts --project '/p x' --home /h --idea i1"

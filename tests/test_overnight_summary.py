@@ -796,7 +796,8 @@ def test_the_accept_command_carries_the_idea_quoted(tmp_path, stand_ins):
     data = layout.read_json(run.run_json)
     data["settings"]["idea"] = "idea two's"
     layout.write_json(run.run_json, data)
-    command = summary._accept_command(layout.read_json(run.run_json), "p-a")
+    data0 = layout.read_json(run.run_json)
+    command = layout.command("done-when p-a --accept", data0["project"], data0["home"], data0["settings"]["idea"])
     assert command.endswith(f" --idea {shlex.quote('idea two' + chr(39) + 's')}")
     assert f"--project {shlex.quote(str(tmp_path / 'my kit' / 'proj'))}" in command
     home = shlex.quote(str(tmp_path / "my kit" / "home"))

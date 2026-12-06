@@ -268,7 +268,7 @@ def test_parser():
     too_many = run_cli("start", "--parts", "a", "--until", "08:00", "--cap", "80%", "--helpers", "5")
     # the parser's own errors are one `error:` line and exit 1, not the usage text and exit 2
     assert too_many.returncode == 1 and too_many.stdout == "" and "usage:" not in too_many.stderr
-    assert too_many.stderr.startswith("error: argument --helpers: invalid choice: 5") and too_many.stderr.rstrip().endswith("see --help")
+    assert too_many.stderr.startswith("error: argument --helpers: invalid choice: '5'") and too_many.stderr.rstrip().endswith("see --help")
     assert len(too_many.stderr.strip().splitlines()) == 1
     for argv in (("start", "--parts"), ("done-when",), ()):
         bad = run_cli(*argv)

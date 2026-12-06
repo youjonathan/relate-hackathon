@@ -1245,3 +1245,30 @@ def test_a_missing_setting_is_one_error_line_with_what_it_is_and_an_example(kitc
 def test_a_part_that_matches_nothing_points_to_the_parts_command(kitchen, capsys):
     text = refused(kitchen, capsys, kitchen.argv(parts=("Nothing like it",)), "no part matches 'Nothing like it'")
     assert f"listed by {runner.SCRIPT} parts --project {kitchen.repo} --home {kitchen.home}" in text
+
+
+def test_status_with_no_runs_prints_a_start_command_that_carries_the_project_and_the_home(kitchen, capsys):
+    assert overnight_main(["status", *kitchen.where()]) == 1
+    text = say(capsys)
+    assert text.startswith("error: no All-Nighter run found; start one with ")
+    assert f"{runner.SCRIPT} start --parts ... --until ... --cap ... --project {kitchen.repo} --home {kitchen.home}" in text
+
+
+def test_a_missing_setting_error_carries_the_idea(kitchen, capsys):
+    assert overnight_main(["start", *kitchen.where(), "--idea", "idea-x"]) == 1
+    text = say(capsys)
+    assert text.count("--idea idea-x") == 2 and f"{runner.SCRIPT} parts --project {kitchen.repo} --home {kitchen.home} --idea idea-x lists" in text
+
+
+def test_status_of_a_run_that_is_still_stopping_after_its_stop_time_says_so(kitchen, capsys, monkeypatch):
+    start_in_process(kitchen, monkeypatch, capsys, kitchen.argv())
+    run = kitchen.run()
+    data = layout.read_json(run.run_json)
+    gone = datetime.now(timezone.utc) - timedelta(minutes=1)
+    data["settings"]["until"] = gone.strftime("%Y-%m-%dT%H:%M:%SZ")
+    layout.write_json(run.run_json, data)
+    monkeypatch.setattr(runner, "_runner_alive", lambda data: True)
+    assert overnight_main(["status", *kitchen.where()]) == 0
+    text = say(capsys)
+    assert f"Its stop time, {runner._hm(data['settings']['until'])}, has passed; it is stopping." in text
+    assert "Stops " not in text and "in 0 minutes" not in text
