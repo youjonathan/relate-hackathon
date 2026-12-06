@@ -719,3 +719,78 @@ def test_a_helper_that_heard_a_later_version_of_another_idea_is_still_told_its_o
     later(world, up)                   # the pick's version is replaced
     lines = context(prompt(world, session=SESSION_B)).splitlines()
     assert 'Your option "Email link sign-up" was set aside by Maya' in "\n".join(lines), lines
+
+
+def test_the_screen_shows_the_set_aside_line_the_helper_was_told_after_it_heard_a_later_change(world, ups, monkeypatch):
+    from gatekeeper.pagedata import PageData
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    up = scene(world, ups, "tell")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    prompt(world, session=SESSION_B)   # hears the asking version
+    pick(world, up)                    # the pick's version is v3
+    later(world, up)                   # v4 replaces v3 before the helper's next step
+    mine = agent_id(world, SESSION_B)
+    with PageData(world.laptop) as pd:
+        before = pd.change(V4)["opening"][mine]
+    told = context(prompt(world, session=SESSION_B)).splitlines()[0]
+    assert told.startswith('Your option "Email link sign-up" was set aside by Maya') and told.endswith("Stop.")
+    with PageData(world.laptop) as pd:
+        after = pd.change(V4)["opening"][mine]
+    assert before == told                           # what it will hear
+    assert after == told                            # what it heard: the carried sentence, not "Maya made a change"
+    assert prompt(world, session=SESSION_B) is None            # never told again: the hook says nothing
+
+
+def heard_version(world, up, session, vid):
+    mine = agent_id(world, session)
+    hid = hooks.heard_item_id(world.laptop.name, mine, vid)
+    for step in ({"action": "add_item", "kind": "Heard", "item_id": hid, "fields": {}},
+                 {"action": "add_link", "link": "OF", "from_id": hid, "to_id": vid},
+                 {"action": "add_link", "link": "HEARD", "from_id": mine, "to_id": hid}):
+        assert up.submit(step)["outcome"]["outcome"] == "accepted"
+
+
+def test_the_set_aside_line_goes_on_the_newest_version_of_the_picks_own_chain_not_of_another_idea(world, ups):
+    from gatekeeper import questionstate
+    from gatekeeper.pagedata import ReadOnlyConnection
+    up = scene(world, ups, "tell")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    prompt(world, session=SESSION_B)
+    pick(world, up)                    # v3 sets the option aside
+    later(world, up)                   # v4 replaces v3
+    time.sleep(1.1)                    # the signing times have whole seconds: w1 and w2 are newer than v4
+    other_idea(world, up)
+    heard_version(world, up, SESSION_B, "version-laptop-w2")   # heard w2 before v3 and v4 reached it
+    mine = agent_id(world, SESSION_B)
+    view = hooks.read_view(world.laptop, mine, None, True)["versions"]
+    assert [m["state"] for m in view[V4]["mine"]] == ["set aside"]
+    assert view["version-laptop-w2"]["mine"] == []
+    text = context(prompt(world, session=SESSION_B))
+    assert 'Your option "Email link sign-up" was set aside by Maya' in text
+    assert V4 in {r["id"] for r in rows(world, "MATCH (:Agent {id: $a})-[:HEARD]->(:Heard)-[:OF]->(v:Version) RETURN v.id AS id", a=mine)}
+    conn = ReadOnlyConnection(world.laptop / "graph")
+    try:
+        works = [w for q in questionstate.read(conn)["questions"] for o in q["options"] if o["id"] == O2 for w in o["work"]]
+    finally:
+        conn.close()
+    assert [w["heard_pick"] for w in works] == [True]          # and the question page's "heard the pick" is true
+
+
+def test_a_helper_that_stepped_between_the_pick_and_the_later_change_is_told_the_pick_once_and_the_screen_agrees(world, ups, monkeypatch):
+    """The AI helpers screen's line for the later change is bare for a helper that already heard the pick's own
+    version, and carries the sentence for one that did not: the same as the hooks, whichever step came first."""
+    from gatekeeper.pagedata import PageData
+    monkeypatch.setenv("RELATE_SWITCHES_ON", "questions")
+    up = scene(world, ups, "tell")
+    assert claim_option(world, O2, "Build email sign-up", SESSION_B).returncode == 0
+    prompt(world, session=SESSION_B)
+    pick(world, up)
+    first = context(prompt(world, session=SESSION_B)).splitlines()[0]    # steps before the later change exists
+    assert first.startswith('Your option "Email link sign-up" was set aside')
+    later(world, up)
+    mine = agent_id(world, SESSION_B)
+    with PageData(world.laptop) as pd:
+        line = pd.change(V4)["opening"]
+    assert line[mine] is None or "was set aside" not in line[mine]       # told already: not told again
+    again = prompt(world, session=SESSION_B)                             # the later change, said without the sentence
+    assert again is None or "was set aside" not in context(again)

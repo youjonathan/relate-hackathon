@@ -166,22 +166,30 @@ def facts(conn, agent_id: str, version_ids) -> dict:
 
 def _carry_replaced(conn, agent_id: str, ids: list[str], mine_rows: list[dict], by_question: dict,
                     versions: dict) -> None:
-    """Put this Agent's `mine` entry for a pick whose version has been replaced on the newest
-    current version, unless the Agent has heard the pick's version or a version that replaces it
-    (the rule `questionstate` reads "heard the pick" by)."""
+    """Put this Agent's `mine` entry for a pick whose version has been replaced on the newest current
+    version among the pick's version and the versions that replace it (the newest current version
+    overall when none of them is current), unless the Agent has heard a version of that chain that is
+    no longer current (the rule `questionstate` reads "heard the pick" by). When the Agent has heard
+    a current version of the chain the entry stays on it: the hooks tell no heard version again, and
+    the AI helpers screen shows what the Agent was told."""
     gone = {q: p for q, p in ((q, _newest(ps)) for q, ps in by_question.items()) if p and p["version"] not in versions}
     if not (ids and gone and any(r["question"] in gone for r in mine_rows)):
         return
     at = {r["id"]: r["at"] or "" for r in _run(conn, VERSIONS_AT, {"ids": sorted({*ids, *(p["version"] for p in gone.values())})})}
-    newest = max(ids, key=lambda i: (at.get(i, ""), i))
+    newest_of = lambda some: max(some, key=lambda i: (at.get(i, ""), i))  # noqa: E731
     newer_of: dict[str, set[str]] = {}
     for r in _run(conn, REPLACED_VERSIONS):
         newer_of.setdefault(r["older"], set()).add(r["newer"])
     heard = {r["id"] for r in _run(conn, HEARD_OF, {"a": agent_id})}
     for r in mine_rows:
         p = gone.get(r["question"])
-        if p and not (_from_version(p["version"], newer_of) & heard):
-            versions[newest]["mine"].append(_mine(r, p))
+        if not p:
+            continue
+        chain = _from_version(p["version"], newer_of)
+        current = chain & set(ids)
+        if (chain & heard) - current:
+            continue
+        versions[newest_of(current or ids)]["mine"].append(_mine(r, p))
 
 
 def _from_version(version: str, newer_of: dict[str, set[str]]) -> set[str]:
