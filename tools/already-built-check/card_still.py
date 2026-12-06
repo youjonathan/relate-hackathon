@@ -175,10 +175,15 @@ def main():
             for want in (card["title"], card["why"], "Same thing: make a change", "Not the same"):
                 if want not in shown:
                     failed.append("the panel does not show: " + want)
-            # queue.css gives `.qp` max-height:40% of its auto-height wrapper `#qp`, which squeezes the panel to its first
-            # line (a layout fault outside this check); the pictures set the 40% against the window so the whole card shows
-            page.add_style_tag(content=".qp{max-height:40vh}")
-            say("note: the pictures use .qp{max-height:40vh} (the panel's own 40% resolves against its auto-height wrapper)")
+            # until build/research-on (commit 278cc07, "queue panel shows every item") merges, queue.css gives `.qp`
+            # max-height:40% of its auto-height wrapper, which cuts the panel to its first line; the pictures then use
+            # that branch's rule, and nothing is injected once the page's own max-height is already in vh
+            own = page.evaluate("getComputedStyle(document.querySelector('.qp')).maxHeight")
+            if own.endswith("vh"):
+                say("note: the page's own panel height is %s; nothing injected" % own)
+            else:
+                page.add_style_tag(content=".qp{max-height:55vh}")
+                say("note: the page's own panel height is %s; injected .qp{max-height:55vh} (build/research-on's rule)" % own)
             page.wait_for_timeout(500)
             page.screenshot(path=str(out / "same-thing-card.png"))
             page.click('.qi [data-q="go"]')

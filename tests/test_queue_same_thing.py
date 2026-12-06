@@ -63,7 +63,7 @@ def test_with_the_switch_on_one_card_has_the_designs_words(team, monkeypatch):
     assert pair["a"]["work"] == WA
     assert card == {
         "id": key_id(pair["key"]), "kind": "same-thing",
-        "title": f'Is this the same thing? {MAYA}\'s helper added "sqlalchemy" and created "src/db.py" for Reminders, '
+        "title": f'Is this the same thing? {MAYA.capitalize()}\'s helper added "sqlalchemy" and created "src/db.py" for Reminders, '
                  f'and A helper added "peewee" for Shift tables. Both are about the database.',
         "why": "Whether two helpers' work is the same thing is the team's call", "at": pair["at"], "opens": "#/new",
         "parts": sorted([P1, P2]), "helper_waiting": False}
@@ -79,8 +79,8 @@ def test_a_person_for_each_side_and_libraries_only_end_in_database_libraries(wor
     t.added(WB, "pypi:peewee")
     monkeypatch.setenv("RELATE_SWITCHES_ON", "built")
     [card] = same_things(ask(world))
-    assert card["title"] == (f'Is this the same thing? {MAYA}\'s helper added "sqlalchemy" for Reminders, and '
-                             f'{MAYA}\'s helper added "peewee" for Shift tables. Both are database libraries.')
+    assert card["title"] == (f'Is this the same thing? {MAYA.capitalize()}\'s helper added "sqlalchemy" for Reminders, and '
+                             f'{MAYA.capitalize()}\'s helper added "peewee" for Shift tables. Both are database libraries.')
 
 
 def test_names_are_cut_and_at_most_two_a_side_then_more(world, monkeypatch):
