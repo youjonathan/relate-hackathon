@@ -60,6 +60,8 @@ class _Records:
         self.added: dict[str, dict] = {}  # item id -> the record that added it
         self.links: list[tuple[str, str, str, dict]] = []  # (link, from, to, record)
         self.signed: dict[str, tuple[dict, changes.Statement]] = {}  # version -> (record, statement)
+        self.listed: dict[str, str] = {}  # a listed helper's work -> its agent
+        self.ended: list[tuple[str, dict]] = []  # (listed agent, the record that ends its listing)
         for e in entries:
             if e["kind"] not in _TAKEN:
                 continue
@@ -79,9 +81,15 @@ class _Records:
                     self._change(st, rec)
                 case "person_statement":
                     try:
-                        listing = event.parse_listing(act["statement"])
+                        listing = event.parse(act["statement"])
                     except (event.DemoError, changes.ChangeError, KeyError):
                         continue
+                    if isinstance(listing, event.EndingStatement):   # the listing's task has no builder from here on (docs/listed-helpers.md)
+                        self.ended.append((listing.agent, rec))
+                        continue
+                    if not isinstance(listing, event.ListingStatement):
+                        continue
+                    self.listed[listing.work] = listing.agent
                     # a listed helper's task is a piece of work under the idea: its SERVES link counts it, and as
                     # no record of its own adds it, it is counted and not labelled (docs/labels.md)
                     self.links.append(("SERVES", listing.work, listing.part, rec))
@@ -183,8 +191,11 @@ def labels_of(entries: list[dict], version_id: str) -> Labelled:
     choices = _choices_under(rs, idea)
     # every Work under the idea counts, labelled or not: a work's id says it is a Work (ids
     # begin with the lower-case kind) even when its own record is not in the log
+    signed = rs.signed.get(version_id)
+    # a listed helper's task whose listing ended before this version was signed is not counted for it
+    gone = {w for w, a in rs.listed.items() if signed and any(ag == a and saw(signed[0], r) for ag, r in rs.ended)}
     works = sorted({w for ln, w, c, _ in rs.links
-                    if ln == "SERVES" and c in choices
+                    if ln == "SERVES" and c in choices and w not in gone
                     and rs.kind_of.get(w, "Work" if w.startswith("work-") else None) == "Work"})
     out = [_label(rs, w, version_id) for w in works if w in rs.added]
     return Labelled(version_id, tuple(out), len(works))

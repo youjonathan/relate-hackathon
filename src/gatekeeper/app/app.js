@@ -203,6 +203,9 @@
     var n = rows.filter(function (r) { return r.kind === 'soon' || r.kind === 'late'; }).length;
     return n ? n + (n === 1 ? ' has' : ' have') + ' not heard yet.' : '';
   }
+  // a listing a person ended is out of the counts of the changes signed after the ending (`ended.out_of` lists the current versions that are)
+  function endedFor(h, ver) { return !!(h && h.ended && ver && h.ended.out_of && h.ended.out_of.indexOf(ver.id) >= 0); }
+  function endedPill() { return '<span class="pill soon"><span class="dot hollow"></span>Listing ended</span>'; }
   function noHooksPill() { return '<span class="pill soon"><span class="dot hollow"></span>Cannot hear</span>'; }
 
   function toolOf(id) {
@@ -683,7 +686,7 @@
   function sidebarHtml(ctx, nav) {
     var ver = ctx.ver;
     var idea = ver && ver.idea ? ver.idea : '';
-    var nHelpers = state.helpers && state.helpers.helpers ? state.helpers.helpers.length :
+    var nHelpers = state.helpers && state.helpers.helpers ? state.helpers.helpers.filter(function (h) { return !endedFor(h, ver); }).length :
       (ctx.graph ? (ctx.graph.paths || []).length : null);
     var dot = ctx.lateCount > 0 ? '<span class="dot attn"></span>' : '';
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
@@ -879,7 +882,7 @@
     overturns: overturns,
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
-      noHooks: noHooks, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
+      noHooks: noHooks, endedFor: endedFor, endedPill: endedPill, noHooksLine: noHooksLine, noHooksLead: noHooksLead, notHeardWords: notHeardWords, noHooksPill: noHooksPill,
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine, thisLaptop: thisLaptop,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,

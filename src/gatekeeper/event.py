@@ -34,6 +34,8 @@ WHAT_ANSWERS = "answers"
 WHAT_JUDGMENT = "judgment"
 WHAT_OVERTURN = "overturn"
 WHAT_LISTING = "list-helper"
+WHAT_ENDING = "end-listing"
+ENDING_ID_MARK = "ending-"  # the draft of an ending is `ending-<the listed Agent's id>`
 LINE_KIND_VALUES = ("checkable", "judgment", "mixed")
 ANSWER_VALUES = ("yes", "no", "unsure")
 MAX_EVIDENCE = 20
@@ -99,10 +101,14 @@ _JUDGMENT_KEYS = {"what", "person", "copy", "judgment", "line", "answer", "words
                   "replaces"}
 _OVERTURN_KEYS = {"what", "person", "copy", "overturn", "target", "words"}
 _LISTING_KEYS = {"what", "person", "copy", "agent", "name", "program", "work", "title", "part"}
+_ENDING_KEYS = {"what", "person", "copy", "agent"}
 # what a listing needs: the Agent and its Work as a helper's claim writes them, the part, the person
 LISTING_KINDS = ("Agent", "Work", "Choice", "Person")
 LISTING_FIELDS = {"Agent": ("name", "tool"), "Work": ("title", "at")}
 LISTING_LINKS = (("TOOK", "Agent", "Work"), ("SERVES", "Work", "Choice"), ("LISTED_BY", "Agent", "Person"))
+# what an ending needs: the listed Agent, the Person and the new link
+ENDING_KINDS = ("Agent", "Person")
+ENDING_LINKS = (("LISTED_BY", "Agent", "Person"), ("ENDED_BY", "Agent", "Person"))
 _TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _DATE = re.compile(r"\d{4}-\d\d-\d\d")
 _KEY = re.compile(r"[a-z0-9]{1,20}")
@@ -262,7 +268,28 @@ class ListingStatement:
         return ""
 
 
-Statement = EventStatement | AnswersStatement | JudgmentStatement | OverturnStatement | ListingStatement
+@dataclass(frozen=True)
+class EndingStatement:
+    person: str
+    copy: str
+    agent: str  # the listed Agent whose listing ends
+
+    what = WHAT_ENDING
+
+    @property
+    def item_id(self) -> str:
+        return ENDING_ID_MARK + self.agent
+
+    @property
+    def touches(self) -> str | None:
+        return None
+
+    @property
+    def replaces(self) -> str:
+        return ""
+
+
+Statement = EventStatement | AnswersStatement | JudgmentStatement | OverturnStatement | ListingStatement | EndingStatement
 
 
 def target_kind_of(target: str) -> str:
@@ -307,6 +334,8 @@ def mark_id(answers: str, thing: str, target: str) -> str:
 
 
 def _dict(st: Statement) -> dict:
+    if isinstance(st, EndingStatement):
+        return {"what": WHAT_ENDING, "person": st.person, "copy": st.copy, "agent": st.agent}
     if isinstance(st, ListingStatement):
         return {"what": WHAT_LISTING, "person": st.person, "copy": st.copy, "agent": st.agent,
                 "name": st.name, "program": st.program, "work": st.work, "title": st.title,
@@ -402,6 +431,11 @@ def build_listing(person: str, copy: str, agent: str, name: str, program: str, w
     return _built(ListingStatement(person, copy, agent, name, program, work, title, part))
 
 
+def build_ending(person: str, copy: str, agent: str) -> str:
+    """The canonical text of an ending: the person who listed a helper says the listing is over."""
+    return _built(EndingStatement(person, copy, agent))
+
+
 def new_agent_id(copy: str) -> str:
     """A new listed Agent's id: `agent-<copy>-listed<8 hex>`."""
     return f"agent-{copy}-{LISTED_ID_MARK}{secrets.token_hex(4)}"
@@ -451,7 +485,9 @@ def parse(text) -> Statement:
         return _parse_overturn(d)
     if what == WHAT_LISTING:
         return _parse_listing(d)
-    raise DemoError("the statement is not an event, an answers list, a judgment, an overturn or a listing")
+    if what == WHAT_ENDING:
+        return _parse_ending(d)
+    raise DemoError("the statement is not an event, an answers list, a judgment, an overturn, a listing or an ending of a listing")
 
 
 def parse_event(text) -> EventStatement:
@@ -486,6 +522,13 @@ def parse_listing(text) -> ListingStatement:
     st = parse(text)
     if not isinstance(st, ListingStatement):
         raise DemoError("the statement is not a listing")
+    return st
+
+
+def parse_ending(text) -> EndingStatement:
+    st = parse(text)
+    if not isinstance(st, EndingStatement):
+        raise DemoError("the statement is not the ending of a listing")
     return st
 
 
@@ -696,7 +739,16 @@ def _parse_listing(d: dict) -> ListingStatement:
     return ListingStatement(person, copy, agent, name, program, work, title, part)
 
 
+def _parse_ending(d: dict) -> EndingStatement:
+    if d.keys() != _ENDING_KEYS:
+        raise DemoError(f"an {WHAT_ENDING} statement needs exactly: " + ", ".join(sorted(_ENDING_KEYS)))
+    person, copy = _who(d)
+    return EndingStatement(person, copy, _id(d["agent"], "agent id"))
+
+
 def _noun(st: Statement) -> str:
+    if isinstance(st, EndingStatement):
+        return "the ending of a listing"
     if isinstance(st, ListingStatement):
         return "a listed helper"
     if isinstance(st, OverturnStatement):
@@ -714,7 +766,10 @@ def require_kinds(kinds: Kinds, st: Statement) -> None:
     what = _noun(st)
     signed = SIGNED_KINDS
     needed_kinds, needed_links, needed_fields = NEEDED_KINDS, NEEDED_LINKS, dict(NEEDED_FIELDS)
-    if isinstance(st, ListingStatement):
+    if isinstance(st, EndingStatement):
+        needed_kinds, needed_links, needed_fields = ENDING_KINDS, ENDING_LINKS, {}
+        signed = ("Person",)
+    elif isinstance(st, ListingStatement):
         needed_kinds, needed_links, needed_fields = LISTING_KINDS, LISTING_LINKS, LISTING_FIELDS
         signed = ("Person",)
     elif isinstance(st, OverturnStatement):
@@ -802,8 +857,11 @@ class EventFacts:
     # touching the id): a person's judgment naming one is taken, and WEIGHED / ANSWERS are written
     # only to what is present
     refused: frozenset[str] = frozenset()
-    # a listing: some Agent already holds the listed name
+    # a listing: some Agent already holds the listed name (a listing that has ended holds none)
     name_taken: bool = False
+    # an ending: the name of the Person who listed the Agent (None: it is no listed helper) and whether it ended
+    listed_by: str | None = None
+    ended: bool = False
     # an overturn: the target's kind in the graph is in `kind_of`; a target this copy refused on
     # arrival is in `refused`
 
@@ -835,6 +893,8 @@ def ids_named(st: Statement) -> list[str]:
     """Every id a statement names, once each."""
     if isinstance(st, ListingStatement):
         return [st.agent, st.work, st.part]
+    if isinstance(st, EndingStatement):
+        return [st.agent]
     if isinstance(st, OverturnStatement):
         return [st.overturn, st.target]
     if isinstance(st, JudgmentStatement):
@@ -861,6 +921,8 @@ def check_facts(st: Statement, facts: EventFacts, copy_name: str) -> None:
         return _check_overturn(st, facts, copy_name)
     if isinstance(st, ListingStatement):
         return _check_listing(st, facts, copy_name)
+    if isinstance(st, EndingStatement):
+        return _check_ending(st, facts)
     _new_id("Event", st.event, copy_name, "the new event's id")
     if kind_of.get(st.event) is not None:
         raise DemoError(f"id {st.event} is already taken")
@@ -1001,3 +1063,13 @@ def _check_listing(st: ListingStatement, facts: EventFacts, copy_name: str) -> N
         raise DemoError(f"there is no part {st.part} here")
     if st.part not in facts.live_parts:
         raise DemoError(f"part {st.part} is not in the current version, so a task cannot be listed under it")
+
+
+def _check_ending(st: EndingStatement, facts: EventFacts) -> None:
+    """Only the person who listed a helper ends its listing, and only once."""
+    if facts.kind_of.get(st.agent) != "Agent" or facts.listed_by is None:
+        raise DemoError(f"there is no listed helper {st.agent} here to end")
+    if facts.ended:
+        raise DemoError("this listing has already ended")
+    if st.person != facts.listed_by:
+        raise DemoError(f"this listing was made by {facts.listed_by}, so only {facts.listed_by} can end it")

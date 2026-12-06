@@ -184,6 +184,7 @@ WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"]]
 OVERTURNS     = [["Overturn", "SaidBack"]]
 LISTED_BY     = [["Agent", "Person"]]
+ENDED_BY      = [["Agent", "Person"]]
 # a piece of work added a library (`ADDED`) or made a file (`CREATED`; the File item and its CHANGED
 # link are made as for any changed file), so another helper can hear that it exists
 ADDED         = [["Work", "Dependency"]]
@@ -191,7 +192,7 @@ CREATED       = [["Work", "File"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
-# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, the overturn's by a person's signed overturn, LISTED_BY by a person's signed listing of a helper that has no hooks, and BASED_ON, a signed change's citation of
+# event's by a person's signed event and answers list, the judgment's by a person's signed judgment, the overturn's by a person's signed overturn, LISTED_BY by a person's signed listing of a helper that has no hooks, ENDED_BY by the signed ending of that listing, and BASED_ON, a signed change's citation of
 # the research notes it rests on, by a person's signed change)
 [signed]
 kinds = ["Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",
@@ -233,4 +234,5 @@ links = [
   ["RECORDED_BY", "Overturn", "Person"],
   ["OVERTURNS", "Overturn", "SaidBack"],
   ["LISTED_BY", "Agent", "Person"],
+  ["ENDED_BY", "Agent", "Person"],
 ]

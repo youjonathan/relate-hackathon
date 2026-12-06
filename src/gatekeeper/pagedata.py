@@ -18,7 +18,7 @@ from pathlib import Path
 from . import changes as changes_mod
 from . import event, hooks
 from . import labels as labels_mod
-from . import alreadybuilt, builtstate, demostate, eventstate, queuestate, researchstate, saidback
+from . import alreadybuilt, builtstate, endings, demostate, eventstate, queuestate, researchstate, saidback
 from . import sorting
 from .copy import CopyError, kinds_in_force
 from .records import RecordError, parse_entry, saw
@@ -61,6 +61,9 @@ OVERTURNS = (
 LISTED = (
     "MATCH (a:Agent)-[:LISTED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by ORDER BY agent")
 
+ENDED = (
+    "MATCH (a:Agent)-[:ENDED_BY]->(p:Person) RETURN a.id AS agent, p.name AS by ORDER BY agent")
+
 GRAPH_ITEMS = (
     "MATCH (n) WHERE any(l IN labels(n) WHERE l IN $kinds) "
     "RETURN n.id AS id, labels(n) AS labels, properties(n) AS props ORDER BY id")
@@ -71,7 +74,7 @@ GRAPH_LINKS = (
     "RETURN a.id AS from_id, type(r) AS link, b.id AS to_id ORDER BY from_id, link, to_id")
 
 READ_QUERIES = {"changes": CHANGES, "agents": AGENTS, "work_times": WORK_TIMES,
-                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "overturns": OVERTURNS, "listed": LISTED, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
+                "heard_times": HEARD_TIMES, "said_back": SAID_BACK, "overturns": OVERTURNS, "listed": LISTED, "ended": ENDED, "graph_items": GRAPH_ITEMS, "graph_links": GRAPH_LINKS}
 
 
 # what the page never draws: a helper's own words are shown to people only, as items of the copy
@@ -690,6 +693,8 @@ class PageData:
             if "is replaced" in str(e):
                 return self._replaced(version_id)
             raise NotFound(f"no change with the id {version_id!r}") from None
+        out_of = endings.out_of(entries, version_id, self._endings(entries))
+        res = endings.leave_out(res, out_of)  # a listing that ended before this change was signed is out of its counts
         helpers = [self._helper_answer(a) for a in res["agents"]]
         said, overturned, listed = self._said_back(), self._overturned(), self._listed()
         cannot = sum(1 for h in helpers if not h.get("heard") and cannot_hear(h["tool"], h["id"] in listed))
@@ -774,6 +779,14 @@ class PageData:
             return {}
         return {r["agent"]: r["by"] for r in self._rows(LISTED)}
 
+    def _endings(self, entries: list[dict] | None = None) -> dict[str, dict]:
+        """{Agent id: {"by", "at", "rec"}} for each listing a person ended (`endings.endings`); empty when the copy's
+        kinds have no ENDED_BY link (an older copy)."""
+        if endings.LINK not in self.kinds.links:
+            return {}
+        return endings.endings(self._log_entries()[0] if entries is None else entries,
+                               {r["agent"]: r["by"] for r in self._rows(ENDED)})
+
     def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None, str]]:
         """{(Agent id, Version id): (cleaned line, its time, its SaidBack id)} for the lines helpers
         recorded; empty when the copy's kinds have no SaidBack or no SAID link (a copy whose kinds
@@ -814,13 +827,18 @@ class PageData:
         current = [v["id"] for v in sorting.current_versions(self.conn)]
         heard = {v: {r["agent"]: r for r in sorting.heard(self.conn, v)} for v in current}
         said, overturned, listed = self._said_back(), self._overturned(), self._listed()
+        entries = self._log_entries()[0]
+        ended = self._endings(entries)
+        out_of = {v: endings.out_of(entries, v, ended) for v in current}
         out = []
         for a in agents:
+            info = ended.get(a["id"])
             out.append({
                 "id": a["id"], "name": a["name"], "tool": a["tool"],
                 "person": a["person"] or listed.get(a["id"]),  # a listed helper's owner is the person who listed it
                 "laptop": laptops.get(a["id"]),
                 "listed_by": listed.get(a["id"]),
+                "ended": {"by": info["by"], "at": info["at"], "out_of": [v for v in current if a["id"] in out_of[v]]} if info else None,
                 "works": list(works.get(a["id"], {}).values()),
                 "heard": [{"version": v, "heard": bool(h and h["heard"]), "at": h["at"] if h and h["heard"] else None,
                            "said": said.get((a["id"], v), (None, None, None))[0],
@@ -829,10 +847,13 @@ class PageData:
                            "said_overturned": overturned.get(said.get((a["id"], v), (None, None, None))[2])}
                           for v in current for h in [heard[v].get(a["id"])]],
                 "last_seen": seen.get(a["id"])})
+        # a listing that ended before a version was signed is out of that version's counts
+        pool = [[h for h in out if not (h["ended"] and v in h["ended"]["out_of"])] for v in current]
         counts = ", ".join(
-            f"{sum(1 for h in out if h['heard'][i]['heard'])} of {len(out)} have heard {v}"
+            f"{sum(1 for h in pool[i] if h['heard'][i]['heard'])} of {len(pool[i])} have heard {v}"
             for i, v in enumerate(current))
-        cannot = sum(1 for h in out if not any(x["heard"] for x in h["heard"]) and cannot_hear(h["tool"], h["listed_by"] is not None))
+        cannot = sum(1 for h in out if not any(x["heard"] for x in h["heard"]) and cannot_hear(h["tool"], h["listed_by"] is not None)
+                     and not (h["ended"] and current and all(v in h["ended"]["out_of"] for v in current)))
         if cannot:
             counts += f"; {cannot_hear_words(cannot)}"
         return {"helpers": out,
@@ -901,6 +922,13 @@ class PageData:
                 return out
             raise NotFound(f"no change with the id {version_id!r}") from None
         out["parts"] = self._parts(version_id)
+        gone = endings.out_of(self._log_entries()[0], version_id, self._endings())
+        if gone:  # a listing that ended before this change was signed has no part in it: no helper, no task of its own
+            out["items"] = [i for i in out["items"] if i["id"] not in gone]
+            out["links"] = [e for e in out["links"] if e["from"] not in gone and e["to"] not in gone]
+            out["coverage"] = (f"all {_plural(len(out['items']), 'item')} and {_plural(len(out['links']), 'link')} "
+                               f"of the {self.kinds.name} kinds; {_plural(len(gone), 'ended listing')} left out")
+        res = endings.leave_out(res, gone)
         for a in res["agents"]:
             out["paths"].append({"helper": a["id"], "name": a["name"], "answer": a["answer"],
                                  "lit": bool(a["heard"]), "heard_at": a["heard_at"], "path": a["path"]})

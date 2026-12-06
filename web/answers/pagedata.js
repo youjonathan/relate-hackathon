@@ -292,6 +292,76 @@
     return out;
   }
 
+  // endings.py: a listed helper whose listing a person ended is out of the counts of every change signed after the
+  // ending. The order is the change log's (the change's own record saw the ending's), never a clock.
+  // endings.records_of: {Agent id: the first record (lowest copy name, then number) that ends its listing}
+  function endingRecords(ctx) {
+    var L = Labels(), found = new Map();
+    ctx.entries.forEach(function (e) {
+      if (e.kind !== 'own' && e.kind !== 'received') return;
+      var rec = e.record, act = rec && rec.action;
+      if (!act || typeof act !== 'object' || act.action !== 'person_statement') return;
+      var st = null;
+      try { st = JSON.parse(act.statement); } catch (x) { st = null; }
+      if (!st || typeof st !== 'object' || st.what !== 'end-listing' || typeof st.agent !== 'string') return;
+      var old = found.get(st.agent);
+      if (!old || (L.cmp(rec.copy, old.copy) || (rec.seq - old.seq)) < 0) found.set(st.agent, rec);
+    });
+    return found;
+  }
+
+  // PageData._endings: {Agent id: {by, at, rec}} for each listing a person ended; empty when the copy's kinds have no ENDED_BY
+  function endedBy(ctx) {
+    var out = new Map();
+    if (!has(ctx.kinds.links, 'ENDED_BY')) return out;
+    var recs = endingRecords(ctx);
+    rows(ctx, 'ENDED').forEach(function (r) {
+      var rec = recs.get(r.agent) || null;
+      out.set(r.agent, { by: r.by, at: rec ? (rec.at === undefined ? null : rec.at) : null, rec: rec });
+    });
+    return out;
+  }
+
+  // endings.signing_record: the first record that signed the version, or null
+  function signingRecord(ctx, versionId) {
+    var L = Labels(), best = null;
+    ctx.entries.forEach(function (e) {
+      if (e.kind !== 'own' && e.kind !== 'received') return;
+      var rec = e.record, act = rec.action;
+      if (act.action !== 'change_of_mind') return;
+      var st = L.parseStatement(act.statement);
+      if (st && st.version === versionId && (!best || (L.cmp(rec.copy, best.copy) || (rec.seq - best.seq)) < 0)) best = rec;
+    });
+    return best;
+  }
+
+  // endings.out_of: the ended helpers out of this version's counts (a null version, a draft, is after every ending)
+  function endedOutOf(ctx, versionId, ended) {
+    var out = new Set();
+    if (!ended.size) return out;
+    var sign = null;
+    if (versionId !== null) {
+      sign = signingRecord(ctx, versionId);
+      if (!sign) return out;
+      sign = Object.assign({}, sign, { seen: sign.seen || {} });
+    }
+    ended.forEach(function (info, agent) {
+      if (info.rec && (versionId === null || Labels().saw(sign, info.rec))) out.add(agent);
+    });
+    return out;
+  }
+
+  // endings.leave_out: the sorting without the helpers in `gone`, its coverage counted again
+  function leaveOut(res, gone) {
+    if (!gone.size) return res;
+    var agents = res.agents.filter(function (a) { return !gone.has(a.id); });
+    return Object.assign({}, res, {
+      agents: agents,
+      coverage: { with_work: agents.length, sorted: agents.filter(function (a) { return a.answer; }).length,
+                  heard: agents.filter(function (a) { return a.heard; }).length }
+    });
+  }
+
   // ---- the first line a helper hears: hooks.py and PageData._openings ----
 
   var NAME_MAX = 40;   // hooks.NAME_MAX
@@ -470,6 +540,7 @@
       }
       throw e;
     }
+    res = leaveOut(res, endedOutOf(ctx, versionId, endedBy(ctx)));   // a listing that ended before this change was signed is out of its counts
     var helpers = res.agents.map(helperAnswer);
     var said = saidBack(ctx), over = overturned(ctx), listedIds = listedBy(ctx);
     var cannot = helpers.filter(function (h) { return !h.heard && cannotHear(h.tool, listedIds.has(h.id)); }).length;
@@ -718,11 +789,15 @@
       heard.set(v, m);
     });
     var said = saidBack(ctx), over = overturned(ctx), listed = listedBy(ctx);
+    var ended = endedBy(ctx), outOf = new Map();
+    current.forEach(function (v) { outOf.set(v, endedOutOf(ctx, v, ended)); });
     var out = agents.map(function (a) {
+      var info = ended.get(a.id);
       return {
         id: a.id, name: a.name, tool: a.tool, person: a.person !== null && a.person !== undefined ? a.person : (listed.has(a.id) ? listed.get(a.id) : null),
         laptop: lap.has(a.id) ? lap.get(a.id) : null,
         listed_by: listed.has(a.id) ? listed.get(a.id) : null,
+        ended: info ? { by: info.by, at: info.at, out_of: current.filter(function (v) { return outOf.get(v).has(a.id); }) } : null,
         works: works.has(a.id) ? Array.from(works.get(a.id).values()) : [],
         heard: current.map(function (v) {
           var h = heard.get(v).get(a.id), s = saidOf(said, a.id, v);
@@ -731,10 +806,14 @@
         last_seen: seen.has(a.id) ? seen.get(a.id) : null
       };
     });
+    var pool = current.map(function (v) { return out.filter(function (h) { return !(h.ended && h.ended.out_of.indexOf(v) >= 0); }); });
     var counts = current.map(function (v, i) {
-      return out.filter(function (h) { return h.heard[i].heard; }).length + ' of ' + out.length + ' have heard ' + v;
+      return pool[i].filter(function (h) { return h.heard[i].heard; }).length + ' of ' + pool[i].length + ' have heard ' + v;
     }).join(', ');
-    var cannotN = out.filter(function (h) { return !h.heard.some(function (x) { return x.heard; }) && cannotHear(h.tool, h.listed_by !== null); }).length;
+    var cannotN = out.filter(function (h) {
+      return !h.heard.some(function (x) { return x.heard; }) && cannotHear(h.tool, h.listed_by !== null) &&
+        !(h.ended && current.length && current.every(function (v) { return h.ended.out_of.indexOf(v) >= 0; }));
+    }).length;
     if (cannotN) counts += '; ' + cannotN + ' cannot hear';
     return {
       helpers: out,
@@ -808,6 +887,14 @@
       throw e;
     }
     out.parts = parts(ctx, versionId);
+    var gone = endedOutOf(ctx, versionId, endedBy(ctx));
+    if (gone.size) {   // a listing that ended before this change was signed has no part in it: no helper, no task of its own
+      out.items = out.items.filter(function (i) { return !gone.has(i.id); });
+      out.links = out.links.filter(function (e) { return !gone.has(e.from) && !gone.has(e.to); });
+      out.coverage = 'all ' + plural(out.items.length, 'item') + ' and ' + plural(out.links.length, 'link') + ' of the ' + kinds.name +
+        ' kinds; ' + plural(gone.size, 'ended listing') + ' left out';
+    }
+    res = leaveOut(res, gone);
     res.agents.forEach(function (a) {
       out.paths.push({ helper: a.id, name: a.name, answer: a.answer, lit: !!a.heard, heard_at: a.heard_at, path: a.path });
     });

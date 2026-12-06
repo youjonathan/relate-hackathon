@@ -34,7 +34,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
              "/api/assistant", "/api/suggestions", "/api/suggestions/<id>", "/api/passkey", "/api/demo", "/api/event",
              "/api/event/suggest/<id>", "/api/research", "/api/queue", "/api/decided", "/api/switches", "/api/listings"]
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
-                   "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/admission",
+                   "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/drafts/<id>/drop", "/api/listings/<id>/end", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
                    "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen"]
 APP_DIR = Path(__file__).resolve().parent / "app"
@@ -178,6 +178,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/queue/seen":
             return ("queue_seen", None)
         parts = path.split("/")
+        if len(parts) == 5 and parts[:3] == ["", "api", "listings"] and parts[4] == "end":
+            return ("end_listing", parts[3])
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign", "drop"):
             return (parts[4], parts[3])
         return None
@@ -244,7 +246,8 @@ class Handler(BaseHTTPRequestHandler):
                  "research_share": lambda: self.server.crew.share(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
-                 "sign": lambda: w.sign(draft_id, body), "drop": lambda: w.drop_listing(draft_id)}
+                 "sign": lambda: w.sign(draft_id, body), "drop": lambda: w.drop_listing(draft_id),
+                 "end_listing": lambda: w.end_listing(draft_id)}
         self._answer(calls[name])
 
     def do_GET(self):

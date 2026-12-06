@@ -32,7 +32,7 @@ FIELDS = {"idea", "idea_title", "replaces", "sentence", "reason", "goes", "add",
 # a draft file whose name starts with one of these is a person's statement (demo steps, a run, an
 # event, an answers list), not a change of mind: it is signed on the `person_statement` operation
 # and is not counted in New change's "N of M"
-PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-", "agent-")
+PERSON_DRAFTS = ("demo-", "run-", "event-", "answers-", "judgment-", "overturn-", "agent-", "ending-")
 DEMO_DRAFT_FIELDS = {"steps", "deadline", "idea"}
 DEMO_STEP_FIELDS = {"id", "text", "parts"}
 EVENT_DRAFT_FIELDS = {"name", "deadline_words", "deadline", "sources", "lines", "items", "line_kinds"}
@@ -365,7 +365,8 @@ class AppWrites:
             event.require_kinds(self.copy.kinds, st)
             demo.check_facts(st, facts, self.copy.name)
         except (demo.DemoError, changes.ChangeError, actions.InvalidAction) as e:
-            problem = str(e)
+            problem = str(e).replace(", so that name cannot be listed: choose another name",
+                                     ". Drop this listing and list it again under another name")
             if part:
                 problem = problem.replace(f"part {st.part}", f"part \u201c{part}\u201d")
         if problem is None and self.person and st.person != self.person:
@@ -419,6 +420,50 @@ class AppWrites:
         except OSError:
             raise WriteError(500, "the draft could not be removed from the drafts folder") from None
         return 200, {"ok": True, "id": draft_id, "note": "only the unsigned draft was removed; nothing was recorded"}
+
+    def end_listing(self, agent_id: str) -> tuple[int, dict]:
+        """`POST /api/listings/<agent id>/end`: the draft that ends a confirmed listing, saved unsigned as
+        `ending-<agent id>` for the person to confirm as any person's draft is (`/challenge`, then `/sign`). Only
+        the person who listed the helper can end it (409 for another person, 503 for a page server without
+        `--person`); nothing is recorded until it is confirmed."""
+        person = self._need_person()
+        if not isinstance(agent_id, str) or not ITEM_ID.fullmatch(agent_id):
+            raise WriteError(404, "there is no such listed helper")
+        copy_name = self.copy.name
+        st = event.EndingStatement(person, copy_name, agent_id)
+
+        def ask():
+            store = Store(_Plain(self.data.conn), self.copy.kinds)
+            facts = store.demo_facts(st)
+            if facts.listed_by is None:
+                return 404, "there is no such listed helper"
+            if facts.ended:
+                return 409, "This listing has already ended."
+            if facts.listed_by != person:
+                return 409, (f"This listing was made by {hooks.person_name(facts.listed_by)}, so only "
+                             f"{hooks.person_name(facts.listed_by)} can end it; {hooks.person_name(person)} is the "
+                             "person on this laptop.")
+            try:
+                event.require_kinds(self.copy.kinds, st)
+            except demo.DemoError as e:
+                return 409, str(e)
+            return None
+        try:
+            problem = self.data._read(ask)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        if problem:
+            raise WriteError(*problem)
+        text = event.build_ending(person, copy_name, agent_id)
+        self._check_text(text)
+        folder = self.root / "drafts"
+        folder.mkdir(exist_ok=True)
+        try:
+            (folder / f"{st.item_id}.json").write_text(json.dumps({"statement": text}, indent=2) + "\n", encoding="utf-8")
+        except OSError:
+            raise WriteError(500, "the draft could not be written to the drafts folder") from None
+        return 201, {"ok": True, "id": st.item_id, "statement": text,
+                     "note": "a draft is not a team record; nothing is recorded until the person confirms it"}
 
     # ---- preview, confirm, sign ----------------------------------------------------------
 

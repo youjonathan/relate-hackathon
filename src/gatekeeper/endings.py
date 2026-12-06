@@ -1,0 +1,85 @@
+"""Which listed helpers are out of the counts of a change (`docs/listed-helpers.md`, "Ending a listing").
+
+A listed helper sends no signal, so only the person who listed it can say it is gone: a signed `end-listing`
+statement writes `ENDED_BY` from the Agent to that Person. From the ending on, the helper is out of the counts
+of every change signed after it: Python, the JavaScript mirror, `./try` and every screen read this one rule.
+Order is the change log's, never a clock: a change is "after" the ending when the change's own record saw the
+ending's record (`records.saw`), as `pagedata` orders hearing. Earlier changes keep their history."""
+
+from . import changes as changes_mod
+from . import event
+from .records import saw
+
+LINK = "ENDED_BY"
+
+
+def records_of(entries: list[dict]) -> dict[str, dict]:
+    """{Agent id: the first change-log record (own or received) that ends its listing}, by copy name and number."""
+    found: dict[str, dict] = {}
+    for e in entries:
+        if e.get("kind") not in ("own", "received"):
+            continue
+        rec = e["record"]
+        act = rec.get("action")
+        if not isinstance(act, dict) or act.get("action") != "person_statement":
+            continue
+        try:
+            st = event.parse(act.get("statement"))
+        except Exception:
+            continue
+        if isinstance(st, event.EndingStatement):
+            old = found.get(st.agent)
+            if old is None or (rec["copy"], rec["seq"]) < (old["copy"], old["seq"]):
+                found[st.agent] = rec
+    return found
+
+
+def endings(entries: list[dict], by: dict[str, str]) -> dict[str, dict]:
+    """{Agent id: {"by": the person's name, "at": the time of the ending's record or None, "rec": that record or None}}
+    for each helper the graph says ended (`by`: Agent id -> Person name)."""
+    recs = records_of(entries)
+    return {a: {"by": who, "at": recs[a].get("at") if a in recs else None, "rec": recs.get(a)} for a, who in by.items()}
+
+
+def signing_record(entries: list[dict], version_id: str) -> dict | None:
+    """The first record (lowest copy name, then number) that signed this version, or None."""
+    best = None
+    for e in entries:
+        if e.get("kind") not in ("own", "received"):
+            continue
+        rec = e["record"]
+        act = rec.get("action")
+        if not isinstance(act, dict) or act.get("action") != "change_of_mind":
+            continue
+        try:
+            st = changes_mod.parse_statement(act["statement"])
+        except changes_mod.ChangeError:
+            continue
+        if st.version == version_id and (best is None or (rec["copy"], rec["seq"]) < (best["copy"], best["seq"])):
+            best = rec
+    return best
+
+
+def out_of(entries: list[dict], version_id: str | None, ended: dict[str, dict]) -> frozenset[str]:
+    """The ended helpers that are out of this version's counts: the version's signing record saw the ending's.
+    A version asked about with no id (a draft that is not signed yet) is after every ending. An ending or a
+    signing the log does not hold cannot be ordered, so the helper stays in."""
+    if not ended:
+        return frozenset()
+    if version_id is None:
+        return frozenset(a for a, info in ended.items() if info["rec"] is not None)
+    sign = signing_record(entries, version_id)
+    if sign is None:
+        return frozenset()
+    sign = {**sign, "seen": sign.get("seen") or {}}
+    return frozenset(a for a, info in ended.items() if info["rec"] is not None and saw(sign, info["rec"]))
+
+
+def leave_out(res: dict, out: frozenset[str]) -> dict:
+    """The sorting `res` without the helpers in `out`, its coverage counted again."""
+    if not out:
+        return res
+    agents = [a for a in res["agents"] if a["id"] not in out]
+    coverage = {"with_work": len(agents), "sorted": sum(1 for a in agents if a["answer"]),
+                "heard": sum(1 for a in agents if a["heard"])}
+    return {**res, "agents": agents, "coverage": coverage}

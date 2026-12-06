@@ -15,7 +15,8 @@ from .actions import (Action, AddIfAbsent, AddItem, AddLink, AttachedLink, Chang
                       named_item_id, validate, validate_with_facts)
 from .changes import ChangeError, ChangeFacts, Statement, check_facts, ids_named, require_based_on
 from .cypher import (statement_for, statements_for_answers, statements_for_change,
-                     statements_for_judgment, statements_for_listing, statements_for_overturn,
+                     statements_for_ending, statements_for_judgment, statements_for_listing,
+                     statements_for_overturn,
                      statements_for_demo_run, statements_for_demo_steps, statements_for_event)
 from . import demo, event
 
@@ -391,8 +392,14 @@ class Store:
                     {"i": e.id}).fetchall())
                 items[e.id] = event.ItemFact(r["source"], r["words"], listed)
             return event.EventFacts(kind_of, lines=lines, items=items)
+        if isinstance(st, event.EndingStatement):
+            rows = conn.execute("MATCH (a:Agent {id: $a})-[:LISTED_BY]->(p:Person) RETURN p.name AS by",
+                                {"a": st.agent}).fetchall() if "LISTED_BY" in self.kinds.links else []
+            ended = bool(conn.execute("MATCH (a:Agent {id: $a})-[:ENDED_BY]->(:Person) RETURN a.id AS id",
+                                      {"a": st.agent}).fetchall()) if "ENDED_BY" in self.kinds.links else False
+            return event.EventFacts(kind_of, listed_by=rows[0]["by"] if rows else None, ended=ended)
         if isinstance(st, event.ListingStatement):
-            taken = bool(conn.execute("MATCH (a:Agent {name: $n}) RETURN a.id AS id", {"n": st.name}).fetchall())
+            taken = bool(conn.execute(f"MATCH (a:Agent {{name: $n}}) {self._not_ended('a')}RETURN a.id AS id", {"n": st.name}).fetchall())
             live: set[str] = set()
             if kind_of.get(st.part) == "Choice":
                 for v in sorting.current_versions(conn):
@@ -584,6 +591,13 @@ class Store:
         finally:
             conn.autocommit = True
 
+    def _not_ended(self, var: str) -> str:
+        """A WHERE clause that leaves out a listing that has ended (its name may be listed again); empty on a copy
+        whose kinds have no ENDED_BY (`docs/listed-helpers.md`)."""
+        if "ENDED_BY" not in self.kinds.links:
+            return ""
+        return f"WHERE NOT EXISTS {{ MATCH ({var})-[:ENDED_BY]->(:Person) }} "
+
     def _refuse_for_listed(self, action: Action, local: bool = False) -> None:
         """A listed helper (a person's signed listing: an Agent with a LISTED_BY link) has no hooks and no
         key, so no helper may write a link that starts at it or at its listed Work, and no helper may make
@@ -596,7 +610,7 @@ class Store:
                                     "signed listing makes one, so no helper can add it")
             name = action.fields.get("name")
             if local and isinstance(name, str) and self._kind(action.item_id) is None and self._conn.execute(
-                    "MATCH (a:Agent {name: $n})-[:LISTED_BY]->(:Person) RETURN a.id AS id", {"n": name}).fetchall():
+                    f"MATCH (a:Agent {{name: $n}})-[:LISTED_BY]->(:Person) {self._not_ended('a')}RETURN a.id AS id", {"n": name}).fetchall():
                 raise InvalidAction(f"a helper named {name} is already here, so that name cannot be used: "
                                     "choose another name")
         if isinstance(action, AddLink) and "LISTED_BY" in self.kinds.links:
@@ -650,6 +664,8 @@ class Store:
                     self.kinds)
             elif isinstance(st, event.ListingStatement):
                 steps = statements_for_listing(st, person_id, at, self.kinds)
+            elif isinstance(st, event.EndingStatement):
+                steps = statements_for_ending(st, person_id, at, self.kinds)
             elif isinstance(st, event.OverturnStatement):
                 steps = statements_for_overturn(st, person_id, at, self.kinds,
                                                 absent=facts.kind_of.get(st.target) is None)
@@ -672,6 +688,8 @@ class Store:
             return failed
         if isinstance(st, event.EventStatement):
             return ApplyResult("applied", f"{st.person} signed the event {st.event}")
+        if isinstance(st, event.EndingStatement):
+            return ApplyResult("applied", f"{st.person} ended the listing of {st.agent}")
         if isinstance(st, event.ListingStatement):
             return ApplyResult("applied", f"{st.person} listed the helper {st.name} ({st.program}) with the task {st.title!r}")
         if isinstance(st, event.OverturnStatement):

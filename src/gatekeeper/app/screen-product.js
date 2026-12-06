@@ -69,6 +69,7 @@
   function servingOf(ctx) {
     var serving = {};
     helperList(ctx).forEach(function (h) {
+      if (U.endedFor(h, ctx.ver)) return;   // a listing that ended before this change was signed builds nothing in it
       (h.works || []).forEach(function (w) {
         (w.choices || []).forEach(function (c) {
           (serving[c.id] = serving[c.id] || []).push({ helper: h, work: w });
@@ -245,7 +246,7 @@
     if (rows.length) {
       return { total: rows.length, heard: rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length };
     }
-    var list = helperList(ctx);
+    var list = helperList(ctx).filter(function (h) { return !U.endedFor(h, ver); });
     return { total: list.length, heard: list.filter(function (h) {
       return (h.heard || []).some(function (x) { return x.version === ver.id && x.heard; });
     }).length };

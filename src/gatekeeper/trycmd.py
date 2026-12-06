@@ -19,9 +19,10 @@ from pathlib import Path
 
 import relate
 
-from . import demostate, eventstate, hooks, researchstate, saidback, session, sorting
+from . import demostate, endings, eventstate, hooks, researchstate, saidback, session, sorting
 from .name import DISPLAY_NAME
-from .pagedata import LISTED, cannot_hear, load_kinds_file
+from .pagedata import ENDED, LISTED, cannot_hear, load_kinds_file
+from .records import RecordError, parse_entry
 from .sorting import short
 from .team_example import PEOPLE
 
@@ -163,6 +164,29 @@ def _listed_ids(conn) -> frozenset:
         return frozenset(r["agent"] for r in conn.execute(LISTED).fetchall())
     except Exception:
         return frozenset()
+
+
+def _leave_out_ended(conn, res: dict, changes_path, signed: bool = True) -> dict:
+    """The sorting without the helpers whose listing ended before this change was signed (`endings.py`); a draft
+    (`signed` false) is after every ending. A copy whose kinds lack `ENDED_BY`, or a log that cannot be read, leaves
+    everyone in."""
+    try:
+        by = {r["agent"]: r["by"] for r in conn.execute(ENDED).fetchall()}
+    except Exception:
+        return res
+    if not by or changes_path is None:
+        return res
+    entries = []
+    try:
+        for line in Path(changes_path).read_bytes().decode("utf-8").split("\n")[:-1]:
+            try:
+                entries.append(parse_entry(line + "\n"))
+            except RecordError:
+                pass
+    except (OSError, UnicodeDecodeError):
+        return res
+    return endings.leave_out(res, endings.out_of(entries, res["version"]["id"] if signed else None,
+                                                 endings.endings(entries, by)))
 
 
 def report(res: dict, said: list[dict] | None = None, listed=frozenset()) -> list[str]:
@@ -435,7 +459,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
         raise BadArgument("the example has no single current version")
     vid = current[0]["id"]
     if not whatif:
-        lines = report(sorting.sort_version(conn, vid), _said_back(conn, vid), _listed_ids(conn))
+        lines = report(_leave_out_ended(conn, sorting.sort_version(conn, vid), changes_path), _said_back(conn, vid), _listed_ids(conn))
         return lines + demo_section(conn, changes_path) + event_section(conn, changes_path) \
             + research_section(conn, changes_path) if changes_path else lines
     choices = sorting.live_choices(conn)
@@ -448,7 +472,7 @@ def _answer(conn, whatif: bool, drops: list[str], sentence: str | None, ask, cha
         if not sentence:
             raise BadArgument("the draft needs a sentence")
     res = sorting.what_if(conn, vid, sentence, _resolve(drops, choices))
-    return report(res, listed=_listed_ids(conn)) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
+    return report(_leave_out_ended(conn, res, changes_path, signed=False), listed=_listed_ids(conn)) + ["", "Nothing was saved: the draft was added in a batch of changes and thrown away; "
                               "the store is exactly as it was."]
 
 

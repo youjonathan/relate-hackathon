@@ -24,6 +24,7 @@
   var listing = null;      // the watch on that list
   var busy = {};           // listing id -> true while its confirming or dropping is under way
   var said = {};           // listing id -> the plain reason the last Confirm or Drop was refused
+  var ending = {};         // listed helper id -> true while its "End this listing" is waiting for the one confirm
 
   function natural(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -82,6 +83,41 @@
     if (!h.laptop) return '';
     var same = helperList(ctx).filter(function (o) { return o.name === h.name; });
     return same.length > 1 ? '<span class="' + cls + '">on ' + esc(h.laptop) + '</span>' : '';
+  }
+
+  // ---- ending a confirmed listing ----
+  // A listed helper sends no signal, so only the person who listed it can say it is gone. The button asks once; the
+  // confirm makes the draft on the server (POST /api/listings/<id>/end) and confirms it the way every person's draft is
+  // (App.signDraft). An ended listing shows the way the app shows a part that is no longer there (`pr-gone`) and
+  // the dashed grey pill of a helper that cannot hear.
+  function endedAtOf(h) { return h.ended && typeof h.ended.at === 'string' ? clockTime(h.ended.at) : ''; }
+  function endedWords(h) {   // "Maya ended this listing at 11:20."
+    return U.personName(h.ended.by) + ' ended this listing' + (endedAtOf(h) ? ' at ' + endedAtOf(h) : '') + '.';
+  }
+  function endHtml(h) {
+    if (!h.listed_by || h.ended || !U.isMine(h)) return '';
+    var id = esc(h.id);
+    if (!ending[h.id]) return '<div class="acts" style="margin-top:12px"><span class="btn sm ghost" data-hp-end="' + id + '">End this listing</span></div>';
+    return '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc('End the listing of ' + h.name + '? From then on it is left out of the counts of every change made after. ' +
+      'Changes made before keep saying it could not hear.') + '</div>' +
+      (said[h.id] ? '<div class="s12 hp-text" style="margin-top:6px">' + esc(stop(said[h.id])) + '</div>' : '') +
+      '<div class="acts" style="margin-top:8px"><span class="btn sm pri" data-hp-end-yes="' + id + '">' + (busy[h.id] ? 'Ending\u2026' : 'End this listing') + '</span>' +
+      '<span class="btn sm ghost" data-hp-end-no="' + id + '">Keep it</span></div>';
+  }
+  function endListing(id) {
+    if (busy[id]) return;
+    busy[id] = true; said[id] = '';
+    App.redraw();
+    App.post('/api/listings/' + encodeURIComponent(id) + '/end', {}).then(function (r) {
+      if (!(r.status === 201 && r.body && r.body.ok)) {
+        busy[id] = false; said[id] = r.body && r.body.reason ? r.body.reason : 'The listing could not be ended.';
+        return null;
+      }
+      return App.signDraft(r.body.id, r.body.statement).then(function (res) {
+        busy[id] = false;
+        if (res.ok) delete ending[id]; else said[id] = res.reason || 'Not confirmed.';
+      });
+    }, function () { busy[id] = false; said[id] = 'The listing could not be ended.'; }).then(App.redraw);
   }
 
   function tasks(h) {
@@ -210,21 +246,21 @@
 
   function rowHtml(ctx, h, selectedId, built) {
     var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingOf(ctx, h), said = saidOf(ctx, h);
-    var bare = noHooksRow(row), late = notHeard(row) && !bare;
+    var bare = noHooksRow(row), late = notHeard(row) && !bare, over = !!h.ended;
     if (line === null) {   // heard, and the log shows a change since: no quote (a row the frame still calls not heard has none to show)
       var at = heardAtOf(ctx, h, row, s);
       line = !late && at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
     }
-    var told = bare ? U.noHooksLine(row.tool, row.listed_by) : late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
-    return '<div class="tr h6 hp-row' + (h.id === selectedId ? ' sel' : '') + '" data-go="#/helpers/' +
+    var told = over ? endedWords(h) : bare ? U.noHooksLine(row.tool, row.listed_by) : late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
+    return '<div class="tr h6 hp-row' + (over ? ' pr-gone' : '') + (h.id === selectedId ? ' sel' : '') + '" data-go="#/helpers/' +
       encodeURIComponent(h.id) + '"><span class="nm">' + U.avatar(U.helperLetter(h)) +
       '<span class="hp-name" title="' + esc(h.name) + '">' + esc(h.name) + '</span>' +
       (U.isMine(h) ? '<span class="mine">yours</span>' : '') +
       '<span class="hp-prog">' + esc(U.programName(h.tool)) + '</span>' +
       (h.listed_by ? '<span class="hp-prog hp-listed">' + esc('Listed by ' + U.personName(h.listed_by)) + '</span>' : '') + sameName(ctx, h, 'hp-prog') + '</span>' +
       '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
-      '<span class="hp-told' + (late ? ' pending' : '') + '">' + (row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
-      (said ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
+      '<span class="hp-told' + (late ? ' pending' : '') + '">' + (over ? U.endedPill() : row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
+      (said && !over ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
       (built ? '<span class="hp-built">' + (builtOf(ctx, h) ? esc(builtOf(ctx, h)) : '<span class="t3">—</span>') + '</span>' : '') + '</div>';
   }
 
@@ -266,13 +302,19 @@
       out += '<div class="pr"><span class="k">Program</span><span class="v">' + esc(U.programName(h.tool)) +
         (h.laptop ? ', on ' + esc(h.laptop) : '') + '</span></div>';
     }
-    if (h.listed_by) out += '<div class="pr"><span class="k">Listed</span><span class="v">' + esc('Listed by ' + U.personName(h.listed_by)) + '</span></div>';
+    if (h.listed_by) {
+      var listedWhen = listedAtOf(h);
+      out += '<div class="pr"><span class="k">Listed</span><span class="v">' + esc('by ' + U.personName(h.listed_by) + (listedWhen ? ' at ' + clockTime(listedWhen) : '')) + '</span></div>';
+    }
     var task = tasks(h);
     if (task) out += '<div class="pr"><span class="k">Task</span><span class="v">' + esc(task) + '</span></div>';
+    var over = !!h.ended;
     out += '<div class="pr"><span class="k">Last change</span><span class="v">' +
-      (row ? pillOf(row) + secsHtml(row, ticks) : '<span class="t3">—</span>') + '</span></div>';
+      (over ? U.endedPill() : row ? pillOf(row) + secsHtml(row, ticks) : '<span class="t3">—</span>') + '</span></div>';
     var bare = noHooksRow(row), wait = notHeard(row);
-    if (bare) {
+    if (over) {
+      out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(endedWords(h) + ' Changes made after that do not count it.') + '</div>';
+    } else if (bare) {
       out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(U.noHooksLine(row.tool, row.listed_by)) + '</div>';
     } else if (wait) {
       var text = '';
@@ -282,12 +324,13 @@
         'Nothing for you to do: if it has stopped, ' + (name || 'its owner') + ' starts it again.';
       out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(text) + '</div>';
     }
+    out += endHtml(h);
     if (ver) {
       out += '<div class="acts" style="margin-top:12px">';
       if (wait && !bare) out += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(name || 'its owner') + '</span>';
       out += '<span class="btn sm ghost" data-go="#/change/' + encodeURIComponent(ver.id) + '">Open the change</span></div>';
     }
-    if (ver && row) {
+    if (ver && (row || over)) {
       var tl = '', seen = h.last_seen && ms(h.last_seen), at = ms(ver.at);
       if (h.listed_by) {   // a listed helper writes no steps: its first line is the listing
         var listedAt = listedAtOf(h);
@@ -295,9 +338,9 @@
       } else if (seen != null && at != null && seen < at) {
         tl += '<div class="tl"><span class="t">' + clockTime(h.last_seen) + '</span><span>Last reported step</span></div>';
       }
-      tl += '<div class="tl"><span class="t">' + clockTime(ver.at) + '</span><span>The change was confirmed.' +
+      if (row) tl += '<div class="tl"><span class="t">' + clockTime(ver.at) + '</span><span>The change was confirmed.' +
         (bare ? ' It cannot hear.' : wait ? ' It has not heard.' : '') + '</span></div>';
-      if (!wait && row.path && row.path.heard_at) {
+      if (row && !wait && row.path && row.path.heard_at) {
         tl += '<div class="tl"><span class="t">' + clockTime(row.path.heard_at) + '</span><span>It heard.</span></div>';
       }
       var said = saidOf(ctx, h), saidAt = saidAtOf(ctx, h);
@@ -309,6 +352,7 @@
           tl += '<div class="hp-ov">' + ov.box(entry.said_id, entry.said_overturned) + '</div>';
         }
       }
+      if (over) tl += '<div class="tl"><span class="t">' + endedAtOf(h) + '</span><span>' + esc('Listing ended by ' + U.personName(h.ended.by) + '.') + '</span></div>';
       out += '<div class="hd">Timeline<span class="n"></span></div>' + tl;
     }
     return out + '</aside>';
@@ -325,6 +369,13 @@
   // Pressing the X (or any link to #/helpers) closes the panel, also when it opened by itself and the hash
   // does not change; pressing a row opens it again. The frame follows the link; this only keeps the state.
   function onPress(e) {
+    var en = e.target && e.target.closest ? (e.target.closest('[data-hp-end]') || e.target.closest('[data-hp-end-yes]') || e.target.closest('[data-hp-end-no]')) : null;
+    if (en) {
+      var eid = en.getAttribute('data-hp-end') || en.getAttribute('data-hp-end-yes') || en.getAttribute('data-hp-end-no');
+      if (en.getAttribute('data-hp-end-yes')) endListing(eid);
+      else { if (en.getAttribute('data-hp-end')) ending[eid] = true; else { delete ending[eid]; said[eid] = ''; } App.redraw(); }
+      return;
+    }
     var c = e.target && e.target.closest ? (e.target.closest('[data-hp-confirm]') || e.target.closest('[data-hp-drop]')) : null;
     if (c) {
       if (c.getAttribute('data-hp-confirm')) confirmListing(c.getAttribute('data-hp-confirm'));
@@ -353,7 +404,7 @@
   }
   function stopListings() {
     if (listing) listing.stop();
-    listing = null; pending = []; busy = {}; said = {};
+    listing = null; pending = []; busy = {}; said = {}; ending = {};
   }
 
   function onOvClick(e) { if (ov) ov.click(e); }
