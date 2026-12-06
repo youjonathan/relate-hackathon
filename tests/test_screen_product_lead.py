@@ -318,6 +318,19 @@ def test_the_demo_is_read_only_with_the_switch_on_and_stops_on_unmount():
     assert not any(p.startswith("/api/demo") for p in off["fetched"])
 
 
+def test_the_screen_stops_its_own_demo_watch_when_the_switch_goes_off_in_view():
+    a = answers_after()
+    a[EVENT_PATH], a[DEMO_PATH] = event_with(), demo_answer()
+    a["/api/switches"] = [{"product_lead": True}, {"product_lead": False}]   # the second reading of the switches turns it off
+    out = run_app({"defaults": False, "hash": "#/product", "answers": a,
+                   "steps": [{"fire": 2000}, {"fire": 5000}, {"fire": 5000}, {"fire": 5000}]}, SCREEN)
+    reads = [i for i, p in enumerate(out["fetched"]) if p == DEMO_PATH]
+    assert reads, "the demo was read while the switch was on"
+    assert [p for p in out["fetched"] if p == "/api/switches"][1:], "the switches were read again"
+    assert not any(i >= out["steps"][1]["fetched"] for i in reads)   # no demo read after the switch went off
+    assert "pl-" not in out["screen"] and "pr-side" in out["screen"]   # the built Product is back
+
+
 # ---- the link down the page ----
 def test_how_it_got_here_scrolls_to_its_section():
     out = lead(steps=[
@@ -337,7 +350,7 @@ def test_the_questions_and_the_decided_feed_come_first_below_with_their_switches
     out = run_app({"defaults": False, "hash": "#/product", "answers": a}, SCREEN)
     below = text(out["screen"].split('<div class="pl-below">')[1])
     assert below.index("Questions") < below.index("AI decided") < below.index("Dropped") < below.index("Right now") < below.index("How it got here")
-    assert "open question" in text(top_of(out["screen"])) or "open question" in out["screen"]
+    assert re.search(r'<div class="pl-p[ "][^>]*>(?:(?!<div class="pl-p[ "]).)*?1 open question', out["screen"].split("In it now")[1].split('<div class="pl-below">')[0])
     plain = lead()["screen"]
     assert "Questions" not in plain and "AI decided" not in plain
 
@@ -350,6 +363,7 @@ def test_every_ai_helper_has_heard_stays_in_right_now_below_and_not_at_the_top()
     a[EVENT_PATH], a[DEMO_PATH] = event_with(), demo_answer()
     s = draw(a)["screen"]
     assert "Every AI helper has heard" not in top_of(s)
+    assert "Every AI helper has heard" in text(s.split('<div class="pl-below">')[1])
 
 
 def test_the_first_version_has_no_dropped_list_and_a_part_row_for_each_part():
