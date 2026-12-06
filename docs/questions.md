@@ -1,0 +1,119 @@
+# Open questions with options
+
+Sometimes the team cannot yet decide between two ways to build a part. An open question holds that undecided thing in the plan: the question, the options the team might take, the research that bears on each, and the AI helpers building each option side by side. A person picks. Until then nothing is settled and every helper hears so; after the pick every helper hears the pick, the option picked joins the plan as a part, and the others are set aside and kept.
+
+An AI never asks and never picks. Asking, offering an option and picking are each a person's confirmed change, the same kind of change as a change of mind (`docs/changes.md`). Everything on this page sits behind the `questions` switch (see "The switch").
+
+## One story
+
+The team's plan has a part "Sign-up". Maya cannot decide how volunteers sign up, so she asks a question about that part: "Which sign-up flow?", with two options, "Text message sign-up" and "Email link sign-up". She writes the sentence of her change (by default "Open question: Which sign-up flow?") and her reason, and confirms it. It is a new version of the plan like any other: every part stays, and the version now also holds the question and its two options.
+
+Every AI helper hears the change at its next step. It is told that the question is not settled and is given the two option ids and the command that records a task on one option. Theo starts two helpers, each in its own folder on its own branch (`git worktree add`), one for each option, and each records its task with that command, `claim --option`. The helper's task is now a Work that serves the option. The question page shows each helper under its option, with its branch and folder.
+
+Priya interviews a volunteer, who says "I never check email on my phone". Priya saves it as a research note and says it supports "Text message sign-up" (`note --supports <option id>`, `docs/research.md`). The note shows under that option on the question page.
+
+Maya opens the question, reads the evidence under each option and presses "Pick this" on "Text message sign-up". The pick panel fills in the rest: the option joins the plan as a new part called "Text message sign-up" (she may rename it and choose its place), and the pick rests on the note she ticks. She confirms. The change she makes is a new version that adds the part and holds the pick.
+
+Every helper hears the pick at its next step. The helper building the text message flow is told its option was picked, that it joins the plan as a part, and to carry on. The helper building the email link flow is told its option was set aside and that it must leave its files and its branch as they are and stop; in stop mode its tool calls are refused from then on. "Email link sign-up", its branch and its work are kept, never deleted. The question now reads "Picked: Text message sign-up, joined the plan as Text message sign-up in the change Maya made at 11:02. Rested on: Volunteer interview: never reads email on her phone. Set aside and kept: Email link sign-up."
+
+Had nothing clear come back, Maya would have chosen "Nothing clear came back: our best call" instead of a note. The pick would then say it was the team's best call, and so would everything that shows it.
+
+Merging the picked branch into the project is the team's own work; this build does not do it.
+
+## The records
+
+Three kinds and nine links are added to the team's kinds file (`kinds/team.toml`, `docs/kinds.md`); a kinds upgrade carries them to a copy made before them.
+
+| Record | What it is |
+| --- | --- |
+| `Question` (`title`, `at`) | what the team has not decided yet |
+| `Option` (`title`, `at`) | one answer the team might give |
+| `Pick` (`at`, `rested`) | a person's pick; `rested` is `evidence` or `best call` |
+
+The links, each written only by a person's confirmed change: `ASKS` (the version that asked, to the question), `ASKED_UNDER` (the question, to the part it is about; none when it is about the whole product), `OPTION_OF` (option to question), `OFFERS_OPTION` (the version that added the option, to the option), `PICKS` (the version that made the pick, to the pick), `PICK_OF` (pick to question), `PICKED` (pick to option), `BECAME` (pick to the part the option joined the plan as) and `RESTED_ON` (pick to a research note). In the code a confirmed change is a signed one, and the kinds file calls these links signed: no slip can grant writing them, so no helper can.
+
+A helper writes only these, granted by its slip like any other helper link: `SERVES` from a Work to an Option (its task on that option) and `SUPPORTS`, `CONTRADICTS` and `CONCERNS` from a research note to an Option (evidence). The slip lines are `link Work SERVES Option` in `hooks.SLIP_LINES` and the three note links in `research.SLIP_LINES`.
+
+There is no link for "set aside". An option is set aside when its question has a pick and it is not the option picked. That is read from the graph whenever it is asked, never written, so two laptops that pick and offer at the same time still end with the same graph.
+
+The ids: `question-<copy>-<8 hex>` and `option-<copy>-<8 hex>`, named in the change; a pick's id is worked out, never chosen: `pick-<copy>-` and the first 16 hex of the sha256 of `"<version id>|<question id>"` (`questions.pick_item_id`).
+
+## The four keys of a change
+
+A question is asked, given options and picked only inside a confirmed change of mind (`docs/changes.md`, "Open questions"). Four optional keys carry them; each is present only when it holds something.
+
+- `asks`: `"<question id>|<part id or nothing>|<title>"`. For "Which sign-up flow?" under "Sign-up", the entry names the new question, the part "Sign-up" (live under the new version) and the title. Every question asked has at least 2 options in the same change.
+- `options`: `"<option id>|<question id>|<title>"`: "Text message sign-up" and "Email link sign-up" of Maya's question. A question gets at most 12 options in one change.
+- `picks`: `"<question id>|<option id>|<part id>|<rested>"`. The question and the option are already in the graph; the part is a new part the same change adds, the option joining the plan as it; `rested` is `evidence` or `best call`.
+- `rested_on`: `"<question id>|<note id>"`, one for each note an `evidence` pick rests on (1 to 20); a `best call` pick has none.
+
+Titles are 1 to 200 characters. A change without the keys is byte for byte what it was before questions.
+
+Every check on arrival reads only the change and what its `seen` makes wait for, so two laptops that work at the same time agree. Two things are checked only when a change is drafted, never on arrival: offering an option to a question that already has a pick, and picking a question that already has a pick. A copy that receives two picks for one question keeps both; the read shows the newest by time (then id) as the decision and says how many picks the question has. A copy whose kinds have no Question refuses a change that carries the keys with one plain line, before anyone is asked to confirm.
+
+## The commands
+
+Run as `PYTHONPATH=src DO_NOT_TRACK=1 .venv/bin/python -m gatekeeper.questions <command>`. Each of `ask`, `offer` and `pick` writes an unsigned draft to `DIR/drafts/<version>.json`, prints the exact text and the draft's path, and confirms nothing; a person confirms the draft in the app. Each takes `--person NAME`, `--reason R` (required), `--sentence S` and `--idea ID`.
+
+- `ask DIR --person maya --title "Which sign-up flow?" --option "Text message sign-up" --option "Email link sign-up" [--under PART_ID] --reason R`: 2 to 12 options. The default sentence is "Open question: <title>".
+- `offer DIR --person maya --question QUESTION_ID --option "Phone call sign-up" --reason R`: one or more options for a question that has no pick.
+- `pick DIR --person maya --question QUESTION_ID --option OPTION_ID (--rested-on NOTE_ID ... | --best-call) [--as TITLE] [--under PART_ID] --reason R`: exactly one of `--rested-on` and `--best-call`. The new part's title is the option's title unless `--as` says otherwise, and it goes under the question's part when that is a top-level part still in the plan, else at the top of the plan. The default sentence is "<option title>: picked for <question title>".
+- `show DIR [--idea ID] [--json] [--show-query]`: read-only, takes no lock and works while `up` runs. It prints each question with its state, options, evidence, helpers and pick (plain lines, or the JSON that `GET /api/questions` answers), and with `--show-query` the Cypher of each read.
+- `build` and `branches` are not built yet (see "What is not built yet").
+
+`python -m gatekeeper.hooks claim --copy DIR --option OPTION_ID "task title"` is how a helper records its task on an option (beside `claim --choice`, `docs/hooks.md`); `note --supports|--contradicts|--concerns OPTION_ID` is how a note is linked to one (`docs/research.md`).
+
+Every drafting command and route checks like `POST /api/drafts`, and refuses with one plain line when the switch is off, when the idea has no current version or has forked, and for the two drafting-only checks above.
+
+## The page
+
+With the switch on, the app shows questions in five places (`docs/app-screens.md`, `docs/question-screen.md`):
+
+- **The question page**, `#/question/<id>`: the title, who asked it and when, the part it is about, the options side by side with their state ("Open", "Picked", "Set aside, kept"), their evidence (the stance and the note's title, each note a link to the Research screen), the helpers building each and their branch and folder. While the question is open each option has "Pick this", which opens the pick panel in the right column: the new part's title, where it goes, what the pick rests on (the notes, or "Nothing clear came back: our best call", exactly one of the two), the sentence and the reason, and "Confirm". Once picked the page says what was picked, what it rested on and what was set aside and kept, and for each helper whether it has heard the pick.
+- **Asking**, `#/question/new`: the title, the part it is about (optional), two or more options, the sentence and the reason, and "Confirm". After the confirm the page opens the new question.
+- **Product** shows a "Questions" list under "In it now" (open questions first, then settled ones) with "Ask a question" at its head, and a part with an open question shows "1 open question" beside its name.
+- **A change's page** says in one line under its sentence that the change asked, offered or picked, with a link to the question.
+- **The queue** ("Your turn") holds one item for each open question: "‘Which sign-up flow?’ waits for a pick: 2 options, 1 note". New evidence on an option asks again.
+- **The Graph** draws each question near the part it is about, its options around it, each option's notes beside it, a picked option joined to the part it became and set-aside options dimmed (`docs/bloom.md`). It draws them from `GET /api/questions`, never from `GET /api/graph`: that route leaves out every Question, Option and Pick item and every link that touches one (a helper's task on an option and a note on an option included), whatever the switch says. The new part a pick made is an ordinary part there.
+
+The data is `GET /api/questions` (`docs/page-data.md`); the drafts are `POST /api/questions/drafts` (`docs/app-writes.md`), confirmed by the person's own passkey or one-click confirm like every change. The words people see are "made a change", "confirm", "pick" and "set aside, kept".
+
+## What a helper hears
+
+Said only in `tell` and `stop` modes, only when the `questions` switch is on in the hook's own process, and only about questions that exist (`docs/hooks.md`, "Open questions"; code `src/gatekeeper/questionhooks.py`). Every title is quoted and cut to 40 characters; the only sentence that travels as a sentence is the one a person wrote. In the story:
+
+- The version that asks: `This change asks a question that is not settled: "Which sign-up flow?" (question-x). Its options: "Text message sign-up" (option-a), "Email link sign-up" (option-b).` and a line that gives the `claim --option` command with the copy and the session filled in.
+- The version that picks: `This change settles the question "Which sign-up flow?": Maya picked "Text message sign-up", which joins the plan as the part "Text message sign-up" (choice-x). Set aside and kept: "Email link sign-up". The pick rests on: "Volunteer interview: never reads email on her phone".` For a best call it ends `The pick was the team's best call: nothing clear came back.` For a pick that rested on notes this laptop does not hold it ends `The pick rests on notes this laptop does not hold.` (decided by the pick's `rested` alone).
+- The first sentence for the helper whose option was picked: `Your option "Text message sign-up" was picked by Maya at 11:02. It joins the plan as the part "Text message sign-up" (choice-x). Carry on.`
+- The first sentence for the helper whose option was set aside: `Your option "Email link sign-up" was set aside by Maya at 11:02, who picked "Text message sign-up". Leave your files and your branch as they are. Stop.`
+- At session start, after the live parts: `Open questions, not settled (1): "Which sign-up flow?" (question-x) with options "Text message sign-up" (option-a), "Email link sign-up" (option-b).` and the command line. A session whose current task serves an option is told so: `This session's current task is "Build text sign-up", serving the option "Text message sign-up" of the question "Which sign-up flow?", which is not settled; its work stays on its own branch.`
+
+**Stop mode.** The pre-tool hook refuses every tool call of a helper any of whose tasks serves a set-aside option, whatever task came after it; the reason starts with the set-aside sentence and holds Maya's sentence word for word. In `tell` mode the helper is told and never blocked. The helper whose option was picked, and every other helper, passes.
+
+**`claim --option`** refuses, recording nothing, an id that is no option, an option that was set aside ("this option was set aside by Maya; no task was recorded") and an option that was picked (it says the part the option joined the plan as and the `claim --choice` command to use instead).
+
+## The switch
+
+`questions` in `src/gatekeeper/app/switches.json` is `false`, and `RELATE_SWITCHES_ON=questions` turns it on for one run (tests, checks and stills use it and never edit the file). The one reader is `src/gatekeeper/switches.py`, which the page server's `GET /api/switches` and the hooks both use.
+
+With the switch off, nothing a person can see or a helper can hear changes:
+
+- the app draws no question element, makes no request for questions, and the addresses `#/question/<id>` and `#/question/new` open what any unknown address opens;
+- `GET /api/queue` holds no question item;
+- the hooks say nothing about questions and stop nobody new;
+- `POST /api/questions/drafts` answers 409 for an ask, an offer and a pick and saves nothing, and `questions ask`, `offer` and `pick` refuse with one line: "questions are switched off on this laptop: switches.json".
+
+Records still arrive and are checked whatever the switch says, because copies must agree, and the reads (`GET /api/questions`, with `switched_on` false, and `questions show`) still answer: they are data, not something a person sees. `tests/test_questions_switch_off.py` checks all of this on a copy that holds questions.
+
+The one thing the switch cannot hide: `./start` offers the kinds upgrade and a newer helper slip whatever the switch says, because the kinds file and `hooks.SLIP_LINES` carry the new kinds and links (`docs/kinds.md`, `docs/start.md`).
+
+## What is not built yet
+
+- Starting a helper on each option from the page. `POST /api/questions/<id>/build` and the commands `build` and `branches` (`src/gatekeeper/questionbranches.py`) are a stub: the route answers 501 `not built yet`, the commands say so, `GET /api/questions` says `can_build` false, and the question page shows each option's `claim` line, the command a person gives a helper started by hand in its own folder on its own branch, in place of a build button. A later step makes one branch and one folder for each option and starts a helper in each.
+- Merging the picked option's branch. The team does that itself (the overnight run and "Combine as you go" combine work).
+- A description on a question or an option, and reopening a settled question: a new question is asked instead.
+- A question in the saved example, `./try` or the judges' page: none is in the example.
+
+## Tests
+
+`tests/test_question_statements.py` (the four keys, replay, sync, the kinds), `test_question_reads.py` (`GET /api/questions` and `show`), `test_question_drafts.py` (the drafts and the commands), `test_question_hooks.py` (what a helper hears), `test_question_seam.py` (the switch and the routes), `test_queue_questions.py`, `test_screen_question.py`, `test_screen_questions_plan.py`, `test_screen_questions_graph.py` and `test_questions_switch_off.py`. `tools/questions-check/` runs the whole flow with stand-in helpers and takes the stills.
