@@ -298,7 +298,7 @@ def test_a_copy_without_the_overturn_kinds_refuses_in_one_line_and_takes_the_upg
 
 
 def test_a_copy_that_does_not_list_overturn_as_signed_refuses(tmp_path):
-    text = TEAM_FILE.read_text().replace(', "Judgment", "Overturn"]', ', "Judgment"]')
+    text = TEAM_FILE.read_text().replace('"Judgment", "Overturn",\n', '"Judgment",\n')
     text = "".join(l for l in text.splitlines(keepends=True)
                    if not ('"Overturn"' in l and l.lstrip().startswith('["')))
     path = tmp_path / "unsigned-overturn.toml"
