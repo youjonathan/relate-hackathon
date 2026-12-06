@@ -99,6 +99,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Judgment | at, answer, words | a person's own signed answer (`yes`, `no` or `unsure`) and words on one scoring line (`docs/judgment.md`) |
 | Overturn | at, words | a person's own signed words on one line a helper wrote (a Decided choice or a SaidBack line): what they want instead, one line, at most 300 characters (`docs/decided.md`, "Overturn") |
 | Run | at | a person ran a step and signed "I ran it and it worked"; `at` is the record's time |
+| TalkTurn | at, by, asked, answered, answer, rests_on, drafted, version | one turn of the team's talk with the one agent: when it was asked (UTC), who asked, their words (at most 1000 characters), `answered` (`yes` or `no`: the plan does not say), `answer` (a JSON list of at most 4 `[sentence, [index into rests_on, ...]]` pairs, each sentence at most 300 characters), `rests_on` (a JSON list of at most 6 `[kind, item id, line]` triples, each line as it read when asked, at most 200 characters), `drafted` (the sentence of a change it drafted, or empty) and `version` (the version current when asked, or empty); a helper's record, not signed |
 
 `part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists each of them on Version; drafting, preview and storing all refuse such a change on a copy without them, with the same line ("this copy's kinds have no product on a Version, so it takes no change that carries one"), before anyone is asked for a passkey. A copy made with the earlier team file (`kinds/team.toml` with the three fields taken off Version) starts, replays and takes every change that carries none of them. A copy needs the team kinds file with the three fields (`kinds/team.toml`, `copy-init --kinds`) to take a change that carries them; editing a copy's `kinds.toml` in place stops it starting.
 
@@ -163,8 +164,13 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | RECORDED_BY | Judgment | Person | the person who signed the judgment (signed) |
 | RECORDED_BY | Overturn | Person | the person who signed the overturn (signed) |
 | OVERTURNS | Overturn | SaidBack | the said-back line the person overturns (signed); the pair to Decided comes with the listeners build's kind |
+| ASKED | Person | TalkTurn | the person who asked (made only when that person is in the graph) |
+| RESTS_ON | TalkTurn | Version, Choice, Agent, Work, ScoringLine, RequiredItem or TalkTurn | a line of the plan the answer rests on |
 
 Work hangs under a part by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
+
+## Talk turns
+A TalkTurn, its `ASKED` link and its `RESTS_ON` links are written by the laptop's helper under its slip (`talkrecords.SLIP_LINES`), so every copy shows what each person asked and what the answer rested on; none is signed and none changes a plan. A copy made with the team's file before talk turns takes the newer file as an upgrade and records no turn until it has, with one plain line ("This copy's kinds have no talk turns yet; ./start offers the upgrade."); a helper slip without the lines is refused with one too ("This laptop's helper slip does not allow talk turns yet; ./start offers a newer one.").
 
 ## Research notes
 A ResearchNote, its `NOTED` link and its links to what it is about are written by helpers under their slips (`docs/research.md`); a person's signed change cites notes with `BASED_ON`. A copy made with the team's file before research notes takes the newer file as an upgrade (above) and refuses a change that carries `based_on` until then, with one plain line ("this copy's kinds have no ResearchNote, so it takes no change based on research notes; take the newer kinds file").

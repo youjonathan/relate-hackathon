@@ -70,7 +70,8 @@ EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `research.SLIP_LINES` (worked out on first use: `research` imports this module)
+# these followed by `research.SLIP_LINES` and `talkrecords.SLIP_LINES` (worked out on first use: `research`
+# imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
@@ -80,8 +81,8 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import research
-        lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES
+        from . import research, talkrecords
+        lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES + talkrecords.SLIP_LINES
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

@@ -29,5 +29,6 @@ CREATE RANGE INDEX `item_id_SaidBack` FOR (n:`SaidBack`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_ScoringLine` FOR (n:`ScoringLine`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Slip` FOR (n:`Slip`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_SlipLine` FOR (n:`SlipLine`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_TalkTurn` FOR (n:`TalkTurn`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Version` FOR (n:`Version`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Work` FOR (n:`Work`) ON (n.`id`);
