@@ -79,9 +79,9 @@ def posts(out):
 def test_your_turn_shows_with_a_report_and_waiting_lines_and_counts_them():
     s = go(research([USE, CRE, FN]))["screen"]
     t = text(s)
-    assert "Your turn: 2 questions" in t and s.count('class="jc-card"') == 2
-    assert "Your turn: 1 question" in text(go(research([USE, FN]))["screen"])
-    assert s.index('id="rs-sc"') < s.index('id="rs-turn"') < s.index('id="rs-crew"')
+    assert "Your turn 2 questions wait for the team" in t and s.count('class="jc-card"') == 2
+    assert "1 question waits for the team" in text(go(research([USE, FN]))["screen"])
+    assert s.index('id="rs-turn"') < s.index('id="rs-sc"') < s.index('id="rs-crew"')   # the questions lead the main column; the scorecard and the crew sit in the right column
 
 
 def test_your_turn_is_absent_without_a_report_without_waiting_lines_and_with_the_switch_off():
@@ -170,7 +170,7 @@ def test_after_a_signed_no_the_card_offers_open_in_new_change_once_the_server_re
 
 def test_an_answered_card_can_be_changed_and_one_answered_this_visit_keeps_the_section(stub):
     out = go(research([USE]), [pick("l-use", "yes"), words("l-use", "Yes, they would."), confirm("l-use")], extra=drafted(), files=[stub])
-    assert "Your turn: all answered" in text(out["steps"][-1]["screen"])
+    assert "All questions answered" in text(out["steps"][-1]["screen"])
 
 
 def test_everything_from_the_server_is_escaped_in_the_cards():
