@@ -336,6 +336,7 @@ def main():
             page.wait_for_selector(".qp .qi")
             qi = page.inner_text(".qp")
             check("Which sign-up flow?" in qi and "waits for a pick" in qi and "1 note" in qi, "2: the queue card says the question waits for a pick, 2 options, 1 note: %s" % " ".join(qi.split())[:160])
+            time.sleep(1.5)   # the panel slides down: the picture is taken when it has stopped
             page.screenshot(path=str(out / "queue-question.png"))
             page.click('[data-q="close"]')
             page.goto(base + "#/graph")
