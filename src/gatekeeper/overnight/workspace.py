@@ -72,12 +72,15 @@ def make_integration(kit: Kit, run: RunPaths, run_id: str) -> dict:
 
 def make_helper_worktree(kit: Kit, run: RunPaths, run_id: str, integration_branch: str, n: int, part: dict) -> dict:
     """Makes branch `overnight/<run id>/<nn>-<slug>` from the integration branch's current head and its
-    worktree `<nn>-<slug>` under the run folder's `worktrees/`. Returns {"branch", "worktree"}."""
+    worktree `<nn>-<slug>` under the run folder's `worktrees/`. Returns {"branch", "worktree", "start_commit"}:
+    `start_commit` is the commit the branch is made from, read before the helper exists; the runner saves it
+    in the helper's record, which a helper cannot write, as where the branch started."""
     name = helper_name(n, part)
     branch = f"overnight/{run_id}/{name}"
     worktree = run.worktrees / name
-    git(kit.project, "worktree", "add", "-b", branch, str(worktree), integration_branch)
-    return {"branch": branch, "worktree": worktree}
+    start_commit = git(kit.project, "rev-parse", f"{integration_branch}^{{commit}}")
+    git(kit.project, "worktree", "add", "-b", branch, str(worktree), start_commit)
+    return {"branch": branch, "worktree": worktree, "start_commit": start_commit}
 
 
 def add_integration_worktree(kit: Kit, run: RunPaths, branch: str) -> Path:

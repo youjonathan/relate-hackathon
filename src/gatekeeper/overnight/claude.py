@@ -181,7 +181,7 @@ def helper_env(environ: dict, claude_cmd: str) -> dict:
     env["RELATE_NO_BROWSER"] = "1"
     if is_standin(claude_cmd):
         return env
-    token = claude_token.read_token()
+    token = safety.stored_token()  # read once and kept for the run, so the safety checks have it too
     if not token:
         raise OvernightError(NO_TOKEN)
     env[helper.KEEP] = token

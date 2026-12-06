@@ -3,7 +3,8 @@
 Pieces: `scrub_logins` takes the ways of logging in to git, GitHub and the package registries out of an
 environment, `stored_token` reads the Claude token (never printed), `files_holding` and `history_holds` find
 a secret in a worktree's files or in a branch's history so the run never commits or merges it, `git_args`
-and `git_env` are how the run calls git inside a helper's folder (no hook of the helper's runs), and
+and `git_env` are how the run calls git inside a helper's folder (no hook of the helper's runs, and no setting a
+helper can write into the shared `.git` folder that would change what a read of history shows), and
 `sandboxed_command` wraps the test command in macOS's own sandbox (`sandbox-exec`)."""
 from __future__ import annotations
 
@@ -42,7 +43,15 @@ SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 # (a helper can write `core.hooksPath` into a file of the tree) and no repository-chosen program starts;
 # `--no-optional-locks`: a read (`git status`) never takes the index lock, so a helper's own `git add` or
 # `commit` at that moment is not refused
-GIT_SAFE = ("--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+# (`--no-replace-objects`: a helper can write `refs/replace/<commit>` into the shared `.git` folder, and git would
+# then show a clean copy in place of the real commit)
+GIT_SAFE = ("--no-optional-locks", "--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+# what a read of history or of changes adds: the shared `.git` folder's graft file (`info/grafts`) and shallow file
+# can cut commits out of the history git walks, a `diff.<x>.textconv` or `diff.external` setting (with a
+# `.git/info/attributes` line to pick it) runs a program and shows its output instead of the content, and a
+# merge commit's own changes are not shown unless asked for (`-m`: against each parent)
+READ_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": "/dev/null", "GIT_SHALLOW_FILE": "/dev/null"}
+READ_DIFF = ("--no-textconv", "--no-ext-diff")
 # an ssh that can use no key and no agent, and never asks
 NO_KEY_SSH = ("ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none "
               "-o IdentityFile=/dev/null")
@@ -89,8 +98,19 @@ def git_args(*args: str) -> list[str]:
 
 
 def git_env(env=None) -> dict:
-    """The environment for the run's own git commands: the logins scrubbed."""
-    return scrub_logins(os.environ if env is None else env)
+    """The environment for the run's own git commands: the logins scrubbed, replace objects and the graft
+    file switched off (they change what a commit holds or which commits there are)."""
+    out = scrub_logins(os.environ if env is None else env)
+    out.update({k: v for k, v in READ_ENV.items() if k != "GIT_SHALLOW_FILE"})
+    return out
+
+
+def read_env(env=None) -> dict:
+    """`git_env` for a read of history or changes (`history_holds`, the check of the hooks' own files): the
+    shallow file is switched off too, so a helper cannot cut commits out of the history."""
+    out = git_env(env)
+    out.update(READ_ENV)
+    return out
 
 
 def _lines(folder: Path, *args: str) -> list[str]:
@@ -121,14 +141,16 @@ def files_holding(worktree: Path, secret: str) -> list[str]:
 
 def history_holds(folder: Path, base: str, branch: str, secret: str, timeout: float | None = None,
                   strict: bool = False) -> bool:
-    """Whether any commit in `base..branch` (its message or its changes, binary files as text) holds
-    `secret`. Read here in Python: the secret is never in an argument. With no secret, False. With a
+    """Whether any commit in `base..branch` (its message or its changes, binary files as text, a merge
+    commit's changes against each parent, no text conversion and no outside diff program, with the safe
+    settings above) holds `secret`. Read here in Python: the secret is never in an argument. With no secret, False. With a
     `timeout` (seconds) a read that runs past it raises `subprocess.TimeoutExpired`; `strict` raises
     `RuntimeError` when git fails (otherwise a failed read is an empty history)."""
     if not secret or len(secret) < 8:
         return False
-    done = subprocess.run(git_args("-C", str(folder), "log", "-p", "-a", "--format=%B", f"{base}..{branch}"),
-                          capture_output=True, env=git_env(), timeout=timeout)
+    done = subprocess.run(git_args("-C", str(folder), "log", "-p", "-a", "-m", *READ_DIFF, "--format=%B",
+                                   f"{base}..{branch}"),
+                          capture_output=True, env=read_env(), timeout=timeout)
     if strict and done.returncode != 0:
         raise RuntimeError("git could not read the history")
     return secret.encode() in done.stdout

@@ -334,7 +334,9 @@ def _checked_unsafe(record: dict, run_json: dict, integration: str) -> tuple[str
     if not isinstance(project, str) or not project:
         return None, "the run does not say where the project is"
     try:
-        return merge.unsafe_reason(Path(project), branch, integration, run_json.get("base_commit")), None
+        return merge.unsafe_reason(Path(project), branch, integration, run_json.get("base_commit"),
+                                   start=record.get("start_commit"),
+                                   expected_token=merge.token_expected(run_json.get("settings"))), None
     except merge.CouldNotCheck as error:
         return None, str(error)
     except Exception:  # a folder git cannot read is not a clean branch
@@ -400,8 +402,7 @@ def _commits_past_start(run_json: dict, record: dict, integration: str) -> int:
     folders = [f for f in (record.get("worktree"), project) if isinstance(f, str) and f and Path(f).is_dir()]
     for folder in folders:
         try:
-            start = merge._git(Path(folder), "merge-base", integration, branch)
-            start_at = start.stdout.strip() if start.returncode == 0 else run_json.get("base_commit")
+            start_at = record.get("start_commit") or run_json.get("base_commit")
             if not isinstance(start_at, str) or not start_at:
                 continue
             done = merge._git(Path(folder), "rev-list", "--count", f"{start_at}..{branch}")
@@ -498,10 +499,10 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         why, unchecked = _checked_unsafe(record, run_json, integration) if committed else (None, None)
         if why:
             first += f"Do not merge it as it is: {why}."
+        elif committed and _unsafe_branch(record, last, tampered, saved_cards):
+            first += UNSAFE_TAKE  # the stronger line: a refused merge, a tampered stop or a saved reason come first
         elif unchecked:
             first += f"{UNCHECKED_TAKE} ({unchecked})."
-        elif committed and _unsafe_branch(record, last, tampered, saved_cards):
-            first += UNSAFE_TAKE
         elif committed:
             first += (f"If you want it, run `git merge {branch}` in {project}"
                       + (", or press Merge on the Agents screen (that needs the run's test command)." if test_cmd else "."))

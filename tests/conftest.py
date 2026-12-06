@@ -58,7 +58,15 @@ def all_nighter_tests_never_read_the_real_keychain(request, monkeypatch):
     monkeypatch.setenv(claude_token.SERVICE_ENV, "relate-all-nighter-test-holds-nothing")
     monkeypatch.setattr(safety, "_token", safety._UNSET)
     asked, real_name = [], claude_token.service_name
-    monkeypatch.setattr(claude_token, "service_name", lambda service=None: asked.append(real_name(service)) or asked[-1])
+
+    def guarded_service_name(service=None):
+        found = real_name(service)
+        asked.append(found)
+        if found == claude_token.SERVICE:  # raised here, before `security find-generic-password` can run
+            raise AssertionError("a test is about to read the real Keychain item (the default service)")
+        return found
+
+    monkeypatch.setattr(claude_token, "service_name", guarded_service_name)
     yield
     never_asked_for_the_default(asked)
 
