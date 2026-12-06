@@ -65,7 +65,7 @@ def test_the_prompt_has_the_list_filled_in_a_whose_section_before_the_look_back_
     assert "{{" not in system and "—" not in system
     for c in assistant.CONTRACT["talk"]["team_calls"]:
         assert f"\n- {c['words']}\n" in system
-    assert system.index("Whose question it is") < system.index("When the plan does not answer")
+    assert system.index("\nWhose question it is\n") < system.index("\nWhen the plan does not answer\n")
     assert "decided.wants" in system and "never decide from a TalkTurn fact" in system
     assert talk.body("Q?", FACTS, STATE, offers=OFFERS)["system"] == system
 

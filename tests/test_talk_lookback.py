@@ -193,7 +193,9 @@ LOOKED_FACTS = [*FACTS, {"id": "f2", "kind": "TalkTurn", "item": "t-old", "line"
 def answer(cites, **over):
     raw = {"answered": True, "sentences": [{"text": "Something was said.", "facts": cites}], "wants_change": False,
            "handout": {"wants": True, "part": "choice-1", "laptop": "laptop"},
-           "message": {"wants": True, "agent": "agent-1", "words": "Go ahead."}}
+           "message": {"wants": True, "agent": "agent-1", "words": "Go ahead."},
+           "team_call": {"is": False, "class": "", "ask": {"wants": False, "title": "", "options": [], "under": ""}},
+           "decided": {"wants": False, "chose": "", "why": "", "rests": []}}
     return raw | over
 
 
