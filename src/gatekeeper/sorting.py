@@ -16,8 +16,12 @@ MAX_NEEDS_STEPS = 10_000  # a safety stop; the spread ends by itself when nothin
 
 # a crew job's Agent (docs/crew.md) is not a helper that hears or works: every read of Agents skips it.
 # The same word as research.CREW_TOOL (tests/test_research_reads.py checks they agree).
+# The talk box's Agent (docs/decided.md) is no helper either. NON_HELPER_TOOLS is the one list of tools whose Agents
+# every read of helpers leaves out (`NOT_CREW` is the query part that does it).
 CREW_TOOL = "crew"
-NOT_CREW = f"(a.tool IS NULL OR a.tool <> '{CREW_TOOL}')"
+TALKBOX_TOOL = "talk box"
+NON_HELPER_TOOLS = (CREW_TOOL, TALKBOX_TOOL)
+NOT_CREW = "(a.tool IS NULL OR NOT a.tool IN [" + ", ".join(f"'{t}'" for t in NON_HELPER_TOOLS) + "])"
 
 # a version is current when no version replaces it
 _CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(%s) }"

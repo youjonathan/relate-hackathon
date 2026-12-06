@@ -67,6 +67,44 @@ def clean_texts(chose, why, over="") -> tuple[str, str, str]:
     return out[0], out[1], out[2]
 
 
+TALKBOX_NAME = "talk box"  # the name and the tool of the talk box's Agent
+TALKBOX_TOOL = "talk box"
+
+
+def is_copys_agent(agent_id: str, copy_name: str) -> bool:
+    """Whether `agent_id` is an Agent id this copy makes: `agent-<copy>-` and then letters and digits only
+    (the rule `actions` holds every id made on a copy to), so `agent-mac-b-talkbox` is not copy `mac`'s."""
+    from . import actions
+    prefix = actions.id_prefix("Agent", copy_name)
+    return agent_id.startswith(prefix) and bool(actions._SUFFIX.fullmatch(agent_id[len(prefix):]))
+
+
+def talkbox_agent(copy_dir) -> str:
+    """The talk box's Agent id for this copy (`agent-<copy>-talkbox`), adding the Agent (name and tool
+    "talk box") through the running `up` once; already being there counts as success, so any number of
+    calls, at once or later, leave one Agent. Raises DecidedError with one plain line when nothing was
+    added and the Agent is not there."""
+    from pathlib import Path
+    from . import hooks, client
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise DecidedError(f"{copy} is not a copy folder")
+    agent = f"agent-{name}-talkbox"
+    gate = hooks.Gate(copy)
+    try:
+        outcome = gate.submit({"action": "add_item", "kind": "Agent", "item_id": agent,
+                               "fields": {"name": TALKBOX_NAME, "tool": TALKBOX_TOOL}}, note=False)
+    except hooks.Abandon:
+        raise DecidedError("the gatekeeper was asked but did not answer in time; the talk box's Agent may or may "
+                           "not be added. Check again before asking twice") from None
+    if outcome is None:
+        raise DecidedError("The gatekeeper is not running, so the talk box's Agent was not added.")
+    if not (hooks.settled(outcome) or "taken" in str(outcome.get("reason"))):
+        raise DecidedError(f"the gatekeeper did not take the talk box's Agent: {outcome.get('headline')}: {outcome.get('reason')}")
+    return agent
+
+
 def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_out: bool = False,
            work_id: str | None = None) -> str:
     """Write one Decided line from code for the Agent `agent_id` (docs/decided.md, "Writing from code"),
@@ -81,9 +119,9 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
     name = client.copy_name(copy)
     if name is None:
         raise DecidedError(f"{copy} is not a copy folder")
-    if not isinstance(agent_id, str) or not agent_id.startswith(actions.id_prefix("Agent", name)):
+    if not isinstance(agent_id, str) or not is_copys_agent(agent_id, name):
         raise DecidedError(f"The Agent {hooks.plain(agent_id, 60) if isinstance(agent_id, str) else repr(agent_id)} "
-                           f"is not one of this copy's Agents (its id starts {actions.id_prefix('Agent', name)}), "
+                           f"is not one of this copy's Agents (its id is {actions.id_prefix('Agent', name)} and then letters and digits only), "
                            "so no choice was recorded.")
     kind = LEFT_OUT if left_out else CHOICE
     did = hooks.decided_item_id(name, agent_id, kind, chose, why, over)
@@ -165,7 +203,7 @@ def laptop_of(agent_id: str, this_copy: str | None = None) -> str | None:
     m = AGENT_ID.match(agent_id or "")
     if m:
         return m.group(1)
-    if this_copy and (agent_id or "").startswith(f"agent-{this_copy}-"):
+    if this_copy and is_copys_agent(agent_id or "", this_copy):
         return this_copy
     return None
 

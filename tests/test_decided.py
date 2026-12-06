@@ -14,9 +14,9 @@ import pytest
 
 import test_changes
 from gatekeeper import decided, hooks, kinds as kinds_mod, kindsupgrade, keys, slips
-from gatekeeper.copy import Copy, install_slip
+from gatekeeper.copy import Copy, init_copy, install_slip, store_helper_key
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
-from test_changes import L, MAYA, TEAM_FILE, b64, first, second
+from test_changes import C, L, MAYA, TEAM_FILE, b64, first, helper_slip, second
 from test_codex_hooks import CS, bash, begin as codex_begin, chook, printed, project  # noqa: F401
 from gatekeeper.sync import sync
 from test_hooks import (CHOICE_DRAG, CHOICE_MATCH, SESSION, agent_id, claim, context, files_of, folder_of,  # noqa: F401
@@ -681,15 +681,98 @@ def test_record_refuses_an_agent_id_that_is_not_this_copys_before_writing(world,
     assert items(world) == []
 
 
-def test_record_refuses_another_copys_agent_that_arrived_by_sync(world, ups):
-    started(world, ups)
-    other = "agent-elsewhere-talkbox"   # as if it had arrived from another laptop: present in the graph
-    out = hooks.client.call(world.laptop, {"op": "submit", "request": {
-        "action": "add_item", "kind": "Agent", "item_id": other, "fields": {"name": "talk box", "tool": "talk box"}}})
-    assert out["ok"], out
+def make_other_copy(world, name):
+    """A copy of another laptop that holds one helper's slip, and that slip on this laptop's copy too (before `up`
+    starts); returns the other copy's folder and its helper."""
+    if name == "cloud":
+        return world.cloud, C
+    helper = f"{name}-helper"
+    pair = keys.generate_keypair()
+    root = init_copy(world.tmp / name, name, world.tmp / "owner.pub", TEAM_FILE)
+    data = helper_slip(helper, name, pair[1])
+    for r in (root, world.laptop):
+        install_slip(Copy.open(r), data, keys.sign(world.owner, data))
+    store_helper_key(Copy.open(root), helper, pair[0])
+    return root, helper
+
+
+def arrive_by_sync(world, up, root, helper, agent):
+    """The other copy adds its Agent (as its own helper, on its own copy), shares it, and the running `up` takes it in."""
+    gk = world.open(root)
+    out = gk.submit(helper, {"action": "add_item", "kind": "Agent", "item_id": agent,
+                             "fields": {"name": "talk box", "tool": "talk box"}})
+    assert out.outcome == "accepted", out
+    assert not [o for o in sync(gk, world.shared) if o.outcome not in ("received",)]
+    gk.close()
+    assert up.call({"op": "sync"}, timeout=120)["ok"]
+    assert rows(world, "MATCH (a:Agent {id: $a}) RETURN a.id AS id", a=agent) == [{"id": agent}]
+
+
+@pytest.mark.parametrize("copy_name", ["cloud", "laptop-b"])
+def test_record_refuses_another_copys_agent_that_arrived_by_sync(world, ups, copy_name):
+    root, helper = make_other_copy(world, copy_name)
+    up, _ = started(world, ups)
+    other = f"agent-{copy_name}-talkbox"   # really in this copy's graph, made on another copy and synced in
+    arrive_by_sync(world, up, root, helper, other)
+    before = items(world)
     with pytest.raises(decided.DecidedError, match="not one of this copy's Agents"):
         rec(world, other, "A", "B")
-    assert items(world) == []
+    assert items(world) == before == []
+    assert rows(world, "MATCH (:Agent)-[l:DECIDED]->(:Decided) RETURN l") == []
+
+
+def test_the_copy_rule_for_an_agent_id(world):
+    """The rule itself: another copy whose name starts with this copy's name (`laptop-b` against `laptop`) is not this copy's."""
+    assert decided.is_copys_agent("agent-laptop-talkbox", "laptop") and decided.is_copys_agent("agent-laptop-0123456789abcdef", "laptop")
+    assert not decided.is_copys_agent("agent-laptop-b-talkbox", "laptop") and not decided.is_copys_agent("agent-laptop-b-0123456789abcdef", "laptop")
+    assert not decided.is_copys_agent("agent-laptop-", "laptop") and not decided.is_copys_agent("agent-other-talkbox", "laptop")
+    assert decided.laptop_of("agent-laptop-b-x1", "laptop") is None and decided.laptop_of("agent-laptop-x1", "laptop") == "laptop"
+    assert decided.laptop_of("agent-laptop-b-talkbox", "laptop") == "laptop-b"
+
+
+# ---- the talk box makes its Agent ------------------------------------------------------------
+
+def talkbox_rows(world):
+    return rows(world, "MATCH (a:Agent) WHERE a.tool = 'talk box' RETURN a.id AS id, a.name AS name, a.tool AS tool ORDER BY id")
+
+
+def test_talkbox_agent_adds_the_agent_once_and_returns_its_id(world, ups):
+    start(world, ups)
+    assert decided.talkbox_agent(world.laptop) == "agent-laptop-talkbox"
+    assert talkbox_rows(world) == [{"id": "agent-laptop-talkbox", "name": "talk box", "tool": "talk box"}]
+    assert decided.talkbox_agent(world.laptop) == "agent-laptop-talkbox"   # already there is success
+    assert len(talkbox_rows(world)) == 1
+
+
+def test_talkbox_agent_then_record_writes_a_line(world, ups):
+    started(world, ups)
+    agent = decided.talkbox_agent(world.laptop)
+    assert rec(world, agent, "Answered in the box", "One line").startswith("Recorded the choice")
+    assert [r["chose"] for r in items(world)] == ["Answered in the box"]
+
+
+def test_two_talkbox_agent_calls_at_once_both_succeed_with_one_agent(world, ups):
+    from concurrent.futures import ThreadPoolExecutor
+    start(world, ups)
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda _: decided.talkbox_agent(world.laptop), range(4)))
+    assert got == ["agent-laptop-talkbox"] * 4
+    assert len(talkbox_rows(world)) == 1
+
+
+def test_talkbox_agent_says_so_when_up_is_not_running_or_the_folder_is_no_copy(world, tmp_path):
+    with pytest.raises(decided.DecidedError, match="The gatekeeper is not running, so the talk box's Agent was not added"):
+        decided.talkbox_agent(world.laptop)
+    with pytest.raises(decided.DecidedError, match="is not a copy folder"):
+        decided.talkbox_agent(tmp_path / "nowhere")
+
+
+def test_talkbox_agent_gives_the_gatekeepers_reason_when_the_slip_lacks_add_agent(world, ups):
+    install_slip_without(world, ["add Agent (name, tool)"])
+    start(world, ups)
+    with pytest.raises(decided.DecidedError, match="the gatekeeper did not take the talk box's Agent"):
+        decided.talkbox_agent(world.laptop)
+    assert talkbox_rows(world) == []
 
 
 def _old_up(monkeypatch):
