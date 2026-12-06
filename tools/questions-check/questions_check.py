@@ -643,18 +643,12 @@ def main():
             page.wait_for_selector(".pr-qh")
             page.click('[data-q="toggle"]')
             page.wait_for_selector(".qp .qi")
-            try:
-                until(lambda: "A helper says a change clashes with its work" in page.inner_text(".qp"), "the queue card for the raise", 45)
-                qi = " ".join(page.inner_text(".qp").split())
-                check("Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
-                      "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
-            except AssertionError:
-                # Known gap in the product, not counted as a failure here: GET /api/questions holds the raise, GET /api/queue has no card for it
-                # (PageData._questions_for_queue reads questionstate.read, whose answer has no `raised`; only page_read adds it).
-                say("note: NO QUEUE CARD for the raise although GET /api/questions holds it with question null. /api/questions raised: %s"
-                    % json.dumps([{k: r.get(k) for k in ("id", "version", "question")} for r in questions().get("raised") or []]))
-                say("note: /api/queue items: %s" % json.dumps([i["id"] for i in api("/api/queue")[1]["items"]]))
-                say("note: the panel says: " + " ".join(page.inner_text(".qp").split())[:300])
+            end = time.time() + 45
+            while time.time() < end and "A helper says a change clashes with its work" not in page.inner_text(".qp"):
+                time.sleep(0.3)
+            qi = " ".join(page.inner_text(".qp").split())
+            check("A helper says a change clashes with its work" in qi and "Ask the team" in qi and "Not now" in qi and "Reminders by email leave out" in qi,
+                  "7: the queue's Your turn panel holds the raise's card with 'Ask the team' and 'Not now': %s" % qi[:260])
             time.sleep(1.5)
             page.screenshot(path=str(out / "queue-raised.png"))
             page.click('[data-q="close"]')

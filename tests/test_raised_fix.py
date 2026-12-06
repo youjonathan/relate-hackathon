@@ -165,3 +165,24 @@ def test_telling_the_sentence_never_starts_a_read_only_server(world, ups, monkey
     from gatekeeper import questionhooks
     assert questionhooks.CLASH_SENTENCE in context(out)
     assert not mark.exists(), "the hook started Relate's read-only server"
+
+
+def test_a_failing_raise_check_leaves_up_answering_everything_but_raise(monkeypatch):
+    from types import SimpleNamespace
+    from gatekeeper import always_on, questionhooks
+
+    def broken(kinds, slip):
+        raise RuntimeError("the raise check failed")
+
+    monkeypatch.setattr(questionhooks, "may_raise", broken)
+    from gatekeeper import hooks
+    monkeypatch.setattr(hooks, "view_on", lambda *a, **k: {"versions": []})
+    monkeypatch.setattr(hooks, "may_say_back", lambda kinds, slip: True)
+    from gatekeeper import research
+    monkeypatch.setattr(research, "may_note", lambda kinds, slip: True)
+    up = object.__new__(always_on.AlwaysOn)
+    up.helper = "laptop-helper"
+    up.gk = SimpleNamespace(_book=SimpleNamespace(current=lambda helper: None), copy=SimpleNamespace(kinds=None))
+    up._read = lambda fn: fn(None, 7)
+    answer = up._view({"agent": "agent-1", "person": None}, with_live=False)
+    assert answer == {"ok": True, "last_change": 7, "view": {"versions": []}, "say_back": True, "notes": True}
