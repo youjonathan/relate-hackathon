@@ -144,14 +144,14 @@ def fields_of(turn: dict, kind: str | None = None) -> dict:
     carries no answer."""
     if not isinstance(turn, dict):
         raise TalkRecordError("the turn is not a set of fields, so it was not recorded")
-    kind = turn.get("kind", "asked") if kind is None else kind
-    if not isinstance(kind, str) or kind not in KINDS:
-        raise TalkRecordError(f"{kind!r} is not a kind of turn ({', '.join(KINDS)}), so the turn was not recorded")
+    turn_kind = turn.get("kind", "asked") if kind is None else kind
+    if not isinstance(turn_kind, str) or turn_kind not in KINDS:
+        raise TalkRecordError(f"{turn_kind!r} is not a kind of turn ({', '.join(KINDS)}), so the turn was not recorded")
     at = turn.get("at")
     if not isinstance(at, str) or not _AT.fullmatch(at):
         raise TalkRecordError("the time asked is not written YYYY-MM-DDTHH:MM:SSZ, so the turn was not recorded")
-    by = _text(turn.get("by", ""), "name of who asked", BY_MAX, required=kind != "says")
-    asked = _text(turn.get("asked", ""), "question", 10 ** 6, required=kind != "says")
+    by = _text(turn.get("by", ""), "name of who asked", BY_MAX, required=turn_kind != "says")
+    asked = _text(turn.get("asked", ""), "question", 10 ** 6, required=turn_kind != "says")
     if len(asked) > ASKED_MAX:   # a pasted chat is kept in part: its first words, cut at a word
         asked = _shorten(asked, len(asked) - ASKED_MAX)
     answered = turn.get("answered")
@@ -174,7 +174,7 @@ def fields_of(turn: dict, kind: str | None = None) -> dict:
             raise TalkRecordError(f"{item!r} is not the id of an item, so the turn was not recorded")
         triples.append([kind, item, _text(r.get("line"), "line the answer rests on", LINE_MAX)])
     sentences = turn.get("sentences")
-    if kind == "reply" and (answered or sentences):
+    if turn_kind == "reply" and (answered or sentences):
         raise TalkRecordError("a reply carries no answer, so the turn was not recorded")
     if not isinstance(sentences, list):
         raise TalkRecordError("the answer's sentences are not a list, so the turn was not recorded")
@@ -204,7 +204,7 @@ def fields_of(turn: dict, kind: str | None = None) -> dict:
         t[2] = line
     return {"at": at, "by": by, "asked": asked, "answered": "yes" if answered else "no",
             "answer": _dumps([[x, c] for x, c in zip(texts, cites)]), "rests_on": _dumps(triples),
-            "drafted": drafted, "version": version, "kind": kind}
+            "drafted": drafted, "version": version, "kind": turn_kind}
 
 
 def _json_list(text):
@@ -546,9 +546,9 @@ def messages_for(conn, agent_id) -> list:
     calls it."""
     if not isinstance(agent_id, str) or not agent_id:
         return []
-    from . import sorting
-    try:
-        rows = sorting.run(conn, _UNHEARD, {"a": agent_id})
+    try:   # the same two shapes as `sorting.run`, which is not imported here
+        rows = (conn(_UNHEARD, {"a": agent_id}) if callable(conn)
+                else [r.data() for r in conn.execute(_UNHEARD, {"a": agent_id}).fetchall()])
     except Exception:   # the kinds in force have no Message (the graph has no such label), so nothing was sent
         return []
     out, seen = [], set()
