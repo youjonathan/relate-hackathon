@@ -10,6 +10,7 @@ CREATE RANGE INDEX `item_id_DemoStep` FOR (n:`DemoStep`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Event` FOR (n:`Event`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Field` FOR (n:`Field`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_File` FOR (n:`File`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Handout` FOR (n:`Handout`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Heard` FOR (n:`Heard`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Helper` FOR (n:`Helper`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Idea` FOR (n:`Idea`) ON (n.`id`);

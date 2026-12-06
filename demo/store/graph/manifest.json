@@ -1,29 +1,29 @@
 {
   "format_version": 5,
-  "next_node_id": 362,
-  "next_rel_id": 749,
-  "checkpoint_lsn": 247,
-  "commit_ts": 247,
+  "next_node_id": 367,
+  "next_rel_id": 753,
+  "checkpoint_lsn": 248,
+  "commit_ts": 248,
   "node_parts": [
     {
-      "path": "nodes/0-262144-b11c43f055433c96eda9a740570b5e8e.parquet",
+      "path": "nodes/0-262144-a0e86d489456d0d815fe8c284a626404.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 362,
-      "bytes": 25120
+      "rows": 367,
+      "bytes": 25248
     }
   ],
   "rel_parts": [
     {
-      "path": "relationships/0-262144-0178e0454f517b03673695234ed6b256.parquet",
+      "path": "relationships/0-262144-4e2f23c22fc71633073089e712b0ffb3.parquet",
       "id_lo": 0,
       "id_hi": 262144,
-      "rows": 749,
-      "bytes": 9824
+      "rows": 753,
+      "bytes": 9891
     }
   ],
-  "bytes_per_node": 69.39226519337016,
-  "bytes_per_rel": 13.116154873164218,
+  "bytes_per_node": 68.79564032697547,
+  "bytes_per_rel": 13.135458167330677,
   "codec": "parquet",
   "indexes": [
     {
@@ -84,6 +84,11 @@
     {
       "name": "item_id_File",
       "label": "File",
+      "property": "id"
+    },
+    {
+      "name": "item_id_Handout",
+      "label": "Handout",
       "property": "id"
     },
     {
@@ -346,6 +351,17 @@
         ],
         "with_properties": []
       },
+      "item_id_Handout": {
+        "kind": "Range",
+        "relationship": false,
+        "labels": [
+          "Handout"
+        ],
+        "properties": [
+          "id"
+        ],
+        "with_properties": []
+      },
       "item_id_Heard": {
         "kind": "Range",
         "relationship": false,
@@ -602,6 +618,7 @@
       "item_id_Event": {},
       "item_id_Field": {},
       "item_id_File": {},
+      "item_id_Handout": {},
       "item_id_Heard": {},
       "item_id_Helper": {},
       "item_id_Idea": {},

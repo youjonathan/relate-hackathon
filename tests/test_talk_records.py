@@ -12,7 +12,7 @@ import time
 import pytest
 
 import test_changes
-from gatekeeper import hooks, keys, research, slips, start, talkrecords
+from gatekeeper import handout, hooks, keys, research, slips, start, talkrecords
 from gatekeeper import kinds as kinds_mod
 from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip, load_slipbook
@@ -57,7 +57,8 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
     assert talkrecords.SLIP_LINES == (
         "add TalkTurn (at, by, asked, answered, answer, rests_on, drafted, version)", "link Person ASKED TalkTurn",
         *(f"link TalkTurn RESTS_ON {t}" for t in
-          ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")))
+          ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")),
+        *handout.SLIP_LINES)
     kinds = kinds_mod.load(TEAM_FILE)
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
@@ -327,8 +328,8 @@ def old_world(tmp_path, monkeypatch):
 def test_the_newer_team_file_only_adds_to_the_one_before_talk_turns():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"TalkTurn"}
-    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON"}
+    assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout"}
+    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS"}
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
 
 
