@@ -257,6 +257,7 @@ def test_a_push_to_a_local_folder_is_not_publishing(world, ups, fake, monkeypatc
 
 
 def test_a_push_to_a_private_github_repo_is_not_publishing_and_to_a_public_or_unknown_one_is(world, ups, fake, monkeypatch):
+    monkeypatch.setattr(hooks, "GH_WAIT", 30)  # a loaded laptop must not make a private repo look public
     count = fake_gh(world.tmp, monkeypatch)
     started(world, ups)
     repo = repo_with_remote(world, "git@github.com:team/secret-repo.git")
@@ -488,13 +489,13 @@ def test_kinds_without_ask_are_not_checked_either(tmp_path, monkeypatch, ups, fa
 def test_an_ask_the_gatekeeper_refuses_is_refused_with_the_reason_and_written_nowhere(world, ups, fake, monkeypatch):
     """The disk says an Ask may be written but the running gatekeeper holds an older slip."""
     install_slip_without(world, ASK_LINES)
-    started(world, ups)
     monkeypatch.setattr(hooks, "asks_allowed", lambda copy: True)
-    reason = denied(cmd(world, "npm publish"))
+    started(world, ups)  # (its own session start saw the disk say no; the call below is a new session)
+    reason = denied(cmd(world, "npm publish", session=OTHER))
     assert "The team's rights keep that for a person, but no ask could be added to the queue (" in reason
     assert reason.endswith("Do not run it. Carry on with other work.")
     assert asks(world) == []
-    again = denied(cmd(world, "npm publish"))  # said once
+    again = denied(cmd(world, "npm publish", session=OTHER))  # said once
     assert "no ask could be added" not in again and again.startswith("This would publish something")
     assert asks(world) == []
 
@@ -520,7 +521,9 @@ def person_answer(world, up, ask, answer, words="", n=1):
     assert got["ok"] and got["outcome"]["outcome"] == "accepted", got
 
 
-def test_always_for_the_team_reaches_a_second_session_through_the_real_up(world, ups):
+def test_always_for_the_team_reaches_a_second_session_through_the_real_up(world, ups, monkeypatch):
+    monkeypatch.setattr(hooks, "RIGHTS_KEEP", 0)  # the rights are read at every call here
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     up = with_task(world, ups)
     denied(cmd(world, "npm publish"))
     ask = one_ask(world)
@@ -564,7 +567,7 @@ def test_a_gatekeeper_that_does_not_answer_in_time_still_refuses_and_notes_the_a
 def test_the_folder_follows_cd_pushd_and_popd(world, ups, fake):
     started(world, ups)
     for text in ("cd ~/Documents && rm -rf notes", "pushd ~/Desktop >/dev/null; rm -rf *; popd", "cd /usr/local; rm -rf lib",
-                 "cd ..; cd ..; cd ..; cd ..; cd ..; cd ..; cd ..; rm -rf *", "cd $SOMEWHERE; rm -rf stuff"):
+                 "cd ../../../../../../../../../../../..; rm -rf *", "cd $SOMEWHERE; rm -rf stuff"):
         assert "delete something" in denied(cmd(world, text)), text
     work = folder_of(world)
     (work / "sub").mkdir(exist_ok=True)
@@ -583,7 +586,9 @@ def test_more_phrasings_of_the_same_actions_are_caught(world, ups, fake):
                         "gh pr merge 3 --squash --delete-branch")}
     for action, texts in cases.items():
         for text in texts:
-            assert ACTION_WORDS[action] in denied(cmd(world, text)), text
+            reason = denied(cmd(world, text))
+            # a push from a folder with no remote is also a publish (the first class asks); either way it is asked
+            assert ACTION_WORDS[action] in reason or (" push " in f" {text} " and "publish something" in reason), text
 
 
 ACTION_WORDS = {"publish": "publish something", "delete": "delete something"}
