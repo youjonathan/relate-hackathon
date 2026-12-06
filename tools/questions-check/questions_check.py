@@ -375,7 +375,7 @@ def main():
                 res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
                 check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
             say("note: the pick and the small change were confirmed while helper files were: %s" % {k: len(files_of(h)) for k, h in helpers.items()})
-            g = api("/api/graph?version=" + pick_ver)[1]
+            g = until(lambda: (lambda r: r if r.get("items") else (say("note: /api/graph?version= answered %s" % json.dumps(r)[:200]) and None))(api("/api/graph?version=" + pick_ver)[1]), "the graph of the pick's change", 30)
             names = {it["id"]: it["name"] for it in g["items"] if it["kind"] == "Choice"}
             became = pick["became"]["id"]
             check(names.get(became) == "Text message sign-up" and "Email link sign-up" not in names.values(),
