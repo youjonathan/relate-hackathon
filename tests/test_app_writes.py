@@ -289,7 +289,7 @@ def test_a_draft_naming_someone_else_is_not_confirmed_or_signed(app, world):
     text = app.page.get(f"/api/drafts/{theirs}")[1]["statement"]
     status, answer = app.page.post(f"/api/drafts/{theirs}/sign",
                                    {"statement": text, "assertion": app.assertion(text)})
-    assert status == 409 and "theo" in answer["reason"], answer
+    assert status == 409 and "Theo" in answer["reason"], answer
     assert app.change_ids() == []
 
 

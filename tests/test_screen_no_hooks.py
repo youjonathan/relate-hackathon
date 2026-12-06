@@ -282,3 +282,51 @@ def test_the_graph_panel_is_unchanged_for_a_helper_with_hooks():
     out = run_app({"answers": graph_answers("claude-code"), "meta": META})
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", out["els"]["props"]))
     assert "It hears at its next step" in t and LINE not in t and "Copy a message for" in t
+
+
+# ---- the helper that cannot hear is never counted as not heard (the Graph card, the Graph toast, the change page) ----
+
+def graph_toast_answers(tool="opencode"):
+    """The Graph's answers with a third helper that can hear and has not: so the toast has someone still to wait for."""
+    a = graph_answers(tool)
+    path = copy.deepcopy(a["/api/graph?version=" + gl.quote(gl.ODD_VER, safe="")]["paths"][1])
+    path["helper"] = "h3"
+    path["name"] = "Priya helper two"
+    path["path"]["items"][1].update(id="h3", name="Priya helper two")
+    helper = {"id": "h3", "name": "Priya helper two", "tool": "claude-code", "person": "priya", "laptop": "priya-laptop", "works": []}
+    for k in ("/api/graph?version=" + gl.quote(gl.ODD_VER, safe=""), "/api/graph?version=" + gl.ODD_VER):
+        a[k]["paths"].append(copy.deepcopy(path))
+    a["/api/helpers"]["helpers"].append(helper)
+    return a
+
+
+def test_the_graph_card_counts_it_as_cannot_hear_never_as_not_heard_yet():
+    out = run_app({"answers": graph_toast_answers(), "meta": META, "steps": [{"canvas": {"card": True}}]})
+    t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", out["els"]["props"]))
+    assert "1 stopped, 1 not heard yet, 1 cannot hear" in t
+    assert t.count("not heard yet") == 1   # the one that can hear, not the one with no hooks
+    only = run_app({"answers": graph_answers("opencode"), "meta": META, "steps": [{"canvas": {"card": True}}]})
+    t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", only["els"]["props"]))
+    assert "1 stopped, 1 cannot hear" in t and "not heard" not in t
+
+
+def test_the_graph_toast_leaves_it_out_of_the_total_and_says_it_cannot_hear():
+    answers = graph_toast_answers()
+    answers["/api/changes"]["changes"][0]["at"] = "2026-11-28T12:00:40Z"   # signed a few seconds before the page's clock
+    spec = {"answers": answers, "meta": META}
+    t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", run_app(spec)["els"]["toastbox"]))
+    assert "1 of 2 so far; 1 cannot hear" in t and "1 of 3" not in t
+    spec["answers"] = graph_answers("opencode")
+    spec["answers"]["/api/changes"]["changes"][0]["at"] = "2026-11-28T12:00:40Z"   # the only one left cannot hear: nobody to wait for, so no toast
+    assert run_app(spec)["els"]["toastbox"] == ""
+
+
+def test_the_change_page_groups_it_under_cannot_hear_and_not_under_has_not_heard():
+    html = ch.run_screen(change_spec("opencode", after=3000))["screen"]
+    groups = re.findall(r'<div class="thd">([^<]*)<span class="n">(\d+)</span></div>(.*?)(?=<div class="thd">|$)', html, re.S)
+    by = {g[0]: (int(g[1]), g[2]) for g in groups}
+    assert "Has not heard" not in by
+    assert by["Cannot hear"][0] == 1 and "maya-opencode" in by["Cannot hear"][1]
+    assert "maya-opencode" not in by.get("Heard", (0, ""))[1]
+    late = ch.run_screen(change_spec("codex", after=3000))["screen"]   # with hooks, the same helper is one that has not heard
+    assert "Has not heard" in late and "Cannot hear" not in late

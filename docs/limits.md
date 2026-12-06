@@ -32,4 +32,4 @@ A person signs a change with a passkey. This is what that does and does not prot
 - **The page servers** (`tools/passkey-check/` and `pageserver`) refuse requests from other websites; they do not stop other programs on the laptop, which can send any header. [docs/page-data.md](page-data.md), [docs/passkeys.md](passkeys.md).
 - **Install:** the limits in "Not yet" in [evidence.md](evidence.md), with their detail, are in [install.md](install.md).
 
-The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 5 of 5 have heard version 2" (the DEMO section prints after that line).
+The sorting report, the labels and the page's data answers say how much they cover (not every line the product prints does), for example "5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear" (the DEMO section prints after that line).

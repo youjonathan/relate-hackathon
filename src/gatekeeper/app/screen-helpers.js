@@ -138,8 +138,9 @@
     var h = '<div class="hp-pend">';
     pending.forEach(function (p) {
       var by = U.personName(p.person), id = esc(p.id);
+      var laptop = ctx.copies && p.laptop === ctx.copies.copy && ctx.thisLaptop ? ctx.thisLaptop : p.laptop;
       var line = 'Confirming records that ' + by + ' lists ' + p.name + ' (' + U.programName(p.program) + ') with the task \u201c' + p.task +
-        '\u201d under the part \u201c' + (p.part_title || p.part) + '\u201d, on the laptop ' + p.laptop + '. ' + U.noHooksLine(p.program) +
+        '\u201d under the part \u201c' + (p.part_title || p.part) + '\u201d, on the laptop ' + laptop + '. ' + U.noHooksLine(p.program) +
         ' Nothing is recorded until it is confirmed.';
       h += '<div class="hp-pr" data-hp-pending="' + id + '"><div class="hp-pt">Listing of ' + esc(p.name) + ' waiting for ' + esc(by) + '</div>' +
         '<div class="hp-ps">' + esc(line) + '</div>';

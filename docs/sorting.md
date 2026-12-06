@@ -103,16 +103,16 @@ Maya, Theo and Priya's Shift Match (`src/gatekeeper/team_example.py`). Version 2
 | priya-claude | stop | its work serves "Drag-to-swap", dropped by version 2 | yes, 2026-11-28T11:02:07Z |
 | theo-codex-1 | stop | its work serves "Google sign-in", dropped by version 2 | yes, 2026-11-28T11:08:00Z (late) |
 | priya-claude-2 | warning | its work changed `app.py`, which work for the dropped "Drag-to-swap" and "Google sign-in" also changed | yes, 2026-11-28T11:02:07Z |
-| maya-opencode | warning | "Reminders" needs "Google sign-in", dropped by version 2 | yes, 2026-11-28T11:02:07Z |
+| maya-opencode | warning | "Reminders" needs "Google sign-in", dropped by version 2 | cannot hear: All-Nighter has no hooks for OpenCode |
 | theo-codex-2 | carry on | its work serves "Shift tables", which is kept | yes, 2026-11-28T11:02:07Z |
 
-The times in the example are scripted. Version 2 is signed at 11:02:00; four helpers hear it at 11:02:07 and theo-codex-1 at 11:08:00.
+The times in the example are scripted. Version 2 is signed at 11:02:00; three helpers hear it at 11:02:07 and theo-codex-1 at 11:08:00; maya-opencode cannot hear (its program has no hooks, `docs/listed-helpers.md`), so it never hears it.
 
 `./try` also prints a HEARD LATE section after NOT HEARD: the helpers that heard the version 30 seconds or more after it was signed (the same 30 seconds the app's Graph screen uses to turn a line amber), each with the time it heard and how long after the change, and the `HEARD` query behind it. In the example it reads `HEARD LATE version 2: 1 of 5 helpers`, then `theo-codex-1: heard at 11:08:00, 6 min after the change`. Times are UTC, as in every report. With no late helper the section says `nobody`, as NOT HEARD does.
 
 ## Coverage
 
-Every report says how much it covers: `5 of 5 helpers with work sorted; 5 of 5 have heard version 2`. The first number counts Agents with a Work that got an answer, the second those that HEARD the version. The counts are in `coverage` (`with_work`, `sorted`, `heard`). An Agent whose `tool` is `crew` (a research crew job, `docs/crew.md`) is not a helper: every question above and every count skips it, so a crew job is never one that "has not heard".
+Every report says how much it covers: `5 of 5 helpers with work sorted; 4 of 5 have heard version 2; 1 cannot hear`. The first number counts Agents with a Work that got an answer, the second those that HEARD the version, the last those that cannot hear (listed, or a program with no hooks; they are never counted as not heard). The counts are in `coverage` (`with_work`, `sorted`, `heard`). An Agent whose `tool` is `crew` (a research crew job, `docs/crew.md`) is not a helper: every question above and every count skips it, so a crew job is never one that "has not heard".
 
 ## The "what if" preview
 
@@ -124,7 +124,7 @@ The report's "It drops" line for the draft lists only the parts named. Parts tha
 
 ### The example as a preview: drop the Dashboard
 
-`./try whatif --drop dashboard --sentence "..."` sorts all five helpers (coverage `5 of 5 helpers with work sorted; 0 of 5 have heard the draft`):
+`./try whatif --drop dashboard --sentence "..."` sorts all five helpers (coverage `5 of 5 helpers with work sorted; 0 of 5 have heard the draft; 1 cannot hear`):
 
 | Agent | Answer | Why |
 | --- | --- | --- |
