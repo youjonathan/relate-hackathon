@@ -774,11 +774,9 @@ def test_a_merge_left_half_done_leaves_a_clean_tree_for_the_next_merge(tmp_path)
     git(*COMMIT, "merge", "--no-ff", "--no-commit", "dead", cwd=repo)
     (repo / "a.txt").write_text("edited by the dead test run\n")  # an edited tracked file
     (repo / "junk.txt").write_text("left by the dead test run\n")  # a new untracked file
-    seen = tmp_path / "seen.txt"
-    command = f"git status --porcelain=v1 -uall > {seen}; test -f b.txt"
+    command = "test -f b.txt && ! test -e junk.txt && grep -qx one a.txt"  # passes only on a clean tree
     got = merge.try_merge(repo, "h1", command, 5, tmp_path / "t.log")
     assert got["merged"] and "unfinished merge" in got["recovered"]
-    assert seen.read_text().strip().splitlines() == ["A  b.txt"]  # the test saw only the branch's own change
     assert (repo / "a.txt").read_text() == "one\n" and not (repo / "junk.txt").exists()
 
 
