@@ -188,8 +188,8 @@ def why_not(plan: dict, part: dict, tonight: dict, picked: list[dict] | None = N
     counts as picked (the part waits for it)."""
     pid = part["id"]
     for key, line in (("running", "running: a helper already works on it tonight"),
-                      ("finished", "finished: its helper is done and waits to be merged"),
                       ("merged", "merged: it is already done tonight"),
+                      ("finished", "finished: its helper is done and waits to be merged"),
                       ("skipped", "skipped: it was left out earlier tonight")):
         if pid in tonight.get(key, ()):
             return line

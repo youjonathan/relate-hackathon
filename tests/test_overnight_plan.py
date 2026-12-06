@@ -212,6 +212,14 @@ def agree(p, picked, t):
     return ok
 
 
+def test_a_merged_part_that_is_also_finished_reads_merged(copy):
+    p = read_plan(copy)
+    picked, _ = pick(p, [SHIFTS, DASH])
+    t = tonight(finished={SHIFTS, DASH}, merged={SHIFTS})
+    assert why_not(p, picked[0], t) == "merged: it is already done tonight"
+    assert why_not(p, picked[1], t) == "finished: its helper is done and waits to be merged"
+
+
 def test_running_finished_merged_skipped_are_left_out(copy):
     p = read_plan(copy)
     picked, _ = pick(p, [SHIFTS, DASH, TEXTS, GROUND])
