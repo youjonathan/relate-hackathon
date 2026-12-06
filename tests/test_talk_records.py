@@ -39,7 +39,7 @@ def a_turn(**over) -> dict:
             "rests_on": [{"kind": "Agent", "item": "agent-laptop-0123456789abcdef", "line": LINE_AGENT},
                          {"kind": "Choice", "item": CHOICE_MATCH, "line": 'Part "Shift tables" is in the plan now.'},
                          {"kind": "Version", "item": V1, "line": "Version 1 by maya: volunteers use an app."}],
-            "drafted": "", "version": V1}
+            "drafted": "", "version": V1, "kind": "asked", "for": [], "mentions": []}
     return turn | over
 
 
@@ -56,10 +56,13 @@ def refused_fields(turn, *words):
 
 def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_hold():
     assert talkrecords.SLIP_LINES == (
-        "add TalkTurn (at, by, asked, answered, answer, rests_on, drafted, version)", "link Person ASKED TalkTurn",
+        "add TalkTurn (at, by, asked, answered, answer, rests_on, drafted, version, kind)", "link Person ASKED TalkTurn",
         *(f"link TalkTurn RESTS_ON {t}" for t in
           ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")),
-        *handout.SLIP_LINES)
+        *handout.SLIP_LINES,
+        "add Message (at, by, words)", "link Message SENT_TO Agent", "link Message ASKED_IN TalkTurn",
+        "link Heard OF Message", "link SaidBack OF Message", "link TalkTurn FOR Person",
+        "link TalkTurn MENTIONS Choice")
     kinds = kinds_mod.load(TEAM_FILE)
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
@@ -98,7 +101,8 @@ def test_parse_fields_gives_what_parses_and_never_raises():
                    {**good, "answer": '[["ok", [0]], ["bad", "x"], 5, ["no cite", [9]]]', "rests_on": '[["Agent","a","l"],["x"]]'},
                    {**good, "at": None, "by": 3}):
         turn = talkrecords.parse_fields(broken)
-        assert set(turn) == {"at", "by", "asked", "answered", "sentences", "rests_on", "drafted", "version"}
+        assert set(turn) == {"at", "by", "asked", "answered", "sentences", "rests_on", "drafted", "version", "kind",
+                               "for", "mentions"}
     mixed = talkrecords.parse_fields({**good, "answer": '[["ok", [0]], ["bad", "x"], 5, ["no cite", [9]]]',
                                       "rests_on": '[["Agent","a","l"],["x"]]'})
     assert mixed["sentences"] == [{"text": "ok", "rests": [0]}, {"text": "no cite", "rests": []}]
@@ -329,8 +333,8 @@ def old_world(tmp_path, monkeypatch):
 def test_the_newer_team_file_only_adds_to_the_one_before_talk_turns():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout", "Question", "Option", "Pick"}
-    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", *QUESTION_LINKS}
+    assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick"}
+    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS}
     assert new.signed_kinds - old.signed_kinds <= {"Question", "Option", "Pick"}   # the open questions' own, from their line
     assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == set()
 

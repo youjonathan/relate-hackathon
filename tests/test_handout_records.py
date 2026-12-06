@@ -108,8 +108,9 @@ def test_the_slip_lines_are_the_design_lines_and_a_slip_may_hold_each():
     for line in handout.SLIP_LINES:
         slips.parse_grant(line, kinds)
     assert "Handout" not in kinds.signed_kinds and not any("Handout" in l for l in kinds.signed_links)
-    assert talkrecords.SLIP_LINES[-3:] == handout.SLIP_LINES
-    assert hooks.SLIP_LINES[-3:] == handout.SLIP_LINES
+    n = len(talkrecords.SLIP_LINES) - 7   # the message lines, FOR and MENTIONS follow the handout lines
+    assert talkrecords.SLIP_LINES[n - 3:n] == handout.SLIP_LINES
+    assert hooks.SLIP_LINES[-len(talkrecords.SLIP_LINES):][n - 3:n] == handout.SLIP_LINES
 
 
 def test_ids_start_as_a_team_copy_wants_and_never_repeat():
@@ -120,8 +121,8 @@ def test_ids_start_as_a_team_copy_wants_and_never_repeat():
 def test_the_newer_team_file_only_adds_to_the_one_before_handouts():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"TalkTurn", "Handout", "Question", "Option", "Pick"}
-    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", *QUESTION_LINKS}
+    assert set(new.fields) - set(old.fields) == {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick"}
+    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS}
     assert new.links["REPLACES"] - old.links["REPLACES"] == {("Handout", "Handout")}
     assert new.signed_kinds - old.signed_kinds == {"Question", "Option", "Pick"}
     assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == set()
