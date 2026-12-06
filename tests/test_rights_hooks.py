@@ -547,7 +547,10 @@ def test_an_answer_on_one_class_does_not_open_the_classes_after_it(world, ups, f
     assert "delete something" in denied(cmd(world, "git push --force origin main", cwd=repo))  # publish passes, delete asks
     fake.who["publish"] = "ai"  # an `ai` publish line does not open delete either
     assert "delete something" in denied(cmd(world, "git push -f origin dev", cwd=repo))
-    assert any(d["chose"].startswith("went ahead with a publish action") for d in decided(world))
+    assert decided(world) == []  # a refused call did not go ahead: no Decided line for the `ai` class
+    fake.who["delete"] = "ai"  # both `ai`: the call goes ahead and both lines are logged
+    assert cmd(world, "git push --force origin main", cwd=repo) is None
+    assert [d["chose"].split(":")[0] for d in decided(world)] == ["went ahead with a delete action", "went ahead with a publish action"]
 
 
 def test_a_gatekeeper_that_does_not_answer_in_time_still_refuses_and_notes_the_ask(world, ups, fake):
@@ -597,12 +600,15 @@ ACTION_WORDS = {"publish": "publish something", "delete": "delete something"}
 def test_mcp_send_names_are_matched_whatever_the_case_dash_or_server_prefix(world, ups, fake):
     started(world, ups)
     for name in ("mcp__slack__slack_post_message", "mcp__claude_ai_Slack__slack_send_message", "mcp__discord__send-message",
-                 "mcp__Slack__Post_Message", "mcp__plugin_gmail_gmail__send_email"):
+                 "mcp__Slack__Post_Message", "mcp__plugin_gmail_gmail__send_email", "mcp__telegram__sendMessage",
+                 "mcp__slack__chat_postMessage"):
         assert "send something" in denied(pre(world, {}, tool=name)), name
     for name in ("mcp__vercel__deployment_logs", "mcp__slack__slack_read_channel", "mcp__x__list_deployments",
                  "mcp__railway__get_deploy_status"):
         assert pre(world, {}, tool=name) is None, name
     assert "publish something" in denied(pre(world, {}, tool="mcp__vercel__deploy_to_vercel"))
+    assert "publish something" in denied(pre(world, {}, tool="mcp__vercel__deployProject"))
+    assert pre(world, {}, tool="mcp__vercel__getDeployment") is None
 
 
 def test_no_false_asks_from_devices_heredocs_push_options_and_ordinary_forms(world, ups, fake, monkeypatch):
@@ -616,7 +622,7 @@ def test_no_false_asks_from_devices_heredocs_push_options_and_ordinary_forms(wor
     for text in ("rm -rf x > /dev/null", "rm -f /dev/null", commit, "python3 - <<'EOF'\nimport os\nos.system('git push --force')\nEOF",
                  "cat > notes.txt <<'EOF'\nsendmail -t\nnpm publish\nEOF", "cat <<-EOF\n\tnpm publish\n\tEOF",
                  "git push -o ci.skip origin main", "git push --push-option=ci.skip origin main",
-                 "git push --push-option ci.skip origin main", "git push --repo origin", "git branch -d merged-topic",
+                 "git push --push-option ci.skip origin main", "git push --repo origin", "git branch -d merged-topic", "git branch -vv",
                  "gh repo edit --visibility private", "gh repo edit --visibility=private --accept-visibility-change-consequences"):
         assert cmd(world, text, cwd=repo) is None, text
     assert "delete something" in denied(cmd(world, "git branch -D topic", cwd=repo))
@@ -624,6 +630,10 @@ def test_no_false_asks_from_devices_heredocs_push_options_and_ordinary_forms(wor
     assert "publish something" in denied(cmd(world, "gh repo edit --visibility public", cwd=repo))
     assert "publish something" in denied(cmd(world, "cat <<'EOF'\nhello\nEOF\nnpm publish", cwd=repo))  # a command after the body
     assert cmd(world, "echo '<<EOF'; ls", cwd=repo) is None  # no end line: nothing is cut away
+    for text in ("bash <<'EOF'\nnpm publish\nEOF", "sh <<EOF\nrm -rf /usr/local/x\nEOF", "cat <<'EOF' | bash\nnpm publish\nEOF",
+                 "zsh -s <<'EOF'\ngit branch -D topic\nEOF", "cat <<'EOF' |bash -x\nnpm publish\nEOF"):
+        assert denied(cmd(world, text, cwd=repo)), text  # a body fed to a shell is commands
+    assert cmd(world, "bash run.sh <<'EOF'\nnpm publish\nEOF", cwd=repo) is None  # a script file: the body is its input
 
 
 def test_a_decided_line_for_an_ai_class_is_recorded_under_the_inner_helper_that_ran_the_call(world, ups, fake):
@@ -633,3 +643,79 @@ def test_a_decided_line_for_an_ai_class_is_recorded_under_the_inner_helper_that_
     inner = agent_id(world, SESSION, "inner-1")
     got = rows(world, "MATCH (a:Agent)-[:DECIDED]->(d:Decided) RETURN a.id AS agent, d.chose AS chose")
     assert got == [{"agent": inner, "chose": "went ahead with a publish action: npm publish"}], got
+
+
+def test_a_helpers_own_no_beats_a_team_always_for_its_own_command(world, ups, fake, monkeypatch):
+    fake_gh(world.tmp, monkeypatch)
+    monkeypatch.setenv("GH_FAKE", "public")
+    started(world, ups)
+    repo = repo_with_remote(world, "https://github.com/team/open-repo.git")
+    denied(cmd(world, "git push origin feature-b", cwd=repo, session=OTHER))
+    denied(cmd(world, "git push origin main", cwd=repo))
+    by = {a["what"]: a["id"] for a in asks(world)}
+    fake.answer(by["git push origin feature-b"], "no", "not that branch", action="publish", match="git-push")
+    fake.answer(by["git push origin main"], "always", "main is fine", action="publish", match="git-push")
+    assert cmd(world, "git push origin release", cwd=repo) is None  # the team's always: another command passes
+    reason = denied(cmd(world, "git push origin feature-b", cwd=repo, session=OTHER))
+    assert reason == ('A person answered No to: git push origin feature-b. "not that branch". Do not run it. '
+                      "Carry on with other work, or say what else you need.")
+
+
+def test_a_once_is_used_only_when_the_whole_call_goes_ahead(world, ups, fake, monkeypatch):
+    fake_gh(world.tmp, monkeypatch)
+    monkeypatch.setenv("GH_FAKE", "public")
+    started(world, ups)
+    repo = repo_with_remote(world, "https://github.com/team/open-repo.git")
+    text = "git push --force origin main"
+    assert "publish something" in denied(cmd(world, text, cwd=repo))
+    fake.answer(ask_of(world, "git-push"), "once")
+    assert "delete something" in denied(cmd(world, text, cwd=repo))  # the publish once passes, delete asks
+    fake.answer(ask_of(world, "git-force-push"), "once")
+    assert cmd(world, text, cwd=repo) is None  # both once answers are still there for the call that goes ahead
+    assert len(asks(world)) == 2
+    assert "publish something" in denied(cmd(world, text, cwd=repo))  # both used now: a new ask
+    assert len(asks(world)) == 3
+
+
+def test_claude_codes_paths_are_resolved_from_the_hook_inputs_cwd(world, ups, fake, monkeypatch):
+    started(world, ups)
+    work = folder_of(world)
+    (work / "sub").mkdir(exist_ok=True)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(work))
+    assert cmd(world, "rm -rf x", cwd=work / "sub") is None  # the shell is in a folder inside the project
+    assert "delete something" in denied(cmd(world, "rm -rf lib", cwd="/usr/local"))  # the shell is somewhere else
+    assert "delete something" in denied(cmd(world, "rm -rf ../x", cwd="/usr/local/bin"))
+
+
+def hit(command, cwd="/work/proj"):
+    """The patterns a command matches for a helper whose working folder is /work/proj (no folder is touched)."""
+    from types import SimpleNamespace
+    run = SimpleNamespace(cwd=cwd, folder="/work/proj", st=SimpleNamespace(data={}))
+    cmds = hooks.prepare(hooks.raw_commands(hooks.strip_heredocs(command)), cwd)
+    return [name for _, _, name in hooks.find_matches(run, rights.starter_in_force(), ("bash", cmds))]
+
+
+def test_a_cd_in_a_subshell_or_a_substitution_does_not_carry_over():
+    assert hit("(cd src/lib && npm test); rm -rf ../other-project") == ["rm-outside"]
+    assert hit("(cd /usr/lib; ls); rm -rf build") == []
+    assert hit("echo $(cd /usr/lib; ls); rm -rf build") == []
+    assert hit("bash -c 'cd /usr/lib; ls'; rm -rf build") == []
+    assert hit("cd /usr/lib; ls; rm -rf build") == ["rm-outside"]  # a plain cd does
+
+
+def test_xargs_rm_fed_by_a_find_inside_the_folder_is_inside_and_anything_else_asks():
+    assert hit("find . -name '*.pyc' | xargs rm -f") == []
+    assert hit("find src tests -name '*.pyc' -print0 | xargs -0 rm -f") == []
+    assert hit("find /etc -name '*.conf' | xargs rm -f") == ["rm-outside"]
+    assert hit("find ~ -name x | xargs rm -f") == ["rm-outside"]
+    assert hit("ls | xargs rm -f") == ["rm-outside"]
+    assert hit("cat list.txt | xargs rm") == ["rm-outside"]
+    assert hit("xargs rm < list.txt") == ["rm-outside"]
+    assert hit("find . -name x | xargs rm -f /usr/local/x") == ["rm-outside"]  # its own path is outside too
+
+
+def test_the_starter_branch_delete_pattern_catches_clustered_flags():
+    for text in ("git branch -Df x", "git branch -fd x", "git branch -D x", "git branch --delete --force x"):
+        assert hit(text) == ["git-delete-branch"], text
+    for text in ("git branch -d x", "git branch -vd x", "git branch -vv", "git branch -a"):
+        assert hit(text) == [], text

@@ -745,7 +745,8 @@ class Run:
             self.folder = git_top(self.cwd)
         else:
             self.folder = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()).resolve()
-            self.cwd = self.folder
+            # where the shell is now (Claude Code keeps it inside its allowed folders), not always the project folder
+            self.cwd = Path(data["cwd"]).resolve() if isinstance(data.get("cwd"), str) and data["cwd"] else self.folder
         self.gate = Gate(self.copy, END_WAIT if self.event == "SessionEnd" else CALL_WAIT)
         self.copy_name = client.copy_name(self.copy) or "copy"
         self.agent_id = agent_item_id(self.copy_name, self.session, self.inner)
@@ -1373,6 +1374,9 @@ _URL_PASS = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
 _LONG_RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
 _HEREDOC = re.compile(r"(?<![<\w])<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|\\?([A-Za-z_]\w*))")
 _TEMP_DIRS = ("/tmp", "/private/tmp", "/var/tmp", "/private/var/folders")
+SUB_OPEN, SUB_CLOSE = "\x00(", "\x00)"  # around the commands of a subshell, a substitution or `bash -c`: a `cd` in them ends there
+PIPED = "\x01"  # before a command that reads the output of the one before it (`find ... | xargs rm`)
+_TOOL_NOUNS = ("chat", "chats", "message", "messages", "channel", "channels", "email", "emails", "mail", "conversations")
 _TOOL_SHAPE = re.compile(r"\A(.*__)\(\?:([A-Za-z_|]+)\)\\w\*\Z")  # `<server part>__(?:verb|verb)\w*`, the starter's tool patterns
 
 
@@ -1384,13 +1388,26 @@ class Cmd:
     """One simple command ready to match: the text (wrappers, runners and git's global options taken off),
     the folder it runs in (None when it cannot be told), and whether `xargs` feeds it more paths."""
 
-    def __init__(self, text: str, cwd, xargs: bool = False, gitdir: str | None = None):
-        self.text, self.cwd, self.xargs, self.gitdir = text, cwd, xargs, gitdir
+    def __init__(self, text: str, cwd, xargs: bool = False, gitdir: str | None = None, source=None):
+        self.text, self.cwd, self.xargs, self.gitdir, self.source = text, cwd, xargs, gitdir, source
+
+
+def _feeds_a_shell(line: str) -> bool:
+    """Whether the line with a heredoc marker sends the body to `bash`, `sh` or `zsh` (the command itself, one
+    it is piped to, or `-s`): the body is then commands. A shell given a script file or `-c` reads no body."""
+    for cmd in raw_commands(line):
+        words = normalise_command(cmd.lstrip(PIPED))[0].split(" ")
+        if words[0] in ("bash", "sh", "zsh") and "-c" not in words:
+            args = [w for w in words[1:] if not w.startswith("-") and not re.match(r"\d*[<>]", w)]
+            if not args or "-s" in words:
+                return True
+    return False
 
 
 def strip_heredocs(text: str) -> str:
     """The shell text without the bodies of its heredocs (`<<'EOF' ... EOF`): a body is data (a commit
-    message, a script fed to python), never commands. A heredoc whose end line is not there is left."""
+    message, a script fed to python), never commands, unless it is fed to a shell (`bash <<'EOF'`,
+    `cat <<'EOF' | bash`), when it is kept and read as commands. A heredoc whose end line is not there is left."""
     lines = text.split("\n")
     out, i = [], 0
     while i < len(lines):
@@ -1402,7 +1419,7 @@ def strip_heredocs(text: str) -> str:
             word = m.group(2) or m.group(3) or m.group(4)
             dash = bool(m.group(1))
             end = next((j for j in range(i, len(lines)) if (lines[j].strip() if dash else lines[j]) == word), None)
-            if end is not None:
+            if end is not None and not _feeds_a_shell(line):
                 i = end  # the end line is kept, the body is not
     return "\n".join(out)
 
@@ -1438,12 +1455,17 @@ def raw_commands(text: str, depth: int = 0) -> list[str]:
     are scanned too. A quote scanner, not a shell."""
     out: list[str] = []
     buf: list[str] = []
+    piped = [False]
 
     def flush():
         s = "".join(buf).strip()
         buf.clear()
         if s:
-            out.append(s)
+            out.append((PIPED if piped[0] else "") + s)
+        piped[0] = False
+
+    def inner(sub):
+        return [SUB_OPEN, *raw_commands(sub, depth), SUB_CLOSE]
 
     i, n, q = 0, len(text), None
     while i < n:
@@ -1458,11 +1480,11 @@ def raw_commands(text: str, depth: int = 0) -> list[str]:
                 q = None
             elif q == '"' and c == "$" and text[i + 1:i + 2] == "(":
                 end = _closing(text, i + 2, ")")
-                out.extend(raw_commands(text[i + 2:end], depth))
+                out.extend(inner(text[i + 2:end]))
             elif q == '"' and c == "`":
                 end = text.find("`", i + 1)
                 end = n if end < 0 else end
-                out.extend(raw_commands(text[i + 1:end], depth))
+                out.extend(inner(text[i + 1:end]))
             i += 1
             continue
         if c == "\\" and i + 1 < n:
@@ -1474,24 +1496,26 @@ def raw_commands(text: str, depth: int = 0) -> list[str]:
             buf.append(c)
         elif c == "$" and text[i + 1:i + 2] == "(":
             end = _closing(text, i + 2, ")")
-            out.extend(raw_commands(text[i + 2:end], depth))
+            out.extend(inner(text[i + 2:end]))
             buf.append(text[i:end + 1])
             i = end
         elif c == "`":
             end = text.find("`", i + 1)
             end = n if end < 0 else end
-            out.extend(raw_commands(text[i + 1:end], depth))
+            out.extend(inner(text[i + 1:end]))
             buf.append(text[i:end + 1])
             i = end
         elif c == "(":
             end = _closing(text, i + 1, ")")
-            out.extend(raw_commands(text[i + 1:end], depth))
+            out.extend(inner(text[i + 1:end]))
             flush()
             i = end
         elif c in ";\n|" or (c == "&" and text[i - 1:i] not in ("<", ">") and text[i + 1:i + 2] != ">"):
             flush()
             if c in "|&" and text[i + 1:i + 2] == c:
                 i += 1
+            elif c == "|":
+                piped[0] = True
         else:
             buf.append(c)
         i += 1
@@ -1499,14 +1523,16 @@ def raw_commands(text: str, depth: int = 0) -> list[str]:
     found = []
     for cmd in out:
         found.append(cmd)
-        words = normalise_command(cmd)[0].split(" ")
+        if cmd in (SUB_OPEN, SUB_CLOSE):
+            continue
+        words = normalise_command(cmd.lstrip(PIPED))[0].split(" ")
         if depth < 2 and words[0] in ("bash", "sh", "zsh") and "-c" in words:
             try:
-                parts = shlex.split(cmd)
+                parts = shlex.split(cmd.lstrip(PIPED))
                 arg = parts[parts.index("-c") + 1]
             except (ValueError, IndexError):
                 continue
-            found.extend(raw_commands(arg, depth + 1))
+            found.extend([SUB_OPEN, *raw_commands(arg, depth + 1), SUB_CLOSE])
     return found
 
 
@@ -1587,9 +1613,17 @@ def prepare(raws: list[str], base) -> list[Cmd]:
     """The commands ready to match, each with the folder it runs in: `cd`, `pushd` and `popd` earlier in the
     command move it (so `cd ~/Documents && rm -rf notes` is a delete outside the working folder). `gh pr merge
     --delete-branch` also stands for the branch delete it does."""
-    cur, stack, out = base, [], []
+    cur, stack, out, subs, last = base, [], [], [], None
     for raw in raws:
-        text, xargs, gitdir = normalise_command(raw)
+        if raw == SUB_OPEN:  # a `cd` inside ends at the close
+            subs.append((cur, list(stack)))
+            continue
+        if raw == SUB_CLOSE:
+            if subs:
+                cur, stack = subs.pop()
+            continue
+        piped = raw.startswith(PIPED)
+        text, xargs, gitdir = normalise_command(raw.lstrip(PIPED))
         if not text:
             continue
         words = text.split(" ")
@@ -1604,7 +1638,8 @@ def prepare(raws: list[str], base) -> list[Cmd]:
             cur = stack.pop() if stack else None
             continue
         folder = _resolve(gitdir, cur) if gitdir else cur
-        out.append(Cmd(text, folder, xargs, gitdir))
+        out.append(Cmd(text, folder, xargs, gitdir, last if piped else None))
+        last = out[-1]
         if text.startswith("gh pr merge") and re.search(r"\s(?:--delete-branch|-d)\b", text):
             out.append(Cmd("gh api --method DELETE (the branch gh pr merge deletes)", folder))
     return out
@@ -1831,25 +1866,8 @@ def test_other_repo(run, cmd: Cmd) -> bool:
     return named != f"{gh[0]}/{gh[1]}".lower()
 
 
-def test_outside_folder(run, cmd: Cmd) -> bool:
-    """`outside-folder`: true when a path argument is outside the working folder and the temporary folders
-    (a path under `/dev/` is no file; a command `xargs` feeds more paths cannot be told)."""
-    try:
-        words = shlex.split(cmd.text)
-    except ValueError:
-        return True
-    if not words:
-        return False
-    if cmd.xargs:
-        return True
-    if words[0] == "find":
-        args = []
-        for w in words[1:]:
-            if w.startswith(("-", "(", "!")):
-                break
-            args.append(w)
-    else:
-        args = [w for w in words[1:] if not w.startswith("-")]
+def _outside(run, args: list[str], cwd) -> bool:
+    """Whether any of the path arguments is outside the working folder and the temporary folders."""
     home = os.path.expanduser("~")
     tmp = os.environ.get("TMPDIR")
     safe = [os.path.realpath(run.folder), *(os.path.realpath(d) for d in _TEMP_DIRS), *([os.path.realpath(tmp)] if tmp else [])]
@@ -1858,31 +1876,66 @@ def test_outside_folder(run, cmd: Cmd) -> bool:
             continue
         if "`" in a or re.search(r"\$(?!HOME\b|TMPDIR\b|PWD\b|\{HOME\}|\{TMPDIR\}|\{PWD\})", a):
             return True
-        here = str(cmd.cwd) if cmd.cwd else ""
+        here = str(cwd) if cwd else ""
         a = a.replace("${HOME}", home).replace("$HOME", home).replace("${TMPDIR}", tmp or "").replace("$TMPDIR", tmp or "")
         a = a.replace("${PWD}", here).replace("$PWD", here)
         a = os.path.expanduser(a)
         m = re.search(r"[*?\[]", a)
         if m:
             a = a[:m.start()].rsplit("/", 1)[0] or "."
-        if not os.path.isabs(a) and not cmd.cwd:
+        if not os.path.isabs(a) and not cwd:
             return True  # a folder `cd` went to that cannot be told
-        path = os.path.realpath(a if os.path.isabs(a) else os.path.join(cmd.cwd, a))
+        path = os.path.realpath(a if os.path.isabs(a) else os.path.join(cwd, a))
         if not any(path == d or path.startswith(d.rstrip("/") + "/") for d in safe if d):
             return True
     return False
+
+
+def _find_paths(words: list[str]) -> list[str]:
+    paths = []
+    for w in words[1:]:
+        if w.startswith(("-", "(", "!")):
+            break
+        paths.append(w)
+    return paths
+
+
+def test_outside_folder(run, cmd: Cmd) -> bool:
+    """`outside-folder`: true when a path argument is outside the working folder and the temporary folders
+    (a path under `/dev/` is no file). A command `xargs` feeds paths to is outside unless the command before the
+    pipe is a `find` whose own paths are inside."""
+    try:
+        words = shlex.split(cmd.text)
+    except ValueError:
+        return True
+    if not words:
+        return False
+    if cmd.xargs:
+        src = cmd.source
+        try:
+            src_words = shlex.split(src.text) if src is not None else []
+        except ValueError:
+            src_words = []
+        if not src_words or src_words[0] != "find" or _outside(run, _find_paths(src_words) or ["."], src.cwd):
+            return True
+    args = _find_paths(words) if words[0] == "find" else [w for w in words[1:] if not w.startswith("-")]
+    return _outside(run, args, cmd.cwd)
 
 
 TESTS = {"remote-public": test_remote_public, "other-repo": test_other_repo, "outside-folder": test_outside_folder}
 
 
 def _ordinary_branch_delete(text: str) -> bool:
-    """`git branch -d` (a merged, local branch) is ordinary; `-D`, `--force` or `-f` is not."""
+    """`git branch -d` (a merged, local branch; also in a cluster such as `-vd`) is ordinary; `-D`, `-f`, `-F` or
+    `--force` is not."""
     words = text.split(" ")
     if words[:2] != ["git", "branch"]:
         return False
     flags = [w for w in words[2:] if w.startswith("-")]
-    return any(f in ("-d", "--delete") for f in flags) and not any(f in ("-D", "-f", "--force") or re.fullmatch(r"-[a-zA-Z]*[DfF][a-zA-Z]*", f) for f in flags)
+    letters = "".join(f[1:] for f in flags if not f.startswith("--"))
+    delete = "d" in letters or "--delete" in flags
+    force = any(c in letters for c in "DfF") or "--force" in flags
+    return delete and not force
 
 
 def _private_visibility(text: str) -> bool:
@@ -1901,13 +1954,15 @@ def tool_matches(regex: str, name: str) -> bool:
     """A tool pattern against an `mcp__` tool name, case-insensitively and with `-` or `_`; the tool's verb is
     a whole word (`deployment_logs` is no `deploy`), and the server's own name leading the tool's
     (`mcp__slack__slack_post_message`) is dropped first."""
-    canon = name.lower().replace("-", "_")
+    canon = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower().replace("-", "_")
     server, _, tool = canon[len("mcp__"):].partition("__")
     server_words = set(server.split("_"))
     words = tool.split("_")
     while len(words) > 1 and words[0] in server_words:
         words = words[1:]
     variants = [f"mcp__{server}__{tool}", f"mcp__{server}__{'_'.join(words)}"]
+    if len(words) > 1 and words[0] in _TOOL_NOUNS:  # `chat_post_message`: the verb follows the noun
+        variants.append(f"mcp__{server}__{'_'.join(words[1:])}")
     shape = _TOOL_SHAPE.match(regex)
     if shape:
         head, verbs = shape.groups()
@@ -2051,29 +2106,32 @@ def write_ask(run: Run, ask_id: str, action: str, name: str, what: str) -> tuple
     return True, ""
 
 
-def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what: str) -> dict | None:
-    """The spec's order of checks for one match a person keeps: None when the call passes it, else the refusal."""
+def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what: str, spent: list) -> dict | None:
+    """The spec's order of checks for one match a person keeps: None when the call passes it, else the refusal.
+    The person's own `no` on this helper's ask for this very command comes first (the most specific answer
+    wins over a team `always`). A `once` that lets the call pass is put in `spent`, to be marked used only when
+    the whole call goes ahead."""
     asks = ag.setdefault("asks", {})
+    phrase = ACTION_PHRASE[action]
+    short = what[:ASK_WHAT_MAX]
+    key = sha16(run.agent_id, action, name, what)
+    chain = ag.setdefault("chains", {}).setdefault(key, [])  # this helper's asks for K, generation 0, 1, ...
+    own = current_answer(answers, chain[-1]) if chain and chain[-1] in asks else None
+    if own is not None and own["answer"] == "no":
+        return pre_tool(f"A person answered No to: {short}.{quoted_words(own)} Do not run it. Carry on with other work, or say what else you need.")
     for a in answers:  # an `always` is the team's: that class and pattern pass for any helper and any command
         if a.get("answer") == "always" and current_answer(answers, a["ask"]) is a:
             known = asks.get(a["ask"]) or {}
             if (a.get("action") or known.get("action"), a.get("match") or known.get("match")) == (action, name):
                 return None
-    phrase = ACTION_PHRASE[action]
-    short = what[:ASK_WHAT_MAX]
-    key = sha16(run.agent_id, action, name, what)
-    chain = ag.setdefault("chains", {}).setdefault(key, [])  # this helper's asks for K, generation 0, 1, ...
     if chain and chain[-1] in asks:
-        ans = current_answer(answers, chain[-1])
-        if ans is None:
+        if own is None:
             return pre_tool(f"Still waiting for a person to answer the ask about: {short}. Carry on with other work.")
-        if ans["answer"] == "no":
-            return pre_tool(f"A person answered No to: {short}.{quoted_words(ans)} Do not run it. Carry on with other work, or say what else you need.")
-        if ans["answer"] == "always":
+        if own["answer"] == "always":
             return None
         used = ag.setdefault("used", [])  # once
-        if answer_key(ans) not in used:
-            used.append(answer_key(ans))
+        if answer_key(own) not in used:
+            spent.append(answer_key(own))
             return None
     generation = len(chain)  # a try that could not be written is not in the chain, so its id is tried again
     ask_id = ask_item_id(run.copy_name, run.agent_id, action, name, what, generation)
@@ -2095,9 +2153,10 @@ def ask_outcome(run: Run, ag: dict, answers: list, action: str, name: str, what:
 
 def check_rights(run: Run, subject) -> dict | None:
     """The before-a-tool-call check of the action classes, in every mode. Every match is gathered in the spec's
-    order; an `ai` class logs its Decided line and goes on, an answer that lets a match pass goes on to the next,
-    and the first match that still needs a person refuses the call (an Ask is written). A copy that cannot take an
-    Ask is not checked at all."""
+    order; an `ai` class goes on, an answer that lets a match pass goes on to the next, and the first match that
+    still needs a person refuses the call (an Ask is written). Only when the whole call goes ahead are the
+    `ai` classes' Decided lines logged and the `once` answers it used marked used. A copy that cannot take an Ask
+    is not checked at all."""
     if subject[0] == "bash" and not subject[1]:
         return None
     if not asks_here(run):
@@ -2110,13 +2169,17 @@ def check_rights(run: Run, subject) -> dict | None:
         return None
     what = subject_what(run, subject)
     ag = run.st.agent(run.key)
+    spent, went_ahead = [], []
     for action, who, name in found:
         if who == "ai":
-            decided_line(run, action, what)
+            went_ahead.append(action)
             continue
-        denial = ask_outcome(run, ag, answers, action, name, what)
+        denial = ask_outcome(run, ag, answers, action, name, what, spent)
         if denial is not None:
             return denial
+    ag.setdefault("used", []).extend(spent)
+    for action in went_ahead:
+        decided_line(run, action, what)
     return None
 
 

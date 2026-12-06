@@ -267,7 +267,7 @@
     {
      "name": "git-delete-branch",
      "test": "",
-     "regex": "git(?:\\s+-[cC]\\s+\\S+)*\\s+(?:branch\\s+(?:\\S+\\s+)*?(?:-[dD]|--delete)\\b|push\\b.*(?:\\s--delete\\b|\\s:[^\\s:]\\S*))"
+     "regex": "git(?:\\s+-[cC]\\s+\\S+)*\\s+(?:branch\\s+(?:\\S+\\s+)*?(?:-[a-zA-Z]*[dD][a-zA-Z]*|--delete)\\b|push\\b.*(?:\\s--delete\\b|\\s:[^\\s:]\\S*))"
     },
     {
      "name": "gh-delete",

@@ -258,6 +258,8 @@ def tool_matches(cls: str, tool: str) -> list[str]:
     ("delete", "git push --force-with-lease origin feat", "git-force-push"),
     ("delete", "git branch -D build/old", "git-delete-branch"),
     ("delete", "git branch --delete old", "git-delete-branch"),
+    ("delete", "git branch -Df old", "git-delete-branch"),
+    ("delete", "git branch -fd old", "git-delete-branch"),
     ("delete", "git push origin --delete old", "git-delete-branch"),
     ("delete", "git push origin :old", "git-delete-branch"),
     ("delete", "gh repo delete me/x --yes", "gh-delete"),
