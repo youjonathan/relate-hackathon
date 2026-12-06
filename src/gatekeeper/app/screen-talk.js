@@ -22,6 +22,7 @@
   var ASK_MAX = 20000;        // the longest question the server takes (room for a pasted chat)
   var BOX_HINT = 'Ask about the plan, or ask for a change';
   var BOX_HINT_FIRST = 'What are you building? Your own words, or your team’s chat pasted';
+  var HELD_BACK = 'This answer looked back through old chat, so it offers nothing to an AI helper. Type what you want sent in your own words.';
   var QUIET = 'Ask about the plan, or ask for a change. It answers only from what is in the plan, and a drafted change waits for someone to confirm it.';
   var QUIET_FIRST = 'Tell it what you are building, in your own words or by pasting your team’s chat, and it drafts your first plan. A person confirms it in New change.';
   var GROW_MAX = 320;         // the box grows with its words up to this many pixels, then scrolls
@@ -152,6 +153,7 @@
       h = '<div class="tk-ans t3">The plan does not say.</div>';
     }
     h += draftHtml(t) + handoutHtml(t) + messageHtml(t);
+    if (t.offers_held_back === true) h += '<div class="note tk-held">' + HELD_BACK + '</div>';
     if (t.shared === false) {
       h += '<div class="note tk-keep">Kept on this laptop only' + (t.shared_reason ? ': ' + esc(t.shared_reason) : '.') + '</div>';
     }

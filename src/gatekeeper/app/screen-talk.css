@@ -20,7 +20,7 @@
 .tk-m:hover,.tk-m.on{border-color:var(--accent);color:var(--text)}
 .tk-wait{font-size:13px;line-height:18px}
 .tk-fail{color:var(--attn);font-size:13px;line-height:18px;overflow-wrap:anywhere}
-.tk-keep{margin-top:2px;overflow-wrap:anywhere}
+.tk-held,.tk-keep{margin-top:2px;overflow-wrap:anywhere}
 .tk-draft{margin-top:4px;padding:10px 12px;border:1px solid var(--line2);border-radius:6px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:18px;overflow-wrap:anywhere}
 .tk-dh{font-size:12px;line-height:16px}
 .tk-none{margin-top:16px}

@@ -614,3 +614,17 @@ def test_the_tick_stays_when_the_screen_is_drawn_again():
     out = go(talk(turn()), steps=[click("everyone"), {"fire": 5000}])
     s = out["steps"][-1]["screen"]
     assert "checked" in s[s.index('data-tk="everyone"'):].split(">")[0]
+
+
+HELD = "This answer looked back through old chat, so it offers nothing to an AI helper. Type what you want sent in your own words."
+
+
+def test_a_turn_that_held_its_offers_back_says_why_once_and_has_no_button():
+    s = go(talk(turn(offers_held_back=True)))["screen"]
+    assert text(s).count(HELD) == 1
+    assert 'data-tk="message"' not in s and 'data-tk="handout"' not in s and "Send to" not in text(s)
+
+
+def test_a_turn_that_held_nothing_back_or_an_older_server_shows_no_such_line():
+    assert HELD not in text(go(talk(turn(offers_held_back=False)))["screen"])
+    assert HELD not in text(go(talk(turn()))["screen"])

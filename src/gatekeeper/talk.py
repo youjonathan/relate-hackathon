@@ -395,7 +395,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     """The checked answer, or TalkError with one plain line naming the first problem.
 
     `{"answered": bool, "sentences": [{"text", "facts": [ids]}], "change": dict or None, "plan": dict or None,
-    "offer": {"part", "laptop"} or None, "draft_problem": str}`. `first` (true when `state` is None unless told otherwise) says there is no plan:
+    "offer": {"part", "laptop"} or None, "message": ..., "offers_held_back": bool, "draft_problem": str}`. `first` (true when `state` is None unless told otherwise) says there is no plan:
     the fields are then `wants_plan` and `plan` in place of `wants_change` and `change`, and a plan that the
     rules of `check_plan` refuse is not kept either.
     A wrong shape fails whole. `answered` false: the sentences are dropped and no change is drafted.
@@ -407,8 +407,10 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     the answer stands. `offers["agents"]` likewise lets an answer hold `message`, kept (as `"message":
     {"agent", "words"}`) only when `wants` is true, `agent` is one of those ids and `words` are 1 to
     `MESSAGE_WORDS_MAX` characters with no control character but a newline. `looked` (the ids of lines looked
-    back for): something said in the chat is not the team's word, so an offer or message of an answer that
-    cites such a line is dropped and the answer stands; a change's quotes may be found in the looked-back lines
+    back for): something said in the chat is not the team's word, so when any look-up returned a line, the
+    offer and the message are both None whatever the sentences cite, and the answer stands.
+    `offers_held_back` is true only then, and only when the answer asked for an offer or a message that would
+    otherwise have been kept (false on every other path). A change's quotes may be found in the looked-back lines
     the answer cites as well as in the question."""
     first = state is None if first is None else first
     wish = "wants_plan" if first else "wants_change"
@@ -423,7 +425,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
         raise _bad("the sentences are not a list")
     if not raw["answered"]:
         return {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None,
-                "message": None, "draft_problem": ""}
+                "message": None, "offers_held_back": False, "draft_problem": ""}
     if not 1 <= len(raw["sentences"]) <= TALK["sentences_max"]:
         raise _bad(f"an answer has 1 to {TALK['sentences_max']} sentences")
     known = {f["id"] for f in facts_}
@@ -472,11 +474,12 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
                     problem = f"The words do not decide a change: {kept['why_not']}"
             except SuggestionError as e:
                 problem = f"The drafted change could not be used: {e}."
-    said_in_chat = bool(set(cited) & set(looked))
+    asked_for = _offer(raw.get("handout"), offers) is not None or _message(raw.get("message"), offers) is not None
+    looked_back = bool(looked)
     return {"answered": True, "sentences": sentences, "change": change, "plan": plan,
-            "offer": None if said_in_chat else _offer(raw.get("handout"), offers),
-            "message": None if said_in_chat else _message(raw.get("message"), offers),
-            "draft_problem": problem}
+            "offer": None if looked_back else _offer(raw.get("handout"), offers),
+            "message": None if looked_back else _message(raw.get("message"), offers),
+            "offers_held_back": looked_back and asked_for, "draft_problem": problem}
 
 
 def _offer(raw, offers):
