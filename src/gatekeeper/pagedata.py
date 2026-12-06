@@ -679,7 +679,7 @@ class PageData:
         say the same words. A helper that has heard is not told again for that version, so its line is None
         (a screen shows only when it heard) unless the change log shows the line is what it heard
         (`_same_as_heard`)."""
-        from . import hooks
+        from . import hooks, questionhooks
         vid = res["version"]["id"]
         below = sorting.dropped_under(self.conn, vid)
         hear = {r["agent"]: r for r in sorting.heard(self.conn, vid)}
@@ -691,7 +691,8 @@ class PageData:
             entry = hooks.fill_entry(hooks.version_entry(res["version"], bool(h and h["heard"])), res, below, a["id"])
             me = raw.get(a["id"])
             out[a["id"]] = None if entry["heard"] and not _same_as_heard(
-                facts, a["id"], vid, entry["answer"], me["why"] if me else []) else hooks.opening_text(entry)
+                facts, a["id"], vid, entry["answer"], me["why"] if me else []) else (
+                questionhooks.first_sentence(self.conn, a["id"], [vid]) or hooks.opening_text(entry))
         return out
 
     def _replaced(self, version_id: str) -> dict:
