@@ -21,11 +21,12 @@ from test_changes import L, MAYA, first
 import test_changes
 from test_hooks import hook, sign
 from test_talk_facts import AFTER_MAYA_BEFORE_THEO, played_until
-from test_talk_records import world  # noqa: F401  (the team copies whose helpers may record talk turns)
+from test_talk_records import turns_of, world  # noqa: F401  (the team copies whose helpers may record talk turns)
 from test_always_on import ups  # noqa: F401  (the `ups` fixture)
 
 FAKE_KEY = "sk-ant-test-0123456789-talk-not-a-real-key"
 WHO = "Who has not heard the change?"
+FOOD_BANK = "We are building a food bank volunteer app. Volunteers pick shifts by text.\n- Shift sign-up\n- Text reminders"
 _next_port = [8790]
 
 
@@ -238,7 +239,7 @@ def test_the_refusals(example, standin, monkeypatch):
         monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
         assert page.post("/api/talk", {"asked": ""})[0] == 422
         assert page.post("/api/talk", {"asked": "  \n "})[0] == 422
-        assert page.post("/api/talk", {"asked": "x" * 1001})[0] == 422
+        assert page.post("/api/talk", {"asked": "x" * 20001})[0] == 422
         assert page.post("/api/talk", {"asked": "a\x00b"})[0] == 422
         assert page.post("/api/talk", {"asked": "half an emoji \ud83d"})[0] == 422
         for bad in ({"asked": 5}, {}, {"asked": WHO, "more": 1}, {"ask": WHO}):
@@ -371,3 +372,77 @@ def test_a_question_on_one_copy_shows_on_the_other_with_no_draft(world, ups, sta
     finally:
         a.stop()
         b.stop()
+
+
+# ---- a first plan, when there is none -----------------------------------------------------------
+
+def test_a_question_of_20000_characters_is_taken_and_one_of_20001_is_refused(page):
+    status, body = page.post("/api/talk", {"asked": "w" * 20001})
+    assert status == 422 and "20000" in body["reason"]
+    turn = page.ask("w" * 20000)
+    assert turn["status"] == "ready" and turn["asked"] == "w" * 20000 and turn["answered"] is False
+
+
+def test_no_version_a_first_plan_is_drafted_as_a_suggestion_and_nothing_is_confirmed(world, standin):  # noqa: F811
+    world.open(world.laptop)   # makes the graph, which holds no version
+    world.close_all()
+    page = Live(world.laptop)
+    try:
+        assert page.get("/api/talk")[1]["has_plan"] is False
+        before = page.get("/api/changes")
+        assert before[0] == 200 and before[1]["changes"] == []
+        turn = page.ask(FOOD_BANK)
+        assert turn["status"] == "ready" and turn["answered"] is True and turn["version"] == ""
+        assert turn["drafted"] == "We are building a food bank volunteer app."
+        assert turn["draft"]["status"] == "ready" and turn["draft"]["first"] is True
+        assert [r["line"] for r in turn["rests_on"]] == [talk.NO_PLAN]
+        status, sug = page.get(f"/api/suggestions/{turn['draft']['id']}")
+        assert status == 200 and sug["kind"] == "talk" and sug["first"] is True and sug["version"] == ""
+        assert sug["status"] == "ready" and sug["turn"] == turn["id"] and sug["pasted"] == FOOD_BANK
+        assert sug["person"] == MAYA and sug["state"] is None
+        plan = sug["suggestion"]
+        assert plan["idea"] == "a food bank volunteer app" and plan["reason"] == ""
+        assert plan["sentence"] == "We are building a food bank volunteer app."
+        assert plan["product"] == "We are building a food bank volunteer app. Volunteers pick shifts by text."
+        assert [(p["title"], p["description"], p["quote"]) for p in plan["parts"]] == [
+            ("Shift sign-up", "", ""), ("Text reminders", "", "")]
+        assert page.get("/api/changes") == before   # nothing confirmed
+        listing = page.get("/api/talk")[1]
+        assert listing["has_plan"] is False and [t["id"] for t in listing["turns"]] == [turn["id"]]
+        assert listing["turns"][0]["draft"] == {"id": sug["id"], "status": "ready", "first": True}
+        assert any(s["id"] == sug["id"] for s in page.get("/api/suggestions")[1]["suggestions"])
+        assert standin.calls == 1 and "plan" in standin.seen[0][2]["output_config"]["format"]["schema"]["properties"]
+        assert FAKE_KEY not in everything_under(world.laptop / "talk") + everything_under(world.laptop / "suggestions")
+    finally:
+        page.stop()
+
+
+def test_a_copy_with_a_version_drafts_no_first_plan_from_the_same_words(page, standin):
+    assert page.get("/api/talk")[1]["has_plan"] is True
+    before = page.get("/api/changes")
+    turn = page.ask(FOOD_BANK)
+    assert turn["status"] == "ready" and turn["answered"] is False and turn["draft"] is None
+    assert turn["drafted"] == "" and turn["version"] == "version-maya-2"
+    assert "wants_plan" not in standin.seen[0][2]["output_config"]["format"]["schema"]["properties"]
+    assert page.get("/api/changes") == before
+    assert page.get("/api/suggestions")[1]["suggestions"] == []
+
+
+def test_a_pasted_chat_is_kept_whole_here_and_recorded_by_its_first_1000_characters(world, ups, standin):  # noqa: F811
+    ups(world.laptop, world.shared, L, every="0.3").ready()
+    page = Live(world.laptop)
+    try:
+        chat = FOOD_BANK + "\n" + " ".join(f"chatter{i}" for i in range(1500))
+        assert 1000 < len(chat) <= 20000
+        turn = page.ask(chat)
+        assert turn["status"] == "ready" and turn["shared"] is True, turn["shared_reason"]
+        assert turn["asked"] == chat and turn["draft"]["first"] is True
+        assert json.loads((world.laptop / "talk" / f"{turn['id']}.json").read_text(encoding="utf-8"))["asked"] == chat
+        assert page.get(f"/api/suggestions/{turn['draft']['id']}")[1]["pasted"] == chat
+        recorded = next(t for t in turns_of(world.laptop)[0] if t["id"] == turn["id"])
+        assert len(recorded["asked"]) <= 1000 and recorded["asked"].endswith("…") and len(recorded["asked"]) > 980
+        assert chat.startswith(recorded["asked"][:-1]) and chat[len(recorded["asked"]) - 1] in " \n"
+        assert recorded["drafted"] == "We are building a food bank volunteer app."
+        assert [r["id"] for r in graph_rows(world.laptop, "MATCH (v:Version) RETURN v.id AS id")] == []
+    finally:
+        page.stop()
