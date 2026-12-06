@@ -47,7 +47,7 @@ BOXES = r"""() => { const out = []; const w = document.createTreeWalker(document
   const r = document.createRange(); r.selectNodeContents(n); for (const b of r.getClientRects()) {
    const L = Math.max(clip.l, b.left), T = Math.max(clip.t, b.top), R = Math.min(clip.r, b.right), B = Math.min(clip.b, b.bottom);
    if (R - L < 2 || B - T < 2) continue;
-   out.push({off: !!el.closest('[disabled], [aria-disabled="true"]'), t: n.textContent.trim().slice(0, 40), c: cs.color, fs: parseFloat(cs.fontSize), fw: +cs.fontWeight, x: L, y: T, w: R - L, h: B - T}); } }
+   out.push({off: !!el.closest('[disabled], [aria-disabled="true"], .btn.off'), t: n.textContent.trim().slice(0, 40), c: cs.color, fs: parseFloat(cs.fontSize), fw: +cs.fontWeight, x: L, y: T, w: R - L, h: B - T}); } }
  return out; }"""
 READY = """([sel, dawn]) => {
   const m = document.querySelector('.main');
