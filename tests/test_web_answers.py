@@ -44,7 +44,7 @@ def _part_way(replay: dict) -> tuple[str, int]:
     session has no such moment."""
     steps = replay["steps"]
     signed = [(s["n"], s["at"], x["p"]["from_id"]) for s in steps for x in s["statements"]
-              if "`REPLACES`" in x["q"]]
+              if "`REPLACES`" in x["q"] and str(x["p"]["from_id"]).startswith("version-")]   # a version's, not a research note's
     if not signed:
         pytest.skip("no version in this session replaces another")
     n, at, version = signed[-1]
@@ -180,6 +180,18 @@ def test_the_answers_between_the_signing_and_the_last_hearing_equal_the_page_ser
     # the point is a real one: helpers have heard the version and not all of them
     heard = [h["heard"][-1]["heard"] for h in py["helpers"]["helpers"]]
     assert any(heard) and not all(heard)
+
+
+@pytest.mark.parametrize("cut_at", ["2026-11-28T11:03:30Z", "2026-11-28T11:20:00Z"])
+def test_the_opening_lines_after_a_cut_equal_the_page_servers_and_show_who_heard_what(home, replay, tmp_path, cut_at):
+    cut = _cut_session(tmp_path / "cut", cut_at)
+    py = _python_answers(_play(cut, tmp_path / "root"))
+    js = _node(REPLAY, QUERIES, cut_at)
+    _same_but_wall_clock(js, py, replay)
+    _compare(js, py)
+    opening = py["change"]["version-maya-2"]["opening"]
+    assert (opening["agent-priya-claude2"] is None) == (cut_at > "2026-11-28T11:26")   # its own new work comes at 11:26
+    assert opening["agent-priya-claude2"] is not None or cut_at > "2026-11-28T11:26"
 
 
 # ---- the labels -----------------------------------------------------------------------

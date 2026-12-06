@@ -353,6 +353,28 @@ def _dropped_root(below: dict, choice) -> str | None:
     return below[ids[-2]]["title"]
 
 
+def version_entry(v: dict, heard: bool) -> dict:
+    """One current version as a hook tells it, before the sorting's answer is put in."""
+    return {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
+            "heard": heard, "answer": None, "why": [], "dropped": []}
+
+
+def fill_entry(entry: dict, res: dict, below: dict, agent_id: str) -> dict:
+    """Put the sorting's answer for one Agent (`res` is `sorting.sort_version`'s result, `below` is
+    `sorting.dropped_under`) into a version's entry: what the version drops, and the Agent's answer
+    and why. An Agent with no recorded work keeps the answer None."""
+    me = next((a for a in res["agents"] if a["id"] == agent_id), None)
+    entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
+    if me is not None:
+        entry["answer"] = me["answer"]
+        entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
+                         "dropped_root_title": _dropped_root(below, w.get("choice")),
+                         "file": w.get("file"), "needed_title": w.get("needed_title"),
+                         "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                        for w in me["why"]]
+    return entry
+
+
 def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
@@ -367,20 +389,11 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
     for v in sorting.current_versions(conn):
         mine = {r["agent"]: r for r in sorting.heard(conn, v["id"])}.get(agent_id)
         heard = bool(mine and mine["heard"])
-        entry = {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
-                 "heard": heard, "answer": None, "why": [], "dropped": []}
+        entry = version_entry(v, heard)
         if all_versions or not heard:
             res = sorting.sort_version(conn, v["id"])
-            me = next((a for a in res["agents"] if a["id"] == agent_id), None)
-            entry["dropped"] = [{"id": d["id"], "title": d["title"]} for d in res["dropped"]]
             below = sorting.dropped_under(conn, v["id"])  # each dropped part and the part it is under
-            if me is not None:
-                entry["answer"] = me["answer"]
-                entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
-                                 "dropped_root_title": _dropped_root(below, w.get("choice")),
-                                 "file": w.get("file"), "needed_title": w.get("needed_title"),
-                                 "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
-                                for w in me["why"]]
+            fill_entry(entry, res, below, agent_id)
         versions[v["id"]] = entry
     view = {"agent_exists": agent_id in have, "person": person, "versions": versions}
     if with_live:
