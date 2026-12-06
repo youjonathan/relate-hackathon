@@ -131,6 +131,7 @@ TEAM_KINDS = {
     "Question": ["title", "at"],
     "Option": ["title", "at"],
     "Pick": ["at", "rested"],
+    "Dependency": ["name"],
 }
 
 TEAM_LINKS = {
@@ -200,6 +201,8 @@ TEAM_LINKS = {
     "PICKED": {("Pick", "Option")},
     "BECAME": {("Pick", "Choice")},
     "RESTED_ON": {("Pick", "ResearchNote")},
+    "ADDED": {("Work", "Dependency")},
+    "CREATED": {("Work", "File")},
 }
 
 
@@ -209,10 +212,10 @@ def test_team_content():
     assert data["add_only"] is True
     assert {k: t["fields"] for k, t in data["kinds"].items()} == TEAM_KINDS
     assert {k: t["named_by"] for k, t in data["kinds"].items() if "named_by" in t} == {
-        "File": "path", "Person": "name"
+        "File": "path", "Person": "name", "Dependency": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 39 and len(data["links"]) == 60
+    assert len(data["kinds"]) == 40 and len(data["links"]) == 62
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",

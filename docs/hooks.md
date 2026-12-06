@@ -113,6 +113,14 @@ The before-a-tool-call hook applies four action classes (`publish`, `send`, `spe
 
 **What it costs.** The Python start and imports (about 0.1 s) and one socket call for the rights (kept 5 seconds in the session state) at each shell or `mcp__` call; the shared launcher starts no Python outside `stop` mode for a tool that is neither. The measured time of one call is under "How long a hook run takes".
 
+## Someone already built that
+
+With the `built` switch on (`docs/already-built.md`), the hooks also record what a helper sets up and tell each helper what the team's other helpers set up. With the switch off, nothing here happens: no record, no question to `up`, no added text.
+
+- **Recorded**, after each tool call, once for each piece of work: a file the call made gets a `CREATED` link from the session's current task (Claude Code's `Write` that says it created the file, a Codex patch's `*** Add File:`, and a shell call's file that git shows untracked); a library the call added to a manifest (`requirements*.txt`, `pyproject.toml`, `package.json`) gets a `Dependency` item named `<manager>:<name>`, such as `pypi:sqlalchemy`, and an `ADDED` link from the task. What the call added is exact where the hook's input carries the text before it (Claude Code's `Edit`, `MultiEdit` and a `Write` that carries `originalFile`); otherwise it is the names now minus git's `HEAD` version of the file and the names this session last saw there, so it is best effort, and in a folder without git the first sight of a manifest records nothing. Nothing is recorded before a task is taken, or when the copy's kinds or the helper's slip do not allow it (`up` says so in its `built` answer, `docs/always-on.md`). A gatekeeper that is down is noted as for files.
+- **Heard**, in `tell` and `stop` modes: after the version blocks, one block of at most four lines and one "And N more" line about what other helpers added, created or also changed, and about two helpers adding things of the same kind. Every fact is told once, kept in the session state as `told_built` (the newest 2,000). The block counts in the context limit; one that does not fit waits for the next step. It is never given at Codex's `Stop` moment (it waits for the next prompt), to a helper that `stop` mode stops, or in `record` mode.
+- A running `up` that does not know the `built` question gives no block and records nothing; the hook says on stderr, once for the run, that `up` needs a restart.
+
 ## What each moment does
 Every moment but the end first makes sure the session's Agent exists (and, once, its session record, "Sessions", below). All hooks use the session's state file in the working folder (`.claude/relate-hooks/`), kept so that a file or a version is not recorded twice; the graph stays the truth.
 
