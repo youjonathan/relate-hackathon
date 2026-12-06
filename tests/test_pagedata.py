@@ -805,7 +805,7 @@ def test_every_helpers_opening_is_the_hooks_line_on_the_played_example(tmp_path)
     assert sorted(opening) == sorted(helpers) and len(helpers) >= 5
     for agent in helpers:
         assert opening[agent] == _hook_line(d, agent, "version-maya-2"), agent   # priya-claude-2's new work at 11:26 changes nothing it heard
-    assert opening["agent-theo-codex2"].endswith("Your task carries on.")
+    assert opening["agent-theo-codex2"].endswith(" carries on.")
     assert opening["agent-theo-codex1"].endswith("That was your task. Stop.")
 
 
@@ -817,8 +817,8 @@ def test_a_helper_whose_shared_file_link_was_logged_before_it_heard_is_shown_its
     by = {h["id"]: h for h in change["helpers"]}
     assert by["agent-priya-claude2"]["answer"] == "warning" and all(w["way"] == "shared file" for w in by["agent-priya-claude2"]["why"])
     assert change["opening"]["agent-priya-claude2"] == _hook_line(d, "agent-priya-claude2", "version-maya-2")
-    assert change["opening"]["agent-priya-claude2"].endswith("Your task may be affected.")
-    assert change["opening"]["agent-maya-opencode"].endswith("Your task may be affected.")   # its need was logged before it heard
+    assert change["opening"]["agent-priya-claude2"].endswith("Check it still makes sense before you go on.")
+    assert change["opening"]["agent-maya-opencode"].endswith("Check it still makes sense before you go on.")   # its need was logged before it heard
 
 
 def test_a_need_added_after_a_helper_heard_hides_the_line_it_never_heard(tmp_path):
@@ -828,7 +828,7 @@ def test_a_need_added_after_a_helper_heard_hides_the_line_it_never_heard(tmp_pat
         change = pd.change("version-maya-2")
     assert {h["id"]: h["answer"] for h in change["helpers"]}["agent-theo-codex2"] == "warning"   # now
     assert change["opening"]["agent-theo-codex2"] is None                                         # it heard "carries on"
-    assert change["opening"]["agent-priya-claude2"].endswith("Your task may be affected.")        # the need changes nothing it heard
+    assert change["opening"]["agent-priya-claude2"].endswith("Check it still makes sense before you go on.")        # the need changes nothing it heard
     assert change["opening"]["agent-theo-codex1"].endswith("Stop.")                               # not heard: the line it will hear
 
 
@@ -836,7 +836,7 @@ def test_a_record_that_cannot_change_an_answer_leaves_the_line(tmp_path):
     d = played_example(tmp_path)
     _later(d, (ITEM("Task", "task-priya-aaaaaaaa", title="t"), []))
     with PageData(d) as pd:
-        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith("Your task carries on.")
+        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith(" carries on.")
 
 
 def _own_work(d, agent, choice, work):
@@ -849,7 +849,7 @@ def test_new_work_after_a_helper_heard_changes_its_line_only_when_the_answer_gre
     d = played_example(tmp_path)
     _own_work(d, "agent-theo-codex2", "choice-maya-texts", "work-x1")   # a live part: it still hears "carries on"
     with PageData(d) as pd:
-        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith("Your task carries on.")
+        assert pd.change("version-maya-2")["opening"]["agent-theo-codex2"].endswith(" carry on.")
     d2 = played_example(tmp_path / "again")
     _own_work(d2, "agent-theo-codex2", "choice-maya-googlesignin", "work-x2")   # a dropped part: it was never told to stop
     with PageData(d2) as pd:

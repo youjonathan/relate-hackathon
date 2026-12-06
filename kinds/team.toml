@@ -235,7 +235,7 @@ JUDGES        = [["Judgment", "ScoringLine"]]
 WEIGHED       = [["Judgment", "ResearchNote"]]
 ANSWERS       = [["Judgment", "Card"], ["AskAnswer", "Ask"]]
 ASKED         = [["Agent", "Ask"]]
-OVERTURNS     = [["Overturn", "SaidBack"]]
+OVERTURNS     = [["Overturn", "Decided"], ["Overturn", "SaidBack"]]
 
 # what only a person's signed change of mind may write: no permission slip can grant these (the
 # demo's kinds and links are written only by a person's signed demo steps and demo run, the
@@ -287,6 +287,7 @@ links = [
   ["RECORDED_BY", "AskAnswer", "Person"],
   ["ANSWERS", "AskAnswer", "Ask"],
   ["RECORDED_BY", "Overturn", "Person"],
+  ["OVERTURNS", "Overturn", "Decided"],
   ["OVERTURNS", "Overturn", "SaidBack"],
 ]
 
