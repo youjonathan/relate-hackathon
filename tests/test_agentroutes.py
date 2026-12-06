@@ -13,8 +13,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from gatekeeper import agentroutes, pageserver
-from gatekeeper.overnight import layout
+from gatekeeper import agentroutes, decided, hooks, pageserver
+from gatekeeper.overnight import layout, procs, safety
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_hooks import CHOICE_MATCH, world  # noqa: F401
 from test_overnight_run import SIGNIN, kitchen, merges_of, never_the_real_keychain  # noqa: F401
@@ -122,6 +122,10 @@ def test_can_merge_rules():
     assert ok("finished", True, "b", False, True, "pytest") == (False, "Merging now")
     assert ok("finished", True, "b", False, False, None) == (False, "This run has no test command, so nothing merges")
     assert ok("finished", True, None, False, False, "pytest")[0] is False
+    # the run's own runner is about to merge a finished helper itself
+    assert ok("finished", True, "b", False, False, "pytest", True) == (False, "The run merges it itself when its tests pass")
+    assert ok("finished", True, "b", True, False, "pytest", True) == (False, "Merged")
+    assert ok("finished", True, "b", False, False, None, True)[1] == "This run has no test command, so nothing merges"
 
 
 # ---- through a real page server --------------------------------------------------------------------------------------
@@ -155,6 +159,9 @@ class Page:
         return self.call("POST", path, {} if body is None else body, origin)
 
     def stop(self):
+        if getattr(self, "stopped", False):
+            return
+        self.stopped = True
         self.server.shutdown()
         self.thread.join(timeout=20)
         self.server.server_close()
@@ -208,7 +215,6 @@ def test_a_write_needs_the_pages_origin_and_a_bad_body_is_a_400(page):
 
 
 def test_reading_with_no_run_and_starting_with_no_run(page):
-    started = time.monotonic()
     code, answer = page.get("/api/agents")
     assert code == 200 and answer["ok"] is True
     assert answer["run"] is None and answer["agents"] == []
@@ -223,13 +229,13 @@ def test_reading_with_no_run_and_starting_with_no_run(page):
     again = time.monotonic()
     assert page.get("/api/agents")[0] == 200
     assert time.monotonic() - again < 1.0, time.monotonic() - again
+    assert all(p["needs"] == [] for p in parts.values())
     code, answer = page.post("/api/agents/start", {"part": CHOICE_MATCH, "program": "claude"})
-    assert code == 409 and answer == {"ok": False, "needs_settings": True,
+    assert code == 200 and answer == {"ok": True, "started": False, "needs_settings": True,
                                       "reason": "No run is going: give the stop time and the cap first."}
     # a run needs the three settings: a refused one comes back as a plain line
     code, answer = page.post("/api/agents/overnight", {"parts": ["no-such-part"], "until": "08:00", "cap": "6"})
     assert code == 400 and "no-such-part" in answer["reason"]
-    assert started
 
 
 def wait_ended(page, key=None, what="the helper to end"):
@@ -265,7 +271,7 @@ def test_a_run_from_the_screen_start_one_more_the_diff_and_a_merge_click(page, k
 
     # one more helper by a click, in the run that is going
     code, one = page.post("/api/agents/start", {"part": SIGNIN, "program": "claude"})
-    assert code == 200 and one["ok"] is True, one
+    assert code == 200 and one["ok"] is True and one["started"] is True, one
     assert one["agent"]["key"] == f"{run_id}/2" and one["agent"]["part"]["id"] == SIGNIN
     code, taken = page.post("/api/agents/start", {"part": SIGNIN, "program": "claude"})
     assert code == 409 and "running" in taken["reason"], taken
@@ -309,10 +315,267 @@ def test_a_run_from_the_screen_start_one_more_the_diff_and_a_merge_click(page, k
     assert record["merge"]["commit"] == done["merge"]["commit"]
     code, again = page.post(f"/api/agents/{key}/merge")
     assert code == 409 and again["reason"] == "Merged"
-    # the temporary working folder of the merge is gone again
+    # the temporary working folder of the merge is gone again, and the worker process was collected
     assert not (layout.run_root(kitchen.home, run_id) / "worktrees" / "merged").exists()
+    assert json.loads(layout.RunPaths(layout.run_root(kitchen.home, run_id)).helper(1).root.joinpath(
+        "click-merge.json").read_text())["state"] == "done"
     # a merged branch's diff is what the merge brought in
     code, diff = page.get(f"/api/agents/{key}/diff")
     assert code == 200 and "+work on Shift tables" in diff["diff"]
     # nothing this server started stays a zombie
     wait_for(lambda: not zombies(), "no zombie child")
+
+
+# ---- the merge rules, the worker, the diff, and the plan's shapes ----------------------------------------------------------
+
+def slow(seconds):
+    return f'{sys.executable} -c "import time; time.sleep({seconds})"'
+
+
+def until_soon():
+    return (datetime.now() + timedelta(minutes=10)).isoformat(timespec="seconds")
+
+
+def agent_of(page, key):
+    return next((a for a in page.get("/api/agents")[1]["agents"] if a["key"] == key), None)
+
+
+def run_paths(kitchen, run_id):
+    return layout.RunPaths(layout.run_root(kitchen.home, run_id))
+
+
+def ended_run(page, kitchen, parts, test_cmd):
+    """A run over `parts` with no test command, ended; then the test command a person would have given. Waits
+    for the run to end and for its own working folder to go."""
+    code, answer = page.post("/api/agents/overnight", {"parts": parts, "until": until_soon(), "cap": "6", "test": None,
+                                                      "codex": False, "helpers": len(parts)})
+    assert code == 200, answer
+    run = run_paths(kitchen, answer["run"])
+    wait_ended(page, None, "the helpers and the run to end")
+    wait_for(lambda: not procs.alive(json.loads(run.run_json.read_text()).get("runner_pid")), "the runner to exit")
+    wait_for(lambda: not (run.worktrees / "merged").exists(), "the runner to remove its working folder", timeout=60)
+    data = json.loads(run.run_json.read_text())
+    data["settings"]["test"] = test_cmd
+    run.run_json.write_text(json.dumps(data))
+    return run
+
+
+def click_lines(run):
+    """The merge lines the clicks wrote (the runner's own "no test command" lines of the ended run left out)."""
+    return [m for m in layout.read_jsonl(run.merges) if m["reason"] != agentroutes.merge.NO_TEST]
+
+
+def no_temporary_folder(kitchen, run):
+    assert not (run.worktrees / "merged").exists()
+    listed = subprocess.run(["git", "-C", str(kitchen.repo), "worktree", "list"], capture_output=True, text=True).stdout
+    assert f"{run.root.name}/worktrees/merged" not in listed, listed
+
+
+def test_a_click_cannot_race_the_runs_own_merge(page, kitchen):
+    """While the runner runs its own merge's tests the screen offers no Merge; a click that did get in
+    after the runner's merge is answered "already merged" and writes no line that says not merged."""
+    code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6",
+                                                      "test": slow(6), "codex": False, "helpers": 1})
+    assert code == 200, answer
+    run_id = answer["run"]
+    key = f"{run_id}/1"
+    window = wait_for(lambda: next((a for a in [agent_of(page, key)]
+                                    if a and a["ended_at"] and a["merge"] is None and a["state"] == "finished"), None),
+                      "the helper to end while the runner's merge runs", timeout=120)
+    assert window["can_merge"] is False and window["merge_why_not"] == "The run merges it itself when its tests pass"
+    code, refused = page.post(f"/api/agents/{key}/merge")
+    assert code == 409 and refused == {"ok": False, "reason": "The run merges it itself when its tests pass"}
+    final = wait_ended(page, key, "the run to end")
+    done = next(a for a in final["agents"] if a["key"] == key)
+    run = run_paths(kitchen, run_id)
+    assert done["merge"]["state"] == "done" and done["merge"]["merged"] is True and done["merge"]["commit"]
+    assert [m["merged"] for m in layout.read_jsonl(run.merges)] == [True]
+    assert not run.helper(1).root.joinpath("click-merge.json").exists()
+    # a click that waited for the lock and found the branch inside the run's branch while the runner's own line
+    # was not written yet: the line and the record's commit are taken away to play that moment
+    wanted = json.loads(run.helper(1).record.read_text())
+    saved = run.merges.read_text()
+    run.merges.write_text("")
+    record = dict(wanted, merge=None)
+    run.helper(1).record.write_text(json.dumps(record))
+    assert agentroutes.merge_worker(run.root, 1) == 0
+    assert run.merges.read_text() == "", "a click that finds the branch merged writes no line"
+    click = json.loads(run.helper(1).root.joinpath("click-merge.json").read_text())
+    assert click["state"] == "done" and click["merged"] is True and click["reason"] == "It is already merged"
+    shown = agent_of(page, key)
+    assert shown["merge"]["merged"] is True and shown["can_merge"] is False and shown["merge_why_not"] == "Merged"
+    # a not-merged line after a merged one never turns merged back (the line that won stays)
+    run.merges.write_text(saved + json.dumps({"n": 1, "branch": wanted["branch"], "merged": False, "commit": None,
+                                              "tests_passed": None, "reason": "it has nothing new to merge",
+                                              "at": "2026-12-05T10:00:00Z"}) + "\n")
+    page.server.agents_state.cache.clear()
+    assert agent_of(page, key)["merge"]["merged"] is True
+
+
+def test_two_clicks_on_two_helpers_of_an_ended_run_leave_no_temporary_folder(page, kitchen):
+    run = ended_run(page, kitchen, [CHOICE_MATCH, SIGNIN], slow(3))
+    no_temporary_folder(kitchen, run)
+    keys = [f"{run.root.name}/1", f"{run.root.name}/2"]
+    assert page.post(f"/api/agents/{keys[0]}/merge")[0] == 202
+    time.sleep(1)
+    assert page.post(f"/api/agents/{keys[1]}/merge")[0] == 202
+    wait_for(lambda: all((agent_of(page, k) or {}).get("merge", {}) and agent_of(page, k)["merge"]["state"] == "done"
+                         for k in keys), "both merges", timeout=120)
+    lines = click_lines(run)
+    assert sorted((m["n"], m["merged"]) for m in lines) == [(1, True), (2, True)], lines
+    assert len(merges_of(kitchen.repo, f"overnight/{run.root.name}/merged")) == 2
+    no_temporary_folder(kitchen, run)
+    wait_for(lambda: not zombies(), "no zombie child")
+
+
+def test_a_click_merge_finishes_after_the_page_server_that_started_it_stops(page, kitchen):
+    run = ended_run(page, kitchen, [CHOICE_MATCH], slow(3))
+    key = f"{run.root.name}/1"
+    assert page.post(f"/api/agents/{key}/merge")[0] == 202
+    click = run.helper(1).root / "click-merge.json"
+    assert json.loads(click.read_text())["state"] == "running"
+    code, second = page.post(f"/api/agents/{key}/merge")
+    assert code == 409 and second["reason"] == "Merging now"
+    pid = wait_for(lambda: json.loads(click.read_text()).get("pid"), "the worker's own process id")
+    page.stop()  # the server is gone; the worker, in a session of its own, goes on
+    assert procs.alive(pid) or json.loads(click.read_text())["state"] == "done"
+    done = wait_for(lambda: (json.loads(click.read_text()) if json.loads(click.read_text())["state"] == "done" else None),
+                    "the worker to finish", timeout=120)
+    assert done["merged"] is True and done["tests_passed"] is True
+    assert [(m["n"], m["merged"]) for m in click_lines(run)] == [(1, True)]
+    assert json.loads(run.helper(1).record.read_text())["merge"]["commit"] == done["commit"]
+    assert os.getsid(pid) != os.getsid(0) if procs.alive(pid) else True
+    no_temporary_folder(kitchen, run)
+    wait_for(lambda: not procs.alive(pid), "the worker to exit")
+    wait_for(lambda: not zombies(), "no zombie child")
+
+
+def test_the_worker_takes_only_a_run_folder_and_a_number(tmp_path):
+    assert agentroutes.main(["merge", str(tmp_path)]) == 2
+    assert agentroutes.main(["merge", str(tmp_path), "x; rm -rf"]) == 2
+    assert agentroutes.main(["other", str(tmp_path), "1"]) == 2
+    assert agentroutes.main(["merge", str(tmp_path), "1"]) == 1
+
+
+def test_the_stored_token_is_replaced_in_the_diff_and_its_file_paths(page, kitchen, monkeypatch):
+    token = "sk-ant-oat01-MADEUPMADEUPMADEUP"
+    monkeypatch.setattr(safety, "stored_token", lambda: token)
+    code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6",
+                                                      "test": None, "codex": False, "helpers": 1})
+    assert code == 200, answer
+    run_id = answer["run"]
+    final = wait_ended(page, None, "the run to end")
+    record = json.loads(run_paths(kitchen, run_id).helper(1).record.read_text())
+    folder = os.path.join(record["worktree"], f"notes-{token}.txt")
+    with open(folder, "w") as handle:
+        handle.write(f"the token is {token}\n")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", record["worktree"]]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "--no-verify", "-m", "a note"], check=True)
+    code, diff = page.get(f"/api/agents/{run_id}/1/diff")
+    assert code == 200
+    assert token not in json.dumps(diff)
+    assert "[token]" in diff["diff"] and any("[token]" in f["path"] for f in diff["files"])
+    assert final["agents"][0]["key"] == f"{run_id}/1"
+
+
+def test_a_helpers_decided_lines_are_matched_by_its_own_session_only(page, kitchen, monkeypatch):
+    monkeypatch.setenv("STANDIN_HOLD", "0")
+    code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6",
+                                                      "test": None, "codex": False, "helpers": 1})
+    assert code == 200, answer
+    run_id = answer["run"]
+    wait_ended(page, None, "the run to end")
+    record = json.loads(run_paths(kitchen, run_id).helper(1).record.read_text())
+    assert record["session"]
+    mine = hooks.agent_item_id("maya", record["session"])
+    theirs = hooks.agent_item_id("maya", "a-teammates-own-session")
+
+    def line(agent, chose):
+        return {"id": chose, "type": "choice", "chose": chose, "why": "because", "over": "", "at": "2026-12-05T10:00:00Z",
+                "helper": {"agent": agent, "name": "claude", "program": "claude-code", "laptop": "maya"},
+                "task": {"work": "w", "title": "Shift tables"}}
+    monkeypatch.setattr(decided, "show", lambda copy, since=None: {
+        "copy": "maya", "decided": [line(mine, "its own choice"), line(theirs, "a person's choice on the same part")]})
+    page.server.agents_state.cache.clear()
+    shown = agent_of(page, f"{run_id}/1")
+    assert [d["chose"] for d in shown["decided"]] == ["its own choice"]
+
+
+def test_a_fork_shows_both_versions_and_no_parts(page, monkeypatch):
+    real = agentroutes.plan.read_plan
+    versions = [{"id": "v1", "sentence": "volunteers use an app", "signer": "maya", "at": "2026-12-05T10:00:00Z"},
+                {"id": "v2", "sentence": "volunteers get texts", "signer": "theo", "at": "2026-12-05T11:00:00Z"}]
+    monkeypatch.setattr(agentroutes.plan, "read_plan",
+                        lambda copy, idea=None: {**real(copy, idea), "fork": True, "parts": [], "versions": versions})
+    code, answer = page.get("/api/agents")
+    assert code == 200
+    assert answer["plan"] == {"version": None, "fork": True, "versions": versions, "parts": [],
+                              "not_live": answer["plan"]["not_live"]}
+
+
+def test_a_part_that_needs_another_part_can_start_and_says_what_it_needs(page, monkeypatch):
+    real = agentroutes.plan.read_plan
+
+    def needing(copy, idea=None):
+        found = real(copy, idea)
+        found["parts"] = [{**p, "needs": [CHOICE_MATCH] if p["id"] == SIGNIN else []} for p in found["parts"]]
+        return found
+    monkeypatch.setattr(agentroutes.plan, "read_plan", needing)
+    code, answer = page.get("/api/agents")
+    parts = {p["id"]: p for p in answer["plan"]["parts"]}
+    assert parts[SIGNIN]["can_start"] is True and parts[SIGNIN]["why_not"] is None
+    assert parts[SIGNIN]["needs"] == [{"id": CHOICE_MATCH, "title": "Shift tables"}]
+    assert parts[CHOICE_MATCH]["needs"] == [] and parts[CHOICE_MATCH]["can_start"] is True
+
+
+def test_an_unreadable_plan_is_a_200_with_one_plain_line(page, monkeypatch):
+    def broken(copy, idea=None):
+        raise agentroutes.OvernightError("the copy's graph could not be opened\nsecond line")
+    monkeypatch.setattr(agentroutes.plan, "read_plan", broken)
+    code, answer = page.get("/api/agents")
+    assert code == 200 and answer["ok"] is True
+    assert answer["plan"]["parts"] == [] and answer["plan_error"] == "the copy's graph could not be opened second line"
+    monkeypatch.setattr(agentroutes.plan, "read_plan", lambda copy, idea=None: 1 / 0)
+    page.server.agents_state.cache.clear()
+    code, answer = page.get("/api/agents")
+    assert code == 200 and answer["plan_error"] and "\n" not in answer["plan_error"]
+
+
+def test_codex_only_is_passed_on_and_other_programs_are_refused(page, monkeypatch):
+    seen = {}
+
+    def fake(args):
+        seen.update(codex=args.codex, codex_only=args.codex_only)
+        raise agentroutes.OvernightError("stopped here for the test")
+    monkeypatch.setattr(agentroutes.runner, "cmd_start", fake)
+    body = {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6"}
+    assert page.post("/api/agents/overnight", {**body, "program": "codex", "codex": True})[0] == 400
+    assert seen == {"codex": True, "codex_only": True}
+    page.post("/api/agents/overnight", body)
+    assert seen == {"codex": False, "codex_only": False}
+    for bad in ("claude", "bash", 3, True):
+        code, answer = page.post("/api/agents/overnight", {**body, "program": bad})
+        assert code == 400 and "program" in answer["reason"], bad
+
+
+def test_a_start_whose_claim_failed_is_a_409_with_its_reason(page, monkeypatch):
+    run = (None, {})
+    monkeypatch.setattr(agentroutes, "_running", lambda kit: run)
+    record = {"n": 1, "pid": None, "end_reason": "claim-missing", "claim_line": "did not start:   it never took its part"}
+    monkeypatch.setattr(agentroutes.runner, "start_one", lambda kit, r, part, program: dict(record))
+    code, answer = page.post("/api/agents/start", {"part": CHOICE_MATCH, "program": "claude"})
+    assert (code, answer) == (409, {"ok": False, "reason": "did not start: it never took its part"})
+    record.pop("claim_line")
+    code, answer = page.post("/api/agents/start", {"part": CHOICE_MATCH, "program": "claude"})
+    assert code == 409 and answer["reason"] == agentroutes.state_text("claim-missing")
+
+
+def test_the_diff_route_reads_no_decided_lines(page, kitchen, monkeypatch):
+    code, answer = page.post("/api/agents/overnight", {"parts": [CHOICE_MATCH], "until": until_soon(), "cap": "6",
+                                                      "test": None, "codex": False, "helpers": 1})
+    assert code == 200, answer
+    wait_ended(page, None, "the run to end")
+    monkeypatch.setattr(decided, "show", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Decided lines were read")))
+    page.server.agents_state.cache.clear()
+    assert page.get(f"/api/agents/{answer['run']}/1/diff")[0] == 200
