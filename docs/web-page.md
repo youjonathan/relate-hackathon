@@ -17,6 +17,10 @@ The browser build opens only an in-memory store or one kept by the browser. It c
 
 `web/queries.json` holds the Cypher texts the answers run, exported from the Python modules (`pagedata`, `sorting`, `eventstate` and `researchstate`), so Python and the page share one source. The page for one change carries the research notes it cites (`based_on`) and the notes helpers linked to it, read from the same database by a port of `researchstate.py`.
 
+## The look
+
+The page has the app's night-sky look, loaded from the app's own files (`look.css`, `sky.css`, `sky.js`; nothing is copied). The typeface is the app's, through `--font-heading` and `--font-text`, and the control bar and the query drawer read the same variables. The sky, the frosted glass, the moon and the words lit by it are as in [app-screens.md](app-screens.md) ("The night sky"), with two differences. The moon's place along its arch follows the page's own clock, the replay's time against the event's deadline, not the wall clock (`Sky.setNow`), so it moves as the slider moves. And because the page scales and moves the app's frame, the moon is placed in the frame instead of in the browser window: `sky.js` tells each glass panel where it sits (`--sb-ox`, `--main-ox` and the like) and `page.css` offsets the moon by that. "Sky behind the app" is in the side bar's foot as in the app; off gives solid navy. The page answers `/api/demo` with no demo (a saved session has none), so there is no constellation. The control bar stays solid navy.
+
 ## What it does not do
 
 It shows a saved session. Signing and writing are not in it: New change, Notes, Demo, Event and Research are not shown (the page answers neither `/api/switches` nor `/api/research`, so the app treats Research as switched off), and a write the page is asked for answers that the app on your laptop is needed (`./try`, `./start`). Nothing the page does reaches a store on disk or another copy. In the saved example the helpers are scripted records, as everywhere else ([evidence.md](evidence.md)).
