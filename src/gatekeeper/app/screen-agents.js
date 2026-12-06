@@ -1,10 +1,530 @@
-// The Agents screen (docs/agents-screen.md): start, watch, review and merge AI coding helpers on parts of the
-// plan, and "Pull an all-nighter". A classic script that registers with window.App. This is the seam's stub:
-// registered as not built, reachable at #/agents only (no side bar row).
+// The Agents screen: start, watch, review and merge AI coding helpers (Claude Code and Codex) on parts of the
+// plan, and "Pull an all-nighter" (the All-Nighter run, docs/overnight.md). The left column lists the parts of
+// the plan with their Start buttons; the main column shows the agents grouped by part (state, whether each is on
+// the current plan, what it waits on a person for, the choices it logged, its live output, Review and Merge);
+// the run settings panel opens on the right. #/agents/<run>/<n> is the review of one agent: the plan part it
+// answers beside its changes. It reads GET /api/agents every 2 seconds (its own loop, so a refusal's reason can be
+// shown) and GET /api/agents/<run>/<n>/diff once on entering the review and again when the agent's state changes;
+// it writes through POST /api/agents/start, /api/agents/overnight and /api/agents/<run>/<n>/merge. Every text
+// from the server is set as text, never as markup. A classic script that registers with window.App.
 (function () {
   'use strict';
-  App.screen('agents', {
-    built: false, nav: '',
-    topbar: function () { return '<div class="crumb"><span>Agents</span></div><span class="grow"></span>'; }
-  });
+
+  var U = App.util;
+  var esc = U.esc, ico = U.ico, ICON = U.ICON, plural = U.plural;
+
+  var EVERY_MS = 2000;           // the agents answer is read again this often while the screen is shown
+  var OUT_LINES = 60;            // the last lines of an agent's output that a card shows
+  var NO_TEST = 'No test command, so nothing merges tonight: each branch waits for you by name in the morning.';
+
+  var S = null;                  // the shown screen's state; null when it is not shown
+
+  function freshPanel() {
+    return { open: false, fromStart: false, parts: {}, until: '', capKind: 'hours', cap: '', test: '', codex: false,
+      helpers: 2, busy: false, error: null, lines: null };
+  }
+  function fresh() {
+    return { ans: null, noProject: null, loaded: false, panel: freshPanel(), startErr: {}, starting: {}, merging: {},
+      mergeErr: {}, diff: null, diffKey: null, diffState: null, diffFail: false, diffHtml: null, pin: {}, top: {} };
+  }
+
+  // ---- small helpers ----
+  function oneLine(t) { return String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f]+/g, ' '); }
+  function cut(text, n) {
+    text = oneLine(text).trim();
+    if (text.length <= n) return text;
+    var c = text.slice(0, n), at = c.lastIndexOf(' ');
+    if (at > n / 2) c = c.slice(0, at);
+    return c.replace(/[\s,;:.\-]+$/, '') + '…';
+  }
+  function refusal(r) {   // a server refusal as one plain line
+    var b = r && r.body;
+    if (b && (b.reason || b.headline)) return String(b.reason || b.headline);
+    return 'The server answered ' + (r ? r.status : 'nothing') + '.';
+  }
+  function plan() { return (S && S.ans && S.ans.plan) || { version: null, fork: false, parts: [], not_live: [] }; }
+  function agents() { return (S && S.ans && S.ans.agents) || []; }
+  function agentByKey(key) {
+    var out = null;
+    agents().forEach(function (a) { if (a.key === key) out = a; });
+    return out;
+  }
+  function reviewKey(ctx) {   // "<run>/<n>" for #/agents/<run>/<n>, else null
+    var p = (ctx && ctx.params) || [];
+    return p.length >= 2 ? p[0] + '/' + p[1] : null;
+  }
+  function reviewPath(a) { return '#/agents/' + encodeURIComponent(a.run) + '/' + encodeURIComponent(a.n); }
+  function partTitle(id) {
+    var out = null;
+    plan().parts.forEach(function (p) { if (p.id === id) out = p.title; });
+    return out;
+  }
+
+  // ---- the answer ----
+  function takeAnswer(res) {
+    if (!S) return;
+    var b = res && res.body;
+    if (res.status === 200 && b && b.ok) {
+      S.ans = b; S.noProject = null; S.loaded = true;
+      (b.agents || []).forEach(function (a) { if (a.merge && a.merge.state === 'done') delete S.merging[a.key]; });
+    } else if (res.status === 409 && b && b.reason) {
+      S.ans = null; S.noProject = String(b.reason); S.loaded = true;
+    }   // any other answer keeps the last good one
+  }
+  function poll(mounted) {
+    fetch('/api/agents', { cache: 'no-store' }).then(function (r) {
+      return r.json().then(function (b) { return { status: r.status, body: b }; });
+    }).then(function (res) {
+      if (S !== mounted) return;
+      takeAnswer(res);
+      App.redraw();
+    }).catch(function () { /* keep the last good answer */ }).then(function () {
+      if (S === mounted) setTimeout(function () { poll(mounted); }, EVERY_MS);
+    });
+  }
+
+  // the diff of the shown review: asked once on entering and again when the agent's state changes
+  function ensureDiff(ctx) {
+    var key = reviewKey(ctx);
+    if (!S || !key) { if (S) { S.diffKey = null; S.diff = null; S.diffHtml = null; S.diffFail = false; S.diffState = null; } return; }
+    if (!S.loaded) return;   // the first answer says which agent this is
+    var a = agentByKey(key), st = a ? a.state : null;
+    if (S.diffKey === key && (!a || S.diffState === st)) return;
+    var first = S.diffKey !== key;
+    S.diffKey = key; S.diffState = st;
+    if (first) { S.diff = null; S.diffHtml = null; S.diffFail = false; }
+    var mounted = S, p = ctx.params;
+    App.get('/api/agents/' + encodeURIComponent(p[0]) + '/' + encodeURIComponent(p[1]) + '/diff').then(function (d) {
+      if (S !== mounted || S.diffKey !== key) return;
+      S.diff = d; S.diffHtml = null; S.diffFail = false;
+      App.redraw();
+    }, function () {
+      if (S !== mounted || S.diffKey !== key) return;
+      S.diffFail = true;
+      App.redraw();
+    });
+  }
+
+  // ---- the run strip ----
+  function stripHtml() {
+    var run = S.ans && S.ans.run;
+    if (!run) return '';
+    if (run.running) {
+      var until = U.clockTime(run.until) || oneLine(run.until);
+      return '<div class="ag-strip"><span class="dot go"></span><div class="ag-strip-t"><b>All-Nighter is running: stops at ' + esc(until) +
+        ', cap ' + esc(run.cap_text) + '</b>' + (run.usage_line ? '<span class="t3">' + esc(oneLine(run.usage_line)) + '</span>' : '') + '</div></div>';
+    }
+    if (run.ended_line) {
+      return '<div class="ag-strip"><span class="dot"></span><div class="ag-strip-t"><span class="t2">' + esc(oneLine(run.ended_line)) + '</span></div></div>';
+    }
+    return '';
+  }
+
+  // ---- the parts of the plan (left column) ----
+  function partPill(p, fork) {
+    return p.can_start && !fork ? U.pill('go', 'Can start') : '<span class="pill soon"><span class="dot hollow"></span>Cannot start</span>';
+  }
+  function partHtml(p, kids, byParent, a) {
+    var fork = a.plan.fork, h = '<div class="ag-part"><div class="ag-pt"><b class="ag-ptitle">' + esc(oneLine(p.title)) + '</b>' + partPill(p, fork) + '</div>';
+    if (p.note) h += '<div class="ag-pnote t3">' + esc(cut(p.note, 110)) + '</div>';
+    if (!p.can_start && p.why_not) h += '<div class="ag-pnote t3">' + esc(oneLine(p.why_not)) + '</div>';
+    if (p.can_start && !fork) {
+      h += '<div class="acts ag-pacts"><span class="btn sm" data-ag="start" data-part="' + esc(p.id) + '" data-program="claude">Start Claude Code</span>';
+      if (a.codex) h += '<span class="btn sm" data-ag="start" data-part="' + esc(p.id) + '" data-program="codex">Start Codex</span>';
+      h += '</div>';
+    }
+    if (S.startErr[p.id]) h += '<div class="ag-err">' + esc(oneLine(S.startErr[p.id])) + '</div>';
+    var sub = kids.map(function (k) { return partHtml(k, byParent[k.id] || [], byParent, a); }).join('');
+    if (sub) h += '<div class="ag-kids">' + sub + '</div>';
+    return h + '</div>';
+  }
+  function partsHtml() {
+    var pl = plan(), a = { plan: pl, codex: !!(S.ans && S.ans.codex) };
+    var h = '<div class="ag-parts"><div class="hd ag-h">Parts of the plan</div>';
+    if (!pl.version) return h + '<div class="note ag-quiet">No plan is signed yet.</div></div>';
+    h += '<div class="note ag-quiet">' + esc(cut(pl.version.sentence, 120)) + '</div>';
+    if (pl.fork) h += '<div class="ag-fork attn">A person must pick a version of the plan first, so nothing can start yet.</div>';
+    var ids = {}, byParent = {}, roots = [];
+    pl.parts.forEach(function (p) { ids[p.id] = true; });
+    pl.parts.forEach(function (p) {
+      if (p.parent && ids[p.parent]) (byParent[p.parent] = byParent[p.parent] || []).push(p);
+      else roots.push(p);
+    });
+    if (!pl.parts.length) h += '<div class="note ag-quiet">The plan has no parts.</div>';
+    h += roots.map(function (p) { return partHtml(p, byParent[p.id] || [], byParent, a); }).join('');
+    return h + '</div>';
+  }
+
+  // ---- the agents (main column) ----
+  function mergeHtml(a) {
+    var key = a.key, m = a.merge, h = '<span class="ag-merge">';
+    if ((m && m.state === 'running') || S.merging[key]) {
+      h += '<span class="btn sm off">Merging…</span>';
+    } else if (m && m.state === 'done' && m.merged) {
+      h += U.pill('go', 'Merged');
+    } else {
+      if (m && m.state === 'done') h += '<span class="ag-why attn">' + esc(oneLine(m.reason || 'It was not merged.')) + '</span>';
+      if (a.can_merge) h += '<span class="btn sm" data-ag="merge" data-key="' + esc(key) + '">Merge</span>';
+      else {
+        h += '<span class="btn sm off">Merge</span>';
+        if (a.merge_why_not && !(m && m.state === 'done')) h += '<span class="ag-why t3">' + esc(oneLine(a.merge_why_not)) + '</span>';
+      }
+    }
+    if (S.mergeErr[key]) h += '<span class="ag-why attn">' + esc(oneLine(S.mergeErr[key])) + '</span>';
+    return h + '</span>';
+  }
+  function planLineHtml(a) {
+    var p = a.plan || {}, on = p.on_current;
+    if (!p.line) return '';
+    if (on === true) return '<div class="ag-plan"><span class="dot go"></span><span class="t2">' + esc(oneLine(p.line)) + '</span></div>';
+    if (on === false) return '<div class="ag-plan"><span class="dot hollow attn"></span><span class="attn">' + esc(oneLine(p.line)) + '</span></div>';
+    return '<div class="ag-plan"><span class="dot"></span><span class="t3">' + esc(oneLine(p.line)) + '</span></div>';
+  }
+  function waitingHtml(a) {
+    var w = a.waiting || [];
+    if (!w.length) return '';
+    var h = '<div class="ag-sec"><div class="ag-lab attn">Waiting for you</div>';
+    w.forEach(function (q) {
+      h += '<div class="ag-q"><div class="ag-qt">' + esc(oneLine(q.question)) + '</div>' +
+        (q.why_person ? '<div class="t3 ag-qw">' + esc(oneLine(q.why_person)) + '</div>' : '') + '</div>';
+    });
+    return h + '</div>';
+  }
+  function decidedHtml(a) {
+    var d = a.decided || [];
+    if (!d.length) return '';
+    var h = '<div class="ag-sec"><div class="ag-lab t3">Decided</div>';
+    d.forEach(function (x) {
+      h += '<div class="ag-dec">' + (x.left_out ? '<span class="tag ag-left">Left out</span>' : '') + '<div class="ag-dt"><b>' + esc(oneLine(x.chose)) + '</b>' +
+        (x.over ? '<span class="t2"> over ' + esc(oneLine(x.over)) + '</span>' : '') +
+        (x.why ? '<div class="t3">' + esc(oneLine(x.why)) + '</div>' : '') + '</div></div>';
+    });
+    return h + '</div>';
+  }
+  function outputHtml(a) {
+    var out = (a.output || []).slice(-OUT_LINES), h = '<div class="ag-out" data-out="' + esc(a.key) + '">';
+    if (!out.length) h += '<div class="ag-l t3">No output yet.</div>';
+    out.forEach(function (l) {
+      var k = l.kind === 'error' || l.kind === 'tool' || l.kind === 'result' ? l.kind : 'text';
+      h += '<div class="ag-l ag-k-' + k + '">' + esc(oneLine(l.text)) + '</div>';
+    });
+    return h + '</div>';
+  }
+  function stateHtml(a) {
+    return a.state === 'running' ? U.pill('go', a.state_text || 'Running') :
+      '<span class="pill"><span class="dot warned"></span>' + esc(oneLine(a.state_text || a.state)) + '</span>';
+  }
+  function cardHtml(a) {
+    var h = '<div class="ag-card"><div class="ag-ct"><b>' + esc(oneLine(a.program_name || a.program)) + '</b>' + stateHtml(a) +
+      '<span class="grow"></span><span class="t3 ag-br" title="' + esc(a.branch) + '">' + esc(oneLine(a.branch)) + '</span></div>';
+    h += planLineHtml(a) + waitingHtml(a) + decidedHtml(a) + outputHtml(a);
+    h += '<div class="acts ag-acts"><span class="btn sm" data-go="' + esc(reviewPath(a)) + '">Review changes</span>' + mergeHtml(a) + '</div></div>';
+    return h;
+  }
+  function newest(x, y) {
+    var tx = Date.parse(x.started_at) || 0, ty = Date.parse(y.started_at) || 0;
+    return ty - tx || (y.n - x.n);
+  }
+  function mainHtml() {
+    var list = agents(), h = '<div class="ag-main">';
+    if (!list.length) {
+      return h + '<div class="ag-empty"><div class="emptyst"><span class="ic">' + ico(ICON.helpers) + '</span><div>No agents yet. Start one on a part, or pull an all-nighter.</div></div></div></div>';
+    }
+    var order = [], groups = {};
+    plan().parts.forEach(function (p) { order.push(p.id); });
+    list.forEach(function (a) {
+      var id = a.part.id;
+      if (!groups[id]) { groups[id] = { title: a.part.title, list: [] }; if (order.indexOf(id) < 0) order.push(id); }
+      groups[id].list.push(a);
+    });
+    order.forEach(function (id) {
+      var g = groups[id];
+      if (!g) return;
+      g.list.sort(newest);
+      h += '<div class="ag-group"><div class="hd ag-gh"><b class="ag-gt">' + esc(oneLine(g.title)) + '</b><span class="n">' + plural(g.list.length, 'agent', 'agents') + '</span></div>';
+      h += g.list.map(cardHtml).join('') + '</div>';
+    });
+    return h + '</div>';
+  }
+
+  // ---- the run settings panel ----
+  function pickable() { return plan().parts.filter(function (p) { return p.can_start; }); }
+  function pickedIds() { return pickable().filter(function (p) { return S.panel.parts[p.id]; }).map(function (p) { return p.id; }); }
+  function capKind() { return S.panel.capKind === 'percent' && S.ans && S.ans.token_stored ? 'percent' : 'hours'; }
+  function ready() {
+    var P = S.panel;
+    return !P.busy && pickedIds().length > 0 && P.until.trim() !== '' && P.cap.trim() !== '';
+  }
+  function check(on, action, attrs, label) {
+    return '<div class="ag-check' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" data-ag="' + action + '"' + attrs + '>' +
+      '<span class="ag-box">' + (on ? ico('<path d="M3.5 7.2l2.3 2.3 4.7-4.9"/>') : '') + '</span><span>' + label + '</span></div>';
+  }
+  function panelHtml() {
+    var P = S.panel, ans = S.ans;
+    var h = '<div class="ag-panel"><div class="ag-ph"><b>' + (P.lines ? 'The all-nighter has started' : 'Pull an all-nighter') + '</b><span class="grow"></span>' +
+      '<span class="ib" data-ag="close-panel" title="Close">' + ico('<path d="M4 4l6 6M10 4l-6 6"/>') + '</span></div>';
+    if (P.lines) {
+      h += '<div class="ag-lines">' + P.lines.map(function (l) { return '<div>' + esc(oneLine(l)) + '</div>'; }).join('') + '</div>';
+      return h + '<div class="acts ag-pacts"><span class="btn" data-ag="done">Close</span></div></div>';
+    }
+    h += '<div class="ag-lab t3">Parts to work</div>';
+    var can = pickable();
+    if (!can.length) h += '<div class="note">No part can start now.</div>';
+    can.forEach(function (p) { h += check(!!P.parts[p.id], 'pick', ' data-part="' + esc(p.id) + '"', esc(oneLine(p.title))); });
+    h += '<div class="ag-lab t3">Stop time</div><input class="ag-in" type="time" data-f="until" value="' + esc(P.until) + '" aria-label="Stop time">';
+    h += '<div class="ag-lab t3">Cap</div>';
+    var kind = capKind();
+    if (ans && ans.token_stored) {
+      h += '<div class="ag-kinds"><span class="chip' + (kind === 'hours' ? ' on' : '') + '" data-ag="cap-kind" data-value="hours">Helper-hours</span>' +
+        '<span class="chip' + (kind === 'percent' ? ' on' : '') + '" data-ag="cap-kind" data-value="percent">% of the Claude subscription’s week</span></div>';
+    }
+    h += '<input class="ag-in" type="text" inputmode="decimal" data-f="cap" value="' + esc(P.cap) + '" aria-label="Cap">';
+    h += '<div class="note ag-quiet">' + (kind === 'percent' ? '% of the Claude subscription’s week' : 'helper-hours, all helpers together') + '</div>';
+    h += '<div class="ag-lab t3">Test command</div><input class="ag-in" type="text" data-f="test" value="' + esc(P.test) + '" placeholder="Optional" aria-label="Test command">';
+    if (P.test.trim() === '') h += '<div class="note ag-quiet">' + NO_TEST + '</div>';
+    if (ans && ans.codex) h += '<div class="ag-gap"></div>' + check(P.codex, 'codex', '', 'Also start Codex helpers');
+    h += '<div class="ag-lab t3">Helpers at once</div><div class="ag-kinds">';
+    [1, 2, 3, 4].forEach(function (n) { h += '<span class="chip' + (P.helpers === n ? ' on' : '') + '" data-ag="helpers" data-value="' + n + '">' + n + '</span>'; });
+    h += '</div>';
+    if (P.error) h += '<div class="ag-err">' + esc(oneLine(P.error)) + '</div>';
+    h += '<div class="acts ag-pacts"><span class="btn pri' + (ready() ? '' : ' off') + '"' + (ready() ? ' data-ag="go"' : '') + '>' +
+      (P.fromStart ? 'Start' : 'Pull an all-nighter') + '</span></div></div>';
+    return h;
+  }
+
+  // ---- the review of one agent ----
+  function diffHtml(d) {
+    var h = '<div class="ag-files">';
+    (d.files || []).forEach(function (f) {
+      h += '<div class="ag-file"><span class="ag-fp">' + esc(oneLine(f.path)) + '</span><span class="ag-add">+' + esc(f.added) + '</span><span class="ag-del">−' + esc(f.removed) + '</span></div>';
+    });
+    if (!(d.files || []).length) h += '<div class="note">No file has changed yet.</div>';
+    h += '</div><div class="ag-diff">';
+    String(d.diff == null ? '' : d.diff).split('\n').forEach(function (l) {
+      var c = 'ag-dl';
+      if (/^(\+\+\+|---|diff |index )/.test(l)) c += ' ag-dm';
+      else if (l.charAt(0) === '+') c += ' ag-dp';
+      else if (l.charAt(0) === '-') c += ' ag-dn';
+      else if (l.indexOf('@@') === 0) c += ' ag-dh';
+      h += '<div class="' + c + '">' + esc(l) + '</div>';
+    });
+    h += '</div>';
+    if (d.cut) h += '<div class="note ag-cut">The diff is cut here.</div>';
+    return h;
+  }
+  function reviewHtml(key) {
+    var a = agentByKey(key), d = S.diff, planPart = null;
+    var pid = a ? a.part.id : (d && d.part ? d.part.id : null);
+    plan().parts.forEach(function (p) { if (p.id === pid) planPart = p; });
+    var back = '<span class="lk ag-back" data-go="#/agents">Back to Agents</span>';
+    var part = d && d.part ? d.part : (planPart ? { title: planPart.title, note: planPart.note, done_when: planPart.done_when ? planPart.done_when.items : null } : null);
+    var left = '<div class="ag-rev-l">' + back;
+    if (!a && !d) left += '<div class="note ag-quiet">' + (S.diffFail ? 'No agent with this number here.' : 'Reading the changes…') + '</div>';
+    if (part) {
+      left += '<div class="ag-rt">' + esc(oneLine(part.title)) + '</div><div class="ag-lab t3">The plan part it answers</div>';
+      left += part.note ? '<div class="ag-rnote">' + esc(String(part.note)) + '</div>' : '<div class="note">This part has no note.</div>';
+      if (part.done_when && part.done_when.length) {
+        left += '<div class="ag-lab t3">Done when' + (planPart && planPart.done_when && planPart.done_when.status === 'draft' ? ' (not accepted yet)' : '') + '</div>';
+        part.done_when.forEach(function (it) { left += '<div class="ag-li"><span class="tk"><i></i></span><span>' + esc(oneLine(it)) + '</span></div>'; });
+      }
+    }
+    if (a) {
+      left += '<div class="ag-lab t3">The agent</div><div class="ag-ct"><b>' + esc(oneLine(a.program_name || a.program)) + '</b>' + stateHtml(a) + '</div>' +
+        planLineHtml(a) + waitingHtml(a);
+    }
+    left += '</div>';
+    var right = '<div class="ag-rev-r">';
+    if (a) right += '<div class="ag-rtop">' + mergeHtml(a) + '</div>';
+    if (d) {
+      right += '<div class="note ag-quiet">' + esc(oneLine(d.branch)) + (d.against ? ' against ' + esc(oneLine(d.against)) : '') + '</div>';
+      if (S.diffHtml == null) S.diffHtml = diffHtml(d);
+      right += S.diffHtml;
+    } else right += '<div class="note ag-quiet">' + (S.diffFail ? 'The changes could not be read just now.' : 'Reading the changes…') + '</div>';
+    return left + right + '</div>';
+  }
+
+  // ---- the page ----
+  function html(ctx) {
+    if (!S.loaded) return '';
+    if (S.noProject) return '<div class="ag-wrap"><div class="ag-noproj note">' + esc(oneLine(S.noProject)) + '</div></div>';
+    var key = reviewKey(ctx);
+    if (key) return '<div class="ag-wrap"><div class="ag-body">' + reviewHtml(key) + '</div></div>';
+    return '<div class="ag-wrap">' + stripHtml() + '<div class="ag-body">' + partsHtml() + mainHtml() + (S.panel.open ? panelHtml() : '') + '</div></div>';
+  }
+
+  var SCROLLS = ['.ag-parts', '.ag-main', '.ag-panel', '.ag-rev-l', '.ag-rev-r'];
+  function draw(el, ctx) {
+    ensureDiff(ctx);
+    var out = html(ctx);
+    if (el._html === out) return;
+    var saved = {};
+    if (el.querySelector) SCROLLS.forEach(function (sel) { var n = el.querySelector(sel); if (n && n.scrollTop) saved[sel] = n.scrollTop; });
+    var typing = typeof document !== 'undefined' ? document.activeElement : null;
+    var field = typing && typing.getAttribute ? typing.getAttribute('data-f') : null, s0, s1;
+    if (field != null) { s0 = typing.selectionStart; s1 = typing.selectionEnd; }
+    U.setHtml(el, out);
+    if (!el.querySelector) return;
+    SCROLLS.forEach(function (sel) { if (saved[sel]) { var n = el.querySelector(sel); if (n) n.scrollTop = saved[sel]; } });
+    if (el.querySelectorAll) {   // each output box stays at the newest line unless the person scrolled up
+      var boxes = el.querySelectorAll('.ag-out');
+      for (var i = 0; i < boxes.length; i++) {
+        var b = boxes[i], k = b.getAttribute('data-out');
+        if (S.pin[k] === false) b.scrollTop = S.top[k] || 0;
+        else b.scrollTop = b.scrollHeight;
+      }
+    }
+    if (field != null) {
+      var n2 = el.querySelector('[data-f="' + field + '"]');
+      if (n2) { n2.focus(); try { n2.setSelectionRange(s0, s1); } catch (e) { /* not a text field */ } }
+    }
+  }
+  function onScroll(e) {
+    var t = e && e.target, k = t && t.getAttribute ? t.getAttribute('data-out') : null;
+    if (!S || k == null) return;
+    S.top[k] = t.scrollTop;
+    S.pin[k] = t.scrollHeight - t.scrollTop - t.clientHeight < 8;
+  }
+
+  // ---- doing things ----
+  function render() { App.redraw(); }
+  function openPanel(partId, program) {
+    var P = S.panel;
+    P.open = true; P.lines = null; P.error = null;
+    if (partId) {
+      P.fromStart = true; P.parts = {}; P.parts[partId] = true;
+      if (program === 'codex' && S.ans && S.ans.codex) P.codex = true;
+    } else P.fromStart = false;
+  }
+  function doStart(partId, program) {
+    var id = partId + '\u0000' + program;
+    if (S.starting[id]) return;
+    S.starting[id] = true;
+    var mounted = S;
+    App.post('/api/agents/start', { part: partId, program: program }).then(function (r) {
+      if (S !== mounted) return;
+      delete S.starting[id];
+      var b = r.body || {};
+      if (r.status === 200 && b.ok) {
+        delete S.startErr[partId];
+        if (b.agent && S.ans && !agentByKey(b.agent.key)) S.ans.agents = (S.ans.agents || []).concat([b.agent]);
+      } else if (r.status === 409 && b.needs_settings) {
+        delete S.startErr[partId];
+        openPanel(partId, program);
+      } else S.startErr[partId] = refusal(r);
+      render();
+    }, function () {
+      if (S !== mounted) return;
+      delete S.starting[id];
+      S.startErr[partId] = 'The server could not be reached.';
+      render();
+    });
+  }
+  function doOvernight() {
+    var P = S.panel;
+    if (!ready()) return;
+    P.busy = true; P.error = null;
+    var body = { parts: pickedIds(), until: P.until.trim(), cap: P.cap.trim() + (capKind() === 'percent' ? '%' : ''),
+      test: P.test.trim() === '' ? null : P.test.trim(), codex: !!(P.codex && S.ans && S.ans.codex), helpers: P.helpers };
+    var mounted = S;
+    App.post('/api/agents/overnight', body).then(function (r) {
+      if (S !== mounted) return;
+      P.busy = false;
+      var b = r.body || {};
+      if (r.status === 200 && b.ok) P.lines = (b.lines || []).map(String);
+      else P.error = refusal(r);
+      render();
+    }, function () {
+      if (S !== mounted) return;
+      P.busy = false; P.error = 'The server could not be reached.';
+      render();
+    });
+    render();
+  }
+  function doMerge(key) {
+    if (S.merging[key]) return;
+    var a = agentByKey(key);
+    if (!a) return;
+    delete S.mergeErr[key];
+    S.merging[key] = true;
+    var mounted = S;
+    App.post('/api/agents/' + encodeURIComponent(a.run) + '/' + encodeURIComponent(a.n) + '/merge', {}).then(function (r) {
+      if (S !== mounted) return;
+      if (!(r.status === 202 && r.body && r.body.ok)) { delete S.merging[key]; S.mergeErr[key] = refusal(r); }
+      render();
+    }, function () {
+      if (S !== mounted) return;
+      delete S.merging[key]; S.mergeErr[key] = 'The server could not be reached.';
+      render();
+    });
+    render();
+  }
+
+  // ---- events (on the document, so the top bar is covered too) ----
+  function onClick(e) {
+    if (!S) return;
+    var n = e.target && e.target.closest ? e.target.closest('[data-ag]') : null;
+    if (!n) return;
+    var a = n.getAttribute('data-ag'), P = S.panel;
+    if (a === 'start') doStart(n.getAttribute('data-part'), n.getAttribute('data-program'));
+    else if (a === 'open-panel') {
+      openPanel(null);
+      if ((location.hash || '').replace(/\/+$/, '') !== '#/agents') App.go('#/agents'); else render();
+    }
+    else if (a === 'close-panel') { if (P.lines) S.panel = freshPanel(); else P.open = false; render(); }
+    else if (a === 'done') { S.panel = freshPanel(); render(); }
+    else if (a === 'pick') { var id = n.getAttribute('data-part'); P.parts[id] = !P.parts[id]; P.error = null; render(); }
+    else if (a === 'cap-kind') { P.capKind = n.getAttribute('data-value') === 'percent' ? 'percent' : 'hours'; P.error = null; render(); }
+    else if (a === 'codex') { P.codex = !P.codex; render(); }
+    else if (a === 'helpers') { P.helpers = Math.max(1, Math.min(4, parseInt(n.getAttribute('data-value'), 10) || 2)); render(); }
+    else if (a === 'go') doOvernight();
+    else if (a === 'merge') doMerge(n.getAttribute('data-key'));
+  }
+  function onInput(e) {
+    if (!S) return;
+    var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-f') : null;
+    if (f == null) return;
+    var P = S.panel, v = t.value == null ? '' : String(t.value);
+    if (f === 'until') P.until = v;
+    else if (f === 'cap') P.cap = v;
+    else if (f === 'test') P.test = oneLine(v);
+    else return;
+    P.error = null;
+    render();
+  }
+  function onKey(e) {
+    if (!S || e.key !== 'Escape') return;
+    if (S.panel.open && !S.panel.busy) { if (S.panel.lines) S.panel = freshPanel(); else S.panel.open = false; render(); }
+  }
+
+  var listeners = null;
+  var def = {
+    built: true, nav: '',
+    topbar: function (ctx) {
+      var key = reviewKey(ctx), crumb;
+      if (key) {
+        var a = S ? agentByKey(key) : null, title = a ? a.part.title : (S && S.diff && S.diff.part ? S.diff.part.title : null);
+        crumb = '<div class="crumb"><span class="lk" data-go="#/agents">Agents</span><span class="sep">›</span><span>' + esc(oneLine(title == null ? key : title)) + '</span></div>';
+      } else crumb = '<div class="crumb"><span>Agents</span></div>';
+      var btn = S && S.noProject ? '' : '<span class="btn pri" data-ag="open-panel">Pull an all-nighter</span>';
+      return crumb + '<span class="grow"></span>' + btn;
+    },
+    mount: function (el) {
+      S = fresh();
+      listeners = [['click', onClick], ['input', onInput], ['keydown', onKey]];
+      listeners.forEach(function (l) { document.addEventListener(l[0], l[1]); });
+      if (el.addEventListener) el.addEventListener('scroll', onScroll, true);
+      poll(S);
+    },
+    draw: function (el, ctx) { if (S) draw(el, ctx); },
+    unmount: function (el) {
+      (listeners || []).forEach(function (l) { document.removeEventListener(l[0], l[1]); });
+      listeners = null;
+      if (el && el.removeEventListener) el.removeEventListener('scroll', onScroll, true);
+      S = null;
+    },
+    // the plain functions, so tests can call them
+    state: function () { return S; },
+    cut: cut
+  };
+  App.screen('agents', def);
 })();
