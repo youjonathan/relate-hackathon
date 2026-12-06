@@ -340,7 +340,7 @@ def main():
             page.goto(base + "#/graph")
             page.wait_for_selector('[data-bloom="questions"]', state="attached", timeout=20000)
             time.sleep(2)
-            gtxt = page.evaluate("(document.querySelector('[data-bloom=questions]') || {}).textContent || ''")
+            gtxt = " | ".join(page.evaluate("Array.from(document.querySelectorAll('div[data-bloom-q]')).map(function(e){return e.getAttribute('title')||e.textContent})"))
             check("Which sign-up flow?" in gtxt and "Text message" in gtxt and "Email link" in gtxt, "5: the Graph draws the question and its options: %s" % " ".join(gtxt.split())[:140])
             page.screenshot(path=str(out / "graph-question.png"))
             if args.until < 5:
@@ -361,8 +361,139 @@ def main():
             say("note: pick: " + json.dumps(q["pick"]))
             if args.until < 6:
                 return 0
+
+            # ---- 6. the plan after the pick; then one more change before either helper has stepped ----
+            say("== 5/6. the plan after the pick, then one more small change")
+            pick = q["pick"]
+            pick_ver = pick["version"]
+            changes = api("/api/changes")[1]["changes"]
+            st, made = call(port, "POST", "/api/drafts", {"replaces": changes[0]["id"], "sentence": "Month grid under the calendar",
+                                                          "reason": "Volunteers want to see a month at a time", "add_under": [[parts["Calendar view"], "Month grid"]]})
+            check(st == 201, "6: one more small change drafted (Month grid under Calendar view): %s" % (made.get("reason") or st))
+            res = page.evaluate("(a) => App.signDraft(a[0], a[1])", [made["id"], made["statement"]])
+            check(res.get("ok") is True, "6: the small change is confirmed through the page: %s" % json.dumps(res)[:120])
+            say("note: the pick and the small change were confirmed while helper files were: %s" % {k: len(files_of(h)) for k, h in helpers.items()})
+            g = api("/api/graph?version=" + pick_ver)[1]
+            names = {it["id"]: it["name"] for it in g["items"] if it["kind"] == "Choice"}
+            became = pick["became"]["id"]
+            check(names.get(became) == "Text message sign-up" and "Email link sign-up" not in names.values(),
+                  "5: the plan (/api/graph of the pick's change) holds Text message sign-up as a new part and not Email link sign-up: %s" % sorted(names.values()))
+            q = questions()["questions"][0]
+            so = {o["title"]: o for o in q["options"]}
+            check(so["Text message sign-up"]["state"] == "picked" and so["Email link sign-up"]["state"] == "set aside" and len(so["Email link sign-up"]["work"]) == 1
+                  and q["pick"]["by"] == "maya",
+                  "5: Text message sign-up is picked, Email link sign-up is set aside and still lists its helper's work")
+            check(q["pick"]["rested"] == "evidence" and [n["note"] for n in q["pick"]["rested_on"]] == [note_id],
+                  "5: the pick says it rested on the note: %s" % json.dumps(q["pick"]["rested_on"]))
+            page.goto(base + "#/question/" + qid)
+            until(lambda: "Picked:" in page.inner_text(".qu-main"), "the question page to say Picked")
+            mt = " ".join(page.inner_text(".qu-main").split())
+            check("Picked: Text message sign-up" in mt and "Rested on" in mt and "Volunteer interview" in mt and "Set aside" in mt and "Email link sign-up" in mt,
+                  "5: the question page says picked, rested on the note, set aside and kept: %s" % mt[:230])
+            page.goto(base + "#/product")
+            page.wait_for_selector(".pr-qh")
+            until(lambda: "Picked" in page.inner_text("body"), "Product's list to show the pick")
+            ptxt = " ".join(page.inner_text("body").split())
+            check("Text message sign-up" in ptxt and "Volunteer interview" in ptxt and "1 open question" not in ptxt, "5: Product's Questions list shows the pick, rested on the note, and no open mark: %s" % ptxt[ptxt.find("Questions"):][:200])
+            page.screenshot(path=str(out / "product-picked.png"))
+            page.goto(base + "#/change/" + pick_ver)
+            page.wait_for_selector(".ch-ql", timeout=20000)
+            cl = " ".join(page.inner_text(".ch-ql").split()) if page.locator(".ch-ql").count() else ""
+            check("Picked" in cl and "Text message sign-up" in cl and "Volunteer interview" in cl and "Set aside" in page.inner_text("body"),
+                  "5: the change page of the pick shows its line: %s" % cl[:220])
+            page.screenshot(path=str(out / "change-picked.png"))
+            page.goto(base + "#/graph")
+            page.wait_for_selector('[data-bloom="questions"]', state="attached", timeout=20000)
+            time.sleep(2)
+            gj = "(function(){return Array.from(document.querySelectorAll('div[data-bloom-q]')).map(function(e){return (e.getAttribute('title')||e.textContent)})})()"
+            gl = page.evaluate(gj)
+            check("Which sign-up flow?" in gl and "Text message sign-up" in gl and "Email link sign-up" in gl and "Volunteer interview: never reads email on her phone" in gl
+                  and page.locator("div.gq-aside").count() >= 1 and page.locator('path[data-bloom-q^="pick"]').count() >= 1,
+                  "5: the Graph draws the question, its options and the note, the set-aside option dimmed and a line to the new part: %s" % gl)
+            page.screenshot(path=str(out / "graph-question-picked.png"))
+            if args.until < 7:
+                return 0
+
+            # ---- 6. what each helper heard ----
+            say("== 6. what each helper heard")
+            until(lambda: all(h["proc"].poll() is not None for h in helpers.values()), "both stand-in helpers to end", 180)
+
+            def heard(h):
+                texts = []
+                for line in h["log"].read_text().splitlines():
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                    if o.get("subtype") == "hook_response":
+                        try:
+                            spec = json.loads(o.get("output") or o.get("stdout") or "{}").get("hookSpecificOutput") or {}
+                        except ValueError:
+                            continue
+                        if spec.get("additionalContext"):
+                            texts.append(spec["additionalContext"])
+                        if spec.get("permissionDecisionReason"):
+                            texts.append(spec["permissionDecisionReason"])
+                return "\n\n".join(texts)
+
+            def result(h):
+                for line in reversed(h["log"].read_text().splitlines()):
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                    if o.get("type") == "result":
+                        return o.get("result") or ""
+                return ""
+            hs, he = heard(helpers["sms"]), heard(helpers["email"])
+            (out / "heard-text-message.txt").write_text(hs)
+            (out / "heard-email-link.txt").write_text(he)
+            m = re.search(r"Your option .{0,3}Text message sign-up.{0,3} was picked by Maya at [^.]*\.[^\n]*", hs)
+            check(m is not None and "Carry on." in hs, "6: the picked helper heard: %s" % (m.group(0)[:230] if m else "nothing like it (see heard-text-message.txt)"))
+            check("Stopped" not in result(helpers["sms"]) and "def main" in (helpers["sms"]["folder"] / "pantry" / "text_signup.py").read_text(),
+                  "6: the picked helper carried on and finished its file: %s" % result(helpers["sms"]))
+            m = re.search(r"Your option .{0,3}Email link sign-up.{0,3} was set aside by Maya at [^,]*, who picked .{0,3}Text message sign-up.{0,3}\. Leave your files and your branch as they are\. Stop\.", he)
+            check(m is not None, "6: the set-aside helper heard: %s" % (m.group(0)[:260] if m else "nothing like it (see heard-email-link.txt)"))
+            post = {f: (helpers["email"]["folder"] / f).read_text() for f in files_of(helpers["email"])}
+            check(result(helpers["email"]).startswith("Stopped") and "def main" not in "".join(post.values()),
+                  "6: the stand-in of the set-aside helper stopped before its last step: %s" % result(helpers["email"]))
+            time.sleep(2)
+            again = {f: (helpers["email"]["folder"] / f).read_text() for f in files_of(helpers["email"])}
+            check(again == post and post and all(post[f].startswith(pre["email"][f]) for f in pre["email"]),
+                  "6: its files are unchanged after it stopped, and still hold what it wrote before the pick")
+            br = git("branch", "--list", helpers["email"]["branch"]).stdout
+            check(helpers["email"]["branch"] in br and helpers["email"]["folder"].exists(), "6: the set-aside option's branch and folder are kept: %s" % br.strip())
+            check("Month grid" in he and "Month grid" in hs,
+                  "6: with one more change after the pick, each helper that had not yet stepped still heard its own sentence and the later change (Month grid)")
+
+            def stop_run(h):
+                data = {"session_id": h["session"], "cwd": str(h["folder"]), "hook_event_name": "PreToolUse", "tool_name": "Write",
+                        "tool_input": {"file_path": str(h["folder"] / "pantry" / "late.py"), "content": "x = 1\n"}}
+                return subprocess.run([PY, "-m", "gatekeeper.hooks", "run", "--copy", str(laptop), "--mode", "stop", "--person", "maya"],
+                                      input=json.dumps(data), capture_output=True, text=True, cwd=str(h["folder"]), env=ENV, timeout=120)
+            d = stop_run(helpers["email"])
+            refused = d.returncode == 2 or '"deny"' in d.stdout
+            say("note: stop-mode run for the set-aside helper: exit %d, %s" % (d.returncode, (d.stdout + d.stderr).strip()[:700]))
+            check(refused and "set aside" in (d.stdout + d.stderr), "6: in stop mode the set-aside helper's next tool call is refused, with the set-aside sentence")
+            d = stop_run(helpers["sms"])
+            check(d.returncode == 0 and '"deny"' not in d.stdout, "6: in stop mode the picked helper's next tool call is not refused")
+            hp = until(lambda: (lambda w: w if all(x["heard_pick"] is True for o in w for x in o["work"]) else None)(questions()["questions"][0]["options"]),
+                       "heard_pick to read true on both options' work", 60)
+            check(all(x["heard_pick"] is True and x.get("heard_at") for o in hp for x in o["work"]), "6: heard_pick is true, with a time, for the work under both options")
+            page.goto(base + "#/question/" + qid)
+            until(lambda: page.inner_text(".qu-main").count("heard the pick") >= 2, "the question page to say both helpers heard the pick", 30)
+            check(True, "6: the question page says each helper heard the pick")
+            page.screenshot(path=str(out / "question-picked.png"))
+            page.goto(base + "#/helpers")
+            time.sleep(3)
+            ht = " ".join(page.inner_text("body").split())
+            say("note: AI helpers screen: " + ht[:500])
+            check("text-message-sign-up" in ht and "email-link-sign-up" in ht, "6: the AI helpers screen lists both helpers after the pick")
+            page.screenshot(path=str(out / "helpers-heard.png"))
             browser.close()
-        return 0
+        check(errors == [], "the page console has no errors" + ("" if not errors else ": " + "; ".join(errors)))
+        say("questions_check: %d ok, %d failed; pictures in %s" % (NOK[0], len(FAILS), out))
+        return 1 if FAILS else 0
     except (AssertionError, KeyboardInterrupt, Exception) as e:
         import traceback
         say("FAIL: %s: %s" % (type(e).__name__, e))
