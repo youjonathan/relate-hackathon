@@ -213,10 +213,10 @@ def test_install_keeps_others_entries_and_indentation_and_uninstall_leaves_the_f
     (repo / ".codex" / "hooks.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo cx"}]}]}}, indent=2) + "\n")
     assert install(repo, world, "tell", "--shared", "--codex").returncode == 0
     merged = json.loads((repo / ".claude" / "settings.json").read_text())
-    assert merged["permissions"] == existing["permissions"] and merged["hooks"]["Stop"] == existing["hooks"]["Stop"]
+    assert merged["permissions"] == existing["permissions"] and merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]
     assert merged["hooks"]["PostToolUse"][0] == existing["hooks"]["PostToolUse"][0]
     assert (repo / ".claude" / "settings.json").read_text().startswith('{\n    "permissions"')  # its own indentation
-    assert len(merged["hooks"]["PostToolUse"]) == 2 and len(merged["hooks"]["Stop"]) == 1
+    assert len(merged["hooks"]["PostToolUse"]) == 2 and len(merged["hooks"]["Stop"]) == 2
     assert json.loads((repo / ".codex" / "hooks.json").read_text())["hooks"]["Stop"][0]["hooks"][0]["command"] == "echo cx"
     assert len(json.loads((repo / ".codex" / "hooks.json").read_text())["hooks"]["Stop"]) == 2
     assert install(repo, world, "stop", "--shared", "--codex").returncode == 0  # no doubling

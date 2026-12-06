@@ -452,7 +452,8 @@ def test_install_merges_into_an_existing_file_and_uninstall_leaves_it_as_it_was(
     assert "installed in 2 of 2 working folders" in done.stdout
     merged = json.loads((repo / ".claude" / "settings.local.json").read_text())
     assert merged["permissions"] == existing["permissions"]
-    assert merged["hooks"]["Stop"] == existing["hooks"]["Stop"]
+    assert merged["hooks"]["Stop"][0] == existing["hooks"]["Stop"][0]  # theirs first; ours (the ask and the waiter) after it
+    assert len(merged["hooks"]["Stop"]) == 2
     post = merged["hooks"]["PostToolUse"]
     assert post[0] == existing["hooks"]["PostToolUse"][0]  # theirs, untouched and first
     ours = [h for g in post[1:] for h in g["hooks"]]
@@ -611,8 +612,8 @@ def test_ten_steps_while_down_note_the_agent_once(world, ups):
     assert rows(world, "MATCH (a:Agent {id: $a}) RETURN count(a) AS n", a=agent_id(world, new)) == [{"n": 1}]
 
 
-@pytest.mark.parametrize("original", ['{}\n', '{"hooks": {}}\n', '{"hooks": {"Stop": []}}\n',
-                                      '{\n    "hooks": {\n        "Stop": []\n    },\n    "model": "x"\n}\n',
+@pytest.mark.parametrize("original", ['{}\n', '{"hooks": {}}\n', '{"hooks": {"Notification": []}}\n',
+                                      '{\n    "hooks": {\n        "Notification": []\n    },\n    "model": "x"\n}\n',
                                       '{\n\t"model": "x"\n}'])
 def test_uninstall_never_deletes_the_file_or_touches_what_is_not_ours(world, original):
     folder = world.tmp / "plain2"
