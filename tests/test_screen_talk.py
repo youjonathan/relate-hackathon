@@ -433,9 +433,9 @@ def test_who_has_which_part_lists_each_part_with_its_laptop_taken_back_and_who_a
     side = go(talk(turn(), handouts=HANDOUTS))["screen"].split('<aside class="tk-side">')[1]
     t = re.sub(r" ([:)])", r"\1", text(side).replace("( ", "("))   # tags leave a space beside a colon and a bracket
     assert t.index("What it answers from") < t.index("Who has which part") < t.index("It never makes a change")
-    assert "Calendar view: priya&#39;s laptop (Maya asked)" in t
+    assert "Calendar view: priya's laptop (Maya asked)" in t
     assert "Search: taken back" in t and "Search: taken back (" not in t
-    assert "Login: theo&#39;s laptop" in t and "Login: theo&#39;s laptop (" not in t
+    assert "Login: theo's laptop" in t and "Login: theo's laptop (" not in t
 
 
 def test_the_list_is_left_out_when_empty_or_missing():
