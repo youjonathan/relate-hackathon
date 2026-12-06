@@ -341,8 +341,8 @@ def main():
             say("note: Product with an event and no version shows: %s" % norm(ptext)[:300])
             ev_line0 = event_now()["clock"]["line"]
             check(page.locator(".pr-ev").count() == 1 and "No changes yet" in ptext and ptext.index(ev_line0) < ptext.index("No changes yet")
-                  and "hours left" in ptext and page.locator(".pr-evl").count() == 2 and page.locator('.pr-ev [data-go="#/event"]').count() == 1,
-                  "Product with an event and no version shows the event's hours-left line, its two scoring lines and the link to the Event screen above 'No changes yet'")
+                  and "hours left" in ptext and "0 of 2 scoring lines answered." in norm(ptext) and page.locator('.pr-ev [data-go="#/event"]').count() == 1,
+                  "Product with an event and no version shows the event's hours-left line, how many of its two scoring lines are answered and the link to the Event screen above 'No changes yet'")
             page.screenshot(path=str(out / "product-event-noversion.png"))
 
             # ---- 3. the first version, its parts, and three demo steps ----
@@ -507,27 +507,27 @@ def main():
             # ---- 7. Product ----
             say("-- 7. Product")
             go("#/")
-            page.wait_for_selector(".pr-evdl")
-            until(lambda: "Calendar view" in page.inner_text(".pr-ev"), "Product's scoring lines with their parts", 20)
+            page.wait_for_selector(".pr-evb .pr-evd")   # the event block, top of Product's right column
+            until(lambda: "1 of 2 scoring lines answered." in page.inner_text(".pr-evb"), "Product's event block to count the answered scoring lines", 20)
+
+            def strip_utc(t):   # the block shows the server's line with its UTC text left off
+                return re.sub(r" \(\d{4}-\d\d-\d\dT[^)]*\)", "", t)
 
             def lines_equal():
-                a, b, c = page.inner_text(".pr-evdl").strip(), event_now()["clock"]["line"], (demo_answer() or {})["deadline"]["line"]
+                a, b, c = page.inner_text(".pr-evb .pr-evd").strip(), strip_utc(event_now()["clock"]["line"]), strip_utc((demo_answer() or {})["deadline"]["line"])
                 return (a, b, c) if a == b == c else None
             same = None
             try:
                 same = until(lines_equal, "Product's, /api/event's and /api/demo's lines to agree", 12)
             except AssertionError:
                 pass
-            check(same is not None, "Product's hours-left line equals /api/demo's and /api/event's clock.line: %s" % (same[0] if same else
-                  (page.inner_text(".pr-evdl"), event_now()["clock"]["line"], (demo_answer() or {})["deadline"]["line"])))
-            pe = page.inner_text(".pr-ev")
-            row1 = page.locator(".pr-evl").nth(0).inner_text()
-            row2 = page.locator(".pr-evl").nth(1).inner_text()
-            check(NAME in pe and "hours left" in pe and page.locator(".pr-evl").count() == 2,
-                  "Product shows the event's name, the hours left and its two scoring lines")
-            check(N1 in row1 and "30 points" in row1 and "Calendar view" in row1 and N2 in row2 and "25 points" in row2 and "nothing answers it" in row2,
-                  "Product: line 1 names Calendar view, line 2 says nothing answers it: %s | %s" % (norm(row1), norm(row2)))
-            check(page.locator('.pr-ev [data-go="#/event"]').count() == 1, "Product links to the Event screen")
+            check(same is not None, "Product's deadline line equals /api/demo's and /api/event's clock.line: %s" % (same[0] if same else
+                  (page.inner_text(".pr-evb .pr-evd"), event_now()["clock"]["line"], (demo_answer() or {})["deadline"]["line"])))
+            pe = page.inner_text(".pr-evb")
+            check(NAME in pe and "hours left" in pe and "1 of 2 scoring lines answered." in norm(pe) and page.locator(".pr-evb .pr-evt").inner_text().strip() == NAME,
+                  "Product's event block shows the event's name, the hours left and how many of its two scoring lines are answered: %s" % norm(pe))
+            check(page.locator(".pr-evl").count() == 0 and N1 not in page.inner_text(".main"), "the scoring lines themselves stay on the Event screen")
+            check(page.locator('.pr-evb [data-go="#/event"]').count() == 1, "Product links to the Event screen from the event block")
             page.screenshot(path=str(out / "product-event.png"))
             browser.close()
             PAGE[0] = None

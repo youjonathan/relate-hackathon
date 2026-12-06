@@ -9,7 +9,7 @@
 
   var KEY = 'relate.sky';              // the browser's memory of the switch: 'on' or 'off'
   var SPAN_HOURS = 30;                 // the moon's trip when the event has no start: the last 30 hours
-  var EVENT_EVERY_MS = 10000, TICK_MS = 30000;
+  var EVENT_EVERY_MS = 10000, DEMO_EVERY_MS = 60000, TICK_MS = 30000;   // the demo's stars change only when a step's state does
 
   // ---------- the moon: one small function, so a new drawing drops in ----------
   // mx and my are the moon's centre in the window's own pixels (from the left, from the top); the answer is the moon's
@@ -261,6 +261,15 @@
     }
     return count;
   }
+  // A screen that redraws part of itself makes new elements without the marks: they are put back before the next frame
+  // is drawn (a frame waiting on the 80 ms timer showed the words unlit), once for any number of changes.
+  var markFrame = false;
+  function markBeforeFrame() {
+    if (markFrame) return;
+    if (!root.requestAnimationFrame) { markNearMoon(); return; }
+    markFrame = true;
+    root.requestAnimationFrame(function () { markFrame = false; markNearMoon(); });
+  }
   var markTimer = null;
   function scheduleMark() {   // at most once in a while, after the page has changed, scrolled or been resized
     if (markTimer || !root.setTimeout) return;
@@ -300,7 +309,7 @@
   function update(ctx) {
     if (!ctx) return;
     var idea = ctx.ver && ctx.ver.idea_id ? ctx.ver.idea_id : '';
-    if (S.idea !== idea) { S.idea = idea; S.event = null; S.demo = null; S.parts = null; S.seen = null; S.drawn = null; poll(); }
+    if (S.idea !== idea) { S.idea = idea; S.event = null; S.demo = null; S.parts = null; S.seen = null; S.drawn = null; if (S.on) poll(); }
     var paths = ctx.graph && ctx.graph.paths, v = ctx.ver && ctx.ver.id;
     if (!paths || !paths.length || !v) return;
     var all = paths.every(function (p) { return p.lit; });
@@ -308,20 +317,40 @@
     S.heard[v] = all;
   }
 
-  function poll() {
+  function pollEvent() {
     var App = root.App, idea = S.idea, q = idea ? '?idea=' + encodeURIComponent(idea) : '';
     if (!App || !App.get) return;
     App.get('/api/event' + q).then(function (j) { if (S.idea !== idea) return; S.event = j; S.eventAt = root.performance.now(); paint(); }, function () { /* keep the last answer */ });
+  }
+  function pollDemo() {
+    var App = root.App, idea = S.idea, q = idea ? '?idea=' + encodeURIComponent(idea) : '';
+    if (!App || !App.get) return;
     App.get('/api/demo' + q).then(function (j) {
       if (S.idea !== idea) return;
       S.demo = j && j.demo; S.parts = finishedParts(S.demo);
       drawFun();
     }, function () { /* keep the last answer */ });
   }
+  function poll() { pollEvent(); pollDemo(); }
+
+  // the clock's repaint and the two polls run only while the switch is on
+  function startTimers() {
+    if (S.timers.length || !root.setInterval) return;
+    S.timers.push(root.setInterval(paint, TICK_MS),
+      root.setInterval(function () { if (S.idea != null) pollEvent(); }, EVENT_EVERY_MS),
+      root.setInterval(function () { if (S.idea != null) pollDemo(); }, DEMO_EVERY_MS));
+  }
+  function stopTimers() {
+    S.timers.forEach(function (t) { root.clearInterval(t); });
+    S.timers = [];
+  }
 
   function setOn(on) {
     S.on = !!on; writeSwitch(S.on); paint();
+    if (S.on) { startTimers(); poll(); } else stopTimers();
     if (root.App && root.App.redraw) root.App.redraw();
+    var sw = doc() && el('[data-sky]');   // the side bar is drawn again: keyboard focus stays on the new switch
+    if (sw && sw.focus && S.pressedByKey) sw.focus();
   }
 
   function switchHtml() {
@@ -337,18 +366,20 @@
     var stars = el('.sky-stars');
     if (stars) stars.style.backgroundImage = svgUrl(starfieldSvg());
     paint();
-    S.timers.push(root.setInterval(paint, TICK_MS), root.setInterval(function () { if (S.idea != null) poll(); }, EVENT_EVERY_MS));
+    if (S.on) startTimers();
     function press(e) {
       var n = e.target && e.target.closest ? e.target.closest('[data-sky]') : null;
       if (!n) return;
       e.preventDefault();
+      S.pressedByKey = e.type === 'keydown';
       setOn(!S.on);
+      S.pressedByKey = false;
     }
     doc().addEventListener('scroll', scheduleMark, true);
     root.addEventListener('resize', scheduleMark);
     root.addEventListener('hashchange', scheduleMark);
     var scr = el('.screen');
-    if (scr && root.MutationObserver) new root.MutationObserver(scheduleMark).observe(scr, { childList: true, subtree: true, characterData: true });
+    if (scr && root.MutationObserver) new root.MutationObserver(markBeforeFrame).observe(scr, { childList: true, subtree: true, characterData: true });
     doc().addEventListener('click', press);
     doc().addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') press(e); });
   }
@@ -356,7 +387,7 @@
   var Sky = {
     moonLayers: moonLayers, markNearMoon: markNearMoon, moonBandGradient: moonBandGradient, archHeight: archHeight, dawn: dawn, skyFor: skyFor,
     skyGradient: skyGradient, starfieldSvg: starfieldSvg, finishedParts: finishedParts, constellationSvg: constellationSvg,
-    layersHtml: layersHtml, switchHtml: switchHtml, mount: mount, update: update, shoot: shoot,
+    layersHtml: layersHtml, switchHtml: switchHtml, mount: mount, update: update, markBeforeFrame: markBeforeFrame, shoot: shoot,
     isOn: function () { return S.on; }, setOn: setOn,
     // a page with its own clock gives the time as milliseconds; the moon and the dawn then follow it, and repaint() draws them again
     setNow: function (fn) { S.now = fn; paint(); }, repaint: paint

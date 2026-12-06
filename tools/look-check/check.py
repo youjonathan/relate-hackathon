@@ -1,7 +1,7 @@
 """Checks that every piece of visible text in the app holds WCAG AA over the night sky, at several hours left.
 
 Run from the repo root:
-    /opt/miniconda3/bin/python tools/look-check/check.py [--hours 30,8,6,1] [--browser PATH] [--out DIR]
+    /opt/miniconda3/bin/python tools/look-check/check.py [--hours 30,8,6,1,0] [--browser PATH] [--out DIR]
 
 It plays the saved example (every record, like tools/screen-stills) into a new folder under $TMPDIR, serves the played
 copy with the page server (--person maya, ports from 8800 up) and opens Product, AI helpers, the Graph, Event and Product
@@ -161,7 +161,7 @@ def measure(browser, port, hours, name, hash_, sel, out, real):
 
 def main():
     ap = argparse.ArgumentParser(description="WCAG AA contrast of every piece of text over the night sky.")
-    ap.add_argument("--hours", default="30,8,6,1")
+    ap.add_argument("--hours", default="30,8,6,1,0")
     ap.add_argument("--browser")
     ap.add_argument("--out", help="a folder for the pictures and contrast.json")
     args = ap.parse_args()

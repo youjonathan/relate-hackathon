@@ -82,3 +82,56 @@ test('Bloom measures labels in the text face the page names, at weight 600', () 
   assert.equal(typeof Bloom.fontsChanged, 'function');
   Bloom.fontsChanged();
 });
+
+// ---- the page's own start, on a small stand-in for the page ----
+// A screen that redraws part of itself leaves new elements with no marks; they must be marked again before the next
+// frame is drawn (requestAnimationFrame), not on the 80 ms timer. And the polling runs only while the switch is on.
+function fakePage() {
+  const listeners = {}, frames = [], timers = [], cleared = [];
+  const classes = () => { const set = new Set(); return { add: (...c) => c.forEach((x) => set.add(x)), remove: (...c) => c.forEach((x) => set.delete(x)), contains: (c) => set.has(c), toggle: (c, on) => { on ? set.add(c) : set.delete(c); }, set }; };
+  const makeP = () => ({ classList: classes(), style: { setProperty() {}, removeProperty() {} }, closest: () => null, getBoundingClientRect: () => ({ left: 1120, top: 220, width: 40, height: 14 }) });
+  const screen = { offsetWidth: 1440, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440 }), kids: [makeP()] };
+  const html = { classList: classes(), style: { setProperty() {} } };
+  const document = {
+    documentElement: html,
+    querySelector: (sel) => (sel === '.screen' ? screen : null),
+    querySelectorAll: (sel) => (sel === '.near-moon' ? screen.kids.filter((p) => p.classList.contains('near-moon')) : []),
+    createTreeWalker: () => { let i = -1; return { nextNode: () => (++i < screen.kids.length ? { textContent: 'Not heard yet 3 s', parentElement: screen.kids[i] } : null) }; },
+    createRange: () => ({ selectNodeContents() {}, getClientRects: () => [{ left: 1120, right: 1160, top: 220, bottom: 234 }] }),
+    addEventListener: (t, f) => { listeners[t] = f; }
+  };
+  return { document, screen, frames, timers, cleared, makeP, listeners };
+}
+test('a redraw that drops the marks near the moon gets them back before the next frame, and polling follows the switch', () => {
+  const pg = fakePage();
+  let observe = null;
+  const saved = {};
+  const patch = {
+    document: pg.document, getComputedStyle: () => ({ color: 'rgb(160,163,172)', fontSize: '12px', fontWeight: '400' }),
+    MutationObserver: function (cb) { observe = cb; this.observe = () => {}; },
+    requestAnimationFrame: (f) => { pg.frames.push(f); return pg.frames.length; },
+    setInterval: (f, ms) => { pg.timers.push(ms); return pg.timers.length; }, clearInterval: (id) => pg.cleared.push(id),
+    setTimeout: () => 1, addEventListener() {}, App: { get: () => new Promise(() => {}) }
+  };
+  Object.keys(patch).forEach((k) => { saved[k] = Object.getOwnPropertyDescriptor(globalThis, k); Object.defineProperty(globalThis, k, { value: patch[k], configurable: true, writable: true }); });
+  try {
+    Sky.mount();
+    assert.deepEqual(pg.timers, [30000, 10000, 60000]);   // repaint, event, demo (once a minute)
+    Sky.markNearMoon();
+    assert.ok(pg.screen.kids[0].classList.contains('near-moon'), 'the word beside the moon is marked');
+    pg.screen.kids = [pg.makeP()];   // the screen redraws part of itself: new elements, no marks
+    assert.equal(pg.screen.kids[0].classList.contains('near-moon'), false);
+    observe([]);                      // the change watcher fires
+    assert.equal(pg.frames.length, 1, 'the marks are asked for before the next frame');
+    observe([]);
+    assert.equal(pg.frames.length, 1, 'any number of changes ask once');
+    pg.frames.shift()();
+    assert.ok(pg.screen.kids[0].classList.contains('near-moon'), 'marked again before the frame is drawn');
+    Sky.setOn(false);
+    assert.deepEqual(pg.cleared, [1, 2, 3]);   // all three timers stopped with the switch off
+    Sky.setOn(true);
+    assert.equal(pg.timers.length, 6);          // started again with the switch on
+  } finally {
+    Object.keys(patch).forEach((k) => { if (saved[k]) Object.defineProperty(globalThis, k, saved[k]); else delete globalThis[k]; });
+  }
+});

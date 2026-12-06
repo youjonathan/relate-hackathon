@@ -2,7 +2,7 @@
 .dm-wrap{flex:1;min-height:0;overflow-y:auto;display:flex;justify-content:center;padding:32px 24px 24px}
 .dm-col{width:100%;max-width:800px;min-width:0;display:flex;flex-direction:column;align-self:flex-start}
 .dm-col>*{flex:none}
-.dm-name{display:flex;align-items:center;gap:8px;font:800 20px/26px var(--font-heading);letter-spacing:-.012em}
+.dm-name{display:flex;align-items:center;gap:8px;font:var(--weight-heading) 20px/26px var(--font-heading);letter-spacing:-.012em}
 .dm-dl{margin-top:8px;font-size:15px;line-height:22px;color:var(--text);text-wrap:pretty}
 .dm-dl b{font-weight:700}
 .dm-sum{margin-top:6px;text-wrap:pretty}
