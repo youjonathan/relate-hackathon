@@ -323,11 +323,25 @@ def body(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict
 def ask(asked: str, facts_: list[dict], state, first=None, offers=None) -> dict:
     """The model's answer, not yet validated. Raises TalkError (one plain line) for no own key, or any
     failure of the call. Only the person's own key: the relay does not carry this call."""
+    return _call(lambda: assistant._anthropic_answer(body(asked, facts_, state, first, offers)))
+
+
+def ask_looking_back(asked: str, facts_: list[dict], state, first, offers, lookback):
+    """`(answer, facts, looked)` as `ask` gives the answer, but the model may look back through `lookback`
+    (`talklookback.Lookback`) first: `facts` are `facts_` with the looked-back lines added and `looked` the ids
+    of those lines. With nothing to look back through, it is one `ask` and `looked` is empty."""
+    if not lookback:
+        return ask(asked, facts_, state, first, offers), facts_, set()
+    from . import talklookback
+    return _call(lambda: talklookback.converse(asked, facts_, state, first, offers, lookback))
+
+
+def _call(make):
     key = assistant._key()
     if not key:
         raise TalkError(NO_KEY)
     try:
-        return assistant._anthropic_answer(body(asked, facts_, state, first, offers))
+        return make()
     except SuggestionError as e:
         line = str(e)
         if line == _REFUSED_BY_ASSISTANT:
@@ -377,7 +391,7 @@ def check_plan(raw, asked: str) -> dict:
     return out
 
 
-def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offers=None) -> dict:
+def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offers=None, looked=()) -> dict:
     """The checked answer, or TalkError with one plain line naming the first problem.
 
     `{"answered": bool, "sentences": [{"text", "facts": [ids]}], "change": dict or None, "plan": dict or None,
@@ -392,7 +406,10 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     part of the plan now and `laptop` a copy name the plan knows or "" (taken back), else it is dropped and
     the answer stands. `offers["agents"]` likewise lets an answer hold `message`, kept (as `"message":
     {"agent", "words"}`) only when `wants` is true, `agent` is one of those ids and `words` are 1 to
-    `MESSAGE_WORDS_MAX` characters with no control character but a newline."""
+    `MESSAGE_WORDS_MAX` characters with no control character but a newline. `looked` (the ids of lines looked
+    back for): something said in the chat is not the team's word, so an offer or message of an answer that
+    cites such a line is dropped and the answer stands; a change's quotes may be found in the looked-back lines
+    the answer cites as well as in the question."""
     first = state is None if first is None else first
     wish = "wants_plan" if first else "wants_change"
     want = {"answered", "sentences", wish} | ({"plan"} if first else {"change"} if state is not None else set())
@@ -436,6 +453,7 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
     if len(cited) > TALK["cited_max"]:
         raise _bad(f"it rests on more than {TALK['cited_max']} lines of the plan")
     change, plan, problem = None, None, ""
+    earlier = "\n".join(f["line"] for f in facts_ if f["id"] in looked and f["id"] in cited)
     if first:
         if raw["wants_plan"]:
             try:
@@ -447,15 +465,17 @@ def validate_answer(raw, facts_: list[dict], state, asked: str, first=None, offe
             problem = "There is no current version of the product, so no change can be drafted."
         else:
             try:
-                kept = assistant.validate(raw["change"], state, asked)
+                kept = assistant.validate(raw["change"], state, f"{asked}\n{earlier}" if earlier else asked)
                 if kept["fits"]:
                     change = kept
                 else:
                     problem = f"The words do not decide a change: {kept['why_not']}"
             except SuggestionError as e:
                 problem = f"The drafted change could not be used: {e}."
+    said_in_chat = bool(set(cited) & set(looked))
     return {"answered": True, "sentences": sentences, "change": change, "plan": plan,
-            "offer": _offer(raw.get("handout"), offers), "message": _message(raw.get("message"), offers),
+            "offer": None if said_in_chat else _offer(raw.get("handout"), offers),
+            "message": None if said_in_chat else _message(raw.get("message"), offers),
             "draft_problem": problem}
 
 

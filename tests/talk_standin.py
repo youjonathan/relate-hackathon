@@ -23,6 +23,13 @@ user message the talk box builds (its numbered facts `f<n>: line`, its product s
   words to that helper (the first letter capital);
 - anything else: `answered` false, no sentences, no change (and no plan).
 
+When the request lists the tool `look_back` and `look` (a list of tool inputs) is set, the stand-in plays a model
+that looks back: it answers each request with a `tool_use` of the next input until every one has been called
+(a call the program refused is still a call), then gives its answer. After a look-back, a looked-back line
+"<Name> said at <HH:MM>: “<words>”" (in a tool result that is not an error) is answered as a line the plan does
+not hold: one sentence citing it and, with a product state, a change that adds a part with those words, its
+reason "<Name> said at <HH:MM>: “<words>”". `reply` may be a function of the request body.
+
 When the request's schema has `handout`, every answer carries one (`wants` false, empty part and laptop unless
 a rule above offers one); when it has `message`, every answer carries one (`wants` false, empty agent and words
 unless a rule above offers one).
@@ -167,12 +174,38 @@ def rules(content: str, schema=None) -> dict:
     return out
 
 
+def earlier_line(body: dict, out: dict) -> dict:
+    """`out` changed to answer from the first looked-back line "<Name> said at <HH:MM>: “<words>”", when one came back."""
+    found = None
+    for m in body["messages"][1:]:
+        for b in m["content"] if isinstance(m["content"], list) else []:
+            if b.get("type") == "tool_result" and not b.get("is_error") and found is None:
+                for fid, line in re.findall(r"(?m)^(f\d+): (.*)$", str(b["content"])):
+                    q = re.fullmatch(r"(\w+) said at (\d\d:\d\d): “(.*)”", line)
+                    if q and found is None:
+                        found = (fid, *q.groups())
+    if found is None:
+        return out
+    fid, who, at, words = found
+    _, state, _ = read_request(body["messages"][0]["content"])
+    out.update(answered=True, sentences=[{"text": f"The plan does not say this, but {who} said at {at}: {words}.",
+                                          "facts": [fid]}], wants_change=state is not None)
+    if state is not None:
+        mains = [p for p in state["parts"] if p["under"] is None]
+        out["change"] = {"fits": True, "why_not": "", "sentence": f"Add: {words}"[:200],
+                         "reason": f"{who} said at {at}: “{words}”", "product": f'{state["product"]} {words}.',
+                         "parts": [{"part": p["id"], "keep": True, "drop_reason": "", "quote": ""} for p in mains],
+                         "new_parts": [{"title": "Message limit", "description": words, "quote": words}]}
+    return out
+
+
 class StandIn:
     """The stand-in on a free 127.0.0.1 port, in a thread."""
 
     def __init__(self, port: int = 0):
         self.mode = "ok"
         self.reply = None
+        self.look = []
         self.calls = 0
         self.seen = []
         outer = self
@@ -216,9 +249,28 @@ class StandIn:
             return 200, json.dumps(message('{"answered": tr', stop="max_tokens")).encode()
         if m == "garbage":
             return 200, b"<html>"
+        step = self.look_step(body)
+        if step is not None:
+            return 200, json.dumps(step).encode()
         schema = (body.get("output_config") or {}).get("format", {}).get("schema")
-        answer = self.reply if self.reply is not None else rules(content, schema)
+        if callable(self.reply):
+            answer = self.reply(body)
+        elif self.reply is not None:
+            answer = self.reply
+        else:
+            answer = earlier_line(body, rules(content, schema)) if self.look else rules(content, schema)
         return 200, json.dumps(message(json.dumps(answer))).encode()
+
+    def look_step(self, body):
+        """The next `tool_use` message when the request lists `look_back` and calls are left in `look`."""
+        if not self.look or "look_back" not in [t.get("name") for t in body.get("tools") or []]:
+            return None
+        used = sum(1 for m in body["messages"] if m["role"] == "assistant")
+        if used >= len(self.look):
+            return None
+        return {"id": "msg_talk_tool", "type": "message", "role": "assistant", "stop_reason": "tool_use",
+                "content": [{"type": "text", "text": "Looking back."},
+                            {"type": "tool_use", "id": f"toolu_{used}", "name": "look_back", "input": self.look[used]}]}
 
     def close(self):
         self.server.shutdown()

@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, handout, hooks, research, talk, talkrecords
+from . import assistant, client, handout, hooks, research, talk, talklookback, talkrecords
 from .appwrites import STOPPED, WriteError
 from .pagedata import PageDataError
 
@@ -238,6 +238,10 @@ class TalkWrites:
             ctx = talk.handout_context(self.data) if now else None
             facts = talk.facts(self.data, ready, ctx)
             state = talk.state_for(self.data)
+            # the team's shared turns in the graph, read here so the thread never touches the connection
+            lookback = talklookback.Lookback(talkrecords.read_turns(self.data, 10 ** 6)[0],
+                                             ctx["parts"] if ctx else {},
+                                             skip={f["item"] for f in facts if f["kind"] == "TalkTurn"})
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
         version = now[0]["id"] if now else ""
@@ -253,14 +257,14 @@ class TalkWrites:
             except OSError:
                 raise WriteError(500, "the turn could not be written to the talk folder") from None
             self._busy.add(rec["id"])
-        threading.Thread(target=self._answer, args=(rec, facts, state, version, ctx), daemon=True).start()
+        threading.Thread(target=self._answer, args=(rec, facts, state, version, ctx, lookback), daemon=True).start()
         return 202, {"ok": True, "id": rec["id"]}
 
-    def _answer(self, rec: dict, facts: list, state, version: str, ctx=None) -> None:
+    def _answer(self, rec: dict, facts: list, state, version: str, ctx=None, lookback=None) -> None:
         """The background work: ask, check, save a drafted change, record, save the end state."""
         try:
             try:
-                done = self._finish(rec, facts, state, version, ctx)
+                done = self._finish(rec, facts, state, version, ctx, lookback)
             except (talk.TalkError, talkrecords.TalkRecordError) as e:
                 done = {**rec, "status": "failed", "reason": str(e)}
             except Exception as e:  # never leave a turn "writing"; the message may not be safe
@@ -277,7 +281,7 @@ class TalkWrites:
             with self._lock:
                 self._busy.discard(rec["id"])
 
-    def _finish(self, rec: dict, facts: list, state, version: str, ctx=None) -> dict:
+    def _finish(self, rec: dict, facts: list, state, version: str, ctx=None, lookback=None) -> dict:
         asked = rec["asked"]
         first = version == ""   # no plan at all: the box may draft a first one
         offers = {}
@@ -286,8 +290,8 @@ class TalkWrites:
         if ctx and ctx["message_kinds"] and not first:
             offers.update(agents=sorted(ctx["agents"]))
         offers = offers or None
-        checked = talk.validate_answer(talk.ask(asked, facts, state, first, offers), facts, state, asked, first,
-                                       offers)
+        raw, facts, looked = talk.ask_looking_back(asked, facts, state, first, offers, lookback)
+        checked = talk.validate_answer(raw, facts, state, asked, first, offers, looked)
         turn = talk.to_turn(checked, facts, asked, rec["by"], version, rec["at"])
         by_id, order = {f["id"]: f for f in facts}, []
         for s in checked["sentences"]:
@@ -306,7 +310,8 @@ class TalkWrites:
             m = checked["message"]
             done["message_offer"] = {"agent": m["agent"], "name": ctx["agents"][m["agent"]]["name"], "words": m["words"]}
         if checked["change"] is not None or checked["plan"] is not None:
-            done["draft"] = self._save_draft(rec, state, version, checked["change"] or checked["plan"], first)
+            done["draft"] = self._save_draft(rec, state, version, checked["change"] or checked["plan"], first,
+                                           self._cited_earlier(checked, facts, looked, asked))
         parts = ctx["parts"] if ctx else {}
         mentioned = talk.mentions([asked, *(s["text"] for s in turn["sentences"])], parts)
         for_people = self._known_people(self._audience(rec, checked, done, ctx))
@@ -357,14 +362,23 @@ class TalkWrites:
             return list(names)
         return [n for i, n in ids.items() if found.get(i, ("",))[0] == "Person"]
 
-    def _save_draft(self, rec: dict, state, version: str, change: dict, first: bool) -> dict:
+    @staticmethod
+    def _cited_earlier(checked: dict, facts: list, looked: set, asked: str) -> str:
+        """The words a drafted change is saved with: the question, and the looked-back lines the answer cites
+        under "Said earlier in the chat", so that New change shows where an old turn's words come from."""
+        cited = [f["line"] for f in facts if f["id"] in looked
+                 and any(f["id"] in s["facts"] for s in checked["sentences"])]
+        return asked + ("\n\nSaid earlier in the chat:\n" + "\n".join(cited) if cited else "")
+
+    def _save_draft(self, rec: dict, state, version: str, change: dict, first: bool, pasted: str = "") -> dict:
         """The drafted change, or the drafted first plan (`first`, with no state and no version), as a Notes
-        suggestion file of kind `talk`: {"id", "status", "first"}. The file keeps the whole question."""
+        suggestion file of kind `talk`: {"id", "status", "first"}. The file keeps the whole question (`pasted`
+        adds the old lines the answer cites)."""
         now = datetime.now(timezone.utc)
         sid = f"suggestion-{now:%Y%m%d%H%M%S}-{secrets.token_hex(4)}"
         self.writes._save_suggestion({
             "id": sid, "created_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "person": rec["by"], "version": version,
-            "source": "key", "pasted": rec["asked"], "state": state, "status": "ready", "suggestion": change,
+            "source": "key", "pasted": pasted or rec["asked"], "state": state, "status": "ready", "suggestion": change,
             "kind": "talk", "turn": rec["id"], "first": first})
         return {"id": sid, "status": "ready", "first": first}
 
