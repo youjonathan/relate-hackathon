@@ -14,7 +14,7 @@ The pasted text itself is saved at `DIR/sources/<sha256>.txt`, the folder where 
 The note's id is `researchnote-<copy>-` and 16 hex characters worked out from who added it, its source (the fingerprint, else the address) and its title. The same helper saving the same source with the same title finds the same note again.
 
 ## How a note links to what it is about
-Each link from a note says a stance, and goes from the note to a scoring line, a part (Choice), a signed change (Version) or an idea:
+Each link from a note says a stance, and goes from the note to a scoring line, a part (Choice), a signed change (Version), an idea or an option (Option, one answer the team might give to an open question, `docs/questions.md`):
 
 - `SUPPORTS`: the note backs it.
 - `CONTRADICTS`: the note argues against it.
@@ -25,7 +25,7 @@ Each link from a note says a stance, and goes from the note to a scoring line, a
 ## The gatekeeper's rule for notes
 This is the build's choice, and Jonathan's to change. Helpers add notes and their `NOTED`, `SUPPORTS`, `CONTRADICTS`, `CONCERNS` and `REPLACES` links under their slips, with no person signing: a note is research, not a change of plan. A note never changes the plan. It becomes part of what the plan rests on only when a person's signed change cites it (next section). No slip line can grant `BASED_ON`, and notes are add-only, so no edit or remove lines are given.
 
-The slip lines are `research.SLIP_LINES`, in this order: `add ResearchNote (title, summary, address, sha256, read, at)`, `link Agent NOTED ResearchNote`, `link Person NOTED ResearchNote`, then `link ResearchNote SUPPORTS`, `CONTRADICTS` and `CONCERNS` to each of `ScoringLine`, `Choice`, `Version` and `Idea`, and `link ResearchNote REPLACES ResearchNote`. `may_note(kinds, slip)` says whether a copy's kinds and a helper's slip allow the command (`kinds_allow_notes`, `slip_allows_notes`).
+The slip lines are `research.SLIP_LINES`, in this order: `add ResearchNote (title, summary, address, sha256, read, at)`, `link Agent NOTED ResearchNote`, `link Person NOTED ResearchNote`, then `link ResearchNote SUPPORTS`, `CONTRADICTS` and `CONCERNS` to each of `ScoringLine`, `Choice`, `Version`, `Idea` and `Option`, and `link ResearchNote REPLACES ResearchNote`. `may_note(kinds, slip)` says whether a copy's kinds and a helper's slip allow the command (`kinds_allow_notes`, `slip_allows_notes`).
 
 ## The command
 ```

@@ -1,0 +1,357 @@
+"""What a helper hears about open questions (docs/hooks.md, "Open questions").
+
+`hooks.py` calls this module from a few places and holds none of its logic: `facts` reads the graph
+(in `view_on`, on any connection that `sorting.run` takes), and every other function builds words
+from those facts alone. Words are said only in `tell` and `stop` modes (the callers), only when the
+`questions` switch is on in the hook's own process (`switches.on`), and only about questions that
+exist: a graph with no Question gives no facts, so the text is what it was before questions.
+
+A hook run loads neither `pagedata` nor `sorting`, so this module imports neither; the queries here
+are plain Cypher that Relate's read-only server takes (each starts with MATCH).
+
+"Set aside" is read, never written: an option is set aside when its question has a Pick and the
+option is not the one picked. A person's signed sentence travels word for word; every title is
+quoted and cut the way a part's is (`hooks.quoted`)."""
+
+import shlex
+import sys
+from pathlib import Path
+
+from . import hooks, switches
+
+SWITCH = "questions"
+OPTIONS_SHOWN = 6  # the most options named for one question
+QUESTIONS_SHOWN = 6  # the most open questions named at a session's start
+NOTES_SHOWN = 5  # the most notes a pick's line names
+
+EXISTS = "MATCH (q:Question) RETURN q.id AS id LIMIT 1"
+ASKED = ("MATCH (v:Version)-[:ASKS]->(q:Question) WHERE v.id IN $ids "
+         "RETURN v.id AS version, q.id AS id, q.title AS title, q.at AS at ORDER BY at, id")
+OPTIONS_OF = ("MATCH (o:Option)-[:OPTION_OF]->(q:Question) WHERE q.id IN $ids "
+              "RETURN q.id AS question, o.id AS id, o.title AS title, o.at AS at ORDER BY at, id")
+PICKS_OF_VERSIONS = ("MATCH (v:Version)-[:PICKS]->(p:Pick)-[:PICK_OF]->(q:Question) WHERE v.id IN $ids "
+                     "RETURN p.id AS id, p.at AS at, p.rested AS rested, v.id AS version, v.sentence AS sentence, "
+                     "q.id AS question, q.title AS question_title ORDER BY at, id")
+PICKS_OF_QUESTIONS = ("MATCH (v:Version)-[:PICKS]->(p:Pick)-[:PICK_OF]->(q:Question) WHERE q.id IN $ids "
+                      "RETURN p.id AS id, p.at AS at, p.rested AS rested, v.id AS version, v.sentence AS sentence, "
+                      "q.id AS question, q.title AS question_title ORDER BY at, id")
+PICKED = ("MATCH (p:Pick)-[:PICKED]->(o:Option) WHERE p.id IN $ids "
+          "RETURN p.id AS pick, o.id AS option, o.title AS title")
+BECAME = ("MATCH (p:Pick)-[:BECAME]->(c:Choice) WHERE p.id IN $ids "
+          "RETURN p.id AS pick, c.id AS id, c.title AS title")
+RESTED = ("MATCH (p:Pick)-[:RESTED_ON]->(n:ResearchNote) WHERE p.id IN $ids "
+          "RETURN p.id AS pick, n.id AS id, n.title AS title ORDER BY id")
+SIGNERS = ("MATCH (v:Version)-[:SIGNED_BY]->(s:Person) WHERE v.id IN $ids "
+           "RETURN v.id AS version, s.name AS signer")
+AGENT_OPTIONS = ("MATCH (a:Agent {id: $a})-[:TOOK]->(w:Work)-[:SERVES]->(o:Option)-[:OPTION_OF]->(q:Question) "
+                 "RETURN w.id AS work, w.title AS work_title, o.id AS option, o.title AS option_title, "
+                 "q.id AS question, q.title AS question_title ORDER BY work")
+OPTION = ("MATCH (o:Option {id: $id})-[:OPTION_OF]->(q:Question) "
+          "RETURN o.title AS title, q.id AS question, q.title AS question_title")
+OPEN_QUESTIONS = ("MATCH (q:Question) WHERE NOT EXISTS { MATCH (:Pick)-[:PICK_OF]->(q) } "
+                  "RETURN q.id AS id, q.title AS title, q.at AS at ORDER BY at, id")
+
+
+def on() -> bool:
+    """Whether the `questions` switch is on in this process."""
+    return switches.on(SWITCH)
+
+
+def _run(conn, statement: str, params: dict | None = None) -> list[dict]:
+    """The rows of a statement on a Relate connection, or on a function(statement, params) -> rows
+    (what `sorting.run` does, without loading `sorting`)."""
+    if callable(conn):
+        return conn(statement, params or {})
+    return [r.data() for r in conn.execute(statement, params or {}).fetchall()]
+
+
+# ---- reading the graph ----------------------------------------------------------------------
+
+def _options_of(conn, question_ids) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {q: [] for q in question_ids}
+    if question_ids:
+        for r in _run(conn, OPTIONS_OF, {"ids": sorted(question_ids)}):
+            out[r["question"]].append({"id": r["id"], "title": r["title"]})
+    return out
+
+
+def _picks(conn, statement: str, ids: list[str]) -> list[dict]:
+    """Each pick the statement finds, with its option, the part it became, the notes it rests on and
+    who made it (the signer of its version)."""
+    if not ids:
+        return []
+    picks = {r["id"]: {**r, "option": None, "option_title": None, "part": None, "part_title": None,
+                       "notes": [], "signer": None} for r in _run(conn, statement, {"ids": sorted(ids)})}
+    if not picks:
+        return []
+    keys = {"ids": sorted(picks)}
+    for r in _run(conn, PICKED, keys):
+        picks[r["pick"]].update(option=r["option"], option_title=r["title"])
+    for r in _run(conn, BECAME, keys):
+        picks[r["pick"]].update(part=r["id"], part_title=r["title"])
+    for r in _run(conn, RESTED, keys):
+        picks[r["pick"]]["notes"].append({"id": r["id"], "title": r["title"]})
+    signers = {r["version"]: r["signer"] for r in _run(conn, SIGNERS, {"ids": sorted({p["version"] for p in picks.values()})})}
+    for p in picks.values():
+        p["signer"] = signers.get(p["version"])
+    return sorted(picks.values(), key=lambda p: (p["at"] or "", p["id"]))
+
+
+def _newest(picks: list[dict]) -> dict | None:
+    """The pick that decides a question: the newest by time, then id."""
+    return max(picks, key=lambda p: (p["at"] or "", p["id"])) if picks else None
+
+
+def _state(option_id: str, deciding: dict | None) -> str:
+    if deciding is None:
+        return "open"
+    return "picked" if deciding["option"] == option_id else "set aside"
+
+
+def _mine(row: dict, pick: dict | None) -> dict:
+    """One of this Agent's Works on an option, against a pick (None: the question is open)."""
+    out = {"work": row["work"], "work_title": row["work_title"], "option": row["option"],
+           "option_title": row["option_title"], "question": row["question"],
+           "question_title": row["question_title"], "state": _state(row["option"], pick),
+           "by": None, "at": None, "version": None, "sentence": None, "part": None, "part_title": None,
+           "picked_title": None}
+    if pick is not None:
+        out.update(by=pick["signer"], at=pick["at"], version=pick["version"], sentence=pick["sentence"],
+                   part=pick["part"], part_title=pick["part_title"], picked_title=pick["option_title"])
+    return out
+
+
+def facts(conn, agent_id: str, version_ids) -> dict:
+    """What a view needs to tell about questions, or `{}` when the copy has no Question item (one
+    cheap query first). `versions` gives, for each current version id, `asks` (the questions it
+    asks, each with its options), `picks` (the picks it makes: question, option, the part it became,
+    `rested`, the notes, the options set aside) and `mine` (this Agent's Works on an option of a
+    question it picks); `options` is this Agent's Works on options, each with its state and, once
+    picked, the pick's signer, time, version and sentence; `open_questions` is each question with no
+    pick and its options. Never writes."""
+    if not _run(conn, EXISTS):
+        return {}
+    ids = sorted(version_ids)
+    mine_rows = _run(conn, AGENT_OPTIONS, {"a": agent_id})
+    asked = _run(conn, ASKED, {"ids": ids}) if ids else []
+    made = _picks(conn, PICKS_OF_VERSIONS, ids)
+    wanted = {r["question"] for r in mine_rows} | {r["id"] for r in asked} | {p["question"] for p in made}
+    options = _options_of(conn, wanted)
+    versions = {v: {"asks": [], "picks": [], "mine": []} for v in ids}
+    for r in asked:
+        versions[r["version"]]["asks"].append({"id": r["id"], "title": r["title"], "options": options[r["id"]]})
+    for p in made:
+        versions[p["version"]]["picks"].append({
+            "question": p["question"], "question_title": p["question_title"], "option": p["option"],
+            "option_title": p["option_title"], "part": p["part"], "part_title": p["part_title"],
+            "rested": p["rested"], "notes": [n["title"] for n in p["notes"]],
+            "set_aside": [o for o in options[p["question"]] if o["id"] != p["option"]]})
+        versions[p["version"]]["mine"] += [_mine(r, p) for r in mine_rows if r["question"] == p["question"]]
+    by_question: dict[str, list[dict]] = {}
+    for p in _picks(conn, PICKS_OF_QUESTIONS, sorted({r["question"] for r in mine_rows})):
+        by_question.setdefault(p["question"], []).append(p)
+    rows = _run(conn, OPEN_QUESTIONS)
+    shown = _options_of(conn, [r["id"] for r in rows])
+    return {"versions": versions,
+            "options": [_mine(r, _newest(by_question.get(r["question"], []))) for r in mine_rows],
+            "open_questions": [{"id": r["id"], "title": r["title"], "options": shown[r["id"]]} for r in rows]}
+
+
+def option_info(conn, option_id: str) -> dict:
+    """What `claim --option` and the gatekeeper's `option` operation need: whether an Option has this
+    id, its question, and its state (`open`, `picked` or `set aside`) with, once picked, the signer's
+    name and the part it became. Never writes."""
+    rows = _run(conn, OPTION, {"id": option_id})
+    if not rows:
+        return {"found": False, "question": None, "question_title": None, "state": None, "part": None,
+                "part_title": None, "option_title": None, "by": None}
+    r = rows[0]
+    pick = _newest(_picks(conn, PICKS_OF_QUESTIONS, [r["question"]]))
+    return {"found": True, "question": r["question"], "question_title": r["question_title"],
+            "option_title": r["title"], "state": _state(option_id, pick),
+            "part": pick["part"] if pick and pick["option"] == option_id else None,
+            "part_title": pick["part_title"] if pick and pick["option"] == option_id else None,
+            "by": pick["signer"] if pick else None}
+
+
+def read_option(copy_dir, option_id: str) -> dict:
+    """`option_info` through Relate's read-only server (a running `up` that predates the operation)."""
+    from .pagedata import ReadOnlyConnection
+    conn = ReadOnlyConnection(Path(copy_dir) / "graph")
+    try:
+        return option_info(conn, option_id)
+    finally:
+        conn.close()
+
+
+# ---- the words ------------------------------------------------------------------------------
+
+def claim_option_command(copy_dir, session: str = "SESSION_ID") -> str:
+    """The command that takes a task on an option, with the copy and the session filled in."""
+    src = Path(__file__).resolve().parents[1]
+    return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {hooks.MODULE} claim "
+            f"--copy {shlex.quote(str(copy_dir))} --session {shlex.quote(session)} "
+            "--option OPTION_ID \"task title\"")
+
+
+def _option_names(options: list[dict]) -> str:
+    names = [f"{hooks.quoted(o['title'])} ({hooks.plain(o['id'], 64)})" for o in options[:OPTIONS_SHOWN]]
+    more = f" and {len(options) - OPTIONS_SHOWN} more" if len(options) > OPTIONS_SHOWN else ""
+    return ", ".join(names) + more
+
+
+def _titles(options: list[dict], key: str = "title") -> str:
+    names = [hooks.quoted(o[key]) for o in options[:OPTIONS_SHOWN]]
+    more = f" and {len(options) - OPTIONS_SHOWN} more" if len(options) > OPTIONS_SHOWN else ""
+    return ", ".join(names) + more
+
+
+def _command_sentence(copy_dir, session: str) -> str:
+    return ("Work for one option is kept on its own branch, and its task is recorded with this command: "
+            + claim_option_command(copy_dir, session))
+
+
+def asks_lines(asks: list[dict], copy_dir=None, session: str = "SESSION_ID") -> list[str]:
+    """One line for each question a version asks, then (when the command can be given) the line that
+    names the command. (It never says "is recorded by running:", the words the stand-in helper reads a
+    say-back command after.)"""
+    lines = [f"This change asks a question that is not settled: {hooks.quoted(a['title'])} "
+             f"({hooks.plain(a['id'], 64)}). Its options: {_option_names(a['options'])}." for a in asks]
+    if lines and copy_dir is not None:
+        lines.append(_command_sentence(copy_dir, session))
+    return lines
+
+
+def picks_lines(picks: list[dict], signer: str) -> list[str]:
+    """One line for each question a version settles: who picked what, the part it joins the plan as,
+    what is set aside and kept, and what the pick rests on."""
+    lines = []
+    for p in picks:
+        part = (f", which joins the plan as the part {hooks.quoted(p['part_title'])} ({hooks.plain(p['part'], 64)})"
+                if p.get("part") else "")
+        line = (f"This change settles the question {hooks.quoted(p['question_title'])}: {signer} picked "
+                f"{hooks.quoted(p['option_title'])}{part}.")
+        if p["set_aside"]:
+            line += f" Set aside and kept: {_titles(p['set_aside'])}."
+        notes = p["notes"]
+        if p["rested"] == "evidence" and notes:
+            names = ", ".join(hooks.quoted(n) for n in notes[:NOTES_SHOWN])
+            more = f" and {len(notes) - NOTES_SHOWN} more" if len(notes) > NOTES_SHOWN else ""
+            line += f" The pick rests on: {names}{more}."
+        else:
+            line += " The pick was the team's best call: nothing clear came back."
+        lines.append(line)
+    return lines
+
+
+def _when(by, at) -> str:
+    who = hooks.person_name(by)
+    local = hooks.local_time(at)
+    return f"{who} at {local}" if local else who
+
+
+def set_aside_sentence(m: dict) -> str:
+    """The first sentence for a helper whose option was set aside. It ends with "Stop." on its own,
+    so the stand-in helper and people read it the same way."""
+    return (f"Your option {hooks.quoted(m['option_title'])} was set aside by {_when(m['by'], m['at'])}, "
+            f"who picked {hooks.quoted(m['picked_title'])}. Leave your files and your branch as they are. Stop.")
+
+
+def picked_sentence(m: dict) -> str:
+    part = (f"It joins the plan as the part {hooks.quoted(m['part_title'])} ({hooks.plain(m['part'], 64)})."
+            if m.get("part") else "It joins the plan.")
+    return f"Your option {hooks.quoted(m['option_title'])} was picked by {_when(m['by'], m['at'])}. {part} Carry on."
+
+
+def version_lines(entry: dict, copy_dir=None, session: str = "SESSION_ID") -> tuple[list[str], list[str]]:
+    """What a version adds to what a helper hears: `(lead, extra)`. `lead` is the first sentence for
+    each of this helper's options the version picks or sets aside; `extra` is the asks and picks lines
+    that go after what the change drops. Both are empty when the switch is off or the version has no
+    question in it. `copy_dir` None leaves out the command."""
+    if not (entry.get("asks") or entry.get("picks") or entry.get("mine")) or not on():
+        return [], []
+    lead = [set_aside_sentence(m) if m["state"] == "set aside" else picked_sentence(m)
+            for m in entry.get("mine", []) if m["state"] != "open"]
+    lead = list(dict.fromkeys(lead))
+    extra = asks_lines(entry.get("asks", []), copy_dir, session) + picks_lines(
+        entry.get("picks", []), hooks.person_name(entry["signer"]))
+    return lead, extra
+
+
+def task_line(work: dict, options: list | None) -> str | None:
+    """The session-start line for a current task on an option, or None (the switch is off, or the
+    option is not in the view): the question is open, or the option was picked or set aside."""
+    if not on():
+        return None
+    m = next((o for o in options or [] if o["work"] == work.get("id")), None)
+    if m is None:
+        return None
+    head = (f"This session's current task is {hooks.quoted(work.get('title'))}, serving the option "
+            f"{hooks.quoted(m['option_title'])} of the question {hooks.quoted(m['question_title'])}")
+    if m["state"] == "picked":
+        part = f" as the part {hooks.quoted(m['part_title'])} ({hooks.plain(m['part'], 64)})" if m.get("part") else ""
+        return f"{head}, which was picked and joined the plan{part}."
+    if m["state"] == "set aside":
+        return (f"{head}, which was set aside by {hooks.person_name(m['by'])}; its files and its branch stay "
+                "as they are.")
+    return f"{head}, which is not settled; its work stays on its own branch."
+
+
+def open_questions_line(open_questions: list | None, copy_dir, session: str = "SESSION_ID") -> str | None:
+    """The session-start line naming every question that is not settled, or None."""
+    if not open_questions or not on():
+        return None
+    shown = [f"{hooks.quoted(q['title'])} ({hooks.plain(q['id'], 64)}) with options {_option_names(q['options'])}"
+             for q in open_questions[:QUESTIONS_SHOWN]]
+    more = (f" (and {len(open_questions) - QUESTIONS_SHOWN} more)" if len(open_questions) > QUESTIONS_SHOWN else "")
+    line = f"Open questions, not settled ({len(open_questions)}): {'; '.join(shown)}{more}."
+    return f"{line} {_command_sentence(copy_dir, session)}" if copy_dir is not None else line
+
+
+# ---- stopping a helper whose option was set aside ---------------------------------------------
+
+def set_aside(view: dict | None) -> dict | None:
+    """The option (one of the helper's Works) that makes `stop` mode refuse every tool call: any Work
+    that serves a set-aside option, whatever task came after it. None when the switch is off."""
+    if not view or not on():
+        return None
+    return next((o for o in view.get("options") or [] if o["state"] == "set aside"), None)
+
+
+def deny_reason(m: dict | None) -> str | None:
+    """The refusal for a set-aside option: it starts with the set-aside sentence and holds the
+    signer's sentence word for word."""
+    if m is None:
+        return None
+    signer = hooks.person_name(m["by"])
+    return (f"{set_aside_sentence(m)} The pick was made by {_when(m['by'], m['at'])}. "
+            f"Sentence from {signer}, word for word: \"{hooks.sentence_text(m['sentence'])}\"")
+
+
+# ---- `claim --option` -------------------------------------------------------------------------
+
+def check_option(gate, copy_dir, option_id: str, session: str) -> None:
+    """Ask the running gatekeeper (`option`), else Relate's read-only server when it answers
+    "unknown op", whether a task may be recorded on this option; raise `hooks.HooksError` with the
+    plain reason when not, so nothing is recorded."""
+    answer = gate.call({"op": "option", "id": option_id})
+    if answer is not None and not answer.get("ok") and hooks.UNKNOWN_OP in str(answer.get("error")):
+        hooks.restart_note()
+        info = read_option(copy_dir, option_id)
+    elif answer is not None and not answer.get("ok"):
+        raise hooks.HooksError(f"the gatekeeper could not look for the option: {answer.get('error')}")
+    elif answer is None:
+        return  # the gatekeeper went down: the task is noted, as a task on a part is
+    else:
+        info = answer
+    if not info.get("found"):
+        raise hooks.HooksError(f"no option has the id {option_id}; the task was not recorded")
+    if info.get("state") == "set aside":
+        raise hooks.HooksError(f"this option was set aside by {hooks.person_name(info.get('by'))}; no task was recorded")
+    if info.get("state") == "picked":
+        part = info.get("part")
+        if part:
+            raise hooks.HooksError(
+                f"this option was picked and joined the plan as the part {hooks.quoted(info.get('part_title'))} "
+                f"({part}); record a task for that part with: {hooks.claim_command(copy_dir, session).replace('PART_ID', part)}")
+        raise hooks.HooksError("this option was picked and joined the plan; no task was recorded on it")
