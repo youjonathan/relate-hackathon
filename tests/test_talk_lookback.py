@@ -2,7 +2,7 @@
 
 The search is tested on turns made in the test; the request loop against the stand-in for Anthropic (a made-up
 key, no real call), which plays the model including its `look_back` calls; and the whole path on a real `up` with
-a page server in this process (ports from 8790 up, never 8770)."""
+a page server in this process (a port the system gives, never 8770)."""
 
 import json
 

@@ -1,7 +1,7 @@
 """The "one thing at a time" routes (src/gatekeeper/talknextwrites.py, wired in pageserver.py): `GET /api/talk/next` and
 `POST /api/talk/next/dismiss`. Switched off they answer like an unknown address; switched on they answer from an open
 question made the way the open questions tests make one (through the gatekeeper, then read by a real page server in
-this process on ports from 8790 up, never 8770), with the suggestion from a stand-in for Anthropic and a made-up key.
+this process on a port the system gives (never 8770)), with the suggestion from a stand-in for Anthropic and a made-up key.
 
 The routes only read the graph and write the person's own file under `DIR/talk/next/`; nothing here needs `up`."""
 

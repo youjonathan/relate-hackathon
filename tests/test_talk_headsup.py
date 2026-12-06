@@ -1,7 +1,7 @@
 """The talk box's heads-up when two parts touch (src/gatekeeper/talkheadsup.py): the program finds, from the record,
 two works on different parts, taken by different agents, that changed the same file, and records fixed words to each
 agent that is this laptop's and one line in the team's conversation. Real running `up` copies, two laptops, the
-page server's background check in this process on ports from 8790 up (never 8770); nothing here calls a model.
+page server's background check in this process on a port the system gives (never 8770); nothing here calls a model.
 
 Passkeys are software passkeys, so these tests show the checks work, not that a real passkey protects anyone."""
 

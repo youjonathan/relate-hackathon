@@ -29,8 +29,9 @@ def saved(status="ready", **over):
     return d
 
 
-def plan(sug=None, steps=(), first=True, lists=None, **extra):
+def plan(sug=None, steps=(), first=True, lists=None, talk=True, **extra):
     a = answers(first=first)
+    a["/api/switches"] = {"talk": talk}
     if sug is not None:
         a[URL] = sug
     spec = {"hash": ROUTE, "answers": a, "steps": list(steps), "posts": REFUSE}
@@ -155,3 +156,11 @@ def test_no_word_signed_is_on_it(tmp_path):
         for first in (True, False):
             s = run(plan(sug, first=first), tmp_path)["screen"]
             assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(s).replace("Google sign-in", ""), re.I), text(s)   # "Google sign-in" is a part's name in the made-up plan
+
+
+def test_with_the_talk_switch_off_mid_draft_the_draft_request_carries_no_talk_turn(tmp_path):
+    for switches in ({"talk": False}, {"$fail": True}):   # switched off in the file, and the switch request failing
+        spec = plan(saved(), [click("review")])
+        spec["answers"]["/api/switches"] = switches
+        body = drafts_posts(run(spec, tmp_path))[0]["body"]
+        assert "talk_turn" not in body and body["idea_title"] == "Shift Match"

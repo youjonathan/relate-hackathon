@@ -3,7 +3,7 @@ unknown address; switched on they answer a question from the plan through a stan
 this process, a made-up key, no real call), keep the turn on this laptop, draft a change as a suggestion,
 record the turn through a real `up` and show it on a second copy after both sync.
 
-Page servers run in this process on ports from 8790 up, never 8770."""
+Page servers run in this process on a port the system gives (never 8770)."""
 
 import http.client
 import json

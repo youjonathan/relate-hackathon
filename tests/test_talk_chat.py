@@ -2,7 +2,7 @@
 each button's reply doing its action, the unread counts and the read route, the item "Who takes <part>?", and the
 switch off.
 
-Page servers run in this process on ports from 8790 up, never 8770; the model is the stand-in on 127.0.0.1."""
+Page servers run in this process on a port the system gives (never 8770); the model is the stand-in on 127.0.0.1."""
 
 import json
 import shutil
