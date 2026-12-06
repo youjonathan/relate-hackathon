@@ -248,7 +248,9 @@ def _lines(state: dict) -> list[str]:
 
 def cli(argv: list[str]) -> int:
     """`questions show` (read-only): prints the questions as plain lines, or as JSON; returns the exit code."""
-    from .cli import CliError, _open_read_only
+    import importlib
+    cli_mod = importlib.import_module(".cli", __package__)  # by name: the gatekeeper's own modules reach this one and must not import `cli` (and so GitHub's code)
+    CliError, _open_read_only = cli_mod.CliError, cli_mod._open_read_only
     from .copy import Copy, CopyError
     args = list(argv)
     idea, as_json, show_query, folder = None, False, False, None

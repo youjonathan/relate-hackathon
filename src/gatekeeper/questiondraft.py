@@ -225,7 +225,8 @@ def page_draft(writes, body: dict) -> tuple[int, dict]:
 
 def _parser(sub: str):
     import argparse
-    from .cli import CliError
+    import importlib
+    CliError = importlib.import_module(".cli", __package__).CliError  # by name, as in questionstate.cli
 
     class Parser(argparse.ArgumentParser):
         def error(self, message):
@@ -256,7 +257,9 @@ def _parser(sub: str):
 
 def cli(sub: str, argv: list[str]) -> int:
     """`questions ask|offer|pick`: writes the unsigned draft and prints it; returns the exit code."""
-    from .cli import CliError, HELPER_NAME
+    import importlib
+    CliError = importlib.import_module(".cli", __package__).CliError  # by name, as in questionstate.cli
+    from .slips import HELPER_NAME
     from .copy import Copy, CopyError
     try:
         args = _parser(sub).parse_args(argv)

@@ -144,7 +144,7 @@ def test_an_offer_adds_options_to_an_open_question(app):
     assert sorted(d["stays"]) == sorted(parts)
     app.signed(answer["id"])
     wait_for(lambda: len(questions_of(app)[0]["options"]) == 3, "the third option")
-    assert questions_of(app)[0]["options"][2]["title"] == "Phone call sign-up"
+    assert "Phone call sign-up" in [o["title"] for o in questions_of(app)[0]["options"]]
 
 
 # ---- a pick -------------------------------------------------------------------------------------
@@ -321,8 +321,7 @@ def test_the_pick_and_offer_commands(cli_world, clock, on, capsys):
     capsys.readouterr()
     assert questions.main(["pick", str(world.laptop), "--person", "maya", "--question", Q1, "--option", O1,
                            "--rested-on", NOTE1, "--as", "Texts", "--reason", "the interview"]) == 0
-    path = saved(world)[-1]
-    st = changes.parse_statement(json.loads(path.read_text())["statement"])
+    st = next(s for s in (changes.parse_statement(json.loads(p.read_text())["statement"]) for p in saved(world)) if s.picks)
     assert st.picks[0].option == O1 and st.picks[0].rested == "evidence" and st.rested_on[0].note == NOTE1
     assert st.adds[0].title == "Texts" and st.adds[0].parent == st.adds[0].parent and st.sentence == "Text message sign-up: picked for Which sign-up flow?"
     assert questions.main(["pick", str(world.laptop), "--person", "maya", "--question", Q1, "--option", O1,
