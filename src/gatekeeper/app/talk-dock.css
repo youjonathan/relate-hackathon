@@ -1,5 +1,5 @@
 /* The Talk dock (talk-dock.js, the switch `talk`): the chat down the right side of the main card, under the top bar,
-   and wide on #/talk. Every colour is look.css's. Amber (--attn) is used once here: the unread dot. */
+   and wide on #/talk. Every colour is look.css's. Amber is used once here: the unread dot. */
 .td{position:absolute;z-index:4;top:44px;right:0;bottom:0;width:420px;display:flex;flex-direction:column;min-height:0;
   background:var(--panel);border-left:1px solid var(--line)}
 body.td-open .scr{margin-right:420px}
