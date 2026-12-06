@@ -680,7 +680,6 @@ def test_the_stored_token_is_replaced_in_a_parts_done_when_items(page, kitchen, 
     token = "sk-ant-oat01-MADEUPMADEUPMADEUP"
     monkeypatch.setattr(safety, "stored_token", lambda: token)
     donewhen.save_draft(kitchen.home, {"id": CHOICE_MATCH, "title": "Shift tables"}, [f"it prints {token}", "it passes"])
-    page.server.agents_state.cache.clear()
     code, answer = page.get("/api/agents")
     assert code == 200
     part = next(p for p in answer["plan"]["parts"] if p["id"] == CHOICE_MATCH)
