@@ -261,7 +261,7 @@ def _same_thing_items(entries) -> list[dict]:
     return out
 
 
-def build(research: dict, answers_of, state: dict, person: str | None = None, questions: dict | None = None,
+def build(research: dict, answers_of, state: dict, person: str | None = None, *, questions: dict | None = None,
           same_kind=None) -> dict:
     """`GET /api/queue`: see docs/page-data.md. `research` is `PageData.research`'s answer, `answers_of` the event
     screen's answer for an idea (or None), `state` the person's kept answers (`read_state`), `questions` the answer of

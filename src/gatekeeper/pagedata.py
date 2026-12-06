@@ -491,7 +491,7 @@ class PageData:
         if alreadybuilt.switched_on():
             same_kind = self._read(lambda: builtstate.same_kind(self.conn))
         return queuestate.build(self.research(person), answers_of, queuestate.read_state(self.root, person), person,
-                                self._questions_for_queue(), same_kind)
+                                questions=self._questions_for_queue(), same_kind=same_kind)
 
     def _questions_for_queue(self) -> dict | None:
         """The questions read the queue's question items are made from; None with the `questions` switch off."""
