@@ -33,9 +33,11 @@ def _git(folder: Path, *args: str, identity: bool = False) -> subprocess.Complet
     pre = ()
     verbs = [a for a in args if not a.startswith("-") and "=" not in a][:1]
     if identity or (verbs and verbs[0] in COMMITTING):
-        missing = [key for key in FALLBACK_IDENTITY if not subprocess.run(
-            safety.git_args("-C", str(folder), "config", key), capture_output=True, text=True,
-            env=env).stdout.strip()]
+        # git's own `EMAIL` is a fallback below `user.email`, but a `-c user.email=` would beat it: so a
+        # non-empty `EMAIL` counts as an email being set (`GIT_AUTHOR_*` and `GIT_COMMITTER_*` already beat `-c`)
+        missing = [key for key in FALLBACK_IDENTITY if not (key == "user.email" and env.get("EMAIL", "").strip())
+                   and not subprocess.run(safety.git_args("-C", str(folder), "config", key), capture_output=True,
+                                          text=True, env=env).stdout.strip()]
         pre = tuple(part for key in missing for part in ("-c", f"{key}={FALLBACK_IDENTITY[key]}"))
     return subprocess.run(["git", *safety.GIT_SAFE, *pre, "-C", str(folder), *args], capture_output=True,
                           text=True, env=env)
@@ -227,9 +229,9 @@ def _refused(reason: str, question: str, why: str) -> dict:
 
 def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path) -> dict:
     """Merges `branch` with --no-ff --no-commit, runs `test_cmd` (through the shell, in its own process
-    group, with the time limit, under macOS's `sandbox-exec` when this Mac has it; output to `log_path`),
-    commits only if it passes, else aborts. The test command gets a temporary folder of its own (`tmp` beside
-    its log) and an environment with no `PYTHONSAFEPATH` and no `PYTHONPATH`; if it moves HEAD or the branch,
+    group, with the time limit, under macOS's `sandbox-exec` when this computer has it; output to `log_path`),
+    commits only if it passes, else aborts. The test command gets a temporary folder of its own (a short one
+    under the system's temporary folder, removed after it ends) and an environment with no `PYTHONSAFEPATH` and no `PYTHONPATH`; if it moves HEAD or the branch,
     or changes what the index holds (`git write-tree` before and after), nothing merges. With no test command nothing merges. The integration branch is
     as it was whenever nothing merges.
 
@@ -273,7 +275,7 @@ def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, tim
     staged = _tree_id(tree)
     argv = safety.sandboxed_command(str(test_cmd), tree, temp=temp)
     unboxed = {} if argv else {"tests_sandboxed": False}
-    note = "" if argv else " (the test command ran without sandbox-exec, which this Mac does not have)"
+    note = "" if argv else " (the test command ran without sandbox-exec, which this computer does not have)"
     try:
         log_start = Path(log_path).stat().st_size
     except OSError:

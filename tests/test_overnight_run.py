@@ -769,6 +769,11 @@ def test_a_run_that_changed_no_ref_makes_no_ref_card(kitchen):
     assert not [c for c in cards.load(kitchen.run()) if "moved during the night" in c["question"]]
 
 
+needs_boot_time = pytest.mark.skipif(runner.power.boot_time() is None,
+                                     reason="this machine's boot time cannot be read (no `sysctl kern.boottime`, no `/proc/stat`)")
+
+
+@needs_boot_time
 def test_a_process_a_helper_left_in_its_group_is_stopped_when_it_ends(kitchen, tmp_path):
     pid_file = tmp_path / "child.pid"
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)), env={"STANDIN_CHILD_FILE": str(pid_file)})
@@ -819,6 +824,7 @@ def a_night_with_a_helper(kitchen, pid):
     return night, record
 
 
+@needs_boot_time
 def test_a_group_whose_members_do_not_name_the_helpers_folder_is_left_alone(kitchen, tmp_path):
     other = fake_group(tmp_path, "not-the-helpers-folder")
     try:
@@ -842,6 +848,7 @@ def test_a_group_whose_members_do_not_name_the_helpers_folder_is_left_alone(kitc
             other.wait()
 
 
+@needs_boot_time
 def test_a_group_is_left_alone_when_the_laptop_restarted_since_the_run_started(kitchen, tmp_path):
     proc = fake_group(tmp_path, str(kitchen.home))
     try:

@@ -565,7 +565,7 @@ class Night:
         if leader and STAMP not in leader:
             return
         before, now = self.data.get("boot_at_start"), power.boot_time()
-        if not isinstance(before, (int, float)) or now is None or abs(now - before) > 2:
+        if not isinstance(before, (int, float)) or now is None or abs(now - before) > power.BOOT_TOLERANCE:
             log(self.run, f"helper {n:02d}: process group {pid} was left running: the laptop restarted since the "
                           "run started (or the boot time is unknown), so it may not be this helper's")
             return

@@ -24,6 +24,8 @@ LID_LINE = "Closing the lid puts a Mac to sleep whatever caffeinate does."
 CAFFEINATE = "/usr/bin/caffeinate"
 GAP_SECONDS = 90
 SLEPT_MARGIN = 60  # wall-clock time the monotonic clock did not count, at least this much
+BOOT_TOLERANCE = 5  # seconds: two readings of the boot time this far apart or less are the same boot (Linux's `btime` moves a little when the clock is adjusted; a restart takes far longer)
+PROC_STAT = "/proc/stat"
 PMSET_SECONDS = 20
 PMSET_WORDS = (" Sleep ", " Wake ", " DarkWake ")
 
@@ -45,6 +47,15 @@ def _batt_text() -> str | None:
 
 def _boot_text() -> str | None:
     return _command_output(["sysctl", "-n", "kern.boottime"])
+
+
+def _proc_stat_text() -> str | None:
+    """The text of `/proc/stat` (Linux), None where it cannot be read."""
+    try:
+        with open(PROC_STAT, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return None
 
 
 def _pmset_log_lines() -> Iterator[str]:
@@ -114,16 +125,24 @@ def start_caffeinate(pid: int) -> int | None:
 # ---- heartbeat ----------------------------------------------------------------------------
 
 def boot_time() -> float | None:
-    """The boot time (`kern.boottime`) as seconds since the epoch, None when unknown."""
+    """The boot time as seconds since the epoch: macOS's `kern.boottime`, else Linux's `btime` line in
+    `/proc/stat`. None when neither can be read."""
     text = _boot_text()
-    if not text:
-        return None
-    try:
-        sec = text.split("sec =", 1)[1].split(",", 1)[0]
-        usec = text.split("usec =", 1)[1].split("}", 1)[0]
-        return int(sec.strip()) + int(usec.strip()) / 1_000_000
-    except (IndexError, ValueError):
-        return None
+    if text:
+        try:
+            sec = text.split("sec =", 1)[1].split(",", 1)[0]
+            usec = text.split("usec =", 1)[1].split("}", 1)[0]
+            return int(sec.strip()) + int(usec.strip()) / 1_000_000
+        except (IndexError, ValueError):
+            pass
+    for line in (_proc_stat_text() or "").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "btime":
+            try:
+                return float(int(parts[1]))
+            except ValueError:
+                return None
+    return None
 
 
 def heartbeat(run: RunPaths) -> None:
@@ -159,7 +178,7 @@ def _stamp(when: datetime) -> str:
 
 
 def _gap_kind(a: dict, b: dict, wall: float) -> str:
-    if a["boot"] is not None and b["boot"] is not None and abs(a["boot"] - b["boot"]) > 1:
+    if a["boot"] is not None and b["boot"] is not None and abs(a["boot"] - b["boot"]) > BOOT_TOLERANCE:
         return "restarted"
     if a["mono"] is not None and b["mono"] is not None:
         mono = b["mono"] - a["mono"]
