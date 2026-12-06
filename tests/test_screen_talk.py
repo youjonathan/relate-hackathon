@@ -364,3 +364,96 @@ def test_no_word_signed_is_on_the_first_plan_words():
     t = turn(version="", drafted="Shift Match", draft={"id": FIRST, "status": "ready", "first": True})
     s = go(talk(t, has_plan=False))["screen"]
     assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(s), re.I), text(s)
+
+
+# ---- handing a part to a laptop ----
+OFFER = {"part": "choice-maya-calendar", "laptop": "priya", "line": "Hand “Calendar view” to priya's laptop."}
+HID = "handout-maya-0123456789abcdef"
+HAND_PATH = "/api/talk/" + TID + "/handout"
+HANDOUTS = [{"part": "choice-maya-calendar", "name": "Calendar view", "laptop": "priya", "by": "maya", "why": "Asked for in Talk", "at": "2026-11-28T11:06:00Z"},
+            {"part": "choice-maya-search", "name": "Search", "laptop": "", "by": "", "why": "", "at": "2026-11-28T11:07:00Z"},
+            {"part": "choice-maya-login", "name": "Login", "laptop": "theo", "by": "", "why": "open", "at": "2026-11-28T11:08:00Z"}]
+
+
+def offered(**over):
+    return turn(offer=dict(OFFER), handout=None, **over)
+
+
+def test_an_unused_offer_shows_its_line_and_a_button_on_the_asking_laptop():
+    s = go(talk(offered()))["screen"]
+    assert "Hand “Calendar view” to priya&#39;s laptop." in s
+    assert s.count('data-tk="handout"') == 1 and 'data-turn="' + TID + '"' in s and "Hand it over" in text(s)
+    assert "Handed over." not in text(s)
+
+
+def test_a_turn_on_another_laptop_never_shows_a_button():
+    s = go(talk(offered(mine=False, by="priya")))["screen"]
+    assert 'data-tk="handout"' not in s and "Hand it over" not in text(s)
+
+
+def test_a_turn_with_no_offer_or_an_older_server_draws_nothing_new():
+    s = go(talk(turn()))["screen"]
+    assert 'data-tk="handout"' not in s and "Handed over." not in text(s) and "Who has which part" not in text(s)
+
+
+def test_pressing_the_button_posts_an_empty_body_waits_then_shows_handed_over_with_the_line():
+    before = talk(offered())
+    after = talk(turn(offer=dict(OFFER), handout={"id": HID, "part": OFFER["part"], "laptop": "priya"}))
+    answers = {"/api/talk": [before, after], HAND_PATH: {"ok": True, "handout": HID}}
+    out = go(None, extra=answers, steps=[click("handout", turn=TID)])
+    assert posts(out) == [(HAND_PATH, {})]
+    t = text(out["screen"])
+    assert "Handed over." in t and "Hand “Calendar view” to priya&#39;s laptop." in out["screen"]
+    assert 'data-tk="handout"' not in out["screen"]
+
+
+def test_the_button_shows_a_waiting_state_while_the_post_is_out(tmp_path):
+    stub = tmp_path / "screen-hand-stub.js"
+    stub.write_text("App.post = function () { return new Promise(function () {}); };", encoding="utf-8")
+    out = go(talk(offered()), steps=[click("handout", turn=TID), click("handout", turn=TID)], files=[stub])
+    s = out["screen"]
+    assert "Handing it over…" in text(s) and 'class="btn sm off" data-tk="handout"' in s
+
+
+def hand_refused(tmp_path, status, body):
+    stub = tmp_path / "screen-hand-refused.js"
+    stub.write_text("App.post = function () { return Promise.resolve(" + json.dumps({"status": status, "body": body}) + "); };", encoding="utf-8")
+    return go(talk(offered()), steps=[click("handout", turn=TID)], files=[stub])["screen"]
+
+
+def test_a_503_shows_the_reason_and_keeps_the_button_a_409_shows_it_and_removes_it(tmp_path):
+    s = hand_refused(tmp_path, 503, {"ok": False, "reason": "The gatekeeper is not running."})
+    assert "The gatekeeper is not running." in text(s) and 'data-tk="handout"' in s and "Handing it over…" not in text(s)
+    s = hand_refused(tmp_path, 409, {"ok": False, "reason": "That was already handed over."})
+    assert "That was already handed over." in text(s) and 'data-tk="handout"' not in s
+    assert "Hand “Calendar view” to priya&#39;s laptop." in s
+
+
+def test_who_has_which_part_lists_each_part_with_its_laptop_taken_back_and_who_asked():
+    side = go(talk(turn(), handouts=HANDOUTS))["screen"].split('<aside class="tk-side">')[1]
+    t = re.sub(r" ([:)])", r"\1", text(side).replace("( ", "("))   # tags leave a space beside a colon and a bracket
+    assert t.index("What it answers from") < t.index("Who has which part") < t.index("It never makes a change")
+    assert "Calendar view: priya's laptop (Maya asked)" in t
+    assert "Search: taken back" in t and "Search: taken back (" not in t
+    assert "Login: theo's laptop" in t and "Login: theo's laptop (" not in t
+
+
+def test_the_list_is_left_out_when_empty_or_missing():
+    for extra in ({}, {"handouts": []}):
+        assert "Who has which part" not in text(go(talk(turn(), **extra))["screen"])
+
+
+def test_the_list_is_replaced_by_what_a_sentence_rests_on_when_one_is_pressed():
+    out = go(talk(turn(), handouts=HANDOUTS), steps=[click("sentence", turn=TID, i="0")])
+    side = text(out["steps"][0]["screen"].split('<aside class="tk-side">')[1])
+    assert "What this rests on" in side and "Who has which part" not in side
+
+
+def test_every_handout_text_is_escaped_and_no_word_signed_is_in_the_new_words(tmp_path):
+    bad = [dict(HANDOUTS[0], name="<b>x</b>", laptop="<i>y</i>", by="<u>z</u>")]
+    s = go(talk(offered(), handouts=bad))["screen"]
+    assert "<b>x" not in s and "<i>y" not in s and "&lt;b&gt;x" in s
+    done = talk(turn(offer=dict(OFFER), handout={"id": HID, "part": OFFER["part"], "laptop": "priya"}), handouts=HANDOUTS)
+    for a in (talk(offered(), handouts=HANDOUTS), done, {"/x": hand_refused(tmp_path, 503, {})}.get("/x")):
+        scr = go(a)["screen"] if isinstance(a, dict) else a
+        assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(scr), re.I)
