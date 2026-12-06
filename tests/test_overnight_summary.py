@@ -2,6 +2,7 @@
 the Decided read are stood in for, the demo snapshot is read from a real temporary copy."""
 import json
 import os
+import shlex
 import time
 from argparse import Namespace
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from gatekeeper import decided
-from gatekeeper.overnight import cards, layout, merge, power, procs, summary
+from gatekeeper.overnight import cards, donewhen, layout, merge, power, procs, runner, summary
 from gatekeeper.overnight.layout import Kit, RunPaths
 from test_demo_state import scene, world, clock, S1, S2, S3, S4, REPORTS  # noqa: F401  (fixtures)
 from test_demo_state import sign_v2, v2_text
@@ -262,7 +263,7 @@ def test_decided_lines_are_grouped_by_part_with_the_undo_line_and_the_note_once(
     assert [i["chose"] for i in s["decided"]["other"]] == ["Picked tabs"]
     text = summary.as_text(s)
     assert text.count("Overturning one line is not built yet; undo the part instead.") == 1
-    assert "To undo the part: git revert -m 1 deadbee" in text
+    assert text.count("To undo it: git revert -m 1 deadbee") == 1 and "To undo the part" not in text
     assert "dashboard (3 files)" in text and "Used SQLite (why: simpler)" in text
 
 
@@ -454,10 +455,11 @@ def test_a_drafted_list_gets_one_card_until_it_is_accepted(tmp_path, stand_ins):
     donewhen.save_draft(home, PART_A, ["it loads", "it saves"])
     s = summary.build(run)
     assert len(s["cards"]) == 1
-    assert s["cards"][0]["question"] == ("Helper 1 drafted a 'done when' list for Sign-in; "
-                                         "accept it with: all-nighter done-when p-a --accept")
+    accept = (f"{shlex.quote(str(runner.SCRIPT))} done-when p-a --accept "
+              f"--project {tmp_path / 'proj'} --home {home}")
+    assert s["cards"][0]["question"] == f"Helper 1 drafted a 'done when' list for Sign-in; accept it with: {accept}"
     text = summary.as_text(s)
-    assert "Helper 1 drafted a 'done when' list for Sign-in; accept it with: all-nighter done-when p-a --accept" in text
+    assert f"accept it with: {accept}" in text and "accept it with: all-nighter" not in text
     assert "  1. it loads" in text and "  2. it saves" in text
     donewhen.accept(home, "p-a")
     assert summary.build(run)["cards"] == []
@@ -534,3 +536,132 @@ def test_a_gap_shows_one_line_from_the_macs_own_log(tmp_path, stand_ins):
     text = summary.as_text(summary.build(run))
     assert f"  The Mac's own log says it went to sleep at {hhmm(10, 14)}." in text
     assert text.count("own log") == 1
+
+
+# ---- the usage line, the not-merged words, the closing line, the wording ------------------------------
+
+REAL_FIVE = ('{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796538000,"rateLimitType":'
+             '"five_hour","unifiedWindows":{"five_hour":{"utilization":0.88,"resetsAt":1796538000,"status":"allowed"}}}}')
+WEEK_91 = ('{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":'
+           '{"five_hour":{"utilization":0.88,"resetsAt":1796538000,"status":"allowed"},'
+           '"seven_day":{"utilization":0.91,"resetsAt":1796900000,"status":"allowed_warning"}}}}')
+
+
+def with_cap(run, cap):
+    data = layout.read_json(run.run_json)
+    data["settings"]["cap"] = cap
+    layout.write_json(run.run_json, data)
+
+
+def test_the_usage_line_says_helper_hours_for_an_hours_cap_and_the_five_hour_window(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL, stream=[("2026-12-05T09:30:00.000Z", REAL_FIVE)], started_at=START, ended_at="2026-12-05T08:30:00Z")
+    s = summary.build(run)
+    assert s["usage"]["text"].startswith("Usage: the cap was 6h of helper time. The helpers used 2.5 helper-hours.")
+    assert "Claude's 5-hour window read 88% at " + hhmm(9, 30) in s["usage"]["text"]
+    text = summary.as_text(s)
+    assert text.index("Usage: the cap") < text.index("Waiting for you")
+
+
+def test_the_usage_line_for_a_percent_cap_gives_the_week_or_says_none_came(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    with_cap(run, {"kind": "percent", "value": 90})
+    add_helper(run, 1, CAL, stream=[("2026-12-05T09:30:00.000Z", REAL_FIVE)])
+    assert ("Claude did not report its week, so the percent cap had no reading."
+            in summary.build(run)["usage"]["text"])
+    run2 = make_run(tmp_path / "two")
+    with_cap(run2, {"kind": "percent", "value": 90})
+    add_helper(run2, 1, CAL, stream=[("2026-12-05T09:30:00.000Z", WEEK_91)])
+    line = summary.build(run2)["usage"]["text"]
+    assert line.startswith(f"Usage: the cap was 90% of Claude's week. Claude's week read 91% at {hhmm(9, 30)}.")
+    assert "5-hour window read 88%" in line
+
+
+def test_each_end_reason_gets_its_own_true_not_merged_words(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    ends = ["needs-person", "error", "max-turns", "stopped", "cap", "claim-missing", None]
+    for n, end in enumerate(ends, 1):
+        add_helper(run, n, {"id": f"p{n}", "title": f"Part {n}"}, end=end, wip_commit="abc" if end == "needs-person" else None)
+    s = summary.build(run)
+    why = [h["not_merged_reason"] for h in s["helpers"]]
+    assert why[0] == 'the helper stopped to ask you something (see "Waiting for you" above), so no merge was tried'
+    assert why[1] == "the helper ended with an error, so no merge was tried"
+    assert why[2] == "the helper ran out of turns before it finished, so no merge was tried"
+    assert why[3] == "the helper was stopped before it finished, so no merge was tried"
+    assert why[4] == "the helper was stopped at the usage cap before it finished, so no merge was tried"
+    assert why[5] == "the helper did not take its part and was stopped, so no merge was tried"
+    assert why[6] == "no record says how the helper ended, so no merge was tried"
+    assert not any("did not finish" in w for w in why)
+    text = summary.as_text(s)
+    first = s["helpers"][0]
+    assert first["take_it"] == (f"Its work is committed on its branch. If you want it, run `git merge {first['branch']}` in "
+                                f"{tmp_path / 'proj'}, or press Merge on the Agents screen (that needs the run's test command).")
+    assert f"`git merge overnight/{RUN_ID}/p1`" in text and text.count("press Merge on the Agents screen") == 1
+
+
+def test_a_merged_helper_says_its_tests_passed_and_a_folder_left_on_disk_is_named(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL)
+    add_helper(run, 2, REM, end="needs-person")
+    (run.worktrees / "p-rem").mkdir(parents=True)
+    layout.append_jsonl(run.merges, {"n": 1, "branch": f"overnight/{RUN_ID}/p-cal", "merged": True, "commit": "deadbee",
+                                     "tests_passed": True, "reason": "the tests passed", "at": STOP})
+    s = summary.build(run)
+    assert s["helpers"][0]["tests_passed"] is True and s["helpers"][0]["folder"] is None
+    assert s["helpers"][1]["folder"] == str(run.worktrees / "p-rem")
+    text = summary.as_text(s)
+    assert "Merged (commit deadbee); its tests passed." in text
+    assert f"Its folder: {run.worktrees / 'p-rem'}" in text and text.count("Its folder:") == 1
+
+
+def test_the_closing_line_says_what_it_brings_in_and_lists_the_parts_left_out(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, CAL)
+    add_helper(run, 2, REM, end="needs-person")
+    layout.append_jsonl(run.merges, {"n": 1, "branch": f"overnight/{RUN_ID}/p-cal", "merged": True, "commit": "deadbee",
+                                     "tests_passed": True, "reason": "", "at": STOP})
+    s = summary.build(run)
+    assert s["bring_in"]["brings"] == ["Calendar view"]
+    assert s["bring_in"]["left_out"] == [{"part": REM, "branch": f"overnight/{RUN_ID}/p-rem"}]
+    tail = summary.as_text(s).split("To bring the work in")[1]
+    assert 'That brings in: "Calendar view".' in tail
+    assert f'- "Reminder texts": overnight/{RUN_ID}/p-rem' in tail
+
+
+def test_a_draft_card_marks_an_item_no_helper_can_meet_and_a_merged_part_says_it_only_affects_later_runs(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    add_helper(run, 1, PART_A, drafted_done_when=True)
+    layout.append_jsonl(run.merges, {"n": 1, "branch": f"overnight/{RUN_ID}/{PART_A['id']}", "merged": True,
+                                     "commit": "deadbee", "tests_passed": True, "reason": "", "at": STOP})
+    donewhen.save_draft(tmp_path / "home", PART_A, ["it loads", "The branch is pushed to the remote."])
+    s = summary.build(run)
+    assert s["cards"][0]["refused"] == {2: "pushing is a person's act"}
+    text = summary.as_text(s)
+    assert "  2. The branch is pushed to the remote. (a helper can never do this: pushing is a person's act)" in text
+    assert "  1. it loads\n" in text
+    assert "This part is already merged tonight, so accepting the list only affects later runs." in text
+
+
+def test_when_cards_wait_the_ending_sentence_says_so_and_a_quiet_night_does_not(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    assert "wait for you below" not in summary.as_text(summary.build(run))
+    stand_ins["cards"] = [{"id": "c1", "part": CAL, "question": "Pick one?", "items": []}]
+    text = summary.as_text(summary.build(run))
+    assert f"It stopped at the stop time you set ({hhmm(16)}). Some things wait for you below." in text
+
+
+def test_last_heard_from_is_cut_at_a_word_with_an_ellipsis(tmp_path, stand_ins):
+    run = make_run(tmp_path)
+    words = " ".join(f"word{i:02d}" for i in range(40))
+    add_helper(run, 1, CAL, stream=[("2026-12-05T09:30:00.000Z", assistant(words))])
+    cut = summary.build(run)["helpers"][0]["stopped_at"]["text"]
+    assert cut.endswith("…") and len(cut) <= 100
+    assert cut[:-1].split()[-1] in words.split() and words.startswith(cut[:-1])
+
+
+def test_the_no_demo_note_names_the_idea_and_says_steps_are_not_set_yet():
+    note = summary._demo_note("idea idea-x-91 has no demo: no demo steps have been signed for it", {"idea-x-91": "Greeter"})
+    assert note == 'The idea "Greeter" has no demo steps set for it yet.'
+    assert summary._demo_note("idea idea-x-91 has no demo: no demo steps have been signed for it", {}) == \
+        'The idea "idea-x-91" has no demo steps set for it yet.'
+    assert summary._demo_note("there is no idea q in this copy", {}) == "there is no idea q in this copy"

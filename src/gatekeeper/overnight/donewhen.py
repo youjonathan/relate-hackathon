@@ -26,6 +26,8 @@ _REPORT = re.compile(r"^(\d+)\s*:\s*(PASS|FAIL)\b\s*(?:[-–—:]\s*)?(.*)$", re
 _DRAFT = re.compile(r"^DONE-WHEN\s+DRAFT\s*:\s*(.*)$", re.IGNORECASE)
 _MARK = re.compile(r"^DONE-WHEN\s+", re.IGNORECASE)
 _LEAD = " \t-*>`#"
+_SIGN_IN = re.compile(r"\bsign(?:s|ed|ing)?[ -]?in\b|\blog(?:s|ged|ging)?[ -]?in\b", re.IGNORECASE)
+SIGN_IN_WHY = "signing in is a person's act"
 
 
 # ---- storage -------------------------------------------------------------------------------
@@ -63,12 +65,55 @@ def _part_of(part) -> dict:
     return {"id": str(part), "title": str(part)}
 
 
+def _refused_words() -> list[tuple[re.Pattern, str]]:
+    """(pattern, why) for each call the run refuses every helper, from the run's own deny list
+    (`claude.DENIED`): the verbs its reasons use (pushing, deploying, publishing, sending) and each denied
+    command written in backticks. Signing in is the line the helper's prompt gives."""
+    from . import claude
+    out, seen = [], set()
+    for rule, why in claude.DENIED:
+        for stem in re.findall(r"\b([a-z]{3,}?)ing\b", why):
+            if stem in seen or stem not in ("push", "deploy", "publish", "send"):
+                continue
+            seen.add(stem)
+            out.append((re.compile(rf"\b{stem}(?:s|ed|ing|es)?\b", re.IGNORECASE), why))
+        command = re.match(r"Bash\((.+?):\*\)$", rule)
+        if command and command.group(1) not in seen:
+            seen.add(command.group(1))
+            out.append((re.compile(r"`\s*" + re.escape(command.group(1)) + r"\b"), why))
+    out.append((_SIGN_IN, SIGN_IN_WHY))
+    return out
+
+
+def refused_why(item: str) -> str | None:
+    """Why no helper can ever meet this item, in the run's own words, or None when it names no call the run
+    refuses (push, deploy, publish, send, sign in, or a command in the deny list)."""
+    for pattern, why in _refused_words():
+        if pattern.search(str(item or "")):
+            return why
+    return None
+
+
+def refused_items(data: dict | None) -> dict[int, str]:
+    """{k: why} (k from 1) for the items of a list that no helper can meet: the marks saved with the list,
+    else read fresh from the items."""
+    if not data:
+        return {}
+    saved = data.get("refused")
+    if isinstance(saved, dict):
+        return {int(k): str(v) for k, v in saved.items() if str(k).isdigit()}
+    found = {k: refused_why(item) for k, item in enumerate(data.get("items") or [], 1)}
+    return {k: why for k, why in found.items() if why}
+
+
 def _write(home, part, items, status: str, by: str) -> dict | None:
     items = clean_items(items)
     if not items:
         return None
     part = _part_of(part)
     data = {"part": part, "items": items, "status": status, "by": by, "at": utc_now()}
+    if status == "draft":
+        data["refused"] = {str(k): why for k, why in refused_items({"items": items}).items()}
     write_json(path_of(home, part["id"]), data)
     return data
 
@@ -110,7 +155,7 @@ def accepted_items(home, part_id: str) -> list[str]:
 
 def _lines(text: str):
     for raw in str(text or "").splitlines():
-        line = raw.strip(_LEAD)
+        line = raw.lstrip(_LEAD).rstrip()  # leading marks only: an item may end in a backtick or a star
         if _MARK.match(line):
             yield line
 
@@ -199,7 +244,11 @@ def cmd_done_when(args) -> int:
         if old.get("status") == "accepted":
             print(f"The list for {part['title']} is already accepted.")
             return 0
-        _show(part, accept(kit.home, part["id"]))
+        data = accept(kit.home, part["id"])
+        _show(part, data)
+        for k, why in sorted(refused_items(data).items()):
+            print(f"Warning: item {k} names a call no helper can make ({why}), so a helper can never finish "
+                  f"this part while it stays; write the list again with --add if you want the part to be able to finish.")
         return 0
     _show(part, load(kit.home, part["id"]))
     return 0

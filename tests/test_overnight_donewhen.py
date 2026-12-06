@@ -106,6 +106,33 @@ def test_verdict_all_pass_a_fail_and_a_missing_line():
     assert donewhen.verdict([], {})["all_passed"] is False
 
 
+# The real draft lines of a real run (a helper's last message).
+REAL_DRAFT = ("DONE-WHEN DRAFT: `pantry/greeting.py` defines `greet(name)` returning `'Hello, <name>!'`\n"
+              "DONE-WHEN DRAFT: `tests/test_greeting.py` has a unittest covering `greet`\n"
+              "DONE-WHEN DRAFT: `python3 -m unittest` passes")
+
+
+def test_a_draft_item_keeps_its_closing_backtick():
+    assert donewhen.draft_lines(REAL_DRAFT) == [
+        "`pantry/greeting.py` defines `greet(name)` returning `'Hello, <name>!'`",
+        "`tests/test_greeting.py` has a unittest covering `greet`",
+        "`python3 -m unittest` passes"]
+    # leading marks still go; so do trailing spaces
+    assert donewhen.draft_lines("  - `DONE-WHEN DRAFT: it loads`  ") == ["it loads`"]
+    assert donewhen.report_lines("DONE-WHEN 1: PASS - ran `x`", 1) == {1: {"passed": True, "proof": "ran `x`"}}
+
+
+def test_an_item_that_names_a_refused_call_is_marked_when_the_draft_is_saved(tmp_path):
+    items = ["`farewell(\"Ada\")` returns `\"Goodbye, Ada!\"`.", "The branch is pushed to the remote.",
+             "The site is deployed", "The package is published to npm", "It sends an email", "The user signs in",
+             "It runs `gh pr create`", "the tests pass"]
+    data = donewhen.save_draft(tmp_path, PART, items)
+    assert sorted(data["refused"]) == ["2", "3", "4", "5", "6", "7"]
+    assert data["refused"]["2"] == "pushing is a person's act"
+    assert donewhen.refused_items(donewhen.load(tmp_path, PART["id"]))[3] == "deploying is a person's act"
+    assert donewhen.refused_why("the tests pass") is None and donewhen.refused_why("it opens the page") is None
+
+
 # ---- the subcommand ----------------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -155,6 +182,17 @@ def test_add_show_and_accept(where, capsys):
     assert donewhen.accepted_items(home, PART["id"]) == ["drafted item"]
     assert overnight_main(["done-when", PART["id"], "--accept", *args]) == 0
     assert "already accepted" in say(capsys)
+
+
+def test_accepting_a_draft_with_an_item_no_helper_can_meet_warns_once_per_item_and_still_accepts(where, capsys):
+    args, home = where
+    donewhen.save_draft(home, PART, ["it loads", "The branch is pushed to the remote.", "The site is deployed"])
+    assert overnight_main(["done-when", PART["id"], "--accept", *args]) == 0
+    text = say(capsys)
+    warnings = [line for line in text.splitlines() if line.startswith("Warning:")]
+    assert len(warnings) == 2 and "item 2" in warnings[0] and "pushing is a person's act" in warnings[0]
+    assert "item 3" in warnings[1]
+    assert len(donewhen.accepted_items(home, PART["id"])) == 3
 
 
 def test_an_unknown_part_and_bad_use_are_one_line_errors(where, capsys):

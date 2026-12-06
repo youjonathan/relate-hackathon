@@ -3,15 +3,17 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
 from gatekeeper import decided
-from . import cards, donewhen, layout, merge, power, procs
+from . import cards, donewhen, layout, merge, power, procs, usage
 from .layout import Kit, RunPaths
 
 OVERTURN_NOTE = "Overturning one line is not built yet; undo the part instead."
 NO_KINDS_LINE = ("This copy cannot record Decided lines until it takes the newer kinds (start offers it).")
+WAITING_NOTE = "Some things wait for you below."
 NO_DEMO_STEPS = "This copy has no demo steps, so there is no demo check."
 CUT = 100
 
@@ -27,6 +29,17 @@ HELPER_ENDS = {
     "dropped": "was stopped because its part left the plan",
     "claim-missing": "did not take its part, so it was stopped",
     "checklist-failed": "finished, but not every 'done when' item passed",
+}
+# Why no merge was tried, for each way a helper ended that is not "finished" (its own true words).
+NO_MERGE_WHY = {
+    "needs-person": "the helper stopped to ask you something (see \"Waiting for you\" above), so no merge was tried",
+    "error": "the helper ended with an error, so no merge was tried",
+    "max-turns": "the helper ran out of turns before it finished, so no merge was tried",
+    "stopped": "the helper was stopped before it finished, so no merge was tried",
+    "cap": "the helper was stopped at the usage cap before it finished, so no merge was tried",
+    "stop-time": "the helper was stopped at the stop time before it finished, so no merge was tried",
+    "dropped": "the helper was stopped because its part left the plan, so no merge was tried",
+    "claim-missing": "the helper did not take its part and was stopped, so no merge was tried",
 }
 PROOF_CUT = 160
 NEVER_CAME_UP = "it never came up"
@@ -81,7 +94,12 @@ def _span(seconds) -> str:
 
 def _cut(text: str, limit: int = CUT) -> str:
     text = " ".join(str(text).split())
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+    if len(text) <= limit:
+        return text
+    head = text[:limit - 1]
+    if text[limit - 1] != " " and " " in head:  # cut at a word boundary, not inside a word
+        head = head[:head.rindex(" ")]
+    return head.rstrip(" ,;:-") + "…"
 
 
 def _norm(text) -> str:
@@ -131,6 +149,44 @@ def _step_why(step: dict) -> str:
     return ""
 
 
+_NO_DEMO = re.compile(r"^idea (\S+) has no demo: no demo steps have been signed for it$")
+
+
+def _demo_note(message: str, names: dict) -> str:
+    """The demo state's error in plain words; an idea with no demo is named by its title when it is known."""
+    found = _NO_DEMO.match(str(message))
+    if not found:
+        return str(message)
+    return f"The idea \"{names.get(found.group(1)) or found.group(1)}\" has no demo steps set for it yet."
+
+
+def _idea_names(reader) -> dict:
+    from gatekeeper import demostate
+    try:
+        return {i["id"]: i["title"] for i in reader(demostate.IDEAS)}
+    except Exception:
+        return {}
+
+
+def _saved_note(kit: Kit, note: str) -> str:
+    """A note saved in demo-end.json, in plain words; the idea's title is read from the copy."""
+    if not _NO_DEMO.match(str(note)):
+        return str(note)
+    from gatekeeper import demostate
+    from gatekeeper.copy import Copy
+    names = {}
+    try:
+        import relate
+        conn = relate.connect(str(Copy.open(kit.copy).graph_dir), read_only=True)
+        try:
+            names = _idea_names(demostate.Reader(conn))
+        finally:
+            conn.close()
+    except Exception:
+        pass
+    return _demo_note(note, names)
+
+
 def demo_snapshot(kit: Kit, idea: str | None) -> dict:
     """The demo check, read-only: the steps and their state. Never runs a demo step."""
     from gatekeeper import demostate
@@ -142,8 +198,12 @@ def demo_snapshot(kit: Kit, idea: str | None) -> dict:
         import relate
         conn = relate.connect(str(copy.graph_dir), read_only=True)
         try:
-            state = demostate.demo_state(demostate.Reader(conn), copy.changes_path, idea=idea,
-                                         now=demostate.utcnow(), project=kit.project)
+            reader = demostate.Reader(conn)
+            try:
+                state = demostate.demo_state(reader, copy.changes_path, idea=idea,
+                                             now=demostate.utcnow(), project=kit.project)
+            except demostate.DemoStateError as error:
+                return {"steps": [], "note": _demo_note(str(error), _idea_names(reader))}
         finally:
             conn.close()
     except demostate.DemoStateError as error:
@@ -166,7 +226,7 @@ def _demo_part(run: RunPaths, run_json: dict) -> dict:
             end = {"steps": [], "note": "The demo check could not be read."}
         fresh = True
     out = {"start_saved": start is not None, "end_saved": not fresh, "changed": [], "run_again": [],
-           "steps": end.get("steps", []), "note": end.get("note", "")}
+           "steps": end.get("steps", []), "note": _saved_note(_kit_of(run_json), end.get("note", ""))}
     before = {s["id"]: s for s in (start or {}).get("steps", [])}
     for step in end.get("steps", []):
         old = before.get(step["id"])
@@ -241,9 +301,19 @@ def _checklist(found) -> dict | None:
     return {"all_passed": bool(found.get("all_passed")), "items": items}
 
 
+def _accept_command(run_json: dict, part_id) -> str:
+    """The command that accepts a drafted list, written in full the way the start lines write theirs: the
+    script's full path, then `--project` and `--home`."""
+    from . import runner
+    where = "".join(f" --{flag} {shlex.quote(str(run_json[flag]))}"
+                    for flag in ("project", "home") if run_json.get(flag))
+    return f"{shlex.quote(str(runner.SCRIPT))} done-when {shlex.quote(str(part_id))} --accept{where}"
+
+
 def _draft_cards(run_json: dict, helpers: list[dict], records: list[dict]) -> list[dict]:
     """A card for each part whose helper drafted a 'done when' list that no person has accepted yet; one
-    card per part."""
+    card per part. An item no helper can ever meet carries its reason in `refused` ({k: why}); a part
+    already merged tonight says that accepting the list only affects later runs."""
     out, seen = [], set()
     home = Path(run_json.get("home") or ".")
     for record in records:
@@ -255,14 +325,19 @@ def _draft_cards(run_json: dict, helpers: list[dict], records: list[dict]) -> li
             continue
         seen.add(part.get("id"))
         name = part.get("title") or part.get("id")
+        merged = any(h["merged"] for h in helpers if h["part"].get("id") == part.get("id"))
         out.append({"id": f"done-when-{part.get('id')}", "part": part, "n": record.get("n"),
                     "question": f"Helper {record.get('n')} drafted a 'done when' list for {name}; "
-                                f"accept it with: all-nighter done-when {part.get('id')} --accept",
-                    "items": list(data.get("items") or []), "source": "done-when-draft"})
+                                f"accept it with: {_accept_command(run_json, part.get('id'))}",
+                    "items": list(data.get("items") or []), "source": "done-when-draft",
+                    "refused": donewhen.refused_items(data),
+                    "note": ("This part is already merged tonight, so accepting the list only affects later runs."
+                             if merged else None)})
     return out
 
 
-def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: str, test_cmd) -> dict:
+def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: str, test_cmd,
+                  project="your project") -> dict:
     n = record.get("n")
     branch = record.get("branch")
     tried = [m for m in merges if m.get("branch") == branch]
@@ -280,15 +355,20 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
     elif record.get("end_reason") == "checklist-failed":
         reason = "not every 'done when' item passed, so no merge was tried"
     elif record.get("end_reason") != "finished":
-        reason = "the helper did not finish, so no merge was tried"
+        ended = record.get("end_reason")
+        reason = NO_MERGE_WHY.get(ended) or (
+            "no record says how the helper ended, so no merge was tried" if ended is None
+            else f"the helper ended ({ended}), so no merge was tried")
     else:
         reason = "no merge was tried"
+    tests_passed = bool(last.get("tests_passed")) if merged and last is not None else None
     undo = None
     if merged and commit:
         try:
             undo = merge.undo_line(integration, commit)
         except Exception:
-            undo = f"git revert -m 1 {commit}"
+            undo = f"git revert -m 1 {commit} on {integration}"
+        undo = undo.removeprefix("undo this part: ")
     ended = record.get("end_reason")
     if ended is None:
         ended_text = ("was still working when this was read" if procs.alive(record.get("pid"))
@@ -296,6 +376,15 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
     else:
         ended_text = HELPER_ENDS.get(ended, f"ended ({ended})")
     paths = run.helper(int(n)) if isinstance(n, int) else None
+    folder = record.get("worktree")
+    folder = str(folder) if folder and Path(folder).is_dir() else None
+    state = _branch_state(record.get("worktree"))
+    committed = bool(record.get("wip_commit") or (state or {}).get("last_commit"))
+    take = None
+    if not merged and record.get("end_reason") == "needs-person" and branch:
+        take = (("Its work is committed on its branch. " if committed else "")
+                + f"If you want it, run `git merge {branch}` in {project}, or press Merge on the Agents "
+                  f"screen (that needs the run's test command).")
     refused = None
     if not record.get("pid") and record.get("claim_line"):  # a start that was refused: nothing ever ran
         refused = " ".join(str(record["claim_line"]).split())
@@ -307,10 +396,11 @@ def _helper_entry(run: RunPaths, record: dict, merges: list[dict], integration: 
         "n": n, "part": record.get("part") or {}, "program": record.get("program"),
         "program_name": PROGRAMS.get(record.get("program"), str(record.get("program") or "a helper")),
         "end_reason": ended, "ended_text": ended_text, "branch": branch,
-        "merged": merged, "merge_commit": commit, "undo": undo, "not_merged_reason": reason,
+        "merged": merged, "merge_commit": commit, "tests_passed": tests_passed, "undo": undo,
+        "not_merged_reason": reason, "take_it": take, "folder": folder,
         "checklist": _checklist(record.get("done_when")),
         "stopped_at": _where_stopped(paths.stream) if paths else None,
-        "branch_state": _branch_state(record.get("worktree")),
+        "branch_state": state,
     }
 
 
@@ -406,6 +496,40 @@ def _cap_words(cap) -> str:
     except (TypeError, ValueError):
         return ""
     return f"{value}% of Claude's week" if cap.get("kind") == "percent" else f"{value}h of helper time"
+
+
+def _hours_words(hours: float) -> str:
+    return "less than 0.1" if 0 < hours < 0.05 else f"{hours:.1f}"
+
+
+def _usage_part(run: RunPaths, run_json: dict, records: list[dict]) -> dict | None:
+    """The usage line: the cap, the newest reading that applies to it (helper-hours used, or the week's
+    percent, or that Claude gave none) and Claude's 5-hour window when one was read. None when the run has
+    no readable cap."""
+    settings = run_json.get("settings") or {}
+    cap = settings.get("cap")
+    words = _cap_words(cap)
+    if not words:
+        return None
+    read = usage.newest_readings(run, records)
+    end = layout.parse_utc(run_json["stopped_at"]) if run_json.get("stopped_at") else datetime.now(timezone.utc)
+    hours = usage.helper_hours(records, end)
+    week, five = read["week"], read["five_hour"]
+    if cap.get("kind") == "percent":
+        if week:
+            at = _local(week["at"])
+            line = f"Claude's week read {week['percent']:g}%" + (f" at {at}" if at else "") + "."
+        else:
+            line = "Claude did not report its week, so the percent cap had no reading."
+    else:
+        line = f"The helpers used {_hours_words(hours)} helper-hours."
+    five_line = None
+    if five:
+        at, resets = _local(five["at"]), _local(five["resets_at"])
+        five_line = (f"Claude's 5-hour window read {five['percent']:g}%" + (f" at {at}" if at else "")
+                     + (f" and resets at {resets}" if resets else "") + ".")
+    text = f"Usage: the cap was {words}. {line}" + (f" {five_line}" if five_line else "")
+    return {"cap": words, "hours": round(hours, 2), "week": week, "five_hour": five, "text": text}
 
 
 def _stop_sentence(run_json: dict) -> str:
@@ -540,16 +664,21 @@ def build(run: RunPaths) -> dict:
         if record is not None:
             records.append(record)
     records.sort(key=lambda r: (r.get("n") if isinstance(r.get("n"), int) else 10 ** 6))
-    helpers = [_helper_entry(run, r, merges, integration, settings.get("test")) for r in records]
+    helpers = [_helper_entry(run, r, merges, integration, settings.get("test"), run_json.get("project") or "your project")
+               for r in records]
     not_merged = [{"n": h["n"], "part": h["part"], "branch": h["branch"], "reason": h["not_merged_reason"]}
                   for h in helpers if h["branch"] and not h["merged"] and not h["did_not_start"]]
     dec = _decided_part(Path(run_json.get("copy") or "."), run_json.get("started_at"), helpers)
+    usage_part = _usage_part(run, run_json, records)
     waiting = _cards_part(run, dec) + _draft_cards(run_json, helpers, records)
     demo = _demo_part(run, run_json)
     merged_any = any(h["merged"] for h in helpers)
     bring_in = None
     if merged_any:
         bring_in = (f"git merge {integration}", run_json.get("project"))
+    brings = [h["part"].get("title") or h["part"].get("id") or "a part" for h in helpers if h["merged"]]
+    left_out = [{"part": h["part"], "branch": h["branch"]} for h in helpers
+                if h["branch"] and not h["merged"] and not h["did_not_start"]]
     ended = _ended_part(run_json, report)
     error = _error_line(run_json)
     notes = [" ".join(str(n).split()) for n in run_json.get("notes") or []
@@ -564,6 +693,7 @@ def build(run: RunPaths) -> dict:
                 "stopped_at": run_json.get("stopped_at"), "stopped_local": _local(run_json.get("stopped_at")),
                 "until_local": _local(settings.get("until"))},
         "ended": ended,
+        "usage": usage_part,
         "notes": notes,
         "ref_changes": ref_changes,
         "gaps": _gap_entries(report),
@@ -573,7 +703,7 @@ def build(run: RunPaths) -> dict:
         "decided": {k: v for k, v in dec.items() if k not in ("left_out", "parts_by_work")},
         "cards": waiting,
         "demo": demo,
-        "bring_in": ({"command": bring_in[0], "folder": bring_in[1],
+        "bring_in": ({"command": bring_in[0], "folder": bring_in[1], "brings": brings, "left_out": left_out,
                       "text": f"To bring the work in, run this in {bring_in[1]}: {bring_in[0]}"}
                      if bring_in else None),
     }
@@ -595,7 +725,10 @@ def as_text(summary: dict) -> str:
     when = f"Started {run.get('started_local') or '?'}"
     when += f", stopped {run['stopped_local']}." if run.get("stopped_local") else "."
     out.append(f"Run {run.get('id')} on {run.get('project')}. {when}")
-    out.append(summary.get("ended", {}).get("text", ""))
+    ended = summary.get("ended", {}).get("text", "")
+    out.append(ended + (f" {WAITING_NOTE}" if summary.get("cards") and ended else ""))
+    if summary.get("usage"):
+        out.append(summary["usage"]["text"])
     out += ["", "Waiting for you"]
     if not summary.get("cards"):
         out.append("- Nothing is waiting.")
@@ -604,7 +737,11 @@ def as_text(summary: dict) -> str:
         out.append(f"- {card.get('question')} (part: {part})")
         if card.get("why_person"):
             out.append(f"  Why it is yours: {card['why_person']}")
-        out += [f"  {k}. {item}" for k, item in enumerate(card.get("items") or [], 1)]
+        refused = {int(k): v for k, v in (card.get("refused") or {}).items()}
+        out += [f"  {k}. {item}" + (f" (a helper can never do this: {refused[k]})" if k in refused else "")
+                for k, item in enumerate(card.get("items") or [], 1)]
+        if card.get("note"):
+            out.append(f"  {card['note']}")
 
     if summary.get("gaps"):
         out += ["", "The laptop"]
@@ -631,11 +768,16 @@ def as_text(summary: dict) -> str:
         if h["branch"]:
             out.append(f"  Branch: {h['branch']}")
         if h["merged"]:
-            out.append(f"  Merged (commit {h['merge_commit']}).")
+            out.append(f"  Merged (commit {h['merge_commit']})"
+                       + ("; its tests passed." if h.get("tests_passed") else "."))
             if h["undo"]:
                 out.append(f"  To undo it: {h['undo']}")
         else:
             out.append(f"  Not merged: {h['not_merged_reason']}.")
+            if h.get("take_it"):
+                out.append(f"  {h['take_it']}")
+        if h.get("folder"):
+            out.append(f"  Its folder: {h['folder']}")
         checklist = h.get("checklist")
         if checklist:
             passed = sum(1 for i in checklist["items"] if i["passed"] is True)
@@ -682,8 +824,6 @@ def as_text(summary: dict) -> str:
             out.append(f"- {g['part'].get('title') or g['part'].get('id')}"
                        + (" (merged)" if g["merged"] else " (not merged)"))
             out += [f"    {_decided_line(i)}" for i in g["lines"]]
-            for undo in g["undo"]:
-                out.append(f"    To undo the part: {undo}")
         if dec.get("other"):
             out.append("- Not matched to a part")
             out += [f"    {_decided_line(i)}" for i in dec["other"]]
@@ -715,7 +855,13 @@ def as_text(summary: dict) -> str:
             out.append("(Read just now; the run saved no check at its end.)")
 
     if summary.get("bring_in"):
-        out += ["", summary["bring_in"]["text"]]
+        bring = summary["bring_in"]
+        out += ["", bring["text"]]
+        if bring.get("brings"):
+            out.append("That brings in: " + ", ".join(f"\"{t}\"" for t in bring["brings"]) + ".")
+        if bring.get("left_out"):
+            out.append("It does not bring in these parts, whose work stays on its own branch:")
+            out += [f"- \"{b['part'].get('title') or b['part'].get('id')}\": {b['branch']}" for b in bring["left_out"]]
     return "\n".join(out).rstrip() + "\n"
 
 

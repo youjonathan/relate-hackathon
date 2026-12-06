@@ -74,6 +74,68 @@ class Readings(unittest.TestCase):
         self.assertFalse(usage.codex_limit_hit(FIX / "codex-refused.txt"))
 
 
+# The real shape: a line from a real run's stream (five_hour only, no top-level utilization).
+REAL_FIVE = ('{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796538000,'
+             '"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled",'
+             '"isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":0.88,"resetsAt":1796538000,'
+             '"status":"allowed"}}},"session_id":"s1"}')
+# The same with a made-up week beside it.
+WITH_WEEK = ('{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1796538000,'
+             '"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.88,"resetsAt":1796538000,'
+             '"status":"allowed"},"seven_day":{"utilization":0.91,"resetsAt":1796900000,"status":"allowed_warning"}}},'
+             '"session_id":"s1"}')
+
+
+def stamped(path: Path, *lines: str, at="2026-12-05T18:30:00.000Z") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{at}\t{line}\n" for line in lines), encoding="utf-8")
+    return path
+
+
+class NestedWindows(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run = RunPaths(Path(self.tmp.name))
+
+    def test_the_real_five_hour_line_gives_one_reading_with_its_percent(self):
+        got = usage.claude_readings(stamped(Path(self.tmp.name) / "s.txt", REAL_FIVE))
+        self.assertEqual(len(got), 1)
+        self.assertEqual((got[0]["window"], got[0]["percent"], got[0]["status"]), ("five_hour", 88.0, "allowed"))
+        self.assertTrue(got[0]["resets_at"].endswith("Z"))
+
+    def test_every_window_is_its_own_reading(self):
+        got = usage.claude_readings(stamped(Path(self.tmp.name) / "s.txt", WITH_WEEK))
+        self.assertEqual([(r["window"], r["percent"], r["status"]) for r in got],
+                         [("five_hour", 88.0, "allowed"), ("seven_day", 91.0, "allowed_warning")])
+
+    def test_a_top_level_rejected_status_is_still_a_hit_limit(self):
+        line = ('{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1796538000,'
+                '"rateLimitType":"five_hour","unifiedWindows":{"seven_day":{"utilization":0.5,"status":"allowed"}}}}')
+        got = usage.claude_readings(stamped(Path(self.tmp.name) / "s.txt", line))
+        self.assertIn(("five_hour", "rejected"), [(r["window"], r["status"]) for r in got])
+
+    def test_the_percent_cap_compares_the_nested_week_and_five_hour_is_only_recorded(self):
+        stamped(self.run.helper(1).stream, REAL_FIVE)
+        got = usage.check(self.run, {"cap": {"kind": "percent", "value": 80}}, [rec(1)], NOW)
+        self.assertFalse(got["over"])   # 88% of the 5-hour window is not the week
+        self.assertIn("no reading from Claude yet", got["line"])
+        self.assertIn(88.0, [r["value"] for r in map(json.loads, self.run.usage.read_text().splitlines())
+                             if r.get("kind") == "five_hour"])
+        self.run.helper(2).root.mkdir(parents=True, exist_ok=True)
+        stamped(self.run.helper(2).stream, WITH_WEEK)
+        got = usage.check(self.run, {"cap": {"kind": "percent", "value": 90}}, [rec(1), rec(2)], NOW)
+        self.assertTrue(got["over"])
+        self.assertEqual(got["line"], "Claude's week is at 91%, at or past the cap of 90%")
+
+    def test_newest_readings_for_the_summary(self):
+        stamped(self.run.helper(1).stream, REAL_FIVE, at="2026-12-05T18:30:00.000Z")
+        stamped(self.run.helper(2).stream, WITH_WEEK, at="2026-12-05T18:40:00.000Z")
+        got = usage.newest_readings(self.run, [rec(1), rec(2), rec(3, program="codex")])
+        self.assertEqual((got["week"]["percent"], got["five_hour"]["at"]), (91.0, "2026-12-05T18:40:00.000Z"))
+        self.assertEqual(usage.newest_readings(self.run, [rec(1)])["week"], None)
+
+
 class Hours(unittest.TestCase):
     def test_sum(self):
         records = [rec(1, end="2026-12-05T19:30:00Z"), rec(2, start="2026-12-05T19:00:00Z"),
