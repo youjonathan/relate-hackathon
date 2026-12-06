@@ -171,7 +171,7 @@
     var lines = helperLines(o.serving, id);
     var status = o.parts[id];
     var cls = 'o1 pr-row' + (o.depth ? ' ind' : '') + (dropped ? ' pr-gone' : '') + (selected ? ' sel' : '');
-    var pad = o.depth > 1 ? ' style="padding-left:' + (24 * o.depth) + 'px"' : '';
+    var pad = o.depth ? ' style="padding-left:' + (24 * o.depth) + 'px"' : '';
     var desc = dropped ? o.reasons[id] : o.notes[id];
     var mk = dropped ? 'goes' : (after && status === 'new' ? 'new' : 'stays');
     var who = '', end = '';
@@ -179,6 +179,7 @@
       lines.forEach(function (l) {
         var h = l.helper;
         who += '<div class="pr-hl">' + avatar(U.helperLetter(h)) + '<span class="pr-hn">' + esc(h.name) + '</span>' +
+          (h.tool ? '<span class="pr-pg">' + esc(U.programName(h.tool)) + '</span>' : '') +
           (U.isMine(h) ? '<span class="mine">yours</span>' : '') + '</div>';
         if (after) end += '<div class="pr-hl">' + pillFor(ctx, l, o.rows, o.sort, id) + '</div>';
       });
@@ -187,10 +188,10 @@
       if (after && !dropped && status === 'new') end = '<div class="pr-hl"><span class="s12 acc">new</span></div>';
     }
     var to = selected ? '#/product' : '#/product/' + enc(id);
-    return '<div class="' + cls + '"' + pad + ' data-go="' + esc(to) + '">' +
-      '<span class="mk ' + mk + '"><i></i></span><span class="nm">' + esc(o.names[id] || id) + '</span>' +
-      '<span class="ds">' + esc(cutDesc(desc)) + '</span>' +
-      '<span class="who">' + who + '</span><span class="end">' + end + '</span></div>';
+    return '<div class="' + cls + '" data-go="' + esc(to) + '">' +
+      '<span class="mk ' + mk + '"><i></i></span><span class="nm"' + pad + '>' + esc(o.names[id] || id) + '</span>' +
+      '<span class="who">' + who + '</span><span class="ds">' + esc(cutDesc(desc)) + '</span>' +
+      '<span class="end">' + end + '</span></div>';
   }
 
   function listHtml(ctx, ver, o) {
@@ -202,7 +203,7 @@
     var ordered = orderParts(ids, o.parts, o.parentOf, o.serving, o.names);
     h += '<div style="margin-top:' + (o.dropped ? 16 : 20) + 'px"></div>';
     h += '<div class="o1h"><span class="c1">' + (o.dropped ? 'Dropped' : 'In it now') + '<span class="n">' + ids.length +
-      '</span></span><span class="c2"></span><span class="c3 n">' + (o.dropped ? 'who was building it' : 'who is building it') +
+      '</span></span><span class="c3 n">' + (o.dropped ? 'was built by' : 'built by') +
       '</span><span class="c4 n">' + (!o.dropped && after ? 'last change' : '') + '</span></div>';
     ordered.forEach(function (p) {
       h += rowHtml(ctx, ver, Object.assign({}, o, { id: p.id, depth: p.depth }));
@@ -223,7 +224,6 @@
     if (ver.product != null && ver.product !== '') h += '<div class="ov-st">' + esc(ver.product) + '</div>';
     h += '<div class="ov-as">As of <span class="lk" data-go="' + esc(to) + '">' + esc(how) + '</span>' +
       (tag ? '<span class="tag pr-tag" data-go="' + esc(to) + '">' + esc(tag) + '</span>' : '') + '</div>';
-    h += '<div class="ov-as" style="margin-top:6px">The full write-up is in <span class="lk" data-go="#/notes">Notes</span></div>';
     if (after) {
       h += '<div class="ov-as"><span class="btn sm inert">' + ico('<path d="M4.5 3.2v7.6l6-3.8z"/>') +
         'See how it came to this version</span></div>';
@@ -347,6 +347,23 @@
     var parts = [timeLeft(j.clock)];
     if (lines.length) parts.push(done + ' of ' + plural(lines.length, 'scoring line', 'scoring lines') + ' answered.');
     return '<div class="pr-ev s12 t3">' + parts.filter(Boolean).map(esc).join(' ') + ' <span class="lk" data-go="#/event">See the event.</span></div>';
+  }
+
+  // With a version shown, the event is one block at the top of the right column: its name, the server's own deadline
+  // line and how many scoring lines are answered. The five lines themselves are on the Event screen.
+  function eventBlock() {
+    var st = watched && watched.event;
+    if (!st || (!st.json && !st.failed)) return '';
+    if (st.failed) return '<div class="pr-evb"><div class="s12 t3">The event could not be read just now.</div></div>';
+    var j = st.json;
+    if (!j.event) return '<div class="pr-evb"><div class="s12 t3">No event yet. <span class="lk" data-go="#/event">Set the event</span></div></div>';
+    var lines = j.lines || [], done = lines.filter(function (l) { return (l.answered_by || []).length; }).length;
+    var line = j.clock && j.clock.line ? String(j.clock.line).replace(/ \(\d{4}-\d\d-\d\dT[^)]*\)/, '') : timeLeft(j.clock);
+    var sum = !lines.length ? '' : done === 0 ? plural(lines.length, 'scoring line', 'scoring lines') + ', nothing answers ' + (lines.length === 1 ? 'it' : 'them') + ' yet.'
+      : done + ' of ' + plural(lines.length, 'scoring line', 'scoring lines') + ' answered.';
+    return '<div class="pr-evb"><div class="pr-evt">' + esc(j.event.name || 'The event') + '</div>' +
+      (line ? '<div class="pr-evd">' + esc(line) + '</div>' : '') +
+      '<div class="s12 t2">' + (sum ? esc(sum) + ' ' : '') + '<span class="lk" data-go="#/event">See the event</span></div></div>';
   }
 
   function pollEvent(w, idea) {   // asked for one idea; a poll for an idea no longer shown stops itself
@@ -482,7 +499,7 @@
       return loaded ? '<div class="pr-noev">' + eventHtml() + decidedHtml() + emptyHtml() + '</div>' : '';
     }
     var tag = U.versionNumber(ctx.versions, ver.id);
-    var left = eventHtml() + '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>' + decidedHtml();
+    var left = '<div class="ov-top"><div class="ov-tl pr-tl">' + statementHtml(ctx, ver, tag != null ? 'v' + tag : '') + '</div></div>' + decidedHtml();
     var right = '';
     if (ctx.graph) {
       var graph = ctx.graph, parts = graph.parts || {}, after = replacesOther(ver);
@@ -501,7 +518,7 @@
         listHtml(ctx, ver, Object.assign({}, o, { dropped: true })) + '</div>';
       right = rightNow(ctx, ver, o.names);
     }
-    right += howItGotHere(ctx, ver);
+    right = eventBlock() + right + howItGotHere(ctx, ver);
     return '<div class="ov pr-ov"><div class="ov-col pr-col">' + left + '</div></div><aside class="ovp pr-side">' + right + '</aside>';
   }
 

@@ -77,9 +77,72 @@
     if (row.kind === 'soon') return '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
     return row.kind === 'late' ? U.pill('attn', 'Not heard yet') : U.pill(row.kind, WORD_OF[row.kind]);
   }
-  function secsOf(row) {   // the table's Heard cell: seconds to hear, or the wait
-    if (row.wait == null) return null;
-    return notHeard(row) ? 'waiting ' + dur(row.wait) : dur(row.wait);
+
+  // ---- the first line a helper hears ----
+  // The same sentence the hooks tell a helper first (hooks.opening_text), worked out here from the version and the
+  // helper's entry in its sorting: who made the change and when, and, for a stopped helper, which dropped part its
+  // task served.
+  function plainName(t) { t = String(t == null ? '' : t).replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim(); return t.length <= 40 ? t : t.slice(0, 39).replace(/\s+$/, '') + '…'; }
+  function listOf(names) { return names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]; }
+  function uniq(list) { return list.filter(function (x, i) { return list.indexOf(x) === i; }); }
+
+  function droppedRoot(entry, ver, choiceId) {   // the part the version drops itself that this one is dropped under, from the helper's path
+    var links = (entry.path && entry.path.links) || [], names = {};
+    ((entry.path && entry.path.items) || []).forEach(function (it) { names[it.id] = it.name; });
+    var at = choiceId;
+    for (var n = 0; n < 30; n++) {
+      var up = null;
+      for (var i = 0; i < links.length; i++) {
+        if (links[i].link === 'DROPS' && links[i].from === ver.id && links[i].to === at) return names[at] || null;
+        if (links[i].link === 'PART_OF' && links[i].from === at) up = links[i].to;
+      }
+      if (!up || up === ver.id) return null;
+      at = up;
+    }
+    return null;
+  }
+
+  function openingLine(ver, entry) {
+    if (!ver || !entry) return '';
+    var who = plainName(U.personName(ver.signer) || 'someone'), at = ver.at ? clockTime(ver.at) : '';
+    var made = who + ' made a change' + (at ? ' at ' + at + '.' : '.');
+    if (entry.answer === 'stop') {
+      var served = [], roots = [];
+      (entry.why || []).forEach(function (w) {
+        if (w.way !== 'dropped choice') return;
+        var root = droppedRoot(entry, ver, w.choice);
+        if (root) { served.push(plainName(w.choice_title)); roots.push(plainName(root)); }
+      });
+      served = uniq(served); roots = uniq(roots);
+      if (!served.length) return made + ' The part your task serves is no longer in the product. Stop.';
+      var withs = served.filter(function (x) { return roots.indexOf(x) < 0; });
+      var first = listOf(roots) + (roots.length === 1 ? ' was' : ' were') + ' dropped by ' + who + (at ? ' at ' + at : '');
+      var task;
+      if (withs.length) {
+        first += ', and ' + listOf(withs) + ' with ' + (roots.length === 1 ? 'it' : 'them');
+        task = listOf(served) + (served.length === 1 ? ' was your task.' : ' were your tasks.');
+      } else task = served.length === 1 ? 'That was your task.' : 'Those were your tasks.';
+      return first + '. ' + task + ' Stop.';
+    }
+    if (entry.answer === 'warning') return made + ' Your task may be affected.';
+    if (entry.answer === 'carry on') return made + ' Your task carries on.';
+    return made;
+  }
+
+  // The change being told, at the top: its sentence, who made it and when, what it dropped, and how many have heard it.
+  function leadHtml(ctx) {
+    var ver = ctx.ver;
+    if (!ver) return '';
+    var who = ver.signer ? U.personName(ver.signer) : '', at = ver.at ? clockTime(ver.at) : '';
+    var rows = (ctx.work && ctx.work.rows) || [], heard = rows.filter(function (r) { return r.kind === 'stop' || r.kind === 'warned' || r.kind === 'go'; }).length;
+    var after = !!(ver.replaces && ver.replaces.length);
+    var sub = after ? (who ? who + '’s change' : 'The change') + (at ? ' at ' + at : '') : (who ? who + ' made the first version' : 'The first version was confirmed') + (at ? ' at ' + at : '');
+    if (after && sort && sort.id === ver.id && sort.json && sort.json.dropped) {
+      var gone = sort.json.dropped.map(function (d) { return d.title; }).filter(Boolean);
+      sub += gone.length ? ' dropped ' + listOf(gone) + '.' : ' drops no part.';
+    } else sub += '.';
+    if (rows.length) sub += ' ' + (heard === rows.length ? 'Every AI helper has heard it.' : heard + ' of ' + rows.length + ' AI helpers have heard it.');
+    return '<div class="hp-lead"><div class="hp-q">' + (ver.sentence ? '“' + esc(ver.sentence) + '”' : '') + '</div><div class="hp-sub">' + esc(sub) + '</div></div>';
   }
 
   // ---- the table ----
@@ -103,38 +166,26 @@
     return out;
   }
 
-  // `ticks` collects the values that change every second; each sits in its own small element that is
-  // filled in place after the page is set (as screen-change.js does), so the rest is not replaced.
-  function rowHtml(ctx, h, selectedId, ticks) {
+  // One row per helper: its name with the program under it, its task, and what it heard: the pill, the first line it
+  // heard and what it said back. The seconds it took to hear are not shown here (the panel has them).
+  function builtOf(ctx, h) {
     var row = rowOf(ctx, h), s = sortedOf(ctx, h);
-    var heardCell = '<span class="t3">—</span>';
-    if (row && row.wait != null) {
-      if (notHeard(row)) {
-        var id = 'hp-wait-' + ticks.length;
-        ticks.push([id, dur(row.wait)]);
-        heardCell = 'waiting <span class="hp-tick" id="' + id + '"></span>';
-      } else {
-        heardCell = esc(dur(row.wait));
-      }
-    }
-    var built = row && s ? s.built_before_heard : null;
+    return row && s && s.built_before_heard ? String(s.built_before_heard) : '';
+  }
+
+  function rowHtml(ctx, h, selectedId, built) {
+    var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingLine(ctx.ver, s), said = saidOf(ctx, h);
+    var late = notHeard(row);
+    var told = late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
     return '<div class="tr h6 hp-row' + (h.id === selectedId ? ' sel' : '') + '" data-go="#/helpers/' +
       encodeURIComponent(h.id) + '"><span class="nm">' + U.avatar(U.helperLetter(h)) +
       '<span class="hp-name" title="' + esc(h.name) + '">' + esc(h.name) + '</span>' +
-      (U.isMine(h) ? '<span class="mine">yours</span>' : '') + '</span>' +
-      '<span class="t2 hp-cut" title="' + esc(U.programName(h.tool)) + '">' + esc(U.programName(h.tool)) + '</span>' +
-      '<span class="hp-cut" title="' + esc(tasks(h)) + '">' + esc(tasks(h)) + '</span>' +
-      '<span>' + (row ? pillOf(row) : '<span class="t3">—</span>') + '</span>' +
-      '<span class="secs hp-cut">' + heardCell + '</span>' +
-      '<span>' + (built ? esc(built) : '<span class="t3">—</span>') + '</span></div>' + saidRow(ctx, h);
-  }
-
-  // The helper's line under its row: one muted line, cut with an ellipsis by the style; nothing without one.
-  function saidRow(ctx, h) {
-    var line = saidOf(ctx, h);
-    if (!line) return '';
-    return '<div class="hp-said t3 s12" data-go="#/helpers/' + encodeURIComponent(h.id) + '" title="' +
-      esc(saidText(line)) + '">' + esc(saidText(line)) + '</div>';
+      (U.isMine(h) ? '<span class="mine">yours</span>' : '') +
+      '<span class="hp-prog">' + esc(U.programName(h.tool)) + '</span></span>' +
+      '<span class="hp-task">' + esc(tasks(h)) + '</span>' +
+      '<span class="hp-told' + (late ? ' pending' : '') + '">' + (row ? pillOf(row) : '') + (told ? '<span class="hp-line">' + esc(told) + '</span>' : '') +
+      (said ? '<span class="hp-said">' + esc('It said back: “' + said + '”') + '</span>' : '') + '</span>' +
+      (built ? '<span class="hp-built">' + (builtOf(ctx, h) ? esc(builtOf(ctx, h)) : '<span class="t3">—</span>') + '</span>' : '') + '</div>';
   }
 
   function filtered(ctx) {
@@ -145,16 +196,17 @@
     });
   }
 
-  function tableHtml(ctx, list, selectedId, ticks) {
-    var h = '<div class="tfull hp-table"><div class="th h6"><span>Name</span><span>Program</span><span>Task</span>' +
-      '<span>Last change</span><span>Heard</span><span>Built before it heard</span></div>';
+  function tableHtml(ctx, list, selectedId) {
+    var built = list.some(function (h) { return !!builtOf(ctx, h); });   // the column shows only when something is in it
+    var h = '<div class="tfull hp-table' + (built ? ' hp-hasbuilt' : '') + '"><div class="hp-col">' + leadHtml(ctx) +
+      '<div class="th h6"><span>Helper</span><span>Task</span><span>What it heard</span>' + (built ? '<span>Built before it heard</span>' : '') + '</div>';
     groups(ctx, list).forEach(function (g) {
       h += '<div class="thd">' + ico(LAPTOP_ICON) + esc(g.name) + '<span class="n">' + g.list.length + '</span>' +
         (g.here ? '<span class="n">(this laptop)</span>' : '') + '</div>';
-      g.list.forEach(function (x) { h += rowHtml(ctx, x, selectedId, ticks); });
+      g.list.forEach(function (x) { h += rowHtml(ctx, x, selectedId, built); });
     });
     if (!list.length && ctx.helpers) h += '<div class="hp-empty t3 s12">No AI helpers here.</div>';
-    return h + '</div>';
+    return h + '</div></div>';
   }
 
   // ---- the side panel ----
@@ -312,7 +364,7 @@
     var picked = null;   // the panel shows only for a helper in the table as filtered
     list.forEach(function (h) { if (h.id === selectedId) picked = h; });
     var ticks = [];
-    var html = '<div class="split">' + tableHtml(ctx, list, picked ? picked.id : null, ticks) +
+    var html = '<div class="split">' + tableHtml(ctx, list, picked ? picked.id : null) +
       (picked ? panelHtml(ctx, picked, ticks) : '') + '</div>';
     var scrolls = el._html !== html ? keepScroll(el, picked && lastPicked === picked.id) : null;
     App.keepJudgeFocus(el, function () { U.setHtml(el, html); });
