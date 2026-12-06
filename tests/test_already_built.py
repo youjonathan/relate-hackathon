@@ -40,7 +40,10 @@ def test_the_old_team_file_upgrades_to_the_new_one_by_adding_only():
     new = load(ROOT / "kinds" / "team.toml")
     assert kindsupgrade.problems(old, new) == []
     added = kindsupgrade.additions(old, new)
-    assert len(added) == 3 and "Dependency" in added[0]
+    # five: the dependency kind, its two links, and the listing's LISTED_BY link with its signed-only line
+    assert len(added) == 5 and "Dependency" in added[0]
+    assert [l for l in added if "LISTED_BY" in l] == ["new link LISTED_BY: Agent to Person",
+                                                        "only a person's signed change may write: LISTED_BY from Agent to Person"]
     assert any("ADDED" in line for line in added) and any("CREATED" in line for line in added)
     assert kindsupgrade.problems(new, old) != []
 
