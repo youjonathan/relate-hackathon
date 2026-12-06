@@ -192,13 +192,37 @@ def zombies():
 def test_every_route_says_409_without_a_project(kitchen):
     shown = Page(pageserver.make_server(kitchen.world.laptop, 0, None, None))
     try:
-        for method, path in (("GET", "/api/agents"), ("GET", "/api/agents/20261205-100000/1/diff"),
+        for method, path in (("GET", "/api/agents"), ("GET", "/api/agents/weekly"), ("GET", "/api/agents/20261205-100000/1/diff"),
                              ("POST", "/api/agents/start"), ("POST", "/api/agents/overnight"),
                              ("POST", "/api/agents/20261205-100000/1/merge")):
             code, answer = shown.call(method, path, {} if method == "POST" else None)
             assert (code, answer) == (409, {"ok": False, "reason": agentroutes.NO_PROJECT}), (path, code, answer)
     finally:
         shown.stop()
+
+
+def test_the_plain_agents_read_makes_no_claude_call_and_the_weekly_route_makes_exactly_one(page, monkeypatch):
+    from gatekeeper.overnight import claude
+    calls = []
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: calls.append(1) or 83.0)
+    monkeypatch.setattr(safety, "stored_token", lambda: "sk-ant-oat01-MADEUPMADEUPMADEUP")
+    for _ in range(3):
+        code, answer = page.get("/api/agents")
+        assert code == 200 and "weekly_reading" not in answer
+    assert calls == []
+    assert page.get("/api/agents/weekly") == (200, {"ok": True, "weekly_reading": True}) and calls == [1]
+
+
+def test_the_weekly_route_says_false_with_no_reading_and_makes_no_call_with_no_token(page, monkeypatch):
+    from gatekeeper.overnight import claude
+    calls = []
+    monkeypatch.setattr(claude, "weekly_reading", lambda *a, **k: calls.append(1))  # no reading
+    monkeypatch.setattr(safety, "stored_token", lambda: "sk-ant-oat01-MADEUPMADEUPMADEUP")
+    assert page.get("/api/agents/weekly") == (200, {"ok": True, "weekly_reading": False}) and calls == [1]
+    monkeypatch.setattr(safety, "stored_token", lambda: None)
+    page.server.agents_state.cache.clear()   # the token is read once every 5 seconds
+    assert page.get("/api/agents/weekly") == (200, {"ok": True, "weekly_reading": False})
+    assert calls == [1]
 
 
 def test_a_write_needs_the_pages_origin_and_a_bad_body_is_a_400(page):

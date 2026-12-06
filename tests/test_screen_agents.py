@@ -49,6 +49,8 @@ def answer(agents=(), plan=None, run=None, codex=True, token=False, week=None, *
 
 def spec(ans=None, steps=(), hash_="#/agents", extra=None):
     answers = {"/api/agents": answer() if ans is None else ans}
+    week = answers["/api/agents"].pop("weekly_reading", False) if isinstance(answers["/api/agents"], dict) else False
+    answers["/api/agents/weekly"] = {"ok": True, "weekly_reading": week}
     answers.update(extra or {})
     return {"hash": hash_, "answers": answers, "steps": list(steps)}
 
@@ -394,6 +396,16 @@ def test_no_percent_choice_and_one_line_when_claude_gave_no_weekly_reading():
     out = panel_run(fill(act("cap-kind", value="percent"), act("go")), answer(token=True, week=False),
                     extra={"/api/agents/overnight": {"ok": True, "run": "r", "lines": []}})
     assert posts(out, "/api/agents/overnight")[0]["cap"] == "6"   # no percent sign is sent
+
+
+def test_the_weekly_reading_is_asked_once_when_the_form_opens_and_never_before():
+    out = run(answer(token=True), steps=[{"fire": 2000}, {"fire": 2000}])
+    assert "/api/agents/weekly" not in out["fetched"]
+    out = panel_run([act("close-panel"), OPEN, act("close-panel")], answer(token=True))
+    assert out["fetched"].count("/api/agents/weekly") == 2   # the answer lives as long as the form: a new form asks again
+    out = panel_run([act("pick", part="p-cal"), act("pick", part="p-cal")], answer(token=True))
+    assert out["fetched"].count("/api/agents/weekly") == 1   # not again while the form stays open
+    assert "/api/agents/weekly" not in panel_run([], answer(token=False))["fetched"]
 
 
 def test_the_codex_checkbox_shows_only_when_codex_is_offered():

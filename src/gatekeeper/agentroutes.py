@@ -10,6 +10,7 @@ saved commands.
     GET  /api/agents                      the plan's parts (with what each needs), the newest run, and the helpers of the
                                           runs of the last 24 hours; `plan_error` when the plan cannot be read; each part's `working` names the
                                           running agents on it when two or more are
+    GET  /api/agents/weekly               {"weekly_reading": bool}: one tiny Claude call, made when the form opens
     GET  /api/agents/<run>/<n>/diff       what a helper's branch changed, beside the plan part (read-only git)
     POST /api/agents/start                {"part", "program"}: one helper in the run that is going; 200 `started` true,
                                           or 200 `started` false with `needs_settings` when no run is going; 409 refusals
@@ -47,7 +48,6 @@ from .overnight.layout import OvernightError, RunPaths
 
 NO_PROJECT = "the page server was started without --project, so the Agents screen has no project"
 CACHE_SECONDS = 5.0
-WEEK_SECONDS = 1800.0
 CODEX_CACHE_SECONDS = 30.0
 RECENT = timedelta(hours=24)
 MAX_RUNS = 5
@@ -697,11 +697,7 @@ def get_agents(server) -> tuple[int, dict]:
     for r, d in recent:
         for record in sorted(records_of[r.root.name], key=lambda x: x.get("n") or 0, reverse=True):
             agents.append(_agent_entry(r, d, record, ctx))
-    # the percent cap is offered only when Claude gave a weekly number under this sign-in (one tiny call, kept 30 minutes)
-    week = bool(reads.get("token_stored")) and state.cached(
-        ("week",), WEEK_SECONDS, lambda: claude.weekly_reading(_claude_cmd(), dict(os.environ))) is not None
     answer = {"ok": True, "project": str(kit.project), "token_stored": bool(reads.get("token_stored")),
-              "weekly_reading": week,
               "codex": _codex_ok(state), "plan": _hide_all(_plan_view(state, kit, reads, running_run), _token_of(state)),
               "run": _run_view(newest[1], bool(alive.get(newest[0].root.name)), reads.get("token")) if newest else None,
               "agents": agents}
@@ -1008,6 +1004,15 @@ def is_write(path: str) -> bool:
     return len(parts) == 6 and parts[5] == "merge" and bool(RUN_ID.fullmatch(parts[3])) and bool(COUNT.fullmatch(parts[4]))
 
 
+def _weekly(server) -> tuple[int, dict]:
+    """GET /api/agents/weekly: whether Claude gives its week under the stored token, from one tiny call made now
+    (the Pull an all-nighter form asks once when it opens; nothing else makes this call). No token: no call."""
+    state = _state_of(server)
+    if not _token_of(state):
+        return 200, {"ok": True, "weekly_reading": False}
+    return 200, {"ok": True, "weekly_reading": claude.weekly_reading(_claude_cmd(), dict(os.environ)) is not None}
+
+
 def get(server, path: str) -> tuple[int, dict]:
     """GET /api/agents and /api/agents/<run>/<n>/diff."""
     if getattr(server.writes, "project", None) is None:
@@ -1015,6 +1020,8 @@ def get(server, path: str) -> tuple[int, dict]:
     parts = path.rstrip("/").split("/")
     if parts == ["", "api", "agents"]:
         return get_agents(server)
+    if parts == ["", "api", "agents", "weekly"]:
+        return _weekly(server)
     if len(parts) == 6 and parts[:3] == ["", "api", "agents"] and parts[5] == "diff":
         return _diff(server, parts[3], parts[4])
     return 404, {"ok": False, "reason": "not found"}

@@ -22,7 +22,7 @@
 
   function freshPanel() {
     return { open: false, fromStart: false, program: null, parts: {}, until: '', capKind: 'hours', cap: '', test: '', codex: false,
-      helpers: 2, busy: false, error: null, lines: null };
+      helpers: 2, busy: false, error: null, lines: null, week: null, weekBusy: false };
   }
   function fresh() {
     return { ans: null, noProject: null, loaded: false, bad: false, panel: freshPanel(), startErr: {}, starting: {}, merging: {},
@@ -281,7 +281,7 @@
   // ---- the run settings panel ----
   function pickable() { return plan().parts.filter(function (p) { return p.can_start; }); }
   function pickedIds() { return pickable().filter(function (p) { return S.panel.parts[p.id]; }).map(function (p) { return p.id; }); }
-  function capKind() { return S.panel.capKind === 'percent' && S.ans && S.ans.token_stored && S.ans.weekly_reading && S.panel.program !== 'codex' ? 'percent' : 'hours'; }
+  function capKind() { return S.panel.capKind === 'percent' && S.ans && S.ans.token_stored && S.panel.week === true && S.panel.program !== 'codex' ? 'percent' : 'hours'; }
   function needHints() {   // a picked part whose needed part is not picked is skipped tonight
     var picked = {}, out = [];
     pickedIds().forEach(function (id) { picked[id] = true; });
@@ -317,8 +317,8 @@
     h += '<div class="ag-lab t3">Stop time</div><input class="ag-in" type="time" data-f="until" value="' + esc(P.until) + '" aria-label="Stop time">';
     h += '<div class="ag-lab t3">Cap</div>';
     var kind = capKind();
-    if (ans && ans.token_stored && !ans.weekly_reading && P.program !== 'codex') h += '<div class="note ag-quiet">' + NO_WEEK + '</div>';
-    if (ans && ans.token_stored && ans.weekly_reading && P.program !== 'codex') {
+    if (ans && ans.token_stored && P.week === false && P.program !== 'codex') h += '<div class="note ag-quiet">' + NO_WEEK + '</div>';
+    if (ans && ans.token_stored && P.week === true && P.program !== 'codex') {
       h += '<div class="ag-kinds"><span class="chip' + (kind === 'hours' ? ' on' : '') + '" data-ag="cap-kind" data-value="hours">Helper-hours</span>' +
         '<span class="chip' + (kind === 'percent' ? ' on' : '') + '" data-ag="cap-kind" data-value="percent">% of the Claude subscription’s week</span></div>';
     }
@@ -448,6 +448,14 @@
         P.capKind = 'hours';
       }
     } else { P.fromStart = false; P.program = null; }
+    loadWeek();
+  }
+  function loadWeek() {   // asked once when the form opens, kept for the form's life; never in the background
+    var P = S.panel;
+    if (P.week !== null || P.weekBusy || P.program === 'codex' || !(S.ans && S.ans.token_stored)) return;
+    P.weekBusy = true;
+    App.get('/api/agents/weekly').then(function (r) { P.weekBusy = false; P.week = !!(r && r.weekly_reading); render(); },
+      function () { P.weekBusy = false; P.week = false; render(); });
   }
   function doStart(partId, program) {
     var id = partId + '\u0000' + program;
@@ -527,7 +535,7 @@
       openPanel(null);
       if ((location.hash || '').replace(/\/+$/, '') !== '#/agents') App.go('#/agents'); else render();
     }
-    else if (a === 'close-panel') { if (P.lines) S.panel = freshPanel(); else P.open = false; render(); }
+    else if (a === 'close-panel') { if (P.lines) S.panel = freshPanel(); else { P.open = false; P.week = null; } render(); }
     else if (a === 'done') { S.panel = freshPanel(); render(); }
     else if (a === 'pick') { var id = n.getAttribute('data-part'); P.parts[id] = !P.parts[id]; P.error = null; render(); }
     else if (a === 'cap-kind') { P.capKind = n.getAttribute('data-value') === 'percent' ? 'percent' : 'hours'; P.error = null; render(); }
