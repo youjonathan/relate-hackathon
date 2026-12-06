@@ -332,11 +332,11 @@ def _run_shallow(run_json: dict) -> str | None:
 def _checked_unsafe(record: dict, run_json: dict, integration: str) -> tuple[str | None, str | None, bool]:
     """(why the branch must not be merged as it is, else None; why it could not be checked, else None; whether
     the branch moved since it was checked), from the check the runner saved in the record when the helper ended
-    (`runner.check_unsafe`, with the commit id it read: `tip`); for a record with no saved check (a run made
-    before it), the same two checks made now in the project's own folder (`merge.unsafe_check`, read-only).
-    A check that cannot be made is the second part, never "clean". A saved clean check counts only while the
-    branch still points at the commit it read: a branch that moved (or one whose saved check has no commit id,
-    or whose place cannot be read now) is the third part."""
+    (`runner.check_unsafe`, with the commit id it read: `tip`); for a record with no saved check, or a saved
+    clean one with no commit id (a run made before it), the same two checks made now in the project's own folder
+    (`merge.unsafe_reason`, read-only). A check that cannot be made is the second part, never "clean"; so is a
+    saved clean check whose branch cannot be read now ("its branch could not be read"). A saved clean check
+    counts only while the branch still points at the commit it read: a branch that moved is the third part."""
     saved = record.get("unsafe")
     branch = record.get("branch")
     project = run_json.get("project")
@@ -346,8 +346,14 @@ def _checked_unsafe(record: dict, run_json: dict, integration: str) -> tuple[str
         if saved["reason"]:
             return str(saved["reason"]), None, False
         checked = saved.get("tip")
-        now = merge.branch_tip(Path(project), branch) if isinstance(project, str) and project and branch else None
-        return None, None, not (isinstance(checked, str) and checked and checked == now)
+        if isinstance(checked, str) and checked:
+            if not (isinstance(project, str) and project and isinstance(branch, str) and branch):
+                return None, "its branch could not be read", False
+            now = merge.branch_tip(Path(project), branch)
+            if not now:
+                return None, "its branch could not be read", False
+            return None, None, checked != now
+        # a saved clean check with no commit id cannot be tied to the branch: the check is made again below
     if not isinstance(branch, str) or not branch:
         return None, "it has no branch", False
     if not isinstance(project, str) or not project:

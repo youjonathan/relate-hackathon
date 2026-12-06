@@ -51,8 +51,12 @@ GIT_SAFE = ("--no-optional-locks", "--no-replace-objects", "-c", "core.hooksPath
 # what a read of history or of changes adds: the shared `.git` folder's graft file (`info/grafts`) and shallow file
 # can cut commits out of the history git walks (the shallow file is the copy the run saved at its start, else
 # empty: `read_env`), and a `diff.<x>.textconv` or `diff.external` setting (with a `.git/info/attributes` line to
-# pick it) runs a program and shows its output instead of the content
-READ_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": "/dev/null", "GIT_SHALLOW_FILE": "/dev/null"}
+# pick it) runs a program and shows its output instead of the content, and a partial clone (`extensions.partialClone`
+# with a `remote.<x>.uploadpack` setting) would start a program to fetch a missing blob (`GIT_NO_LAZY_FETCH`)
+READ_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": "/dev/null", "GIT_SHALLOW_FILE": "/dev/null",
+            "GIT_NO_LAZY_FETCH": "1"}
+# set only for a read of history or changes, not for the run's other git commands
+READ_ONLY_ENV = ("GIT_SHALLOW_FILE", "GIT_NO_LAZY_FETCH")
 READ_DIFF = ("--no-textconv", "--no-ext-diff")
 # settings of the shared `.git/config` that change what a read of history shows or that start a program: they are
 # pinned on the command line for the history read (a command-line `-c` beats the config file)
@@ -63,6 +67,8 @@ READ_CONFIG = ("-c", "i18n.logOutputEncoding=UTF-8", "-c", "i18n.commitEncoding=
 # an ssh that can use no key and no agent, and never asks
 NO_KEY_SSH = ("ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none "
               "-o IdentityFile=/dev/null")
+
+STOP_WAIT = 3  # seconds a stopped git gets after SIGTERM before SIGKILL
 
 _UNSET = object()
 _token = _UNSET
@@ -109,7 +115,7 @@ def git_env(env=None) -> dict:
     """The environment for the run's own git commands: the logins scrubbed, replace objects and the graft
     file switched off (they change what a commit holds or which commits there are)."""
     out = scrub_logins(os.environ if env is None else env)
-    out.update({k: v for k, v in READ_ENV.items() if k != "GIT_SHALLOW_FILE"})
+    out.update({k: v for k, v in READ_ENV.items() if k not in READ_ONLY_ENV})
     return out
 
 
@@ -143,21 +149,40 @@ def save_shallow_file(project: Path, dest: Path) -> None:
     dest.write_bytes(content)
 
 
+def _stop_group(pgid: int, proc: subprocess.Popen) -> None:
+    """Stops a process group by the id noted at its start: SIGTERM first (git removes its lock files when it
+    gets it), a few seconds' wait, then SIGKILL, and the process is reaped."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pgid, sig)
+        except (ProcessLookupError, PermissionError):
+            if sig == signal.SIGTERM:
+                proc.kill()
+            break
+        try:
+            proc.wait(timeout=STOP_WAIT)
+            time.sleep(0.2)  # the rest of the group follows its leader
+        except subprocess.TimeoutExpired:
+            continue
+        try:
+            os.killpg(pgid, 0)
+        except (ProcessLookupError, PermissionError):
+            break
+    proc.communicate()
+
+
 def run_limited(argv: list[str], env: dict, timeout: float | None, input: bytes | str | None = None,
                 text: bool = False) -> subprocess.CompletedProcess:
-    """`subprocess.run` with its own process group: past `timeout` seconds the whole group is killed (by its id)
-    and reaped, leaving no process behind, and `subprocess.TimeoutExpired` is raised. Output is captured."""
+    """`subprocess.run` with its own process group: past `timeout` seconds (None: no limit) the whole group is
+    stopped by its id (SIGTERM, `STOP_WAIT` seconds, then SIGKILL, so git removes its `index.lock`) and
+    reaped, leaving no process behind, and `subprocess.TimeoutExpired` is raised. Output is captured."""
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=text,
                             start_new_session=True)
     try:
         out, err = proc.communicate(input, timeout=timeout)
     except BaseException:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            proc.kill()
-        proc.communicate()
+        _stop_group(proc.pid, proc)
         raise
     return subprocess.CompletedProcess(argv, proc.returncode, out, err)
 

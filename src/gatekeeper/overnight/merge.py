@@ -9,6 +9,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,8 +28,8 @@ FALLBACK_IDENTITY = {"user.name": layout.DISPLAY, "user.email": "all-nighter@loc
 COMMITTING = ("commit", "merge", "revert", "cherry-pick", "rebase", "am", "pull", "stash")
 
 
-GIT_TIMEOUT = 120  # seconds any one git call of the check or the merge may take
-MERGE_GIT_TIMEOUT = 600  # the merge itself may take longer
+GIT_TIMEOUT = 120  # seconds any one read of the safety check may take
+HISTORY_TIMEOUT = 300  # seconds the history read of the safety check may take
 
 
 def _timed_out(folder: Path, args, seconds) -> subprocess.CompletedProcess:
@@ -49,11 +50,14 @@ def _git(folder: Path, *args: str, identity: bool = False, read: bool = False, t
     """A git command in `folder`, with no hook of the folder's running (`core.hooksPath=/dev/null`: a
     helper can write its own) and no login in the environment. A command that makes a commit (a merge, even
     with `--no-commit`, a revert and the like) uses the run's fallback name and email when git has none.
-    With `read=True` (a read of history or of changes the safety checks rely on) the shallow file is the one
-    the run saved (`shallow_file`), else empty (`safety.read_env`). Every call has a time limit (`timeout`
-    seconds, else `GIT_TIMEOUT`); one that runs past it is stopped with its whole process group and returns
-    exit code 124 with `.timed_out` true and a plain line in `stderr`, which callers treat as any failure."""
-    seconds = GIT_TIMEOUT if timeout is None else timeout
+    With `read=True` (a read of history or of changes the safety check relies on) the shallow file is the one
+    the run saved (`shallow_file`), else empty, and lazy fetching is off (`safety.read_env`), and the read has
+    a time limit (`timeout` seconds, else `GIT_TIMEOUT`): one that runs past it is stopped with its whole
+    process group (SIGTERM, then SIGKILL, so git removes its lock) and returns exit code 124 with `.timed_out`
+    true and a plain line in `stderr`, which callers treat as any failure. A call that is not a read has no
+    time limit (the commit of a helper's work and the merge itself may take as long as they take) unless
+    `timeout` is given."""
+    seconds = (GIT_TIMEOUT if read else None) if timeout is None else timeout
     env = safety.read_env(shallow_file=shallow_file) if read else safety.git_env()
     pre = ()
     verbs = [a for a in args if not a.startswith("-") and "=" not in a][:1]
@@ -273,9 +277,6 @@ class CouldNotCheck(Exception):
     ran under it. The text is plain words, never a token."""
 
 
-HISTORY_TIMEOUT = 300  # seconds the history read of the safety check may take
-
-
 def _resolve(folder: Path, name: str, shallow_file=None) -> str | None:
     """The id of the commit `name` stands for, else None. Raises `CouldNotCheck` when git takes too long."""
     done = _git(folder, "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}", read=True, shallow_file=shallow_file)
@@ -335,17 +336,26 @@ LINK_MODES = ("120000", "160000")  # a symbolic link, a submodule: both can stan
 HOOK_ROOTS = (".claude", ".codex", ".relate-hook")
 
 
+def _folded(path: str) -> str:
+    """`path` as this Mac's disk compares names: decomposed, with case folded (`ſ`, the long s, counts as `s`)."""
+    return unicodedata.normalize("NFD", path).casefold()
+
+
+HOOK_FILES_FOLDED = tuple(_folded(name) for name in HOOK_FILES)
+HOOK_FOLDERS_FOLDED = tuple(_folded(name) for name in HOOK_FOLDERS)
+
+
 def _is_hook_path(path: str) -> bool:
-    """Whether `path` is one of the hooks' own files, compared without regard to case (this Mac's disk does not
-    tell `.CLAUDE/Settings.json` from `.claude/settings.json`)."""
-    low = path.lower()
-    return low in HOOK_FILES or low.startswith(HOOK_FOLDERS) or low.startswith(".relate-hook/")
+    """Whether `path` is one of the hooks' own files, compared without regard to case or accents (this Mac's disk
+    does not tell `.CLAUDE/Settings.json` or `.claude/ſettings.json` from `.claude/settings.json`)."""
+    low = _folded(path)
+    return low in HOOK_FILES_FOLDED or low.startswith(HOOK_FOLDERS_FOLDED) or low.startswith(".relate-hook/")
 
 
 def _is_hook_link(path: str, old_mode: str, new_mode: str) -> bool:
     """Whether the change adds, changes or removes a link (or submodule) at or under `.claude`, `.codex` or
     `.relate-hook`: a link there can stand for another folder, so what lands in it lands in the hooks' own place."""
-    low = path.lower()
+    low = _folded(path)
     return (old_mode in LINK_MODES or new_mode in LINK_MODES) and any(
         low == root or low.startswith(root + "/") for root in HOOK_ROOTS)
 
@@ -356,8 +366,8 @@ def _hook_files_changed(tree: Path, branch: str, base: str = "HEAD", shallow_fil
     case, and any link or submodule added, changed or removed at or under `.claude`, `.codex` or
     `.relate-hook`. Read with the safe settings (no replace objects, no graft file, no text conversion, no
     outside diff program). Raises `CouldNotCheck` when git cannot list them or takes too long."""
-    done = _git(tree, "diff", "--raw", "--no-abbrev", "--no-renames", *safety.READ_DIFF, "-z", f"{base}...{branch}",
-                read=True, shallow_file=shallow_file)
+    done = _git(tree, "diff", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=none", *safety.READ_DIFF,
+                "-z", f"{base}...{branch}", read=True, shallow_file=shallow_file)
     _slow(done)
     if done.returncode != 0:
         raise CouldNotCheck("git could not list what the branch changes")
@@ -427,8 +437,8 @@ def unsafe_reason(folder: Path, branch: str, integration: str, fallback_start: s
     a helper can move any branch, and a moved one leaves nothing to check). None means checked and clean.
     `expected_token` is whether this run's Claude helpers used the stored token (`token_expected`).
     `shallow_file` is the copy of the project's shallow file saved at the run's start (`saved_shallow`), else
-    the project counts as not shallow. Every git call has a time limit (`GIT_TIMEOUT`; the history read
-    `HISTORY_TIMEOUT`). Raises `CouldNotCheck` when any of it cannot be done: a git command fails or takes too
+    the project counts as not shallow. Each read of the check has a time limit (`GIT_TIMEOUT`, 120 seconds; the
+    history read `HISTORY_TIMEOUT`, 300); a read past it is stopped with SIGTERM, then SIGKILL. Raises `CouldNotCheck` when any of it cannot be done: a git command fails or takes too
     long, the branch or its start is not found, or the token cannot be read though `expected_token`. The
     commit the answer is for is `unsafe_check`'s second part."""
     return unsafe_check(folder, branch, integration, fallback_start, start, expected_token, shallow_file)[0]
@@ -545,7 +555,7 @@ def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, ti
                         _person_line(11))
     branch_ref = _git(tree, "symbolic-ref", "-q", "HEAD").stdout.strip() or None
     before = _head(tree)
-    done = _git(tree, "merge", "--no-ff", "--no-commit", tip, timeout=MERGE_GIT_TIMEOUT)
+    done = _git(tree, "merge", "--no-ff", "--no-commit", tip)
     if done.returncode != 0:
         text = done.stdout + done.stderr
         _abort(tree)
