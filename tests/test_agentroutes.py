@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from gatekeeper import agentroutes, decided, hooks, pageserver, session, sessions, trycmd
+from gatekeeper.pagedata import PageData
 from gatekeeper.overnight import layout, procs, safety
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_hooks import CHOICE_MATCH, world  # noqa: F401
@@ -843,8 +844,12 @@ def test_a_gone_helper_of_this_kit_does_not_count_on_a_part(page, monkeypatch):
 def test_the_saved_example_has_one_agent_per_part_so_no_part_carries_the_mark(tmp_path):
     played = session.play(trycmd.EXAMPLE, tmp_path, pace="instant")
     assert played.ok
+    # the example's agents (the AI helpers screen's rows) each work on a part of their own: one agent per part
+    with PageData(played.path) as data:
+        latest = [h["works"][-1]["choices"] for h in data.helpers()["helpers"] if h["works"]]
+    on = [c["id"] for choices in latest for c in choices]
+    assert on and len(on) == len(set(on))
     found = sessions.show(played.path, show_all=True)["sessions"]
-    assert any((s["task"] or {}).get("serves") for s in found)   # the example does have agents on parts
     assert agentroutes.working_by_part(found) == {}
 
 
@@ -880,8 +885,9 @@ def test_the_kit_errors_say_to_start_the_kit_in_the_projects_folder():
 
 
 def test_a_route_with_no_kit_answers_in_screen_words(kitchen):
-    from gatekeeper.overnight import layout
-    server = pageserver.make_server(kitchen.world.laptop, 0, None, str(kitchen.world.tmp / "no-such-project"))
+    bare = kitchen.world.tmp / "bare-project"
+    bare.mkdir()
+    server = pageserver.make_server(kitchen.world.laptop, 0, None, str(bare))
     shown = Page(server)
     try:
         code, answer = shown.get("/api/agents")
