@@ -134,7 +134,8 @@ def test_the_slip_lines_end_with_the_message_lines_for_and_mentions():
     kinds = kinds_mod.load(TEAM_FILE)
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
-    assert hooks.SLIP_LINES[-len(talkrecords.SLIP_LINES):] == talkrecords.SLIP_LINES
+    from gatekeeper import alreadybuilt   # the already-built lines come last
+    assert hooks.SLIP_LINES[:-len(alreadybuilt.SLIP_LINES)][-len(talkrecords.SLIP_LINES):] == talkrecords.SLIP_LINES
 
 
 def test_message_ids_start_as_a_team_copy_wants_and_never_repeat():
