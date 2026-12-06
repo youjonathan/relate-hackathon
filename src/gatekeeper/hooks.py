@@ -353,6 +353,16 @@ def _dropped_root(below: dict, choice) -> str | None:
     return below[ids[-2]]["title"]
 
 
+def _serves(works: list, why: dict | None) -> list[str]:
+    """The titles of the parts the helper's work serves under one reason (`why` is None: under a
+    carry-on answer), in order, each once."""
+    titles = []
+    for work in works:
+        if (why in work["why"]) if why is not None else work["answer"] == "carry on":
+            titles += [c["title"] for c in work["choices"]]
+    return list(dict.fromkeys(titles))
+
+
 def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with_live: bool = True) -> dict:
     """What this Agent needs to know from the graph, on any connection that `sorting.run` takes:
     each current version (signer, time, sentence, whether the Agent heard it, the sorting's answer
@@ -379,8 +389,11 @@ def view_on(conn, agent_id: str, person_id: str | None, all_versions: bool, with
                 entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
                                  "dropped_root_title": _dropped_root(below, w.get("choice")),
                                  "file": w.get("file"), "needed_title": w.get("needed_title"),
-                                 "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                                 "dropped_titles": [d.get("title") for d in w.get("dropped", [])],
+                                 "serves": _serves(me["works"], w)}
                                 for w in me["why"]]
+                if not entry["why"] and me["answer"] == "carry on":  # the sorting gives a carried-on helper no reason
+                    entry["why"] = [{"way": "carries on", "serves": _serves(me["works"], None)}]
         versions[v["id"]] = entry
     view = {"agent_exists": agent_id in have, "person": person, "versions": versions}
     if with_live:
@@ -472,9 +485,11 @@ def _list(names: list[str]) -> str:
 
 def opening_text(entry: dict) -> str:
     """The first sentence a helper hears, built from the data only: the part its work serves, who
-    signed the change and when (the laptop's own time). A stopped helper is told to stop; the
+    made the change and when (the laptop's own time). A stopped helper is told to stop; the
     opening names a part only when this change drops it (directly or with the part it is under),
-    otherwise it names none. Names are plain and cut short."""
+    otherwise it names none. A warned helper hears the part its work serves and the reason; a
+    carried-on helper hears the part its work serves; with no part in the data both fall back to
+    a plain sentence. Names are plain and cut short."""
     signer = person_name(entry["signer"])
     at = local_time(entry["at"])
     answer = entry["answer"]
@@ -487,7 +502,7 @@ def opening_text(entry: dict) -> str:
                 roots.append(plain(w.get("dropped_root_title")))
         served, roots = list(dict.fromkeys(served)), list(dict.fromkeys(roots))
         if not served:
-            return (f"{signer} signed a change" + (f" at {at}." if at else ".")
+            return (f"{signer} made a change" + (f" at {at}." if at else ".")
                     + " The part your task serves is no longer in the product. Stop.")
         withs = [s for s in served if s not in roots]
         when = f"by {signer} at {at}" if at else f"by {signer}"
@@ -498,12 +513,36 @@ def opening_text(entry: dict) -> str:
         else:
             task = "That was your task." if len(served) == 1 else "Those were your tasks."
         return f"{first}. {task} Stop."
-    signed = f"{signer} signed a change at {at}." if at else f"{signer} signed a change."
-    if answer == "warning":
-        return f"{signed} Your task may be affected."
+    made = f"{signer} made a change at {at}." if at else f"{signer} made a change."
+    parts = []
+    for w in entry["why"]:
+        parts += [plain(s) for s in (w.get("serves") or []) if s]
+    parts = list(dict.fromkeys(parts))[:3]
+    if not parts:
+        if answer == "warning":
+            return f"{made} Your task may be affected."
+        if answer == "carry on":
+            return f"{made} Your task carries on."
+        return made
+    task = f"Your task, {_list(parts)}," if len(parts) == 1 else f"Your tasks, {_list(parts)},"
     if answer == "carry on":
-        return f"{signed} Your task carries on."
-    return signed
+        return f"{made} {task} {'carries' if len(parts) == 1 else 'carry'} on."
+    if answer == "warning":
+        for w in entry["why"]:
+            if w.get("way") == "needs" and w.get("needed_title"):
+                reason = f"{'needs' if len(parts) == 1 else 'need'} {plain(w['needed_title'])}, which was dropped."
+                break
+            if w.get("way") == "shared file" and w.get("file"):
+                names = _list([plain(t) for t in (w.get("dropped_titles") or [])[:3] if t])
+                reason = (f"{'shares' if len(parts) == 1 else 'share'} {plain(w['file'])} with {names}, which "
+                          f"{'was' if len((w.get('dropped_titles') or [])[:3]) == 1 else 'were'} dropped."
+                          if names else f"{'shares' if len(parts) == 1 else 'share'} {plain(w['file'])} "
+                          "with a dropped part.")
+                break
+        else:
+            return f"{made} Your task may be affected."
+        return f"{made} {task} {reason} Check it still makes sense before you go on."
+    return made
 
 
 def sentence_text(sentence) -> str:
