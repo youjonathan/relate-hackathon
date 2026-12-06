@@ -631,7 +631,7 @@ def test_the_slip_lines_name_the_new_links():
     assert "link Work SERVES Option" in hooks.SLIP_LINES
     for stance in research.STANCES:
         assert f"link ResearchNote {stance} Option" in research.SLIP_LINES and f"link ResearchNote {stance} Option" in hooks.SLIP_LINES
-    assert hooks._HOOK_SLIP_LINES[-1] == "link SaidBack OF Version"
+    assert "link SaidBack OF Version" in hooks._HOOK_SLIP_LINES
 
 
 # ---- the words ---------------------------------------------------------------------------------

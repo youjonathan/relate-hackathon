@@ -351,7 +351,7 @@ def old_world(tmp_path, monkeypatch):
     monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
     w = World(tmp_path)
     data = helper_slip_text(L, "laptop", w.helper_keys[L][1],
-                            [x for x in hooks._HOOK_SLIP_LINES if "Option" not in x.split()] + [x for x in research.SLIP_LINES if "Option" not in x.split()], 2)
+                            [x for x in hooks._HOOK_SLIP_LINES[:hooks._HOOK_SLIP_LINES.index("link SaidBack OF Version") + 1] if "Option" not in x.split()] + [x for x in research.SLIP_LINES if "Option" not in x.split()], 2)
     install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
     yield w
     w.close_all()
