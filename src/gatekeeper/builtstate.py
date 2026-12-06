@@ -127,7 +127,8 @@ def _differ(mine: list, theirs: list) -> bool:
 
 
 def _side(team: Team, work: str, things: list, with_agent: bool = True) -> dict:
-    side = {"work": work, "things": things, "parts": team.parts_of([work])[1]}
+    ids, titles = team.parts_of([work])
+    side = {"work": work, "things": things, "parts": titles, "part_ids": ids}
     if with_agent:
         side.update(team.who(work))
     return side
