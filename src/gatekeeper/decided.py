@@ -42,7 +42,7 @@ QUERIES = {
     "the work that has a choice logged": WORK_WITH_CHOICES,
 }
 
-AGENT_ID = re.compile(r"\Aagent-(.+)-[0-9a-f]{16}\Z")
+AGENT_ID = re.compile(r"\Aagent-(.+)-(?:[0-9a-f]{16}|talkbox)\Z")
 TIME = re.compile(r"\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
 
 
@@ -75,12 +75,16 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
     command prints; raises DecidedError with one plain line when nothing was recorded. A session's Agent
     needs no Session record: any Agent in the graph may write."""
     from pathlib import Path
-    from . import client, hooks
+    from . import actions, client, hooks
     chose, why, over = clean_texts(chose, why, over)
     copy = Path(copy_dir)
     name = client.copy_name(copy)
     if name is None:
         raise DecidedError(f"{copy} is not a copy folder")
+    if not isinstance(agent_id, str) or not agent_id.startswith(actions.id_prefix("Agent", name)):
+        raise DecidedError(f"The Agent {hooks.plain(agent_id, 60) if isinstance(agent_id, str) else repr(agent_id)} "
+                           f"is not one of this copy's Agents (its id starts {actions.id_prefix('Agent', name)}), "
+                           "so no choice was recorded.")
     kind = LEFT_OUT if left_out else CHOICE
     did = hooks.decided_item_id(name, agent_id, kind, chose, why, over)
     gate = hooks.Gate(copy)
@@ -90,8 +94,8 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
         if gate.down:
             raise DecidedError(down)
         if answer is not None and not answer.get("ok") and hooks.UNKNOWN_OP in str(answer.get("error")):
-            allowed = hooks.decide_allowed(copy)  # an older `up`: the disk says
-            agent_there = None
+            allowed = hooks.decide_allowed(copy)  # an older `up`: the disk says, and so does the record
+            agent_there = _exists(copy, "Agent", agent_id) if allowed else None
         elif answer is None or not answer.get("ok"):
             raise DecidedError(f"the gatekeeper could not say whether a choice may be recorded: {(answer or {}).get('error')}")
         else:
@@ -101,7 +105,7 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
         if not allowed:
             raise DecidedError("This copy cannot record a choice yet (its kinds or this laptop's helper slip lack the "
                                "Decided lines), so no choice was recorded.")
-        if work_id and not _work_exists(copy, work_id):
+        if work_id and not _exists(copy, "Work", work_id):
             raise DecidedError(f"The task {hooks.plain(work_id, 60)} is not in the team's record, so no choice was recorded.")
         steps = [lambda: gate.submit({"action": "add_item", "kind": "Decided", "item_id": did,
                                       "fields": {"chose": chose, "why": why, "over": over, "type": kind}}, note=False),
@@ -116,7 +120,7 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
             if outcome is None:
                 raise DecidedError(down if n == 0 else
                                    "the gatekeeper stopped answering part way, so the choice may be only partly recorded; nothing was noted. "
-                                   "Run it again to finish it")
+                                   "Run the command again to finish it")
             if outcome.get("outcome") == "accepted":
                 if n:
                     made.append(names[n - 1])
@@ -133,13 +137,13 @@ def record(copy_dir, agent_id: str, chose: str, why: str, over: str = "", left_o
                     "and is made now; the choice already there stays as it was")
     except hooks.Abandon:
         raise DecidedError("the gatekeeper was asked but did not answer in time; the choice may or may not be "
-                           "recorded. Check again before asking twice") from None
+                           "recorded, and nothing was noted. Check again before asking twice") from None
     said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
     return f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"
 
 
-def _work_exists(copy, work_id: str) -> bool:
-    """Whether the Work is in the copy's graph (read through the read-only server, so `up` may run)."""
+def _exists(copy, kind: str, item_id: str) -> bool:
+    """Whether the Agent or Work is in the copy's graph (read through the read-only server, so `up` may run)."""
     from . import sorting
     from .copy import Copy, CopyError
     from .pagedata import PageDataError, ReadOnlyConnection
@@ -148,21 +152,26 @@ def _work_exists(copy, work_id: str) -> bool:
     except (CopyError, PageDataError) as e:
         raise DecidedError(str(e)) from None
     try:
-        return bool(sorting.run(conn, "MATCH (w:Work {id: $id}) RETURN w.id AS id", {"id": work_id}))
+        return bool(sorting.run(conn, f"MATCH (n:{kind} {{id: $id}}) RETURN n.id AS id", {"id": item_id}))
     except PageDataError as e:
         raise DecidedError(str(e)) from None
     finally:
         conn.close()
 
 
-def laptop_of(agent_id: str) -> str | None:
-    """The copy that made the Agent: its id is `agent-<copy>-<16 hex>`."""
+def laptop_of(agent_id: str, this_copy: str | None = None) -> str | None:
+    """The copy that made the Agent: its id is `agent-<copy>-<16 hex>`, or `agent-<copy>-talkbox` for a
+    talk box's own Agent; any id with this copy's Agent prefix is this copy's."""
     m = AGENT_ID.match(agent_id or "")
-    return m.group(1) if m else None
+    if m:
+        return m.group(1)
+    if this_copy and (agent_id or "").startswith(f"agent-{this_copy}-"):
+        return this_copy
+    return None
 
 
-def helper_of(agent: str, name, tool) -> dict:
-    return {"agent": agent, "name": name, "program": tool, "laptop": laptop_of(agent)}
+def helper_of(agent: str, name, tool, this_copy: str | None = None) -> dict:
+    return {"agent": agent, "name": name, "program": tool, "laptop": laptop_of(agent, this_copy)}
 
 
 def since_text(since: str | None) -> str | None:
@@ -197,7 +206,7 @@ def read_decided(conn, this_copy: str, since: str | None = None) -> dict:
         if item is None:
             items[r["id"]] = item = {
                 "id": r["id"], "type": r["type"] or CHOICE, "chose": r["chose"] or "", "why": r["why"] or "",
-                "over": r["over"] or "", "at": r["at"], "helper": helper_of(r["agent"], r["name"], r["tool"]),
+                "over": r["over"] or "", "at": r["at"], "helper": helper_of(r["agent"], r["name"], r["tool"], this_copy),
                 "task": None, "_key": ("", "")}
         key = (r["work_at"] or "", r["work"] or "")
         if r["work"] is not None and key >= item["_key"]:  # written again under a later task: the latest shows
@@ -213,7 +222,7 @@ def read_decided(conn, this_copy: str, since: str | None = None) -> dict:
         mine = (2, "") if r["agent"] is None else ((r["name"] or "").endswith(")"), r["agent"])  # a session's main Agent before an inner helper, nobody last
         if best is None or mine < best["_mine"]:
             works[r["work"]] = {"work": r["work"], "title": r["title"], "at": r["at"], "files": r["files"],
-                                "helper": None if r["agent"] is None else helper_of(r["agent"], r["name"], r["tool"]),
+                                "helper": None if r["agent"] is None else helper_of(r["agent"], r["name"], r["tool"], this_copy),
                                 "_mine": mine}
     quiet = sorted((w for w in works.values()), key=lambda w: w["work"])
     quiet = [{k: v for k, v in w.items() if k != "_mine"} for w in sorted(quiet, key=lambda w: w["at"] or "", reverse=True)]

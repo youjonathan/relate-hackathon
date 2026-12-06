@@ -667,3 +667,82 @@ def test_record_refuses_a_work_that_is_not_in_the_graph_and_writes_nothing(world
     with pytest.raises(decided.DecidedError, match="task work-laptop-nope is not in the team's record"):
         rec(world, agent_id(world), "A", "B", work_id="work-laptop-nope")
     assert items(world) == []
+
+
+# ---- writing from code: whose Agent, an older `up`, the same words, the laptop shown -------------
+
+@pytest.mark.parametrize("bad", ["", None, 5, b"agent-laptop-x", "agent-other-talkbox", "agent-other-0123456789abcdef",
+                                 "agent-laptopx-talkbox", "work-laptop-12345678"])
+def test_record_refuses_an_agent_id_that_is_not_this_copys_before_writing(world, ups, bad):
+    started(world, ups)
+    with pytest.raises(decided.DecidedError) as e:
+        rec(world, bad, "A", "B")
+    assert "\n" not in str(e.value) and "no choice was recorded" in str(e.value)
+    assert items(world) == []
+
+
+def test_record_refuses_another_copys_agent_that_arrived_by_sync(world, ups):
+    started(world, ups)
+    other = "agent-elsewhere-talkbox"   # as if it had arrived from another laptop: present in the graph
+    out = hooks.client.call(world.laptop, {"op": "submit", "request": {
+        "action": "add_item", "kind": "Agent", "item_id": other, "fields": {"name": "talk box", "tool": "talk box"}}})
+    assert out["ok"], out
+    with pytest.raises(decided.DecidedError, match="not one of this copy's Agents"):
+        rec(world, other, "A", "B")
+    assert items(world) == []
+
+
+def _old_up(monkeypatch):
+    real = hooks.client.call
+
+    def old_up(copy_dir, request, timeout=2.0):
+        if request.get("op") == "may_decide":
+            return {"ok": False, "error": "unknown op 'may_decide'"}
+        return real(copy_dir, request, timeout=timeout)
+    monkeypatch.setattr(hooks.client, "call", old_up)
+
+
+def test_with_an_older_up_a_missing_agent_is_still_refused_and_nothing_is_written(world, ups, monkeypatch):
+    started(world, ups)
+    _old_up(monkeypatch)
+    with pytest.raises(decided.DecidedError, match="not in the team's record"):
+        rec(world, "agent-laptop-nobody", "A", "B")
+    assert items(world) == []
+    assert rec(world, agent_id(world), "A", "B").startswith("Recorded the choice")   # an Agent that exists still works
+    assert len(items(world)) == 1
+
+
+def test_record_says_the_commands_words_when_up_stops_part_way_or_does_not_answer(world, ups, monkeypatch):
+    started(world, ups)
+    real = hooks.Gate.submit
+    calls = []
+
+    def stops(self, request, note=True):
+        calls.append(request["action"])
+        return real(self, request, note) if len(calls) == 1 else None
+    monkeypatch.setattr(hooks.Gate, "submit", stops)
+    with pytest.raises(decided.DecidedError, match="nothing was noted. Run the command again to finish it"):
+        rec(world, agent_id(world), "A", "B")
+
+    def silent(self, request, note=True):
+        raise hooks.Abandon
+    monkeypatch.setattr(hooks.Gate, "submit", silent)
+    with pytest.raises(decided.DecidedError, match="recorded, and nothing was noted. Check again before asking twice"):
+        rec(world, agent_id(world), "C", "D")
+
+
+def test_the_read_shows_this_laptop_for_the_talk_boxs_lines(world, ups):
+    started(world, ups)
+    agent = talkbox(world)
+    rec(world, agent, "Answered in the box", "One line was asked")
+    [line] = read_json(world)["decided"]
+    assert line["helper"]["agent"] == agent and line["helper"]["laptop"] == "laptop"
+    assert "laptop laptop" in read(world).stdout
+
+
+def test_laptop_of_reads_the_talk_boxs_id_and_any_id_with_this_copys_prefix():
+    assert decided.laptop_of("agent-laptop-0123456789abcdef") == "laptop"
+    assert decided.laptop_of("agent-laptop-talkbox") == "laptop"
+    assert decided.laptop_of("agent-mac-b-talkbox") == "mac-b"
+    assert decided.laptop_of("agent-laptop-odd", "laptop") == "laptop"
+    assert decided.laptop_of("agent-laptop-odd") is None and decided.laptop_of(None) is None
