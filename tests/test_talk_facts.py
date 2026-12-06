@@ -34,6 +34,15 @@ def played_until(tmp: Path, cut: str | None) -> Path:
     return tmp / "root" / "maya"
 
 
+def fresh_data(tmp: Path) -> PageData:
+    """A page's reads of a team copy with no version at all (the caller closes it)."""
+    from test_changes import World
+    world = World(tmp)
+    world.open(world.laptop)   # makes the graph; nothing is written to it
+    world.close_all()
+    return PageData(world.laptop)
+
+
 @pytest.fixture(scope="module")
 def opened(tmp_path_factory):
     datas = {}
@@ -152,3 +161,18 @@ def test_state_for_gives_the_current_versions_product_or_none(opened):
         def changes(self):
             return {"changes": []}
     assert talk.state_for(Empty()) is None
+
+
+def test_a_copy_with_no_version_has_one_fact_saying_there_is_no_plan_and_no_state(tmp_path):
+    data = fresh_data(tmp_path)
+    try:
+        out = talk.facts(data, [])
+        assert out == [{"id": "f1", "kind": "", "item": "", "line": "There is no plan yet: nobody has made a first "
+                        "version.", "read": "GET /api/changes"}]
+        assert talk.state_for(data) is None
+    finally:
+        data.close()
+
+
+def test_with_a_version_the_no_plan_line_is_never_a_fact(opened):
+    assert not any(f["line"] == talk.NO_PLAN for f in talk.facts(opened["early"], []))

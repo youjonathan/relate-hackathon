@@ -16,7 +16,7 @@ from gatekeeper.assistant import SuggestionError
 from gatekeeper.pagedata import PageData
 from gatekeeper.talk import TalkError
 from talk_standin import StandIn
-from test_talk_facts import AFTER_MAYA_BEFORE_THEO, ONLY_VERSION_1, played_until
+from test_talk_facts import AFTER_MAYA_BEFORE_THEO, ONLY_VERSION_1, fresh_data, played_until
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = Path(__file__).resolve().parent / "fixtures" / "assistant"
@@ -24,6 +24,11 @@ STATE = json.loads((FIX / "state.json").read_text(encoding="utf-8"))
 PASTED = (FIX / "pasted.txt").read_text(encoding="utf-8")
 CASES = json.loads((FIX / "cases.json").read_text(encoding="utf-8"))
 VALID_CHANGE = next(c for c in CASES if c["name"] == "a full valid suggestion")["suggestion"]
+CHAT = "We are building a food bank app.\nVolunteers pick shifts by text.\n- Shift sign-up\n- Text reminders"
+VALID_PLAN = {"idea": "Food bank app", "sentence": "We are building a food bank app.", "reason": "",
+              "product": "A food bank app. Volunteers pick shifts by text.",
+              "parts": [{"title": "Shift sign-up", "description": "Pick a shift.", "quote": "- Shift sign-up"},
+                        {"title": "Text reminders", "description": "", "quote": ""}]}
 FAKE_KEY = "sk-ant-test-0123456789-not-a-real-key"
 FACTS = [{"id": f"f{i}", "kind": "Agent" if i % 2 else "Choice", "item": f"item-{i}", "line": f"Line {i}.",
           "read": "GET /api/changes"} for i in range(1, 9)]
@@ -50,10 +55,13 @@ def plans(tmp_path_factory):
 
 def answer(sentences=None, answered=True, wants=False, change=None, state=STATE):
     raw = {"answered": answered,
-           "sentences": [{"text": "A sentence.", "facts": ["f1"]}] if sentences is None else sentences,
-           "wants_change": wants}
+           "sentences": [{"text": "A sentence.", "facts": ["f1"]}] if sentences is None else sentences}
     if state is not None:
+        raw["wants_change"] = wants
         raw["change"] = change if change is not None else copy.deepcopy(VALID_CHANGE)
+    else:   # no version: the first plan's fields
+        raw["wants_plan"] = wants
+        raw["plan"] = change if change is not None else copy.deepcopy(VALID_PLAN)
     return raw
 
 
@@ -62,7 +70,7 @@ def answer(sentences=None, answered=True, wants=False, change=None, state=STATE)
 def test_the_contract_holds_the_talk_caps_and_the_relay_copy_is_byte_identical():
     t = assistant.CONTRACT["talk"]
     assert {k: t[k] for k in t if k not in ("system", "user_template")} == {
-        "asked_max_chars": 1000, "facts_max": 200, "fact_line_max": 200, "sentences_max": 4,
+        "asked_max_chars": 20000, "facts_max": 200, "fact_line_max": 200, "sentences_max": 4,
         "sentence_max": 300, "cited_max": 6, "turns_in_facts": 10, "max_tokens": 4000}
     assert "{{facts}}" in t["user_template"] and "<asked>\n{{asked}}\n</asked>" in t["user_template"]
     assert (ROOT / "relay" / "src" / "contract.json").read_bytes() == assistant.CONTRACT_PATH.read_bytes()
@@ -96,11 +104,36 @@ def test_the_request_body_follows_the_contract_with_a_state():
     assert schema["schema"]["required"] == list(props) and schema["schema"]["additionalProperties"] is False
 
 
-def test_the_request_body_without_a_state_has_no_change_in_its_schema():
-    b = talk.body("Who is on the team?", FACTS, None)
+def test_the_request_body_with_a_version_but_no_usable_state_has_no_change_in_its_schema():
+    b = talk.body("Who is on the team?", FACTS, None, first=False)
     props = b["output_config"]["format"]["schema"]["properties"]
     assert list(props) == ["answered", "sentences", "wants_change"]
     assert talk.NO_STATE in b["messages"][0]["content"]
+
+
+def test_the_schema_has_plan_exactly_when_there_is_no_version_and_change_exactly_when_there_is():
+    with_version = talk.schema_for(FACTS, STATE)
+    assert list(with_version["properties"]) == ["answered", "sentences", "wants_change", "change"]
+    no_version = talk.schema_for(FACTS, None)
+    assert list(no_version["properties"]) == ["answered", "sentences", "wants_plan", "plan"]
+    assert "change" not in no_version["properties"] and "wants_change" not in no_version["properties"]
+    assert "plan" not in with_version["properties"] and "wants_plan" not in with_version["properties"]
+    plan = no_version["properties"]["plan"]
+    assert list(plan["properties"]) == ["idea", "sentence", "reason", "product", "parts"]
+    assert plan["required"] == list(plan["properties"]) and plan["additionalProperties"] is False
+    part = plan["properties"]["parts"]["items"]
+    assert list(part["properties"]) == ["title", "description", "quote"] and part["additionalProperties"] is False
+    assert no_version["required"] == list(no_version["properties"]) and no_version["additionalProperties"] is False
+    b = talk.body("We are building a thing.", FACTS, None)
+    assert b["output_config"]["format"]["schema"] == no_version
+    assert talk.NO_PLAN_STATE in b["messages"][0]["content"]
+
+
+def test_the_system_prompt_says_in_a_few_plain_sentences_when_and_how_to_draft_a_first_plan():
+    s = talk.TALK["system"]
+    for words in ("When there is no plan yet", "wants_plan to true only when the words say what the team is building",
+                  "Never invent a part", "nothing changes until a person confirms it in New change"):
+        assert words in s
 
 
 def test_a_fact_or_a_question_cannot_close_the_asked_tags():
@@ -122,7 +155,7 @@ def test_a_plain_answer_comes_back_cleaned_and_a_change_is_kept():
 
 def test_answered_false_drops_the_sentences_and_any_change():
     out = talk.validate_answer(answer(answered=False, wants=True), FACTS, STATE, PASTED)
-    assert out == {"answered": False, "sentences": [], "change": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "draft_problem": ""}
 
 
 def test_wants_change_false_ignores_the_change():
@@ -145,8 +178,9 @@ def test_a_change_that_does_not_fit_is_not_shown_and_says_why():
     assert out["change"] is None and "Nobody asked for a change." in out["draft_problem"]
 
 
-def test_wants_change_with_no_state_is_a_problem_not_a_failure():
-    out = talk.validate_answer(answer(wants=True, state=None), FACTS, None, "Drop it")
+def test_wants_change_with_a_version_but_no_usable_state_is_a_problem_not_a_failure():
+    raw = {"answered": True, "sentences": [{"text": "A sentence.", "facts": ["f1"]}], "wants_change": True}
+    out = talk.validate_answer(raw, FACTS, None, "Drop it", first=False)
     assert out["answered"] and out["change"] is None and "no current version" in out["draft_problem"]
 
 
@@ -266,7 +300,7 @@ def test_drop_a_part_of_the_current_plan_at_eleven_oh_five(plans, standin):
 
 def test_a_question_the_plan_cannot_answer_is_answered_false(plans, standin):
     _, checked, turn = run(plans["v2"], "What will the weather be on Sunday?")
-    assert checked == {"answered": False, "sentences": [], "change": None, "draft_problem": ""}
+    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "draft_problem": ""}
     assert turn["answered"] is False and turn["rests_on"] == [] and standin.calls == 1
 
 
@@ -328,3 +362,125 @@ def test_a_reply_that_breaks_a_rule_fails_the_check_not_the_call(plans, standin)
     with pytest.raises(TalkError) as e:
         talk.validate_answer(raw, facts, state, "Who?")
     assert "does not exist" in str(e.value)
+
+
+# ---- the first plan ---------------------------------------------------------------------------
+
+def plan_with(**over) -> dict:
+    p = copy.deepcopy(VALID_PLAN)
+    p.update(over)
+    return p
+
+
+def test_a_good_plan_is_kept_with_a_quote_only_when_its_words_are_in_the_question():
+    asked = "We are  building\na food bank app.  \n- Shift sign-up"
+    plan = plan_with(parts=[{"title": "Shift sign-up", "description": "d", "quote": "building a food  bank app."},
+                            {"title": "Text reminders", "description": "", "quote": "words nobody said"}])
+    out = talk.validate_answer(answer(wants=True, state=None, change=plan), FACTS, None, asked)
+    assert out["answered"] and out["draft_problem"] == "" and out["change"] is None
+    assert out["plan"]["parts"][0]["quote"] == "building a food  bank app."   # runs of whitespace count as one space
+    assert out["plan"]["parts"][1]["quote"] == ""   # not in the question: cleared, the plan stands
+    assert out["plan"]["idea"] == "Food bank app" and out["plan"]["sentence"] == VALID_PLAN["sentence"]
+
+
+def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
+    assert talk.validate_answer(answer(state=None), FACTS, None, CHAT)["plan"] is None
+    out = talk.validate_answer(answer(answered=False, wants=True, state=None), FACTS, None, CHAT)
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "draft_problem": ""}
+
+
+@pytest.mark.parametrize("name,plan,words", [
+    ("not an object", [], "the plan is not an object"),
+    ("a field short", {k: v for k, v in VALID_PLAN.items() if k != "reason"}, "wrong fields"),
+    ("a spare field", {**VALID_PLAN, "extra": 1}, "wrong fields"),
+    ("idea empty", plan_with(idea="  "), "idea is empty"),
+    ("idea 81 characters", plan_with(idea="i" * 81), "idea is longer than 80"),
+    ("sentence empty", plan_with(sentence=""), "sentence is empty"),
+    ("sentence 201 characters", plan_with(sentence="s" * 201), "sentence is longer than 200"),
+    ("reason 1001 characters", plan_with(reason="r" * 1001), "reason is longer than 1000"),
+    ("product empty", plan_with(product=""), "product is empty"),
+    ("product 2001 characters", plan_with(product="p" * 2001), "product is longer than 2000"),
+    ("a control character", plan_with(product="a\x07b"), "control character"),
+    ("idea not text", plan_with(idea=3), "idea is missing or is not text"),
+    ("parts not a list", plan_with(parts="x"), "1 to 20 parts"),
+    ("no part", plan_with(parts=[]), "1 to 20 parts"),
+    ("21 parts", plan_with(parts=[{"title": f"Part {i}", "description": "", "quote": ""} for i in range(21)]),
+     "1 to 20 parts"),
+    ("part not an object", plan_with(parts=["x"]), "part 1 is not an object"),
+    ("part with a spare field", plan_with(parts=[{"title": "T", "description": "", "quote": "", "x": 1}]),
+     "part 1 has the wrong fields"),
+    ("title empty", plan_with(parts=[{"title": " ", "description": "", "quote": ""}]), "part 1 title is empty"),
+    ("title 81 characters", plan_with(parts=[{"title": "t" * 81, "description": "", "quote": ""}]),
+     "title is longer than 80"),
+    ("description 501 characters", plan_with(parts=[{"title": "T", "description": "d" * 501, "quote": ""}]),
+     "description is longer than 500"),
+    ("quote not text", plan_with(parts=[{"title": "T", "description": "", "quote": None}]), "quote is missing"),
+    ("same title twice", plan_with(parts=[{"title": "Alerts", "description": "", "quote": ""},
+                                          {"title": "Alerts", "description": "", "quote": ""}]), "used for two parts"),
+    ("same title, other capitals", plan_with(parts=[{"title": "Shift Sign-Up", "description": "", "quote": ""},
+                                                    {"title": "shift sign-up", "description": "", "quote": ""}]),
+     "used for two parts"),
+])
+def test_a_plan_that_breaks_a_rule_is_not_shown_and_the_answer_stands(name, plan, words):
+    out = talk.validate_answer(answer(wants=True, state=None, change=plan), FACTS, None, CHAT)
+    assert out["answered"] and out["sentences"] and out["plan"] is None and out["change"] is None, name
+    assert out["draft_problem"].startswith("The drafted plan could not be used: "), out["draft_problem"]
+    assert words in out["draft_problem"] and out["draft_problem"].endswith(".") and "\n" not in out["draft_problem"]
+
+
+def test_exactly_the_plan_limits_pass():
+    parts = [{"title": f"{i:02d}" + "t" * 78, "description": "d" * 500, "quote": ""} for i in range(20)]
+    plan = {"idea": "i" * 80, "sentence": "s" * 200, "reason": "r" * 1000, "product": "p" * 2000, "parts": parts}
+    out = talk.validate_answer(answer(wants=True, state=None, change=plan), FACTS, None, CHAT)
+    assert out["draft_problem"] == "" and len(out["plan"]["parts"]) == 20
+    one = plan_with(reason="", parts=[{"title": "x", "description": "", "quote": ""}])
+    assert talk.validate_answer(answer(wants=True, state=None, change=one), FACTS, None, CHAT)["plan"]["reason"] == ""
+
+
+def test_the_fields_of_a_first_plan_answer_are_wants_plan_and_plan():
+    for raw in (answer(state=STATE), {**answer(state=None), "wants_change": False},
+                {k: v for k, v in answer(state=None).items() if k != "plan"}):
+        with pytest.raises(TalkError) as e:
+            talk.validate_answer(raw, FACTS, None, CHAT)
+        assert "does not have the fields" in str(e.value)
+    with pytest.raises(TalkError) as e:
+        talk.validate_answer({**answer(state=None), "wants_plan": "yes"}, FACTS, None, CHAT)
+    assert "wants_plan must be true or false" in str(e.value)
+
+
+def test_a_first_plan_turn_drafts_its_sentence_and_the_facts_say_there_is_no_plan(tmp_path):
+    data = fresh_data(tmp_path)
+    try:
+        facts = talk.facts(data, [])
+        assert talk.state_for(data) is None
+        assert facts[0] == {"id": "f1", "kind": "", "item": "", "line": talk.NO_PLAN, "read": "GET /api/changes"}
+        assert talk.NO_PLAN == "There is no plan yet: nobody has made a first version."
+    finally:
+        data.close()
+
+
+def test_the_first_plan_whole_path_against_the_stand_in(standin, tmp_path):
+    data = fresh_data(tmp_path)
+    try:
+        facts = talk.facts(data, [])
+        asked = ("We are building a food bank volunteer app. Volunteers pick shifts by text.\n"
+                 "- Shift sign-up\n- Text reminders")
+        checked = talk.validate_answer(talk.ask(asked, facts, None), facts, None, asked)
+        assert checked["draft_problem"] == "" and checked["change"] is None
+        assert [p["title"] for p in checked["plan"]["parts"]] == ["Shift sign-up", "Text reminders"]
+        assert checked["plan"]["idea"] == "a food bank volunteer app"
+        assert checked["plan"]["sentence"] == "We are building a food bank volunteer app."
+        assert checked["plan"]["product"] == "We are building a food bank volunteer app. Volunteers pick shifts by text."
+        assert checked["sentences"][0]["facts"] == ["f1"] and checked["plan"]["reason"] == ""
+        turn = talk.to_turn(checked, facts, asked, "maya", "", "2026-11-28T11:05:12Z")
+        assert turn["drafted"] == "We are building a food bank volunteer app." and turn["version"] == ""
+        assert turn["rests_on"] == [{"kind": "", "item": "", "line": talk.NO_PLAN}]
+        # no bullet line: nothing to draft; not about building: nothing to draft
+        for words in ("We are building a food bank volunteer app.", "Who has not heard the change?"):
+            raw = talk.ask(words, facts, None)
+            assert talk.validate_answer(raw, facts, None, words)["plan"] is None
+        assert standin.calls == 3
+        sent = standin.seen[0][2]["messages"][0]["content"]
+        assert "f1: " + talk.NO_PLAN in sent and talk.NO_PLAN_STATE in sent
+    finally:
+        data.close()

@@ -118,7 +118,9 @@ def fields_of(turn: dict) -> dict:
     if not isinstance(at, str) or not _AT.fullmatch(at):
         raise TalkRecordError("the time asked is not written YYYY-MM-DDTHH:MM:SSZ, so the turn was not recorded")
     by = _text(turn.get("by"), "name of who asked", BY_MAX)
-    asked = _text(turn.get("asked"), "question", ASKED_MAX)
+    asked = _text(turn.get("asked"), "question", 10 ** 6)
+    if len(asked) > ASKED_MAX:   # a pasted chat is kept in part: its first words, cut at a word
+        asked = _shorten(asked, len(asked) - ASKED_MAX)
     answered = turn.get("answered")
     if not isinstance(answered, bool):
         raise TalkRecordError("the turn does not say whether the plan answered, so it was not recorded")
