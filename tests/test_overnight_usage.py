@@ -28,18 +28,23 @@ class ParseCap(unittest.TestCase):
         self.assertEqual(usage.parse_cap("80%"), {"kind": "percent", "value": 80})
         self.assertEqual(usage.parse_cap("6h"), {"kind": "hours", "value": 6})
         self.assertEqual(usage.parse_cap(" 6.5H "), {"kind": "hours", "value": 6.5})
+        self.assertEqual(usage.parse_cap("6"), {"kind": "hours", "value": 6})
+        self.assertEqual(usage.parse_cap(" 6.5 "), {"kind": "hours", "value": 6.5})
         self.assertEqual(usage.parse_cap("100%")["value"], 100)
 
     def test_refused(self):
-        for bad in ["", "abc", "80", "0%", "0h", "101%", "-5h", "6 hours"]:
-            with self.assertRaises(OvernightError, msg=bad):
+        for bad in ["", "abc", "0", "-1", "0%", "0h", "101%", "-5h", "6 hours", "50%"]:
+            with self.assertRaises(OvernightError, msg=bad) as caught:
                 usage.parse_cap(bad)
+            assert "helper-hours" in str(caught.exception), bad
+            if "%" in str(caught.exception):
+                assert str(caught.exception).index("helper-hours") < str(caught.exception).index("%"), bad
 
     def test_below_reported_percent(self):
         with self.assertRaises(OvernightError) as caught:
             usage.parse_cap("50%")
         self.assertIn("only past 75%", str(caught.exception))
-        self.assertIn("6h", str(caught.exception))
+        self.assertIn("helper-hours such as 6", str(caught.exception))
         self.assertEqual(usage.parse_cap("75%")["value"], 75)
 
 

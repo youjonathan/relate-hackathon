@@ -57,7 +57,30 @@ def test_boot_time_parse_and_real(monkeypatch):
     monkeypatch.setattr(power, "_boot_text", lambda: "{ sec = 1795941204, usec = 500000 } Sun Nov 29 00:33:24 2026\n")
     assert power.boot_time() == 1795941204.5
     monkeypatch.setattr(power, "_boot_text", lambda: "junk")
+    monkeypatch.setattr(power, "_proc_stat_text", lambda: None)
     assert power.boot_time() is None
+
+
+def test_boot_time_on_linux_reads_btime_from_proc_stat(monkeypatch):
+    monkeypatch.setattr(power, "_boot_text", lambda: None)
+    monkeypatch.setattr(power, "_proc_stat_text", lambda: "cpu  1 2 3\nbtime 1795941204\nprocesses 99\n")
+    assert power.boot_time() == 1795941204.0
+    monkeypatch.setattr(power, "_proc_stat_text", lambda: "cpu  1 2 3\nbtime soon\n")
+    assert power.boot_time() is None
+    monkeypatch.setattr(power, "_proc_stat_text", lambda: "cpu  1 2 3\n")
+    assert power.boot_time() is None
+
+
+def test_the_macos_reading_wins_over_proc_stat(monkeypatch):
+    monkeypatch.setattr(power, "_boot_text", lambda: "{ sec = 1000, usec = 0 }")
+    monkeypatch.setattr(power, "_proc_stat_text", lambda: "btime 5\n")
+    assert power.boot_time() == 1000.0
+
+
+def test_a_boot_time_that_moved_a_few_seconds_is_the_same_boot():
+    a, b = {"boot": 1000.0, "mono": 1.0}, {"boot": 1000.0 + power.BOOT_TOLERANCE, "mono": 400.0}
+    assert power._gap_kind(a, b, 400.0) != "restarted"
+    assert power._gap_kind(a, dict(b, boot=1000.0 + power.BOOT_TOLERANCE + 1), 400.0) == "restarted"
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="`sysctl kern.boottime` is a macOS tool")
@@ -69,7 +92,14 @@ def test_boot_time_real(monkeypatch):
 def test_boot_time_is_none_where_the_tool_is_missing(monkeypatch):
     monkeypatch.undo()
     monkeypatch.setattr(power.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError("sysctl")))
+    monkeypatch.setattr(power, "_proc_stat_text", lambda: None)
     assert power.boot_time() is None
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="`/proc/stat` is Linux's")
+def test_boot_time_real_on_linux(monkeypatch):
+    monkeypatch.undo()
+    assert isinstance(power.boot_time(), float)
 
 
 def test_heartbeat_lines(run, monkeypatch):

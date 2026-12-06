@@ -106,8 +106,9 @@ LOCAL_SETTINGS_EXIST = (".claude/settings.local.json is in this working folder, 
 
 def hook_entries(kit) -> dict:
     """The `hooks` object of the kit's per-folder install (`hooks.install_one` builds it the same way: the
-    same moments, groups and limits, the same command line), each command with `-P` after the python path,
-    so a module the helper writes in its worktree is never imported by a hook."""
+    same moments, groups and limits), each command built from the kit's own Python, source folder and relate
+    program, with `-P` after the python path, so a module the helper writes in its worktree is never imported
+    by a hook."""
     env = [f"PYTHONPATH={shlex.quote(kit.src)}", "DO_NOT_TRACK=1"] if kit.src else ["DO_NOT_TRACK=1"]
     if kit.relate:
         env.append(f"RELATE_PROGRAM={shlex.quote(kit.relate)}")
@@ -281,12 +282,7 @@ def start(ctx: HelperContext) -> dict:
         write_json(paths.record, record)
         return record
     standin = is_standin(claude_cmd)
-    try:
-        groups = hook_entries(ctx.kit)
-    except OvernightError as error:
-        record.update(ended_at=utc_now(), end_reason="error", claim_line=str(error))
-        write_json(paths.record, record)
-        return record
+    groups = hook_entries(ctx.kit)
     local = Path(ctx.worktree) / LOCAL_SETTINGS
     if standin:  # the stand-in reads no `--settings`, only this file: it gets the same entries there
         local.parent.mkdir(parents=True, exist_ok=True)

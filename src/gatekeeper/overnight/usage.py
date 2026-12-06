@@ -14,33 +14,35 @@ MIN_REPORTED_PERCENT = 75   # Claude Code reports its week only past this percen
 WEEK = "seven_day"
 
 _PERCENT = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*%\s*$")
-_HOURS = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*h\s*$", re.IGNORECASE)
+_HOURS = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*h?\s*$", re.IGNORECASE)
 # Best effort: no real example of a hit limit was found, so the words are matched plainly.
 _LIMIT_WORDS = re.compile(r"(usage|rate)[ -]limit|limit reached|hit your .{0,30}limit|quota", re.IGNORECASE)
 
 
 def parse_cap(text: str) -> dict:
-    """`80%` gives {"kind": "percent", "value": 80}; `6h` or `6.5h` gives {"kind": "hours", "value": 6.5}.
+    """`6`, `6h` or `6.5` gives {"kind": "hours", "value": 6.5}; `80%` gives {"kind": "percent", "value": 80}.
     Raises OvernightError with one plain line for anything else, for 0, for more than 100%, and for a
-    percent below what Claude reports (MIN_REPORTED_PERCENT)."""
+    percent below what Claude reports (MIN_REPORTED_PERCENT). Every line names helper-hours first."""
     raw = str(text or "")
-    found = _PERCENT.match(raw)
-    if found:
-        value = float(found.group(1))
-        if value <= 0 or value > 100:
-            raise OvernightError("the cap must be more than 0% and at most 100%, such as 80%")
-        if value < MIN_REPORTED_PERCENT:
-            raise OvernightError(
-                f"Claude reports how full its week is only past {MIN_REPORTED_PERCENT}%, so a cap below that "
-                f"cannot be checked; give {MIN_REPORTED_PERCENT}% or more, or a number of hours such as 6h")
-        return {"kind": "percent", "value": int(value) if value == int(value) else value}
     found = _HOURS.match(raw)
     if found:
         value = float(found.group(1))
         if value <= 0:
-            raise OvernightError("the cap in hours must be more than 0, such as 6h")
+            raise OvernightError("the cap in helper-hours must be more than 0, such as 6")
         return {"kind": "hours", "value": value}
-    raise OvernightError("the cap is a percent of Claude's week such as 80%, or helper-hours such as 6h")
+    found = _PERCENT.match(raw)
+    if found:
+        value = float(found.group(1))
+        if value <= 0 or value > 100:
+            raise OvernightError("the cap must be helper-hours such as 6, or, under a Claude subscription token, "
+                                 "more than 0% and at most 100% of the week, such as 80%")
+        if value < MIN_REPORTED_PERCENT:
+            raise OvernightError(
+                f"give helper-hours such as 6; Claude reports how full its week is only past {MIN_REPORTED_PERCENT}%, "
+                f"so a percent cap below that cannot be checked")
+        return {"kind": "percent", "value": int(value) if value == int(value) else value}
+    raise OvernightError("the cap is helper-hours such as 6 (all helpers together), or, under a Claude "
+                         "subscription token, a percent of the Claude week such as 80%")
 
 
 def _json_pairs(pairs):

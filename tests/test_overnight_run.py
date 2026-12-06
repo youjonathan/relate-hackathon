@@ -231,7 +231,7 @@ def test_start_refuses_modal_and_bad_settings(kitchen, capsys):
     refused(kitchen, capsys, kitchen.argv(until=past), "already past")
     far = (datetime.now() + timedelta(hours=30)).isoformat(timespec="seconds")
     refused(kitchen, capsys, kitchen.argv(until=far), "more than 24 hours away")
-    refused(kitchen, capsys, kitchen.argv(cap="lots"), "the cap is a percent")
+    refused(kitchen, capsys, kitchen.argv(cap="lots"), "the cap is helper-hours such as 6")
     refused(kitchen, capsys, kitchen.argv(cap="50%"), "75%")
 
 
@@ -649,7 +649,8 @@ def test_a_codex_hooks_check_failure_turns_codex_off_and_the_part_runs_with_clau
 def test_a_percent_cap_is_refused_with_no_claude_token_and_codex(kitchen, capsys, monkeypatch):
     monkeypatch.setattr(claude.claude_token, "read_token", lambda *a, **k: None)
     refused(kitchen, capsys, kitchen.argv("--codex", "--codex-cmd", sys.executable, claude_cmd=False, cap="80%"),
-            "a percent cap reads Claude's week, and no Claude helper can start; give an hours cap such as 6h")
+            "a percent cap reads the week of the Claude subscription, and no Claude helper runs under a stored token "
+            "tonight; give helper-hours such as 6")
 
 
 def test_a_rejected_five_hour_reading_under_an_hours_cap_stops_the_claude_helpers(kitchen, capsys):
@@ -768,6 +769,11 @@ def test_a_run_that_changed_no_ref_makes_no_ref_card(kitchen):
     assert not [c for c in cards.load(kitchen.run()) if "moved during the night" in c["question"]]
 
 
+needs_boot_time = pytest.mark.skipif(runner.power.boot_time() is None,
+                                     reason="this machine's boot time cannot be read (no `sysctl kern.boottime`, no `/proc/stat`)")
+
+
+@needs_boot_time
 def test_a_process_a_helper_left_in_its_group_is_stopped_when_it_ends(kitchen, tmp_path):
     pid_file = tmp_path / "child.pid"
     done = kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,)), env={"STANDIN_CHILD_FILE": str(pid_file)})
@@ -818,6 +824,7 @@ def a_night_with_a_helper(kitchen, pid):
     return night, record
 
 
+@needs_boot_time
 def test_a_group_whose_members_do_not_name_the_helpers_folder_is_left_alone(kitchen, tmp_path):
     other = fake_group(tmp_path, "not-the-helpers-folder")
     try:
@@ -841,6 +848,7 @@ def test_a_group_whose_members_do_not_name_the_helpers_folder_is_left_alone(kitc
             other.wait()
 
 
+@needs_boot_time
 def test_a_group_is_left_alone_when_the_laptop_restarted_since_the_run_started(kitchen, tmp_path):
     proc = fake_group(tmp_path, str(kitchen.home))
     try:
@@ -884,6 +892,8 @@ def test_the_start_line_says_the_test_command_runs_offline_only_when_there_is_on
     assert "The test command runs offline, in a fresh copy of the code." in with_test.stdout
     without = kitchen.cli(*kitchen.argv("--foreground", parts=(SIGNIN,), until=until, test=False))
     assert "runs offline" not in without.stdout
+    note = "No test command was given, so nothing merges tonight: each helper's branch waits for you, by name, in the morning summary."
+    assert without.stdout.count(note) == 1 and note not in with_test.stdout
     assert len(kitchen.runs()) == 2  # one folder per start: `kitchen.run()` and `data()` need exactly one
 
 

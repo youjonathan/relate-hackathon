@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper.overnight import merge
+from gatekeeper.overnight import merge, safety
 
 COMMIT = ("-c", "user.name=t", "-c", "user.email=t@example.com")
 
@@ -60,6 +60,31 @@ def test_commit_wip_with_nothing_changed_returns_none(tmp_path):
     before = git("rev-parse", "HEAD", cwd=repo)
     assert merge.commit_wip(repo, "wip") is None
     assert git("rev-parse", "HEAD", cwd=repo) == before
+
+
+def test_an_email_set_only_in_the_environment_is_not_overridden(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path)
+    git("config", "--unset", "user.email", cwd=repo, check=False)
+    empty = tmp_path / "empty-config"
+    empty.write_text("[user]\n\tname = Maya\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for key in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("EMAIL", "maya@example.com")
+    (repo / "b.txt").write_text("b\n")
+    assert merge.commit_wip(repo, "wip")
+    assert git("log", "-1", "--format=%an <%ae> %cn <%ce>", cwd=repo).strip() == "Maya <maya@example.com> Maya <maya@example.com>"
+    monkeypatch.setenv("EMAIL", "")  # an empty one is no email
+    (repo / "c.txt").write_text("c\n")
+    assert merge.commit_wip(repo, "wip2")
+    assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <all-nighter@localhost>"
+    monkeypatch.setenv("EMAIL", "maya@example.com")
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "author@example.com")  # these already beat the run's fallback
+    (repo / "d.txt").write_text("d\n")
+    assert merge.commit_wip(repo, "wip3")
+    assert git("log", "-1", "--format=%ae", cwd=repo).strip() == "author@example.com"
 
 
 def test_commit_wip_with_no_identity_configured_uses_all_nighter(tmp_path, monkeypatch):
@@ -142,13 +167,21 @@ def test_a_merge_with_no_git_identity_anywhere_uses_all_nighter_and_a_person_s_i
     assert git("log", "-1", "--format=%an <%ae>", cwd=repo).strip() == "Maya <maya@example.com>"
 
 
+def unboxed_note():
+    """What a result says on a computer with no `sandbox-exec`: the reason's ending and `tests_sandboxed`."""
+    if os.access(safety.SANDBOX_EXEC, os.X_OK):
+        return "", {}
+    return " (the test command ran without sandbox-exec, which this computer does not have)", {"tests_sandboxed": False}
+
+
 def test_a_failing_command_leaves_the_integration_branch_as_it_was(tmp_path):
     repo = make_repo(tmp_path)
     branch_with(repo, "h1", {"b.txt": "b\n"})
     before = git("rev-parse", "HEAD", cwd=repo)
     log = tmp_path / "t.log"
     got = merge.try_merge(repo, "h1", "echo broken; exit 3", 5, log)
-    assert got == {"merged": False, "commit": None, "tests_passed": False, "reason": "the tests failed"}
+    assert got == {"merged": False, "commit": None, "tests_passed": False, "reason": "the tests failed" + unboxed_note()[0],
+                   **unboxed_note()[1]}
     assert git("rev-parse", "HEAD", cwd=repo) == before
     assert git("status", "--porcelain", cwd=repo).strip() == ""
     assert not (repo / "b.txt").exists()
@@ -191,16 +224,17 @@ def test_a_command_that_runs_past_the_limit_is_stopped_with_its_whole_group(tmp_
     before = git("rev-parse", "HEAD", cwd=repo)
     pidfile = tmp_path / "t.log"  # the pids go to the command's output, the log
     # the command and a child it starts both sleep; the child writes its pid first
-    cmd = f"(sleep 60 & echo $!; wait) & echo $!; sleep 60"
+    cmd = "(sleep 60 & echo pid:$!; wait) & echo pid:$!; sleep 60"
     start = time.time()
     got = merge.try_merge(repo, "h1", cmd, 0.03, tmp_path / "t.log")
     assert time.time() - start < 30
-    assert got == {"merged": False, "commit": None, "tests_passed": None, "reason": "the tests ran past 0.03 minutes"}
+    assert got == {"merged": False, "commit": None, "tests_passed": None,
+                   "reason": "the tests ran past 0.03 minutes" + unboxed_note()[0], **unboxed_note()[1]}
     assert git("rev-parse", "HEAD", cwd=repo) == before
     assert git("status", "--porcelain", cwd=repo).strip() == ""
     time.sleep(0.3)
-    pids = [int(p) for p in pidfile.read_text().split() if p.isdigit()]
-    assert pids
+    pids = [int(line[4:]) for line in pidfile.read_text().splitlines() if line.startswith("pid:") and line[4:].isdigit()]
+    assert len(pids) == 2  # the shell's background job and the child it started
     for pid in pids:
         with pytest.raises(ProcessLookupError):
             os.kill(pid, 0)
@@ -585,7 +619,7 @@ def test_the_test_command_s_temporary_folder_is_short_and_a_socket_works_in_it_u
         cmd = f"{sys.executable} -c 'import multiprocessing as m; mg = m.Manager(); mg.shutdown(); print(\"ok\")'"
         argv = safety.sandboxed_command(cmd, tmp_path, temp=temp)
         if argv is None:
-            pytest.skip("no sandbox-exec on this Mac")
+            pytest.skip("no sandbox-exec on this machine")
         done = subprocess.run(argv, cwd=tmp_path, env=merge.command_env(temp, True), capture_output=True, text=True)
         assert done.returncode == 0 and "ok" in done.stdout, done.stderr
     finally:
