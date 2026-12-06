@@ -470,7 +470,7 @@ def test_a_fork_keeps_a_choice_live_under_either_current_version(conn):
     assert a["b-agent"]["path"]["items"][0]["id"] == "v3b"
     text = "\n".join(trycmd.report(res))
     assert text.startswith("FORK: this idea has 2 current versions")
-    assert "A person must pick one" in text and "signed by Theo" in text
+    assert "A person must pick one" in text and "made by Theo" in text
 
 
 def test_what_if_in_a_fork_uses_only_that_versions_choices(conn):

@@ -159,7 +159,7 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     label = "the draft" if res.get("draft") else _label(v["id"])
     out = []
     if res.get("fork"):
-        cur = "; ".join(f'{_label(c["id"])} (signed by {_person(c["signer"])}: "{short(c["sentence"], 60)}")'
+        cur = "; ".join(f'{_label(c["id"])} (made by {_person(c["signer"])}: "{short(c["sentence"], 60)}")'
                         for c in res["current_versions"])
         out += [f"FORK: this idea has {len(res['current_versions'])} current versions, and no version replaces "
                 f"them: {cur}.", "A person must pick one. The sorting below is for "
@@ -167,7 +167,7 @@ def report(res: dict, said: list[dict] | None = None) -> list[str]:
     if res.get("draft"):
         out.append(f'The draft (a what-if) replaces the current version. Sentence: "{v["sentence"]}"')
     else:
-        out.append(f'{label.capitalize()} (the current version of {v["idea"]}), signed by {_person(v["signer"])}: '
+        out.append(f'{label.capitalize()} (the current version of {v["idea"]}), made by {_person(v["signer"])}: '
                    f'"{v["sentence"]}"')
     dropped = [short(c["title"]) for c in res["dropped"]]
     out.append("It drops: " + (", ".join(dropped) if dropped else "nothing") + ".")
@@ -235,7 +235,7 @@ def demo_section(conn, changes_path) -> list[str]:
     d = state["demo"]
     steps = state["steps"]
     out = ["", f"DEMO ({state['idea']['title']}): can we demo right now? Read at {DEMO_NOW[11:19]}, "
-               f"the example's clock; the demo was signed by {d['signer']} at {d['at'][11:19]}.",
+               f"the example's clock; the demo was confirmed by {d['signer']} at {d['at'][11:19]}.",
            f"  {state['deadline']['line']}"]
     for s in steps:
         out.append(f"  {s['number']}. {s['text']}  [{s['state']}]")
@@ -268,10 +268,10 @@ def event_section(conn, changes_path) -> list[str]:
         return ["", f"EVENT: none ({e})"]
     ev = state["event"]
     if ev is None:
-        return ["", "EVENT: none (no event is signed)"]
+        return ["", "EVENT: none (no event is confirmed)"]
     sources = ", ".join(f"{s['address']} (read {s['read']})" for s in ev["sources"])
     out = ["", f"EVENT ({ev['name']}): what answers each scoring line, and what shows each required item. "
-               f"Signed by {ev['signed_by']} at {ev['at'][11:19]}; its rules came from {sources}.",
+               f"Confirmed by {ev['signed_by']} at {ev['at'][11:19]}; its rules came from {sources}.",
            f"  {state['clock']['line']}", f"  Scoring lines ({len(state['lines'])}):"]
     for ln in state["lines"]:
         by = ", ".join(p["title"] for p in ln["answered_by"])
@@ -286,7 +286,7 @@ def event_section(conn, changes_path) -> list[str]:
     for cypher in (eventstate.LINE_WALK, eventstate.ITEM_WALK):
         if cypher in asked:   # an event with no answers list never ran the two walks
             out += _query(cypher, "")
-    out.append("  A mark says what its signer thinks answers a line or shows an item; nothing here judges whether it does.")
+    out.append("  A mark says what the person who made it thinks answers a line or shows an item; nothing here judges whether it does.")
     return out
 
 
@@ -312,7 +312,7 @@ def research_section(conn, changes_path) -> list[str]:
         out += ["  " + line for line in researchstate.note_lines(n)]
     for q in researchstate.QUERIES:
         out += _query(q["cypher"], "")
-    out.append("  A note is a helper's or a person's claim; only a signed change that cites it makes the plan rest on it.")
+    out.append("  A note is a helper's or a person's claim; only a confirmed change that cites it makes the plan rest on it.")
     return out
 
 
