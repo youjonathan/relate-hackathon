@@ -19,7 +19,7 @@ import pytest
 
 import test_overturn_hooks as ot
 from gatekeeper import hooks
-from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
+from test_always_on import ENV, ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import MAYA, second
 from test_hooks import (CHOICE_MATCH, SESSION, claim, folder_of, heard_versions, hook, sign, started,  # noqa: F401
                         world)
@@ -32,6 +32,7 @@ def _env(monkeypatch):
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ATTENDED", raising=False)
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
+    monkeypatch.setitem(ENV, "RELATE_SWITCHES_ON", "wake")  # (the hooks and `up` the test starts are separate programs)
     monkeypatch.setattr(hooks, "WAKE_POLL", 0.2)
     monkeypatch.setattr(hooks, "WAKE_START_GRACE", 0.5)
 
@@ -51,13 +52,15 @@ def run_main(world, monkeypatch, capsys, timeout=1.5, **more):
     return code, capsys.readouterr()
 
 
-def test_the_waiter_wakes_on_a_new_version_with_the_facts_and_records_heard(world, ups):
+def test_the_waiter_wakes_on_a_new_version_with_the_facts_and_the_next_hook_records_heard(world, ups):
     up, _ = started(world, ups)
     sign(world, up, second())
     text = wait(world)
     assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
     assert text.endswith(hooks.WAKE_READ)
     assert "say-back" in text and f"--version {V2}" in text
+    assert V2 not in heard_versions(world)  # printed, not yet confirmed: the session may be gone
+    assert hook(world, "UserPromptSubmit", extra={"prompt": "go on"})[0] is None  # the next hook confirms, and tells nothing again
     assert V2 in heard_versions(world)
 
 
@@ -77,8 +80,9 @@ def test_one_wake_per_record(world, ups):
     up, _ = started(world, ups)
     sign(world, up, second())
     assert wait(world) is not None
+    assert wait(world, timeout=1.0) is None  # woken, not yet confirmed: not woken again
+    assert hook(world, "UserPromptSubmit", extra={"prompt": "go on"})[0] is None  # nor told again at the next step
     assert wait(world, timeout=1.0) is None  # the Heard record and the session state: told once
-    assert hook(world, "UserPromptSubmit", extra={"prompt": "go on"})[0] is None  # nor again at the next step
 
 
 def test_the_waiter_ends_quietly_at_its_time_limit(world, ups, monkeypatch, capsys):
@@ -177,15 +181,16 @@ def hooks_second_again(world):
                  adds=[("choice-laptop-c1", "version-laptop-w1", "c1")])
 
 
-def test_an_overturn_of_its_own_line_wakes_it_and_asks_nothing_more(world, ups):
+def test_an_overturn_of_its_own_line_wakes_it_and_asks_for_one_line_with_its_command(world, ups):
     up = ot.with_task(world, ups)
     target = ot.decide(world)
     ot.step(world, name="warm.py")
     hook(world, "Stop")  # the turn ends: idle
-    ot.overturn(world, up, target)
+    oid = ot.overturn(world, up, target)
     text = wait(world)
     assert "Maya overturned a choice you logged" in text and f'word for word: "{ot.SHOWN}"' in text
-    assert text.endswith(hooks.WAKE_QUIET)
+    assert text.endswith(hooks.WAKE_READ)  # the one ending of a woken helper, whatever woke it
+    assert f"say-back --copy {world.laptop} --overturn {oid}" in text
     assert wait(world, timeout=1.0) is None
 
 
@@ -398,6 +403,7 @@ def test_a_failed_look_is_not_counted_as_seen(world, ups, monkeypatch):
     text = wait(world, timeout=10)
     assert seen_ops == ["unheard"], "the failing look did not happen"
     assert text and "Volunteers sign up by text message" in text  # the same change is looked at again
+    hook(world, "UserPromptSubmit", extra={"prompt": "go on"})
     assert V2 in heard_versions(world)
 
 

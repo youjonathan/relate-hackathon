@@ -117,6 +117,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | OF | Version | Idea | the version belongs to the idea |
 | OF | Heard | Version | the version that was heard |
 | OF | SaidBack | Version | the version the line is about |
+| OF | SaidBack | Overturn | the overturn the line is about (a helper's one line about a person's overturn of its own line; only adds, not a signed pair; the helper's slip grants `link SaidBack OF Overturn`) |
 | REPLACES | Version | Version | the new version replaces an earlier one |
 | PART_OF | Choice | Version | the part is part of the version |
 | PART_OF | Choice | Choice | the part is nested under another part |

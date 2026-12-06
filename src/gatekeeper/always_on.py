@@ -453,6 +453,7 @@ class AlwaysOn:
 
         book = self.gk._book.current(self.helper)
         say_back = hooks.may_say_back(self.gk.copy.kinds, book)
+        say_back_overturn = hooks.may_say_back_overturn(self.gk.copy.kinds, book)  # the same, for a line about an overturn
         notes = research.may_note(self.gk.copy.kinds, book)
         # whether THIS gatekeeper, with the kinds in force and the slip it holds now, would take a
         # session's records (a newer slip on disk that it has not read yet does not count)
@@ -466,7 +467,8 @@ class AlwaysOn:
                 return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided,
                         "overturns": overturns}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live, kinds)
-            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes,
+            return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "say_back_overturn": say_back_overturn,
+                    "notes": notes,
                     "sessions": sessions, "decided": decided, "overturns": overturns}
         return self._read(read)
 

@@ -31,7 +31,10 @@ def _seconds(name: str, default: float) -> float:
         return default
 
 
-TEXT = "All-Nighter: something for this session arrived from your team."
+# what the queued message says by itself, for a session whose hook does not run (a reinstall still to be approved in
+# `/hooks`): the facts and the command come from the hook, which ends its text with `hooks.WAKE_READ` or `WAKE_QUIET`
+TEXT = ("All-Nighter: something for this session arrived from your team. Read what the hook adds to this message, "
+        "write your one line about it, then stop. Do not start new work because of it. If the hook adds nothing, stop.")
 LIMIT = _seconds("RELATE_WAKE_LIMIT", 15.0)  # seconds a `codex queue` call may take
 RETRY_AFTER = _seconds("RELATE_WAKE_RETRY_AFTER", 30.0)  # seconds before a failed wake is tried again
 TRIES = 3  # failed calls for one record (of one session) before it is given up on
@@ -70,7 +73,7 @@ def read_json_file(path) -> dict | None:
             return None
         got = json.loads(data.decode("utf-8"))
         return got if isinstance(got, dict) else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError, MemoryError):  # a file of nested brackets is not a state file
         return None
     finally:
         os.close(fd)
@@ -92,16 +95,10 @@ def told_overturns(data) -> set[str] | None:
         return None
 
 
-def message_query_possible(kinds) -> bool:
-    """The talk box: a `Message` kind with a `TO` link to Agent. A copy without them has no such record."""
-    return "Message" in kinds.fields and ("Message", "Agent") in kinds.links.get("TO", ())
-
-
 def candidates(conn, copy_name: str, kinds, only: str | None = None) -> list[dict]:
     """For each running Codex session made on this copy with a thread to reach (only `only`'s when given): its
     Agent, folder, session, thread id and the graph's side of what it may not have heard: the versions it has
-    not heard (a current version the sorting gives it), the ids of the overturns of its own lines and the
-    talk-box messages to it. Read-only and reads no helper-owned file (it runs on the writer thread)."""
+    not heard (a current version the sorting gives it) and the ids of the overturns of its own lines. Read-only and reads no helper-owned file (it runs on the writer thread)."""
     rows = [r for r in sorting.run(conn, sessions.SESSIONS)
             if r["tool"] == hooks.CODEX_TOOL and not r["ended"] and sessions.laptop_of(r["agent"]) == copy_name
             and (only is None or r["agent"] == only)
@@ -111,22 +108,18 @@ def candidates(conn, copy_name: str, kinds, only: str | None = None) -> list[dic
         view = hooks.view_on(conn, r["agent"], None, False, with_live=False, kinds=kinds)
         versions = [v["id"] for v in view["versions"].values() if not v["heard"] and v["answer"] is not None]
         overturns = [o["id"] for o in view.get("overturns") or []] if view.get("overturns") else []
-        messages = [m["id"] for m in sorting.run(
-            conn, "MATCH (m:Message)-[:TO]->(a:Agent {id: $a}) RETURN m.id AS id ORDER BY id", {"a": r["agent"]})] \
-            if message_query_possible(kinds) else []
-        if versions or overturns or messages:
+        if versions or overturns:
             out.append({"agent": r["agent"], "thread": r["reach"][len(PREFIX):], "folder": r["folder"],
-                        "session": r["session"], "versions": versions, "overturns": overturns, "messages": messages})
+                        "session": r["session"], "versions": versions, "overturns": overturns})
     return out
 
 
 def keys_of(c: dict, data) -> list[str]:
-    """The keys of what the session has not heard: its unheard versions, the overturns its hook has not told
-    (none when its state file is unknown) and the talk-box messages."""
+    """The keys of what the session has not heard: its unheard versions and the overturns its hook has not told
+    (none when its state file is unknown)."""
     told = told_overturns(data)
     return ([f"version:{v}" for v in c["versions"]]
-            + [f"overturn:{o}" for o in c["overturns"] if told is not None and o not in told]
-            + [f"message:{m}" for m in c["messages"]])
+            + [f"overturn:{o}" for o in c["overturns"] if told is not None and o not in told])
 
 
 class Waker:
@@ -163,7 +156,10 @@ class Waker:
             for c in read(lambda conn, last: candidates(conn, copy_name, kinds)):
                 if stop():
                     return
-                self._session(c, read, kinds, copy_name, stop)
+                try:
+                    self._session(c, read, kinds, copy_name, stop)
+                except Exception as e:  # one session's trouble skips that session only, never the round
+                    self._fail(f"session {c.get('session')}: {type(e).__name__}: {e}")
         except Exception as e:
             self._fail(f"{type(e).__name__}: {e}")
 
@@ -185,8 +181,11 @@ class Waker:
             self.first_seen.setdefault(k, now)
         moment = data.get("moment") if data is not None else None
         if isinstance(moment, dict):
-            if moment.get("event") not in IDLE:  # mid-turn: it hears at its next step
+            at = moment.get("at")
+            fresh = not isinstance(at, (int, float)) or time.time() - at < hooks.BUSY_STALE
+            if moment.get("event") not in IDLE and fresh:  # mid-turn: it hears at its next step
                 return "defer", new
+            # a mid-turn moment nobody renewed for BUSY_STALE seconds is a session that crashed or was interrupted: idle
         elif now - max(self.first_seen[k] for k in new) < UNKNOWN_WAIT:
             return "defer", new
         return "ready", new

@@ -327,6 +327,30 @@ def test_a_session_whose_turn_ends_is_woken_for_a_record_that_came_in_its_turn(w
     up.stop()
 
 
+def test_a_session_that_crashed_mid_turn_is_woken_once_its_moment_is_stale(world, ups, fake, monkeypatch):
+    wake_on(monkeypatch)
+    up = begun(world, ups)
+    chook(world, "UserPromptSubmit", extra={"prompt": "work on it"})  # then Codex crashed: no Stop ever comes
+    sign(world, up, second())
+    quiet(up)
+    assert fake.all() == []  # a fresh mid-turn moment: it hears at its next step
+    edit_state(world, lambda d: d.update(moment={"event": "PostToolUse", "at": time.time() - hooks.BUSY_STALE - 5}))
+    got = calls_after(fake, 1, "a call for the session that stopped renewing its moment")
+    assert got == [["queue", "--thread", CS, "--message", codexwake.TEXT]]
+    up.stop()
+
+
+def test_one_helpers_state_file_of_nested_brackets_stops_no_other_helpers_wake(world, ups, fake, monkeypatch):
+    wake_on(monkeypatch, UNKNOWN_WAIT=0.5)
+    up = begun(world, ups)
+    state_file(world).write_text("[" * 400_000)  # (raised RecursionError and ended every round)
+    sign(world, up, second())
+    got = calls_after(fake, 1, "a call although the state file is not readable")
+    assert got == [["queue", "--thread", CS, "--message", codexwake.TEXT]]
+    assert up.proc.poll() is None and up.call({"op": "ping"})["pong"]
+    up.stop()
+
+
 def test_a_stop_that_goes_on_is_mid_turn(world, ups, fake, monkeypatch):
     wake_on(monkeypatch)
     up = begun(world, ups)
@@ -502,7 +526,8 @@ def test_an_overturn_of_an_idle_codex_sessions_line_wakes_it_once_and_the_hook_t
     got = calls_after(fake, 1, "a call for the overturn")
     assert got == [["queue", "--thread", CS, "--message", codexwake.TEXT]]
     text = woken_prompt(world)["hookSpecificOutput"]["additionalContext"]
-    assert "overturned a choice you logged" in text and text.endswith(hooks.WAKE_READ)
+    assert "overturned a choice you logged" in text and text.endswith(hooks.WAKE_READ)  # the ending the Claude Code half has
+    assert f"say-back --copy {world.laptop} --overturn {oid} --session {CS}" in text  # and the command that records the line
     quiet(up)
     assert len(fake.all()) == 1
     again = woken_prompt(world)["hookSpecificOutput"]["additionalContext"]

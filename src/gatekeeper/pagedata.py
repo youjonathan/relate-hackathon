@@ -51,6 +51,9 @@ SAID_BACK = (
     f"MATCH (a:Agent)-[:SAID]->(s:SaidBack)-[:OF]->(v:Version) WHERE {sorting.NOT_CREW} "
     "RETURN a.id AS agent, v.id AS version, s.id AS said, s.line AS line, s.at AS at ORDER BY agent, version, at")
 
+SAID_ABOUT_OVERTURN = (
+    "MATCH (s:SaidBack)-[:OF]->(o:Overturn) RETURN o.id AS id, s.line AS line ORDER BY s.at, s.id")
+
 OVERTURNS = (
     "MATCH (o:Overturn)-[:OVERTURNS]->(t) OPTIONAL MATCH (o)-[:RECORDED_BY]->(p:Person) "
     "RETURN o.id AS id, o.words AS words, o.at AS at, t.id AS target, p.name AS by ORDER BY at, id")
@@ -719,13 +722,19 @@ class PageData:
 
     def _overturned(self) -> dict[str, dict]:
         """{target id: {"id", "words", "by", "at"}} for the newest Overturn of each Decided or SaidBack
-        item; empty when the copy's kinds have no Overturn or no OVERTURNS link."""
+        item (with `said_back`, the helper's one line about it, when it recorded one: docs/hooks.md, "An overturn");
+        empty when the copy's kinds have no Overturn or no OVERTURNS link."""
         if "Overturn" not in self.kinds.fields or "OVERTURNS" not in self.kinds.links:
             return {}
         out: dict[str, dict] = {}
         for r in self._rows(OVERTURNS):  # oldest first, so the newest overturn of a target wins
             out[r["target"]] = {"id": r["id"], "words": r["words"], "by": r["by"],
                                 "at": r["at"] if isinstance(r["at"], str) else None}
+        if ("SaidBack", "Overturn") in self.kinds.links.get("OF", ()):
+            said = {r["id"]: clean_said(r["line"]) for r in self._rows(SAID_ABOUT_OVERTURN)}  # the newest line of an overturn wins
+            for item in out.values():
+                if said.get(item["id"]):
+                    item["said_back"] = said[item["id"]]
         return out
 
     def _said_back(self) -> dict[tuple[str, str], tuple[str, str | None, str]]:

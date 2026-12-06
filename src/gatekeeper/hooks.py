@@ -84,8 +84,10 @@ WAKE_MARGIN = 60  # the waiter ends this long before Claude Code would cut it, a
 WAKE_POLL = 5.0  # seconds between the waiter's looks at the gatekeeper: a wake comes within about this long of the record, and a look is one small local call
 SWITCH_ASK = "sayback_ask"  # the switch for the ask at a turn's end
 SWITCH_WAKE = "wake"  # the switch for waking an idle Claude Code session
+CONFIRMING = ("UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")  # the moments that show the session got a wake (not `SessionStart`: a resume is told again; not `SessionEnd`: it may be the close)
 BUSY_EVENTS = ("UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments that mark a Claude Code session busy (its `Stop` marks it idle)
 BUSY_STALE = 900  # seconds after which a busy mark counts for nothing (an interrupted turn runs no `Stop`; every tool call renews it)
+KIT_ENV = "RELATE_KIT_FILE"  # the shared launcher names its kit file to the waiter, which re-reads the mode there
 WAKE_START_GRACE = 20.0  # seconds a waiter armed at `SessionStart` leaves the session start hook to tell first, when that hook has not marked itself done
 
 
@@ -96,6 +98,7 @@ _HOOK_SLIP_LINES = (
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work CHANGED File",
     "link Agent HEARD Heard", "link Heard OF Version", "link Agent WORKS_FOR Person",
     "add SaidBack (line, at)", "link Agent SAID SaidBack", "link SaidBack OF Version",
+    "link SaidBack OF Overturn",
     "add Session (session, reach, folder)", "link Agent REGISTERED Session",
     "add Ended (at)", "link Agent ENDED Ended",
     "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work",
@@ -129,6 +132,21 @@ def may_say_back(kinds, slip) -> bool:
     """Whether the laptop's helper identity may record a line: the copy's kinds have SaidBack and
     its slip grants `add SaidBack (line, at)`, `link Agent SAID SaidBack`, `link SaidBack OF Version`."""
     return kinds_allow_say_back(kinds) and slip_allows_say_back(slip)
+
+
+def kinds_allow_say_back_overturn(kinds) -> bool:
+    """True when a line can be said back about an overturn: the say-back kinds, and `Overturn` with the pair `OF` from
+    SaidBack to it."""
+    return (kinds_allow_say_back(kinds) and "Overturn" in kinds.fields
+            and ("SaidBack", "Overturn") in kinds.links.get("OF", ()))
+
+
+def may_say_back_overturn(kinds, slip) -> bool:
+    """Whether the helper may record a line about an overturn: `may_say_back`, the kinds' pair, and the slip's
+    `link SaidBack OF Overturn`."""
+    if not (kinds_allow_say_back_overturn(kinds) and slip_allows_say_back(slip)):
+        return False
+    return any(g.verb == "link" and (g.from_kind, g.link, g.to_kind) == ("SaidBack", "OF", "Overturn") for g in slip.grants)
 
 
 def kinds_allow_sessions(kinds) -> bool:
@@ -406,19 +424,29 @@ def named_id(copy_dir, kind: str, value: str) -> str:
 
 def hook_command(copy_dir, mode: str, person: str, program: str = TOOL) -> str:
     """The shell line Claude Code (or Codex, with `program`) runs for every hook moment."""
+    return " ".join(_hook_words(copy_dir, mode, person, program, RUN_MARK))
+
+
+def _hook_words(copy_dir, mode: str, person: str, program: str, mark: str) -> list[str]:
+    """The environment words and then the python command of a hook line, `mark` being `-m gatekeeper.hooks run` or `wait`."""
     src = Path(__file__).resolve().parents[1]
     env = [f"PYTHONPATH={shlex.quote(str(src))}", "DO_NOT_TRACK=1"]
     with contextlib.suppress(Exception):
         from .pagedata import relate_program
         env.append(f"RELATE_PROGRAM={shlex.quote(relate_program())}")
-    return (" ".join(env) + f" {shlex.quote(sys.executable)} {RUN_MARK} --copy "
-            f"{shlex.quote(str(copy_dir))} --mode {mode} --person {shlex.quote(person)}"
-            + (f" --program {program}" if program != TOOL else ""))
+    return [*env, shlex.quote(sys.executable), mark, "--copy", shlex.quote(str(copy_dir)), "--mode", mode,
+            "--person", shlex.quote(person)] + (["--program", program] if program != TOOL else [])
 
 
 def wait_command(copy_dir, mode: str, person: str) -> str:
-    """The shell line Claude Code runs for the waiting hook: `hook_command` with `wait` for `run`."""
-    return hook_command(copy_dir, mode, person).replace(RUN_MARK, WAIT_MARK, 1)
+    """The shell line Claude Code runs for the waiting hook. A checkout whose `hooks.py` has no `wait` answers it
+    with argparse's own exit code 2, which Claude Code reads as "wake the session", so the checkout is asked first
+    (`wait --help`) and a line that fails the question ends 0, as the shared launcher does; a checkout that has it
+    runs the waiter itself (`exec`: the waiter's own process is the hook's)."""
+    words = _hook_words(copy_dir, mode, person, TOOL, WAIT_MARK)
+    at = words.index(WAIT_MARK)
+    probe = " ".join(words[:at + 1]) + " --help >/dev/null 2>&1 || exit 0"
+    return f"{probe}; exec env {' '.join(words)}"
 
 
 def wake_handler(command: str) -> dict:
@@ -436,10 +464,11 @@ def claim_command(copy_dir, session: str | None = None) -> str:
             f"--copy {shlex.quote(str(copy_dir))} {named}--choice PART_ID \"task title\"")
 
 
-def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "SESSION_ID") -> str:
+def say_back_command(copy_dir, version_id: str = "VERSION_ID", session: str = "SESSION_ID", overturn: bool = False) -> str:
+    """The command that records a line about a version, or (`overturn`, with the overturn's id) about an overturn."""
     src = Path(__file__).resolve().parents[1]
     return (f"PYTHONPATH={shlex.quote(str(src))} {shlex.quote(sys.executable)} -m {MODULE} say-back "
-            f"--copy {shlex.quote(str(copy_dir))} --version {shlex.quote(version_id)} "
+            f"--copy {shlex.quote(str(copy_dir))} --{'overturn' if overturn else 'version'} {shlex.quote(version_id)} "
             f"--session {shlex.quote(session)} \"one line\"")
 
 
@@ -883,7 +912,7 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "S
     return "\n".join(lines)
 
 
-def overturn_facts(o: dict, codex: bool = False) -> str:
+def overturn_facts(o: dict, codex: bool = False, copy_dir=None, session: str = "SESSION_ID") -> str:
     """The facts of one overturn of this helper's own line: who overturned it and when (local time), the
     helper's own line quoted and cut short as the facts quote names, and the person's words word for word
     on their own marked line. Facts, never orders; nothing the helper wrote travels unquoted."""
@@ -896,10 +925,13 @@ def overturn_facts(o: dict, codex: bool = False) -> str:
         before = local_time(earlier["at"])
         first += f" This replaces {person_name(earlier['who'])}'s earlier overturn" + (f" at {before}." if before else ".")
     words = sentence_text(o["words"]).replace('"', "'")  # the person's own double quotes become single, as `quoted` does
-    return "\n".join([
-        first,
-        f"What was overturned, your own line: {quoted(o['line'])}",
-        f"Words from {signer}, word for word: \"{words}\""])
+    lines = [first,
+             f"What was overturned, your own line: {quoted(o['line'])}",
+             f"Words from {signer}, word for word: \"{words}\""]
+    if copy_dir is not None:  # this helper may record its one line about it
+        lines.append("Your one line about it is recorded by running: "
+                     + say_back_command(copy_dir, str(o["id"]), session, overturn=True))
+    return "\n".join(lines)
 
 
 def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
@@ -958,6 +990,7 @@ class Run:
     def __init__(self, copy_dir, mode: str, person: str, data: dict, program: str = TOOL):
         self.copy = Path(copy_dir)
         self.mode, self.person, self.data = mode, person, data
+        self.told_now: tuple[list, list] = ([], [])  # what `hear` told last: versions, overturns
         self.program = program
         self.codex = program == CODEX_TOOL
         self.tool = CODEX_TOOL if self.codex else TOOL
@@ -1149,6 +1182,7 @@ class Run:
             restart_note(plain_opening=True)  # an older `up` answers without the part names: the opening stays plain
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
+                    say_back_overturn=answer.get("say_back_overturn") if isinstance(answer.get("say_back_overturn"), bool) else None,
                     notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)
         ag["view"] = view
         return view
@@ -1183,6 +1217,20 @@ class Run:
         except Exception:
             return False
 
+    def can_say_back_overturn(self, view: dict) -> bool:
+        """Whether a line about an overturn can be recorded now: the running gatekeeper's `say_back_overturn` when it
+        sends one (kinds and slip), else the copy's kinds file; never for an inner helper, and in `stop` mode not for
+        a helper that is stopped."""
+        if self.inner or (self.mode == "stop" and self.stopped() is not None):
+            return False
+        flag = view.get("say_back_overturn")
+        if isinstance(flag, bool):
+            return flag
+        try:
+            return kinds_allow_say_back_overturn(_kinds(self.copy))
+        except Exception:
+            return False
+
     def decides(self) -> bool:
         """Whether the statement of the decide command is true here and for this helper: only when the
         running gatekeeper says its kinds in force and the slip it holds allow it (no flag, no statement:
@@ -1205,9 +1253,30 @@ class Run:
         except Exception:
             return False
 
-    def pending(self, view: dict) -> list[dict]:
-        told = set(self.st.agent(self.key).setdefault("told", []))
+    def pending(self, view: dict, skip_woken: bool = False) -> list[dict]:
+        ag = self.st.agent(self.key)
+        told = set(ag.setdefault("told", []))
+        if skip_woken:  # the waiter does not wake twice for what it has woken and no hook has confirmed yet
+            told |= set(ag.get("woken") or [])
         return [e for e in view["versions"].values() if not e["heard"] and e["id"] not in told]
+
+    def confirm_woken(self) -> None:
+        """The session's next hook that is not `SessionStart` shows it is alive and got what the waiter woke it with:
+        the versions the waiter printed are told now (and `Heard` is written, at this moment: the record has no other
+        time), the overturns are told. Nothing is written when no wake is unconfirmed."""
+        ag = (self.st.data.get("agents") or {}).get(self.key) or {}  # read only: nothing is made for a session with no wake
+        woken, woken_o = ag.get("woken") or [], ag.get("woken_overturns") or []
+        if not woken and not woken_o:
+            return
+        if woken_o:
+            ag.setdefault("told_overturns", []).extend(i for i in woken_o if i not in ag["told_overturns"])
+            ag["woken_overturns"] = []
+        if woken:
+            if self.gate.down:
+                return  # the versions stay unconfirmed until the gatekeeper is up
+            told = set(ag.setdefault("told", []))
+            self.record_heard([{"id": i} for i in dict.fromkeys(woken) if i not in told])
+            ag["woken"] = []
 
     def record_heard(self, entries: list[dict]) -> None:
         ag = self.st.agent(self.key)
@@ -1218,9 +1287,11 @@ class Run:
             add_link(self.gate, "HEARD", self.agent_id, hid)
             ag.setdefault("told", []).append(e["id"])
 
-    def hear(self, intro: bool = False) -> str | None:
+    def hear(self, intro: bool = False, waking: bool = False, built: bool = True) -> str | None:
         """Everything this Agent has not heard, as facts; recorded as heard. None when there is
-        nothing to say or the mode does not tell."""
+        nothing to say or the mode does not tell. With `waking` (the waiter's look, and Codex's woken prompt) what is
+        told is only kept as woken, not told: no `Heard` is written until a later hook shows the session got it
+        (`confirm_woken`), and the already-built block is left for the helper's next step."""
         if self.mode == "record" and self.st.agent(self.key).get("works_for"):
             return None
         view = self.view()
@@ -1231,6 +1302,8 @@ class Run:
         if self.mode == "record":
             return None
         told_ids = set(self.st.agent(self.key).setdefault("told_overturns", []))
+        if waking and not intro:
+            told_ids |= set(self.st.agent(self.key).get("woken_overturns") or [])
         overturns = []  # only the newest untold overturn of each line is told; the older untold ones are marked told with it
         for o in view.get("overturns") or []:  # newest first
             if o["id"] in told_ids or any(x["target"] == o["target"] for x in overturns):
@@ -1241,7 +1314,7 @@ class Run:
             overturns.append({**o, "replaces": told_before[0] if told_before else None,
                               "superseded": [x["id"] for x in older if x["id"] not in told_ids]})
         # the unheard versions and the untold overturns together, newest first
-        entries = sorted([(e["at"] or "", e["id"], e) for e in self.pending(view)]
+        entries = sorted([(e["at"] or "", e["id"], e) for e in self.pending(view, skip_woken=not intro)]
                          + [(o["at"] or "", o["id"], o) for o in overturns], key=lambda x: x[:2], reverse=True)
         parts = [intro_text(self.copy, view["live"], self.st.data.get("work"),
                             self.session if self.codex else None, self.decides() if intro else False,
@@ -1255,7 +1328,7 @@ class Run:
         told, told_o = [], []
         for _, _, e in entries:
             if "words" in e:  # an overturn of one of this helper's own lines
-                facts = overturn_facts(e, self.codex)
+                facts = overturn_facts(e, self.codex, self.copy if self.can_say_back_overturn(view) else None, self.session)
             else:
                 tell_command = self.says_back(view) and not stop_mode_stopped
                 facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex)
@@ -1265,16 +1338,29 @@ class Run:
             (told_o if "words" in e else told).append(e)
             used += len(facts) + 2
         self.told_now = (told, told_o)
+        ag = self.st.agent(self.key)
         if told_o:  # told once, kept in the session's state only: no graph record is written for it
-            self.st.agent(self.key)["told_overturns"].extend(i for o in told_o for i in [o["id"], *o["superseded"]])
-        from . import alreadybuilt  # what the team's other helpers set up: the last block
-        built = alreadybuilt.hear(self, view, used, CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX, stop_mode_stopped)
-        if built:
-            parts.append(built)
+            ids = [i for o in told_o for i in [o["id"], *o["superseded"]]]
+            if waking:
+                ag.setdefault("woken_overturns", []).extend(ids)
+            else:
+                ag["told_overturns"].extend(ids)
+                if ag.get("woken_overturns"):
+                    ag["woken_overturns"] = [i for i in ag["woken_overturns"] if i not in ids]
+        if waking:  # the already-built news is never a reason to wake and is told at the helper's next step
+            ag.setdefault("woken", []).extend(e["id"] for e in told)
+            return "\n\n".join(parts) if told or told_o else None
+        if built:  # not in a woken Codex prompt either: that one too leaves the already-built news to the next step
+            from . import alreadybuilt  # what the team's other helpers set up: the last block
+            news = alreadybuilt.hear(self, view, used, CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX, stop_mode_stopped)
+            if news:
+                parts.append(news)
         text = "\n\n".join(parts) if parts else None
         if told and not self.gate.down:
             try:  # the text is built first, so a Heard record that is lost never loses it
                 self.record_heard(told)
+                if ag.get("woken"):
+                    ag["woken"] = [i for i in ag["woken"] if i not in {e["id"] for e in told}]
             except Abandon:
                 pass
         return text
@@ -1324,22 +1410,25 @@ class Run:
     def wake(self) -> str | None:
         """What an idle session is told when a record for it has come (`wake`): the same facts the other moments
         give, recorded as heard the same way, and what the record asks of a woken helper."""
-        text = self.hear()
+        text = self.hear(waking=True)
         if not text:
             return None
-        told, _ = self.told_now
+        return text + "\n\n" + self.wake_end()
+
+    def wake_end(self) -> str:
+        """How a woken helper's text ends, the same for both programs: `WAKE_READ` when it was told a version and can
+        say a line back, or was told an overturn of its own line and can say a line back about that (the command is
+        in the facts); else `WAKE_QUIET`."""
+        told, told_o = self.told_now
         view = self.st.agent(self.key).get("view") or {}
-        return text + "\n\n" + (WAKE_READ if told and self.can_say_back(view) else WAKE_QUIET)
+        return WAKE_READ if (told and self.can_say_back(view)) or (told_o and self.can_say_back_overturn(view)) else WAKE_QUIET
 
     def wake_ending(self, text: str | None) -> str | None:
         """Codex: the text of a prompt that is `codexwake.TEXT` (a woken session) ends with `WAKE_READ` when this hook
         told something, else with `WAKE_QUIET`; nothing is added in `record` mode, which tells nothing."""
         if self.mode == "record":
             return text
-        told, told_o = self.told_now
-        view = self.st.agent(self.key).get("view") or {}
-        end = WAKE_READ if (told or told_o) and self.can_say_back(view) else WAKE_QUIET
-        return "\n\n".join(filter(None, [text, end]))
+        return "\n\n".join(filter(None, [text, self.wake_end()]))
 
     # -- files
     def note_shell_start(self) -> None:
@@ -1592,7 +1681,9 @@ def parse_helper_command(cmd: str):
             p.add_argument("--choice", required=True)
             p.add_argument("title")
         elif sub == "say-back":
-            p.add_argument("--version", required=True)
+            which = p.add_mutually_exclusive_group(required=True)
+            which.add_argument("--version")
+            which.add_argument("--overturn")
             p.add_argument("line")
         elif sub == "decide":
             p.add_argument("--chose", required=True)
@@ -1672,7 +1763,7 @@ def perform_helper_command(run: Run) -> dict | None:
         elif sub == "decide":
             lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         else:
-            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session)
+            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.overturn)
     except HooksError as e:
         lines, code = [f"error: {e}"], 1
     command = "printf '%s\\n' " + " ".join(shlex.quote(line) for line in lines) + ("; exit 1" if code else "")
@@ -2609,6 +2700,9 @@ def codexwake_text() -> str:
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
+    if ev in CONFIRMING and not run.inner:  # a wake the waiter printed is confirmed by the session's next moment
+        with contextlib.suppress(Abandon):
+            run.confirm_woken()
     if ev == "PreToolUse":
         if run.codex:
             run.note_shell_start()
@@ -2657,14 +2751,15 @@ def handle(run: Run) -> dict | None:
             run.record_files()
             from . import alreadybuilt  # files made and libraries added (the `built` switch)
             alreadybuilt.record(run)
-    text = run.hear(intro=(ev == "SessionStart"))
+    woken = run.codex and ev == "UserPromptSubmit" and not run.inner and run.data.get("prompt") == codexwake_text()
+    text = run.hear(intro=(ev == "SessionStart"), built=not woken)
     with contextlib.suppress(Abandon):
         news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit"))
         if news:
             text = "\n\n".join(filter(None, [text, *news]))
     with contextlib.suppress(Abandon):
         run.register_session(run.st.agent(run.key))
-    if run.codex and ev == "UserPromptSubmit" and not run.inner and run.data.get("prompt") == codexwake_text():
+    if woken:
         text = run.wake_ending(text)
     if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on, else the ask
         if not text:
@@ -2684,7 +2779,10 @@ def handle(run: Run) -> dict | None:
 def mark_moment(run: Run, st: State, out: dict | None, before: bool) -> None:
     """What the waiter reads of the session (Claude Code only; kept in the session's state, where the hook is
     already running, so no process is added): busy from a prompt or a tool call until its `Stop`, the end of its
-    session start (`start_done`) and the end of the session (`ended_at`)."""
+    session start (`start_done`) and the end of the session (`ended_at`). With the `wake` switch off nothing is
+    written: the hooks do what they did before the switch."""
+    if not switches.is_on(SWITCH_WAKE):
+        return
     ev, now = run.event, time.time()
     if run.codex:  # what `up`'s wake reads: the mode and the last moment (a turn that goes on after its `Stop` is mid-turn)
         if run.inner:
@@ -2794,6 +2892,25 @@ def drop_waiter(run: Run) -> None:
 LOOK, SKIP, END = "look", "skip", "end"
 
 
+def mode_in_force(run: Run) -> str | None:
+    """The mode the hooks are set up with now, as the waiter re-reads it at each look: from the kit file the shared
+    launcher names (`KIT_ENV`), else from this folder's own waiting entry for this copy. None when it cannot be read."""
+    kit = os.environ.get(KIT_ENV)
+    try:
+        if kit:
+            found = re.search(r"^RELATE_MODE='([^']*)'$", Path(kit).read_text(encoding="utf-8"), re.M)
+            return found.group(1) if found else None
+        data, _ = read_settings(run.folder / SETTINGS)
+        for groups in data.get("hooks", {}).values():
+            for g in groups if isinstance(groups, list) else []:
+                for h in g.get("hooks", []) if isinstance(g, dict) else []:
+                    if is_wait(h) and f"--copy {shlex.quote(str(run.copy))} " in h["command"]:
+                        return parse_entry(h).get("mode")
+    except (OSError, ValueError, HooksError, AttributeError, TypeError):
+        pass
+    return None
+
+
 def waiter_verdict(run: Run, began: float, ppid: int) -> str:
     """Whether the waiter looks now, waits, or ends, read from the session's state (and the switch) at each turn:
     it ends when its session has ended since it began, its parent process is gone or changed, or the `wake` switch
@@ -2806,6 +2923,9 @@ def waiter_verdict(run: Run, began: float, ppid: int) -> str:
         ended = st.data.get("ended_at")
         if (isinstance(ended, (int, float)) and ended >= began) or os.getppid() != ppid or not switches.is_on(SWITCH_WAKE):
             return END
+        now_mode = mode_in_force(run)
+        if now_mode is not None and now_mode != run.mode:
+            return END  # the mode was changed since this waiter began: its own is no longer the one in force
         now = time.time()
         busy = st.data.get("busy")
         if isinstance(busy, (int, float)) and now - busy < BUSY_STALE:
@@ -2837,11 +2957,12 @@ def wait_for(copy_dir, mode: str, person: str, data: dict, timeout: float | None
              poll: float | None = None) -> str | None:
     """The waiting hook (docs/hooks.md, "Waking an idle session"): with the `wake` switch on, ask the running
     gatekeeper every `WAKE_POLL` seconds whether this session has a record it has not heard, and return what the
-    other moments would have told it (and the line `WAKE_READ` or `WAKE_QUIET`), recorded as heard the same way.
+    other moments would have told it (and the line `WAKE_READ` or `WAKE_QUIET`). Nothing is recorded as heard here: the
+    session's next hook (not `SessionStart`) confirms the wake and writes `Heard` (`Run.confirm_woken`).
     It looks only while the session is idle (`waiter_verdict`). None after `timeout` (the limit minus a margin), at
     once when the switch is off, the mode is `record`, or the session is an inner helper, a headless one or not
     this moment's, when another waiter holds the session's place, and when the session ends, its parent process is
-    gone or the switch goes off."""
+    gone, the switch goes off or the mode in force is no longer this waiter's."""
     timeout = WAKE_TIMEOUT if timeout is None else timeout
     poll = WAKE_POLL if poll is None else poll
     if not switches.is_on(SWITCH_WAKE) or mode == "record" or not isinstance(data, dict):
@@ -2901,7 +3022,7 @@ def wait_main(args) -> int:
                 return 0
         text = wait_for(args.copy, args.mode, args.person, data)
         if text:
-            print(text, file=sys.stderr)
+            print(text, file=sys.stderr, flush=True)
             return 2
     except BaseException:  # a hook never fails the work, whatever happens
         pass
@@ -3033,10 +3154,15 @@ def said_versions(base, session: str) -> set[str]:
         return set()
 
 
-def say_back(copy_dir, version: str, line: str, folder=None, session: str | None = None) -> list[str]:
+def say_back(copy_dir, version: str | None, line: str, folder=None, session: str | None = None,
+             overturn: str | None = None) -> list[str]:
     """Record this session's Agent's own line about a version it has heard: a SaidBack item, the
-    SAID link from the Agent and the OF link to the version. Returns the plain lines to print;
+    SAID link from the Agent and the OF link to the version. With `overturn` (and no version) the line is about
+    a person's overturn of one of this Agent's own lines: the same item and SAID link, and the OF link to the
+    Overturn (no `Heard` record: an overturn has none). Returns the plain lines to print;
     raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down."""
+    if overturn is not None:
+        return say_back_overturn(copy_dir, overturn, line, folder, session)
     text = said_line(line)
     if not text:
         raise HooksError("the line is empty, so no line was recorded")
@@ -3092,6 +3218,63 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
         raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
                          "recorded, and nothing was noted. Check again before asking twice") from None
     return [f'Recorded for {version}: "{text}" (3 of 3 steps accepted)']
+
+
+def say_back_overturn(copy_dir, overturn: str, line: str, folder=None, session: str | None = None) -> list[str]:
+    """`say_back` for an overturn: the helper's one line about what a person wrote instead of one of its own lines."""
+    text = said_line(line)
+    if not text:
+        raise HooksError("the line is empty, so no line was recorded")
+    if len(text) > SAID_MAX:
+        raise HooksError(f"the line is {len(text)} characters, longer than the {SAID_MAX} allowed, so no line was recorded")
+    base, session = find_session(folder, session, "the line", strict=True)
+    copy = Path(copy_dir)
+    name = client.copy_name(copy)
+    if name is None:
+        raise HooksError(f"{copy} is not a copy folder")
+    agent = agent_item_id(name, session)
+    sid = said_item_id(name, agent, overturn)
+    gate = Gate(copy)
+    down = "The gatekeeper is not running, so the line was not recorded."
+    try:
+        answer = gate.call({"op": "unheard", "agent": agent})
+        if gate.down:
+            raise HooksError(down)
+        if answer is None or not answer.get("ok"):
+            raise HooksError(f"the gatekeeper could not look for the overturns of this helper's lines: "
+                             f"{(answer or {}).get('error')}")
+        if not answer.get("say_back_overturn"):
+            raise HooksError("This copy cannot record a line about an overturn yet (its kinds or this laptop's helper slip "
+                             "lack the pair), so no line was recorded.")
+        if overturn not in {o.get("id") for o in (answer.get("view") or {}).get("overturns") or []}:
+            raise HooksError(f"{overturn} is not an overturn of a line this helper wrote, so no line was recorded for it.")
+        steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
+                                      "fields": {"line": text}}, note=False),
+                 lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
+                 lambda: gate.submit({"action": "add_link", "link": "OF", "from_id": sid, "to_id": overturn}, note=False))
+        item_there, made = False, []
+        for n, step in enumerate(steps):
+            outcome = step()
+            if outcome is None:
+                raise HooksError(down if n == 0 else
+                                 "the gatekeeper stopped answering part way, so the line may be only partly recorded; nothing was noted. "
+                                 "Run the command again to finish it")
+            if outcome.get("outcome") == "accepted":
+                if n:
+                    made.append(("SAID", "OF")[n - 1])
+            elif n == 0 and "taken" in str(outcome.get("reason")):
+                item_there = True
+            elif not (n and settled(outcome)):
+                raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+        if item_there and not made:
+            raise HooksError(f"A line for {overturn} is already recorded for this helper; it stays as it was.")
+        if item_there:
+            return [f"Finished the line for {overturn} that was only partly recorded: the {' and '.join(made)} link "
+                    "was missing and is made now; the line already there stays as it was"]
+    except Abandon:
+        raise HooksError("the gatekeeper was asked but did not answer in time; the line may or may not be "
+                         "recorded, and nothing was noted. Check again before asking twice") from None
+    return [f'Recorded for {overturn}: "{text}" (3 of 3 steps accepted)']
 
 
 # ---- logging a choice ----------------------------------------------------------------------
@@ -3795,7 +3978,9 @@ def main(argv=None) -> int:
     c.add_argument("title")
     sb = sub.add_parser("say-back", help="record this helper's own line about a version it has heard")
     sb.add_argument("--copy", required=True)
-    sb.add_argument("--version", required=True)
+    which = sb.add_mutually_exclusive_group(required=True)
+    which.add_argument("--version")
+    which.add_argument("--overturn", help="a person's overturn of one of this helper's own lines, by its id")
     sb.add_argument("--session")
     sb.add_argument("--folder")
     sb.add_argument("line")
@@ -3856,7 +4041,7 @@ def main(argv=None) -> int:
                 print(line)
             return 0
         if args.cmd == "say-back":
-            for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session):
+            for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session, args.overturn):
                 print(out_line)
             return 0
         if args.cmd == "decide":
