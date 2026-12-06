@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import client, hooks
+from gatekeeper import client, hooks, rights
 from gatekeeper import kinds as kinds_mod
 import test_changes
 from test_always_on import ENV, ups, wait_for  # noqa: F401
@@ -26,26 +26,31 @@ from test_hooks import (CHOICE_MATCH, SESSION, agent_id, claim, folder_of, hook,
                         started, world)
 
 ASK_LINES = ("add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work")
-STARTER = json.loads((Path(__file__).resolve().parent.parent / "kinds" / "rights-starter.json").read_text())
 BEFORE_RIGHTS = Path(__file__).resolve().parent / "fixtures" / "team-before-rights.toml"
 OTHER = "22222222-aaaa-bbbb-cccc-333333333333"
 
 
 class Fake:
-    """What the fake `rights` operation answers: the starter copy, and the answers a test puts in."""
+    """What the fake `rights` operation answers, in `rights.in_force`'s shape (tables keyed by the line and class
+    key): the starter copy with a class's `who` changed, and the answers a test puts in."""
 
     def __init__(self):
         self.who = {}
         self.answers = []
         self.unknown = False
+        self.slow = False
+        self.asked = 0
 
     def rights(self):
-        classes = [dict(c, who=self.who.get(c["key"], c["who"])) for c in STARTER["classes"]]
-        return {"source": "signed", "id": "rights-laptop-r1", "lines": STARTER["lines"], "classes": classes}
+        r = rights.starter_in_force()
+        for key, who in self.who.items():
+            r["classes"][key]["who"] = who
+        return r
 
-    def answer(self, ask_id, answer, words="", at="2026-12-06T10:00:00Z", **more):
+    def answer(self, ask_id, answer, words="", at="2026-12-06T10:00:00Z", action="", match=""):
         self.answers = [a for a in self.answers if a["ask"] != ask_id] + [
-            {"ask": ask_id, "answer": answer, "words": words, "at": at, **more}]
+            {"ask": ask_id, "action": action, "match": match, "answer": answer, "words": words, "at": at,
+             "team": answer == "always"}]
 
 
 @pytest.fixture
@@ -55,6 +60,9 @@ def fake(monkeypatch):
 
     def call(copy_dir, request, timeout=2.0):
         if request.get("op") == "rights":
+            f.asked += 1
+            if f.slow:
+                raise client.NoAnswer
             if f.unknown:
                 return {"ok": False, "error": "unknown op 'rights'"}
             return {"ok": True, "rights": f.rights(), "answers": list(f.answers)}
@@ -273,7 +281,7 @@ def test_a_force_push_and_a_branch_delete_are_delete(world, ups, fake, monkeypat
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
     repo = repo_with_remote(world, str(bare))
     for text in ("git push --force origin main", "git push -f origin main", "git push origin +main", "git push --force-with-lease",
-                 "git push origin --delete old", "git push origin :old", "git branch -d old"):
+                 "git push origin --delete old", "git push origin :old", "git branch -D old"):
         assert "delete something" in denied(cmd(world, text, cwd=repo)), text
     assert {a["action"] for a in asks(world)} == {"delete"}
 
@@ -332,16 +340,14 @@ def test_always_is_told_and_that_class_and_pattern_pass_for_any_command(world, u
     with_task(world, ups)
     denied(cmd(world, "npm publish"))
     ask = one_ask(world)
-    fake.answer(ask, "always", "fine by me")
+    fake.answer(ask, "always", "fine by me", action="publish", match="pkg-publish")
     assert ("always for this team. This kind of action (publish, pkg-publish) now passes for every helper."
             in told(post(world)))
     assert cmd(world, "npm publish") is None and cmd(world, "cargo publish --dry-run=no") is None
-    fake.answers[0]["action"], fake.answers[0]["match"] = "publish", "pkg-publish"  # the answer names what it covers
     assert cmd(world, "npm publish", session=OTHER) is None  # for the team
     assert "send something" in denied(cmd(world, "mail x@y.z"))  # another class still asks
     assert len(asks(world)) == 2
-    fake.answer(ask, "no", "stop that")  # a later answer to the same ask ends it
-    fake.answers[0]["action"], fake.answers[0]["match"] = "publish", "pkg-publish"
+    fake.answer(ask, "no", "stop that", action="publish", match="pkg-publish")  # a later answer to the same ask ends it
     assert denied(cmd(world, "npm publish --tag next")).startswith("This would publish something")
 
 
@@ -455,9 +461,35 @@ def test_with_the_gatekeeper_down_the_call_is_refused_and_the_ask_is_noted(world
     assert len(asks(world)) == 1
 
 
-def test_a_slip_without_the_ask_lines_refuses_with_the_reason_and_writes_nothing(world, ups, fake):
+def test_a_copy_whose_slip_lacks_the_ask_lines_is_not_checked_at_all(world, ups, fake):
     install_slip_without(world, ASK_LINES)
     started(world, ups)
+    assert cmd(world, "npm publish") is None and cmd(world, "git branch -D x") is None  # as before the action classes
+    assert asks(world) == [] and fake.asked == 0
+    assert told(prompt(world)) == "" and told(post(world)) == ""
+
+
+def test_kinds_without_ask_are_not_checked_either(tmp_path, monkeypatch, ups, fake):
+    monkeypatch.setattr(test_changes, "TEAM_FILE", BEFORE_RIGHTS)
+    assert "Ask" not in kinds_mod.load(BEFORE_RIGHTS).fields
+    w = test_changes.World(tmp_path)
+    try:
+        install_slip_without(w, ASK_LINES, version=2)
+        up = start(w, ups)
+        sign(w, up, first())
+        hook(w, "SessionStart", extra={"source": "startup"})
+        assert cmd(w, "npm publish") is None and cmd(w, "ls") is None
+        assert told(prompt(w)) == ""
+        up.stop()
+    finally:
+        w.close_all()
+
+
+def test_an_ask_the_gatekeeper_refuses_is_refused_with_the_reason_and_written_nowhere(world, ups, fake, monkeypatch):
+    """The disk says an Ask may be written but the running gatekeeper holds an older slip."""
+    install_slip_without(world, ASK_LINES)
+    started(world, ups)
+    monkeypatch.setattr(hooks, "asks_allowed", lambda copy: True)
     reason = denied(cmd(world, "npm publish"))
     assert "The team's rights keep that for a person, but no ask could be added to the queue (" in reason
     assert reason.endswith("Do not run it. Carry on with other work.")
@@ -467,17 +499,132 @@ def test_a_slip_without_the_ask_lines_refuses_with_the_reason_and_writes_nothing
     assert asks(world) == []
 
 
-def test_kinds_without_ask_refuse_the_same_way(tmp_path, monkeypatch, ups, fake):
-    monkeypatch.setattr(test_changes, "TEAM_FILE", BEFORE_RIGHTS)
-    assert "Ask" not in kinds_mod.load(BEFORE_RIGHTS).fields
-    w = test_changes.World(tmp_path)
-    try:
-        install_slip_without(w, ASK_LINES, version=2)
-        up = start(w, ups)
-        sign(w, up, first())
-        hook(w, "SessionStart", extra={"source": "startup"})
-        assert "no ask could be added to the queue" in denied(cmd(w, "npm publish"))
-        assert cmd(w, "ls") is None
-        up.stop()
-    finally:
-        w.close_all()
+
+# ---- the review's fix round ---------------------------------------------------------------------
+
+def test_the_real_up_gives_the_tables_the_hook_reads_and_the_hook_refuses_with_it(world, ups):
+    """No fake: the real `up`'s `rights` operation (tables keyed by class and line key)."""
+    up = started(world, ups)[0]
+    got = up.call({"op": "rights", "agent": agent_id(world)})
+    assert isinstance(got["rights"]["classes"], dict) and isinstance(got["rights"]["lines"], dict)
+    out, code, err = hook(world, "PreToolUse", "tell", extra={"tool_name": "Bash", "tool_input": {"command": "npm publish"}})
+    assert code == 0, err
+    assert "This would publish something: npm publish." in denied(out)
+    assert len(asks(world)) == 1
+
+
+def person_answer(world, up, ask, answer, words="", n=1):
+    text = rights.build_ask_answer(test_changes.MAYA, "laptop", f"askanswer-laptop-t{n}", ask, answer, words)
+    got = up.call({"op": "person_statement", "person": test_changes.MAYA, "statement": text,
+                   "assertion": world.sign(text), "credential": world.credential()})
+    assert got["ok"] and got["outcome"]["outcome"] == "accepted", got
+
+
+def test_always_for_the_team_reaches_a_second_session_through_the_real_up(world, ups):
+    up = with_task(world, ups)
+    denied(cmd(world, "npm publish"))
+    ask = one_ask(world)
+    assert "This would publish something" in denied(cmd(world, "npm publish", session=OTHER))  # its own ask
+    person_answer(world, up, ask, "always", "fine")
+    assert cmd(world, "npm publish --tag next", session=OTHER) is None  # the team's: another session, another command
+    assert cmd(world, "npm publish --tag x") is None  # and the asking one
+    assert "send something" in denied(cmd(world, "mail x@y.z", session=OTHER))
+    person_answer(world, up, ask, "no", "changed my mind", n=2)  # a later no ends it for everyone
+    assert "publish something" in denied(cmd(world, "npm publish --tag y", session=OTHER))
+
+
+def test_an_answer_on_one_class_does_not_open_the_classes_after_it(world, ups, fake, monkeypatch):
+    fake_gh(world.tmp, monkeypatch)
+    monkeypatch.setenv("GH_FAKE", "public")
+    with_task(world, ups)
+    repo = repo_with_remote(world, "https://github.com/team/open-repo.git")
+    assert "publish something" in denied(cmd(world, "git push origin main", cwd=repo))
+    fake.answer(one_ask(world), "always", action="publish", match="git-push")
+    assert cmd(world, "git push origin main", cwd=repo) is None
+    assert "delete something" in denied(cmd(world, "git push --force origin main", cwd=repo))  # publish passes, delete asks
+    fake.who["publish"] = "ai"  # an `ai` publish line does not open delete either
+    assert "delete something" in denied(cmd(world, "git push -f origin dev", cwd=repo))
+    assert any(d["chose"].startswith("went ahead with a publish action") for d in decided(world))
+
+
+def test_a_gatekeeper_that_does_not_answer_in_time_still_refuses_and_notes_the_ask(world, ups, fake):
+    started(world, ups)
+    assert cmd(world, "ls") is None  # the rights are kept in the session state
+    fake.slow = True
+    reason = denied(cmd(world, "npm publish"))
+    assert reason.startswith("This would publish something: npm publish. The team's rights keep that for a person, so an ask was added")
+    pending = world.laptop / "pending.jsonl"
+    noted = [json.loads(l)["request"]["request"] for l in pending.read_text().splitlines()]
+    assert [r for r in noted if r.get("kind") == "Ask"] and cmd(world, "echo hi") is None
+    assert asks(world) == []  # noted, not sent
+    other = denied(cmd(world, "npm publish", session=OTHER))  # no rights kept for a new session: the starter copy
+    assert "publish something" in other
+
+
+def test_the_folder_follows_cd_pushd_and_popd(world, ups, fake):
+    started(world, ups)
+    for text in ("cd ~/Documents && rm -rf notes", "pushd ~/Desktop >/dev/null; rm -rf *; popd", "cd /usr/local; rm -rf lib",
+                 "cd ..; cd ..; cd ..; cd ..; cd ..; cd ..; cd ..; rm -rf *", "cd $SOMEWHERE; rm -rf stuff"):
+        assert "delete something" in denied(cmd(world, text)), text
+    work = folder_of(world)
+    (work / "sub").mkdir(exist_ok=True)
+    for text in ("cd sub && rm -rf x", f"cd {work}/sub; rm -rf *; cd ..", "pushd /usr/lib; popd; rm -rf build", "cd /tmp && rm -rf x"):
+        assert cmd(world, text) is None, text
+
+
+def test_more_phrasings_of_the_same_actions_are_caught(world, ups, fake):
+    started(world, ups)
+    cases = {"publish": ("npx wrangler deploy", "npx vercel --prod", "bunx netlify deploy --prod", "pnpm dlx firebase deploy",
+                         "yarn dlx wrangler deploy", "uvx modal deploy app.py", "python -m modal deploy app.py",
+                         "python3 -m twine upload dist/*", "gh repo edit --visibility public"),
+             "delete": ("/usr/bin/git branch -D x", "git --no-pager push --force origin main", "git -C ../other push -f",
+                        "git -c core.x=1 push origin --delete old", "find / -name '*.x' | xargs rm -rf", "ls | xargs -n1 rm -r",
+                        "gh api --method DELETE repos/a/b", "gh api --method=DELETE repos/a/b", "gh api -X DELETE repos/a/b",
+                        "gh pr merge 3 --squash --delete-branch")}
+    for action, texts in cases.items():
+        for text in texts:
+            assert ACTION_WORDS[action] in denied(cmd(world, text)), text
+
+
+ACTION_WORDS = {"publish": "publish something", "delete": "delete something"}
+
+
+def test_mcp_send_names_are_matched_whatever_the_case_dash_or_server_prefix(world, ups, fake):
+    started(world, ups)
+    for name in ("mcp__slack__slack_post_message", "mcp__claude_ai_Slack__slack_send_message", "mcp__discord__send-message",
+                 "mcp__Slack__Post_Message", "mcp__plugin_gmail_gmail__send_email"):
+        assert "send something" in denied(pre(world, {}, tool=name)), name
+    for name in ("mcp__vercel__deployment_logs", "mcp__slack__slack_read_channel", "mcp__x__list_deployments",
+                 "mcp__railway__get_deploy_status"):
+        assert pre(world, {}, tool=name) is None, name
+    assert "publish something" in denied(pre(world, {}, tool="mcp__vercel__deploy_to_vercel"))
+
+
+def test_no_false_asks_from_devices_heredocs_push_options_and_ordinary_forms(world, ups, fake, monkeypatch):
+    fake_gh(world.tmp, monkeypatch)
+    started(world, ups)
+    bare = world.tmp / "remote3.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    repo = repo_with_remote(world, str(bare))
+    commit = ("git commit -m \"$(cat <<'EOF'\nFix the mail bug\n\nNever run git push --force origin main by hand.\n"
+              "Also: rm -rf /usr/local\nEOF\n)\"")
+    for text in ("rm -rf x > /dev/null", "rm -f /dev/null", commit, "python3 - <<'EOF'\nimport os\nos.system('git push --force')\nEOF",
+                 "cat > notes.txt <<'EOF'\nsendmail -t\nnpm publish\nEOF", "cat <<-EOF\n\tnpm publish\n\tEOF",
+                 "git push -o ci.skip origin main", "git push --push-option=ci.skip origin main",
+                 "git push --push-option ci.skip origin main", "git push --repo origin", "git branch -d merged-topic",
+                 "gh repo edit --visibility private", "gh repo edit --visibility=private --accept-visibility-change-consequences"):
+        assert cmd(world, text, cwd=repo) is None, text
+    assert "delete something" in denied(cmd(world, "git branch -D topic", cwd=repo))
+    assert "delete something" in denied(cmd(world, "git branch --delete --force topic", cwd=repo))
+    assert "publish something" in denied(cmd(world, "gh repo edit --visibility public", cwd=repo))
+    assert "publish something" in denied(cmd(world, "cat <<'EOF'\nhello\nEOF\nnpm publish", cwd=repo))  # a command after the body
+    assert cmd(world, "echo '<<EOF'; ls", cwd=repo) is None  # no end line: nothing is cut away
+
+
+def test_a_decided_line_for_an_ai_class_is_recorded_under_the_inner_helper_that_ran_the_call(world, ups, fake):
+    with_task(world, ups)
+    fake.who["publish"] = "ai"
+    assert pre(world, {"command": "npm publish"}, more={"agent_id": "inner-1", "agent_type": "builder"}) is None
+    inner = agent_id(world, SESSION, "inner-1")
+    got = rows(world, "MATCH (a:Agent)-[:DECIDED]->(d:Decided) RETURN a.id AS agent, d.chose AS chose")
+    assert got == [{"agent": inner, "chose": "went ahead with a publish action: npm publish"}], got

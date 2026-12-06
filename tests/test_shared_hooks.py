@@ -503,3 +503,29 @@ def test_uninstall_from_a_subfolder_is_refused_and_changes_nothing(world):
     assert hooks.shared_present(repo, hooks.SHARED_SETTINGS)
     assert cli("uninstall", str(repo), cwd=repo).returncode == 0
     assert not (repo / ".git" / KIT_NAME).exists()
+
+
+def test_the_launcher_steps_aside_only_for_a_moment_the_local_file_covers(world, ups):
+    """A local install made before the action classes has no before-a-tool-call entry in `record` or `tell`: the
+    launcher then runs that moment itself (and steps aside for the moments the local file does cover)."""
+    up = start(world, ups)
+    sign(world, up, first())
+    repo = repo_with_commit(world.tmp)
+    assert install(repo, world, "tell", "--shared").returncode == 0
+    commit_all(repo)
+    later = world.tmp / "later"
+    git("worktree", "add", "-q", "-b", "later", str(later), cwd=repo)
+    assert install(repo, world, "tell").returncode == 0
+    local = later / ".claude" / "settings.local.json"
+    data = json.loads(local.read_text())
+    assert "PreToolUse" in data["hooks"]
+    pre = {"session_id": SESSION, "cwd": str(later), "hook_event_name": "PreToolUse", "tool_name": "Bash",
+           "tool_input": {"command": "npm publish"}}
+    ran = run_command(CLAUDE_PRE, later, pre)  # the local file has an entry for it: the launcher steps aside
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
+    del data["hooks"]["PreToolUse"]  # an install made before this change
+    local.write_text(json.dumps(data))
+    ran = run_command(CLAUDE_PRE, later, pre)
+    assert ran.returncode == 0 and '"permissionDecision": "deny"' in ran.stdout and "publish something" in ran.stdout, ran.stdout
+    ran = run_command(CLAUDE_CMD, later, claude_start("66666666-aaaa-bbbb-cccc-777777777777", later))  # session start: covered
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
