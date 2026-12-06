@@ -814,7 +814,7 @@ def _overnight(server, body: dict) -> tuple[int, dict]:
     until = _need(body, "until", str, "the stop time, such as 08:00")
     cap = body.get("cap")
     if isinstance(cap, bool) or not isinstance(cap, (str, int, float)) or not str(cap).strip():
-        raise WriteError(400, "cap is needed: helper-hours such as 6, or a percent such as 80%")
+        raise WriteError(400, "cap is needed: helper-hours such as 6")
     test = body.get("test")
     if test is not None and not isinstance(test, str):
         raise WriteError(400, "test must be text or null")
