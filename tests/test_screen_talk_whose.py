@@ -45,7 +45,7 @@ def test_the_click_posts_the_draft_confirms_it_and_shows_the_success_line():
              steps=[SIGN_OK, click("askteam", turn=TID), GET_SIGNED])
     assert posts(out)[0][0] == QPATH
     body = [b for p, b in posts(out) if p == QPATH][0]
-    assert body == {"ask": {"title": ASK["title"], "options": ASK["options"], "under": ""}, "idea": "idea-maya-1",
+    assert body == {"talk_turn": TID, "ask": {"title": ASK["title"], "options": ASK["options"], "under": ""}, "idea": "idea-maya-1",
                     "sentence": "Open question: " + ASK["title"], "reason": "Asked in Talk: “" + "Q" * 200 + "”"}
     assert out["steps"][-1]["value"][0][0] == "version-laptop-draft"
     s = out["screen"]

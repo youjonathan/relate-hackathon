@@ -125,12 +125,12 @@ def test_the_message_kind_and_links_are_in_the_team_file_and_signed_by_no_person
 def test_the_slip_lines_end_with_the_message_lines_for_and_mentions():
     assert talkrecords.SLIP_LINES[0] == "add TalkTurn (at, by, asked, answered, answer, rests_on, drafted, version, kind)"
     n = len(handout.SLIP_LINES)
-    assert talkrecords.SLIP_LINES[-(7 + n):-7] == handout.SLIP_LINES
-    assert talkrecords.SLIP_LINES[-7:] == (
+    assert talkrecords.SLIP_LINES[-(10 + n):-10] == handout.SLIP_LINES
+    assert talkrecords.SLIP_LINES[-10:-3] == (
         "add Message (at, by, words)", "link Message SENT_TO Agent", "link Message ASKED_IN TalkTurn",
         "link Heard OF Message", "link SaidBack OF Message", "link TalkTurn FOR Person",
         "link TalkTurn MENTIONS Choice")
-    assert talkrecords.MESSAGE_LINES == talkrecords.SLIP_LINES[-7:-2]
+    assert talkrecords.MESSAGE_LINES == talkrecords.SLIP_LINES[-10:-5]
     kinds = kinds_mod.load(TEAM_FILE)
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)

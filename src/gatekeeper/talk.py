@@ -172,6 +172,33 @@ def handout_context(data) -> dict:
             "message_kinds": talkrecords._message_kinds_allow(kinds)}
 
 
+FROM_TALK = "{by} asked in Talk at {hm} UTC: “{asked}”"
+FROM_TALK_ASKED = 200   # the characters of the question kept, before the line is fitted to a fact line
+
+
+def from_talk_line(turn: dict, cap: int = 200) -> str:
+    """The fixed line the program writes for a turn that led to a change: who asked in Talk, at what time and the
+    words word for word (cut at 200 characters with "…", and shorter when the whole line must fit `cap`)."""
+    m = re.fullmatch(r"\d{4}-\d\d-\d\dT(\d\d:\d\d):\d\dZ", turn.get("at") or "")
+    by = " ".join(str(turn.get("by") or "").split())
+    asked = " ".join(str(turn.get("asked") or "").split())
+    fixed = len(FROM_TALK.format(by=by, hm=m.group(1) if m else "", asked=""))
+    room = max(min(FROM_TALK_ASKED, cap - fixed), 1)
+    if len(asked) > room:
+        asked = asked[:room - 1].rstrip() + "…"
+    return FROM_TALK.format(by=by, hm=m.group(1) if m else "", asked=asked)
+
+
+def from_talk_lines(data, cap: int = 200) -> list[tuple[str, str]]:
+    """`[(version id, line)]` for each version a talk turn led to (`BECAME`), oldest turn first. Reads the graph's
+    talk turns through `data`; nothing when this copy's kinds lack the link."""
+    try:
+        turns = talkrecords.read_turns(data, 10 ** 6)[0]
+    except PageDataError:
+        return []
+    return [(v, from_talk_line(t, cap)) for t in turns if t["kind"] != "says" and t["by"] for v in t.get("became", [])]
+
+
 def facts(data, turns, handouts=None) -> list[dict]:
     """The plan as numbered lines: `[{"id": "f1", "kind", "item", "line", "read"}, ...]`.
 
@@ -200,6 +227,8 @@ def facts(data, turns, handouts=None) -> list[dict]:
         reason = f' Reason: {v["reason"]}' if v["reason"] else ""
         add("Version", v["id"], f'Version {num[v["id"]]} was made by {v["signer"]} at {_when(v["at"])}: '
             f'{v["sentence"]}{reason}', "GET /api/changes")
+    for line_item, line in from_talk_lines(data, cap):
+        add("Version", line_item, line, "GET /api/talk")
     for n in (now[0]["part_notes"] if now else []):
         add("Choice", n["part"], f'Part in the plan now: {n["name"]}. {n["text"]}'.rstrip(". ") + ".",
             "GET /api/changes")

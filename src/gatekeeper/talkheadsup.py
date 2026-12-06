@@ -15,6 +15,7 @@ claims came from this copy), or when it works for a person whose installed perso
 
 `Background` runs `run_once` every `INTERVAL` seconds for the page server while the switch is on."""
 
+import json
 import re
 import threading
 from pathlib import Path
@@ -227,6 +228,47 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# ---- the link from a turn to the change it became ---------------------------------------------
+
+_BECAME = "MATCH (t:TalkTurn)-[:BECAME]->(v:Version) RETURN t.id AS turn, v.id AS version"
+_VERSIONS = "MATCH (v:Version) RETURN v.id AS id"
+
+
+def link_became(copy_dir, data) -> list[str]:
+    """Write `BECAME` from each turn this copy recorded to the version a person confirmed from what the turn
+    drafted. The page server keeps each draft's version id in the turn's file (`became`, `TalkWrites.note_version`);
+    a version that is in the graph and not yet linked gets its link. Only this copy writes a turn's link (the turn's id
+    starts with this copy's prefix), so two copies never write it twice. Nothing is written, and nothing said, when
+    the kinds or the slip lack the link or no turn waits. Returns one plain line for each link made."""
+    copy = Path(copy_dir)
+    folder = copy / "talk"
+    name = client.copy_name(copy)
+    if name is None or not folder.is_dir():
+        return []
+    prefix = actions.id_prefix(talkrecords.KIND, name)
+    waiting = {}
+    for path in sorted(folder.glob(f"{prefix}*.json")):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        kept = rec.get("became") if isinstance(rec, dict) and rec.get("id") == path.stem else None
+        if isinstance(kept, list) and kept:
+            waiting[path.stem] = [v for v in kept if isinstance(v, str)]
+    if not waiting or not talkrecords.may_link(copy)[0]:
+        return []
+    have = {(_text(r["turn"]), _text(r["version"])) for r in _rows(data, _BECAME)}
+    versions = {_text(r["id"]) for r in _rows(data, _VERSIONS)}
+    turns = {_text(r["id"]) for r in _rows(data, _TURNS)}
+    lines = []
+    for turn, kept in waiting.items():
+        for version in kept:
+            if turn in turns and version in versions and (turn, version) not in have:
+                if talkrecords.record_link(copy, "BECAME", turn, version):
+                    lines.append(f"Linked talk turn {turn} to the change {version} it became")
+    return lines
+
+
 # ---- the page server's background check -------------------------------------------------------
 
 class Background:
@@ -280,6 +322,7 @@ class Background:
             if self._data is None:
                 self._data = PageData(self.copy)
             lines = run_once(self.copy, self._data)
+            lines += link_became(self.copy, self._data)
             self._last = ""
             return lines
         except talkrecords.TalkRecordError as e:

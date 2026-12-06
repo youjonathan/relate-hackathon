@@ -405,7 +405,7 @@
     if (!S || !a || S.asking[id] || S.askDone[id]) return;
     S.asking[id] = true; delete S.askErr[id];
     var title = String(a.title || '');
-    var body = { ask: { title: title, options: a.options, under: a.under || '' }, idea: a.idea,
+    var body = { talk_turn: id, ask: { title: title, options: a.options, under: a.under || '' }, idea: a.idea,
       sentence: 'Open question: ' + title, reason: 'Asked in Talk: “' + String(t.asked || '').slice(0, REASON_CUT) + '”' };
     function fail(w) { S.askErr[id] = w; }
     App.post('/api/questions/drafts', body).then(function (r) {

@@ -1,0 +1,4 @@
+/* "From Talk" on a change's page (talk-record.js): only tr- names, and look.css's own variables. */
+.tr-from{font-size:13px;line-height:18px;margin-top:12px;overflow-wrap:anywhere;text-wrap:pretty}
+.tr-go{cursor:pointer;color:var(--text2);border-bottom:1px solid var(--line2)}
+.tr-go:hover{color:var(--text);border-bottom-color:var(--accent)}

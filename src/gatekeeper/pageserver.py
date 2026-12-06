@@ -49,7 +49,8 @@ APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = switch_file.FILE   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = switch_file.ENV          # comma-separated names switched on for this run, over the file
 SCREENS = ("graph", "product", "change", "helpers", "new", "notes", "demo", "event", "research", "talk", "question")
-FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css"}   # the queue panel (docs/app-screens.md)
+FRAME_FILES = {"queue.js": "text/javascript", "queue.css": "text/css", "talk-next.js": "text/javascript", "talk-next.css": "text/css",
+               "talk-record.js": "text/javascript", "talk-record.css": "text/css"}   # the queue panel (docs/app-screens.md)
 SKY_FILES = {"sky.js": "text/javascript", "sky.css": "text/css"}   # the night sky behind the app (docs/app-screens.md)
 FONT_FILES = {   # the typefaces, each with its licence beside it (docs/app-screens.md, "The type")
     "fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-var.woff2": "font/woff2",
@@ -276,6 +277,7 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             return
         w: AppWrites = self.server.writes
+        turn = self._talk_turn(name, body)   # the talk turn a change or question was drafted from, when it says so
         calls = {"make": lambda: w.make_draft(body), "admission": lambda: w.admission(body),
                  "suggest": lambda: w.make_suggestion(body),
                  "demo_draft": lambda: w.make_demo_draft(body), "demo_run": lambda: w.make_demo_run(body),
@@ -297,7 +299,25 @@ class Handler(BaseHTTPRequestHandler):
                  "question_build": lambda: self._question_build(w, draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
-        self._answer(calls[name])
+        ask = calls[name]
+        if turn:
+            ask = lambda ask=ask: self._noting(turn, ask())
+        self._answer(ask)
+
+    @staticmethod
+    def _talk_turn(name, body) -> str:
+        """The optional `talk_turn` field of a change draft or a question draft, taken out of `body` (the draft
+        routes refuse unknown fields) and kept only while the talk switch is on and it is a turn id."""
+        if name not in ("make", "question_draft") or not isinstance(body, dict) or "talk_turn" not in body:
+            return ""
+        turn = body.pop("talk_turn")
+        return turn if talk_on() and isinstance(turn, str) else ""
+
+    def _noting(self, turn: str, answer):
+        code, out = answer
+        if code == 201 and isinstance(out, dict) and isinstance(out.get("id"), str):
+            self.server.talk.note_version(turn, out["id"])
+        return code, out
 
     def do_GET(self):
         if not self._gate():

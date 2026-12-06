@@ -62,7 +62,8 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
         *handout.SLIP_LINES,
         "add Message (at, by, words)", "link Message SENT_TO Agent", "link Message ASKED_IN TalkTurn",
         "link Heard OF Message", "link SaidBack OF Message", "link TalkTurn FOR Person",
-        "link TalkTurn MENTIONS Choice")
+        "link TalkTurn MENTIONS Choice",
+        "link TalkTurn BECAME Version", "link Decided DECIDED_IN TalkTurn", "link Agent ASKED_TEAM TalkTurn")
     kinds = kinds_mod.load(TEAM_FILE)
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)
@@ -338,7 +339,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_talk_turns():
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
     assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout", "Message", "Question", "Option", "Pick",
                                                                                 "Session", "Ended", "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer", "Dependency"}
-    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED"}
+    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS", *QUESTION_LINKS, "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ADDED", "CREATED", "DECIDED_IN", "ASKED_TEAM"}
     assert new.signed_kinds - old.signed_kinds <= {"Question", "Option", "Pick", "Rights", "RightsLine", "RightsClass", "AskAnswer"}   # the open questions' own, from their line, and the rights'
     assert {l for l in new.signed_links - old.signed_links if l[0] not in QUESTION_LINKS} == {("ANSWERS", "AskAnswer", "Ask"), ("LISTED_IN", "RightsClass", "Rights"), ("LISTED_IN", "RightsLine", "Rights"),
           ("OVERTURNS", "Overturn", "Decided"), ("RECORDED_BY", "AskAnswer", "Person"), ("RECORDED_BY", "Rights", "Person"),
