@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import pageserver, questionbranches, questiondraft, questionstate, switches
+from gatekeeper import pageserver, questionbranches, questiondraft, switches
 import test_always_on
 from test_app_writes import Page
 from test_research_reads import empty  # noqa: F401  (a fixture)
@@ -66,15 +66,16 @@ def test_the_real_file_has_questions_off_and_keeps_its_order():
 
 # ---- the routes ---------------------------------------------------------------------------------
 
-def test_the_three_routes_answer_the_stubs_over_http(empty, tmp_path, monkeypatch):
+def test_the_routes_answer_over_http(empty, tmp_path, monkeypatch):
     monkeypatch.setitem(test_always_on.ENV, "HOME", str(tmp_path))   # never the real home
     assert "/api/questions" in pageserver.ADDRESSES
     assert "/api/questions/drafts" in pageserver.WRITE_ADDRESSES and "/api/questions/<id>/build" in pageserver.WRITE_ADDRESSES
     page = Page(empty.laptop, port_from_8840())
     try:
-        assert page.get("/api/questions") == NOT_BUILT
-        assert page.get("/api/questions?idea=idea-laptop-x") == NOT_BUILT
-        assert page.post("/api/questions/drafts", {"kind": "ask"}) == NOT_BUILT
+        status, answer = page.get("/api/questions")
+        assert status == 200 and answer["questions"] == [] and answer["switched_on"] is False and answer["can_build"] is False
+        assert page.get("/api/questions?idea=idea-laptop-x")[1]["questions"] == []
+        assert page.post("/api/questions/drafts", {"kind": "ask"}) == (409, {"ok": False, "reason": questiondraft.OFF})
         assert page.post("/api/questions/question-laptop-q1/build", {}) == NOT_BUILT
         for bad in ("Bad_Id", "1abc", "a" * 70):
             status, answer = page.post(f"/api/questions/{bad}/build", {})
@@ -101,10 +102,7 @@ def test_the_screen_files_are_loaded_by_index_after_the_research_screen():
 
 # ---- the stubs ----------------------------------------------------------------------------------
 
-def test_the_stubs_answer_not_built_yet(capsys):
-    assert questionstate.page_read(None, None) == NOT_BUILT
-    assert questiondraft.page_draft(None, {}) == NOT_BUILT
+def test_the_branches_stub_answers_not_built_yet(capsys):
     assert questionbranches.page_build(None, "question-laptop-q1", {}) == NOT_BUILT
-    for call in (lambda: questionstate.cli([]), lambda: questiondraft.cli("ask", []), lambda: questionbranches.cli("build", [])):
-        assert call() == 1
-    assert capsys.readouterr().err == "error: not built yet\n" * 3
+    assert questionbranches.cli("build", []) == 1
+    assert capsys.readouterr().err == "error: not built yet\n"

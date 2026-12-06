@@ -33,6 +33,7 @@ WHY_SUGGESTION = "A change of plan is the team's"
 WHY_CUT = "A change of plan is the team's, and a cut is a call about making it smaller"
 WHY_MARKS = "What answers what is the team's say: the crew's judge only drafted these marks"
 WHY_LOCAL = "It names people: shared only if you say so"
+WHY_QUESTION = "Which option the team takes is the team’s call"
 
 
 def _now() -> str:
@@ -186,10 +187,35 @@ def _local_items(research: dict) -> list[dict]:
     return out
 
 
-def build(research: dict, answers_of, state: dict, person: str | None = None) -> dict:
+def _question_items(questions: dict | None) -> list[dict]:
+    """One item for each open question, only with the `questions` switch on (`questions` is `questionstate.read`'s
+    answer, or None). Its id names the newest evidence note on any option, so new evidence asks again."""
+    from . import switches
+    if not questions or not switches.on("questions"):
+        return []
+    out = []
+    for q in questions.get("questions") or []:
+        if q.get("pick") is not None:
+            continue
+        options = q.get("options") or []
+        notes = {n["note"]: n for o in options for n in o.get("evidence") or []}
+        newest = max(((n.get("at") or "", n["note"]) for n in notes.values()), default=("", ""))
+        n_opt, n_note = len(options), len(notes)
+        counts = (f"{n_opt} option" if n_opt == 1 else f"{n_opt} options") + (
+            ", no notes yet" if not n_note else f", {n_note} note" if n_note == 1 else f", {n_note} notes")
+        under = (q.get("under") or {}).get("id")
+        out.append(_item(f"question:{q['id']}:{newest[1]}", "question", f"‘{q.get('title')}’ waits for a pick: {counts}",
+                         WHY_QUESTION, max(q.get("at") or "", newest[0]), f"#/question/{quote(q['id'], safe='')}",
+                         [under] if under else []))
+    return out
+
+
+def build(research: dict, answers_of, state: dict, person: str | None = None, questions: dict | None = None) -> dict:
     """`GET /api/queue`: see docs/page-data.md. `research` is `PageData.research`'s answer, `answers_of` the event
-    screen's answer for an idea (or None), `state` the person's kept answers (`read_state`)."""
-    every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research)]
+    screen's answer for an idea (or None), `state` the person's kept answers (`read_state`), `questions` the answer of
+    `questionstate.read` (None with the `questions` switch off)."""
+    every = [*_judgment_items(research), *_suggestion_items(research), *_mark_items(research, answers_of), *_local_items(research),
+             *_question_items(questions)]
     items = sorted((i for i in every if i["id"] not in state["settled"]), key=lambda i: (i["at"] or "", i["id"]))
     current = {i["id"] for i in items}
     since = [i["id"] for i in items if state["seen_at"] and _newer(i["at"], state["seen_at"])]

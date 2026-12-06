@@ -1,15 +1,300 @@
-"""Open questions, the reads and the `question show` command line. A stub: the reads and drafting piece fills it."""
+"""Open questions, read from the graph (docs/questions.md, docs/page-data.md `GET /api/questions`): each question
+with the change that asked it, its options, the evidence on each option, the helpers building each option and the
+pick, if there is one.
 
-NOT_BUILT = (501, {"ok": False, "reason": "not built yet"})
+Read-only, as `researchstate.py` is, and through the same kind of connection: any Relate connection (an embedded
+read-only one, the page server's `ReadOnlyConnection`, or a `demostate.Reader`), and each read is named in `QUERIES`
+with its Cypher, every one a single `MATCH` that Relate's read-only server takes. "Set aside" is read, never written:
+an option is set aside when its question has a Pick and the option is not the one picked.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+from . import sorting, switches
+from .demostate import Reader
+
+QUESTIONS = (
+    "MATCH (q:Question) OPTIONAL MATCH (v:Version)-[:ASKS]->(q) OPTIONAL MATCH (v)-[:SIGNED_BY]->(s:Person) "
+    "OPTIONAL MATCH (v)-[:OF]->(i:Idea) OPTIONAL MATCH (q)-[:ASKED_UNDER]->(c:Choice) "
+    "RETURN q.id AS id, q.title AS title, q.at AS at, v.id AS version, s.name AS asked_by, i.id AS idea, "
+    "c.id AS part, c.title AS part_title ORDER BY id, version")
+
+OPTIONS = (
+    "MATCH (o:Option)-[:OPTION_OF]->(q:Question) OPTIONAL MATCH (v:Version)-[:OFFERS_OPTION]->(o) "
+    "RETURN o.id AS id, o.title AS title, o.at AS at, q.id AS question, v.id AS offered_in ORDER BY id, offered_in")
+
+EVIDENCE = (
+    "MATCH (n:ResearchNote)-[r:SUPPORTS|CONTRADICTS|CONCERNS]->(o:Option) OPTIONAL MATCH (a)-[:NOTED]->(n) "
+    "OPTIONAL MATCH (a)-[:WORKS_FOR]->(p:Person) "
+    "RETURN n.id AS note, n.title AS title, n.summary AS summary, n.at AS at, type(r) AS stance, o.id AS option, "
+    "coalesce(p.name, a.name) AS added_by ORDER BY option, note, stance, added_by")
+
+REPLACED = (
+    "MATCH (m:ResearchNote)-[:REPLACES]->(o:ResearchNote) RETURN o.id AS older, m.id AS newer ORDER BY older, newer")
+
+PICKS = (
+    "MATCH (p:Pick)-[:PICK_OF]->(q:Question) OPTIONAL MATCH (p)-[:PICKED]->(o:Option) "
+    "OPTIONAL MATCH (p)-[:BECAME]->(c:Choice) OPTIONAL MATCH (v:Version)-[:PICKS]->(p) "
+    "OPTIONAL MATCH (v)-[:SIGNED_BY]->(s:Person) "
+    "RETURN p.id AS id, p.at AS at, p.rested AS rested, q.id AS question, o.id AS option, o.title AS option_title, "
+    "c.id AS part, c.title AS part_title, v.id AS version, s.name AS by ORDER BY id, version")
+
+RESTED_ON = (
+    "MATCH (p:Pick)-[:RESTED_ON]->(n:ResearchNote) RETURN p.id AS pick, n.id AS note, n.title AS title "
+    "ORDER BY pick, note")
+
+WORK = (
+    "MATCH (w:Work)-[:SERVES]->(o:Option) OPTIONAL MATCH (a:Agent)-[:TOOK]->(w) "
+    "RETURN o.id AS option, w.id AS work, w.title AS title, w.at AS at, a.id AS agent, a.name AS agent_name, "
+    "a.tool AS program ORDER BY option, at, work, agent")
+
+WORK_FILES = (
+    "MATCH (w:Work)-[:SERVES]->(:Option) MATCH (w)-[:CHANGED]->(f:File) "
+    "RETURN w.id AS work, count(DISTINCT f) AS files ORDER BY work")
+
+HEARD_VERSIONS = (
+    "MATCH (a:Agent)-[:HEARD]->(h:Heard)-[:OF]->(v:Version) WHERE v.id IN $versions "
+    "RETURN a.id AS agent, v.id AS version, max(h.at) AS at ORDER BY agent, version")
+
+QUERIES = {"questions": QUESTIONS, "options": OPTIONS, "evidence": EVIDENCE, "replaced_notes": REPLACED,
+           "picks": PICKS, "rested_on": RESTED_ON, "work": WORK, "work_files": WORK_FILES,
+           "heard_versions": HEARD_VERSIONS}
+
+STANCE_WORDS = {"SUPPORTS": "supports", "CONTRADICTS": "contradicts", "CONCERNS": "is about"}
+
+
+def _first_by_id(rows: list[dict]) -> dict[str, dict]:
+    """One row for each id: the first (the reads order by id and then by the version)."""
+    out: dict[str, dict] = {}
+    for r in rows:
+        out.setdefault(r["id"], r)
+    return out
+
+
+def _evidence(rows: list[dict], replaced: list[dict]) -> dict[str, list[dict]]:
+    """Each option's notes, newest first. A note a newer note replaces is left out when the newer note is also
+    on the option."""
+    newer_of: dict[str, set[str]] = {}
+    for r in replaced:
+        newer_of.setdefault(r["older"], set()).add(r["newer"])
+    on: dict[str, set[str]] = {}
+    for r in rows:
+        on.setdefault(r["option"], set()).add(r["note"])
+
+    def superseded(option: str, note: str) -> bool:
+        seen, todo = set(), [note]
+        while todo:
+            for n in newer_of.get(todo.pop(), ()):
+                if n in seen:
+                    continue
+                if n in on[option]:
+                    return True
+                seen.add(n)
+                todo.append(n)
+        return False
+
+    out: dict[str, list[dict]] = {}
+    done: set[tuple] = set()
+    for r in rows:
+        key = (r["option"], r["note"], r["stance"])
+        if key in done or superseded(r["option"], r["note"]):
+            continue
+        done.add(key)
+        out.setdefault(r["option"], []).append(
+            {"note": r["note"], "title": r["title"], "summary": r["summary"],
+             "stance": STANCE_WORDS.get(r["stance"], str(r["stance"]).lower()), "added_by": r["added_by"],
+             "at": r["at"], "about_people": False})
+    for notes in out.values():
+        notes.sort(key=lambda n: (n["at"] or "", n["note"]), reverse=True)
+    return out
+
+
+def _newest(picks: list[dict]) -> dict:
+    return max(picks, key=lambda p: (p["at"] or "", p["id"]))
+
+
+def read(conn, idea: str | None = None, laptops: dict | None = None) -> dict:
+    """The questions of the copy (those asked in a version of `idea` when it is given), as docs/page-data.md
+    says. `laptops` is {agent id: the copy that added it}; a helper not in it has `laptop` null."""
+    laptops = laptops or {}
+    questions = _first_by_id(sorting.run(conn, QUESTIONS))
+    options: dict[str, list[dict]] = {}
+    for r in sorting.run(conn, OPTIONS):
+        if all(o["id"] != r["id"] for o in options.get(r["question"], [])):
+            options.setdefault(r["question"], []).append(r)
+    evidence = _evidence(sorting.run(conn, EVIDENCE), sorting.run(conn, REPLACED))
+    picks_of: dict[str, list[dict]] = {}
+    for r in _first_by_id(sorting.run(conn, PICKS)).values():
+        picks_of.setdefault(r["question"], []).append(r)
+    rested: dict[str, list[dict]] = {}
+    for r in sorting.run(conn, RESTED_ON):
+        rested.setdefault(r["pick"], []).append({"note": r["note"], "title": r["title"]})
+    files = {r["work"]: r["files"] for r in sorting.run(conn, WORK_FILES)}
+    works: dict[str, list[dict]] = {}
+    for r in sorting.run(conn, WORK):
+        works.setdefault(r["option"], []).append(r)
+    versions = sorted({_newest(p)["version"] for p in picks_of.values() if _newest(p)["version"]})
+    heard = {(r["agent"], r["version"]): r["at"]
+             for r in (sorting.run(conn, HEARD_VERSIONS, {"versions": versions}) if versions else [])}
+
+    out = []
+    for q in questions.values():
+        if idea is not None and q["idea"] != idea:
+            continue
+        picks = picks_of.get(q["id"], [])
+        pick = None
+        if picks:
+            p = _newest(picks)
+            pick = {"id": p["id"], "option": p["option"], "option_title": p["option_title"],
+                    "became": {"id": p["part"], "title": p["part_title"]}, "rested": p["rested"],
+                    "rested_on": rested.get(p["id"], []), "by": p["by"], "at": p["at"], "version": p["version"]}
+        opts = []
+        for o in sorted(options.get(q["id"], []), key=lambda o: (o["at"] or "", o["id"])):
+            if pick is None:
+                state = "open"
+            else:
+                state = "picked" if o["id"] == pick["option"] else "set aside"
+            work = []
+            for w in works.get(o["id"], []):
+                heard_at = heard.get((w["agent"], pick["version"])) if pick else None
+                work.append({"work": w["work"], "title": w["title"], "agent": w["agent"],
+                             "agent_name": w["agent_name"], "program": w["program"],
+                             "laptop": laptops.get(w["agent"]), "files": files.get(w["work"], 0),
+                             "heard_pick": None if pick is None else heard_at is not None,
+                             "heard_at": heard_at})
+            opts.append({"id": o["id"], "title": o["title"], "at": o["at"], "offered_in": o["offered_in"],
+                         "state": state, "evidence": evidence.get(o["id"], []), "work": work})
+        out.append({"id": q["id"], "title": q["title"], "at": q["at"], "asked_by": q["asked_by"],
+                    "asked_in": q["version"], "idea": q["idea"],
+                    "under": {"id": q["part"], "title": q["part_title"]} if q["part"] else None,
+                    "state": "open" if pick is None else "picked", "options": opts, "pick": pick,
+                    "picks": len(picks)})
+    open_ = sorted((q for q in out if q["pick"] is None), key=lambda q: (q["at"] or "", q["id"]), reverse=True)
+    settled = sorted((q for q in out if q["pick"] is not None),
+                     key=lambda q: (q["pick"]["at"] or "", q["pick"]["id"]), reverse=True)
+    return {"questions": [*open_, *settled], "open": len(open_), "settled": len(settled),
+            "queries": dict(QUERIES)}
+
+
+def option_record(copy_dir, question_id: str, option_id: str) -> dict | None:
+    """The branch record `<copy folder's parent>/options/<question id>/<option id>.json`, or None when there is none
+    or it cannot be read."""
+    try:
+        found = json.loads((Path(copy_dir).resolve().parent / "options" / question_id / f"{option_id}.json")
+                           .read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
 
 
 def page_read(data, idea: str | None) -> tuple[int, dict]:
-    """`GET /api/questions[?idea=ID]`: the idea's questions with their options, evidence and helpers."""
-    return NOT_BUILT
+    """`GET /api/questions[?idea=ID]`: the idea's questions with their options, evidence and helpers, with the
+    switch, whether branches can be built here, the copy's folder and each option's branch and folder."""
+    from . import questionbranches
+    from .pagedata import PageDataError
+    try:
+        if "Question" in data.kinds.fields:
+            state = data._read(lambda: read(Reader(data.conn), idea, data._laptops()))
+        else:  # a copy whose kinds have no Question holds none
+            state = {"questions": [], "open": 0, "settled": 0, "queries": dict(QUERIES)}
+    except PageDataError as e:
+        return 503, {"ok": False, "reason": f"the read-only server could not answer: {e}"}
+    copy_dir = str(Path(data.root).resolve())
+    for q in state["questions"]:
+        for o in q["options"]:
+            rec = option_record(copy_dir, q["id"], o["id"])
+            o["branch"] = rec.get("branch") if rec else None
+            o["folder"] = rec.get("folder") if rec else None
+    return 200, {"ok": True, "switched_on": switches.on("questions"),
+                 "can_build": bool(getattr(questionbranches, "BUILT", False) and getattr(data, "project", None) is not None),
+                 "copy_dir": copy_dir, **state}
+
+
+# ---- the command: `python -m gatekeeper.questions show` --------------------------------------------
+
+USAGE = "usage: python -m gatekeeper.questions show DIR [--idea ID] [--json] [--show-query]"
+
+
+def _lines(state: dict) -> list[str]:
+    if not state["questions"]:
+        return ["No question is asked."]
+    out = [f"{state['open']} open, {state['settled']} settled"]
+    for q in state["questions"]:
+        under = f", about {q['under']['title']!r} ({q['under']['id']})" if q["under"] else ""
+        out.append(f"{q['title']!r} ({q['id']}): {q['state']}, asked by {q['asked_by']} in {q['asked_in']}{under}")
+        for o in q["options"]:
+            out.append(f"  option {o['title']!r} ({o['id']}): {o['state']}")
+            for n in o["evidence"]:
+                by = f", added by {n['added_by']}" if n["added_by"] else ""
+                out.append(f"    note {n['title']!r} ({n['note']}): {n['stance']}{by}")
+            for w in o["work"]:
+                heard = "" if w["heard_pick"] is None else ", heard the pick" if w["heard_pick"] else ", has not heard the pick"
+                out.append(f"    helper {w['agent_name']} ({w['agent']}) on {w['title']!r}, {w['files']} "
+                           f"{'file' if w['files'] == 1 else 'files'}{heard}")
+        p = q["pick"]
+        if p is not None:
+            if p["rested"] == "evidence":
+                rest = "Rested on: " + ", ".join(f"{n['title']!r} ({n['note']})" for n in p["rested_on"])
+            else:
+                rest = "Best call: nothing clear came back"
+            more = f" ({q['picks']} picks; this is the newest)" if q["picks"] > 1 else ""
+            out.append(f"  Picked {p['option_title']!r} ({p['option']}) by {p['by']} at {p['at']}, "
+                       f"joined the plan as {p['became']['title']!r} ({p['became']['id']}){more}")
+            out.append(f"  {rest}")
+    return out
 
 
 def cli(argv: list[str]) -> int:
-    """`question show` (read-only): prints a question; returns the exit code."""
-    import sys
-    print("error: not built yet", file=sys.stderr)
-    return 1
+    """`questions show` (read-only): prints the questions as plain lines, or as JSON; returns the exit code."""
+    import importlib
+    cli_mod = importlib.import_module(".cli", __package__)  # by name: the gatekeeper's own modules reach this one and must not import `cli` (and so GitHub's code)
+    CliError, _open_read_only = cli_mod.CliError, cli_mod._open_read_only
+    from .copy import Copy, CopyError
+    args = list(argv)
+    idea, as_json, show_query, folder = None, False, False, None
+    try:
+        while args:
+            a = args.pop(0)
+            if a == "--idea":
+                if not args:
+                    raise CliError("--idea needs an idea id")
+                idea = args.pop(0)
+            elif a == "--json":
+                as_json = True
+            elif a == "--show-query":
+                show_query = True
+            elif a.startswith("-") or folder is not None:
+                raise CliError(f"{a!r} is not understood; {USAGE}")
+            else:
+                folder = a
+        if folder is None:
+            raise CliError(USAGE)
+        try:
+            copy = Copy.open(folder)
+        except CopyError as e:
+            raise CliError(str(e)) from None
+        if "Question" not in copy.kinds.fields:
+            state = {"questions": [], "open": 0, "settled": 0, "queries": {}}
+        else:
+            import relate
+            conn = _open_read_only(copy)
+            try:
+                state = read(Reader(conn), idea)
+            except relate.Error as e:
+                raise CliError(f"cannot read the graph of {copy.name} ({type(e).__name__}); "
+                               "is something else using it?") from None
+            finally:
+                conn.close()
+    except CliError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    if as_json:
+        print(json.dumps(state, indent=2, ensure_ascii=False))
+        return 0
+    print("\n".join(_lines(state)))
+    if show_query:
+        for name, text in state["queries"].items():
+            print(f"{name}: {text}")
+    return 0
