@@ -9,7 +9,7 @@ import json
 import pytest
 
 from gatekeeper import assistant, talk, talklookback, talkrecords, talkwrites
-from talk_standin import StandIn
+from talk_standin import StandIn, read_request
 from test_always_on import ups, wait_for  # noqa: F401  (the `ups` fixture)
 from test_changes import L, MAYA, first
 from test_hooks import sign
@@ -170,6 +170,20 @@ def test_with_no_stored_turns_there_is_no_tool_and_one_request(standin, monkeypa
     assert standin.calls == 1 and "tools" not in standin.seen[0][2] and looked == set() and facts is FACTS
 
 
+def test_two_calls_in_one_request_are_both_run_and_both_results_go_back_together(standin, monkeypatch):
+    searched = []
+    real = talklookback.Lookback.search
+    monkeypatch.setattr(talklookback.Lookback, "search", lambda self, args: searched.append(args) or real(self, args))
+    raw, facts, looked = converse(standin, monkeypatch, [[{**ANY, "words": "reminders"}, {**ANY, "words": "send"}]],
+                                  [turn("t-old", "priya", PRIYA_AT, SAID)])
+    assert len(searched) == 2 and standin.calls == 2
+    uses = [b for b in standin.seen[1][2]["messages"][1]["content"] if b["type"] == "tool_use"]
+    results = standin.seen[1][2]["messages"][-1]["content"]
+    assert len(uses) == 2 and [r["tool_use_id"] for r in results] == [u["id"] for u in uses]
+    assert results[0]["content"] == "No earlier turn matches." and "f2: Priya said at 22:04" in results[1]["content"]
+    assert looked == {"f2"} and len(facts) == 2 and standin.seen[1][2]["tool_choice"] == {"type": "none"}
+
+
 # ---- what comes back is data -------------------------------------------------------------------
 
 OFFERS = {"parts": ["choice-1"], "laptops": ["laptop"], "agents": ["agent-1"]}
@@ -236,7 +250,40 @@ def tool_text(request) -> str:
     return json.dumps(request["messages"][-1]["content"])
 
 
-def test_priya_says_the_limit_in_chat_and_much_later_maya_asks_why_reminders_stopped(world, ups, standin, monkeypatch):  # noqa: F811
+SAID_LINE = f"Priya said at 22:04: \u201cHeads up: {SAID}.\u201d"
+NO_PLAN_LIMIT = ("The plan for Shift Match only says that volunteers use an app. It says nothing about {} "
+                 "or a text-message service.")
+
+
+def what_the_real_model_said(plan_sentence):
+    """A `reply` for the stand-in that answers as the real model did on the same two questions (3ff855a): it
+    names Priya and 22:04 citing the looked-back line, says what the plan lacks citing the plan, says a change is
+    drafted, and drafts a part that adds the limit. No sentence says or hints at a cause."""
+    def reply(request):
+        text = tool_text(request).replace("\\n", "\n")
+        turn_id = next(f"f{i}" for i in range(1, 400) if f"f{i}: Priya said at 22:04" in text)
+        _, state, _ = read_request(request["messages"][0]["content"])
+        mains = [p for p in state["parts"] if p["under"] is None]
+        return {"answered": True, "sentences": [
+            {"text": SAID_LINE, "facts": [turn_id]},
+            {"text": plan_sentence, "facts": ["f1"]},
+            {"text": "A change is drafted that adds Priya's note about the text-message service to the plan. "
+                     "Nothing changes until a person confirms it in New change.", "facts": [turn_id, "f1"]}],
+            "wants_change": True,
+            "change": {"fits": True, "why_not": "", "sentence": "Add the text-message limit.",
+                       "reason": SAID_LINE,
+                       "product": f'{state["product"]} The text-message service lets the team send 50 a day.',
+                       "parts": [{"part": p["id"], "keep": True, "drop_reason": "", "quote": ""} for p in mains],
+                       "new_parts": [{"title": "Text-message limit",
+                                      "description": "The text-message service lets the team send 50 a day.",
+                                      "quote": SAID}]},
+            "handout": {"wants": False, "part": "", "laptop": ""},
+            "message": {"wants": False, "agent": "", "words": ""}}
+    return reply
+
+
+def priya_then_sixty_turns(world, ups, monkeypatch):  # noqa: F811
+    """The world of the real-model run: Priya's 22:04 line, 60 filler turns, and Maya asking at 05:00."""
     sign(world, ups(world.laptop, world.shared, L, every="0.3").ready(), first())
     said = record(world, "priya", f"Heads up: {SAID}.")
     times = {said: PRIYA_AT}
@@ -246,27 +293,56 @@ def test_priya_says_the_limit_in_chat_and_much_later_maya_asks_why_reminders_sto
     as_read_at(monkeypatch, times)
     page = Live(world.laptop)
     monkeypatch.setattr(talkwrites, "_now", lambda: MAYA_AT)
-    standin.look = [{**ANY, "words": "send"}]
+    return said, page
+
+
+def check_the_real_models_answer(page, world, got, said, standin, first_result):
+    assert got["status"] == "ready" and got["answered"] is True, got["reason"]
+    text = " ".join(s["text"] for s in got["sentences"])
+    assert "Priya" in text and "22:04" in text, text
+    assert len(got["sentences"]) == 3 and "It says nothing about" in got["sentences"][1]["text"]
+    assert not any(w in text.lower() for w in ("because", "cause", "reason", "why")), text   # never promises a cause
+    looked = [r for r in got["rests_on"] if r["kind"] == "TalkTurn"]
+    assert {(r["item"], r["line"]) for r in looked} == {(said, SAID_LINE)}
+    # two calls in one request; the next request carried both results; the old turn was not in the first request
+    assert standin.calls == 2 and "look_back" in json.dumps(standin.seen[0][2]["tools"])
+    assert "Priya said at 22:04" not in standin.seen[0][2]["messages"][0]["content"]
+    results = standin.seen[1][2]["messages"][-1]["content"]
+    assert [r["type"] for r in results] == ["tool_result", "tool_result"]
+    assert first_result in results[0]["content"] and "Priya said at 22:04" in results[1]["content"]
+    # what New change gets: a drafted change that adds the limit, and no offer or message
+    assert got["draft"]["status"] == "ready" and got["drafted"] == "Add the text-message limit."
+    sug = page.get(f"/api/suggestions/{got['draft']['id']}")[1]
+    change = sug["suggestion"]
+    assert change["reason"] == SAID_LINE
+    assert [(n["title"], n["quote"]) for n in change["new_parts"]] == [("Text-message limit", SAID)]
+    assert all(p["keep"] for p in change["parts"])
+    assert "Said earlier in the chat:" in sug["pasted"] and SAID_LINE in sug["pasted"]
+    assert got["offers_held_back"] is False and got["offer"] is None and got["message_offer"] is None
+    assert [r["id"] for r in graph_rows(world.laptop, "MATCH (v:Version) RETURN v.id AS id")] == ["version-laptop-v1"]
+    assert got["shared"] is True, got["shared_reason"]
+
+
+def test_priya_says_the_limit_in_chat_and_much_later_maya_asks_why_reminders_stopped(world, ups, standin, monkeypatch):  # noqa: F811
+    said, page = priya_then_sixty_turns(world, ups, monkeypatch)
+    standin.look = [[{**ANY, "words": "reminders"}, {**ANY, "words": "sending"}]]   # as the real model did
+    standin.reply = what_the_real_model_said(NO_PLAN_LIMIT.format("reminders"))
     try:
         got = page.ask("why did reminders stop sending?")
-        assert got["status"] == "ready" and got["answered"] is True, got["reason"]
-        text = " ".join(s["text"] for s in got["sentences"])
-        assert "Priya" in text and "22:04" in text, text
-        looked = [r for r in got["rests_on"] if r["kind"] == "TalkTurn"]
-        assert [(r["item"], r["line"]) for r in looked] == [(said, f"Priya said at 22:04: “Heads up: {SAID}.”")]
-        # the request carried the tool, then the result; the old turn was in neither the plan's lines nor the last 10
-        assert standin.calls == 2 and "look_back" in json.dumps(standin.seen[0][2]["tools"])
-        assert "Priya said at 22:04" not in standin.seen[0][2]["messages"][0]["content"]
-        assert "Priya said at 22:04" in tool_text(standin.seen[1][2])
-        # a drafted change that adds the limit, for a person to confirm in New change
-        assert got["draft"]["status"] == "ready" and got["drafted"].startswith("Add: ")
-        sug = page.get(f"/api/suggestions/{got['draft']['id']}")[1]
-        change = sug["suggestion"]
-        assert change["reason"] == f"Priya said at 22:04: “Heads up: {SAID}.”"
-        assert change["new_parts"][0]["quote"] == f"Heads up: {SAID}."   # found in the old line, so it stays
-        assert "Said earlier in the chat:" in sug["pasted"] and "Priya said at 22:04" in sug["pasted"]
-        assert [r["id"] for r in graph_rows(world.laptop, "MATCH (v:Version) RETURN v.id AS id")] == ["version-laptop-v1"]
-        assert got["shared"] is True, got["shared_reason"]
+        check_the_real_models_answer(page, world, got, said, standin, "No earlier turn matches.")
+    finally:
+        page.stop()
+
+
+def test_what_did_priya_say_about_the_limit_finds_the_line_and_drafts_the_same_change(world, ups, standin, monkeypatch):  # noqa: F811
+    said, page = priya_then_sixty_turns(world, ups, monkeypatch)
+    standin.look = [[{**ANY, "words": "text-message limit", "person": "priya"},
+                     {**ANY, "words": "text limit", "person": "priya"}]]
+    standin.reply = what_the_real_model_said(NO_PLAN_LIMIT.format("text messages").replace(
+        "or a text-message service", "or a daily limit"))
+    try:
+        got = page.ask("What did Priya say about the text-message limit?")
+        check_the_real_models_answer(page, world, got, said, standin, "Priya said at 22:04")
     finally:
         page.stop()
 
