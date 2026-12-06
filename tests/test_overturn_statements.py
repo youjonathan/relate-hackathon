@@ -292,7 +292,7 @@ def test_a_copy_without_the_overturn_kinds_refuses_in_one_line_and_takes_the_upg
         assert "make the copy again" in out.reason and "\n" not in out.reason
         up = gk.upgrade_kinds(TEAM_FILE.read_bytes(), owner)
         assert up.outcome == "accepted", up
-        assert "new kind Overturn" in up.reason
+        assert "Overturn" in gk.copy.kinds.fields  # the reason is cut at REASON_MAX, so read the kinds themselves
         with pytest.raises(DemoError, match="there is no SaidBack item"):  # the kinds pass, the graph has no line
             gk.check_person_statement(text)
 

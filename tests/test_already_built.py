@@ -40,8 +40,10 @@ def test_the_old_team_file_upgrades_to_the_new_one_by_adding_only():
     new = load(ROOT / "kinds" / "team.toml")
     assert kindsupgrade.problems(old, new) == []
     added = kindsupgrade.additions(old, new)
-    assert len(added) == 3 and "Dependency" in added[0]
+    # the team file also holds the questions' additions, which this older file lacks too
+    assert any("new kind Dependency" in line for line in added)
     assert any("ADDED" in line for line in added) and any("CREATED" in line for line in added)
+    assert len(added) == 21
     assert kindsupgrade.problems(new, old) != []
 
 
