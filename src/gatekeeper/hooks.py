@@ -821,10 +821,16 @@ def overturn_facts(o: dict, codex: bool = False) -> str:
     signer = person_name(o["who"])
     at = local_time(o["at"])
     what = "a choice you logged" if o["kind"] == "Decided" else "a line you said back"
+    first = f"{signer} overturned {what}" + (f" at {at}." if at else ".")
+    earlier = o.get("replaces")
+    if earlier:  # the helper was told an earlier overturn of this same line
+        before = local_time(earlier["at"])
+        first += f" This replaces {person_name(earlier['who'])}'s earlier overturn" + (f" at {before}." if before else ".")
+    words = sentence_text(o["words"]).replace('"', "'")  # the person's own double quotes become single, as `quoted` does
     return "\n".join([
-        f"{signer} overturned {what}" + (f" at {at}." if at else "."),
+        first,
         f"What was overturned, your own line: {quoted(o['line'])}",
-        f"Words from {signer}, word for word: \"{sentence_text(o['words'])}\""])
+        f"Words from {signer}, word for word: \"{words}\""])
 
 
 def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
@@ -1029,9 +1035,15 @@ class Run:
         start = self.event == "SessionStart"  # session start also needs the live choices
         cached = ag.get("view")
         usable = bool(cached) and cached.get("all") == all_versions and (not start or "live" in cached)
-        answer = self.gate.call({"op": "start" if start else "unheard", "agent": self.agent_id,
-                                 "person": self.person_id, "all": all_versions,
-                                 "since": cached.get("last_change") if usable else None})
+
+        def ask(since):
+            return self.gate.call({"op": "start" if start else "unheard", "agent": self.agent_id,
+                                   "person": self.person_id, "all": all_versions, "since": since})
+        answer = ask(cached.get("last_change") if usable else None)
+        if (usable and answer is not None and answer.get("ok") and answer.get("unchanged")
+                and answer.get("overturns") is True and "overturns" not in cached):
+            answer = ask(None)  # the saved view came from an older `up` that could not tell overturns: read it again
+            usable = False
         if answer is not None and not answer.get("ok") and UNKNOWN_OP in str(answer.get("error")):
             return self.view_by_server(ag, all_versions)
         if answer is None or not answer.get("ok"):
@@ -1045,11 +1057,17 @@ class Run:
         view = answer.get("view")
         if not isinstance(view, dict):
             return None
-        if not isinstance(answer.get("overturns"), bool):  # an older `up`: it cannot tell what a person overturned
-            with contextlib.suppress(Exception):
-                from .copy import Copy
-                if kinds_allow_overturns(Copy.open(self.copy).kinds):
-                    restart_note(overturns=True)
+        if not isinstance(answer.get("overturns"), bool) and not ag.get("restart_noted"):
+            # an older `up`: it cannot tell what a person overturned; the note and the copy's kinds are
+            # kept in the session's state, so it prints once and the copy folder is opened once
+            if "overturn_kinds" not in ag:
+                ag["overturn_kinds"] = False
+                with contextlib.suppress(Exception):
+                    from .copy import Copy
+                    ag["overturn_kinds"] = kinds_allow_overturns(Copy.open(self.copy).kinds)
+            if ag["overturn_kinds"]:
+                restart_note(overturns=True)
+                ag["restart_noted"] = True
         if any(e.get("answer") in ("warning", "carry on") and (not e.get("why") or any("serves" not in w for w in e["why"]))
                for e in view.get("versions", {}).values()):
             restart_note(plain_opening=True)  # an older `up` answers without the part names: the opening stays plain
@@ -1136,7 +1154,15 @@ class Run:
         if self.mode == "record":
             return None
         told_ids = set(self.st.agent(self.key).setdefault("told_overturns", []))
-        overturns = [o for o in view.get("overturns") or [] if o["id"] not in told_ids]
+        overturns = []  # only the newest untold overturn of each line is told; the older untold ones are marked told with it
+        for o in view.get("overturns") or []:  # newest first
+            if o["id"] in told_ids or any(x["target"] == o["target"] for x in overturns):
+                continue
+            mine = [x for x in view["overturns"] if x["target"] == o["target"]]
+            older = [x for x in mine if x is not o and (x["at"] or "", x["id"]) < (o["at"] or "", o["id"])]
+            told_before = [x for x in older if x["id"] in told_ids]
+            overturns.append({**o, "replaces": told_before[0] if told_before else None,
+                              "superseded": [x["id"] for x in older if x["id"] not in told_ids]})
         # the unheard versions and the untold overturns together, newest first
         entries = sorted([(e["at"] or "", e["id"], e) for e in self.pending(view)]
                          + [(o["at"] or "", o["id"], o) for o in overturns], key=lambda x: x[:2], reverse=True)
@@ -1162,7 +1188,7 @@ class Run:
             (told_o if "words" in e else told).append(e)
             used += len(facts) + 2
         if told_o:  # told once, kept in the session's state only: no graph record is written for it
-            self.st.agent(self.key)["told_overturns"].extend(o["id"] for o in told_o)
+            self.st.agent(self.key)["told_overturns"].extend(i for o in told_o for i in [o["id"], *o["superseded"]])
         text = "\n\n".join(parts) if parts else None
         if told and not self.gate.down:
             try:  # the text is built first, so a Heard record that is lost never loses it
