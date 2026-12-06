@@ -98,6 +98,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Card | at, question | one plain question a helper put to the person about a scoring line (one line, at most 300 characters); no field holds a number; a helper's record |
 | Judgment | at, answer, words | a person's own signed answer (`yes`, `no` or `unsure`) and words on one scoring line (`docs/judgment.md`) |
 | Overturn | at, words | a person's own signed words on one line a helper wrote (a Decided choice or a SaidBack line): what they want instead, one line, at most 300 characters (`docs/decided.md`, "Overturn") |
+| Dependency | name | a library or package a piece of work added, written `<manager>:<name>` (`pypi:sqlalchemy`, `npm:pg`); one item per name (`named_by = "name"`); a helper's record, not signed (`docs/already-built.md`) |
 | Run | at | a person ran a step and signed "I ran it and it worked"; `at` is the record's time |
 | Question | title, at | what the team has not decided yet, asked by a person's signed change (`asks`, `docs/changes.md`); open until a Pick names it; `at` is the record's time |
 | Option | title, at | one answer the team might give to a question; helpers may build several side by side until a person picks; `at` is the record's time |
@@ -143,6 +144,8 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | MARK_TARGET | Mark | ScoringLine | the scoring line a part answers |
 | MARK_TARGET | Mark | RequiredItem | the required item a demo step shows |
 | WORKS_FOR | Agent | Person | the person the agent works for |
+| ADDED | Work | Dependency | the piece of work added the library (`docs/already-built.md`) |
+| CREATED | Work | File | the piece of work made the file; the File item and its `CHANGED` link are made as for any changed file |
 | NOTED | Agent | ResearchNote | the helper that saved the note |
 | NOTED | Person | ResearchNote | the person who saved the note |
 | SUPPORTS | ResearchNote | ScoringLine, Choice, Version, Idea or Option | the note backs it |
@@ -200,6 +203,9 @@ A change adds a new Version. It has a REPLACES link to the version it replaces, 
 
 - A version is current when no version replaces it.
 - When an idea has more than one current version (a fork), a part is live if it is live under at least one current version: it has a PART_OF path (through any parent parts) to that version, and that same version drops neither it nor any part on the path. A part nested under a dropped part is dropped with it.
+
+## Libraries and created files
+A Dependency, its `ADDED` link from a Work and a `CREATED` link from a Work to a File are written by helpers under their slips (`alreadybuilt.SLIP_LINES`: `add Dependency (name)`, `link Work ADDED Dependency`, `link Work CREATED File`), with no person signing, and only when the `built` switch is on (`docs/already-built.md`). A copy made with the team's file before them takes the newer file as an upgrade (above) and records nothing of the kind until it does.
 
 ## How an agent's work shows
 An Agent TOOK a Work, and the Work SERVES a Choice. The Work CHANGED each File the first time it touched it. When the Agent hears a version, a Heard item is added: the Agent HEARD it, it is OF that version, and it carries the time. A helper that heard a version may add one SaidBack for it: the Agent SAID it, it is OF that version, and it carries the line and the time.

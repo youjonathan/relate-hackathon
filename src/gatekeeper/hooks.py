@@ -70,7 +70,7 @@ EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
-# these followed by `research.SLIP_LINES` (worked out on first use: `research` imports this module)
+# these followed by `research.SLIP_LINES` and `alreadybuilt.SLIP_LINES` (worked out on first use: `research` imports this module)
 _HOOK_SLIP_LINES = (
     "add Agent (name, tool)", "add Work (title)", "add File (path)", "add Heard (at)",
     "link Agent TOOK Work", "link Work SERVES Choice", "link Work SERVES Option", "link Work CHANGED File",
@@ -80,8 +80,8 @@ _HOOK_SLIP_LINES = (
 
 def __getattr__(name):
     if name == "SLIP_LINES":
-        from . import research
-        lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES
+        from . import alreadybuilt, research
+        lines = globals()["SLIP_LINES"] = _HOOK_SLIP_LINES + research.SLIP_LINES + alreadybuilt.SLIP_LINES
         return lines
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
@@ -795,6 +795,10 @@ class Run:
             parts.append(facts)
             told.append(e)
             used += len(facts) + 2
+        from . import alreadybuilt  # what the team's other helpers set up: the last block
+        built = alreadybuilt.hear(self, view, used, CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX, stop_mode_stopped)
+        if built:
+            parts.append(built)
         text = "\n\n".join(parts) if parts else None
         if told and not self.gate.down:
             try:  # the text is built first, so a Heard record that is lost never loses it
@@ -1172,6 +1176,8 @@ def handle(run: Run) -> dict | None:
             run.shell_start = run.take_shell_start()
         with contextlib.suppress(Abandon):
             run.record_files()
+            from . import alreadybuilt  # files made and libraries added (the `built` switch)
+            alreadybuilt.record(run)
     text = run.hear(intro=(ev == "SessionStart"))
     if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on
         return {"decision": "block", "reason": text} if text else None

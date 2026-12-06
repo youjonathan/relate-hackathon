@@ -9,8 +9,9 @@
 
   var App = window.App, U = App.util, esc = U.esc;
   var ICON_QUEUE = '<path d="M3 4h8M3 7h8M3 10h5"/><circle cx="10.6" cy="10" r="1.2"/>';
-  var OPEN_WORD = { question: 'Pick', judgment: 'Answer', suggestion: 'Open in New change', marks: 'Check the marks', 'local-note': 'Decide' };
-  var LEAVE_WORD = { 'local-note': 'Keep on this laptop' };
+  var OPEN_WORD = { question: 'Pick', judgment: 'Answer', suggestion: 'Open in New change', marks: 'Check the marks', 'local-note': 'Decide',
+    'same-thing': 'Same thing: make a change' };
+  var LEAVE_WORD = { 'local-note': 'Keep on this laptop', 'same-thing': 'Not the same' };
   var HEADING = { event: 'The event is confirmed', report: 'The crew’s report has landed', cut: 'Before the cut',
     writeup: 'Before the write-up', 'return': 'Since you last looked' };
   var ORDER = ['return', 'report', 'event', 'cut', 'writeup'];   // which moment names the panel when several come at once
@@ -100,7 +101,7 @@
     return '<div class="qi" data-item="' + esc(i.id) + '"><div class="qi-t">' + esc(i.title) + '</div>' +
       '<div class="qi-w s12 t2">' + esc(i.why) + '</div>' +
       (i.helper_waiting ? '<div class="qi-h s12"><span class="dot attn"></span> A helper is waiting for this.</div>' : '') +
-      '<div class="acts qi-a"><span class="btn sm" data-q="go" data-go="' + esc(i.opens) + '">' + esc(OPEN_WORD[i.kind] || 'Open') + '</span>' +
+      '<div class="acts qi-a"><span class="btn sm" data-q="go" data-go="' + esc(i.opens) + '" data-id="' + esc(i.id) + '">' + esc(OPEN_WORD[i.kind] || 'Open') + '</span>' +
       '<span class="btn sm ghost" data-q="leave" data-id="' + esc(i.id) + '">' + esc(LEAVE_WORD[i.kind] || 'Leave it') + '</span></div></div>';
   }
   function panelHtml() {
@@ -134,8 +135,11 @@
     if (a === 'toggle') {
       if (Q.open) close(); else { Q.open = true; Q.filter = null; Q.heading = ''; App.redraw(); }
     } else if (a === 'close') close();
-    else if (a === 'go') { Q.open = false; Q.filter = null; Q.heading = ''; App.redraw(); }
-    else if (a === 'leave') send({ dismiss: n.getAttribute('data-id') });
+    else if (a === 'go') {
+      var opened = n.getAttribute('data-id');   // making a change for a "same thing" card answers it: the card leaves
+      if (opened && items().some(function (i) { return i.id === opened && i.kind === 'same-thing'; })) send({ opened: opened });
+      Q.open = false; Q.filter = null; Q.heading = ''; App.redraw();
+    } else if (a === 'leave') send({ dismiss: n.getAttribute('data-id') });
   }
   document.addEventListener('click', onClick);
 
