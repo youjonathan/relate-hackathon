@@ -727,7 +727,7 @@ def test_a_copy_whose_kinds_have_no_said_back_gives_null_everywhere(tmp_path):
     old = (ROOT / "kinds" / "team.toml").read_text(encoding="utf-8")
     # a kinds file from before the kind: no SaidBack kind, no SAID link, no OF pair for it
     text = old.replace('[kinds.SaidBack]\nfields = ["line", "at"]\n', "")
-    text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"]]\n', "").replace('  ["OVERTURNS", "Overturn", "SaidBack"],\n', "")
+    text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"], ["Overturn", "Decided"]]\n', "").replace('  ["OVERTURNS", "Overturn", "SaidBack"],\n  ["OVERTURNS", "Overturn", "Decided"],\n', "")
     text = text.replace(', ["SaidBack", "Version"]', "").replace('SAID      = [["Agent", "SaidBack"]]\n', "")
     assert "SaidBack" not in text.split("[signed]")[0]
     (d / "kinds.toml").write_text(text, encoding="utf-8")
