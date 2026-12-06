@@ -38,6 +38,7 @@ let dragging = false, dragTimer = null;
 let autoPending = false;       // the page plays by itself once the first drawing is up, unless the judge acts first
 let statusLocked = false;      // an error line is showing ('replay' when the replay stopped, which Reset clears)
 let clock = 0;                 // the page's clock (ms)
+if (window.Sky) window.Sky.setNow(() => clock);   // the sky's moon follows the replay's clock, not the wall's
 let playing = false, timer = null, lastWall = 0;
 let versionId = null;          // the id the drawer's queries use
 let docQueries = [];           // [{label, text}] read from the docs page
@@ -92,8 +93,9 @@ function draw() {
   const s = replay.steps[Math.max(0, replayer.position())];
   if (!dragging) $('rp-slider').value = String(Math.round((clock - first) / 1000));
   $('rp-time').textContent = whenText(clock);
+  if (window.Sky) window.Sky.repaint();
   $('rp-time').title = `${iso(clock)} (UTC)`;
-  const who = s.origin && !s.what.startsWith(s.origin + ' ') ? `${s.origin}: ` : '';   // the line says the name once
+  const who = s.origin && !s.what.toLowerCase().startsWith(s.origin.toLowerCase() + ' ') ? `${s.origin}: ` : '';   // the line says the name once
   $('rp-step').textContent = `Step ${s.n} of ${replay.steps.length - 1}. ${who}${s.what}${s.at ? ' at ' + whenText(Date.parse(s.at)) : ''}`;
   $('rp-step').title = `${s.n}. ${who}${s.what}${s.at ? ' at ' + s.at : ''}`;
   $('rp-back').disabled = clock <= first;
@@ -373,7 +375,7 @@ async function main() {
   }
   $('rp-title').textContent = entry.title || entry.name;
   $('rp-note').textContent = entry.note || '';
-  $('rp-note').title = entry.note || '';
+  $('rp-about').hidden = !entry.note;
   try {
     replay = await getJson(`sessions/${encodeURIComponent(entry.name)}/replay.json`, 'The saved session');
   } catch (e) { fail(e.message); return; }

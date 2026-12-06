@@ -585,8 +585,8 @@ def sentence_text(sentence) -> str:
 def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID", codex: bool = False) -> str:
     signer = person_name(entry["signer"])
     lines = [opening_text(entry),
-             f"A change is current: version {plain(entry['id'], 64)}, signed by {signer} at {entry['at'] or 'an unknown time'}.",
-             f"Signed sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
+             f"A change is current: version {plain(entry['id'], 64)}, made by {signer} at {entry['at'] or 'an unknown time'}.",
+             f"Sentence from {signer}, word for word: \"{sentence_text(entry['sentence'])}\"",
              dropped_text(entry),
              f"For this helper ({plain(agent_name, 60)}): {meaning(entry, SHARED_SHOWN if codex else None)}"]
     if copy_dir is not None:  # a fact about the command that records the helper's own reading
@@ -605,8 +605,8 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "S
 
 def deny_reason(entry: dict, shared_shown: int | None = None) -> str:
     signer = person_name(entry["signer"])
-    return (f"{opening_text(entry)} The gatekeeper's sorting stops this helper. Version {plain(entry['id'], 64)} was signed by {signer} "
-            f"at {entry['at'] or 'an unknown time'}. Signed sentence from {signer}, word for word: "
+    return (f"{opening_text(entry)} The gatekeeper's sorting stops this helper. This change was made by {signer} "
+            f"at {entry['at'] or 'an unknown time'}. Sentence from {signer}, word for word: "
             f"\"{sentence_text(entry['sentence'])}\" {dropped_text(entry)} "
             f"For this helper: {meaning(entry, shared_shown)}")
 

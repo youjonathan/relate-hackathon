@@ -5,14 +5,14 @@
 .nw-link{cursor:pointer}
 .nw-title{display:flex;align-items:flex-start;gap:8px;padding:0 0 12px}
 .nw-title .t3,.nw-edit .t3{margin-top:3px}
-.nw-title .nw-in{font:590 20px/26px Inter,system-ui,sans-serif;letter-spacing:-.012em}
+.nw-title .nw-in{font:800 20px/26px var(--font-heading);letter-spacing:-.012em}
 .nw-in{flex:1;min-width:0;background:transparent;border:0;border-bottom:1px solid transparent;border-radius:0;color:var(--text);
   font:inherit;letter-spacing:inherit;outline:none;resize:none;field-sizing:content;min-height:1.4em;padding:0 0 1px;overflow:hidden}
 .nw-in::placeholder{color:var(--text3)}
 .nw-in:hover{border-bottom-color:var(--line2)}
 .nw-in:focus{border-bottom-color:var(--accent)}
-.nw-edit .nw-in{font:510 14px/20px Inter,system-ui,sans-serif}
-.srow .nw-in{font:400 13px/18px Inter,system-ui,sans-serif;flex:1}
+.nw-edit .nw-in{font:600 14px/20px var(--font-text)}
+.srow .nw-in{font:400 13px/18px var(--font-text);flex:1}
 .nw-add .nw-in{flex:1}
 .nw-add .end{flex:none}
 .nw-warn{color:var(--attn)}
@@ -24,7 +24,7 @@
 .nw-team{align-self:stretch;overflow-wrap:normal}
 .nw-team>summary{cursor:pointer;font-size:12px;color:var(--text2)}
 .nw-team>.nw-code{margin-top:6px}
-.nw-fp{font:510 28px/36px ui-monospace,Menlo,monospace;letter-spacing:.04em;color:var(--text);user-select:text;max-width:100%;overflow-wrap:anywhere}
+.nw-fp{font:600 28px/36px ui-monospace,Menlo,monospace;letter-spacing:.04em;color:var(--text);user-select:text;max-width:100%;overflow-wrap:anywhere}
 .nw-adm{padding:0 0 12px}
 .nw-pk1 .nw-pkbody>*{max-width:100%;overflow-wrap:anywhere}
 .nw-spin{animation:nw-spin 1s linear infinite}
@@ -45,7 +45,7 @@
 .nw-fail{display:flex;gap:8px;align-items:flex-start;padding:12px 0 8px}
 .nw-fail .dot{margin-top:5px;flex:none}
 .nw-fail-b{padding-left:16px}
-.np-h .n{font:400 12px/16px Inter,system-ui,sans-serif;color:var(--text3)}
+.np-h .n{font:400 12px/16px var(--font-text);color:var(--text3)}
 /* the needs control on step 1 and the cut's breaks on step 2 */
 .nw-needb{flex:none}
 .nw-needb.on{background:var(--overlay);color:var(--text)}
@@ -72,3 +72,7 @@
 .nw-bt2{display:flex;flex-direction:column;min-width:0;flex:1}
 .nw-bt2 .nm{white-space:normal}
 .nw-bt2 .q{white-space:normal;overflow-wrap:anywhere}
+
+/* a line an AI wrote that the person never changed (step 2) */
+.nw-ai{display:inline-block;margin-left:8px;font-size:11px;line-height:16px;color:var(--attn)}
+.nw-aihead{color:var(--attn)}

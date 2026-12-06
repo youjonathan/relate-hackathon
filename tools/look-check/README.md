@@ -1,0 +1,18 @@
+# Look check
+
+Checks that every piece of visible text in the app holds WCAG AA over the night sky (`docs/app-screens.md`, "The night sky") at 30, 8, 6 and 1 hours left, on Product, AI helpers, the Graph, Event and Product with the event, and once on Product with no event.
+
+## Run
+From the repo root:
+
+```
+/opt/miniconda3/bin/python tools/look-check/check.py [--hours 30,8,6,1] [--browser PATH] [--out DIR]
+```
+
+It needs `/opt/miniconda3/bin/python` with Playwright and Pillow, the repo's `.venv` and `src/`. It plays the saved example into a new folder under `$TMPDIR` (every record, as `tools/screen-stills` does), serves the played copy with the page server on a port from 8800 up, and opens each screen in headless Chromium at 1440 x 900. Set `HOME` to a temporary folder and `RELATE_NO_BROWSER=1` when you run it by hand.
+
+The hours left are set by answering `GET /api/event` with that many hours, so one server serves every hour. For each piece of text the page gives its box and its own colour. The background is the brightest pixel inside that box in a second picture of the same page with only the text made invisible, so the glass, the stars, the moon, the constellation and the Graph's lines stay in it. The contrast is the WCAG ratio; the bar is 4.5, or 3 for large text (24 px, or 18.66 px bold). `--out` keeps the pictures and `contrast.json`.
+
+It prints one line per hour and the four lowest pieces, then `Summary: N piece(s) of text below AA`, and exits 1 when N is not 0. Everything it starts is stopped by process id.
+
+`tests/test_look_sky.py` runs it when a headless Chromium and a Python with Playwright and Pillow are found, and skips otherwise.

@@ -19,11 +19,13 @@
 /* the research notes a change is based on, and the ones helpers linked to it */
 .ch-based{margin-top:16px;display:flex;flex-direction:column;min-width:0}
 .ch-based .hd,.ch-linked .hd{height:24px}
-.ch-note{cursor:pointer;border-top:1px solid var(--line);padding:8px 0;display:flex;flex-direction:column;gap:2px;min-width:0}
-.ch-nt{font-weight:510;overflow-wrap:anywhere}
+.ch-notew{border-top:1px solid var(--line);padding:8px 0;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ch-note{cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ch-nt{font-weight:600;overflow-wrap:anywhere}
 .ch-ns{overflow-wrap:anywhere;text-wrap:pretty}
 .ch-nm2{font-size:12px;line-height:16px;overflow-wrap:anywhere}
 .ch-nf{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:16px;color:var(--attn);overflow-wrap:anywhere}
 .ch-nf .dot{margin-top:3px;flex:none}
 .ch-linked{margin-top:24px;display:flex;flex-direction:column;min-width:0;font-size:12px;line-height:16px}
 .ch-lk{cursor:pointer;display:flex;gap:8px;padding:4px 0;min-width:0;overflow-wrap:anywhere}
+.ch-ov{padding:0 12px 8px 30px}

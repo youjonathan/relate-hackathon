@@ -5,9 +5,20 @@
 (function (root) {
   'use strict';
 
-  var FONT_NAME = '510 13px Inter, system-ui, sans-serif';
-  var FONT_SMALL = '510 11px Inter, system-ui, sans-serif';
-  var COL = { core: '#E8FAFF', glow: '#38C6F4', dim: '#34343a', wait: '#4A4E59', late: '#E8B44F', ring: '#23252a', dot: '#fff' };
+  // Labels are measured in the page's text face: look.css's --font-text, read once and read again after the face loads.
+  var FALLBACK_FACE = '"Atkinson Hyperlegible Next", system-ui, sans-serif';
+  var face = null, fontEpoch = 0;
+  function textFace() {
+    if (face == null) {
+      var v = '';
+      try { v = root.getComputedStyle(root.document.documentElement).getPropertyValue('--font-text'); } catch (e) { /* no page */ }
+      face = String(v || '').trim() || FALLBACK_FACE;
+    }
+    return face;
+  }
+  function fontName() { return '600 13px ' + textFace(); }
+  function fontSmall() { return '600 11px ' + textFace(); }
+  var COL = { core: '#E9FAFF', glow: '#55D4FF', dim: '#2A3552', wait: '#97A3BC', late: '#F2BE5C', ring: '#151D33', dot: '#E9FAFF' };
   var SIGNIN_STEP_MS = 350, FILL_MS = 600, PULSE_MS = 1600;
   var NUDGES = [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20, 25, -25, 30, -30];
   var SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
@@ -226,7 +237,7 @@
     });
 
     // labels: size and whether it is shown
-    var fh = px(FONT_NAME);
+    var FONT_NAME = fontName(), FONT_SMALL = fontSmall(), fh = px(FONT_NAME);
     list.forEach(function (n) {
       var lab = { show: true, lines: 1 };
       if (n.type === 'task') {
@@ -325,10 +336,10 @@
         var f = null;
         if (st.file) {
           f = { kind: 'tag', key: key, a: st.a, b: st.b, text: 'shares a file', h: 18 };
-          f.w = model.measure(f.text, FONT_SMALL) + 14;
+          f.w = model.measure(f.text, fontSmall()) + 14;
         } else if (st.link === 'NEEDS') {
           f = { kind: 'needs', key: key, a: st.a, b: st.b, text: 'needs', h: 16 };
-          f.w = model.measure(f.text, FONT_SMALL);
+          f.w = model.measure(f.text, fontSmall());
         }
         if (!f) return;
         seen[key] = 1; out.push(f);
@@ -942,7 +953,7 @@
     if (states.has(wrap) && !intact(wrap, states.get(wrap))) forget(wrap);
     var st = stateOf(wrap);
     // the layout depends on what is drawn, not on what each helper has heard, so it is kept between polls
-    var sig = layoutKey(graph, data.version);
+    var sig = layoutKey(graph, data.version) + '#' + fontEpoch;   // a face that loads late measures the labels again
     var cached = cache.get(wrap), lay;
     if (cached && cached.sig === sig) lay = cached.lay;
     else { lay = layout(graph, data.version, browserMeasure, size); cache.set(wrap, { sig: sig, lay: lay }); }
@@ -978,6 +989,7 @@
     function f4(n) { return Math.round(n); }
     sync(L.ring, rings, st);
     var dim = [], wait = [], glow = [], core = [], late = [], dots = [];
+    var focusKind = focus ? kindOf(m, view, focus) : null, notHeardFocus = focusKind === 'soon' || focusKind === 'late';
     specs.forEach(function (sp) {
       var who = sp.helper ? { 'data-helper': sp.helper, 'data-role': sp.role } : {};   // a helper's own last-step line says whose and which
       if (sp.role === 'dim') dim.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.dim, 'stroke-width': 1.4 } });
@@ -985,8 +997,10 @@
       else if (sp.role === 'late') late.push({ key: 'late:' + sp.key, attrs: assign({ d: sp.d, stroke: COL.late, 'stroke-width': 1.6, 'stroke-dasharray': '3 5', 'stroke-linecap': 'round' }, who) });
       else {   // route, heard, half: lit
         var strong = !focus || sp.focus;
-        if (strong) glow.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.glow, 'stroke-opacity': 0.7, 'stroke-width': 6, 'stroke-linecap': 'round' }, sp: sp });
-        core.push({ key: sp.key, attrs: assign(strong ? { d: sp.d, stroke: COL.core, 'stroke-width': focus ? 1.8 : 1.6, 'stroke-linecap': 'round' }
+        // a focus on a helper that has not heard keeps the heard helpers' lines lit, a little dimmer than the selected path
+        var keep = !strong && notHeardFocus;
+        if (strong || keep) glow.push({ key: sp.key, attrs: { d: sp.d, stroke: COL.glow, 'stroke-opacity': strong ? 0.7 : 0.4, 'stroke-width': 6, 'stroke-linecap': 'round' }, sp: sp });
+        core.push({ key: sp.key, attrs: assign(strong || keep ? { d: sp.d, stroke: COL.core, 'stroke-width': focus && strong ? 1.8 : 1.6, 'stroke-linecap': 'round' }
                                                 : { d: sp.d, stroke: COL.core, 'stroke-opacity': 0.5, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, who), sp: sp });
         if (sp.role === 'half') dots.push({ key: 'dot:' + sp.helper, tag: 'circle', attrs: { cx: f1(sp.dot.x), cy: f1(sp.dot.y), r: 3.2, fill: COL.dot } });
       }
@@ -1040,7 +1054,7 @@
     put('card', 'gcard small' + (anyLit && !focus ? ' lit' : '') + (view.cardSelected ? ' sel' : ''),
         'left:' + Math.round(cd.x) + 'px;top:' + Math.round(cd.y) + 'px;width:' + cd.w + 'px',
         '<span class="l">Change' + (cd.number != null ? '<span class="grow"></span><span class="tag">v' + esc(cd.number) + '</span>' : '') + '</span>' +
-        '<span class="s" style="font-weight:590">' + esc(cd.sentence) + '</span>');
+        '<span class="s" style="font-weight:700">' + esc(cd.sentence) + '</span>');
     var litN = 0, darkN = 0, lateN = 0, labels = 0;
     m.list.forEach(function (n) {
       var r = n.type === 'helper' ? 12 : 8;
@@ -1052,7 +1066,7 @@
       } else {
         var k = kindOf(m, view, n.id), cls = 'bh';
         if (k === 'soon') cls += ' soon'; else if (k === 'late') cls += ' late' + (focus === n.id ? ' sel' : '');
-        else if (focus && focus !== n.id) cls += ' dim';
+        else if (focus && focus !== n.id && !notHeardFocus) cls += ' dim';
         if (k !== 'soon' && k !== 'late') litN++; else darkN++;
         if (k === 'late') lateN++;
         put('mk:' + n.id, cls, 'left:' + Math.round(n.x - 12) + 'px;top:' + Math.round(n.y - 12) + 'px', esc((n.name.match(/[A-Za-z0-9]/) || [''])[0].toUpperCase()), n.id);
@@ -1099,7 +1113,10 @@
   var Bloom = {
     render: render, layout: layout, lines: function (lay, view) { return lines(lay.model, view); },
     versionNumber: versionNumber, layoutKey: layoutKey,
-    colours: COL, fonts: { name: FONT_NAME, small: FONT_SMALL }
+    colours: COL,
+    fonts: { get name() { return fontName(); }, get small() { return fontSmall(); } },
+    // the page calls this when the text face has loaded (or --font-text changed): labels are measured again
+    fontsChanged: function () { face = null; fontEpoch++; measures = {}; }
   };
   root.Bloom = Bloom;
   if (typeof module !== 'undefined' && module.exports) module.exports = Bloom;

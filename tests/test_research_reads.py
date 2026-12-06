@@ -463,12 +463,12 @@ def test_a_based_on_that_is_not_a_note_or_names_one_twice_is_refused_before_a_pa
 
 def test_the_switch_file_has_research_off_and_the_page_server_serves_it_read_only(tmp_path, monkeypatch):
     from gatekeeper import pageserver
-    assert json.loads(pageserver.SWITCHES_FILE.read_text()) == {"research": False}
+    assert json.loads(pageserver.SWITCHES_FILE.read_text()) == {"research": False, "queue": False, "decided": False}
     assert "/api/switches" in pageserver.ADDRESSES
     monkeypatch.delenv(pageserver.SWITCHES_ENV, raising=False)
-    assert pageserver.switches() == {"research": False}
+    assert pageserver.switches() == {"research": False, "queue": False, "decided": False}
     monkeypatch.setenv(pageserver.SWITCHES_ENV, "research, other,")   # names turn on without editing the file
-    assert pageserver.switches() == {"research": True, "other": True}
+    assert pageserver.switches() == {"research": True, "queue": False, "decided": False, "other": True}
     monkeypatch.setattr(pageserver, "SWITCHES_FILE", tmp_path / "missing.json")   # no file: nothing on but the named
     assert pageserver.switches() == {"research": True, "other": True}
     monkeypatch.delenv(pageserver.SWITCHES_ENV)
@@ -480,7 +480,7 @@ def test_the_switch_file_has_research_off_and_the_page_server_serves_it_read_onl
 def test_get_api_switches_over_http(empty):
     page = Page(empty.laptop, free_port(), person=None)
     try:
-        assert page.get("/api/switches") == (200, {"research": False})
+        assert page.get("/api/switches") == (200, {"research": False, "queue": False, "decided": False})
         assert page.post("/api/switches", {})[0] == 405
         assert page.get("/api/switches", host="evil.example")[0] == 403
     finally:

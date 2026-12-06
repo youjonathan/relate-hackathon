@@ -206,8 +206,8 @@ def test_a_signed_change_is_heard_at_the_next_step_with_the_signers_words(world,
     out, code, _ = hook(world, "PostToolUse", extra=write_tool(folder_of(world) / "more.py"))
     assert code == 0
     text = context(out)
-    assert "version-laptop-v2" in text and "signed by Maya" in text
-    assert 'Signed sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
+    assert "version-laptop-v2" in text and "made by Maya" in text
+    assert 'Sentence from Maya, word for word: "Volunteers sign up by text message, not in an app."' in text
     assert "This change drops:" in text and '"Calendar view"' in text and '"Google sign-in"' in text
     assert "For this helper" in text and "stop:" in text and '"Drag-to-swap"' in text
     assert heard_versions(world) == ["version-laptop-v1", "version-laptop-v2"]
@@ -304,7 +304,7 @@ def test_stop_mode_refuses_a_stopped_helper_with_the_reason(world, ups):
     reason = spec["permissionDecisionReason"]
     assert 'word for word: "Volunteers sign up by text message, not in an app."' in reason
     assert '"Calendar view"' in reason and '"Google sign-in"' in reason and '"Drag-to-swap"' in reason
-    assert "signed by Maya" in reason and "stops this helper" in reason
+    assert "made by Maya" in reason and "stops this helper" in reason
     # any tool is refused, not only a write
     assert hook(world, "PreToolUse", "stop", extra={"tool_name": "Read", "tool_input": {"file_path": "x"}})[0] is not None
     # the refusal carried the signer's sentence, so the helper counts as having heard it, and the
@@ -541,8 +541,8 @@ def test_the_signers_sentence_is_one_marked_line(world, ups):
     assert claim(world, CHOICE_MATCH, "m").returncode == 0
     sign(world, up, second(sentence="first line\nsecond line\n\nthird"))
     text = context(hook(world, "UserPromptSubmit", extra={"prompt": "x"})[0])
-    marked = [l for l in text.splitlines() if l.startswith("Signed sentence from Maya, word for word: ")]
-    assert marked == ['Signed sentence from Maya, word for word: "first line second line third"'], text
+    marked = [l for l in text.splitlines() if l.startswith("Sentence from Maya, word for word: ")]
+    assert marked == ['Sentence from Maya, word for word: "first line second line third"'], text
 
 
 def test_the_whole_context_stays_under_nine_thousand_characters(world, ups):

@@ -175,9 +175,9 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
     plain = try_cmd()
     paced = try_cmd("--pace", "5000")
     assert paced.returncode == 0 and paced.stderr == ""
-    head, _, report = paced.stdout.partition("Played 230 of 230 saved records")
-    assert head.count("\n") == 230 and "accepted" in head
-    assert "230 accepted, 0 refused, 0 stopped" in paced.stdout
+    head, _, report = paced.stdout.partition("Played 215 of 215 saved records")
+    assert head.count("\n") == 215 and "accepted" in head
+    assert "215 accepted, 0 refused, 0 stopped" in paced.stdout
     assert paced.stdout.endswith(plain.stdout)
     assert try_cmd("whatif", "--pace", "5000", "--drop", "dashboard", "--sentence", "x").returncode == 0
 
@@ -185,7 +185,7 @@ def test_try_with_a_pace_shows_the_records_arrive_then_the_same_report():
 def test_try_with_a_stretch_pace_ends_on_the_event_story():
     paced = try_cmd("--pace", "20000x until 11:02:30, 5000x")
     assert paced.returncode == 0 and paced.stderr == ""
-    records = paced.stdout.partition("Played 230 of 230")[0].splitlines()
+    records = paced.stdout.partition("Played 215 of 215")[0].splitlines()
     assert [r for r in records if r.startswith("11:08:00  theo")] and records[-1].startswith("11:29:00  maya")
     assert all("accepted" in r for r in records)
 

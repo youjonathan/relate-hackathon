@@ -155,10 +155,10 @@ def test_helpers(data):
     assert h["works"][0]["id"] == "work-drag-to-swap"
     assert h["works"][0]["choices"] == [{"id": "drag-to-swap", "title": "Drag-to-swap"}]
     assert h["heard"] == [{"version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z",
-                           "said": None, "said_at": None}]
+                           "said": None, "said_at": None, "said_id": None, "said_overturned": None}]
     assert h["last_seen"] == "2026-11-28T11:02:07Z"
     late = by["theo-codex-1"]
-    assert late["heard"] == [{"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None}]
+    assert late["heard"] == [{"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None, "said_id": None, "said_overturned": None}]
     assert late["last_seen"] is None
 
 
@@ -412,7 +412,7 @@ def test_helpers_tolerates_items_that_appear_between_queries(data):
     got = data.helpers()
     by = {h["id"]: h for h in got["helpers"]}
     assert "new-agent" in by and by["new-agent"]["heard"] == [
-        {"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None}]
+        {"version": "version-2", "heard": False, "at": None, "said": None, "said_at": None, "said_id": None, "said_overturned": None}]
     assert by["priya-claude-1"]["last_seen"] == "2026-11-28T12:00:00Z"
     assert len(by["priya-claude-1"]["works"]) == 1  # the unknown work shows on the next read
 
@@ -495,7 +495,7 @@ def test_the_played_example_says_which_laptops_have_the_change(tmp_path):
         assert l["signed_here"] is False and l["has_it_at"] == first["at"]
     times = [l["has_it_at"] for l in got["laptops"][1:]]
     assert times == sorted(times)
-    assert "3 laptops found in 230 log records read" in got["coverage"]
+    assert "3 laptops found in 215 log records read" in got["coverage"]
 
 
 def data_changes(d):
@@ -668,7 +668,8 @@ def test_a_line_shows_on_helpers_and_on_the_change(tmp_path):
         by = {h["id"]: h for h in pd.helpers()["helpers"]}
         assert by["priya-claude-1"]["heard"] == [{
             "version": "version-2", "heard": True, "at": "2026-11-28T11:02:07Z",
-            "said": "Reminders go out by text only.", "said_at": "2026-11-28T11:03:00Z"}]
+            "said": "Reminders go out by text only.", "said_at": "2026-11-28T11:03:00Z",
+            "said_id": "said-priya-claude-1-version-2", "said_overturned": None}]
         for other in ("priya-claude-2", "theo-codex-1", "maya-opencode"):
             assert by[other]["heard"][0]["said"] is None and by[other]["heard"][0]["said_at"] is None
         hs = {h["id"]: h for h in pd.change("version-2")["helpers"]}
@@ -725,6 +726,7 @@ def test_a_copy_whose_kinds_have_no_said_back_gives_null_everywhere(tmp_path):
     old = (ROOT / "kinds" / "team.toml").read_text(encoding="utf-8")
     # a kinds file from before the kind: no SaidBack kind, no SAID link, no OF pair for it
     text = old.replace('[kinds.SaidBack]\nfields = ["line", "at"]\n', "")
+    text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"]]\n', "").replace('  ["OVERTURNS", "Overturn", "SaidBack"],\n', "")
     text = text.replace(', ["SaidBack", "Version"]', "").replace('SAID      = [["Agent", "SaidBack"]]\n', "")
     assert "SaidBack" not in text.split("[signed]")[0]
     (d / "kinds.toml").write_text(text, encoding="utf-8")

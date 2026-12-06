@@ -28,11 +28,21 @@
 .pr-noev .pr-ev{width:760px;max-width:100%;flex:none}
 .pr-empty{flex:1;display:flex;align-items:center;justify-content:center}
 .pr-empty .emptyst{max-width:420px}
-.pr-ev{padding:0 0 16px;margin-bottom:16px;border-bottom:1px solid var(--line, var(--raised))}
-.pr-evdl{font-size:15px;line-height:22px;color:var(--text);text-wrap:pretty}
+.pr-ev{padding:0 0 12px}
 .pr-evq{margin:0}
-.pr-evh{margin-top:12px}
-.pr-evl{display:flex;gap:16px;align-items:flex-start;padding:6px 0}
-.pr-evn{flex:none;width:200px;color:var(--text)}
-.pr-evn .n{margin-left:8px}
-.pr-evp{flex:1;min-width:0;color:var(--text2);overflow-wrap:anywhere}
+/* the AI decided feed (only while its switch is on) and the Overturn box every screen shares (ovt- names) */
+.pr-dec{margin-top:20px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pr-dech{font:700 13px/20px var(--font-text);color:var(--text);margin-bottom:4px}
+.pr-dl{border-top:1px solid var(--line);padding:8px 0;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pr-dt{overflow-wrap:anywhere;text-wrap:pretty;line-height:20px}
+.pr-dm{overflow-wrap:anywhere}
+.pr-dq{margin-top:12px;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.ovt{margin-top:4px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ovt>.btn{align-self:flex-start;margin-left:-8px}
+.ovt-in{width:100%;min-width:0;background:var(--bg);border:1px solid var(--line2);border-radius:6px;color:var(--text);font:400 13px/18px var(--font-text);outline:none;padding:6px 8px;resize:vertical;overflow-wrap:anywhere}
+.ovt-in:focus{border-color:var(--accent)}
+.ovt-in::placeholder{color:var(--text3)}
+.ovt-act{gap:8px}
+.ovt-foot{color:var(--attn)}
+.ovt-done{margin-top:4px;overflow-wrap:anywhere;text-wrap:pretty}
+.ovt-w{color:var(--text)}

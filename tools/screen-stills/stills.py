@@ -342,7 +342,7 @@ def run(args):
             context, page = new_page(port3)
             take(page, out, "demo", "#/demo", {"sel": [".dm-step"]}, port3, errors)
             take(page, out, "event", "#/event", {"sel": [".ev-row[data-line]", ".ev-row[data-item]"]}, port3, errors)
-            take(page, out, "product-event", "#/product", {"sel": [".pr-lists", ".pr-evl"]}, port3, errors)
+            take(page, out, "product-event", "#/product", {"sel": [".pr-lists", ".pr-ev"]}, port3, errors)
             # a cut drafted, never signed: Dashboard dropped, the review step open (nothing is sent but the draft)
             page.evaluate("(h) => { location.hash = h; }", "#/new")
             settled(page, {"sel": ['[data-nw="drop"]']}, "new (for the cut)")

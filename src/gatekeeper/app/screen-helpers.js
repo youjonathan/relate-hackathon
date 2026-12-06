@@ -19,6 +19,7 @@
   var tb = null;           // the frame's top bar, where the chips are
   var root = null;         // the page, where the links are pressed
   var lastPicked = null;   // the helper the panel was drawn for last
+  var ov = null;           // the Overturn box of a said-back line (App.overturns), made on mount
 
   function natural(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); }
   function ms(iso) { var t = Date.parse(iso); return isNaN(t) ? null : t; }
@@ -55,6 +56,11 @@
     for (var i = 0; i < list.length; i++) {
       if (list[i] && ctx.ver && list[i].version === ctx.ver.id) return list[i].said_at;
     }
+    return null;
+  }
+  function saidEntry(ctx, h) {   // the helper's record for the drawn version: the id of its said-back line and any Overturn of it
+    var list = h.heard || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && ctx.ver && list[i].version === ctx.ver.id) return list[i];
     return null;
   }
   function saidText(line) { return 'Said back: \u201c' + line + '\u201d'; }
@@ -200,6 +206,10 @@
       if (said) {
         tl += '<div class="tl"><span class="t">' + (typeof saidAt === 'string' && ms(saidAt) != null ? clockTime(saidAt) : '') +
           '</span><span class="hp-saidtl">' + esc(saidText(said)) + '</span></div>';
+        var entry = saidEntry(ctx, h);
+        if (ov && App.switchOn('decided') && entry && entry.said_id) {   // the same Overturn as on the Product feed
+          tl += '<div class="hp-ov">' + ov.box(entry.said_id, entry.said_overturned) + '</div>';
+        }
       }
       out += '<div class="hd">Timeline<span class="n"></span></div>' + tl;
     }
@@ -238,7 +248,13 @@
     watching = null; sort = null;
   }
 
+  function onOvClick(e) { if (ov) ov.click(e); }
+  function onOvInput(e) { if (ov) ov.input(e); }
+
   function mount() {
+    ov = App.overturns({ redraw: App.redraw });
+    document.addEventListener('click', onOvClick);
+    document.addEventListener('input', onOvInput);
     filter = 'all'; closed = false; hadId = false;
     stopWatching();
     lastPicked = null;
@@ -249,6 +265,9 @@
   }
 
   function unmount() {
+    document.removeEventListener('click', onOvClick);
+    document.removeEventListener('input', onOvInput);
+    ov = null;
     stopWatching();
     if (tb && tb.removeEventListener) tb.removeEventListener('click', onTopBar);
     if (root && root.removeEventListener) root.removeEventListener('click', onPress);
@@ -296,7 +315,7 @@
     var html = '<div class="split">' + tableHtml(ctx, list, picked ? picked.id : null, ticks) +
       (picked ? panelHtml(ctx, picked, ticks) : '') + '</div>';
     var scrolls = el._html !== html ? keepScroll(el, picked && lastPicked === picked.id) : null;
-    U.setHtml(el, html);
+    App.keepJudgeFocus(el, function () { U.setHtml(el, html); });
     if (scrolls) scrolls();
     lastPicked = picked ? picked.id : null;
     ticks.forEach(function (t) {   // the counters, set in place

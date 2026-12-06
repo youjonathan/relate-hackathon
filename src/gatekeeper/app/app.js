@@ -364,6 +364,47 @@
     });
   }
 
+  // ---- "Show proof" (shared: Research, the Event screen, New change, a change's "Based on"; docs/app-screens.md) ----
+  // What a person reads at a glance stays on the screen; every proof detail (full address, file paths, fingerprints, ids,
+  // whether the page is saved) sits behind one small button per item, closed until it is pressed. The open ones are
+  // kept here by key, so a redraw keeps them open. Every text from the server is set as text.
+  var proofOpen = {};
+  function proofHtml(key, rows) {   // rows: [[label, html]]; the button and, when open, the rows; '' when there are none
+    rows = (rows || []).filter(function (r) { return r && r[1] !== '' && r[1] != null; });
+    if (!rows.length) return '';
+    var on = !!proofOpen[key];
+    return '<div class="pf"><button type="button" class="pf-btn" data-pf="' + esc(key) + '" aria-expanded="' + (on ? 'true' : 'false') + '">' + (on ? 'Hide proof' : 'Show proof') + '</button>' +
+      (on ? '<div class="pf-body">' + rows.map(function (r) { return '<div class="pf-row"><span class="t3">' + esc(r[0]) + '</span><span class="pf-v">' + r[1] + '</span></div>'; }).join('') + '</div>' : '') + '</div>';
+  }
+  function hostOf(address) {   // "example.com" of an http or https address, else ''
+    var m = /^https?:\/\/([^\/?#:\s]+)/i.exec(String(address == null ? '' : address).trim());
+    return m ? m[1] : '';
+  }
+  function sourceName(address, sha) {   // the source as a short name: the address's host, "pasted page" or "the crew's own argument", else ''
+    var a = String(address == null ? '' : address).trim();
+    if (hostOf(a)) return hostOf(a);
+    if (/^crew:/i.test(a)) return 'the crew\u2019s own argument';
+    return sha ? 'pasted page' : '';
+  }
+  function noteProofRows(n) {   // a research note's proof: address, fingerprint, whether the page is saved, the note's id
+    var a = String(n.address == null ? '' : n.address).trim(), link = /^https?:\/\/[^\s]+$/i.test(a) ? a : null;
+    return [['Address', !a ? '' : (link ? '<a class="lk" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + esc(a) + '</a>' : esc(a))],
+      ['Fingerprint (sha256)', n.sha256 ? '<span class="pf-mono">' + esc(n.sha256) + '</span>' : ''],
+      ['Page', n.sha256 && n.saved != null ? (n.saved ? 'saved on this laptop' : 'not on this laptop') : ''],
+      ['Note', n.id ? '<span class="pf-mono">' + esc(n.id) + '</span>' : '']];
+  }
+  function toggleProof(e) {   // true when the press was a "Show proof" button; the open state flips and the screen is drawn again
+    var n = e && e.target && e.target.closest ? e.target.closest('[data-pf]') : null;
+    if (!n) return false;
+    var key = n.getAttribute('data-pf');
+    proofOpen[key] = !proofOpen[key];
+    redraw();
+    var root = document.getElementById ? document.getElementById('root') : null;   // the button is new after the redraw: its focus stays
+    var all = root && root.querySelectorAll ? root.querySelectorAll('[data-pf]') : [];
+    for (var i = 0; i < all.length; i++) { if (all[i].getAttribute('data-pf') === key) { if (all[i].focus) all[i].focus(); break; } }
+    return true;
+  }
+
   // ---- the judgment cards (shared: Research, New change's review, the Event screen; docs/app-screens.md) ----
   // One card asks a person one question about one scoring line the AI may not score: the line in the contest's own
   // words, the evidence, Yes / No / Unsure, their own words, and Confirm, which drafts the judgment and signs it by the
@@ -405,9 +446,10 @@
         var list = ((l.evidence || {})[g[0]]) || [];
         if (!list.length) return;
         h += '<div class="jc-eg"><span class="jc-egn">' + g[1] + '</span><span class="jc-egl">';
-        list.forEach(function (n) {
-          h += '<span class="jc-ev" role="link" tabindex="0" data-go="#/research/' + esc(encodeURIComponent(n.id)) + '"><span class="jc-et">' + esc(n.title || n.id) + '</span>' +
-            (n.summary ? '<span class="jc-es t2">' + esc(n.summary) + '</span>' : '') + '</span>';
+        list.forEach(function (n) {   // an item's source details, when the answer has any, sit behind its "Show proof" button
+          var src = sourceName(n.address, n.sha256), pf = proofHtml('ev:' + l.id + ':' + n.id, noteProofRows(n).slice(0, 3));
+          h += '<span class="jc-evw"><span class="jc-ev" role="link" tabindex="0" data-go="#/research/' + esc(encodeURIComponent(n.id)) + '"><span class="jc-et">' + esc(n.title || n.id) + '</span>' +
+            (n.summary ? '<span class="jc-es t2">' + esc(n.summary) + '</span>' : '') + (src ? '<span class="jc-es t3">' + esc(src) + '</span>' : '') + '</span>' + pf + '</span>';
         });
         h += '</span></div>';
       });
@@ -565,6 +607,7 @@
     var h = '<div class="ws"><span class="wsav">' + esc(first(idea)) + '</span><b>' + esc(idea) + '</b>' +
       ico(ICON.chevron) + '<span class="grow"></span><span class="ib inert">' + ico(ICON.search) +
       '</span><span class="ib inert">' + ico(ICON.pencil) + '</span></div>';
+    if (window.App && window.App.queue) h += window.App.queue.row(nav);   // "Your turn" (queue.js), only while its switch is on
     h += navItem('event', ICON.event, 'Event', '', nav === 'event');
     h += navItem('product', ICON.product, 'Product', '', nav === 'product');
     h += navItem('demo', ICON.demo, 'Demo', '', nav === 'demo');
@@ -592,6 +635,7 @@
     }
     h += '<div class="foot"><span>' + (c ? 'Synced across ' + plural(laptops.length, 'laptop', 'laptops') : '') +
       '</span><span>' + esc(displayName()) + '</span></div>';
+    if (window.Sky) h += window.Sky.switchHtml();   // "Sky behind the app" (sky.js)
     h += '<div class="foot inert"><span>Show me around</span></div>';
     h += '<div class="foot inert"><span>Command menu</span><kbd>⌘</kbd><kbd>K</kbd></div>';
     return h;
@@ -602,10 +646,12 @@
   function build() {
     var root = document.getElementById('root');
     root.innerHTML =
-      '<section class="screen"><aside class="sb" id="sb"></aside><div class="main">' +
-      '<header class="tb" id="tb"></header><div class="scr" id="scr"></div></div></section>';
-    ['sb', 'tb', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
+      '<section class="screen">' + (window.Sky ? window.Sky.layersHtml() : '') + '<aside class="sb" id="sb"></aside><div class="main">' +
+      '<header class="tb" id="tb"></header><div id="qp"></div><div class="scr" id="scr"></div></div></section>';
+    ['sb', 'tb', 'qp', 'scr'].forEach(function (id) { els[id] = document.getElementById(id); });
+    if (window.Sky) window.Sky.mount();   // the sky behind the app, its clock and its switch
     root.addEventListener('click', function (e) {   // every link inside a screen is an element with data-go
+      if (toggleProof(e)) return;   // a "Show proof" button sits inside cards that are links: it opens its proof and goes nowhere
       var n = e.target && e.target.closest ? e.target.closest('[data-go]') : null;
       if (n) go(n.getAttribute('data-go'));
     });
@@ -634,8 +680,10 @@
     var r = resolveRoute();
     var def = screens[r.name];
     var ctx = makeCtx(r);
+    if (window.Sky) guard('sky', function () { window.Sky.update(ctx); });   // the little things: a shooting star when the last helper hears
     if (current.name !== r.name) enter(r.name, ctx);
     setHtml(els.sb, sidebarHtml(ctx, def ? def.nav : ''));
+    if (window.App && window.App.queue) guard('queue', function () { window.App.queue.draw(els.qp, ctx); });
     setHtml(els.tb, def && def.topbar ? guard(r.name + '.topbar', function () { return def.topbar(ctx); }) || '' : '');
     if (!def) return;
     if (!def.built) { setHtml(els.scr, NOT_BUILT); return; }
@@ -662,7 +710,9 @@
   function pollSlow() {
     Promise.all([
       get('/api/switches').then(function (j) { state.switches = j && typeof j === 'object' ? j : {}; },
-        function () { state.switches = {}; }),   // a failed request switches every screen off
+        function () { state.switches = {}; }).then(function () {   // a failed request switches every screen off
+          return window.App && window.App.queue ? window.App.queue.refresh() : null;   // the queue is read only while its switch is on
+        }),
       get('/api/helpers').then(function (h) { state.helpers = h; }, function () {}),
       get('/api/copies').then(function (c) { state.copies = c; state.copiesAt = performance.now(); }, function () {})
     ]).then(function () {
@@ -671,13 +721,85 @@
     });
   }
 
+  // ---- Overturn: a person's own words against a helper's decided line or said-back line ----
+  // One small box shared by the Product, AI helpers and change screens. `o.redraw()` draws the screen again;
+  // `o.refresh()` asks for its data again. A press on Overturn opens the box (1 to 300 characters); Confirm posts
+  // the draft and confirms it through signDraft, like the judgment cards. Typed text is shown only through esc.
+  var OVERTURN_MAX = 300;
+  function overturns(o) {
+    var st = { open: {}, words: {}, busy: {}, foot: {}, done: {} };
+    function ready(t) { var w = oneLine(st.words[t]).trim(); return w !== '' && w.length <= OVERTURN_MAX; }
+    function doneHtml(j) {
+      var by = j.by ? personName(j.by) : '', at = j.at ? clockTime(j.at) : '';
+      return '<div class="ovt-done s12 t2">Overturned' + (by ? ' by ' + esc(by) : '') + (at ? ' at ' + esc(at) : '') +
+        ': <span class="ovt-w">“' + esc(j.words) + '”</span></div>';
+    }
+    function box(target, overturned) {
+      if (!target) return '';
+      if (overturned && typeof overturned === 'object' && typeof overturned.words === 'string') return doneHtml(overturned);
+      if (st.done[target] != null) return doneHtml({ words: st.done[target] });
+      var id = esc(target);
+      if (!st.open[target]) {
+        return '<div class="ovt"><span class="btn sm ghost" data-ov="open" data-target="' + id + '">Overturn</span></div>';
+      }
+      var busy = !!st.busy[target];
+      return '<div class="ovt"><textarea class="ovt-in" rows="2" maxlength="' + OVERTURN_MAX + '" data-jf="ov:' + id +
+        '" placeholder="What you want instead, in your own words" aria-label="What you want instead">' + esc(st.words[target] || '') + '</textarea>' +
+        (st.foot[target] ? '<div class="note ovt-foot">' + esc(st.foot[target]) + '</div>' : '') +
+        '<div class="acts ovt-act"><span class="btn sm pri' + (busy || !ready(target) ? ' off' : '') + '" data-ov="confirm" data-target="' + id +
+        '">Confirm</span><span class="btn sm ghost' + (busy ? ' off' : '') + '" data-ov="cancel" data-target="' + id + '">Cancel</span></div></div>';
+    }
+    function confirm(target) {
+      if (st.busy[target] || !ready(target)) return;
+      var words = oneLine(st.words[target]).trim();
+      st.busy[target] = true; st.foot[target] = null;
+      o.redraw();
+      function fail(t) { st.foot[target] = t; }
+      post('/api/overturns/drafts', { target: target, words: words }).then(function (r) {
+        if (!(r.status === 201 && r.body && r.body.id && typeof r.body.statement === 'string')) { fail(refusal(r)); return null; }
+        var s = null;
+        try { s = JSON.parse(r.body.statement); } catch (e) { s = null; }
+        if (!s || s.what !== 'overturn' || s.target !== target || s.words !== words) {
+          fail('Not confirmed: the server’s draft is not what you wrote.'); return null;
+        }
+        return window.App.signDraft(r.body.id, r.body.statement).then(function (res) {
+          if (res.ok) {
+            st.done[target] = words; delete st.open[target]; delete st.words[target];
+            if (o.refresh) o.refresh();
+          } else if (res.passkey) fail(signWords().none);
+          else fail(res.reason);
+        });
+      }, function () { fail('The server could not be reached.'); }).then(function () { st.busy[target] = false; o.redraw(); });
+    }
+    return {
+      st: st, box: box,
+      click: function (e) {   // true when the press was one of the box's controls
+        var n = e.target && e.target.closest ? e.target.closest('[data-ov]') : null;
+        if (!n) return false;
+        var a = n.getAttribute('data-ov'), t = n.getAttribute('data-target');
+        if (a === 'open') { st.open[t] = true; st.foot[t] = null; o.redraw(); }
+        else if (a === 'cancel') { if (!st.busy[t]) { delete st.open[t]; delete st.words[t]; st.foot[t] = null; o.redraw(); } }
+        else if (a === 'confirm') confirm(t);
+        return true;
+      },
+      input: function (e) {   // true when the typing was in an Overturn box
+        var t = e.target, f = t && t.getAttribute ? t.getAttribute('data-jf') : null;
+        if (f == null || f.indexOf('ov:') !== 0) return false;
+        st.words[f.slice(3)] = oneLine(t.value).slice(0, OVERTURN_MAX); st.foot[f.slice(3)] = null;
+        o.redraw();
+        return true;
+      }
+    };
+  }
+
   window.App = {
+    overturns: overturns,
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,
-      topRight: topRight, flagWords: flagWords, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
+      topRight: topRight, flagWords: flagWords, proofHtml: proofHtml, noteProofRows: noteProofRows, sourceName: sourceName, hostOf: hostOf, judgeKind: judgeKind, askedLines: askedLines, KIND_WORD: KIND_WORD, ANSWER_WORD: ANSWER_WORD, ANSWER_MARK: ANSWER_MARK
     }
   };
 
@@ -685,6 +807,12 @@
   function start() {
     build();
     window.addEventListener('hashchange', draw);
+    if (document.fonts && document.fonts.addEventListener) {   // the text face loads late: the Graph's labels are measured again in it
+      document.fonts.addEventListener('loadingdone', function () {
+        if (window.Bloom && window.Bloom.fontsChanged) window.Bloom.fontsChanged();
+        draw();
+      });
+    }
     draw();
     pollChanges();
     pollSlow();
