@@ -32,6 +32,10 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 | `research-card.png` | `#/research`, one waiting judgment card in full (its line, evidence, question and answer box), scrolled to the middle of the picture; nothing typed or sent |
 | `change-based-on.png` | `#/change/<version 2's id>`, research switch on, with its "Based on" section in view |
 | `event-write-up.png` | `#/event`, research switch on, with its "Before the write-up" cards in view |
+| `research-open.png` | `#/research` at 8 hours left (the research server's clock is 2026-12-11 18:00 UTC), the first card's "Evidence" and the second scoring line's "How we know" opened |
+| `new-research.png` | `#/new`, research switch on, at 8 hours left: the change in the main column, the passkey prompt and "Based on" in the right column |
+| `notes-research.png` | `#/notes`, research switch on, at 8 hours left |
+| `event-research.png` | `#/event`, research switch on, at 8 hours left: "Where the rules came from" and "About this event" in the right column |
 
 `stills.log` beside them says what was taken, at which session time, and any page console errors.
 
@@ -44,7 +48,7 @@ It needs `/opt/miniconda3/bin/python` with Playwright, and the repo's `.venv` an
 6. serves the same played copy with another page server started with `RELATE_SWITCHES_ON=research` and takes `research.png`, `research-card.png`, `change-based-on.png` and `event-write-up.png`;
 7. prints the page's console errors, stops everything it started and removes its temporary folders.
 
-The exit code is 0 only when all sixteen pictures were taken and the page console had no error.
+The exit code is 0 only when all twenty pictures were taken and the page console had no error.
 
 ## What it starts and stops
 Three plays and four page servers (the fourth, with the research switch on, serves the third play's copy after the third page server is stopped), one after the other: each page server and play is stopped, by its printed process id, before the next pair starts, so one page server runs at a time. A play and a page server are also stopped by id on Ctrl-C or SIGTERM. The headless browser is closed by Playwright, not stopped by a printed id.
