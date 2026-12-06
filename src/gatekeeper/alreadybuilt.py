@@ -49,7 +49,8 @@ def switched_on() -> bool:
 
 def manifest_kind(path) -> str | None:
     """`requirements`, `pyproject` or `package` for a manifest's path, else None. A requirements file
-    is `requirements*.txt` in any folder, or any `.txt` under a folder named `requirements`."""
+    is `requirements*.txt` in any folder, or a `.txt` directly in a `requirements/` folder at the top of
+    the working folder (`path` is relative to it)."""
     parts = [p for p in str(path).replace("\\", "/").split("/") if p]
     if not parts:
         return None
@@ -58,7 +59,7 @@ def manifest_kind(path) -> str | None:
         return "pyproject"
     if base == "package.json":
         return "package"
-    if base.endswith(".txt") and (base.startswith("requirements") or "requirements" in (p.lower() for p in parts[:-1])):
+    if base.endswith(".txt") and (base.startswith("requirements") or (len(parts) == 2 and parts[0].lower() == "requirements")):
         return "requirements"
     return None
 
@@ -73,6 +74,8 @@ def normalise(manager: str, name: str) -> str:
 
 
 _PEP508_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(.*)$")
+# after the name only extras, a version operator, `;`, `@`, `#`, a continuation, an option or the end may follow
+_AFTER_NAME = re.compile(r"^(\[[^\]]*\]\s*)?($|[=<>!~;@#(\\]|--)")
 
 
 def _requirement_name(spec) -> str | None:
@@ -87,6 +90,8 @@ def _requirement_name(spec) -> str | None:
     if not found:
         return None
     name, rest = found.groups()
+    if not _AFTER_NAME.match(rest):  # a line of prose, not a requirement
+        return None
     if rest.startswith("@") or re.match(r"^\[[^\]]*\]\s*@", rest) or "/" in name:
         return None
     return name
@@ -222,10 +227,10 @@ def added_dependencies(path, tool_name, tool_input, tool_response, current_text,
 
 
 def git_head_text(folder, rel) -> str | None:
-    """The text of `rel` at git's HEAD in `folder`, or None on any failure (no git, no repo, no such
+    """The text of `rel` (relative to `folder`, which may be below the repo's top) at git's HEAD, or None on any failure (no git, no repo, no such
     file at HEAD, longer than a few seconds)."""
     try:
-        done = subprocess.run(["git", "--no-optional-locks", "-C", str(folder), "show", f"HEAD:{rel}"],
+        done = subprocess.run(["git", "--no-optional-locks", "-C", str(folder), "show", f"HEAD:./{rel}"],
                               capture_output=True, text=True, timeout=GIT_WAIT)
     except Exception:
         return None
@@ -450,6 +455,18 @@ _LINES = {"same_kind": _same_kind_line, "same_file": _same_file_line,
           "dependencies": _dependency_line, "files": _file_line}
 
 
+def _covered_keys(fact: dict) -> list[str]:
+    """The keys of the `dependencies` and `files` facts about the things on a same-kind entry's other side."""
+    theirs = fact.get("theirs") or {}
+    out = []
+    for t in theirs.get("things") or []:
+        if _thing_is_file(t):
+            out.append(f"new:{t.get('thing')}")
+        else:
+            out.append(f"dep:{t.get('thing')}:{theirs.get('agent')}")
+    return out
+
+
 def block(facts, told, max_lines: int = 4) -> tuple[str | None, list[str]]:
     """The text a helper hears, and the keys it counts (shown or in "And N more", to be marked told).
     `facts` is what `builtstate.facts_for` returns; `told` the keys already told. Order: same kind, same
@@ -458,6 +475,7 @@ def block(facts, told, max_lines: int = 4) -> tuple[str | None, list[str]]:
     told = set(told or ())
     seen = set(told)
     fresh: list[tuple[str, dict]] = []
+    covered: list[str] = []
     for name in ORDER:
         for fact in (facts or {}).get(name) or []:
             key = fact.get("key")
@@ -465,6 +483,11 @@ def block(facts, told, max_lines: int = 4) -> tuple[str | None, list[str]]:
                 continue
             seen.add(key)
             fresh.append((name, fact))
+            if name == "same_kind":  # the other side's things are said in this line: no line of their own
+                for key in _covered_keys(fact):
+                    if key not in seen:
+                        seen.add(key)
+                        covered.append(key)
     if not fresh:
         return None, []
     shown, rest = fresh[:max_lines], fresh[max_lines:]
@@ -477,7 +500,7 @@ def block(facts, told, max_lines: int = 4) -> tuple[str | None, list[str]]:
                 one, many = MORE_WORDS[name]
                 counts.append(f"{n} {one if n == 1 else many}")
         lines.append(f"- And {len(rest)} more: {_list(counts)}.")
-    return "\n".join([HEADING, *lines]), [fact["key"] for _, fact in fresh]
+    return "\n".join([HEADING, *lines]), [fact["key"] for _, fact in fresh] + covered
 
 
 # ---- the hook side: recording what a helper set up, hearing what the others did --------------
@@ -514,14 +537,30 @@ def dependency_id(name: str) -> str:
     return "dependency-" + hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
-def _ask(run) -> dict | None:
+def _ask(run, facts: bool = True) -> dict | None:
     """The newest `built` answer kept for this Agent after one question to `up`: `{last_change, facts,
     record}`, or None when nothing answered (down, an older `up`, an error). The question carries the
-    change number kept, and an `unchanged` answer keeps the facts kept."""
+    change number kept, and an `unchanged` answer keeps the facts kept. A hook run asks once: the answer
+    is kept on the run for `record` and `hear`; `facts` false asks for the `record` flag alone. A lost
+    answer (`Abandon`) is raised again, without a second wait, to whoever asks next."""
+    asked = getattr(run, "built_asked", None)
+    if asked is not None and (asked["facts"] or not facts):
+        if asked["abandoned"]:
+            raise hooks.Abandon
+        return asked["kept"]
+    asked = run.built_asked = {"facts": facts, "kept": None, "abandoned": False}
     ag = run.st.agent(run.key)
     kept = ag.get("built") if isinstance(ag.get("built"), dict) else {}
-    answer = run.gate.call({"op": "built", "agent": run.agent_id,
-                            "since": kept.get("last_change") if "facts" in kept else None})
+    request = {"op": "built", "agent": run.agent_id}
+    if facts:
+        request["since"] = kept.get("last_change") if "facts" in kept else None
+    else:
+        request["facts"] = False
+    try:
+        answer = run.gate.call(request)
+    except hooks.Abandon:
+        asked["abandoned"] = True
+        raise
     if answer is None:
         return None
     if not answer.get("ok"):
@@ -539,6 +578,7 @@ def _ask(run) -> dict | None:
     elif isinstance(answer.get("facts"), dict):
         kept.update(last_change=answer.get("last_change"), facts=answer["facts"])
     ag["built"] = kept
+    asked["kept"] = kept
     return kept
 
 
@@ -561,8 +601,8 @@ def hear(run, view, used: int, limit: int, stopped: bool = False) -> str | None:
         told.extend(keys)
         del told[:-BUILT_KEEP]
         return text
-    except hooks.Abandon:
-        raise
+    except hooks.Abandon:  # a lost answer costs the hook nothing else: nothing is added or marked told
+        return None
     except Exception as e:  # a failing read never stops the helper's call
         print(f"hooks: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
         return None
@@ -593,9 +633,23 @@ def _patch_added(run) -> list[str]:
     return [r for r in (_relative(run, p) for p in found if p) if r]
 
 
+def _prefix(run) -> str | None:
+    """The folder's path below its git repo's top (`app/`, or empty at the top), or None on a failure."""
+    try:
+        done = subprocess.run(["git", "--no-optional-locks", "-C", str(run.folder), "rev-parse", "--show-prefix"],
+                              capture_output=True, text=True, timeout=GIT_WAIT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
 def _untracked(run, rels: list[str]) -> list[str]:
-    """Of these files, the ones git shows untracked (`??`): asked only for these paths."""
+    """Of these files, the ones git shows untracked (`??`): asked only for these paths. Git's porcelain
+    paths start at the repo's top, so a folder below it has its prefix taken off."""
     if not rels:
+        return []
+    prefix = _prefix(run)
+    if prefix is None:
         return []
     try:
         out = subprocess.run(["git", "--no-optional-locks", "-C", str(run.folder), "status", "--porcelain=v1", "-z",
@@ -603,7 +657,8 @@ def _untracked(run, rels: list[str]) -> list[str]:
                              capture_output=True, timeout=GIT_WAIT).stdout.decode("utf-8", "surrogateescape")
     except (OSError, subprocess.SubprocessError):
         return []
-    return [e[3:] for e in out.split("\0") if e.startswith("?? ") and e[3:] in rels]
+    found = [e[3:] for e in out.split("\0") if e.startswith("?? ") and e[3:].startswith(prefix)]
+    return [e[len(prefix):] for e in found if e[len(prefix):] in rels]
 
 
 def _created(run, rels: list[str]) -> list[str]:
@@ -634,7 +689,8 @@ def _added_to(run, rel: str, kept: dict) -> list[str]:
     """The dependencies this call added to the manifest `rel` (read as it is now), and the names the
     session sees there now are kept for the next look."""
     try:
-        text = (run.folder / rel).read_text(encoding="utf-8", errors="replace")
+        with open(run.folder / rel, encoding="utf-8", errors="replace") as f:
+            text = f.read(TEXT_MAX + 1)  # never the whole file first
     except OSError:
         return []
     if len(text) > TEXT_MAX:
@@ -658,35 +714,60 @@ def _added_to(run, rel: str, kept: dict) -> list[str]:
     return added_dependencies(rel, tool, tin, response, text, baseline)
 
 
+PENDING_MAX = 500  # the most marks kept waiting for one Work
+
+
 def record(run) -> None:
     """After a tool call (and after `record_files`): the files this call made get `CREATED` from the
     session's Work and each library it added to a manifest gets a Dependency and `ADDED`. Only with the
     switch on and when the last `built` answer said the copy and the slip allow it; each once per Work;
-    a gatekeeper that is down is noted as the files are. Never raises, except `Abandon`."""
+    a gatekeeper that is down is noted as the files are. While the answer is not yet known (nothing has
+    answered since the session began) what is found waits in the session state under the Work, and is
+    recorded at the first step where the answer is known true, or dropped when it is known false. A lost
+    answer adds nothing and never raises."""
     try:
         if not switched_on():
             return
         work = run.st.data.get("work")
-        rels = run.changed_paths() if work else []
-        if not rels:
+        if not work:
             return
-        _ask(run)  # learns whether this copy and slip allow it; the flag is kept for a gatekeeper that is down
+        rels = run.changed_paths()
+        waiting = run.st.data.setdefault("built_pending", {})
+        pending = waiting.get(work["id"]) or []
+        if not rels and not pending:
+            return
+        try:
+            _ask(run, facts=run.mode != "record")  # learns whether this copy and slip allow it
+        except hooks.Abandon:
+            pass  # the flag kept from earlier, if any, stands
         kept = run.st.agent(run.key).get("built")
+        flag = kept.get("record") if isinstance(kept, dict) else None
         manifests = run.st.data.setdefault("manifests", {})
-        allowed = isinstance(kept, dict) and kept.get("record") is True
-        todo = []
-        if allowed:
-            todo += [("created", rel) for rel in _created(run, rels)]
+        todo: list[str] = []
+        if flag is not False:
+            todo += [f"created:{rel}" for rel in _created(run, rels)]
         for rel in rels:
             if manifest_kind(rel):
                 found = _added_to(run, rel, manifests)
-                if allowed:
-                    todo += [("added", name) for name in found]
+                if flag is not False:
+                    todo += [f"added:{name}" for name in found]
+        if flag is None:  # not known yet: keep what was found
+            for mark in todo:
+                if mark not in pending and len(pending) < PENDING_MAX:
+                    pending.append(mark)
+            if pending:
+                waiting[work["id"]] = pending
+            return
+        if flag is False:
+            waiting.pop(work["id"], None)
+            return
         done = run.st.data.setdefault("built_done", {}).setdefault(work["id"], [])
-        for what, value in todo:
-            mark = f"{what}:{value}"
+        marks = list(dict.fromkeys(pending + todo))
+        waiting[work["id"]] = marks  # kept until all are taken in, should the answer be lost part way
+        for mark in marks:
             if mark in done:
                 continue
+            what, value = mark.split(":", 1)
             if what == "created":
                 link = hooks.add_link(run.gate, "CREATED", work["id"], hooks.named_id(run.copy, "File", value))
             else:
@@ -694,7 +775,9 @@ def record(run) -> None:
                 link = hooks.add_link(run.gate, "ADDED", work["id"], dependency_id(value))
             if run.gate.down or hooks.settled(link):  # down: both are noted and taken in later
                 done.append(mark)
+                run.built_asked = None  # the graph changed: what `hear` reads next must show it
+        waiting.pop(work["id"], None)
     except hooks.Abandon:
-        raise
+        return
     except Exception as e:  # a failing record never stops the helper's call
         print(f"hooks: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
