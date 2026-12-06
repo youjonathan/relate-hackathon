@@ -194,6 +194,13 @@ def test_the_graph_panel_says_the_line_once_and_nothing_is_late():
     assert gl.gos(out["tb"]) == ["#/new"]   # no "not heard for" pill in the top bar
 
 
+def test_the_graph_label_says_cannot_hear_and_a_helper_with_hooks_still_says_not_heard_yet():
+    out = run_app({"answers": graph_answers("opencode"), "meta": META})
+    assert out["renders"][-1]["view"]["helpers"][gl.ODD_HELPER]["line"] == "Cannot hear"
+    out = run_app({"answers": graph_answers("claude-code"), "meta": META})
+    assert out["renders"][-1]["view"]["helpers"][gl.ODD_HELPER]["line"] == "Not heard yet"
+
+
 def test_the_graph_panel_is_unchanged_for_a_helper_with_hooks():
     out = run_app({"answers": graph_answers("claude-code"), "meta": META})
     t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", out["els"]["props"]))

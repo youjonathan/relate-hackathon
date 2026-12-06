@@ -215,7 +215,7 @@
       } else {
         kind = 'soon'; line = 'Not heard yet'; wait = elapsed;
       }
-      views[p.helper] = kind === 'nohooks' ? { kind: 'soon', line: line } : { kind: kind, line: line };   // the Graph draws it as one that has not heard
+      views[p.helper] = kind === 'nohooks' ? { kind: 'soon', line: 'Cannot hear' } : { kind: kind, line: line };   // the Graph draws it as one that has not heard
       rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line, tool: toolOf(p.helper) });
     });
     return { views: views, rows: rows, elapsed: elapsed, lateAfterS: LATE_AFTER_S };
