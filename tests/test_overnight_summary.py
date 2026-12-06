@@ -752,6 +752,7 @@ def test_with_no_saved_check_a_branch_that_is_not_there_is_not_called_clean(tmp_
     run, branch = git_repo_run(tmp_path, commit_on_branch=True)
     record = layout.read_json(run.helper(1).record)
     record["branch"] = f"overnight/{RUN_ID}/no-such-branch"
+    record["wip_commit"] = "abc1234"  # so the work counts as committed
     layout.write_json(run.helper(1).record, record)
     take = summary.build(run)["helpers"][0]["take_it"]
     assert "look at it before you merge it" in take and "git merge" not in take
