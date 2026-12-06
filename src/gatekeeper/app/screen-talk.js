@@ -35,6 +35,9 @@
     503: 'Talk is not connected: this page has no Anthropic key, or no person set.'
   };
 
+  var CHANGED_A = 'This rested on “';        // stand-ins: the words for an answer whose line has changed
+  var CHANGED_B = '”, which has changed. Now: “';
+  var GONE_B = '”, which is no longer in the plan.';
   var HAND_WAIT = 'Handing it over…';
   var HAND_FAIL = 'The part could not be handed over.';
 
@@ -185,6 +188,14 @@
     }
     return h;
   }
+  function changedHtml(t) {   // one quiet line for each line the answer rested on that has changed since
+    if (!Array.isArray(t.changed)) return '';
+    return t.changed.map(function (c) {
+      if (!c || typeof c.was !== 'string') return '';
+      var now = typeof c.now === 'string' ? c.now : '';
+      return '<div class="tk-changed t3">' + CHANGED_A + esc(c.was) + (now ? CHANGED_B + esc(now) + '”.' : GONE_B) + '</div>';
+    }).join('');
+  }
   function answerHtml(t) {
     if (t.status === 'writing') return '<div class="tk-wait t2">Reading the plan…</div>';
     if (t.status === 'failed') return '<div class="tk-fail">' + esc(t.reason || 'No answer could be written.') + '</div>';
@@ -195,7 +206,7 @@
     } else {
       h = '<div class="tk-ans t3">The plan does not say.</div>';
     }
-    h += draftHtml(t) + handoutHtml(t) + messageHtml(t) + whoseHtml(t);
+    h += changedHtml(t) + draftHtml(t) + handoutHtml(t) + messageHtml(t) + whoseHtml(t);
     if (t.offers_held_back === true) h += '<div class="note tk-held">' + HELD_BACK + '</div>';
     if (t.shared === false) {
       h += '<div class="note tk-keep">Kept on this laptop only' + (t.shared_reason ? ': ' + esc(t.shared_reason) : '.') + '</div>';

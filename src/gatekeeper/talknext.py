@@ -481,6 +481,30 @@ def build_events(changes: list, questions: list, helpers: list, handouts: dict, 
     return out
 
 
+STALE_NEWS = "An answer to {who}'s question “{asked}” rested on a line that has changed."
+STALE_ASKED_MAX = 60
+
+
+def stale_events(data, person: str | None, changes: list) -> list[dict]:
+    """One event for each ready talk turn for `person` (named in its `for`, or for everyone) whose answer rested on
+    a line that has changed (`talk.changed_since`), dated by the newest version, which is the change that changed
+    it. Reads only."""
+    from . import talk, talkrecords
+    now = [v["at"] for v in changes if v.get("current") and v.get("at")]
+    turns = [t for t in talkrecords.read_turns(data)[0]
+             if t.get("rests_on") and (not t.get("for") or person in t["for"])]
+    if not now or not turns:
+        return []
+    facts_now = talk.facts(data, [], talk.handout_context(data))
+    out = []
+    for t in turns:
+        if talk.changed_since(t, facts_now):
+            who = _who(t.get("asked_by")) or "Someone"
+            out.append({"id": f"stale:{t['id']}", "kind": "TalkTurn", "item": t["id"], "at": max(now), "parts": [],
+                        "line": STALE_NEWS.format(who=who, asked=_fit(t.get("asked") or "", STALE_ASKED_MAX))})
+    return out
+
+
 def news(data, person: str | None, looked_at: str, project=None) -> dict:
     """`{"lines": [{"id", "kind", "item", "line", "at", "check"}], "total": n}`: the events since `looked_at` (all of
     them when it is empty), oldest first, the newest `news_lines_max` of them, each with the demo check of the parts
@@ -497,9 +521,12 @@ def news(data, person: str | None, looked_at: str, project=None) -> dict:
         messages = talkrecords.messages_sent(data)
         ids = _sorted_unique(held)
         names = {r["id"]: r["title"] for r in data._read(lambda: data._rows(PART_NAMES, {"ids": ids}))} if ids else {}
+        stale = stale_events(data, person, changes)
     except PageDataError:
         return {"lines": [], "total": 0}
-    events = [e for e in build_events(changes, questions, helpers, held, messages, names) if e["at"] > (looked_at or "")]
+    events = build_events(changes, questions, helpers, held, messages, names) + stale
+    events.sort(key=lambda e: (e["at"], e["id"]))
+    events = [e for e in events if e["at"] > (looked_at or "")]
     kept = events[-SECTION["news_lines_max"]:]
     by_part = demo_steps_by_part(data, project) if any(e["parts"] for e in kept) else {}
     return {"lines": [{"id": e["id"], "kind": e["kind"], "item": e["item"], "line": e["line"], "at": e["at"],

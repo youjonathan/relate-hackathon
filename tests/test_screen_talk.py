@@ -628,3 +628,26 @@ def test_a_turn_that_held_its_offers_back_says_why_once_and_has_no_button():
 def test_a_turn_that_held_nothing_back_or_an_older_server_shows_no_such_line():
     assert HELD not in text(go(talk(turn(offers_held_back=False)))["screen"])
     assert HELD not in text(go(talk(turn()))["screen"])
+
+
+CHANGED_LINE = "This rested on “Part in the plan now: Calendar. Weeks.”, which has changed. Now: “Part in the plan now: Calendar. Months.”."
+GONE_LINE = "This rested on “Part in the plan now: Calendar. Weeks.”, which is no longer in the plan."
+
+
+def test_a_turn_whose_line_changed_or_went_shows_one_quiet_line_for_each_in_fixed_words():
+    both = [{"was": "Part in the plan now: Calendar. Weeks.", "now": "Part in the plan now: Calendar. Months."},
+            {"was": "Part in the plan now: Calendar. Weeks.", "now": ""}]
+    s = text(go(talk(turn(changed=both)))["screen"])
+    assert s.count(CHANGED_LINE) == 1 and s.count(GONE_LINE) == 1
+    assert "which has changed. Now: “Part in the plan now: Calendar. Months.”" in s
+
+
+def test_a_turn_with_nothing_changed_or_from_an_older_server_shows_no_such_line():
+    assert "which has changed" not in text(go(talk(turn(changed=[])))["screen"])
+    assert "which has changed" not in text(go(talk(turn()))["screen"])
+    assert "no longer in the plan" not in text(go(talk(turn(changed=None)))["screen"])
+
+
+def test_the_changed_lines_are_set_as_text():
+    bad = go(talk(turn(changed=[{"was": "<b>x</b>", "now": "<i>y</i>"}])))["screen"]
+    assert "<b>x" not in bad and "<i>y" not in bad and "&lt;b&gt;x" in bad
