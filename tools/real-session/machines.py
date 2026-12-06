@@ -238,7 +238,10 @@ class SshMachine(Machine):
         if replace:
             parts.append("exec")
         if env:   # a value of None removes the name there (`env -u`)
-            parts.append("env " + " ".join(f"-u {k}" if v is None else f"{k}={shlex.quote(str(v))}" for k, v in env.items()))
+            # every `-u NAME` first: env reads options only before the first NAME=value, so after one `-u` is taken for the program
+            removed = [f"-u {k}" for k, v in env.items() if v is None]
+            given = [f"{k}={shlex.quote(str(v))}" for k, v in env.items() if v is not None]
+            parts.append("env " + " ".join([*removed, *given]))
         parts.append(shlex.join(str(a) for a in argv))
         return " ".join(parts)
 

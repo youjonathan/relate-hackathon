@@ -981,3 +981,13 @@ def test_the_preflight_passes_and_prints_the_zone_when_they_agree(tmp_path, monk
     out = capsys.readouterr().out
     assert "time zone: both machines are on P" in out and "(America/Los_Angeles)" in out
     assert r.other.tz == "America/Los_Angeles"
+
+
+def test_removed_names_come_before_the_given_ones_in_an_ssh_command_line(tmp_path):
+    """`env TZ=x -u NAME prog` runs a program called `-u` (env reads options only before the first NAME=value); the zone
+    the runner adds to every ssh command made every removal of another way in fail there ("env: '-u': No such file")."""
+    m = machines.SshMachine("other", "me@h", tmp_path / "base", tz="America/Los_Angeles")
+    line = m.command(["sh", "-c", "echo [$TZ][$ANTHROPIC_API_KEY]"], env=m.zoned({"ANTHROPIC_API_KEY": None, "A": "1"}))
+    assert line.index("-u ANTHROPIC_API_KEY") < line.index("TZ=America/Los_Angeles") < line.index("A=1")
+    out = subprocess.run(["sh", "-c", line], capture_output=True, text=True, env={**os.environ, "ANTHROPIC_API_KEY": "x"})
+    assert out.returncode == 0 and out.stdout.strip() == "[America/Los_Angeles][]", out.stderr
