@@ -388,6 +388,9 @@ def main():
                 page.screenshot(path=str(out / png))
                 hj = api("/api/helpers")[1]
                 say("note: /api/helpers (%s): %s" % (tag, json.dumps(hj)[:1800]))
+                newest_id = api("/api/changes")[1]["changes"][0]["id"]
+                cj = api("/api/changes/" + newest_id)[1]
+                say("note: /api/changes/<newest> helpers (%s): coverage=%s opening=%s helpers=%s" % (tag, json.dumps(cj.get("coverage"))[:200], json.dumps(cj.get("opening"))[:300], json.dumps(cj.get("helpers"))[:1500]))
                 say("note: AI helpers screen (%s, after %.0f s more than the first look): %s" % (tag, time.time() - t0, txt[txt.find("AI helpers Mine"):][:900]))
                 return txt, hj
             before_txt, before_hj = helpers_screen("before the helpers step", "helpers-before-step.png")
