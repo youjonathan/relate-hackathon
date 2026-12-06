@@ -65,7 +65,10 @@ class Live:
         text = r.read().decode("utf-8")
         c.close()
         assert "Traceback" not in text
-        return r.status, json.loads(text), text
+        try:
+            return r.status, json.loads(text), text
+        except ValueError:
+            return r.status, text, text
 
     def get(self, path):
         return self.request("GET", path)[:2]
@@ -324,31 +327,46 @@ def test_a_question_on_one_copy_shows_on_the_other_with_no_draft(world, ups, sta
     a, b = Live(world.laptop, "maya"), Live(world.cloud, "priya")
     try:
         assert a.get("/api/talk")[1]["can_share"] is True and a.get("/api/talk")[1]["why_not_shared"] == ""
-        turn = a.ask(WHO)
-        assert turn["status"] == "ready" and turn["answered"] is True and turn["shared"] is True and turn["shared_reason"] == ""
+        turn = a.ask("What will the weather be on Sunday?")
+        assert turn["status"] == "ready" and turn["answered"] is False, turn
+        assert turn["shared"] is True and turn["shared_reason"] == "", turn["shared_reason"]
+        # this copy's plan has no line that names the part, so the stand-in is told what to answer
+        data = PageData(world.laptop)
+        try:
+            state = talk.state_for(data)
+        finally:
+            data.close()
+        gone = next(p for p in state["parts"] if p["name"] == "Shift tables")
+        standin.reply = {"answered": True, "sentences": [{"text": "Shift tables would be dropped.", "facts": ["f1"]}],
+                         "wants_change": True,
+                         "change": {"fits": True, "why_not": "", "sentence": "Drop Shift tables.", "reason": "A person asked.",
+                                    "product": state["product"] or "A product.", "new_parts": [],
+                                    "parts": [{"part": p["id"], "keep": p["id"] != gone["id"],
+                                               "drop_reason": "" if p["id"] != gone["id"] else "A person asked.", "quote": ""}
+                                              for p in state["parts"] if p["under"] is None]}}
         dropped = a.ask("Drop Shift tables")
-        assert dropped["status"] == "ready" and dropped["draft"]["status"] == "ready" and dropped["shared"] is True
+        assert dropped["status"] == "ready" and dropped["answered"] is True, dropped
+        assert dropped["draft"]["status"] == "ready" and dropped["shared"] is True, dropped["shared_reason"]
         assert a.get(f"/api/suggestions/{dropped['draft']['id']}")[1]["kind"] == "talk"
         # the drafted change is not a change: only turns were added to the graph
         assert [r["id"] for r in graph_rows(world.laptop, "MATCH (v:Version) RETURN v.id AS id")] == ["version-laptop-v1"]
         mine = a.get("/api/talk")[1]
         assert [t["id"] for t in mine["turns"]] == [turn["id"], dropped["id"]] and all(t["shared"] for t in mine["turns"])
         assert mine["coverage"] == "2 talk turns read from the graph"
-        # the other copy reads both from the graph after the two `up`s sync
         def arrived():
             got = b.get("/api/talk")[1]
             return got if len(got["turns"]) == 2 else None
         theirs = wait_for(arrived, "both turns on the other copy", 60)
         assert theirs["person"] == "priya" and theirs["source"] == "key"
         seen = {t["id"]: t for t in theirs["turns"]}
-        t = seen[turn["id"]]
-        assert t["by"] == "maya" and t["mine"] is False and t["status"] == "ready" and t["asked"] == WHO
-        assert t["answered"] is True and t["sentences"] and t["rests_on"] and t["shared"] is True
-        assert [s["text"] for s in t["sentences"]] == [s["text"] for s in turn["sentences"]]
-        assert [r["line"] for r in t["rests_on"]] == [r["line"] for r in turn["rests_on"]] and all("read" not in r for r in t["rests_on"])
         d = seen[dropped["id"]]
-        assert d["drafted"] == "Drop Shift tables." and d["draft"] is None and d["mine"] is False
-        assert b.get(f"/api/talk/{turn['id']}")[1]["by"] == "maya"
+        assert d["by"] == "maya" and d["mine"] is False and d["status"] == "ready" and d["asked"] == "Drop Shift tables"
+        assert d["answered"] is True and d["shared"] is True and d["draft"] is None
+        assert d["drafted"] == "Drop Shift tables." and d["sentences"] and d["rests_on"]
+        assert [s["text"] for s in d["sentences"]] == [s["text"] for s in dropped["sentences"]]
+        assert [r["line"] for r in d["rests_on"]] == [r["line"] for r in dropped["rests_on"]] and all("read" not in r for r in d["rests_on"])
+        assert seen[turn["id"]]["answered"] is False and seen[turn["id"]]["sentences"] == []
+        assert b.get(f"/api/talk/{dropped['id']}")[1]["by"] == "maya"
         assert not (world.cloud / "talk").exists()   # nothing of it is a file on the other laptop
     finally:
         a.stop()
