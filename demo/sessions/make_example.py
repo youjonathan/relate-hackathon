@@ -186,7 +186,7 @@ MADE_UP_NOTES = [
      "dashboard (its page says one is planned).",
      f"{RAW}/entries/swapshift", "rival-swapshift-first-read.txt", "2026-11-28",
      [("CONCERNS", "calendar-view")], None),
-    ("reviewer", "maya-opencode", "11:12:00", "Reviewer: the Dashboard repeats what the spreadsheet already shows",
+    ("reviewer", "theo-codex-2", "11:12:00", "Reviewer: the Dashboard repeats what the spreadsheet already shows",
      "A reviewer's argument: the organizer already keeps shifts in an open spreadsheet, so the Dashboard adds a second "
      "place to look unless it shows something the spreadsheet cannot, such as who has not replied to a text.",
      "", "reviewer-dashboard-argument.txt", "2026-11-28",
@@ -714,6 +714,8 @@ def build(work: Path, target: Path) -> Path:
                     run({"action": "add_link", "link": "NEEDS", "from_id": _cid("reminders"),
                          "to_id": _cid("google-sign-in")})
                 for aid, *_ in mine:
+                    if aid == "maya-opencode":  # OpenCode has no hooks here, so it never hears a version
+                        continue
                     heard = run({"action": "add_item", "kind": "Heard", "fields": {},
                                  "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v1"})
                     run({"action": "add_link", "link": "OF", "from_id": heard, "to_id": v1})
@@ -740,7 +742,7 @@ def build(work: Path, target: Path) -> Path:
             s.at("11:02:07")
             for copy in COPIES:
                 for aid, *_ in ex.AGENTS:
-                    if OWNER_OF_AGENT[aid] == copy and aid != "theo-codex-1":
+                    if OWNER_OF_AGENT[aid] == copy and aid not in ("theo-codex-1", "maya-opencode"):  # OpenCode has no hooks here
                         heard = s.do(copy, {"action": "add_item", "kind": "Heard", "fields": {},
                                             "item_id": f"heard-{copy}-{aid.split('-', 1)[1].replace('-', '')}v2"})
                         s.do(copy, {"action": "add_link", "link": "OF", "from_id": heard, "to_id": v2})

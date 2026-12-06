@@ -174,6 +174,27 @@
   var WORD_OF = { stop: 'Stopped', warned: 'Warned', go: 'Carried on' };
   var LINE_OF = { stop: 'Stopped after ', warned: 'Warned after ', go: 'Carried on after ' };
 
+  // The programs the kit has hooks for. OpenCode joins this list when its listener is installed by the kit.
+  var HOOKED_PROGRAMS = ['claude-code', 'codex'];
+  // An Agent with a program that is not in the list has no hooks; an Agent with no program keeps the usual waiting.
+  function noHooks(tool) { return tool != null && tool !== '' && HOOKED_PROGRAMS.indexOf(tool) < 0; }
+  function appName() { return displayName() || 'This app'; }
+  function noHooksLine(tool) { return appName() + ' has no hooks for ' + programName(tool) + ', so it cannot hear.'; }
+  function noHooksLead(tools) {   // "1 cannot hear: All-Nighter has no hooks for OpenCode." for the programs of the helpers with no hooks
+    if (!tools.length) return '';
+    var seen = [];
+    tools.forEach(function (t) { var n = programName(t); if (seen.indexOf(n) < 0) seen.push(n); });
+    var list = seen.length === 1 ? seen[0] : seen.slice(0, -1).join(', ') + ' or ' + seen[seen.length - 1];
+    return tools.length + ' cannot hear: ' + appName() + ' has no hooks for ' + list + '.';
+  }
+  function noHooksPill() { return '<span class="pill soon"><span class="dot hollow"></span>Cannot hear</span>'; }
+
+  function toolOf(id) {
+    var list = helperList();
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i].tool;
+    return null;
+  }
+
   function worked(ver, graph, now) {
     var verAt = ms(ver.at);
     var elapsed = (now != null && verAt != null) ? Math.max(0, (now - verAt) / 1000) : null;
@@ -186,13 +207,15 @@
         var after = (heardAt != null && verAt != null) ? Math.max(0, (heardAt - verAt) / 1000) : null;
         line = after == null ? WORD_OF[kind] : LINE_OF[kind] + dur(after);
         wait = after;
+      } else if (noHooks(toolOf(p.helper))) {
+        kind = 'nohooks'; line = 'Not heard yet'; wait = elapsed;   // waiting will not help: never late
       } else if (elapsed != null && elapsed >= LATE_AFTER_S) {
         kind = 'late'; line = 'Not heard for ' + dur(elapsed); wait = elapsed;
       } else {
         kind = 'soon'; line = 'Not heard yet'; wait = elapsed;
       }
-      views[p.helper] = { kind: kind, line: line };
-      rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line });
+      views[p.helper] = kind === 'nohooks' ? { kind: 'soon', line: line } : { kind: kind, line: line };   // the Graph draws it as one that has not heard
+      rows.push({ helper: p.helper, path: p, kind: kind, wait: wait, line: line, tool: toolOf(p.helper) });
     });
     return { views: views, rows: rows, elapsed: elapsed, lateAfterS: LATE_AFTER_S };
   }
@@ -830,6 +853,7 @@
     overturns: overturns,
     screen: screen, screenDef: screenDef, watch: watch, get: get, post: post, signDraft: signDraft, signWords: signWords, inDesktop: inDesktop, BROWSER_GITHUB: BROWSER_GITHUB, go: go, redraw: redraw, switchOn: switchOn, judgeCards: judgeCards, keepJudgeFocus: keepJudgeFocus,
     util: {
+      noHooks: noHooks, noHooksLine: noHooksLine, noHooksLead: noHooksLead, noHooksPill: noHooksPill,
       esc: esc, ico: ico, ICON: ICON, setHtml: setHtml, clockTime: clockTime, dur: dur, plural: plural,
       cutShort: cutShort, first: first, personName: personName, programName: programName, isMine: isMine,
       ownerOf: ownerOf, helperLetter: helperLetter, avatar: avatar, pill: pill, versionNumber: versionNumber,

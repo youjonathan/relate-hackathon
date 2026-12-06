@@ -30,7 +30,8 @@
     for (var i = 0; i < rows.length; i++) if (rows[i].helper === h.id) return rows[i];
     return null;
   }
-  function notHeard(row) { return !!row && (row.kind === 'soon' || row.kind === 'late'); }
+  function notHeard(row) { return !!row && (row.kind === 'soon' || row.kind === 'late' || row.kind === 'nohooks'); }
+  function noHooksRow(row) { return !!row && row.kind === 'nohooks'; }   // a helper whose program has no hooks: it never hears, so it never waits
 
   function sortedOf(ctx, h) {   // the helper's entry in the sorting of the drawn version
     if (!sort || !ctx.ver || sort.id !== ctx.ver.id || !sort.json) return null;
@@ -74,6 +75,7 @@
   // The pill of the current version: Stopped, Warned, Carried on, or "Not heard yet" (dashed grey for the
   // first 30 seconds, dashed amber once the frame calls the helper late).
   function pillOf(row) {
+    if (row.kind === 'nohooks') return U.noHooksPill();
     if (row.kind === 'soon') return '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
     return row.kind === 'late' ? U.pill('attn', 'Not heard yet') : U.pill(row.kind, WORD_OF[row.kind]);
   }
@@ -106,7 +108,8 @@
       var gone = sort.json.dropped.map(function (d) { return d.title; }).filter(Boolean);
       sub += gone.length ? ' dropped ' + listOf(gone) + '.' : ' drops no part.';
     } else sub += '.';
-    if (rows.length) sub += ' ' + (heard === rows.length ? 'Every AI helper has heard it.' : heard + ' of ' + rows.length + ' AI helpers have heard it.');
+    var bare = U.noHooksLead(rows.filter(noHooksRow).map(function (r) { return r.tool; }));
+    if (rows.length) sub += ' ' + (heard === rows.length ? 'Every AI helper has heard it.' : heard + ' of ' + rows.length + ' AI helpers have heard it.') + (bare ? ' ' + bare : '');
     return '<div class="hp-lead"><div class="hp-q">' + (ver.sentence ? '“' + esc(ver.sentence) + '”' : '') + '</div><div class="hp-sub">' + esc(sub) + '</div></div>';
   }
 
@@ -140,12 +143,12 @@
 
   function rowHtml(ctx, h, selectedId, built) {
     var row = rowOf(ctx, h), s = sortedOf(ctx, h), line = openingOf(ctx, h), said = saidOf(ctx, h);
-    var late = notHeard(row);
+    var bare = noHooksRow(row), late = notHeard(row) && !bare;
     if (line === null) {   // heard, and the log shows a change since: no quote (a row the frame still calls not heard has none to show)
       var at = heardAtOf(ctx, h, row, s);
       line = !late && at && ms(at) != null ? 'Heard at ' + clockTime(at) + '.' : '';
     }
-    var told = late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
+    var told = bare ? U.noHooksLine(row.tool) : late ? (line ? 'Waiting for its next step. It will hear: “' + line + '”' : 'Waiting for its next step.') : line;
     return '<div class="tr h6 hp-row' + (h.id === selectedId ? ' sel' : '') + '" data-go="#/helpers/' +
       encodeURIComponent(h.id) + '"><span class="nm">' + U.avatar(U.helperLetter(h)) +
       '<span class="hp-name" title="' + esc(h.name) + '">' + esc(h.name) + '</span>' +
@@ -180,7 +183,7 @@
 
   // ---- the side panel ----
   function secsHtml(row, ticks) {   // the panel's seconds: a ticking one for a helper that has not heard
-    if (row.wait == null) return '';
+    if (row.wait == null || noHooksRow(row)) return '';
     if (!notHeard(row)) return '<span class="secs">' + esc(dur(row.wait)) + '</span>';
     ticks.push(['hp-pwait', dur(row.wait)]);
     return '<span class="secs" id="hp-pwait"></span>';
@@ -199,8 +202,10 @@
     if (task) out += '<div class="pr"><span class="k">Task</span><span class="v">' + esc(task) + '</span></div>';
     out += '<div class="pr"><span class="k">Last change</span><span class="v">' +
       (row ? pillOf(row) + secsHtml(row, ticks) : '<span class="t3">—</span>') + '</span></div>';
-    var wait = notHeard(row);
-    if (wait) {
+    var bare = noHooksRow(row), wait = notHeard(row);
+    if (bare) {
+      out += '<div class="s12 t2 hp-text" style="margin-top:12px">' + esc(U.noHooksLine(row.tool)) + '</div>';
+    } else if (wait) {
       var text = '';
       if (h.last_seen) text += 'No step since ' + clockTime(h.last_seen) + '. ';
       text += 'It has either stopped or is in the middle of work it started before the change. ' +
@@ -210,7 +215,7 @@
     }
     if (ver) {
       out += '<div class="acts" style="margin-top:12px">';
-      if (wait) out += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(name || 'its owner') + '</span>';
+      if (wait && !bare) out += '<span class="btn sm inert">' + ico(ICON.copy) + 'Copy a message for ' + esc(name || 'its owner') + '</span>';
       out += '<span class="btn sm ghost" data-go="#/change/' + encodeURIComponent(ver.id) + '">Open the change</span></div>';
     }
     if (ver && row) {

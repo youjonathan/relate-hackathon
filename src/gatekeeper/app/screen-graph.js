@@ -139,9 +139,11 @@
     if (row.kind === 'late') {
       pill = U.pill('attn', 'Not heard yet');
       secs = '<span class="secs">' + dur(row.wait) + '</span>';
+    } else if (row.kind === 'nohooks') {
+      pill = U.noHooksPill();
     } else if (row.kind === 'soon') {
       pill = '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
-      if (row.wait != null) secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
+      if (row.wait != null && row.kind === 'soon') secs = '<span class="secs">waiting ' + dur(row.wait) + '</span>';
     } else {
       pill = U.pill(row.kind, WORD_OF[row.kind]);
       if (row.wait != null) secs = '<span class="secs">' + dur(row.wait) + '</span>';
@@ -158,7 +160,10 @@
     h += '<div class="gapv"></div>';
     h += '<div class="hd">Why this change reaches it<span class="n"></span></div>';
     h += chainHtml(ctx, ver, row, graph);
-    var notHeard = row.kind === 'late' || row.kind === 'soon';
+    var bare = row.kind === 'nohooks', notHeard = row.kind === 'late' || row.kind === 'soon';
+    if (bare) {
+      h += '<div class="gapv"></div><div class="s12 t2" style="margin-top:4px">' + esc(U.noHooksLine(row.tool)) + '</div>';
+    }
     if (notHeard) {
       h += '<div class="gapv"></div>';
       var text = '';

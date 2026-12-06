@@ -105,6 +105,8 @@ def example_actions() -> list[dict]:
                 a.append(_item("File", _file_id(path), path=path))
             a.append(_link("CHANGED", wid, _file_id(path)))
     for aid, *_ in AGENTS:
+        if aid == "maya-opencode":  # OpenCode has no hooks here, so it never hears a version
+            continue
         a.append(_item("Heard", f"heard-{aid}-1"))
         a.append(_link("OF", f"heard-{aid}-1", VERSION_1))
         a.append(_link("HEARD", aid, f"heard-{aid}-1"))

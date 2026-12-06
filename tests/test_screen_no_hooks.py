@@ -1,0 +1,200 @@
+"""A helper whose program has no hooks (the saved example's maya-opencode) never hears: its row says so
+instead of waiting (docs/app-screens.md). A Claude Code or Codex helper that has not heard is unchanged."""
+import copy
+import re
+
+import pytest
+
+import test_screen_change as ch
+import test_screen_graph_links as gl
+import test_screen_helpers as hp
+import test_screen_product as pr
+from test_pageserver import run_app
+
+LINE = "All-Nighter has no hooks for OpenCode, so it cannot hear."
+LEAD = "4 of 5 AI helpers have heard it. 1 cannot hear: All-Nighter has no hooks for OpenCode."
+META = {"display-name": "All-Nighter"}   # the name the page server writes into the page
+
+
+# ---- the AI helpers screen ----
+
+def helpers_spec(monkeypatch, tool="opencode", now=hp.NOW, everyone_but=True, tool_less=False):
+    """The saved example as the app has it: maya-opencode never heard (no Heard record); theo-codex-1 heard, so the
+    only one not heard is the no-hooks one."""
+    monkeypatch.setitem(hp.ANSWERS, "agent-maya-opencode", (None, None))
+    monkeypatch.setitem(hp.ANSWERS, "agent-theo-codex1", ("stop", 360))
+    list_ = copy.deepcopy(hp.HELPERS)
+    for h in list_:
+        if h["id"] == "agent-maya-opencode":
+            h["tool"] = None if tool_less else tool
+            h["heard"] = [{"version": hp.VER, "heard": False, "at": None}]
+    return dict(hp.spec(helpers=list_, now=now), meta=META)
+
+
+def maya_row(out):
+    return [r for r in hp.rows(out["screen"]) if "maya-opencode" in r["text"]][0]["text"]
+
+
+def test_the_opencode_row_shows_grey_not_heard_yet_and_the_no_hooks_line(monkeypatch):
+    out = hp.go(helpers_spec(monkeypatch))
+    t = re.sub(r"\s+", " ", maya_row(out))
+    assert "OpenCode Reminders Cannot hear " + LINE in t
+    assert 'class="pill soon"' in out["screen"] and "pill attn" not in out["screen"]
+    assert "yet" not in LINE and "Not heard yet" not in re.sub(r"\s+", " ", maya_row(out))
+    assert "Waiting for its next step" not in out["screen"] and "It will hear" not in out["screen"]
+
+
+def test_it_never_turns_amber_however_long_it_waits(monkeypatch):
+    out = hp.go(helpers_spec(monkeypatch, now="2026-11-28T13:02:00Z"))   # two hours after the signing
+    assert 'class="pill attn"' not in out["screen"] and "pill attn" not in out["screen"]
+    assert LINE in out["screen"] and "Waiting for its next step" not in out["screen"]
+    assert 'class="hpanel"' not in out["screen"]   # nothing is late, so no panel opens by itself
+
+
+def test_the_lead_line_counts_it_and_says_why(monkeypatch):
+    out = hp.go(helpers_spec(monkeypatch))
+    assert LEAD in hp.text(out["screen"])
+
+
+def test_two_with_no_hooks_read_two_have(monkeypatch):
+    s = helpers_spec(monkeypatch)
+    for h in s["answers"]["/api/helpers"]["helpers"]:
+        if h["id"] == "agent-theo-codex2":
+            h["tool"] = "opencode"
+    monkeypatch.setitem(hp.ANSWERS, "agent-theo-codex2", (None, None))
+    s = dict(hp.spec(helpers=s["answers"]["/api/helpers"]["helpers"]), meta=META)
+    assert "3 of 5 AI helpers have heard it. 2 cannot hear: All-Nighter has no hooks for OpenCode." in hp.text(hp.go(s)["screen"])
+
+
+def test_two_programs_read_one_or_the_other(monkeypatch):
+    s = helpers_spec(monkeypatch)
+    for h in s["answers"]["/api/helpers"]["helpers"]:
+        if h["id"] == "agent-theo-codex2":
+            h["tool"] = "aider"
+    monkeypatch.setitem(hp.ANSWERS, "agent-theo-codex2", (None, None))
+    s = dict(hp.spec(helpers=s["answers"]["/api/helpers"]["helpers"]), meta=META)
+    assert "2 cannot hear: All-Nighter has no hooks for aider or OpenCode." in hp.text(hp.go(s)["screen"])
+
+
+def test_every_helper_heard_keeps_its_line_and_has_no_second_sentence():
+    out = hp.run(everyone_heard=True)
+    assert "Every AI helper has heard it." in hp.text(out["screen"]) and "no hooks" not in out["screen"]
+
+
+def test_the_not_heard_chip_still_lists_it(monkeypatch):
+    f = hp.CHIPS
+    import pathlib, tempfile
+    p = pathlib.Path(tempfile.mkdtemp()) / "chips.js"
+    p.write_text(f, encoding="utf-8")
+    out = hp.go(dict(helpers_spec(monkeypatch), steps=[{"fire": 7002}]), p)
+    assert hp.names(out["steps"][0]["screen"]) == ["maya-opencode"]
+
+
+def test_its_panel_says_the_line_once_with_no_wait_and_no_copy_button(monkeypatch):
+    s = helpers_spec(monkeypatch)
+    s["hash"] = "#/helpers/agent-maya-opencode"
+    p = hp.panel(hp.go(s))
+    t = hp.text(p)
+    assert t.count(LINE) == 1
+    assert "Last change Cannot hear " + LINE + " Open the change" in t and "Not heard yet" not in t
+    assert "Copy a message" not in t and "It will hear" not in t and "waiting" not in t.lower()
+    assert "Open the change" in t
+
+
+@pytest.mark.parametrize("tool", ["claude-code", "codex"])
+def test_a_helper_with_hooks_that_has_not_heard_is_unchanged(monkeypatch, tool):
+    s = helpers_spec(monkeypatch, tool=tool, now="2026-11-28T11:02:20Z")   # 20 seconds after the signing
+    soon = hp.go(s)
+    t = re.sub(r"\s+", " ", maya_row(soon))
+    assert "Not heard yet Waiting for its next step. It will hear: “Maya made a change at 11:02. Your task may be affected.”" in t
+    assert 'class="pill soon"' in soon["screen"] and LINE not in soon["screen"]
+    assert "no hooks" not in hp.text(soon["screen"]) and "cannot hear" not in hp.text(soon["screen"]) and "Cannot hear" not in soon["screen"]
+    late = hp.go(helpers_spec(monkeypatch, tool=tool, now="2026-11-28T11:03:30Z"))
+    assert "pill attn" in late["screen"] and "Waiting for its next step" in late["screen"]
+
+
+def test_a_helper_with_no_program_keeps_waiting(monkeypatch):
+    out = hp.go(helpers_spec(monkeypatch, tool_less=True))
+    assert "Waiting for its next step" in out["screen"] and LINE not in out["screen"]
+
+
+# ---- the Product screen ----
+
+def product_answers(tool):
+    a = pr.answers_after(heard_theo1=True)
+    for h in a["/api/helpers"]["helpers"]:
+        if h["id"] == "agent-maya-opencode":
+            h["tool"] = tool
+            h["heard"] = [{"version": pr.V2, "heard": False, "at": None}]
+    for p in a["/api/graph?version=" + pr.V2]["paths"]:
+        if p["helper"] == "agent-maya-opencode":
+            p.update(answer=None, lit=False, heard_at=None)
+    return a
+
+
+def test_the_product_screen_shows_the_grey_pill_the_second_sentence_and_names_no_late_helper():
+    out = run_app({"defaults": False, "answers": product_answers("opencode"), "hash": "#/product", "meta": META}, pr.SCREEN)
+    t = pr.text(out["screen"])
+    assert "4 of 5 AI helpers have heard the last change. 1 cannot hear: All-Nighter has no hooks for OpenCode." in t
+    assert "Waiting for its next step" not in t and "It will hear" not in t and "pill attn" not in out["screen"]
+    assert "maya-opencode has not heard" not in t and "Copy a message" not in t
+    assert "Cannot hear" in out["screen"] and 'class="pill soon"' in out["screen"]
+
+
+def test_the_product_screen_is_unchanged_for_a_helper_with_hooks():
+    t = pr.text(run_app({"defaults": False, "answers": product_answers("codex"), "hash": "#/product", "meta": META}, pr.SCREEN)["screen"])
+    assert "4 of 5 AI helpers have heard the last change." in t and "no hooks" not in t
+
+
+# ---- the change page ----
+
+def change_spec(tool, after=48):
+    recs = copy.deepcopy(ch.RECS)
+    for r in recs:
+        if r["id"] == "agent-maya-opencode":
+            r["tool"] = tool
+    helpers = copy.deepcopy(ch.HELPERS2)
+    for h in helpers:
+        if h["id"] == "agent-maya-opencode":
+            h.update(heard=False, heard_at=None, answer=None, tool=tool)
+        if h["id"] == "agent-theo-codex1":
+            h.update(heard=True, heard_at=ch.HEARD, answer="stop")
+    return dict(ch.spec(after=after, recs=recs, answer=ch.change2(helpers=helpers)), meta=META)
+
+
+def test_the_change_page_shows_the_line_and_no_late_count_for_it():
+    out = ch.run_screen(change_spec("opencode", after=3000))
+    assert LINE in out["screen"] and "Cannot hear" in out["screen"] and "Not heard yet" not in out["screen"].replace("Not heard yet</span></span><span class=\"secs\">", "", 0)
+    assert "Waiting" not in out["screen"] and "It will hear" not in out["screen"] and "will hear at its next" not in out["screen"]
+    assert "pill attn" not in out["screen"] and "not heard for" not in ch.text(out["screen"])
+    assert "Copy a message" not in out["screen"]
+
+
+def test_the_change_page_is_unchanged_for_a_helper_with_hooks():
+    out = ch.run_screen(change_spec("codex", after=3000))
+    assert "1 not heard for" in ch.text(out["screen"]) and "pill attn" in out["screen"] and LINE not in out["screen"]
+
+
+# ---- the Graph ----
+
+def graph_answers(tool):
+    a = gl.odd_answers()
+    for h in a["/api/helpers"]["helpers"]:
+        if h["id"] == gl.ODD_HELPER:
+            h["tool"] = tool
+    return a
+
+
+def test_the_graph_panel_says_the_line_once_and_nothing_is_late():
+    out = run_app({"answers": graph_answers("opencode"), "meta": META, "steps": [{"canvas": {"helper": gl.ODD_HELPER}}]})
+    panel = out["els"]["props"]
+    t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", panel))
+    assert t.count(LINE) == 1 and "Cannot hear" in t and "yet" not in t.split("Why this change")[0]
+    assert "pill attn" not in panel and "It hears at its next step" not in t and "Copy a message" not in t
+    assert gl.gos(out["tb"]) == ["#/new"]   # no "not heard for" pill in the top bar
+
+
+def test_the_graph_panel_is_unchanged_for_a_helper_with_hooks():
+    out = run_app({"answers": graph_answers("claude-code"), "meta": META})
+    t = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", out["els"]["props"]))
+    assert "It hears at its next step" in t and LINE not in t and "Copy a message for" in t

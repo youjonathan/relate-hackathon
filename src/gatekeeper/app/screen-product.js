@@ -146,6 +146,7 @@
     var row = rows[line.helper.id];
     if (!row) return '';
     if (row.kind === 'late') return U.pill('attn', 'Not heard yet');
+    if (row.kind === 'nohooks') return U.noHooksPill();
     if (row.kind === 'soon') return '<span class="pill soon"><span class="dot hollow"></span>Not heard yet</span>';
     var kind = row.kind;
     var sorted = sort && (sort.helpers || []).filter(function (h) { return h.id === line.helper.id; })[0];
@@ -256,7 +257,9 @@
     var n = heardCount(ctx, ver, rows);
     if (!n.total) return h;
     if (n.heard === n.total) return h + '<div style="display:flex">' + U.pill('go', 'Every AI helper has heard') + '</div>';
-    h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' AI helpers have heard the last change.</div>';
+    var bare = U.noHooksLead(rows.filter(function (r) { return r.kind === 'nohooks'; }).map(function (r) { return r.tool; }));
+    h += '<div class="s12 t2 pr-pre">' + n.heard + ' of ' + n.total + ' AI helpers have heard the last change.' +
+      (bare ? ' ' + esc(bare) : '') + '</div>';
     var parts = (ctx.graph && ctx.graph.parts) || {};
     rows.filter(function (r) { return r.kind === 'late'; }).forEach(function (r) {
       var rec = helperById(ctx, r.helper);
