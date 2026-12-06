@@ -105,3 +105,7 @@
 .ev-kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ev-kind.on{border-color:var(--accent);background:var(--accentbg)}
 .ev-ptr .lk{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+/* the chat is docked and open (about 420 px): where the rules came from goes under the scoring lines */
+body.td-open .ev-row2{flex-direction:column;overflow-y:auto}
+body.td-open .ev-row2>.ev-wrap{flex:none;overflow:visible}
+body.td-open .ev-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 32px;overflow:visible}

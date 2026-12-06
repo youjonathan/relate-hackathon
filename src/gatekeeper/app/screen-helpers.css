@@ -35,3 +35,7 @@
 .hpanel>*{flex:none}
 .hp-saidtl{font-size:12px;line-height:18px;min-width:0;overflow-wrap:anywhere}
 .hp-ov{padding:2px 0 8px 0}
+/* the chat is docked and open (about 420 px): the helper's panel goes under the table */
+body.td-open .split:has(>.hpanel){flex-direction:column;overflow-y:auto}
+body.td-open .split>.hp-table{flex:none;overflow:visible}
+body.td-open .split>.hpanel{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:0 49px 24px;overflow:visible}

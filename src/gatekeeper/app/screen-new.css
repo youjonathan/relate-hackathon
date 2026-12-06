@@ -92,3 +92,8 @@
 /* a line an AI wrote that the person never changed (step 2) */
 .nw-ai{display:inline-block;margin-left:8px;font-size:11px;line-height:16px;color:var(--attn)}
 .nw-aihead{color:var(--attn)}
+/* the chat is docked and open (about 420 px): the right column (passkey, Based on) goes under the change, and "What you gave it" under the suggestion */
+body.td-open .nw-wrap .np:has(>.nw-side),body.td-open .nw-wrap .np:has(>.nw-l){flex-direction:column;overflow-y:auto}
+body.td-open .np>.nw-main,body.td-open .np>.nw-r{flex:none;overflow:visible}
+body.td-open .nw-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 24px;overflow:visible}
+body.td-open .np>.nw-l{order:2;width:auto;flex:none;border-right:0;border-top:1px solid var(--line);padding:0 49px 24px;overflow:visible}

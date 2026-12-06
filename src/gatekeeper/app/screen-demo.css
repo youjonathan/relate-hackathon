@@ -82,3 +82,7 @@
 .dm-date{width:auto;min-height:28px;padding:3px 8px;color-scheme:dark}
 .dm-foot{margin-top:12px}
 .dm-bar{margin-top:20px;gap:8px}
+/* the chat is docked and open (about 420 px): About this check goes under the steps */
+body.td-open .dm-grid{flex-direction:column;overflow-y:auto}
+body.td-open .dm-grid>.dm-wrap{flex:none;overflow:visible}
+body.td-open .dm-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 32px;overflow:visible}

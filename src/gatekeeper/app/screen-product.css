@@ -73,3 +73,9 @@
 .pr-qm{overflow-wrap:anywhere;text-wrap:pretty}
 .pr-qdone .pr-qt{color:var(--text2)}
 .pr-qnone{padding:8px 0 8px 34px;border-top:1px solid var(--line)}
+/* the chat is docked and open (about 420 px): Right now and How it got here go under In it now and Dropped */
+body.td-open .scr:has(>.pr-side){flex-direction:column;overflow-y:auto}
+body.td-open .pr-ov{flex:none;overflow:visible}
+body.td-open .pr-ov .ov-col{width:100%;max-width:760px}
+body.td-open .pr-col,body.td-open .pr-lists{flex:none}
+body.td-open .pr-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 24px;overflow:visible}
