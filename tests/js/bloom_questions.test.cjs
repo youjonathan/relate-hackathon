@@ -93,6 +93,31 @@ for (const name of Object.keys(FIX)) {
     if (name === 'graph-example.json') assert.equal(crossed.length, 0, crossed.join('; '));
   });
 
+  test(`${name}: no question line runs through another question, option or note pill (only its own two ends)`, () => {
+    const Q = Bloom.questionsLayout(laid(graph), qs, measure);
+    const pills = Q.items.filter((i) => i.type !== 'st');
+    const ends = (key) => {   // the keys of the pills a line starts and ends at
+      const [role, a, b] = key.split(':');
+      if (role === 'ask') return ['q:' + a];
+      if (role === 'opt') return ['o:' + a, 'q:' + qs.find((q) => q.options.some((o) => o.id === a)).id];
+      if (role === 'note') return ['o:' + a, `n:${a}:${b}`];
+      return ['o:' + qs.find((q) => q.id === a).pick.option];   // pick: from the picked option to a part's mark
+    };
+    const crossed = [];
+    for (const ln of Q.lines) {
+      const m = /^M([\d.\-]+) ([\d.\-]+)L([\d.\-]+) ([\d.\-]+)$/.exec(ln.d), [x1, y1, x2, y2] = m.slice(1).map(Number);
+      const own = ends(ln.key), n = Math.ceil(Math.hypot(x2 - x1, y2 - y1));
+      for (const p of pills) {
+        if (own.includes(p.key)) continue;
+        for (let i = 0; i <= n; i++) {
+          const x = x1 + (x2 - x1) * i / n, y = y1 + (y2 - y1) * i / n;
+          if (x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h) { crossed.push(`${ln.key} runs through ${p.key}`); break; }
+        }
+      }
+    }
+    if (name === 'graph-example.json') assert.equal(crossed.length, 0, crossed.join('; '));
+  });
+
   test(`${name}: a question sits near the part it is about`, () => {
     const L = laid(graph), Q = Bloom.questionsLayout(L, qs, measure);
     const part = L.marks.find((m) => m.id === qs[0].under.id), box = Q.items.find((i) => i.key === 'q:' + qs[0].id);
