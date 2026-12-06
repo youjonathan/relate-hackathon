@@ -814,7 +814,33 @@ class Night:
             if result["merged"] and worktree.is_dir():
                 removed, text = workspace.remove_worktree(self.kit, worktree)
                 log(self.run, text)
+        if not record.get("merge") and record.get("branch"):
+            self.check_unsafe(record, part, worktree)
         return record
+
+    def check_unsafe(self, record: dict, part: dict, worktree: Path) -> None:
+        """For a branch that stays unmerged: the two checks the merge runs (the hooks' own files, the stored
+        token in its history), once, saved in the record as `unsafe` ({"reason": text or None}), so the summary
+        never offers a `git merge` line for a branch that holds either. A hit also saves the card a refused
+        merge would. A branch that cannot be checked saves nothing."""
+        n = int(record["n"])
+        branch = record.get("branch")
+        folder = worktree if worktree.is_dir() else self.kit.project  # the branch is in the repository either way
+        try:
+            reason = merge.unsafe_reason(folder, branch, self.data.get("integration_branch") or "",
+                                         self.data.get("base_commit"))
+        except Exception as error:  # a check that cannot run must not stop the night
+            log(self.run, f"helper {n:02d}: its branch could not be checked for safety: {error}")
+            return
+        record["unsafe"] = {"reason": reason}
+        write_json(self.run.helper(n).record, record)
+        if reason:
+            log(self.run, f"helper {n:02d}: its branch is not safe to merge: {reason}")
+            hooks = reason.startswith(merge.HOOKS_REASON)
+            question = (f"{branch} changes {reason[len(merge.HOOKS_REASON):]}; may that stay out of the merge?" if hooks
+                        else f"{branch} holds the stored Claude token in its history; it is not merged. Who removes it?")
+            cards.save(self.run, [cards._card(part, n, question, reason, merge.NOT_A_HELPER_CALL if hooks
+                                              else prompt.PERSON_LIST[10], "refused-call", None)])
 
     def last_message(self, record: dict) -> str:
         """The text of the helper's last message ("" when it left none)."""

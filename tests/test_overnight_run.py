@@ -735,6 +735,90 @@ def test_a_failed_work_commit_gives_a_log_line_and_a_note(kitchen, monkeypatch, 
                for line in night.data["notes"])
 
 
+# ---- a branch no merge was tried on is checked for safety once, at the helper's end ----------------------------
+
+def helper_branch(kitchen, tmp_path, name, files, token_commit=None):
+    """A helper's branch off the run's start in its own folder, with `files` ({path: text}) written and, when
+    `token_commit` is given, committed by the helper itself first (a helper may commit what it likes)."""
+    data = kitchen.data()
+    branch = f"overnight/{data['id']}/{name}"
+    work = tmp_path / name
+    git(kitchen.repo, "worktree", "add", "-q", "-b", branch, str(work), data["base_commit"])
+    if token_commit:
+        (work / "leak.txt").write_text(f"key={token_commit}\n")
+        git(work, "add", "-A")
+        git(work, "commit", "-qm", "a note", "--no-gpg-sign")
+        (work / "leak.txt").write_text("clean now\n")
+    for path, text in files.items():
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        (work / path).write_text(text)
+    return branch, work
+
+
+def end_unmerged(kitchen, branch, work, n, reason="stopped"):
+    night = runner.Night(kitchen.run())
+    record = {"n": n, "part": {"id": CHOICE_MATCH, "title": "Shift tables"}, "program": "claude", "pid": None,
+              "worktree": str(work), "branch": branch, "session": f"s-{n}", "started_at": layout.utc_now()}
+    kitchen.run().helper(n).root.mkdir(parents=True, exist_ok=True)
+    return night.end_helper(record, reason)
+
+
+def take_of(kitchen, n):
+    from gatekeeper.overnight import summary
+    built = summary.build(kitchen.run())
+    return next(h for h in built["helpers"] if h["n"] == n)["take_it"]
+
+
+def test_a_stopped_helpers_branch_that_changed_the_claude_settings_gets_no_merge_line(kitchen, tmp_path):
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    branch, work = helper_branch(kitchen, tmp_path, "settings", {".claude/settings.json": "{}\n", "a.txt": "x\n"})
+    record = end_unmerged(kitchen, branch, work, 7, "stopped")
+    assert record["unsafe"] == {"reason": "it changes the hooks' own files: .claude/settings.json"}
+    take = take_of(kitchen, 7)
+    assert take.endswith("Do not merge it as it is: it changes the hooks' own files: .claude/settings.json.")
+    assert "git merge" not in take
+    assert any(c["n"] == 7 and branch in c["question"] for c in cards.load(kitchen.run()))
+    # a summary of a run made before the check was saved looks again
+    saved = json.loads(kitchen.run().helper(7).record.read_text())
+    del saved["unsafe"]
+    kitchen.run().helper(7).record.write_text(json.dumps(saved))
+    assert "Do not merge it as it is: it changes the hooks' own files: .claude/settings.json." in take_of(kitchen, 7)
+
+
+def test_a_run_with_no_test_command_gives_no_merge_line_for_a_branch_holding_the_token(kitchen, tmp_path, monkeypatch):
+    token = "sk-ant-oat01-notarealtokenjustatestvalue"
+    monkeypatch.setattr(safety, "stored_token", lambda: token)
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    branch, work = helper_branch(kitchen, tmp_path, "leaky", {"b.txt": "x\n"}, token_commit=token)
+    record = end_unmerged(kitchen, branch, work, 8, "finished")
+    assert record["unsafe"] == {"reason": "a commit of it holds the stored Claude token"}
+    take = take_of(kitchen, 8)
+    assert "Do not merge it as it is: a commit of it holds the stored Claude token." in take and "git merge" not in take
+    assert token not in json.dumps(record) and token not in json.dumps(cards.load(kitchen.run()))
+
+
+def test_a_clean_unmerged_branch_still_gets_the_merge_line(kitchen, tmp_path):
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    branch, work = helper_branch(kitchen, tmp_path, "clean", {"c.txt": "x\n"})
+    record = end_unmerged(kitchen, branch, work, 9, "stopped")
+    assert record["unsafe"] == {"reason": None}
+    assert f"If you want it, run `git merge {branch}`" in take_of(kitchen, 9)
+
+
+def test_status_of_a_run_whose_stop_time_cannot_be_read_shows_nothing_for_it(kitchen, capsys):
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    data = kitchen.data()
+    for damaged in ("not a time", None, 7):
+        data["settings"]["until"] = damaged
+        kitchen.run().run_json.write_text(json.dumps(data))
+        done = kitchen.cli("status", *kitchen.where())
+        assert done.returncode == 0 and "Traceback" not in done.stderr, done.stderr
+        assert "Started " in done.stdout and "stop" not in done.stdout.split("Cap:")[0].split("Started")[1].lower()
+    del data["settings"]["until"]
+    kitchen.run().run_json.write_text(json.dumps(data))
+    assert kitchen.cli("status", *kitchen.where()).returncode == 0
+
+
 # ---- the second review's fixes (fix r2b) ------------------------------------------------------------------------
 
 def test_a_foreground_run_whose_terminal_closes_stops_cleanly_on_sighup(kitchen):
