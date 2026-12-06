@@ -31,7 +31,8 @@
 .ag-gt{color:var(--text);font-size:13px}
 .ag-card{border:1px solid var(--line2);border-radius:8px;background:var(--raised);padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .ag-ct{display:flex;align-items:center;gap:8px;min-width:0}
-.ag-br{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.ag-card .ag-ct>b{flex:none;white-space:nowrap}
+.ag-br{max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .ag-plan{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:16px;overflow-wrap:anywhere}
 .ag-plan .dot{margin-top:4px}
 .ag-sec{display:flex;flex-direction:column;gap:4px}
