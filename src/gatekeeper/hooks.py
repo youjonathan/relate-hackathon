@@ -201,7 +201,11 @@ def decide_allowed(copy_dir) -> bool:
 UNKNOWN_OP = "unknown op"  # what a running `up` that predates the read operations answers
 
 
-def restart_note() -> None:
+def restart_note(plain_opening: bool = False) -> None:
+    if plain_opening:
+        print("hooks: the running gatekeeper is older than this code; restart `up` so helpers hear which task "
+              "a change touches", file=sys.stderr)
+        return
     print("hooks: the running gatekeeper is older than this code; restart `up` to make hooks fast",
           file=sys.stderr)
 
@@ -500,6 +504,29 @@ def _dropped_root(below: dict, choice) -> str | None:
     return below[ids[-2]]["title"]
 
 
+def _serves(works: list, why: dict | None) -> list[str]:
+    """The titles of the parts the helper's work serves under one reason (`why` is None: under a
+    carry-on answer), in order, each once."""
+    titles = []
+    for work in works:
+        if (why in work["why"]) if why is not None else work["answer"] == "carry on":
+            titles += [c["title"] for c in work["choices"]]
+    return list(dict.fromkeys(titles))
+
+
+def _named_here(works: list, why: dict, below: dict) -> dict:
+    """What an opening may name for one warning reason: the parts the helper's work serves under
+    it and the dropped parts it names, only when THIS version drops them (`below`); otherwise
+    nothing, and the opening stays plain."""
+    if why.get("way") == "needs":
+        here = why.get("needed") in below
+        return {"serves": [why["choice_title"]] if here and why.get("choice_title") else [], "dropped_here": []}
+    if why.get("way") == "shared file":
+        here = [d["title"] for d in why.get("dropped", []) if d.get("choice") in below]
+        return {"serves": _serves(works, why) if here else [], "dropped_here": list(dict.fromkeys(here))}
+    return {"serves": _serves(works, why), "dropped_here": []}
+
+
 def version_entry(v: dict, heard: bool) -> dict:
     """One current version as a hook tells it, before the sorting's answer is put in."""
     return {"id": v["id"], "signer": v["signer"], "at": v["at"], "sentence": v["sentence"],
@@ -517,8 +544,11 @@ def fill_entry(entry: dict, res: dict, below: dict, agent_id: str) -> dict:
         entry["why"] = [{"way": w.get("way"), "choice_title": w.get("choice_title"),
                          "dropped_root_title": _dropped_root(below, w.get("choice")),
                          "file": w.get("file"), "needed_title": w.get("needed_title"),
-                         "dropped_titles": [d.get("title") for d in w.get("dropped", [])]}
+                         "dropped_titles": [d.get("title") for d in w.get("dropped", [])],
+                         **_named_here(me["works"], w, below)}
                         for w in me["why"]]
+        if not entry["why"] and me["answer"] == "carry on":  # the sorting gives a carried-on helper no reason
+            entry["why"] = [{"way": "carries on", "serves": _serves(me["works"], None)}]
     return entry
 
 
@@ -630,11 +660,18 @@ def _list(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
+def _some(names: list[str]) -> str:
+    """Up to three names, then "and N more"."""
+    return _list(names) if len(names) <= 3 else f"{', '.join(names[:3])} and {len(names) - 3} more"
+
+
 def opening_text(entry: dict) -> str:
     """The first sentence a helper hears, built from the data only: the part its work serves, who
     made the change and when (the laptop's own time). A stopped helper is told to stop; the
     opening names a part only when this change drops it (directly or with the part it is under),
-    otherwise it names none. Names are plain and cut short."""
+    otherwise it names none. A warned helper hears the part its work serves and the reason; a
+    carried-on helper hears the part its work serves; with no part in the data both fall back to
+    a plain sentence. Names are plain and cut short."""
     signer = person_name(entry["signer"])
     at = local_time(entry["at"])
     answer = entry["answer"]
@@ -659,11 +696,42 @@ def opening_text(entry: dict) -> str:
             task = "That was your task." if len(served) == 1 else "Those were your tasks."
         return f"{first}. {task} Stop."
     made = f"{signer} made a change at {at}." if at else f"{signer} made a change."
-    if answer == "warning":
-        return f"{made} Your task may be affected."
+    plain_sentence = {"warning": f"{made} Your task may be affected.",
+                      "carry on": f"{made} Your task carries on."}.get(answer, made)
     if answer == "carry on":
-        return f"{made} Your task carries on."
-    return made
+        parts = [plain(s) for w in entry["why"] for s in (w.get("serves") or []) if s]
+        reason = None
+    elif answer == "warning":
+        parts, reason = [], None
+        for w in entry["why"]:  # the first reason this change really stands behind is the one told
+            serves = list(dict.fromkeys(plain(s) for s in (w.get("serves") or []) if s))
+            if not serves:
+                continue
+            if w.get("way") == "needs" and w.get("needed_title"):
+                parts, reason = serves, ("needs", plain(w["needed_title"]))
+            elif w.get("way") == "shared file" and w.get("file"):
+                names = list(dict.fromkeys(plain(s) for s in (w.get("dropped_here") or []) if s))
+                if names:
+                    parts, reason = serves, ("shares", quoted(w["file"]), names)
+            if reason:
+                break
+    else:
+        return made
+    parts = list(dict.fromkeys(parts))
+    if not parts:
+        return plain_sentence
+    one = len(parts) == 1
+    shown = _some(parts)
+    task = f"Your task, {shown}," if one else f"Your tasks, {shown},"
+    if answer == "carry on":
+        return f"{made} {task} {'carries' if one else 'carry'} on."
+    if reason[0] == "needs":
+        what = f"{'needs' if one else 'need'} {reason[1]}, which was dropped."
+    else:
+        names = reason[2]
+        what = (f"{'shares' if one else 'share'} {reason[1]} with {_some(names)}, which "
+                f"{'was' if len(names) == 1 else 'were'} dropped.")
+    return f"{made} {task} {what} Check it still makes sense before you go on."
 
 
 def sentence_text(sentence) -> str:
@@ -913,6 +981,9 @@ class Run:
         view = answer.get("view")
         if not isinstance(view, dict):
             return None
+        if any(e.get("answer") in ("warning", "carry on") and (not e.get("why") or any("serves" not in w for w in e["why"]))
+               for e in view.get("versions", {}).values()):
+            restart_note(plain_opening=True)  # an older `up` answers without the part names: the opening stays plain
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
                     notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)

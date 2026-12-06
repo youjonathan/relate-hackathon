@@ -59,7 +59,7 @@ def test_the_example_reads_the_same_through_the_gatekeeper(tmp_path, ups):
     finally:
         conn.close()
     assert me, "the example has helpers"
-    for who in ["agent-nobody", *[r["id"] for r in me[:4]]]:
+    for who in ["agent-nobody", *[r["id"] for r in me]]:
         assert_same(root, who)
     assert_same(root, "agent-nobody", "person-that-is-not-there")
 
