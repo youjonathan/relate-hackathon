@@ -358,7 +358,10 @@ def test_the_research_screen_draws_a_real_copys_answer(seeded):
     t = screen_text(s)
     assert s.count('class="rs-card') == 4
     assert "One thing working perfectly" in t and "A thread: one feature done well beats many." in t
-    assert "page saved on this laptop" in t and "page not on this laptop" in t
+    assert "page saved on this laptop" not in t and "Show proof" in t   # the page's state sits in the proof, behind Show proof
+    presses = [{"click": {"attrs": {"data-pf": "note:" + n["id"]}, "tag": "BUTTON"}} for n in answer["notes"] if n.get("sha256")]
+    opened = run_app({"hash": "#/research", "answers": {"/api/research": answer}, "steps": presses}, "screen-research.js")["steps"][-1]["screen"]
+    assert "saved on this laptop" in screen_text(opened) and "not on this laptop" in screen_text(opened)
     assert "theo-claude, Maya’s helper" in t
     assert "Google sign-in, which this note supports, was dropped by Maya at" in t
     assert "replaced by &quot;Sign-in costs a day, again&quot;" in s or 'replaced by "Sign-in costs a day, again"' in t

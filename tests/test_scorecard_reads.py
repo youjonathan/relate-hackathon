@@ -420,7 +420,10 @@ def test_the_real_scorecard_and_event_tags_are_what_the_screens_draw(world):
     s = out["screen"]
     t = screen_text(s)
     assert "How would we score right now?" in t
-    assert "24 of 30" in t and "Found: the demo runs end to end" in t and "Proof: app.py lines 1 to 40" in t
+    assert "24 of 30" in t and "Found: the demo runs end to end" in t and "app.py lines 1 to 40" not in t   # the proof sits behind Show proof
+    opened = run_app({"hash": "#/research", "answers": {"/api/research": research_answer, **switches},
+                      "steps": [{"click": {"attrs": {"data-pf": "check:" + FN}, "tag": "BUTTON"}}]}, "screen-research.js")["steps"][-1]["screen"]
+    assert "Proof" in screen_text(opened) and "app.py lines 1 to 40" in screen_text(opened)
     assert "not checked yet" in t   # Documentation
     assert "No tag was set for this line, so it is treated as a judgment line." in t   # Polish
     assert "Your answer is needed" in t and "Yes" in t and "It is fresh." in t
