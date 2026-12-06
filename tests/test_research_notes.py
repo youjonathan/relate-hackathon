@@ -103,7 +103,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_research_notes():
     for stance in research.STANCES:
         assert new.links[stance] == {("ResearchNote", t) for t in research.TARGETS}
     assert new.links["BASED_ON"] == {("Version", "ResearchNote")}
-    assert {l for l in new.signed_links - old.signed_links if "Judgment" not in l and "LineKinds" not in l and "Overturn" not in l and "LISTED_BY" not in l} == {
+    assert {l for l in new.signed_links - old.signed_links if "Judgment" not in l and "LineKinds" not in l and "Overturn" not in l and "LISTED_BY" not in l and "ENDED_BY" not in l} == {
         ("BASED_ON", "Version", "ResearchNote")}
     assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn"}
 
