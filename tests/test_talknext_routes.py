@@ -255,9 +255,9 @@ def messaged(gk):
 
 
 def said_back(gk):
-    put(gk, action="add_item", kind="SaidBack", item_id="said-laptop-s1", fields={"line": "Calendar first.", "at": STAMP % 37})
-    put(gk, action="add_link", link="SAID", from_id="agent-laptop-a1", to_id="said-laptop-s1")
-    put(gk, action="add_link", link="OF", from_id="said-laptop-s1", to_id=dstate.V1)
+    put(gk, action="add_item", kind="SaidBack", item_id="saidback-laptop-s1", fields={"line": "Calendar first."})
+    put(gk, action="add_link", link="SAID", from_id="agent-laptop-a1", to_id="saidback-laptop-s1")
+    put(gk, action="add_link", link="OF", from_id="saidback-laptop-s1", to_id=dstate.V1)
 
 
 def put(gk, **request):
@@ -297,7 +297,7 @@ def test_the_news_lines_come_in_fixed_words_with_the_demo_check_of_the_part_they
     assert n["more"] == 3 and n["summary"] == {"state": "none"} and standin.calls == 0
     assert [set(l) for l in n["lines"]] == [{"id", "line", "at", "check"}] * 4
     by_id = {l["id"]: l for l in n["lines"]}
-    assert list(by_id) == ["claim:work-laptop-w3", "handout:handout-laptop-h1", "message:message-laptop-m1", f"said:said-laptop-s1"]
+    assert list(by_id) == ["claim:work-laptop-w3", "handout:handout-laptop-h1", "message:message-laptop-m1", f"said:saidback-laptop-s1"]
     ran = dstate.RUN_AT
     assert by_id["claim:work-laptop-w3"] == {"id": "claim:work-laptop-w3", "line": "Priya started “task 3” at 2026-11-28T11:32:00Z",
                                            "at": STAMP % 32, "check": "No demo step shows it yet."}
@@ -305,7 +305,7 @@ def test_the_news_lines_come_in_fixed_words_with_the_demo_check_of_the_part_they
     assert by_id["handout:handout-laptop-h1"]["check"] == f"Its demo step worked at {ran}."
     assert by_id["message:message-laptop-m1"]["line"] == "Maya sent Priya a message at 2026-11-28T11:36:00Z: “Do the calendar next”. It has not heard it yet."
     assert by_id["message:message-laptop-m1"]["check"] == ""   # a message is about no part
-    said = by_id["said:said-laptop-s1"]
+    said = by_id["said:saidback-laptop-s1"]
     assert said["line"] == "Priya said back at 2026-11-28T11:37:00Z: “Calendar first.”"
     assert said["check"].startswith(f"“Calendar view”: Its demo step worked at {ran}. ") and "“task 3”" not in said["check"]
     assert "“Shift tables”: Its demo step has not been run since its last change." in said["check"]
@@ -344,10 +344,10 @@ def test_a_copy_with_no_demo_says_no_demo_step_shows_the_part_and_a_line_about_n
 def test_few_lines_show_as_they_are_with_no_summary_and_no_call(newsy, standin):
     looked(newsy, STAMP % 31)
     n = newsy.get("/api/talk/next")[1]["news"]
-    assert [l["id"] for l in n["lines"]] == ["claim:work-laptop-w3", "handout:handout-laptop-h1", "message:message-laptop-m1", "said:said-laptop-s1"]
+    assert [l["id"] for l in n["lines"]] == ["claim:work-laptop-w3", "handout:handout-laptop-h1", "message:message-laptop-m1", "said:saidback-laptop-s1"]
     assert n["more"] == 0 and n["summary"] is None and n["looked_at"] == STAMP % 31 and standin.calls == 0
     looked(newsy, STAMP % 35)   # a line at the very time looked is not new
-    assert [l["id"] for l in newsy.get("/api/talk/next")[1]["news"]["lines"]] == ["message:message-laptop-m1", "said:said-laptop-s1"]
+    assert [l["id"] for l in newsy.get("/api/talk/next")[1]["news"]["lines"]] == ["message:message-laptop-m1", "said:saidback-laptop-s1"]
 
 
 def test_seen_sets_looked_at_to_now_keeps_it_per_person_and_the_news_starts_again_from_there(newsy):
@@ -365,7 +365,7 @@ def test_more_than_four_lines_are_summed_up_once_in_the_background_and_the_summa
     first = news_settled(newsy)
     s = first["summary"]
     assert s["state"] == "ready" and first["more"] == 3 and len(first["lines"]) == 4
-    assert [x["rests"] for x in s["sentences"]] == [["said:said-laptop-s1"], ["message:message-laptop-m1"], ["handout:handout-laptop-h1"], ["claim:work-laptop-w3"]]
+    assert [x["rests"] for x in s["sentences"]] == [["said:saidback-laptop-s1"], ["message:message-laptop-m1"], ["handout:handout-laptop-h1"], ["claim:work-laptop-w3"]]
     assert s["sentences"][0]["lines"][0]["check"].startswith("“Calendar view”: Its demo step worked at")
     assert standin.calls == 1
     for _ in range(3):
@@ -400,9 +400,8 @@ def test_a_summary_that_states_a_demo_result_without_citing_a_demo_line_is_refus
     standin.news_reply = {"sentences": [{"text": "The demo step for Calendar view worked.", "rests": ["n6"]}]}   # n6 is the message: no check
     n = news_settled(newsy)
     assert n["summary"]["state"] == "failed" and n["summary"]["reason"].endswith("sentence 1 states a demo result that no line it cites says.")
-    standin.news_reply = {"sentences": [{"text": "The demo step for Calendar view worked.", "rests": ["n7"]}]}   # n7 is the said-back line, whose check says worked
-    standin.mode = "ok"
-    looked(newsy, STAMP % 0)   # a different set of lines, so the refusal is not remembered for it
+    standin.news_reply = {"sentences": [{"text": "The demo step for Calendar view worked.", "rests": ["n5"]}]}   # n5 is the said-back line, whose check says worked
+    looked(newsy, STAMP % 29)   # five lines now: another set, so the refusal is not remembered for it
     assert news_settled(newsy)["summary"]["state"] == "ready"
 
 

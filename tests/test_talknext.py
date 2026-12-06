@@ -602,6 +602,17 @@ def test_a_sentence_that_states_a_demo_result_no_cited_line_says_is_refused():
     assert talknext.validate_news(sentences(("Priya started Work 0.", ["n1"])), facts, lines)   # no demo word: nothing to check
 
 
+def test_a_kept_summary_cites_the_lines_own_ids_and_is_checked_by_the_same_rules():
+    lines = nlines(5, check_at=1)
+    facts = talknext.news_facts(lines)
+    kept = {"sentences": [{"text": "Its demo step worked at 11:20.", "rests": ["claim:w1"]}]}
+    assert talknext.validate_news(kept, facts, lines, kept=True) == kept
+    for bad in ({"sentences": [{"text": "Its demo step worked.", "rests": ["claim:w0"]}]},      # no demo check cited
+                {"sentences": [{"text": "Fine.", "rests": ["n1"]}]}, {"sentences": [{"text": "Fine.", "rests": ["claim:w9"]}]}):
+        with pytest.raises(talknext.TalkNextError):
+            talknext.validate_news(bad, facts, lines, kept=True)
+
+
 def test_the_contract_news_keys_say_four_lines_and_four_sentences_and_the_relay_copy_is_the_same():
     s = assistant.CONTRACT["talk_next"]
     assert s["news_shown"] == 4 and s["news_sentences_max"] == 4 and s["news_sentence_max"] == 300 and "{{lines}}" in s["news_user_template"]

@@ -156,7 +156,7 @@ class TalkNextWrites:
         kept = self._news_cached(key)
         if kept is not None:
             try:
-                return talknext.shown_news(talknext.validate_news({"sentences": kept.get("sentences")}, facts, lines), lines)
+                return talknext.shown_news(talknext.validate_news({"sentences": kept.get("sentences")}, facts, lines, kept=True), lines)
             except talknext.TalkNextError:
                 pass   # a kept file that no longer passes the checks is asked for again
         with self._lock:

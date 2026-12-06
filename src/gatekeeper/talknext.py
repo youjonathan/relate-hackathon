@@ -550,18 +550,19 @@ def ask_news(facts: list[dict]) -> dict:
     raise TalkNextError(COULD_NOT if key in line else line)
 
 
-def validate_news(raw, facts: list[dict], lines: list[dict]) -> dict:
+def validate_news(raw, facts: list[dict], lines: list[dict], kept: bool = False) -> dict:
     """`{"sentences": [{"text", "rests": [line ids]}]}`, or TalkNextError with one plain line. A wrong shape fails
     whole. 1 to `news_sentences_max` sentences of 1 to `news_sentence_max` characters, no control character but a
     newline, each citing 1 or more lines that exist (the answer's `n<k>` ids become the lines' own ids). A sentence
     that names a demo result (worked, not run, no demo step shows it, broken) or the demo at all must cite a line
-    with a demo check, and every result it names must be in a cited check's words."""
+    with a demo check, and every result it names must be in a cited check's words. A kept summary (`kept`) cites the
+    lines' own ids and is checked by the same rules."""
     if not isinstance(raw, dict) or set(raw) != {"sentences"} or not isinstance(raw["sentences"], list):
         raise _bad("it does not have the fields of a summary")
     sentences = raw["sentences"]
     if not 1 <= len(sentences) <= SECTION["news_sentences_max"]:
         raise _bad(f"a summary has 1 to {SECTION['news_sentences_max']} sentences")
-    own = {f["id"]: f["key"] for f in facts}
+    own = {f["key"]: f["key"] for f in facts} if kept else {f["id"]: f["key"] for f in facts}
     checks = {l["id"]: l["check"] for l in lines}
     out = []
     for i, s in enumerate(sentences, 1):
