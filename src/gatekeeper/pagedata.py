@@ -822,6 +822,9 @@ class PageData:
     def graph(self, version_id: str | None = None) -> dict:
         return self._read(lambda: self._graph(version_id))
 
+    def _option_answer(self, agent: dict) -> str | None:
+        return _option_answer_of(self.conn, agent)
+
     def _graph(self, version_id: str | None) -> dict:
         kinds = sorted(k for k in self.kinds.fields if k not in NOT_DRAWN_KINDS + QUESTION_KINDS)
         links = sorted(k for k in self.kinds.links if k not in NOT_DRAWN_LINKS + QUESTION_LINKS)
@@ -852,12 +855,25 @@ class PageData:
             raise NotFound(f"no change with the id {version_id!r}") from None
         out["parts"] = self._parts(version_id)
         for a in res["agents"]:
-            out["paths"].append({"helper": a["id"], "name": a["name"], "answer": a["answer"],
+            out["paths"].append({"helper": a["id"], "name": a["name"], "answer": self._option_answer(a),
                                  "lit": bool(a["heard"]), "heard_at": a["heard_at"], "path": a["path"]})
         lit = sum(1 for p in out["paths"] if p["lit"])
         out["coverage"] += (f"; {len(out['paths'])} of {len(out['paths'])} helpers with a path, "
                             f"{lit} lit and {len(out['paths']) - lit} dark")
         return out
+
+
+def _option_answer_of(conn, agent: dict) -> str | None:
+    """The answer of a helper that has heard and whose tasks serve options, which the sorting (it reads
+    parts only) leaves empty: `stop` when a task's option was set aside, else `carry on`. With the
+    `questions` switch off, or for any other helper, the sorting's own answer (`questionhooks`)."""
+    from . import questionhooks
+    if agent["answer"] is not None or not agent["heard"] or not questionhooks.on():
+        return agent["answer"]
+    options = questionhooks.facts(conn, agent["id"], []).get("options", [])
+    if not options:
+        return None
+    return "stop" if any(o["state"] == "set aside" for o in options) else "carry on"
 
 
 def _parts_of(conn, version_id: str, replaces: list[str]) -> dict[str, str]:
