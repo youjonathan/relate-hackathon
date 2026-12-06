@@ -19,6 +19,7 @@ import pytest
 from gatekeeper import hooks, questionhooks, research
 from gatekeeper.changes import build_statement
 from test_always_on import ENV, ups  # noqa: F401  (the `ups` fixture)
+from test_raised_hooks import up_switch_on  # noqa: F401  (a fixture)
 from test_changes import MAYA, first, second
 from test_codex_hooks import CS, chook
 from test_codex_hooks import context as codex_context
@@ -85,7 +86,7 @@ def pick(world, up):
 
 # ---- a version that asks, and the session start ------------------------------------------------
 
-def test_a_helper_hears_a_version_that_asks_with_both_options_and_the_command(world, ups):
+def test_a_helper_hears_a_version_that_asks_with_both_options_and_the_command(world, ups, up_switch_on):
     up = scene(world, ups)
     text = context(prompt(world))
     assert ('This change asks a question that is not settled: "Which sign-up flow?" (question-laptop-q1). '
