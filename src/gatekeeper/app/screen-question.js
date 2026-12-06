@@ -290,7 +290,7 @@
       return '<div class="qu-plain t2 qu-raised">The team was asked already: ' + link(questionRoute(r.question), 'open the question') + '</div>';
     }
     var a = r.agent || {};
-    return '<div class="qu-raised"><div class="qu-kicker">A helper raised a clash</div><div class="qu-said">' +
+    return '<div class="qu-raised"><div class="qu-kicker">A helper raised a clash</div><div class="qu-raised-line">' +
       esc((a.name || 'A helper') + (a.laptop ? ', on ' + a.laptop + ',' : '') + ' said: \u201c' + (r.line || '') + '\u201d') + '</div></div>';
   }
   function askValues(ctx) {

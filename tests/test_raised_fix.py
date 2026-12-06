@@ -1,5 +1,7 @@
 """The review's six findings about the raised clash (switch `questions`): each test failed before its fix."""
 
+from pathlib import Path
+
 import pytest
 
 from gatekeeper import questionstate
@@ -45,3 +47,13 @@ def test_every_question_asked_from_one_raise_shows_asked_from(example, monkeypat
     from_of = {q["id"]: q["raised_from"] for q in answer["questions"]}
     want = {"id": R1, "line": LINE1, "agent": "Priya"}
     assert from_of[Q2] == want and from_of[q3] == want
+
+
+def test_the_raise_line_has_a_class_of_its_own_so_the_confirmed_line_stays_green():
+    app = Path(__file__).resolve().parent.parent / "src" / "gatekeeper" / "app"
+    css = (app / "screen-question.css").read_text(encoding="utf-8")
+    js = (app / "screen-question.js").read_text(encoding="utf-8")
+    rules = [ln for ln in css.splitlines() if ln.startswith(".qu-said")]
+    assert rules == [".qu-said{color:var(--go)}"]          # the pick's "Confirmed." line keeps its green
+    assert any(ln.startswith(".qu-raised-line{") for ln in css.splitlines())
+    assert 'class="qu-raised-line"' in js and js.count("qu-said") == 1
