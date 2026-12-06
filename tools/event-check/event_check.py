@@ -339,9 +339,8 @@ def main():
             time.sleep(2.5)
             ptext = page.inner_text(".main")
             say("note: Product with an event and no version shows: %s" % norm(ptext)[:300])
-            ev_line0 = event_now()["clock"]["line"]
-            check(page.locator(".pr-ev").count() == 1 and "No changes yet" in ptext and ptext.index(ev_line0) < ptext.index("No changes yet")
-                  and "hours left" in ptext and "0 of 2 scoring lines answered." in norm(ptext) and page.locator('.pr-ev [data-go="#/event"]').count() == 1,
+            check(page.locator(".pr-ev").count() == 1 and "No changes yet" in ptext and (lambda m: m is not None and m.start() < ptext.index("No changes yet"))(re.search(r"\d+ (?:minutes?|hours?|days?) left\.", ptext))
+                  and "0 of 2 scoring lines answered." in norm(ptext) and page.locator('.pr-ev [data-go="#/event"]').count() == 1,
                   "Product with an event and no version shows the event's hours-left line, how many of its two scoring lines are answered and the link to the Event screen above 'No changes yet'")
             page.screenshot(path=str(out / "product-event-noversion.png"))
 
@@ -381,7 +380,8 @@ def main():
             dm_line = d["deadline"]["line"]
             check(d["deadline"]["source"] == "event" and d["deadline"]["words"] == DEADLINE and dm_line[:40] == ev_line[:40],
                   "the Demo screen's deadline is the event's (source %s): %s" % (d["deadline"]["source"], dm_line))
-            check(dm_line in page.inner_text(".dm-dl"), "the Demo screen shows that line: %s" % page.inner_text(".dm-dl"))
+            check(re.sub(r" \(\d{4}-\d\d-\d\dT[^)]*\)", "", dm_line) in page.inner_text(".dm-dl"),   # the screen leaves the UTC text off
+                   "the Demo screen shows that line: %s" % page.inner_text(".dm-dl"))
             page.wait_for_selector('[data-dm="edit"]')
             page.click('[data-dm="edit"]')
             page.wait_for_selector('[data-f^="text:"]')

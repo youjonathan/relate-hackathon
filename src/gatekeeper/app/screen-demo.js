@@ -41,7 +41,10 @@
     return 'The server answered ' + (r ? r.status : 'nothing') + '.';
   }
   function demo() { return S && S.ans && S.ans.demo ? S.ans.demo : null; }
-  function deadline() { return S && S.ans && S.ans.deadline ? S.ans.deadline : null; }   // GET /api/demo's own, in every state
+  function deadline() {   // with a demo, the demo's own line (it counts the demo's deadline); without one, GET /api/demo's top-level line (the event's or none)
+    var a = S && S.ans;
+    return a ? (a.demo && a.demo.deadline) || a.deadline || null : null;
+  }
   function signer() { return (S && S.ans && S.ans.person) || (S && S.ctx && S.ctx.person) || null; }
   function liveParts() { return (S && S.ans && S.ans.parts) || []; }
   function titleOf(id) {

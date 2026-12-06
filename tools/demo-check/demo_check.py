@@ -281,7 +281,8 @@ def main():
             check(all(s["state"] == "never run" for s in d["steps"]), "all three steps read never run")
             dl = d["deadline"]
             check(dl["at"] == deadline.strftime("%Y-%m-%dT%H:%M:00Z") and 38 <= dl["hours_left"] <= 41, "the deadline line: %s (hours left %s)" % (dl.get("line"), dl.get("hours_left")))
-            check("left" in page.inner_text(".dm-dl") and "demo deadline" in page.inner_text(".dm-dl"), "the page says the hours left: %s" % page.inner_text(".dm-dl"))
+            until(lambda: "hours left" in page.inner_text(".dm-dl"), "the page to say the hours left")
+            check(page.inner_text(".dm-dl").strip() == dl["line"], "the page says the server's deadline line: %s" % page.inner_text(".dm-dl"))
             s1, s2, s3 = d["steps"]
             part = lambda s: s["parts"][0]["id"]
 
