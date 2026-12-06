@@ -175,7 +175,7 @@ TEAM_LINKS = {
     "JUDGES": {("Judgment", "ScoringLine")},
     "WEIGHED": {("Judgment", "ResearchNote")},
     "ANSWERS": {("Judgment", "Card"), ("AskAnswer", "Ask")},
-    "OVERTURNS": {("Overturn", "SaidBack"), ("Overturn", "Decided")},
+    "OVERTURNS": {("Overturn", "Decided"), ("Overturn", "SaidBack")},
 }
 
 
@@ -215,8 +215,8 @@ TEAM_SIGNED_LINKS = {
     ("LISTED_IN", "RightsLine", "Rights"), ("LISTED_IN", "RightsClass", "Rights"),
     ("SUPERSEDES", "AskAnswer", "AskAnswer"), ("RECORDED_BY", "AskAnswer", "Person"),
     ("ANSWERS", "AskAnswer", "Ask"),
-    ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "SaidBack"),
-    ("OVERTURNS", "Overturn", "Decided"),
+    ("RECORDED_BY", "Overturn", "Person"), ("OVERTURNS", "Overturn", "Decided"),
+    ("OVERTURNS", "Overturn", "SaidBack"),
 }
 
 

@@ -155,14 +155,7 @@ def test_an_overturn_comes_with_the_unheard_version_in_one_context_newest_first(
 
 def kinds_without_overturn(tmp_path):
     """The team's kinds as a copy made before Overturn has them."""
-    text = test_changes.TEAM_FILE.read_text()
-    text = text.replace('[kinds.Overturn]\nfields = ["at", "words"]\n', "", 1)
-    text = text.replace('OVERTURNS     = [["Overturn", "SaidBack"], ["Overturn", "Decided"]]\n', "", 1)
-    text = text.replace(', ["Overturn", "Person"]]', "]", 1).replace(', "Overturn", ', ", ", 1)
-    text = text.replace('  ["RECORDED_BY", "Overturn", "Person"],\n  ["OVERTURNS", "Overturn", "SaidBack"],\n'
-                        '  ["OVERTURNS", "Overturn", "Decided"],\n', "", 1)
-    path = tmp_path / "team-no-overturn.toml"
-    path.write_text(text)
+    path = test_demo_statements.kinds_without(tmp_path, ["Overturn"])
     assert "Overturn" not in load_kinds(path).fields
     return path
 

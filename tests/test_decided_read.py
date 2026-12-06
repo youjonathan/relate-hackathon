@@ -12,6 +12,7 @@ import types
 import pytest
 import relate
 
+import gatekeeper
 from gatekeeper import hooks, keys
 from gatekeeper.copy import Copy, install_slip
 from gatekeeper.eventstate import EventStateError
@@ -58,6 +59,7 @@ def stand_in(monkeypatch, calls=None):
 
     module.show = show
     monkeypatch.setitem(sys.modules, "gatekeeper.decided", module)
+    monkeypatch.setattr(gatekeeper, "decided", module, raising=False)  # `from . import decided` reads the package attribute
     return module
 
 
@@ -134,10 +136,8 @@ def test_a_bad_since_is_a_plain_400(tmp_path, monkeypatch):
 def test_a_copy_whose_kinds_have_no_overturn_gives_null_everywhere(tmp_path, monkeypatch):
     stand_in(monkeypatch)
     d = make_copy(tmp_path / "copy")
-    text = (d / "kinds.toml").read_text()
-    (d / "kinds.toml").write_text(text.replace("[kinds.Overturn]\nfields = [\"at\", \"words\"]\n", "").replace(
-        'OVERTURNS     = [["Overturn", "SaidBack"], ["Overturn", "Decided"]]\n', "").replace(', ["Overturn", "Person"]', "").replace(
-        '"Judgment", "Overturn", "Rights"', '"Judgment", "Rights"').replace('  ["RECORDED_BY", "Overturn", "Person"],\n  ["OVERTURNS", "Overturn", "SaidBack"],\n  ["OVERTURNS", "Overturn", "Decided"],\n', ""))
+    from test_demo_statements import kinds_without
+    (d / "kinds.toml").write_text(kinds_without(tmp_path, ["Overturn"]).read_text())
     add_said(d, "priya-claude-1", "version-2", "Reminders go out by text only.")
     with PageData(d) as pd:
         assert all(i["overturned"] is None for i in pd.decided()["decided"])
@@ -247,5 +247,6 @@ def test_the_decided_route_answers_through_the_page_server(app):
     status, answer = app.page.get("/api/decided")
     assert status == 200, answer
     assert answer["decided"] == [] and answer["no_choices_logged"] == []
+    assert answer["copy"] == "laptop" and answer["count"] == 0  # the listeners build's read, on a copy with no choices
     status, answer = app.page.get("/api/decided?since=2026-12-05T18:00:00Z")
     assert status == 200 and answer["decided"] == []
