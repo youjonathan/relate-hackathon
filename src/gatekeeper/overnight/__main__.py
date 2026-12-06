@@ -13,7 +13,8 @@ class Parser(argparse.ArgumentParser):
     `error: ...` line and exit 1, as every other error of the command is, not the usage text and exit 2."""
 
     def error(self, message: str):
-        print(f"error: {' '.join(str(message).split())}; see --help", file=sys.stderr)
+        text = " ".join(str(message).split()).replace(", _run", "")  # the inner command is not one to choose
+        print(f"error: {text}; see --help", file=sys.stderr)
         self.exit(1)
 
 

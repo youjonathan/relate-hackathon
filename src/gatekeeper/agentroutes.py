@@ -630,11 +630,12 @@ def _plan_view(state: _State, kit: layout.Kit, reads: dict, running_run: tuple[R
         except (OvernightError, OSError, KeyError):
             tonight = {}
     tonight.pop("picked", None)
-    skip = running_run[0].root if running_run else None
-    tonight["stale_sessions"] = set(state.cached(("stale", str(kit.home), str(skip)), CACHE_SECONDS,
-                                                 lambda: runner.stale_sessions(kit.home, skip)))
+    # every helper of this kit whose record is not running or whose process group is gone, the running run's
+    # own included (one `ps` read); the "taken" check leaves out the running run's, which `tonight["sessions"]` holds
+    dead = set(state.cached(("dead", str(kit.home)), CACHE_SECONDS, lambda: runner.stale_sessions(kit.home)))
+    tonight["stale_sessions"] = dead - set(tonight.get("sessions") or ())
     every = the_plan.get("parts") or []
-    working = working_by_part(reads["sessions"], tonight["stale_sessions"])
+    working = working_by_part(reads["sessions"], dead)
     titles = {p["id"]: p["title"] for p in every}
     parts = []
     for part in every:

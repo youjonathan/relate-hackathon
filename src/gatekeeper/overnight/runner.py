@@ -428,9 +428,10 @@ def _detach(root: Path) -> int:
 # ---- the night -----------------------------------------------------------------------------
 
 def stale_sessions(home: Path, exclude_run: Path | None = None) -> set[str]:
-    """Session ids of the helpers recorded under `home` (outside the run folder `exclude_run`) whose process
-    groups are gone, so a run that stopped them without an Ended record never keeps a part taken. `ps` is read
-    once for all the records."""
+    """Session ids of the helpers recorded under `home` (outside the run folder `exclude_run`, when one is
+    given) whose record is not running (it has an end time or no process id) or whose process groups are gone,
+    so a run that stopped them without an Ended record never keeps a part taken. `ps` is read once for all the
+    records."""
     out: set[str] = set()
     try:
         found = sorted((Path(home) / "overnight").glob("*/helpers/*/record.json"))
@@ -453,7 +454,7 @@ def stale_sessions(home: Path, exclude_run: Path | None = None) -> set[str]:
             live.add(parts[0])
     for record in records:
         pid = record.get("pid")
-        if not isinstance(pid, int) or str(pid) not in live:
+        if not _is_running(record) or not isinstance(pid, int) or str(pid) not in live:
             out.add(record["session"])
     return out
 
@@ -1203,14 +1204,20 @@ def cmd_status(args) -> int:
     else:
         head = "not running: its process is gone and it left no stop record"
     print(f"{DISPLAY} run {data['id']}: {head}")
-    passed = parse_utc(settings["until"]) <= datetime.now(timezone.utc)
-    if state["running"] and passed:
-        stop_line = f"Its stop time, {_hm(settings['until'])}, has passed; it is stopping."
+    until = settings.get("until")
+    try:
+        passed = parse_utc(until) <= datetime.now(timezone.utc)
+    except (ValueError, TypeError, AttributeError):  # a stop time that cannot be read shows nothing
+        passed, until = False, None
+    if not until:
+        stop_line = ""
+    elif state["running"] and passed:
+        stop_line = f"Its stop time, {_hm(until)}, has passed; it is stopping."
     elif state["running"]:
-        stop_line = f"Stops {when_text(settings['until'])}."
+        stop_line = f"Stops {when_text(until)}."
     else:
-        stop_line = f"Was set to stop at {_hm(settings['until'])}."
-    print(f"Started {_hm(data.get('started_at'))}. {stop_line} Cap: {usage.cap_words(settings['cap'])}.")
+        stop_line = f"Was set to stop at {_hm(until)}."
+    print(f"Started {_hm(data.get('started_at'))}." + (f" {stop_line}" if stop_line else "") + f" Cap: {usage.cap_words(settings['cap'])}.")
     print("Usage: " + (state["usage"]["line"] or "no reading yet"))
     if not state["helpers"]:
         print("No helper has started yet.")
