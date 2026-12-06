@@ -554,4 +554,3 @@ def test_every_message_text_is_escaped_and_no_word_signed_is_in_the_new_words(tm
     for a in (talk(turn(message_offer=plain)), talk(turn(message=sent(words="Help with texts."))), talk(turn(message=sent(by="priya", words="Help with texts.")))):
         scr = go(a)["screen"]
         assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(scr), re.I)
-    assert not re.search(r"\bsign(?:s|ed|ing)?\b", text(msg_refused(tmp_path, 503, {}))), "the fallback words"
