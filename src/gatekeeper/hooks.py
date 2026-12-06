@@ -86,6 +86,11 @@ WAKE_POLL = 5.0  # seconds between the waiter's looks at the gatekeeper: a wake 
 SWITCH_ASK = "sayback_ask"  # the switch for the ask at a turn's end
 SWITCH_DECIDED = "decided"  # the switch for the screens that show a helper's lines and a person's overturns of them (the say-back line about an overturn is shown there)
 SWITCH_WAKE = "wake"  # the switch for waking an idle Claude Code session
+# what the queued message says by itself (`codexwake.TEXT`), for a session whose hook does not run (a reinstall still to be approved in
+# `/hooks`): the facts and the command come from the hook, which ends its text with `WAKE_READ` or `WAKE_QUIET`. Kept here so a
+# prompt's hook compares with it without importing `codexwake` (which imports `sessions` and `sorting`)
+WAKE_PROMPT = ("All-Nighter: something for this session arrived from your team. Read what the hook adds to this message, "
+               "write your one line about it, then stop. Do not start new work because of it. If the hook adds nothing, stop.")
 WAKE_HOOKS = 1  # the version mark the hooks write in each session's state; a session's state without it was made by older hooks
 CONFIRMING = ("UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop")  # the moments that show the session got a wake (not `SessionStart`: a resume is told again; not `SessionEnd`: it may be the close)
 BUSY_EVENTS = ("UserPromptSubmit", "PreToolUse", "PostToolUse")  # the moments that mark a Claude Code session busy (its `Stop` marks it idle)
@@ -2704,11 +2709,6 @@ def answer_lines(run: Run) -> list[str]:
     return lines
 
 
-def codexwake_text() -> str:
-    from . import codexwake  # (codexwake imports this module)
-    return codexwake.TEXT
-
-
 def handle(run: Run) -> dict | None:
     """The hook's JSON answer, or None to say nothing."""
     ev = run.event
@@ -2763,7 +2763,7 @@ def handle(run: Run) -> dict | None:
             run.record_files()
             from . import alreadybuilt  # files made and libraries added (the `built` switch)
             alreadybuilt.record(run)
-    woken = run.codex and ev == "UserPromptSubmit" and not run.inner and run.data.get("prompt") == codexwake_text()
+    woken = run.codex and ev == "UserPromptSubmit" and not run.inner and run.data.get("prompt") == WAKE_PROMPT
     text = run.hear(intro=(ev == "SessionStart"), built=not woken)
     with contextlib.suppress(Abandon):
         news = rights_news(run, ev in ("SessionStart", "UserPromptSubmit"))

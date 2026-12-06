@@ -621,7 +621,29 @@ def test_the_fourth_line_of_the_overturn_facts_shows_only_with_the_decided_switc
     oid = ot.overturn(world, up, target)
     monkeypatch.setenv("RELATE_SWITCHES_ON", switches_on)
     text = wait(world)
-    assert "overturned a choice you logged" in text and f"say-back --copy {world.laptop} --overturn {oid}" in text if line else True
+    assert "overturned a choice you logged" in text  # the overturn facts are told either way
+    assert (f"say-back --copy {world.laptop} --overturn {oid}" in text) is line  # only the say-back line (the command) needs `decided`
     assert ("Your one line about it is recorded by running" in text) is line
     assert text.endswith(hooks.WAKE_READ if line else hooks.WAKE_QUIET)  # with the line gone there is no one line to ask for
     up.stop()
+
+
+def test_a_prompt_with_the_switch_off_imports_no_wake_module(world, tmp_path):
+    """A Codex prompt (even the wake's own text) runs without importing `codexwake`, `sessions` or `sorting`."""
+    script = (
+        "import json, sys\n"
+        "from gatekeeper import hooks\n"
+        "d = json.loads(sys.argv[3])\n"
+        "for prompt in ('hello', hooks.WAKE_PROMPT):\n"
+        "    hooks.run_hook(sys.argv[1], 'tell', 'maya', json.dumps({**d, 'prompt': prompt}), 'codex')\n"
+        "print(json.dumps(sorted(m for m in sys.modules if m in ('gatekeeper.codexwake', 'gatekeeper.sessions', 'gatekeeper.sorting'))))\n"
+    )
+    folder = tmp_path / "w"
+    folder.mkdir()
+    env = {k: v for k, v in ENV.items() if k != "RELATE_SWITCHES_ON"}
+    d = {"session_id": "s1", "cwd": str(folder), "hook_event_name": "UserPromptSubmit"}
+    done = subprocess.run([sys.executable, "-c", script, str(world.laptop), "x", json.dumps(d)], capture_output=True, text=True,
+                          env=env, cwd=folder, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout.strip().splitlines()[-1]) == []
+    assert codexwake.TEXT == hooks.WAKE_PROMPT

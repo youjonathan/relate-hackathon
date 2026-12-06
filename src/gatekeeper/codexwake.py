@@ -31,10 +31,7 @@ def _seconds(name: str, default: float) -> float:
         return default
 
 
-# what the queued message says by itself, for a session whose hook does not run (a reinstall still to be approved in
-# `/hooks`): the facts and the command come from the hook, which ends its text with `hooks.WAKE_READ` or `WAKE_QUIET`
-TEXT = ("All-Nighter: something for this session arrived from your team. Read what the hook adds to this message, "
-        "write your one line about it, then stop. Do not start new work because of it. If the hook adds nothing, stop.")
+TEXT = hooks.WAKE_PROMPT  # what the queued message says by itself (defined in `hooks`, whose prompt hook compares with it)
 LIMIT = _seconds("RELATE_WAKE_LIMIT", 15.0)  # seconds a `codex queue` call may take
 RETRY_AFTER = _seconds("RELATE_WAKE_RETRY_AFTER", 30.0)  # seconds before a failed wake is tried again
 TRIES = 3  # failed calls for one record (of one session) before it is given up on
