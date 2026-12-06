@@ -13,7 +13,7 @@ KIT_NAMES = ("RELATE_PY", "RELATE_SRC", "RELATE_PROGRAM", "RELATE_COPY", "RELATE
 
 LAUNCHER = r'''#!/bin/sh
 # Relate hooks launcher, run by .claude/settings.json and .codex/hooks.json as
-#   .relate-hook claude-code [pre-tool]      or      .relate-hook codex
+#   .relate-hook claude-code [pre-tool|wait]      or      .relate-hook codex
 # with the hook's JSON on stdin. Committed with the project; the same file on every laptop.
 # It starts the Relate kit this clone was set up with (the kit file in the git common folder, made
 # by `python -m gatekeeper.hooks install --shared`, never committed). With no kit file for this
@@ -38,7 +38,7 @@ case $program in
   *) localfile=$folder/.claude/settings.local.json ;;
 esac
 via=0
-if [ -f "$localfile" ] && grep -qF -- '-m gatekeeper.hooks run' "$localfile" 2>/dev/null; then
+if [ -f "$localfile" ] && grep -qE -- '-m gatekeeper\.hooks (run|wait)' "$localfile" 2>/dev/null; then
   via=1
 fi
 # the kit file holds only comments and RELATE_NAME='value' lines; any other line, or a grep that
@@ -75,6 +75,11 @@ export PYTHONPATH DO_NOT_TRACK
 if [ -n "$RELATE_PROGRAM" ]; then export RELATE_PROGRAM; else unset RELATE_PROGRAM; fi
 set -- --program "$program"
 [ "$via" = 1 ] && set -- "$@" --via-shared "$folder"
+# the waiting hook (Claude Code, `wake`): it runs in the background and stays; its exit code 2 wakes the session
+if [ "$moment" = wait ]; then
+  exec "$RELATE_PY" -m gatekeeper.hooks wait --copy "$RELATE_COPY" --mode "$RELATE_MODE" \
+    --person "$RELATE_PERSON" "$@"
+fi
 if [ "$moment" = pre-tool ]; then
   printf '%s' "$input" | "$RELATE_PY" -m gatekeeper.hooks run --copy "$RELATE_COPY" --mode "$RELATE_MODE" \
     --person "$RELATE_PERSON" "$@"

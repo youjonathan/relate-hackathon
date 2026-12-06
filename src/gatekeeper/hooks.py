@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import fcntl
 import hashlib
+import io
 import json
 import os
 import re
@@ -30,13 +31,14 @@ import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import actions, client, decided, saidback
+from . import actions, client, decided, saidback, switches
 from .launcher import KIT_NAME, LAUNCHER, LAUNCHER_PATH
 from .client import GatekeeperDown, NoAnswer
 
 MODES = ("record", "tell", "stop")
 MODULE = "gatekeeper.hooks"
 RUN_MARK = f"-m {MODULE} run"  # what marks a hook command as this program's own
+WAIT_MARK = f"-m {MODULE} wait"  # what marks the waiting hook's command (`wake`) as this program's own
 TOOL = "claude-code"
 CODEX_TOOL = "codex"
 PROGRAMS = (TOOL, CODEX_TOOL)
@@ -56,6 +58,7 @@ PATCH_PATH = re.compile(r"^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move
 SHARED_SETTINGS = Path(".claude") / "settings.json"  # the shared files `install --shared` merges into
 SHARED_MARK = str(LAUNCHER_PATH)  # what marks a shared hook command as this program's own
 SHARED_CLAUDE_COMMAND = f'"$CLAUDE_PROJECT_DIR"/{LAUNCHER_PATH} claude-code'
+SHARED_CLAUDE_WAIT_COMMAND = SHARED_CLAUDE_COMMAND + " wait"  # the waiting hook (`wake`): the launcher passes the moment on
 SHARED_CLAUDE_PRE_COMMAND = SHARED_CLAUDE_COMMAND + " pre-tool"  # the launcher starts Python for a shell or `mcp__` tool in every mode, for any tool in stop mode
 SHARED_CODEX_COMMAND = f'"$(git rev-parse --show-toplevel)/{LAUNCHER_PATH}" codex'
 CODEX_APPROVE = ("Codex runs these hooks only after a person approves them: open Codex in this folder, trust "
@@ -74,7 +77,14 @@ GIT_WAIT = 5.0  # seconds a `git status` for a shell call's changed files may ta
 CODEX_CONTEXT_MAX = 6000  # Codex shows only about 2,500 tokens of one hook's text and cuts the rest
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 # the events this program is installed for, each in every mode
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd")
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
+WAKE_EVENTS = ("SessionStart", "Stop")  # the moments that also arm the waiter: a session idle from its start is covered too
+WAKE_TIMEOUT = 21600  # seconds Claude Code lets the waiter live (6 hours: past one working session's idle spell, and the next Stop arms it again)
+WAKE_MARGIN = 60  # the waiter ends this long before Claude Code would cut it, and gives up its place
+WAKE_POLL = 5.0  # seconds between the waiter's looks at the gatekeeper: a wake comes within about this long of the record, and a look is one small local call
+SWITCH_ASK = "sayback_ask"  # the switch for the ask at a turn's end
+SWITCH_WAKE = "wake"  # the switch for waking an idle Claude Code session
+ASK_MAX = 3  # the most versions one ask names
 
 
 # the slip lines the laptop's helper needs for everything the hooks record; `hooks.SLIP_LINES` is
@@ -298,6 +308,29 @@ def ended_item_id(copy_name: str, agent_id: str) -> str:
     return f"{actions.id_prefix('Ended', copy_name)}{sha16(agent_id)}"
 
 
+HEADLESS_WORDS = ("exec", "e", "review")  # the Codex subcommands that run without a person at a terminal (`codex exec`, its alias `e`, `codex review`)
+
+
+def codex_headless() -> bool:
+    """Whether the Codex process that runs this hook is a headless run (`codex exec`): the hook's parent is
+    that process, and its command line names the subcommand. Nothing else tells them apart (the hook's input
+    has the same fields in both, and `permission_mode` follows the flags, not the kind of run; the
+    environment is the same; both have a terminal when a person starts `codex exec` in one), so a parent that
+    cannot be read counts as interactive: the session keeps its reach, as before. Looked at once per process
+    (docs/sessions.md, "Headless Codex")."""
+    global _HEADLESS
+    if _HEADLESS is None:
+        _HEADLESS = False
+        with contextlib.suppress(OSError, subprocess.SubprocessError, ValueError):
+            args = subprocess.run(["ps", "-o", "args=", "-p", str(os.getppid())], capture_output=True, text=True,
+                                  timeout=2).stdout.split()
+            _HEADLESS = any(w in HEADLESS_WORDS for w in args[1:])
+    return _HEADLESS
+
+
+_HEADLESS: bool | None = None
+
+
 def reach_of(program: str, session: str) -> str:
     """How a program on this laptop reaches the session. Claude Code: `uds:` and the messaging
     socket's path (Claude Code's session messaging takes a `uds:` address, across apps too), else the
@@ -311,8 +344,8 @@ def reach_of(program: str, session: str) -> str:
     when its file name starts with this session's own `CLAUDE_PID`; only when there is no such
     socket, the host id, and only when `CLAUDE_CODE_SESSION_ATTENDED` is `1` (the helper's is `0`
     and its host id is its parent's)."""
-    if program == CODEX_TOOL:
-        return f"codex-thread:{session}" if session else ""
+    if program == CODEX_TOOL:  # a headless `codex exec` is never reached by `codex queue`: it has no reach
+        return f"codex-thread:{session}" if session and not codex_headless() else ""
     env = os.environ
     if not session or env.get("CLAUDE_CODE_SESSION_ID") != session:
         return ""
@@ -356,6 +389,17 @@ def hook_command(copy_dir, mode: str, person: str, program: str = TOOL) -> str:
     return (" ".join(env) + f" {shlex.quote(sys.executable)} {RUN_MARK} --copy "
             f"{shlex.quote(str(copy_dir))} --mode {mode} --person {shlex.quote(person)}"
             + (f" --program {program}" if program != TOOL else ""))
+
+
+def wait_command(copy_dir, mode: str, person: str) -> str:
+    """The shell line Claude Code runs for the waiting hook: `hook_command` with `wait` for `run`."""
+    return hook_command(copy_dir, mode, person).replace(RUN_MARK, WAIT_MARK, 1)
+
+
+def wake_handler(command: str) -> dict:
+    """The waiting hook's entry: it runs in the background and wakes Claude on exit code 2, with a long limit
+    of its own (Claude Code enforces `timeout` on it too)."""
+    return {"type": "command", "command": command, "timeout": WAKE_TIMEOUT, "asyncRewake": True}
 
 
 def claim_command(copy_dir, session: str | None = None) -> str:
@@ -870,6 +914,11 @@ def with_note_statement(intro: str, copy_dir, session: str) -> str:
     return "\n".join([first, NOTE_STATEMENT + research.note_command(copy_dir, session), *([rest] if rest else [])])
 
 
+WAKE_READ = ("This came while you were idle: write your one-line reading, then stop; do not start new work "
+             "because of it.")
+WAKE_QUIET = "This came while you were idle: do not start new work because of it."
+
+
 # ---- one hook run --------------------------------------------------------------------------
 
 class Run:
@@ -906,6 +955,7 @@ class Run:
         self.shell_start: float | None = None
         self.sessions_flag: bool | None = None  # what the running gatekeeper says about taking session records
         self.decided_flag: bool | None = None  # what it says about taking a helper's choices
+        self.told_now: tuple[list, list] = ([], [])  # what the last `hear` told: the versions, the overturns
 
     # -- registering the Agent and its Work
     def register(self) -> None:
@@ -1161,6 +1211,7 @@ class Run:
             parts.append(facts)
             (told_o if "words" in e else told).append(e)
             used += len(facts) + 2
+        self.told_now = (told, told_o)
         if told_o:  # told once, kept in the session's state only: no graph record is written for it
             self.st.agent(self.key)["told_overturns"].extend(o["id"] for o in told_o)
         text = "\n\n".join(parts) if parts else None
@@ -1170,6 +1221,41 @@ class Run:
             except Abandon:
                 pass
         return text
+
+    def ask_text(self) -> str | None:
+        """The ask at a turn's end (`sayback_ask`): this session heard a version, has no line of its own for it
+        and was not asked about it before. The ask is worded as the team's setup's, not as a fact; each heard
+        version is asked about once, the newest first (`ASK_MAX` in one ask), and whatever the helper does
+        with it, never again. None when the switch is off, for an inner helper, or when the helper cannot
+        say it back here."""
+        if self.inner or not switches.is_on(SWITCH_ASK):
+            return None
+        ag = self.st.agent(self.key)
+        asked = ag.setdefault("asked", [])
+        said = said_versions(self.folder, self.session)
+        todo = [v for v in dict.fromkeys(reversed(ag.get("told", []))) if v not in asked and v not in said][:ASK_MAX]
+        if not todo:
+            return None
+        view = self.view()
+        if view is None or not self.says_back(view):
+            return None
+        asked.extend(todo)
+        lines = [f"{plain(v, 64)}: {say_back_command(self.copy, str(v), self.session)}" for v in todo]
+        if len(todo) == 1:
+            return (f"Before you stop, the team's setup asks one thing: record in one line what version "
+                    f"{plain(todo[0], 64)} means for your task, by running: {lines[0].split(': ', 1)[1]}")
+        return ("Before you stop, the team's setup asks one thing for each of these versions: record in one line "
+                "what it means for your task, by running the command shown with it.\n" + "\n".join(lines))
+
+    def wake(self) -> str | None:
+        """What an idle session is told when a record for it has come (`wake`): the same facts the other moments
+        give, recorded as heard the same way, and what the record asks of a woken helper."""
+        text = self.hear()
+        if not text:
+            return None
+        told, _ = self.told_now
+        view = self.st.agent(self.key).get("view") or {}
+        return text + "\n\n" + (WAKE_READ if told and self.says_back(view) else WAKE_QUIET)
 
     # -- files
     def note_shell_start(self) -> None:
@@ -2462,11 +2548,18 @@ def handle(run: Run) -> dict | None:
             return None
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
-    if ev == "SessionEnd":  # nothing but the end record, and never any output
+    if ev == "SessionEnd":  # nothing but the end record, and never any output; a headless Codex run records none
+        if run.codex and codex_headless():
+            return None
         with contextlib.suppress(Abandon):
             run.end_session()
         return None
-    if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse") and not (ev == "Stop" and run.codex):
+    if ev == "Stop" and not run.codex:  # Claude Code: only the ask of `sayback_ask`; nothing else is done at a turn's end
+        with contextlib.suppress(Abandon):
+            reason = run.ask_text()
+            return {"decision": "block", "reason": reason} if reason else None
+        return None
+    if ev not in ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"):
         return None
     with contextlib.suppress(Abandon):
         run.register()
@@ -2482,7 +2575,10 @@ def handle(run: Run) -> dict | None:
             text = "\n\n".join(filter(None, [text, *news]))
     with contextlib.suppress(Abandon):
         run.register_session(run.st.agent(run.key))
-    if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on
+    if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on, else the ask
+        if not text:
+            with contextlib.suppress(Abandon):
+                text = run.ask_text()
         return {"decision": "block", "reason": text} if text else None
     if ev == "SessionStart" and not run.codex:
         env_file = os.environ.get("CLAUDE_ENV_FILE")
@@ -2511,6 +2607,121 @@ def run_hook(copy_dir, mode: str, person: str, stdin_text: str, program: str = T
     except Exception as e:  # a failing hook never stops the work
         print(f"hooks: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
         return None
+
+
+# ---- the waiting hook (`wake`) -------------------------------------------------------------
+
+class Replaced(Exception):
+    """Another waiter took this session's place: this one ends."""
+
+
+def pid_alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError, TypeError):
+        return True  # not ours to signal, or odd: treat as alive rather than start a second waiter
+    return True
+
+
+def take_waiter(run: Run, timeout: float) -> bool:
+    """One waiter per session: a place in the session's state, kept by the process number and the time it ends.
+    Taken when nobody holds it, or the holder is gone (its process is not running) or past its time."""
+    with State(run.folder, run.session, run.state_dir) as st:
+        held = st.data.get("waiter")
+        if (isinstance(held, dict) and held.get("pid") != os.getpid() and pid_alive(held.get("pid"))
+                and float(held.get("until") or 0) > time.time()):
+            return False
+        st.data["waiter"] = {"pid": os.getpid(), "until": time.time() + timeout}
+        return True
+
+
+def drop_waiter(run: Run) -> None:
+    with contextlib.suppress(Exception), State(run.folder, run.session, run.state_dir) as st:
+        held = st.data.get("waiter")
+        if isinstance(held, dict) and held.get("pid") == os.getpid():
+            del st.data["waiter"]
+
+
+def wake_look(run: Run) -> str | None:
+    """One look for the waiter, under the session's state lock: what the session has not heard, as facts."""
+    with State(run.folder, run.session, run.state_dir) as st:
+        held = st.data.get("waiter")
+        if not isinstance(held, dict) or held.get("pid") != os.getpid():
+            raise Replaced
+        run.st = st
+        with contextlib.suppress(Abandon):
+            run.register()
+        with contextlib.suppress(Abandon):
+            return run.wake()
+    return None
+
+
+def wait_for(copy_dir, mode: str, person: str, data: dict, timeout: float | None = None,
+             poll: float | None = None) -> str | None:
+    """The waiting hook (docs/hooks.md, "Waking an idle session"): with the `wake` switch on, ask the running
+    gatekeeper every `WAKE_POLL` seconds whether this session has a record it has not heard, and return what the
+    other moments would have told it (and the line `WAKE_READ` or `WAKE_QUIET`), recorded as heard the same way.
+    None after `timeout` (the limit minus a margin), at once when the switch is off, the mode is `record`, or the
+    session is an inner helper, a headless one or not this moment's, and when another waiter holds the session's place."""
+    timeout = WAKE_TIMEOUT if timeout is None else timeout
+    poll = WAKE_POLL if poll is None else poll
+    if not switches.is_on(SWITCH_WAKE) or mode == "record" or not isinstance(data, dict):
+        return None
+    if (data.get("hook_event_name") not in WAKE_EVENTS or not data.get("session_id") or data.get("agent_id")
+            or os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0"):
+        return None
+    run = Run(copy_dir, mode, person, data)
+    margin = WAKE_MARGIN if timeout > 10 * WAKE_MARGIN else 0
+    deadline = time.monotonic() + timeout - margin
+    if not take_waiter(run, timeout):
+        return None
+    seen = None
+    try:
+        while True:
+            run.gate = Gate(run.copy)  # a gatekeeper that was down at one look may be up at the next
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):  # notes of an older `up` are not the helper's to read
+                    answer = run.gate.call({"op": "status"})
+                    change = (answer.get("status") or {}).get("last_change") if answer and answer.get("ok") else None
+                    if answer is not None and (change is None or change != seen):
+                        text = wake_look(run)
+                        if text:
+                            return text
+                        seen = change
+            except Abandon:
+                pass
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            time.sleep(min(poll, left))
+    except Replaced:
+        return None
+    finally:
+        drop_waiter(run)
+
+
+def wait_main(args) -> int:
+    """`python -m gatekeeper.hooks wait`: exit code 2 with the facts on stderr wakes Claude (`asyncRewake`); any
+    other end says nothing. A failing waiter never stops the work."""
+    try:
+        stdin_text = sys.stdin.read()
+        try:
+            data = json.loads(stdin_text)
+        except ValueError:
+            return 0
+        if args.via_shared:
+            event = data.get("hook_event_name") if isinstance(data, dict) else None
+            if local_entries_work(args.via_shared, args.program, event if isinstance(event, str) else None, wait=True):
+                return 0
+        text = wait_for(args.copy, args.mode, args.person, data)
+        if text:
+            print(text, file=sys.stderr)
+            return 2
+    except BaseException:  # a hook never fails the work, whatever happens
+        pass
+    return 0
 
 
 # ---- taking a task -------------------------------------------------------------------------
@@ -2617,6 +2828,27 @@ HEARD_QUERY = ("MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard {id: $h})-[:OF]->(v:
                "RETURN h.id AS id")
 
 
+def said_path(base, session: str) -> Path:
+    """The file of the versions this session has recorded a line for, next to its state file (no lock: lines are
+    only appended, and `sayback_ask` only reads it)."""
+    state_dir = CODEX_STATE_DIR if program_of(base, session) == CODEX_TOOL else STATE_DIR
+    return Path(base) / state_dir / f"{sha16(session)}.said"
+
+
+def mark_said(base, session: str, version: str) -> None:
+    with contextlib.suppress(OSError):
+        said_path(base, session).parent.mkdir(parents=True, exist_ok=True)
+        with open(said_path(base, session), "a", encoding="utf-8") as f:
+            f.write(version.replace("\n", " ") + "\n")
+
+
+def said_versions(base, session: str) -> set[str]:
+    try:
+        return set(said_path(base, session).read_text(encoding="utf-8").splitlines())
+    except OSError:
+        return set()
+
+
 def say_back(copy_dir, version: str, line: str, folder=None, session: str | None = None) -> list[str]:
     """Record this session's Agent's own line about a version it has heard: a SaidBack item, the
     SAID link from the Agent and the OF link to the version. Returns the plain lines to print;
@@ -2666,6 +2898,7 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
                 item_there = True  # an earlier run made the item; the links are made below if missing
             elif not (n and settled(outcome)):  # a link that is already there counts as done
                 raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
+        mark_said(base, session, version)  # the line is in the graph now: `sayback_ask` need not ask for it
         if item_there and not made:
             raise HooksError(f"A line for {version} is already recorded for this helper; it stays as it was.")
         if item_there:
@@ -2821,8 +3054,16 @@ def write_settings(path: Path, data: dict, text: str | None = None) -> None:
     os.replace(tmp, path)
 
 
-def is_ours(handler) -> bool:
+def is_run(handler) -> bool:
     return isinstance(handler, dict) and RUN_MARK in str(handler.get("command", ""))
+
+
+def is_wait(handler) -> bool:
+    return isinstance(handler, dict) and WAIT_MARK in str(handler.get("command", ""))
+
+
+def is_ours(handler) -> bool:
+    return is_run(handler) or is_wait(handler)
 
 
 def is_shared_ours(handler) -> bool:
@@ -2871,8 +3112,10 @@ def install_one(folder: Path, copy_dir, person: str, mode: str) -> str:
         # PreToolUse in every mode (the action classes); outside stop it is asked only for shell and `mcp__` tools
         matcher = "Bash|mcp__.*" if event == "PreToolUse" and mode != "stop" else "*"
         group = {"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": event_timeout(event)}]}
-        if event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
+        if event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
             group = {"hooks": group["hooks"]}
+        if event in WAKE_EVENTS:  # in every mode: the waiter itself does nothing unless the `wake` switch is on
+            group["hooks"].append(wake_handler(wait_command(copy_dir, mode, person)))
         hooks.setdefault(event, []).append(group)
     write_settings(path, data, text)
     add_excludes(folder, EXCLUDES)
@@ -2968,7 +3211,7 @@ def status_in(folder: Path, settings: Path) -> dict:
     except HooksError:
         return {"folder": str(folder), "installed": False, "problem": "its settings file cannot be read"}
     found = [h for groups in data.get("hooks", {}).values() if isinstance(groups, list)
-             for g in groups if isinstance(g, dict) for h in g.get("hooks", []) if is_ours(h)]
+             for g in groups if isinstance(g, dict) for h in g.get("hooks", []) if is_run(h)]
     if not found:
         return {"folder": str(folder), "installed": False}
     return {"folder": str(folder), "installed": True, **parse_entry(found[0]), "entries": len(found)}
@@ -3044,8 +3287,10 @@ def shared_groups(codex: bool) -> list[tuple[str, dict]]:
         command = SHARED_CODEX_COMMAND if codex else (SHARED_CLAUDE_PRE_COMMAND if event == "PreToolUse" else SHARED_CLAUDE_COMMAND)
         handler = {"type": "command", "command": command, "timeout": event_timeout(event)}
         group = {"matcher": "*", "hooks": [dict(handler)]}
-        if codex or event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
+        if codex or event in ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"):
             group = {"hooks": [dict(handler)]}
+        if not codex and event in WAKE_EVENTS:
+            group["hooks"].append(wake_handler(SHARED_CLAUDE_WAIT_COMMAND))
         out.append((event, group))
     return out
 
@@ -3237,7 +3482,7 @@ def uninstall_shared(folder) -> list[str]:
     return out
 
 
-def local_entries_work(folder, program: str, event: str | None = None) -> bool:
+def local_entries_work(folder, program: str, event: str | None = None, wait: bool = False) -> bool:
     """Whether the folder's own local entries for this program would run this moment (`event`; any moment
     when none is given): one of ours under that event whose python and `src` folder are there. The launcher
     steps aside only then, so a broken local entry (a removed checkout), or an older local install that has no
@@ -3252,7 +3497,7 @@ def local_entries_work(folder, program: str, event: str | None = None) -> bool:
             continue
         for g in groups if isinstance(groups, list) else []:
             for h in g.get("hooks", []) if isinstance(g, dict) and isinstance(g.get("hooks"), list) else []:
-                if not is_ours(h):
+                if not (is_wait(h) if wait else is_run(h)):
                     continue
                 try:
                     words = shlex.split(h["command"])
@@ -3352,6 +3597,12 @@ def main(argv=None) -> int:
     r.add_argument("--program", choices=PROGRAMS, default=TOOL)
     r.add_argument("--via-shared", metavar="FOLDER",
                    help="run by the shared launcher: do nothing when FOLDER's local entries work and run this moment")
+    w = sub.add_parser("wait", help="the waiting hook of `wake`: wakes an idle Claude Code session (exit code 2) when a record for it comes")
+    w.add_argument("--copy", required=True)
+    w.add_argument("--mode", choices=MODES, required=True)
+    w.add_argument("--person", default="")
+    w.add_argument("--program", choices=(TOOL,), default=TOOL)
+    w.add_argument("--via-shared", metavar="FOLDER", help="run by the shared launcher: do nothing when FOLDER's local entries run the waiter")
     c = sub.add_parser("claim", help="take a task: a Work that serves a part")
     c.add_argument("--copy", required=True)
     c.add_argument("--choice", required=True)
@@ -3403,6 +3654,8 @@ def main(argv=None) -> int:
         except BaseException as e:  # a hook never fails the work, whatever happens
             print(f"hooks: {type(e).__name__}", file=sys.stderr)
         return 0
+    if args.cmd == "wait":
+        return wait_main(args)
     if args.cmd in ("note", "note-link"):
         return research.run_command(args)
     try:
