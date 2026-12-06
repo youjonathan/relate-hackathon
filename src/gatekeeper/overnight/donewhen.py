@@ -26,32 +26,14 @@ _REPORT = re.compile(r"^(\d+)\s*:\s*(PASS|FAIL)\b\s*(?:[-–—:]\s*)?(.*)$", re
 _DRAFT = re.compile(r"^DONE-WHEN\s+DRAFT\s*:\s*(.*)$", re.IGNORECASE)
 _MARK = re.compile(r"^DONE-WHEN\s+", re.IGNORECASE)
 _LEAD = " \t-*>`#"
-SIGN_IN_WHY = "signing in is a person's act"
-# Signing in to a real place or with the person's own account; a test account in the project (a user who
-# can sign in with the seeded account, a login page) is not the act.
-_SIGN_IN = re.compile(
-    r"\b(?:sign|log)(?:s|ged|ging)?[ -]in(?:to)?\s+(?:(?:to|with|on)\s+)?"
-    r"(?:(?:(?:the|a|an)\s+)?(?:real|live|production|prod)\b|(?:your|my|his|her|their|the person's)\b"
-    r"|(?:github|google|gmail|aws|npm|pypi|docker hub|vercel|netlify|stripe|apple)\b)", re.IGNORECASE)
-# Plain phrases that name the act: pushing to a remote, deploying to a place, publishing a package or a
-# release, an email being sent. Each is matched to a rule of the deny list whose reason it borrows.
-_PHRASES = (
-    ("Bash(git push:*)", re.compile(
-        r"\b(?:force[- ])?push(?:ed|es)?\b(?:\s+\w+){0,3}?\s+(?:to|onto)\s+(?:the\s+|a\s+)?(?:remote|origin|upstream|github)\b"
-        r"|\bpush(?:es)?\s+(?:the|its|this|that|a|your)\s+(?:\w+\s+)?branch(?:es)?\b"
-        r"|\bbranch(?:es)?\s+(?:is|are|gets|get|has been|have been)\s+pushed\b", re.IGNORECASE)),
-    ("Bash(vercel:*)", re.compile(
-        r"\bdeploy(?:s|ed|ing|ment)?\b(?:\s+\w+){0,3}?\s+(?:to|on)\s+(?:the\s+|a\s+)?"
-        r"(?:production|prod|live|server|staging|vercel|netlify|heroku|railway|fly(?:\.io)?|cloudflare|aws|gcp|azure)\b",
-        re.IGNORECASE)),
-    ("Bash(npm publish:*)", re.compile(
-        r"\bpublish(?:es|ed|ing)?\b(?:\s+\w+){0,3}?\s+(?:to|on)\s+(?:the\s+)?"
-        r"(?:npm|pypi|crates\.io|rubygems|docker hub|registry|github)\b"
-        r"|\b(?:a|the|new)\s+(?:\w+\s+)?release\s+(?:is|gets|has been|was)\s+published\b", re.IGNORECASE)),
-    ("Bash(mail:*)", re.compile(
-        r"\be-?mails?\b(?:\s+\w+){0,2}?\s+(?:is|are|was|were|gets|get|has been|have been)\s+sent\s+to\b",
-        re.IGNORECASE)),
-)
+# The one plain phrase that names an act: pushing to a remote. It borrows the reason of the deny list's
+# `git push` rule. Deploying, publishing, emailing and signing in are not matched in plain words: those
+# words mark ordinary web-app items wrongly, so only a backticked command catches them.
+_PUSH_RULE = "Bash(git push:*)"
+_PUSH = re.compile(
+    r"\b(?:force[- ])?push(?:ed|es)?\b(?:\s+\w+){0,3}?\s+(?:to|onto)\s+(?:the\s+|a\s+)?(?:remote|origin|upstream|github)\b"
+    r"|\bpush(?:es)?\s+(?:the|its|this|that|a|your)\s+(?:\w+\s+)?branch(?:es)?\b"
+    r"|\bbranch(?:es)?\s+(?:is|are|gets|get|has been|have been)\s+pushed\b", re.IGNORECASE)
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
 _COMMAND_JOINS = re.compile(r"&&|\|\||[;|\n]")
 
@@ -123,20 +105,17 @@ def _denied_command_why(command: str) -> str | None:
 
 def refused_why(item: str) -> str | None:
     """Why no helper can ever meet this item, in the run's own words, or None when it does not name the act
-    itself: a backticked command the run's deny list refuses (`git push`, `npm publish`, `gh pr create`),
-    a plain phrase of pushing to a remote or pushing the branch, deploying to a place, publishing to a
-    registry or a release being published, an email being sent to someone, or signing in to a real place or
-    with the person's own account. A word alone (push, deploy, send, a test account) is not enough."""
+    itself. Only two things count: a backticked command the run's deny list refuses (`git push`,
+    `npm publish`, `gh pr create`), and a plain phrase of pushing to a remote or pushing the branch. A word
+    alone (push, deploy, send, sign in, a test account) is not enough. The mark is advice: an act said in
+    other words is missed."""
     text = str(item or "")
     for command in _BACKTICKED.findall(text):
         why = _denied_command_why(command)
         if why:
             return why
-    for rule, pattern in _PHRASES:
-        if pattern.search(text):
-            return _why_of_rule(rule)
-    if _SIGN_IN.search(text):
-        return SIGN_IN_WHY
+    if _PUSH.search(text):
+        return _why_of_rule(_PUSH_RULE)
     return None
 
 

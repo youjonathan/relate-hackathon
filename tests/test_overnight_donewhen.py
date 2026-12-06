@@ -130,13 +130,12 @@ def test_a_bold_line_keeps_no_closing_marks():
 
 def test_an_item_that_names_a_refused_call_is_marked_when_the_draft_is_saved(tmp_path):
     items = ["`farewell(\"Ada\")` returns `\"Goodbye, Ada!\"`.", "The branch is pushed to the remote.",
-             "The site is deployed to production", "The package is published to npm",
-             "An email is sent to the owner", "The tool signs in to GitHub", "It runs `gh pr create`",
+             "It runs `npm publish`", "It runs `vercel deploy --prod`", "It runs `gh pr create`",
              "the tests pass"]
     data = donewhen.save_draft(tmp_path, PART, items)
-    assert sorted(data["refused"]) == ["2", "3", "4", "5", "6", "7"]
+    assert sorted(data["refused"]) == ["2", "3", "4", "5"]
     assert data["refused"]["2"] == "pushing is a person's act"
-    assert donewhen.refused_items(donewhen.load(tmp_path, PART["id"]))[3] == "deploying is a person's act"
+    assert donewhen.refused_items(donewhen.load(tmp_path, PART["id"]))[3] == "publishing a package is public"
     assert donewhen.refused_why("the tests pass") is None and donewhen.refused_why("it opens the page") is None
 
 
@@ -149,7 +148,12 @@ def test_an_item_that_names_a_refused_call_is_marked_when_the_draft_is_saved(tmp
     "The Publish button is disabled until the form is valid",
     "The `modal` closes on Escape",
     "`open(path)` is used with a context manager",
-    "scripts/deploy.sh exists and passes shellcheck"])
+    "scripts/deploy.sh exists and passes shellcheck",
+    "Users can log in with their email and password",
+    "Log in with your test account and the dashboard shows 3 projects",
+    "Sign in with Google button is shown on /login",
+    "docs/DEPLOY.md explains how to deploy to production",
+    "A password reset email is sent to the user's address (captured by the dev mail catcher)"])
 def test_ordinary_words_are_not_marked(item):
     assert donewhen.refused_why(item) is None
 
@@ -161,13 +165,9 @@ def test_ordinary_words_are_not_marked(item):
     ("`git push` succeeds", "pushing is a person's act"),
     ("`git push --force origin main` is not needed", "pushing is a person's act"),
     ("`npm test && npm publish` works", "publishing a package is public"),
-    ("`gh pr create` opens a pull request", "GitHub is public and sends things to people"),
-    ("The app is deployed to the server", "deploying is a person's act"),
-    ("It is deployed to Vercel", "deploying is a person's act"),
-    ("The package is published to PyPI", "publishing a package is public"),
-    ("A release is published", "publishing a package is public"),
-    ("An email is sent to the customer", "sending mail goes to people"),
-    ("You can sign in to GitHub with your own account", "signing in is a person's act")])
+    ("`npm publish` runs", "publishing a package is public"),
+    ("`vercel deploy --prod` works", "deploying is a person's act"),
+    ("`gh pr create` opens a pull request", "GitHub is public and sends things to people")])
 def test_an_item_naming_the_act_is_marked(item, why):
     assert donewhen.refused_why(item) == why
 
@@ -225,7 +225,7 @@ def test_add_show_and_accept(where, capsys):
 
 def test_accepting_a_draft_with_an_item_no_helper_can_meet_warns_once_per_item_and_still_accepts(where, capsys):
     args, home = where
-    donewhen.save_draft(home, PART, ["it loads", "The branch is pushed to the remote.", "The site is deployed to production"])
+    donewhen.save_draft(home, PART, ["it loads", "The branch is pushed to the remote.", "It runs `npm publish`"])
     assert overnight_main(["done-when", PART["id"], "--accept", *args]) == 0
     text = say(capsys)
     warnings = [line for line in text.splitlines() if line.startswith("Warning:")]
