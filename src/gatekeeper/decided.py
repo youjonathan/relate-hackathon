@@ -67,8 +67,7 @@ def clean_texts(chose, why, over="") -> tuple[str, str, str]:
     return out[0], out[1], out[2]
 
 
-TALKBOX_NAME = "talk box"  # the name and the tool of the talk box's Agent
-TALKBOX_TOOL = "talk box"
+TALKBOX_NAME = "talk box"  # the name of the talk box's Agent; its tool is `sorting.TALKBOX_TOOL`
 
 
 def is_copys_agent(agent_id: str, copy_name: str) -> bool:
@@ -85,7 +84,7 @@ def talkbox_agent(copy_dir) -> str:
     calls, at once or later, leave one Agent. Raises DecidedError with one plain line when nothing was
     added and the Agent is not there."""
     from pathlib import Path
-    from . import hooks, client
+    from . import hooks, client, sorting
     copy = Path(copy_dir)
     name = client.copy_name(copy)
     if name is None:
@@ -94,7 +93,7 @@ def talkbox_agent(copy_dir) -> str:
     gate = hooks.Gate(copy)
     try:
         outcome = gate.submit({"action": "add_item", "kind": "Agent", "item_id": agent,
-                               "fields": {"name": TALKBOX_NAME, "tool": TALKBOX_TOOL}}, note=False)
+                               "fields": {"name": TALKBOX_NAME, "tool": sorting.TALKBOX_TOOL}}, note=False)
     except hooks.Abandon:
         raise DecidedError("the gatekeeper was asked but did not answer in time; the talk box's Agent may or may "
                            "not be added. Check again before asking twice") from None

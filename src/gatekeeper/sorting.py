@@ -21,7 +21,7 @@ MAX_NEEDS_STEPS = 10_000  # a safety stop; the spread ends by itself when nothin
 CREW_TOOL = "crew"
 TALKBOX_TOOL = "talk box"
 NON_HELPER_TOOLS = (CREW_TOOL, TALKBOX_TOOL)
-NOT_CREW = "(a.tool IS NULL OR NOT a.tool IN [" + ", ".join(f"'{t}'" for t in NON_HELPER_TOOLS) + "])"
+NOT_CREW = "(a.tool IS NULL OR (" + " AND ".join(f"a.tool <> '{t}'" for t in NON_HELPER_TOOLS) + "))"
 
 # a version is current when no version replaces it
 _CURRENT = "NOT EXISTS { MATCH (:Version)-[:REPLACES]->(%s) }"
@@ -83,7 +83,7 @@ CARRY_ON = (
 # changed, and for each live Work and file it changed, one row per Agent, Work and file
 FILES_OF_NON_LIVE = (
     "MATCH (dw:Work)-[:SERVES]->(dc:Choice) WHERE NOT dc.id IN $live "
-    "MATCH (dw)-[:CHANGED]->(f:File) "
+    "MATCH (dw)-[:CHANGED]->(f:File) WITH f, dc, dw ORDER BY f.id, dc.id, dw.id "
     "RETURN f.id AS file_id, collect(DISTINCT [dc.id, dw.id, dw.title]) AS dropped ORDER BY file_id")
 
 FILES_OF_LIVE = (
@@ -195,11 +195,17 @@ def carry_on(conn, live: list[str] | None = None) -> list[dict]:
     return run(conn, CARRY_ON, {"live": _live_ids(conn) if live is None else live})
 
 
+def _dropped_in_order(dropped: list) -> list:
+    """The `[choice, work, title]` triples `collect` gathers, by choice then work: a collected list has no
+    order of its own, and the page's in-memory engine and Relate's differ (the JS copy sorts the same way)."""
+    return sorted(dropped, key=lambda d: (d[0], d[1]))
+
+
 def warnings_shared_file(conn, live: list[str] | None = None) -> list[dict]:
     """Live Works that changed a file a Work for a choice that is not live also changed: one row per
     Agent, Work and file, with the non-live choices and Works that changed it."""
     live = _live_ids(conn) if live is None else live
-    non = {r["file_id"]: r["dropped"] for r in run(conn, FILES_OF_NON_LIVE, {"live": live})}
+    non = {r["file_id"]: _dropped_in_order(r["dropped"]) for r in run(conn, FILES_OF_NON_LIVE, {"live": live})}
     rows = []
     for r in run(conn, FILES_OF_LIVE, {"live": live}):
         dropped = [d for d in non.get(r["file_id"], []) if d[1] != r["work"]]
@@ -387,7 +393,7 @@ def sort_version(conn, version_id: str) -> dict:
 
     stop_rows = run(conn, STOPS, {"live": live})
     carry_rows = run(conn, CARRY_ON, {"live": live})
-    non_files = {r["file_id"]: r["dropped"] for r in run(conn, FILES_OF_NON_LIVE, {"live": live})}
+    non_files = {r["file_id"]: _dropped_in_order(r["dropped"]) for r in run(conn, FILES_OF_NON_LIVE, {"live": live})}
     file_rows = [r for r in run(conn, FILES_OF_LIVE, {"live": live}) if r["file_id"] in non_files]
     reach, needs_runs = needs_reach(conn, sorted(nonlive))
     needs_rows = [r for r in carry_rows if r["choice"] in reach]

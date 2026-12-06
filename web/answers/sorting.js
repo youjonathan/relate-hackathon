@@ -24,6 +24,10 @@
   }
   // sorted(list of str)
   function sortedIds(list) { return Array.from(list).sort(cmp); }
+  // sorting._dropped_in_order: [choice, work, title] triples by choice then work
+  function droppedInOrder(list) {
+    return list.slice().sort(function (a, b) { return cmp(a[0], b[0]) || cmp(a[1], b[1]); });
+  }
   // Python's str.rstrip() white space
   var PY_SPACE_END = new RegExp('[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+$');
 
@@ -282,7 +286,7 @@
     var stopRows = run(ctx, 'STOPS', { live: live });
     var carryRows = run(ctx, 'CARRY_ON', { live: live });
     var nonFiles = new Map();
-    run(ctx, 'FILES_OF_NON_LIVE', { live: live }).forEach(function (r) { nonFiles.set(r.file_id, r.dropped); });
+    run(ctx, 'FILES_OF_NON_LIVE', { live: live }).forEach(function (r) { nonFiles.set(r.file_id, droppedInOrder(r.dropped)); });
     var fileRows = run(ctx, 'FILES_OF_LIVE', { live: live }).filter(function (r) { return nonFiles.has(r.file_id); });
     var needsGot = needsReach(ctx, sortedIds(nonlive.keys()));
     var reach = needsGot.found;
