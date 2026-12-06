@@ -80,6 +80,14 @@ def make_helper_worktree(kit: Kit, run: RunPaths, run_id: str, integration_branc
     return {"branch": branch, "worktree": worktree}
 
 
+def add_integration_worktree(kit: Kit, run: RunPaths, branch: str) -> Path:
+    """A temporary worktree of the run's existing branch, named `merged` under the run folder's `worktrees/`
+    (the run's own is removed when it ends). The caller removes it with `remove_worktree`."""
+    worktree = run.worktrees / "merged"
+    git(kit.project, "worktree", "add", str(worktree), branch)
+    return worktree
+
+
 def launcher_is_ours(worktree: Path) -> bool:
     """Whether `.relate-hook` in the worktree is byte for byte the launcher's own text. The launcher runs
     outside the helper's sandbox, so an edited one is never run."""
