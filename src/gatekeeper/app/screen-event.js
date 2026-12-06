@@ -120,8 +120,8 @@
     var st = itemStatus(it), line = '<span class="ev-words">' + esc(it.words) + '</span><span class="ev-st' + (st[1] ? ' ev-none' : '') + '">' + esc(st[0]) + '</span>';
     var det = notCounting(it);
     if ((it.shown_by || []).length) det = '<div class="ev-det">Shown by ' + it.shown_by.map(function (s) {
-      return '<span class="tag ev-part">' + esc(s.title) + '</span> <span class="t3">' + esc(s.state || '') + '</span>';
-    }).join(', ') + '</div>' + det;
+      return '\u201c' + esc(s.title) + '\u201d' + (s.state ? ', ' + esc(s.state) : '');
+    }).join('; ') + '.</div>' + det;
     return '<div class="ev-row" data-item="' + esc(it.id) + '"><span class="ev-n">' + (i + 1) + '</span><div class="ev-b">' +
       (det ? U.foldHtml('evi:' + it.id, line, det) : '<div class="ev-irow">' + line + '</div>') + '</div></div>';
   }

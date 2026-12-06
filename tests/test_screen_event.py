@@ -112,7 +112,7 @@ def test_the_read_view_shows_the_event_the_deadline_the_sources_the_lines_and_th
     assert "Scoring lines out of 30 points" in t
     assert "20 Usefulness Calendar view answers it. The contest’s words Usefulness (20 points): How useful it is." in t
     assert t.index("10 Creativity") > t.index("20 Usefulness")
-    assert "A short video. A demo step, worked" in t and "Shown by Open the calendar worked" in t
+    assert "A short video. A demo step, worked" in t and "Shown by “Open the calendar”, worked." in t
 
 
 def test_what_nothing_answers_or_shows_is_said_plainly_and_marks_that_do_not_count_say_why():

@@ -52,17 +52,17 @@
 .ev-score .fold{margin-top:6px}
 .ev-score .fold>summary{color:var(--text3)}
 .ev-score .fold-b{gap:4px}
-.ev-score .ev-words{margin-top:0;font-size:13px;line-height:19px}
+.ev-score .ev-words{margin-top:0;font-size:13px;line-height:19px;color:var(--text)}
 .ev-score .ev-det{margin-top:0}
 /* the required items: one line each with a short status; the detail behind a click */
-.ev-irow,.ev-b>.fold>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:baseline;width:100%}
-.ev-b>.fold>summary{color:var(--text)}
-.ev-b>.fold>summary::before{display:none}
-.ev-irow .ev-words,.ev-b>.fold>summary .ev-words{margin:0;font-size:14px;line-height:20px;color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
+.ev-irow,.ev-row[data-item] .fold>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:baseline;width:100%}
+.ev-row[data-item] .fold>summary{color:var(--text);cursor:pointer}
+.ev-row[data-item] .fold>summary::before{display:none}
+.ev-irow .ev-words,.ev-row[data-item] .fold>summary .ev-words{margin:0;font-size:14px;line-height:20px;color:var(--text);overflow-wrap:anywhere;text-wrap:pretty}
 .ev-row[data-item]{padding:0}
 .ev-row[data-item] .ev-n{padding-top:12px}
-.ev-irow,.ev-b>.fold>summary{padding:12px 0}
-.ev-b>.fold>.fold-b{margin:0 0 12px}
+.ev-irow,.ev-row[data-item] .fold>summary{padding:12px 0}
+.ev-row[data-item] .fold>.fold-b{margin:0 0 12px}
 .ev-st{font-size:13px;line-height:18px;color:var(--text2);white-space:nowrap}
 .ev-st.ev-none{color:var(--attn)}
 .ev-ptr{margin-top:8px;font-size:14px;line-height:20px;color:var(--text2)}
@@ -104,3 +104,4 @@
 /* the scoring lines' tags */
 .ev-kinds{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ev-kind.on{border-color:var(--accent);background:var(--accentbg)}
+.ev-ptr .lk{color:var(--text);text-decoration:underline;text-underline-offset:3px}
