@@ -419,24 +419,28 @@ def test_the_real_scorecard_and_event_tags_are_what_the_screens_draw(world):
     out = run_app({"hash": "#/research", "answers": {"/api/research": research_answer, **switches}}, "screen-research.js")
     s = out["screen"]
     t = screen_text(s)
-    assert "How would we score right now?" in t
+    assert "How we would score now" in t
     assert "24 of 30" in t and "Found: the demo runs end to end" in t and "app.py lines 1 to 40" not in t   # the proof sits behind Show proof
     opened = run_app({"hash": "#/research", "answers": {"/api/research": research_answer, **switches},
                       "steps": [{"click": {"attrs": {"data-pf": "check:" + FN}, "tag": "BUTTON"}}]}, "screen-research.js")["steps"][-1]["screen"]
     assert "Proof" in screen_text(opened) and "app.py lines 1 to 40" in screen_text(opened)
     assert "not checked yet" in t   # Documentation
     assert "No tag was set for this line, so it is treated as a judgment line." in t   # Polish
-    assert "Your answer is needed" in t and "Yes" in t and "It is fresh." in t
+    assert "Your answer" in t and "Yes" in t and "It is fresh." in t   # a line with no answer says "Your answer"; the answered one shows its words under How we know
     assert "Total" not in t
-    # a card with its question and its evidence, drawn by the shared renderer (the crew's run has no report here, so New change's
-    # review is where the card shows): run the cards on the real answer through the Event screen's "Before the write-up"
+    # a card with its question and its evidence, drawn by the shared renderer: Research draws the cards once the newest crew run has a
+    # report; the Event screen's "Before the write-up" is one line that points to Research
+    report = {"id": "report-1", "at": "2026-12-05T12:00:00Z", "stopped_by": "saturation", "text": "t", "suggestions": [], "marks": []}
+    with_report = dict(research_answer, runs=[{"id": "run-1", "at": "2026-12-05T11:00:00Z", "idea": "idea-1", "report": report}])
+    cards = run_app({"hash": "#/research", "person": "maya", "answers": {"/api/research": with_report, **switches}}, "screen-research.js")
+    et = screen_text(cards["screen"])
+    assert "Your turn" in et and "Would volunteers use this?" in et
+    assert "Volunteers asked for it" in et and "Nobody asked" in et and "A close rival" in et
+    assert "Rival entries" in et and "Is this actually relate features?" in et
     ev = run_app({"hash": "#/event", "person": "maya", "answers": {"/api/event": event_answer, "/api/research": research_answer,
                                                                      "/api/assistant": {"source": "none", "model": "m", "relay_host": None},
                                                                      **switches}}, EVENT_SCREEN)
-    et = screen_text(ev["screen"])
-    assert "Before the write-up" in et and "Would volunteers use this?" in et
-    assert "Volunteers asked for it" in et and "Nobody asked" in et and "A close rival" in et
-    assert "Rival entries" in et and "Is this actually relate features?" in et
+    assert "Before the write-up" in screen_text(ev["screen"]) and 'data-go="#/research"' in ev["screen"]
     # the Event editor's choices are prefilled from the real line_kinds
     edit = run_app({"hash": "#/event", "person": "maya", "steps": [{"click": {"attrs": {"data-ev": "edit"}}}],
                     "answers": {"/api/event": event_answer, "/api/research": research_answer,
