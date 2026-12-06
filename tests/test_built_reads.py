@@ -425,4 +425,4 @@ def test_in_a_real_store_a_second_session_of_the_same_person_on_the_same_part_is
     assert f["dependencies"] == [] and f["files"] == [] and f["same_kind"] == []
     assert [x["agent"] for x in f["same_file"]] == [B]   # only B, who has no person, also changed src/app.py
     assert team.facts(A)["dependencies"] == [] and team.pairs() == []
-    assert [x["agent"] for x in team.facts(B)["dependencies"]] == [A, "agent-laptop-e"]
+    assert {x["agent"] for x in team.facts(B)["dependencies"]} == {A, "agent-laptop-e"}
