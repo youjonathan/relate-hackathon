@@ -168,6 +168,10 @@ class TalkWrites:
             can, why = False, CANNOT_CHECK
         turns, coverage = self._turns()
         try:
+            self._mark_changed(turns)
+        except PageDataError as e:
+            raise WriteError(503, f"the read-only server could not answer: {e}") from None
+        try:
             has_plan = bool(self.data.changes()["changes"])
         except PageDataError as e:
             raise WriteError(503, f"the read-only server could not answer: {e}") from None
@@ -178,6 +182,18 @@ class TalkWrites:
         return 200, {"ok": True, "person": self.person, "source": "key" if assistant._key() else "none",
                      "can_share": can, "why_not_shared": why, "has_plan": has_plan, "turns": turns,
                      "handouts": handouts, "coverage": coverage}
+
+    def _mark_changed(self, turns: list[dict]) -> None:
+        """Give each turn `changed`: the lines it rested on that have changed since (`talk.changed_since`), worked
+        out against the facts as they are now, built once. Reads only."""
+        for t in turns:
+            t["changed"] = []
+        ready = [t for t in turns if t["status"] == "ready" and t["rests_on"]]
+        if not ready:
+            return
+        now = talk.facts(self.data, [], talk.handout_context(self.data))
+        for t in ready:
+            t["changed"] = talk.changed_since(t, now)
 
     def _handouts(self) -> list[dict]:
         """Who has which part: the handouts in force for the parts of the plan now, by part name."""

@@ -264,6 +264,48 @@ def facts(data, turns, handouts=None) -> list[dict]:
     return out[:TALK["facts_max"]]
 
 
+# The kinds of fact whose `item` is the same id in every version of the plan, so a line under it can change
+# or go. Left out: "Version" (its item is a version id, and the "plan now" lines move with every version),
+# "Agent" (what an agent heard and said back moves with every version), "TalkTurn" (what someone said never
+# changes) and the facts with no kind (the event's name and deadline have no item).
+STABLE_KINDS = ("Choice", "ScoringLine", "RequiredItem", "Work")
+
+
+def _common(a: str, b: str) -> int:
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def changed_since(turn: dict, facts_now: list[dict]) -> list[dict]:
+    """The lines an earlier answer rested on that have changed: `[{"was": old line, "now": new line}]`, `now`
+    empty when the item is no longer in the record. Pure. Only the kinds in `STABLE_KINDS` are compared. An item
+    can have several lines (a part's note, its handout, its drop); the line is unchanged when any line now is
+    the same, else the new line is the one now that starts most like the old. When the facts were cut at
+    `facts_max` an item that is missing may only be cut, so none is reported gone."""
+    now: dict[tuple, list[str]] = {}
+    for f in facts_now:
+        if f.get("kind") in STABLE_KINDS:
+            now.setdefault((f["kind"], f["item"]), []).append(f["line"])
+    full = len(facts_now) >= TALK["facts_max"]
+    out, seen = [], set()
+    for r in (turn.get("rests_on") or []):
+        if not isinstance(r, dict) or r.get("kind") not in STABLE_KINDS:
+            continue
+        lines = now.get((r["kind"], r.get("item")), [])
+        if r.get("line") in lines or (r.get("kind"), r.get("item"), r.get("line")) in seen:
+            continue
+        seen.add((r.get("kind"), r.get("item"), r.get("line")))
+        if lines:
+            out.append({"was": r["line"], "now": max(lines, key=lambda l: _common(l, r["line"]))})
+        elif not full:
+            out.append({"was": r["line"], "now": ""})
+    return out
+
+
 def state_for(data):
     """The product state of the current version (`assistant.build_state`), or None when there is no
     current version, or the product cannot go to the assistant (`assistant.check_state`)."""
