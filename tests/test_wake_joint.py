@@ -285,7 +285,7 @@ def test_the_launcher_names_its_kit_file_to_the_waiter():
 
 # ---- fix 8: with the switch off, `main`'s behaviour --------------------------------------------------
 
-STATE_KEYS = ("busy", "start_done", "ended_at", "mode", "moment", "waiter")
+STATE_KEYS = ("busy", "start_done", "ended_at", "moment", "waiter", "wake_hooks")  # (a Codex session's `mode` is written with the switch off too)
 AGENT_KEYS = ("woken", "woken_overturns")
 
 
@@ -319,6 +319,7 @@ def test_with_the_switch_off_a_codex_session_writes_no_mode_or_moment(world, ups
     path = project(world)[0] / hooks.CODEX_STATE_DIR / f"{hooks.sha16(CS)}.json"
     st = json.loads(path.read_text())
     assert not [k for k in STATE_KEYS if k in st], st.keys()
+    assert st["mode"] == "tell"  # kept so a wake turned on later skips a `record` session
     up.stop()
 
 
@@ -423,7 +424,7 @@ def test_the_stale_kinds_fix_the_wake_reads_the_kinds_in_force_not_the_ones_up_s
 
 # ---- round 4: the switches off change nothing, one reader, hooks that outlive nothing ---------------------
 
-MAIN_EVENTS = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"}  # what main installs for Claude Code
+MAIN_EVENTS = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "SessionEnd"}  # what is installed for Claude Code with every switch off (main's, and the end)
 
 
 def installed_events(path) -> dict:
@@ -438,16 +439,15 @@ def test_with_the_switches_off_the_installed_events_are_main_s_and_switch_on_add
     folder.mkdir()
     subprocess.run(["git", "init", "-q", str(folder)], check=True)
     hooks.install_one(folder, world.laptop, MAYA, "tell")
-    assert installed_events(folder / hooks.SETTINGS) == {e: 0 for e in MAIN_EVENTS}  # no `Stop`, no end, no waiting entry
-    assert hooks.uninstall_one(folder).endswith("removed 4 hook entries")
+    assert installed_events(folder / hooks.SETTINGS) == {e: 0 for e in MAIN_EVENTS}  # no `Stop`, no waiting entry; the end is there
+    assert hooks.uninstall_one(folder).endswith("removed 5 hook entries")
     assert [e for e, _ in hooks.shared_groups(False)] == list(e for e in hooks.EVENTS if e in MAIN_EVENTS)
     assert all(len(g["hooks"]) == 1 for _, g in hooks.shared_groups(False))
-    assert "Stop" in [e for e, _ in hooks.shared_groups(True)] and "SessionEnd" not in [e for e, _ in hooks.shared_groups(True)]  # Codex: main's `Stop`
+    assert "Stop" in [e for e, _ in hooks.shared_groups(True)] and "SessionEnd" in [e for e, _ in hooks.shared_groups(True)]  # Codex: `Stop` and the end
     monkeypatch.setenv("RELATE_SWITCHES_ON", "wake")
     hooks.install_one(folder, world.laptop, MAYA, "tell")
     assert installed_events(folder / hooks.SETTINGS) == {"SessionStart": 1, "UserPromptSubmit": 0, "PreToolUse": 0, "PostToolUse": 0,
                                                          "Stop": 1, "SessionEnd": 0}
-    assert "SessionEnd" in [e for e, _ in hooks.shared_groups(True)]
 
 
 def test_the_sayback_ask_alone_adds_a_stop_entry_and_no_waiter(world, monkeypatch, tmp_path):
