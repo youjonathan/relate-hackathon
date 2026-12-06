@@ -330,9 +330,11 @@ def _checked_unsafe(record: dict, run_json: dict, integration: str) -> tuple[str
     branch = record.get("branch")
     if not isinstance(branch, str) or not branch:
         return None, "it has no branch"
+    project = run_json.get("project")
+    if not isinstance(project, str) or not project:
+        return None, "the run does not say where the project is"
     try:
-        return merge.unsafe_reason(Path(str(run_json.get("project") or "")), branch, integration,
-                                   run_json.get("base_commit")), None
+        return merge.unsafe_reason(Path(project), branch, integration, run_json.get("base_commit")), None
     except merge.CouldNotCheck as error:
         return None, str(error)
     except Exception:  # a folder git cannot read is not a clean branch
