@@ -259,14 +259,18 @@ def test_a_message_to_an_agent_on_the_other_laptop_syncs_and_stays_unheard_until
     assert row["by"] == MAYA and row["words"] == "Please take Shift tables next.\nThanks." and row["at"].endswith("Z")
     # the laptop's own agent reads its message; the cloud's agent is not heard by the laptop
     assert [m["id"] for m in unheard(world.laptop, LAPTOP_AGENT)] == [m3]
-    assert [m["id"] for m in unheard(world.laptop, CLOUD_AGENT)] == [m1, m2]
+    # oldest first by the second it was written; two written in the same second tie and come back by id, so only
+    # the set and the order of the seconds are checked (a person's clicks are never in the same second)
+    first_two = unheard(world.laptop, CLOUD_AGENT)
+    assert {m["id"] for m in first_two} == {m1, m2} and [m["at"] for m in first_two] == sorted(m["at"] for m in first_two)
     assert unheard(world.laptop, "agent-laptop-nobody") == [] and unheard(world.laptop, "") == []
     sync_all(world, up_a, up_b)
     up_a, up_b = (ups(world.laptop, world.shared, L, every="30").ready(),
                   ups(world.cloud, world.shared, C, every="30").ready())
     # on the other laptop: the same two, oldest first, each with its words and its turn
     got = unheard(world.cloud, CLOUD_AGENT)
-    assert [m["id"] for m in got] == [m1, m2] and got[0]["at"] <= got[1]["at"]
+    assert {m["id"] for m in got} == {m1, m2} and got[0]["at"] <= got[1]["at"]
+    got = sorted(got, key=lambda m: m["id"] != m1)   # a same-second tie comes back by id: put m1 first to read both
     assert got[0] == {"id": m1, "at": got[0]["at"], "by": MAYA, "words": "Please take Shift tables next.\nThanks.",
                       "turn": asked}
     assert got[1]["turn"] == "" and set(got[0]) == {"id", "at", "by", "words", "turn"}
