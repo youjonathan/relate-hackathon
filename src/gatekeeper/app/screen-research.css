@@ -129,7 +129,7 @@
 .jc-evw{display:flex;flex-direction:column;gap:2px;min-width:0}
 
 /* a fold: one closed line that opens its details under it (App.util.foldHtml); the proof inside keeps its own button */
-.fold>summary{cursor:pointer;font-size:12px;line-height:16px;color:var(--light);list-style:none;display:inline-flex;align-items:center;gap:6px}
+.fold>summary{cursor:pointer;font-size:12px;line-height:16px;color:var(--text2);list-style:none;display:inline-flex;align-items:center;gap:6px}
 .fold>summary::-webkit-details-marker{display:none}
 .fold>summary::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin-right:2px}
 .fold[open]>summary::before{transform:rotate(45deg)}
