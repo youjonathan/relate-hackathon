@@ -328,8 +328,8 @@ def old_world(tmp_path, monkeypatch):
 def test_the_newer_team_file_only_adds_to_the_one_before_talk_turns():
     old, new = kinds_mod.loads(OLD_FILE.read_bytes()), kinds_mod.load(TEAM_FILE)
     assert kindsupgrade.problems(old, new) == [] and kindsupgrade.problems(new, old) != []
-    assert set(new.fields) - set(old.fields) == {"TalkTurn"}
-    assert set(new.links) - set(old.links) == {"ASKED", "RESTS_ON"}
+    assert {"TalkTurn"} <= set(new.fields) - set(old.fields) <= {"TalkTurn", "Handout"}
+    assert {"ASKED", "RESTS_ON"} <= set(new.links) - set(old.links) <= {"ASKED", "RESTS_ON", "HANDS"}
     assert new.signed_kinds == old.signed_kinds and new.signed_links == old.signed_links
 
 

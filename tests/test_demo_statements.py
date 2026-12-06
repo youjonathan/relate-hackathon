@@ -6,6 +6,7 @@ Every passkey here is a software passkey (`passkeys.SoftwarePasskey`): its priva
 ordinary object in memory, so these tests show the checks work, not that a real passkey
 protects anyone."""
 
+import re
 import json
 from pathlib import Path
 
@@ -255,11 +256,11 @@ def older_kinds(tmp_path) -> Path:
     text = TEAM_FILE.read_text()
     start, end = text.index("# the team's demo:"), text.index("[links]")
     text = text[:start] + text[end:]
+    text = re.sub(r"^REPLACES  = \[\[.*\]\]$", 'REPLACES  = [["Version", "Version"]]', text, count=1, flags=re.M)
+    assert 'REPLACES  = [["Version", "Version"]]' in text
     for old, new in (
             ('''OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"], ["Demo", "Idea"],
              ["Run", "DemoStep"]]''', 'OF        = [["Version", "Idea"], ["Heard", "Version"], ["SaidBack", "Version"]]'),
-            ('REPLACES  = [["Version", "Version"], ["Demo", "Demo"], ["ResearchNote", "ResearchNote"]]',
-             'REPLACES  = [["Version", "Version"]]'),
             ('STEP_OF   = [["DemoStep", "Demo"]]\nSHOWS     = [["DemoStep", "Choice"]]\n', ''),
             ('SIGNED_BY = [["Version", "Person"], ["Demo", "Person"], ["Run", "Person"]]',
              'SIGNED_BY = [["Version", "Person"]]'),
