@@ -14,6 +14,7 @@ from .prompt import PERSON_LIST, needs_person_lines
 
 COMMAND_MAX = 120
 EVIDENCE_MAX = 400
+REFUSED_EVIDENCE_MAX = 2000
 HELPER_ASKED = "the helper said this needs a person"
 NOT_ALLOWED = "a call the run does not let a helper make"
 
@@ -70,25 +71,61 @@ def _stream_objects(stream: Path):
 
 _DENIED_COMMAND = re.compile(r"Permission to use \S+ with command (.+?) has been denied\.", re.DOTALL)
 _SEPARATORS = re.compile(r"\n|;|&&|\|\||\|")
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|([\w.-]+))")
+
+
+def _skip_heredocs(command: str, i: int, pending: list[tuple[str, bool]]) -> int:
+    """The index after the here-document bodies that start at `i` (the line after the one that named them):
+    each body runs up to the line that is exactly its word (tabs stripped first for `<<-`), and that line
+    goes with it. A body with no closing line runs to the end."""
+    for word, strip in pending:
+        while i < len(command):
+            end = command.find("\n", i)
+            line = command[i:len(command) if end < 0 else end]
+            i = len(command) if end < 0 else end + 1
+            if (line.lstrip("\t") if strip else line) == word:
+                break
+    return i
 
 
 def _segments(command: str) -> list[str]:
-    """The parts of a compound command, cut at `;`, `&&`, `||`, `|` and new lines outside quotes. A here-document
-    body is skipped; an unclosed quote is not split further."""
+    """The parts of a compound command, cut at `;`, `&&`, `||`, `|` and new lines outside quotes. The body
+    of a here-document (`<<WORD`, `<<'WORD'`, `<<"WORD"`, `<<-WORD`: every line up to the one that is exactly
+    the word) is never a part. In double quotes `\\"` does not close the quote, and a backslash outside quotes
+    keeps the next character with it. An unclosed quote is not split further."""
     parts, buf, quote, i = [], "", "", 0
+    pending: list[tuple[str, bool]] = []
     while i < len(command):
         ch = command[i]
         if quote:
+            if ch == "\\" and quote == '"' and i + 1 < len(command):
+                buf += command[i:i + 2]
+                i += 2
+                continue
             buf += ch
             if ch == quote:
                 quote = ""
+        elif ch == "\\" and i + 1 < len(command):
+            buf += command[i:i + 2]
+            i += 2
+            continue
         elif ch in "\"'":
             quote, buf = ch, buf + ch
         else:
+            doc = _HEREDOC.match(command, i) if command.startswith("<<", i) and not command.startswith("<<<", i) else None
+            if doc:
+                word = doc.group(2) if doc.group(2) is not None else doc.group(3) if doc.group(3) is not None else doc.group(4)
+                pending.append((word, doc.group(1) == "-"))
+                buf += doc.group(0)
+                i = doc.end()
+                continue
             found = _SEPARATORS.match(command, i)
             if found:
                 parts.append(buf)
                 buf, i = "", found.end()
+                if found.group(0) == "\n" and pending:
+                    i = _skip_heredocs(command, i, pending)
+                    pending = []
                 continue
             buf += ch
         i += 1
@@ -96,24 +133,48 @@ def _segments(command: str) -> list[str]:
     return [part.strip() for part in parts if part.strip()]
 
 
-def refused_part(command: str, denial_text: str = "") -> str:
-    """The part of a command that was refused: the command named in Claude Code's denial text when there is
-    one, else the first part the run's deny list refuses, else the command itself."""
-    found = _DENIED_COMMAND.search(denial_text or "")
-    if found:
-        return found.group(1).strip()
+def _deny_prefixes() -> list[str]:
     from .claude import DENIED  # late: claude imports the real-session tools
-    prefixes = [rule[len("Bash("):-1].removesuffix(":*") for rule, _ in DENIED if rule.startswith("Bash(")]
+    return [rule[len("Bash("):-1].removesuffix(":*") for rule, _ in DENIED if rule.startswith("Bash(")]
+
+
+def _first_refused_segment(command: str) -> str | None:
+    prefixes = _deny_prefixes()
     for segment in _segments(command or ""):
         if any(segment == p or segment.startswith(p + " ") for p in prefixes):
             return segment
-    return command
+    return None
+
+
+def refused_part(command: str, denial_text: str = "") -> str:
+    """The part of a command that was refused: the command named in Claude Code's denial text (cut to its
+    first part the deny list refuses, when one is), else the first part the run's deny list refuses, else
+    the command itself."""
+    found = _DENIED_COMMAND.search(denial_text or "")
+    if found:
+        named = found.group(1).strip()
+        return _first_refused_segment(named) or named
+    return _first_refused_segment(command) or command
 
 
 def _refused_card(part: dict, n: int, command: str, evidence: str, at: str | None, denial_text: str = "") -> dict:
-    shown = _cut(refused_part(command, denial_text), COMMAND_MAX)
+    """The card of a refused call. `why_for` reads the whole refused part (before it is cut to `COMMAND_MAX`),
+    else the whole command. `evidence` is kept in this order up to `REFUSED_EVIDENCE_MAX` characters: the
+    refused part, the denial text, then the whole command."""
+    whole = refused_part(command, denial_text)
+    shown = _cut(whole, COMMAND_MAX)
+    why = why_for(whole)
+    if why == NOT_ALLOWED:
+        why = why_for(command)
     question = f"The helper on {part.get('title', '')} wanted to run {shown}. Should it?"
-    return _card(part, n, question, evidence, why_for(shown), "refused-call", shown, at)
+    kept = []
+    for text in (whole, (denial_text or "").strip(), command, evidence):
+        if text and text not in kept:
+            kept.append(text)
+    kept = "\n".join(kept)
+    card = _card(part, n, question, kept, why, "refused-call", shown, at)
+    card["evidence"] = _cut(kept, REFUSED_EVIDENCE_MAX)
+    return card
 
 
 # The text Claude Code gives back for a call it refused for want of permission (headless, no one to

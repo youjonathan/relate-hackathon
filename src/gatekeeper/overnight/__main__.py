@@ -33,6 +33,7 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--test", metavar="CMD", help="the test command a branch must pass to be merged")
     start.add_argument("--test-timeout", type=int, default=20, metavar="MIN", help="minutes the test command may take (default 20)")
     start.add_argument("--codex", action="store_true", help="also start Codex helpers")
+    start.add_argument("--codex-only", action="store_true", help="only Codex helpers tonight (implies --codex; no Claude is needed)")
     start.add_argument("--helpers", type=int, default=2, choices=range(1, 5), metavar="N", help="helpers at once, 1 to 4 (default 2)")
     start.add_argument("--model", default="claude-sonnet-5-5", metavar="M", help="the Claude model (default claude-sonnet-5-5)")
     start.add_argument("--idea", metavar="ID")

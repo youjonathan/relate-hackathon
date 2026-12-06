@@ -1,6 +1,7 @@
 """Committing a helper's work and merging it into the integration branch when the tests pass."""
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import os
 import shutil
@@ -53,6 +54,14 @@ def _head(folder: Path) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def _reason_line(done: subprocess.CompletedProcess, none: str) -> str:
+    """The line that says why a git command failed: its first line starting `fatal:` or `error:` (it names a
+    leftover lock file; the words after it differ between git versions), else its last line."""
+    lines = (done.stderr or done.stdout).strip().splitlines()
+    fatal = [line for line in lines if line.startswith(("fatal:", "error:"))]
+    return fatal[0] if fatal else lines[-1] if lines else none
+
+
 def commit_wip(worktree: Path, message: str, secret_files: list | None = None,
                problems: list | None = None) -> str | None:
     """Commits everything in the worktree (`git add -A` follows `.gitignore` and `.git/info/exclude`, where
@@ -60,14 +69,13 @@ def commit_wip(worktree: Path, message: str, secret_files: list | None = None,
     (`git reset -q -- <file>`), left in the folder uncommitted, and their names are appended to
     `secret_files` (the out-parameter the runner reads to make a card). With no stored token the check is
     skipped. Uses the project's name and email, else All-Nighter's for that one commit. Returns the commit
-    id, None when there was nothing to commit or the commit failed; a failed `git add`, `git diff` or commit also appends git's last
-    line to `problems` (the out-parameter), so a caller can tell the two apart."""
+    id, None when there was nothing to commit or the commit failed; a failed `git add`, `git diff` or commit also appends git's reason (its first `fatal:` or `error:` line, else its last) to
+    `problems` (the out-parameter), so a caller can tell the two apart."""
     worktree = Path(worktree)
     added = _git(worktree, "add", "-A")
     if added.returncode != 0:
         if problems is not None:
-            lines = (added.stderr or added.stdout).strip().splitlines()
-            problems.append(lines[-1] if lines else "git add gave no reason")
+            problems.append(_reason_line(added, "git add gave no reason"))
         return None
     token = safety.stored_token()
     if token:
@@ -81,14 +89,12 @@ def commit_wip(worktree: Path, message: str, secret_files: list | None = None,
         return None
     if staged.returncode > 1:
         if problems is not None:
-            lines = (staged.stderr or staged.stdout).strip().splitlines()
-            problems.append(lines[-1] if lines else "git diff gave no reason")
+            problems.append(_reason_line(staged, "git diff gave no reason"))
         return None
     done = _git(worktree, "-c", "commit.gpgsign=false", "commit", "--no-verify", "-q", "-m", message, identity=True)
     if done.returncode != 0:
         if problems is not None:
-            lines = (done.stderr or done.stdout).strip().splitlines()
-            problems.append(lines[-1] if lines else "git gave no reason")
+            problems.append(_reason_line(done, "git gave no reason"))
         return None
     return _head(worktree)
 
@@ -248,18 +254,48 @@ def _refused(reason: str, question: str, why: str) -> dict:
             "card_question": question, "card_why": why}
 
 
-def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path) -> dict:
-    """`_try_merge` under an exclusive lock on `<integration worktree>.lock` (blocking, held for the whole
-    merge), so two merges into one run's branch (the runner's and the app's Merge click) never overlap."""
+@contextlib.contextmanager
+def merge_lock(integration_worktree: Path):
+    """The exclusive, blocking lock on `<integration worktree>.lock` that every merge into one run's branch
+    holds: the runner's merges, its removal of the worktree at the end of the run, and the app's Merge click.
+    A caller that holds it passes `locked=True` to `try_merge`."""
     tree = Path(integration_worktree)
     lock = tree.with_name(tree.name + ".lock")
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "a") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         try:
-            return _try_merge(tree, branch, test_cmd, timeout_min, log_path)
+            yield
         finally:
             fcntl.flock(held, fcntl.LOCK_UN)
+
+
+def _recover_half_merge(tree: Path) -> str | None:
+    """When the integration worktree is in the middle of a merge (its `MERGE_HEAD` exists: the process that
+    began it died), undoes it with `git merge --abort`. Returns a plain line about it, else None."""
+    if _git(tree, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode != 0:
+        return None
+    _abort(tree)
+    return "an unfinished merge was undone first"
+
+
+def try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path,
+              locked: bool = False) -> dict:
+    """`_try_merge` under `merge_lock` (blocking, held for the whole merge), so two merges into one run's
+    branch (the runner's and the app's Merge click) never overlap. With `locked=True` the caller already
+    holds `merge_lock` for that worktree and it is not taken again. Once the lock is held, a merge left half
+    done in the worktree is undone first and the result says so (`"recovered"`)."""
+    tree = Path(integration_worktree)
+
+    def go() -> dict:
+        recovered = _recover_half_merge(tree)
+        result = _try_merge(tree, branch, test_cmd, timeout_min, log_path)
+        return {**result, "recovered": recovered} if recovered else result
+
+    if locked:
+        return go()
+    with merge_lock(tree):
+        return go()
 
 
 def _try_merge(integration_worktree: Path, branch: str, test_cmd: str | None, timeout_min: int, log_path: Path) -> dict:

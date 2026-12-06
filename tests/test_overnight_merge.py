@@ -694,7 +694,7 @@ def test_commit_wip_reports_a_failed_git_add_such_as_a_leftover_index_lock(tmp_p
     (repo / ".git" / "index.lock").write_text("")
     problems = []
     assert merge.commit_wip(repo, "wip", problems=problems) is None
-    assert len(problems) == 1 and "another git process" in problems[0].lower()
+    assert len(problems) == 1 and "index.lock" in problems[0]
 
 
 def test_two_merges_into_one_worktree_never_run_their_tests_at_the_same_time(tmp_path):
@@ -717,3 +717,70 @@ def test_two_merges_into_one_worktree_never_run_their_tests_at_the_same_time(tmp
         thread.join()
     assert got["h1"]["merged"] and got["h2"]["merged"], got
     assert (tmp_path / "integration.lock").exists()
+
+
+def test_locked_true_inside_merge_lock_does_not_block(tmp_path):
+    import threading
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    got = {}
+
+    def run():
+        with merge.merge_lock(repo):
+            got["r"] = merge.try_merge(repo, "h1", "test -f b.txt", 5, tmp_path / "t.log", locked=True)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(60)
+    assert not thread.is_alive() and got["r"]["merged"]
+
+
+def test_the_merge_lock_makes_another_holder_wait(tmp_path):
+    import threading
+    repo = make_repo(tmp_path)
+    order = []
+    with merge.merge_lock(repo):
+        def other():
+            with merge.merge_lock(repo):
+                order.append("other")
+
+        thread = threading.Thread(target=other, daemon=True)
+        thread.start()
+        time.sleep(0.5)
+        order.append("first")
+    thread.join(10)
+    assert order == ["first", "other"]
+
+
+def test_the_end_of_run_removal_waits_for_a_merge_in_progress(tmp_path, monkeypatch):
+    import threading
+    from gatekeeper.overnight import runner
+    src = Path(runner.__file__).read_text()
+    assert "with merge.merge_lock(worktree):" in src  # the removal in `Night.finish` is inside the lock
+    repo = make_repo(tmp_path)
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    done = {}
+    merging = threading.Thread(target=lambda: done.update(
+        m=merge.try_merge(repo, "h1", "sleep 1.5; test -f b.txt", 5, tmp_path / "t.log")), daemon=True)
+    merging.start()
+    time.sleep(0.7)  # the merge holds the lock and its test is running
+    started = time.time()
+    with merge.merge_lock(repo):  # what the runner's removal does
+        waited = time.time() - started
+    merging.join(30)
+    assert done["m"]["merged"] and waited > 0.5
+
+
+def test_a_merge_left_half_done_is_undone_first(tmp_path):
+    repo = make_repo(tmp_path)
+    branch_with(repo, "dead", {"d.txt": "d\n"})
+    branch_with(repo, "h1", {"b.txt": "b\n"})
+    before = git("rev-parse", "HEAD", cwd=repo).strip()
+    git(*COMMIT, "merge", "--no-ff", "--no-commit", "dead", cwd=repo)
+    assert (repo / ".git" / "MERGE_HEAD").exists()
+    got = merge.try_merge(repo, "h1", "test -f b.txt", 5, tmp_path / "t.log")
+    assert got["merged"] and "unfinished merge" in got["recovered"]
+    assert not (repo / "d.txt").exists() and (repo / "b.txt").exists()
+    parents = git("log", "-1", "--format=%P", cwd=repo).split()
+    assert parents[0] == before
+    assert "recovered" not in merge.try_merge(repo, "h1", "true", 5, tmp_path / "t.log")

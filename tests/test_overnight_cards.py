@@ -105,6 +105,49 @@ class FromClaudeCompound(unittest.TestCase):
         self.assertEqual(cards.refused_part("ls -la"), "ls -la")
 
 
+class RefusedPartOfALongCommand(unittest.TestCase):
+    def test_a_here_document_body_that_mentions_a_push_is_not_a_part(self):
+        command = ("cat > notes.txt <<'EOF'\nnever run git push origin main\nEOF\n"
+                   "security find-generic-password -s thing -w")
+        self.assertEqual(cards._segments(command), ["cat > notes.txt <<'EOF'", "security find-generic-password -s thing -w"])
+        got = cards._refused_card(PART, 1, command, "Bash {}", None, "Permission denied for that call.")
+        self.assertEqual(got["call"], "security find-generic-password -s thing -w")
+        self.assertEqual(got["why_person"], PERSON_LIST[10])
+
+    def test_every_here_document_form_and_the_quote_escape(self):
+        for opener, closer in (("<<EOF", "EOF"), ('<<"EOF"', "EOF"), ("<<'EOF'", "EOF"), ("<<-EOF", "\t\tEOF")):
+            command = f"cat {opener}\ngit push a\nEOF x\n{closer}\nls"
+            self.assertEqual(cards._segments(command), [f"cat {opener}", "ls"], opener)
+        self.assertEqual(cards._segments('echo "a \\" ; git push" && ls'), ['echo "a \\" ; git push"', "ls"])
+
+    def test_denial_text_is_narrowed_to_its_first_refused_part(self):
+        denial = "Permission to use Bash with command tail -3; git push 2>&1 has been denied."
+        self.assertEqual(cards.refused_part("whatever", denial), "git push 2>&1")
+        plain = "Permission to use Bash with command ls -la has been denied."
+        self.assertEqual(cards.refused_part("whatever", plain), "ls -la")
+
+    def test_a_long_push_is_read_whole_before_it_is_cut(self):
+        command = "cd " + "d" * 80 + " && pytest -q tests | tail -20 && GIT_TRACE=0 git push origin HEAD"
+        assert len(command) > 120
+        got = cards._refused_card(PART, 1, command, "Bash {}", None)
+        self.assertEqual(got["why_person"], PERSON_LIST[8])
+        self.assertLessEqual(len(got["call"]), 120)
+        exact = "cd " + "d" * 80 + " && pytest -q tests | tail -20 && " + "x" * 40 + " && GIT_TRACE=0 git push origin HEAD"
+        self.assertEqual(cards._refused_card(PART, 1, exact, "", None)["why_person"], PERSON_LIST[8])
+
+    def test_evidence_keeps_the_refused_part_the_denial_text_and_the_whole_command(self):
+        command = "echo " + "z" * 790 + "; git push"
+        denial = "Permission to use Bash with command git push has been denied."
+        got = cards._refused_card(PART, 1, command, "Bash {}", None, denial)
+        self.assertGreater(len(command), 800)
+        self.assertLess(got["evidence"].index("git push"), got["evidence"].index("Permission to use"))
+        self.assertIn("git push", got["evidence"])
+        self.assertIn(denial, got["evidence"])
+        self.assertIn("zzzz", got["evidence"])
+        self.assertLessEqual(len(got["evidence"]), 2000)
+        self.assertLessEqual(len(cards._card(PART, 1, "q", "e" * 900, "w", "helper-asked", None)["evidence"]), 400)
+
+
 class FromClaudeSandbox(unittest.TestCase):
     def stream(self, tmp, command, text, error=True):
         path = Path(tmp) / "s.txt"

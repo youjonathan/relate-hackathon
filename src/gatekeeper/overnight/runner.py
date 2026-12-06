@@ -240,11 +240,13 @@ def cmd_start(args) -> int:
     # the helpers' programs
     claude_cmd = getattr(args, "claude", None) or "claude"
     codex_cmd = getattr(args, "codex_cmd", None) or "codex"
-    want_codex = bool(getattr(args, "codex", False))
+    codex_only = bool(getattr(args, "codex_only", False))
+    want_codex = bool(getattr(args, "codex", False)) or codex_only
     notes: list[str] = []
-    use_claude = True
+    use_claude = not codex_only
     try:
-        claude.helper_env(dict(os.environ), claude_cmd)
+        if use_claude:
+            claude.helper_env(dict(os.environ), claude_cmd)
     except OvernightError as error:
         if not want_codex:
             raise
@@ -304,7 +306,8 @@ def cmd_start(args) -> int:
         if cap["value"] > room:
             count = settings["helpers"]
             about = _room_text(room)
-            print(f"Note: the cap of {cap['value']:g} helper-hours is more than {count} helper{'' if count == 1 else 's'} "
+            unit = "helper-hour" if cap["value"] == 1 else "helper-hours"
+            print(f"Note: the cap of {cap['value']:g} {unit} is more than {count} helper{'' if count == 1 else 's'} "
                   f"can use before {_hm(settings['until'])} ({about}), so the stop time will end "
                   f"the run first.")
     for line in power.start_lines(power.on_battery()):
@@ -983,7 +986,8 @@ class Night:
                 pass
         worktree = Path(self.data["integration_worktree"])
         if worktree.is_dir():
-            removed, text = workspace.remove_worktree(self.kit, worktree)
+            with merge.merge_lock(worktree):  # a merge the app's Merge click has begun finishes first
+                removed, text = workspace.remove_worktree(self.kit, worktree)
             log(self.run, text)
 
 
