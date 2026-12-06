@@ -1,0 +1,462 @@
+"""Someone already built that: what a helper hears of the team's other helpers' libraries and files.
+
+The pure part (no graph, no Relate): the switch, the dependency names in a project's manifests and
+which ones one edit added, the five categories ("the same kind of thing"), which created files count
+as shared, and the text a helper hears. A hook run imports this module, so it stays light: it
+imports `hooks` and nothing that reads the graph (`builtstate` does that).
+"""
+
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import tomllib
+from pathlib import Path
+
+from . import hooks
+
+SWITCH = "built"
+SWITCHES_FILE = Path(__file__).parent / "app" / "switches.json"
+SWITCHES_ENV = "RELATE_SWITCHES_ON"
+
+# the slip lines the laptop's helper needs to record a library and the file a piece of work made
+SLIP_LINES = ("add Dependency (name)", "link Work ADDED Dependency", "link Work CREATED File")
+
+NAMES_MAX = 200  # the most dependency names read from one manifest
+GIT_WAIT = 5.0   # seconds `git show` may take
+
+
+def switched_on() -> bool:
+    """Whether the `built` switch is on: the file's line, or the name in `RELATE_SWITCHES_ON`; a file
+    that cannot be read, or is not an object, switches nothing on (the rule of `pageserver.switches`)."""
+    on = False
+    try:
+        found = json.loads(SWITCHES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = {}
+    if isinstance(found, dict):
+        on = found.get(SWITCH) is True
+    for name in os.environ.get(SWITCHES_ENV, "").split(","):
+        if name.strip() == SWITCH:
+            on = True
+    return on
+
+
+# ---- manifests and dependency names ----------------------------------------------------------
+
+def manifest_kind(path) -> str | None:
+    """`requirements`, `pyproject` or `package` for a manifest's path, else None. A requirements file
+    is `requirements*.txt` in any folder, or any `.txt` under a folder named `requirements`."""
+    parts = [p for p in str(path).replace("\\", "/").split("/") if p]
+    if not parts:
+        return None
+    base = parts[-1].lower()
+    if base == "pyproject.toml":
+        return "pyproject"
+    if base == "package.json":
+        return "package"
+    if base.endswith(".txt") and (base.startswith("requirements") or "requirements" in (p.lower() for p in parts[:-1])):
+        return "requirements"
+    return None
+
+
+def normalise(manager: str, name: str) -> str:
+    """`pypi:flask-login` for `Flask_Login` (PEP 503: runs of `-`, `_` and `.` become one `-`);
+    npm names are only lower-cased."""
+    name = name.strip().lower()
+    if manager == "pypi":
+        name = re.sub(r"[-_.]+", "-", name)
+    return f"{manager}:{name}"
+
+
+_PEP508_NAME = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(.*)$")
+
+
+def _requirement_name(spec) -> str | None:
+    """The package name of one requirement line (`Flask[async]>=2 ; python_version>'3'`), or None for
+    anything that is not a plain name: options (`-r`, `-e`), URLs, paths, `name @ url`."""
+    if not isinstance(spec, str):
+        return None
+    line = re.sub(r"(^|\s)#.*$", "", spec).strip()
+    if not line or line.startswith(("-", ".", "/", "~")) or "://" in line.split(";")[0]:
+        return None
+    found = _PEP508_NAME.match(line)
+    if not found:
+        return None
+    name, rest = found.groups()
+    if rest.startswith("@") or re.match(r"^\[[^\]]*\]\s*@", rest) or "/" in name:
+        return None
+    return name
+
+
+def _from_requirements(text: str) -> list[str]:
+    return [n for n in (_requirement_name(line) for line in text.splitlines()) if n]
+
+
+def _from_pyproject(text: str) -> list[str]:
+    data = tomllib.loads(text)
+    names: list = []
+    project = data.get("project") if isinstance(data.get("project"), dict) else {}
+    for spec in project.get("dependencies") or []:
+        names.append(_requirement_name(spec))
+    optional = project.get("optional-dependencies")
+    for group in (optional.values() if isinstance(optional, dict) else ()):
+        for spec in group if isinstance(group, list) else ():
+            names.append(_requirement_name(spec))
+    groups = data.get("dependency-groups")
+    for group in (groups.values() if isinstance(groups, dict) else ()):
+        for spec in group if isinstance(group, list) else ():
+            names.append(_requirement_name(spec))
+    tool = data.get("tool") if isinstance(data.get("tool"), dict) else {}
+    poetry = tool.get("poetry") if isinstance(tool.get("poetry"), dict) else {}
+    tables = [poetry.get("dependencies"), poetry.get("dev-dependencies")]
+    poetry_groups = poetry.get("group")
+    for group in (poetry_groups.values() if isinstance(poetry_groups, dict) else ()):
+        tables.append(group.get("dependencies") if isinstance(group, dict) else None)
+    for table in tables:
+        if not isinstance(table, dict):
+            continue
+        for name, value in table.items():
+            if name.lower() == "python":
+                continue
+            if isinstance(value, dict) and any(k in value for k in ("path", "git", "url")):
+                continue
+            names.append(name)
+    return [n for n in names if n]
+
+
+_NPM_SECTIONS = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+_NPM_NOT_A_NAME = ("file:", "link:", "git+", "git:", "http:", "https:", "github:", "gitlab:", "bitbucket:",
+                   "./", "../", "/", "~/")
+
+
+def _from_package(text: str) -> list[str]:
+    data = json.loads(text)
+    names: list = []
+    for section in _NPM_SECTIONS if isinstance(data, dict) else ():
+        table = data.get(section)
+        if not isinstance(table, dict):
+            continue
+        for name, value in table.items():
+            if isinstance(value, str) and value.strip().startswith(_NPM_NOT_A_NAME):
+                continue
+            names.append(name)
+    return names
+
+
+def dependency_names(path, text) -> list[str]:
+    """The dependencies a manifest names, as `<manager>:<name>` in the order found (each once, at most
+    200). A path that is not a manifest, or text that cannot be parsed, gives no names, never an error."""
+    kind = manifest_kind(path)
+    if kind is None or not isinstance(text, str):
+        return []
+    manager = "npm" if kind == "package" else "pypi"
+    try:
+        raw = {"requirements": _from_requirements, "pyproject": _from_pyproject, "package": _from_package}[kind](text)
+    except Exception:  # a manifest that does not parse names nothing
+        return []
+    out: list[str] = []
+    for name in raw:
+        if not isinstance(name, str) or not name.strip():
+            continue
+        full = normalise(manager, name)
+        if full not in out:
+            out.append(full)
+        if len(out) >= NAMES_MAX:
+            break
+    return out
+
+
+def _undo(text: str, old, new, replace_all: bool) -> str | None:
+    """`text` with one edit taken back (`new` put back to `old`), or None when it cannot be told."""
+    if not isinstance(old, str) or not isinstance(new, str) or not new or new not in text:
+        return None
+    return text.replace(new, old) if replace_all else text.replace(new, old, 1)
+
+
+def before_text(tool_name, tool_input, tool_response, current_text) -> str | None:
+    """The manifest's text before the call, where the hook's input says it exactly (Claude Code's
+    Edit, MultiEdit and Write); None when it does not (the caller then uses a baseline)."""
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    tool_response = tool_response if isinstance(tool_response, dict) else {}
+    if not isinstance(current_text, str):
+        return None
+    if tool_name == "Edit":
+        return _undo(current_text, tool_input.get("old_string"), tool_input.get("new_string"),
+                     tool_input.get("replace_all") is True)
+    if tool_name == "MultiEdit":
+        edits = tool_input.get("edits")
+        if not isinstance(edits, list) or not edits:
+            return None
+        text = current_text
+        for edit in reversed(edits):
+            if not isinstance(edit, dict):
+                return None
+            text = _undo(text, edit.get("old_string"), edit.get("new_string"), edit.get("replace_all") is True)
+            if text is None:
+                return None
+        return text
+    if tool_name == "Write":
+        if tool_response.get("type") == "create":
+            return ""
+        original = tool_response.get("originalFile")
+        return original if isinstance(original, str) else None
+    return None
+
+
+def added_dependencies(path, tool_name, tool_input, tool_response, current_text, baseline=None) -> list[str]:
+    """The dependency names one call added to a manifest: the names in `current_text` minus the names
+    before the call, sorted. The text before is exact where the hook's input carries it (see
+    `before_text`); otherwise `baseline` (an iterable of names: git's HEAD version of the file plus the
+    names this session last saw in it) stands in, best effort. A path that is not a manifest gives []."""
+    if manifest_kind(path) is None or not isinstance(current_text, str):
+        return []
+    before = before_text(tool_name, tool_input, tool_response, current_text)
+    now = set(dependency_names(path, current_text))
+    if before is not None:
+        return sorted(now - set(dependency_names(path, before)))
+    return sorted(now - set(baseline or ()))
+
+
+def git_head_text(folder, rel) -> str | None:
+    """The text of `rel` at git's HEAD in `folder`, or None on any failure (no git, no repo, no such
+    file at HEAD, longer than a few seconds)."""
+    try:
+        done = subprocess.run(["git", "--no-optional-locks", "-C", str(folder), "show", f"HEAD:{rel}"],
+                              capture_output=True, text=True, timeout=GIT_WAIT)
+    except Exception:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+# ---- the five categories ---------------------------------------------------------------------
+
+# category -> its helper words (one library, several libraries), its person words, the dependency names
+# in it (`manager:name`; a name ending in `*` is a prefix) and the file words
+CATEGORIES = {
+    "database": {
+        "helper": "a database library", "plural": "database libraries", "person": "the database",
+        "deps": ("pypi:sqlalchemy", "pypi:sqlmodel", "pypi:peewee", "pypi:pony", "pypi:tortoise-orm", "pypi:psycopg",
+                 "pypi:psycopg2", "pypi:psycopg2-binary", "pypi:asyncpg", "pypi:pymysql", "pypi:mysqlclient",
+                 "pypi:mysql-connector-python", "pypi:pymongo", "pypi:motor", "pypi:mongoengine", "pypi:beanie",
+                 "pypi:redis", "pypi:aiosqlite", "pypi:duckdb", "pypi:supabase", "pypi:neo4j", "pypi:relate-db",
+                 "npm:pg", "npm:mysql2", "npm:mysql", "npm:better-sqlite3", "npm:sqlite3", "npm:sqlite",
+                 "npm:mongodb", "npm:mongoose", "npm:prisma", "npm:@prisma/client", "npm:drizzle-orm",
+                 "npm:typeorm", "npm:sequelize", "npm:knex", "npm:kysely", "npm:@supabase/supabase-js",
+                 "npm:redis", "npm:ioredis", "npm:neo4j-driver", "npm:@libsql/client",
+                 "npm:@neondatabase/serverless", "npm:dexie"),
+        "files": ("db", "database", "schema", "migrations")},
+    "sign-in": {
+        "helper": "a sign-in library", "plural": "sign-in libraries", "person": "sign-in",
+        "deps": ("pypi:authlib", "pypi:flask-login", "pypi:flask-security", "pypi:flask-jwt-extended",
+                 "pypi:django-allauth", "pypi:social-auth-app-django", "pypi:python-social-auth",
+                 "pypi:fastapi-users", "pypi:oauthlib", "pypi:requests-oauthlib", "pypi:msal",
+                 "npm:next-auth", "npm:@auth/core", "npm:passport", "npm:passport-*", "npm:@clerk/*",
+                 "npm:@auth0/*", "npm:lucia", "npm:better-auth", "npm:supertokens-*", "npm:@kinde-oss/*"),
+        "files": ("auth", "login", "signin", "signup", "oauth", "authentication")},
+    "web framework": {
+        "helper": "a web framework", "plural": "web frameworks", "person": "the web server",
+        "deps": ("pypi:flask", "pypi:fastapi", "pypi:django", "pypi:starlette", "pypi:quart", "pypi:sanic",
+                 "pypi:tornado", "pypi:bottle", "pypi:litestar", "pypi:falcon",
+                 "npm:express", "npm:koa", "npm:fastify", "npm:hono", "npm:@nestjs/core"),
+        "files": ()},
+    "http client": {
+        "helper": "an HTTP client", "plural": "HTTP clients", "person": "calling other services",
+        "deps": ("pypi:requests", "pypi:httpx", "pypi:aiohttp",
+                 "npm:axios", "npm:got", "npm:node-fetch", "npm:ky", "npm:superagent", "npm:undici"),
+        "files": ()},
+    "charts": {
+        "helper": "a chart library", "plural": "chart libraries", "person": "charts",
+        "deps": ("pypi:matplotlib", "pypi:plotly", "pypi:altair", "pypi:bokeh",
+                 "npm:recharts", "npm:chart.js", "npm:react-chartjs-2", "npm:d3", "npm:plotly.js", "npm:echarts",
+                 "npm:apexcharts", "npm:victory", "npm:@nivo/*"),
+        "files": ()},
+}
+
+_EXACT = {name: cat for cat, row in CATEGORIES.items() for name in row["deps"] if not name.endswith("*")}
+_PREFIXES = tuple((name[:-1], cat) for cat, row in CATEGORIES.items() for name in row["deps"] if name.endswith("*"))
+_FILE_WORDS = tuple((word, cat) for cat, row in CATEGORIES.items() for word in row["files"])
+UNKNOWN_WORDS = {"pypi": "a Python package", "npm": "an npm package"}
+
+
+def category_of_dependency(name) -> str | None:
+    """The category of a dependency written `<manager>:<name>`, or None."""
+    name = str(name or "").strip().lower()
+    if name in _EXACT:
+        return _EXACT[name]
+    for prefix, cat in _PREFIXES:
+        if name.startswith(prefix):
+            return cat
+    return None
+
+
+def _squash(word: str) -> str:
+    return re.sub(r"[-_.\s]+", "", word.lower())
+
+
+def _stem_and_parent(path) -> tuple[str, str]:
+    parts = [p for p in str(path).replace("\\", "/").split("/") if p]
+    base = parts[-1] if parts else ""
+    stem = base.rsplit(".", 1)[0] if "." in base.lstrip(".") else base
+    return _squash(stem), _squash(parts[-2]) if len(parts) > 1 else ""
+
+
+def category_of_file(path) -> str | None:
+    """The category of a file: its name without the extension, or its parent folder's name, is one of
+    the category's file words (lower case, with `-`, `_`, `.` and spaces removed)."""
+    stem, parent = _stem_and_parent(path)
+    for word, cat in _FILE_WORDS:
+        if word in (stem, parent):
+            return cat
+    return None
+
+
+# ---- which created files count as shared -----------------------------------------------------
+
+COMMON_WORDS = ("config", "settings", "constants", "utils", "util", "helpers", "common", "shared", "lib",
+                "core", "types")
+COMMON_FILES = ("Dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yaml", "compose.yml",
+                "Makefile", ".env.example", "tsconfig.json")
+COMMON_PATTERNS = ("vite.config.*", "next.config.*", "tailwind.config.*")
+
+
+def is_common_file(path) -> bool:
+    base = str(path).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    if base in COMMON_FILES or any(fnmatch.fnmatchcase(base, p) for p in COMMON_PATTERNS):
+        return True
+    stem, parent = _stem_and_parent(path)
+    return stem in COMMON_WORDS or parent in COMMON_WORDS
+
+
+def shared_why(path, same_part: bool) -> str | None:
+    """Why a file another helper created is told to this helper: `same part` (their work serves a part
+    this helper's work serves), `category` (the file has a category), `common` (a config-like file),
+    or None (not told)."""
+    if same_part:
+        return "same part"
+    if category_of_file(path):
+        return "category"
+    if is_common_file(path):
+        return "common"
+    return None
+
+
+# ---- what a helper hears ---------------------------------------------------------------------
+
+HEADING = "From the team's other helpers since this helper last heard:"
+MORE_WORDS = {"same_kind": ("pair", "pairs"), "same_file": ("shared file", "shared files"),
+              "dependencies": ("library", "libraries"), "files": ("file", "files")}
+ORDER = ("same_kind", "same_file", "dependencies", "files")
+
+
+def _list(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def _titles(parts) -> list[str]:
+    return [t for t in (hooks.plain(p) for p in (parts or [])) if t]
+
+
+def _who(agent_name, person) -> str:
+    if person:
+        return f"{hooks.plain(person)}'s helper {hooks.quoted(agent_name)}"
+    return f"the helper {hooks.quoted(agent_name)}"
+
+
+def _for(parts) -> str:
+    titles = _titles(parts)
+    return f" for {_list(titles)}" if titles else ""
+
+
+def _paren_for(parts) -> str:
+    titles = _titles(parts)
+    return f" (for {_list(titles)})" if titles else ""
+
+
+def _mine(parts, verb_one: str, verb_many: str) -> str:
+    """`Your task, Shift tables, changes`, `Your tasks, A and B, change`, `Your work changes`."""
+    titles = _titles(parts)
+    if not titles:
+        return f"Your work {verb_one}"
+    if len(titles) == 1:
+        return f"Your task, {titles[0]}, {verb_one}"
+    return f"Your tasks, {_list(titles)}, {verb_many}"
+
+
+def _thing_is_file(side: dict) -> bool:
+    kind = side.get("kind")
+    if kind in ("file", "dependency"):
+        return kind == "file"
+    return str(side.get("thing", "")).startswith("file")
+
+
+def _dependency_line(fact: dict) -> str:
+    manager = fact.get("manager") or "pypi"
+    cat = category_of_dependency(f"{manager}:{str(fact.get('name', '')).lower()}")
+    words = CATEGORIES[cat]["helper"] if cat else UNKNOWN_WORDS.get(manager, "a package")
+    return (f"{hooks.quoted(fact.get('name'))}, {words}, was added by "
+            f"{_who(fact.get('agent_name'), fact.get('person'))}{_for(fact.get('parts'))}.")
+
+
+def _file_line(fact: dict) -> str:
+    return (f"{hooks.quoted(fact.get('path'))} was created by "
+            f"{_who(fact.get('agent_name'), fact.get('person'))}{_for(fact.get('parts'))}.")
+
+
+def _same_file_line(fact: dict) -> str:
+    return (f"{_mine(fact.get('mine'), 'changes', 'change')} {hooks.quoted(fact.get('path'))}, which "
+            f"{_who(fact.get('agent_name'), fact.get('person'))}{_paren_for(fact.get('parts'))} also changes.")
+
+
+def _same_kind_line(fact: dict) -> str:
+    mine, theirs = fact.get("mine") or {}, fact.get("theirs") or {}
+    cat = fact.get("category")
+    row = CATEGORIES.get(cat)
+    mine_file, theirs_file = _thing_is_file(mine), _thing_is_file(theirs)
+    mine_word = "created" if mine_file else "added"
+    theirs_word = "created" if theirs_file else "added"
+    if row and not mine_file and not theirs_file:
+        ending = f"both are {row['plural']}"
+    elif row:
+        ending = f"both are about {row['person']}"
+    else:
+        ending = "both are the same kind of thing"
+    return (f"{_mine(mine.get('parts'), mine_word, mine_word)} {hooks.quoted(mine.get('name'))}, and "
+            f"{_who(theirs.get('agent_name'), theirs.get('person'))}{_paren_for(theirs.get('parts'))} "
+            f"{theirs_word} {hooks.quoted(theirs.get('name'))}: {ending}. "
+            f"A person on the team is asked whether they are the same thing.")
+
+
+_LINES = {"same_kind": _same_kind_line, "same_file": _same_file_line,
+          "dependencies": _dependency_line, "files": _file_line}
+
+
+def block(facts, told, max_lines: int = 4) -> tuple[str | None, list[str]]:
+    """The text a helper hears, and the keys it counts (shown or in "And N more", to be marked told).
+    `facts` is what `builtstate.facts_for` returns; `told` the keys already told. Order: same kind, same
+    file, dependencies, files, each as given (newest first). A heading, at most `max_lines` fact lines,
+    then one "And N more: ..." line with counts by kind. No new facts: `(None, [])`."""
+    told = set(told or ())
+    seen = set(told)
+    fresh: list[tuple[str, dict]] = []
+    for name in ORDER:
+        for fact in (facts or {}).get(name) or []:
+            key = fact.get("key")
+            if key is None or key in seen:
+                continue
+            seen.add(key)
+            fresh.append((name, fact))
+    if not fresh:
+        return None, []
+    shown, rest = fresh[:max_lines], fresh[max_lines:]
+    lines = [f"- {_LINES[name](fact)}" for name, fact in shown]
+    if rest:
+        counts = []
+        for name in ORDER:
+            n = sum(1 for kind, _ in rest if kind == name)
+            if n:
+                one, many = MORE_WORDS[name]
+                counts.append(f"{n} {one if n == 1 else many}")
+        lines.append(f"- And {len(rest)} more: {_list(counts)}.")
+    return "\n".join([HEADING, *lines]), [fact["key"] for _, fact in fresh]
