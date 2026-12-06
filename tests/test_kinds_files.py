@@ -118,12 +118,14 @@ TEAM_KINDS = {
     "Judgment": ["at", "answer", "words"],
     "Overturn": ["at", "words"],
     "TalkTurn": ["at", "by", "asked", "answered", "answer", "rests_on", "drafted", "version"],
+    "Handout": ["at", "laptop", "by", "why"],
 }
 
 TEAM_LINKS = {
     "OF": {("Version", "Idea"), ("Heard", "Version"), ("SaidBack", "Version"), ("Demo", "Idea"),
            ("Run", "DemoStep")},
-    "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote")},
+    "REPLACES": {("Version", "Version"), ("Demo", "Demo"), ("ResearchNote", "ResearchNote"),
+                 ("Handout", "Handout")},
     "PART_OF": {("Choice", "Version"), ("Choice", "Choice")},
     "DROPS": {("Version", "Choice")},
     "NEEDS": {("Choice", "Choice")},
@@ -165,6 +167,7 @@ TEAM_LINKS = {
     "ASKED": {("Person", "TalkTurn")},
     "RESTS_ON": {("TalkTurn", t) for t in ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem",
                                            "TalkTurn")},
+    "HANDS": {("Handout", "Choice")},
 }
 
 
@@ -177,7 +180,7 @@ def test_team_content():
         "File": "path", "Person": "name"
     }
     assert {k: {tuple(p) for p in v} for k, v in data["links"].items()} == TEAM_LINKS
-    assert len(data["kinds"]) == 26 and len(data["links"]) == 42
+    assert len(data["kinds"]) == 27 and len(data["links"]) == 43
 
 
 TEAM_SIGNED_KINDS = {"Idea", "Version", "Person", "Demo", "DemoStep", "Run", "Event", "ScoringLine",

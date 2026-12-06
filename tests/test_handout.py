@@ -102,3 +102,70 @@ def test_bad_input_raises(args):
 def test_bad_names_raises():
     with pytest.raises(ValueError):
         assign(["p1"], {"a": L()}, {"p1": 3})
+
+
+# ---- files_by: the laptop whose helpers already changed a part's files ---------------------------
+
+FILES = "{} is open, and this laptop's helpers already changed its files."
+
+
+def test_files_by_gives_a_part_to_the_laptop_that_changed_its_files_before_the_plans_order():
+    ans = assign(["p1", "p2", "p3"], {"a": L(left=90), "b": L(left=10)}, {"p3": "Texts"},
+                 files_by={"p3": ["b"]})
+    assert parts(ans) == {"a": "p1", "b": "p3"}
+    assert ans["b"]["why"] == FILES.format("Texts")
+    assert ans["a"]["why"] == "p1 is the next open part in the plan, and this laptop has room."
+
+
+def test_files_by_several_laptops_the_first_in_rank_order_and_the_others_go_on_in_plan_order():
+    laptops = {"a": L(left=10), "b": L(left=80), "c": L("unknown")}
+    ans = assign(["p1", "p2", "p3"], laptops, files_by={"p2": ["a", "b", "c"]})
+    assert parts(ans) == {"b": "p2", "a": "p1", "c": "p3"}   # b ranks first, so b takes p2
+    assert ans["b"]["why"] == FILES.format("p2")
+    # one part only per laptop: b changed the files of p1 and p2 and takes the first of them in plan order
+    ans = assign(["p1", "p2"], {"b": L(left=80), "a": L(left=10)}, files_by={"p1": ["b"], "p2": ["b"]})
+    assert parts(ans) == {"b": "p1", "a": "p2"}
+    assert ans["a"]["why"] == "p2 is the next open part in the plan, and this laptop has room."
+
+
+def test_files_by_never_gives_a_part_to_a_near_laptop_or_one_not_given_or_a_held_part():
+    ans = assign(["p1", "p2"], {"a": L(), "n": L("near")}, files_by={"p2": ["n", "ghost"]})
+    assert parts(ans) == {"a": "p1", "n": None}
+    assert ans["n"]["why"] == "This laptop is near its limit, so it takes nothing new."
+    ans = assign(["p1", "p2"], {"a": L(holds=["p1"]), "b": L()}, files_by={"p1": ["b"]})
+    assert parts(ans) == {"a": "p2", "b": None}   # p1 is held, so the files do not matter
+
+
+def test_files_by_unused_changes_nothing_and_the_rest_keep_their_rules():
+    base = {"a": L(left=3), "b": L("unknown"), "c": L(left=3), "d": L("near"), "e": L(left=50)}
+    want = assign(["p1", "p2", "p3", "p4"], base)
+    assert assign(["p1", "p2", "p3", "p4"], base, files_by={}) == want
+    assert assign(["p1", "p2", "p3", "p4"], base, files_by={"p9": ["a"], "p1": []}) == want
+    ans = assign(["p1", "p2", "p3", "p4"], base, files_by={"p4": ["c"]})
+    assert parts(ans) == {"c": "p4", "e": "p1", "a": "p2", "b": "p3", "d": None}
+    assert ans["a"]["why"].startswith("p2 is the next open part in the plan")
+
+
+def test_files_by_with_no_part_left_for_the_others_keeps_the_why_lines():
+    ans = assign(["p1"], {"a": L(), "b": L()}, files_by={"p1": ["b"]})
+    assert parts(ans) == {"a": None, "b": "p1"}
+    assert ans["a"]["why"] == "Every open part is taken by a laptop ahead of this one."
+    assert assign([], {"a": L()}, files_by={"p1": ["a"]})["a"]["why"] == "No part of the plan is open."
+
+
+@pytest.mark.parametrize("files_by", [["p1"], {"p1": "a"}, {1: ["a"]}, {"p1": [3]}])
+def test_bad_files_by_raises(files_by):
+    with pytest.raises(ValueError) as e:
+        assign(["p1"], {"a": L()}, files_by=files_by)
+    assert "\n" not in str(e.value)
+
+
+def test_handout_imports_nothing_heavy_at_load():
+    import subprocess
+    import sys
+    code = ("import sys; import gatekeeper.handout as h; "
+            "bad = [m for m in ('gatekeeper.hooks', 'gatekeeper.pagedata', 'gatekeeper.research', "
+            "'gatekeeper.talkrecords', 'gatekeeper.client') if m in sys.modules]; print(bad)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         env={"PYTHONPATH": "src", "PATH": ""}).stdout
+    assert out.strip() == "[]"

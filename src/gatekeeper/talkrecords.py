@@ -19,7 +19,7 @@ import re
 import secrets
 from pathlib import Path
 
-from . import actions, client, hooks
+from . import actions, client, handout, hooks
 from .schema import ITEM_ID, MAX_TEXT
 
 KIND = "TalkTurn"
@@ -39,7 +39,8 @@ BY_MAX = 100
 SLIP_LINES = (
     f"add {KIND} ({', '.join(FIELDS)})",
     f"link Person ASKED {KIND}",
-    *(f"link {KIND} RESTS_ON {target}" for target in TARGETS))
+    *(f"link {KIND} RESTS_ON {target}" for target in TARGETS),
+    *handout.SLIP_LINES)
 
 NO_KINDS = "This copy's kinds have no talk turns yet; ./start offers the upgrade."
 NO_SLIP = "This laptop's helper slip does not allow talk turns yet; ./start offers a newer one."

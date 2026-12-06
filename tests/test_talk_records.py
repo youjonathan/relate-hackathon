@@ -12,7 +12,7 @@ import time
 import pytest
 
 import test_changes
-from gatekeeper import hooks, keys, research, slips, start, talkrecords
+from gatekeeper import handout, hooks, keys, research, slips, start, talkrecords
 from gatekeeper import kinds as kinds_mod
 from gatekeeper import kindsupgrade
 from gatekeeper.copy import Copy, install_slip, load_slipbook
@@ -57,7 +57,8 @@ def test_the_slip_lines_are_the_design_lines_and_every_one_is_a_line_a_slip_may_
     assert talkrecords.SLIP_LINES == (
         "add TalkTurn (at, by, asked, answered, answer, rests_on, drafted, version)", "link Person ASKED TalkTurn",
         *(f"link TalkTurn RESTS_ON {t}" for t in
-          ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")))
+          ("Version", "Choice", "Agent", "Work", "ScoringLine", "RequiredItem", "TalkTurn")),
+        *handout.SLIP_LINES)
     kinds = kinds_mod.load(TEAM_FILE)
     for line in talkrecords.SLIP_LINES:
         slips.parse_grant(line, kinds)

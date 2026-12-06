@@ -1,35 +1,48 @@
 # The handout: which part goes to which laptop
 
-One function decides it, so no laptop picks a part for itself:
+The choice of which laptop takes which open part of the plan is made in one place, the talk box's program (never the model), recorded in the plan as a `Handout`, and picked up by the overnight run's runner on each laptop, which starts the agent. A person can overrule it through the talk box. No sign-in, token or key leaves its laptop.
+
+`src/gatekeeper/handout.py` holds the whole of it:
 
 ```
-from gatekeeper.handout import assign
-assign(open_parts, laptops, names=None)
+from gatekeeper import handout
+handout.assign(open_parts, laptops, names=None, files_by=None)
+handout.record(copy_dir, part, laptop, why, by="", replaces=None)   # -> the Handout's id
+handout.current(data)                                               # -> {part id: {...}}
+handout.hand_out(copy_dir, open_parts, laptops, names=None, files_by=None)
+handout.SLIP_LINES
+handout.HandoutError
 ```
 
-It is pure and deterministic. It reads no graph, file, clock or environment and writes nothing, so the same inputs give the same answer on every laptop. It imports nothing of the gatekeeper.
+The module imports nothing heavy when it loads (a hook run reads `SLIP_LINES` through `talkrecords`); everything else is imported inside the function that needs it.
 
-## The inputs
+## assign: the rule
+
+`assign` is pure and deterministic. It reads no graph, file, clock or environment and writes nothing, so the same inputs give the same answer on every laptop.
+
+### The inputs
 
 - `open_parts`: a list of part ids (text) in the plan's order, as the caller's queue gives them, already without dropped, blocked, claimed and needs-a-person parts.
 - `laptops`: a dict `{copy name: {"room": "room" | "near" | "unknown", "left": 0 to 100 or None, "holds": [part ids], "lent": bool}}`. It holds only the laptops taking work now (an all-nighter running on it, or lending switched on); the caller leaves the others out. `left` is how much of its sign-in's room is left, in percent, when the laptop reports one. `holds` are the parts its helpers have now. `lent` is information only and changes nothing.
 - `names` (optional): `{part id: part name}`, used only in the `why` lines.
+- `files_by` (optional): `{part id: [copy names whose helpers already changed that part's files]}`.
 
-Bad input raises `ValueError` with one plain line, and nothing is guessed: a `room` that is not one of the three, a `left` outside 0 to 100 (or not a number), a part id that is not text, a part id twice in `open_parts`.
+Bad input raises `ValueError` with one plain line, and nothing is guessed: a `room` that is not one of the three, a `left` outside 0 to 100 (or not a number), a part id that is not text, a part id twice in `open_parts`, a `files_by` that is not a dict of part id to a list of copy names.
 
-## The rule
+### The rule
 
-1. A laptop whose `room` is `"near"` never takes a new part.
-2. The others take parts in rank order: every `"room"` laptop first, then every `"unknown"` laptop (an unknown room still takes work: a Codex or other sign-in may not report its room and must not be starved).
-3. Within a rank, the larger `left` first (a missing `left` comes after every number), then the copy name in plain alphabetical order.
-4. Each laptop takes at most one new part per call (a laptop can run several helpers; the runner calls again when a slot frees).
-5. Parts go out in the plan's order: the first laptop in rank order gets the first open part, the next laptop the next part, and so on.
-6. A part any laptop already holds is never handed out, even if the caller listed it.
+1. A laptop whose `room` is `"near"` never takes a new part, files or no files.
+2. The others rank: every `"room"` laptop first, then every `"unknown"` laptop (an unknown room still takes work: a Codex or other sign-in may not report its room and must not be starved). Within a rank, the larger `left` first (a missing `left` comes after every number), then the copy name in plain alphabetical order.
+3. A part any laptop already holds is never handed out, even if the caller listed it.
+4. Files first: going through the free parts in the plan's order, a part whose `files_by` names a taking laptop that has no part yet in this call goes to that laptop; when several such laptops are named, the first in rank order. A laptop named in `files_by` that is near its limit, or not in `laptops`, is passed over.
+5. The remaining parts then go in the plan's order: the first remaining laptop in rank order gets the first remaining part, the next laptop the next part, and so on.
+6. Each laptop takes at most one new part per call (a laptop can run several helpers; the runner calls again when a slot frees).
 
-## The answer
+### The answer
 
 `{copy name: {"part": id or None, "why": one plain line}}`, with an entry for every laptop given. The `why` is one of:
 
+- "<part> is open, and this laptop's helpers already changed its files."
 - "<part> is the next open part in the plan, and this laptop has room."
 - "<part> is the next open part in the plan, and this laptop's room is not known, so it still takes work."
 - "This laptop is near its limit, so it takes nothing new."
@@ -38,7 +51,7 @@ Bad input raises `ValueError` with one plain line, and nothing is guessed: a `ro
 
 `<part>` is the part's name when `names` gives one, else its id.
 
-## A worked example
+### A worked example
 
 Four open parts, in the plan's order: `p1`, `p2`, `p3`, `p4`. Three laptops:
 
@@ -46,14 +59,56 @@ Four open parts, in the plan's order: `p1`, `p2`, `p3`, `p4`. Three laptops:
 - `noor`: near its limit, holds `p2`.
 - `omar`: room not known, no `left`, holds nothing.
 
-`noor` takes nothing and holds `p2`, so `p2` is not handed out. The free parts are `p1`, `p3`, `p4`. `maya` ranks first (room), `omar` second (unknown). So:
+`noor` takes nothing and holds `p2`, so `p2` is not handed out. The free parts are `p1`, `p3`, `p4`. `maya` ranks first (room), `omar` second (unknown). So `maya` gets `p1` and `omar` gets `p3`; `p4` stays open until a laptop frees a slot and the runner asks again. With `files_by={"p3": ["maya"]}`, `maya` gets `p3` ("p3 is open, and this laptop's helpers already changed its files.") and `omar` gets `p1`.
 
-- `maya` gets `p1`: "p1 is the next open part in the plan, and this laptop has room."
-- `noor` gets nothing: "This laptop is near its limit, so it takes nothing new."
-- `omar` gets `p3`: "p3 is the next open part in the plan, and this laptop's room is not known, so it still takes work."
+## The Handout record
 
-`p4` stays open until a laptop frees a slot and the runner asks again.
+A `Handout` (kind in `kinds/team.toml`, `docs/kinds.md`) says "this part of the plan goes to that laptop". Its fields:
+
+- `laptop`: the copy name the part goes to, or `""` for "taken back from every laptop".
+- `by`: `""` when the program chose it, else the name of the person who asked through the talk box.
+- `why`: one plain line, at most 300 characters.
+- `at`: set by the gatekeeper when it signs the record, never sent.
+
+Its links: `HANDS` from the Handout to the part (a `Choice`), and `REPLACES` from the Handout to the earlier Handout for the same part that it overrules or follows.
+
+A Handout is signed by the laptop's helper identity, under that helper's slip, like a claim or a said-back line. It is the team's word, not a person's signature: no passkey or confirm is behind it, it changes no plan, and a person's `by` only says who asked. The slip lines are `handout.SLIP_LINES`:
+
+```
+add Handout (at, laptop, by, why)
+link Handout HANDS Choice
+link Handout REPLACES Handout
+```
+
+and `talkrecords.SLIP_LINES` ends with them, so `./start` offers a newer helper slip together with the kinds upgrade. A copy made before handouts takes the newer kinds file as an upgrade; until then `current` gives `{}` and `record` refuses.
+
+## record
+
+`record(copy_dir, part, laptop, why, by="", replaces=None)` writes the Handout through `up`'s socket as the laptop's helper, the way `talkrecords.record_turn` writes a turn: the item, `HANDS`, and `REPLACES` when `replaces` is given. It returns the Handout's id (`handout-<copy>-<16 hex>`). It raises `HandoutError`, one plain line, when:
+
+- `up` is not running ("The gatekeeper is not running, so nothing was recorded.");
+- the kinds in force have no `Handout` ("This copy's kinds have no handouts yet; ./start offers the upgrade.");
+- the laptop's slip lacks the lines ("This laptop's helper slip does not allow handouts yet; ./start offers a newer one.");
+- the part is not a part in the plan now (live under a current version);
+- `laptop` is neither `""` nor a copy name the plan knows (`PageData.copies()`: this copy and every copy whose records it holds);
+- `replaces` is not a Handout of that part;
+- the `why` is empty, longer than 300 characters or holds a control character, or `by` is longer than 100.
+
+`may_record(copy_dir)` gives `(True, "")` or `(False, the plain reason)` for the first three.
+
+## current
+
+`current(data)` takes a `PageData` and gives `{part id: {"handout", "laptop", "by", "why", "at"}}` for every part that has a Handout: the one in force. One rule:
+
+1. A Handout that another Handout `REPLACES` is not in force.
+2. Of the rest for one part (two laptops wrote before their graphs were in step), a person's (`by` not empty) wins over the program's, then the earliest `at`, then the smaller `laptop` name, then the smaller id.
+
+So every copy that holds the same records gives the same answer. A part whose Handout in force has `laptop` `""` is taken back from every laptop. It reads through the `PageData`'s own read-only connection, and a copy whose kinds have no `Handout` gives `{}`.
+
+## hand_out
+
+`hand_out(copy_dir, open_parts, laptops, names=None, files_by=None)` is what the runner calls when a slot frees. This laptop is the copy's own name. It leaves out of `open_parts` every part `current` hands to a laptop (`laptop` not empty), runs `assign`, and when this laptop gets a part it records a Handout for this laptop only (`by` `""`, the `why` from `assign`, replacing the Handout in force for that part if there is one) and returns `{"part", "handout", "why"}`; otherwise it returns `None`. It never records a Handout for another laptop: each laptop hands out to itself, and two laptops that read different graphs can both take one part, which `current` settles the same way on both once they have synced. A part a person took back (`laptop` `""`) is open again for the program, and its new Handout replaces the taking-back; the caller decides whether that part is in `open_parts`.
 
 ## Who owns what
 
-The talk box owns this file and the function. The overnight run owns the queue (the open parts), the room reading and its record, lending, and the runner. The runner calls `assign` before starting a helper and takes only its own laptop's part. The record of who has which part stays the helpers' claims. When two laptops' graphs were not yet in step, both can take the same part; the "two agents on one part" mark shows that double take.
+The talk box owns `handout.py` and the Handout record, and shows who has which part. The overnight run owns the queue (the open parts), the room reading and its record, lending, and the runner. The runner starts an agent only on a part `current` hands to its own laptop, calls `hand_out` when a slot frees, and when a person's Handout moves a part away lets that agent finish its step and take nothing more of it. The helpers' claims stay the record of work started; the "two agents on one part" mark shows a double take.
