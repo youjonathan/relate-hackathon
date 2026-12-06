@@ -797,6 +797,18 @@ def test_a_run_with_no_test_command_gives_no_merge_line_for_a_branch_holding_the
     assert token not in json.dumps(record) and token not in json.dumps(cards.load(kitchen.run()))
 
 
+def test_a_helper_moving_the_runs_merged_branch_onto_its_tip_does_not_make_its_token_commit_clean(kitchen, tmp_path, monkeypatch):
+    token = "sk-ant-oat01-notarealtokenjustatestvalue"
+    monkeypatch.setattr(safety, "stored_token", lambda: token)
+    kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
+    branch, work = helper_branch(kitchen, tmp_path, "mover", {"b.txt": "x\n"}, token_commit=token)
+    git("add", "-A", cwd=work)
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "clean now", cwd=work)
+    git("update-ref", f"refs/heads/{kitchen.data()['integration_branch']}", branch, cwd=kitchen.repo)  # the helper moves it
+    record = end_unmerged(kitchen, branch, work, 12, "finished")
+    assert record["unsafe"] == {"reason": "a commit of it holds the stored Claude token"}
+
+
 def test_a_clean_unmerged_branch_still_gets_the_merge_line(kitchen, tmp_path):
     kitchen.cli(*kitchen.argv("--foreground", parts=(CHOICE_MATCH,), test=False))
     branch, work = helper_branch(kitchen, tmp_path, "clean", {"c.txt": "x\n"})
