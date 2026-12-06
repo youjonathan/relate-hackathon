@@ -29,6 +29,7 @@
       key: null,           // the route's own parameters, so a new suggestion starts the screen afresh
       sg: null,            // suggested mode: { id, data, status, acc, sugOf, filled, again }
       jd: null,            // judgment mode (#/new/judgment/<judgment id>): { judgment, filled, missing }
+      qd: null,            // question mode (#/new/question/<draft id>): { id, data, missing, busy, done }
       jc: null,            // the judgment cards of "Before the cut" (App.judgeCards), made when first needed
       cr: null,            // crew mode (#/new/crew/<report id>/<n>): { report, index, filled, missing, left }
       pl: null,            // plan mode (#/new/plan/<suggestion id>): { id, data, filled, missing }
@@ -715,7 +716,56 @@
     } else if (params[0] === 'plan' && params[1]) {
       S.pl = { id: params[1], data: null, filled: false, missing: false };
       planFetch(params[1]);
+    } else if (params[0] === 'question' && params[1]) {
+      S.qd = { id: params[1], data: null, missing: false, busy: false, done: false };
+      qdFetch(params[1]);
     }
+  }
+
+  // ---- a drafted question or pick (#/new/question/<draft id>): the draft is read as it is, shown in plain words, and
+  // confirmed with App.signDraft, as the open question page confirms it ----
+  function qdFetch(id) {
+    App.get('/api/drafts/' + encodeURIComponent(id)).then(function (j) {
+      if (!S || !S.qd || S.qd.id !== id) return;
+      var ok = j && typeof j === 'object' && typeof j.statement === 'string';
+      S.qd.data = ok ? j : null; S.qd.missing = !ok;
+      render();
+    }, function () { if (S && S.qd && S.qd.id === id) { S.qd.missing = true; render(); } });
+  }
+  function qdLines(d) {   // the question lines of the draft's statement, in plain words
+    var s = {}, out = [];
+    try { s = JSON.parse(d.statement) || {}; } catch (e) { s = {}; }
+    function third(x) { return String(x).split('|').slice(2).join('|'); }
+    (s.asks || []).forEach(function (x) { out.push('Asks: ' + third(x)); });
+    (s.options || []).forEach(function (x) { out.push('Offers: ' + third(x)); });
+    (s.picks || []).forEach(function (x) { out.push('Picks: ' + String(x).split('|')[2]); });
+    return out;
+  }
+  function qdConfirm() {
+    var q = S && S.qd;
+    if (!q || !q.data || q.busy || q.done) return;
+    q.busy = true; S.foot = null; render();
+    App.signDraft(q.data.id, q.data.statement).then(function (res) {
+      if (!S || S.qd !== q) return;
+      q.busy = false;
+      if (res.ok) { q.done = true; App.go('#/graph'); return; }
+      S.foot = { text: res.passkey ? App.signWords().none : res.reason };
+      render();
+    });
+  }
+  function questionDraft() {
+    var q = S.qd, d = q.data, h = '';
+    if (!d) {
+      h = q.missing ? '<div class="nw-fail"><span class="dot attn"></span><span><b>That draft is not here.</b> <span class="t2">It is not on this laptop any more.</span></span></div>'
+        : '<div class="acts nw-wait">' + SPIN + 'Reading the draft…</div>';
+      return sgShell('', '<div class="np-h hd">Drafted question</div>' + h, '');
+    }
+    h = '<div class="np-h hd">Drafted in Talk<span class="tag">Draft</span><span class="n">Nothing is made until you confirm it.</span></div>' +
+      '<div class="note nw-bnote">' + esc(d.sentence || '') + '</div>' + (d.reason ? '<div class="note nw-bnote">Why: ' + esc(d.reason) + '</div>' : '') +
+      qdLines(d).map(function (l) { return '<div class="srow">' + esc(l) + '</div>'; }).join('');
+    var foot = footText({ text: 'Check the lines, then confirm it yourself.' }) + '<span class="grow"></span>' +
+      '<span class="btn pri' + (q.busy ? ' off' : '') + '" data-nw="qd-confirm">' + (q.busy ? SPIN : '') + 'Confirm</span>';
+    return sgShell('', h, foot);
   }
 
   function sgAccept(key) { S.sg.acc[key] = true; }
@@ -1159,6 +1209,7 @@
     else if (a === 'sg-again') sgAgain();
     else if (a === 'sg-self') App.go('#/new');
     else if (a === 'sg-edit') sgEdit();
+    else if (a === 'qd-confirm') qdConfirm();
     else if (a === 'review') review();
     else if (a === 'discard') discard();
     else if (a === 'back') back();
@@ -1241,7 +1292,7 @@
       crewFill(ctx);
       judgmentFill(ctx);
       planFill(ctx);
-      var html = S.step === 1 ? (S.sg ? suggested(ctx) : step1(ctx)) : step2(ctx);
+      var html = S.qd ? questionDraft() : (S.step === 1 ? (S.sg ? suggested(ctx) : step1(ctx)) : step2(ctx));
       if (el._html === html) return;
       var box = el.querySelector ? el.querySelector('.nw-r') : null, scroll = box ? box.scrollTop : 0;
       var a = document.activeElement, key = a && a.getAttribute ? a.getAttribute('data-f') : null, s0, s1;

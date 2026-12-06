@@ -1,0 +1,46 @@
+"""New change opened from a question or a pick Talk drafted (#/new/question/<draft id>), through the New change screen's
+driver (tests/test_screen_new.py) on made-up answers in the shape of GET /api/drafts/<id>."""
+import json
+
+from test_screen_new import answers, click, run
+from test_screen_talk import text
+
+DRAFT_ID = "version-maya-aaaa1111"
+ROUTE = "#/new/question/" + DRAFT_ID
+URL = "/api/drafts/" + DRAFT_ID
+STATEMENT = json.dumps({"what": "change of mind", "person": "maya", "version": DRAFT_ID,
+                        "sentence": "Texts is the way volunteers take a shift", "reason": "The team's best call, picked in Talk",
+                        "picks": ["question-1|option-2|Texts|"]})
+DRAFT = {"id": DRAFT_ID, "statement": STATEMENT, "person": "maya", "sentence": "Texts is the way volunteers take a shift",
+         "reason": "The team's best call, picked in Talk", "replaces": [], "idea": "Shift Match"}
+
+
+def spec(**over):
+    a = answers()
+    a[URL] = DRAFT
+    s = {"hash": ROUTE, "answers": a, "steps": []}
+    s.update(over)
+    return s
+
+
+def test_the_drafted_pick_is_shown_in_plain_words_with_a_confirm_button(tmp_path):
+    s = run(spec(), tmp_path)["screen"]
+    t = text(s)
+    assert "Drafted in Talk" in t and "Texts is the way volunteers take a shift" in t and "Picks: Texts" in t
+    assert 'data-nw="qd-confirm"' in s and "Review and confirm" not in s
+
+
+def test_confirm_goes_through_the_desktop_confirm_and_then_to_the_graph(tmp_path):
+    out = run(spec(desktop={"ok": True, "outcome": {"ok": True, "outcome": "accepted"}}, steps=[click("qd-confirm")]), tmp_path)
+    assert out["confirms"] == [{"id": DRAFT_ID, "shown": STATEMENT}] and out["hash"] == "#/graph"
+
+
+def test_a_refused_confirm_stays_with_its_reason(tmp_path):
+    out = run(spec(desktop={"ok": False, "reason": "Not confirmed: you pressed Cancel."}, steps=[click("qd-confirm")]), tmp_path)
+    assert "Not confirmed: you pressed Cancel." in out["screen"] and out["hash"] == ROUTE
+
+
+def test_a_draft_that_is_not_there_says_so(tmp_path):
+    a = answers()
+    out = run({"hash": ROUTE, "answers": a, "steps": []}, tmp_path)
+    assert "That draft is not here." in out["screen"] and 'data-nw="qd-confirm"' not in out["screen"]
