@@ -7,10 +7,12 @@ imports `hooks` and nothing that reads the graph (`builtstate` does that).
 """
 
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -476,3 +478,223 @@ def block(facts, told, max_lines: int = 4) -> tuple[str | None, list[str]]:
                 counts.append(f"{n} {one if n == 1 else many}")
         lines.append(f"- And {len(rest)} more: {_list(counts)}.")
     return "\n".join([HEADING, *lines]), [fact["key"] for _, fact in fresh]
+
+
+# ---- the hook side: recording what a helper set up, hearing what the others did --------------
+
+BUILT_KEEP = 2000        # the most told keys kept for one Agent
+TEXT_MAX = 1_000_000     # the most characters read from one manifest
+MANIFESTS_KEPT = 100     # the most manifests whose names a session remembers
+ADD_FILE = re.compile(r"^[ \t]*\*\*\* Add File:[ \t]*(.+?)[ \t]*$", re.M)
+
+
+def kinds_allow_built(kinds) -> bool:
+    """True when the kinds in force have Dependency, `ADDED` from Work to it and `CREATED` from Work to File."""
+    return ("Dependency" in kinds.fields and ("Work", "Dependency") in kinds.links.get("ADDED", ())
+            and ("Work", "File") in kinds.links.get("CREATED", ()))
+
+
+def slip_allows_built(slip) -> bool:
+    """True when the helper's slip grants the three lines in `SLIP_LINES`."""
+    if slip is None:
+        return False
+    adds = any(g.verb == "add" and g.kind == "Dependency" and "name" in g.fields for g in slip.grants)
+    links = {(g.from_kind, g.link, g.to_kind) for g in slip.grants if g.verb == "link"}
+    return adds and {("Work", "ADDED", "Dependency"), ("Work", "CREATED", "File")} <= links
+
+
+def may_record(kinds, slip) -> bool:
+    """Whether the laptop's helper identity may record a library and a created file."""
+    return kinds_allow_built(kinds) and slip_allows_built(slip)
+
+
+def dependency_id(name: str) -> str:
+    """The id of the one Dependency with this name (`dependency-` and 16 hex of the name's sha256), worked
+    out here because a copy's own kinds file may predate the kind."""
+    return "dependency-" + hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def _ask(run) -> dict | None:
+    """The newest `built` answer kept for this Agent after one question to `up`: `{last_change, facts,
+    record}`, or None when nothing answered (down, an older `up`, an error). The question carries the
+    change number kept, and an `unchanged` answer keeps the facts kept."""
+    ag = run.st.agent(run.key)
+    kept = ag.get("built") if isinstance(ag.get("built"), dict) else {}
+    answer = run.gate.call({"op": "built", "agent": run.agent_id,
+                            "since": kept.get("last_change") if "facts" in kept else None})
+    if answer is None:
+        return None
+    if not answer.get("ok"):
+        if hooks.UNKNOWN_OP in str(answer.get("error")) and not getattr(run, "built_noted", False):
+            run.built_noted = True
+            hooks.restart_note()
+        if hooks.UNKNOWN_OP in str(answer.get("error")):
+            kept["record"] = False  # an `up` that does not know the question records nothing
+            ag["built"] = kept
+        return None
+    if isinstance(answer.get("record"), bool):
+        kept["record"] = answer["record"]
+    if answer.get("unchanged") and "facts" in kept:
+        kept["last_change"] = answer.get("last_change")
+    elif isinstance(answer.get("facts"), dict):
+        kept.update(last_change=answer.get("last_change"), facts=answer["facts"])
+    ag["built"] = kept
+    return kept
+
+
+def hear(run, view, used: int, limit: int, stopped: bool = False) -> str | None:
+    """What the team's other helpers set up since this helper last heard, as the block `block` makes, or
+    None: the switch is off (no question is asked), the mode does not tell, the helper is stopped,
+    Codex's `Stop` moment, nothing new, or the block does not fit in `limit` after the `used`
+    characters already there. The keys are marked told only when the block is used."""
+    try:
+        if not switched_on() or run.mode == "record" or stopped or run.event == "Stop":
+            return None
+        kept = _ask(run)
+        facts = (kept or {}).get("facts")
+        if not facts:
+            return None
+        told = run.st.agent(run.key).setdefault("told_built", [])
+        text, keys = block(facts, told)
+        if text is None or (used and used + len(text) + 2 > limit):
+            return None
+        told.extend(keys)
+        del told[:-BUILT_KEEP]
+        return text
+    except hooks.Abandon:
+        raise
+    except Exception as e:  # a failing read never stops the helper's call
+        print(f"hooks: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)
+        return None
+
+
+def _in_git(folder) -> bool:
+    p = Path(folder).resolve()
+    return any((d / ".git").exists() for d in (p, *p.parents))
+
+
+def _relative(run, raw: str) -> str | None:
+    path = Path(raw) if os.path.isabs(raw) else run.cwd / raw
+    try:
+        return os.path.relpath(os.path.realpath(path), os.path.realpath(run.folder))
+    except ValueError:
+        return None
+
+
+def _patch_added(run) -> list[str]:
+    """Codex: the paths of the `*** Add File:` lines of this call's patch, relative to the folder."""
+    tin = run.data.get("tool_input")
+    if not run.codex or not isinstance(tin, dict) or run.data.get("tool_name") not in hooks.PATCH_TOOLS:
+        return []
+    found = []
+    for key in ("command", "input", "patch"):
+        if isinstance(tin.get(key), str):
+            found += [m.strip() for m in ADD_FILE.findall(tin[key])]
+    return [r for r in (_relative(run, p) for p in found if p) if r]
+
+
+def _untracked(run, rels: list[str]) -> list[str]:
+    """Of these files, the ones git shows untracked (`??`): asked only for these paths."""
+    if not rels:
+        return []
+    try:
+        out = subprocess.run(["git", "--no-optional-locks", "-C", str(run.folder), "status", "--porcelain=v1", "-z",
+                              "--untracked-files=all", "--", *rels],
+                             capture_output=True, timeout=GIT_WAIT).stdout.decode("utf-8", "surrogateescape")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [e[3:] for e in out.split("\0") if e.startswith("?? ") and e[3:] in rels]
+
+
+def _created(run, rels: list[str]) -> list[str]:
+    """The files of `rels` this call made: Claude Code's `Write` that says it created the file, a Codex
+    patch's `Add File`, and a shell call's file that git shows untracked."""
+    tool, response = run.data.get("tool_name"), run.data.get("tool_response")
+    if tool == "Write" and not run.codex:
+        return rels if isinstance(response, dict) and response.get("type") == "create" else []
+    if run.codex and tool in hooks.PATCH_TOOLS:
+        added = set(_patch_added(run))
+        return [r for r in rels if r in added]
+    if tool == "Bash":
+        return _untracked(run, rels)
+    return []
+
+
+def _baseline(run, rel: str, kept: dict) -> set[str] | None:
+    """The names a manifest had before a call that does not say it: git's HEAD version plus what this
+    session last saw. In a folder without git, the first sight has no baseline (None)."""
+    seen = kept.get(rel)
+    if not _in_git(run.folder):
+        return set(seen) if seen is not None else None
+    head = git_head_text(run.folder, rel)
+    return set(dependency_names(rel, head) if head else ()) | set(seen or ())
+
+
+def _added_to(run, rel: str, kept: dict) -> list[str]:
+    """The dependencies this call added to the manifest `rel` (read as it is now), and the names the
+    session sees there now are kept for the next look."""
+    try:
+        text = (run.folder / rel).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    if len(text) > TEXT_MAX:
+        return []
+    tool, tin, response = run.data.get("tool_name"), run.data.get("tool_input"), run.data.get("tool_response")
+    names = dependency_names(rel, text)
+    skip = False
+    if run.codex and rel in _patch_added(run):
+        baseline = set()  # a file the patch added had nothing before
+    elif before_text(tool, tin, response, text) is not None:
+        baseline = None  # the hook's input says exactly what was there
+    else:
+        baseline = _baseline(run, rel, kept)
+        skip = baseline is None  # a first sight in a folder without git: nothing to compare with
+    kept.pop(rel, None)
+    kept[rel] = names
+    while len(kept) > MANIFESTS_KEPT:
+        kept.pop(next(iter(kept)))
+    if skip:
+        return []
+    return added_dependencies(rel, tool, tin, response, text, baseline)
+
+
+def record(run) -> None:
+    """After a tool call (and after `record_files`): the files this call made get `CREATED` from the
+    session's Work and each library it added to a manifest gets a Dependency and `ADDED`. Only with the
+    switch on and when the last `built` answer said the copy and the slip allow it; each once per Work;
+    a gatekeeper that is down is noted as the files are. Never raises, except `Abandon`."""
+    try:
+        if not switched_on():
+            return
+        work = run.st.data.get("work")
+        rels = run.changed_paths() if work else []
+        if not rels:
+            return
+        _ask(run)  # learns whether this copy and slip allow it; the flag is kept for a gatekeeper that is down
+        kept = run.st.agent(run.key).get("built")
+        manifests = run.st.data.setdefault("manifests", {})
+        allowed = isinstance(kept, dict) and kept.get("record") is True
+        todo = []
+        if allowed:
+            todo += [("created", rel) for rel in _created(run, rels)]
+        for rel in rels:
+            if manifest_kind(rel):
+                found = _added_to(run, rel, manifests)
+                if allowed:
+                    todo += [("added", name) for name in found]
+        done = run.st.data.setdefault("built_done", {}).setdefault(work["id"], [])
+        for what, value in todo:
+            mark = f"{what}:{value}"
+            if mark in done:
+                continue
+            if what == "created":
+                link = hooks.add_link(run.gate, "CREATED", work["id"], hooks.named_id(run.copy, "File", value))
+            else:
+                run.gate.submit({"action": "add_if_absent", "kind": "Dependency", "fields": {"name": value}})
+                link = hooks.add_link(run.gate, "ADDED", work["id"], dependency_id(value))
+            if run.gate.down or hooks.settled(link):  # down: both are noted and taken in later
+                done.append(mark)
+    except hooks.Abandon:
+        raise
+    except Exception as e:  # a failing record never stops the helper's call
+        print(f"hooks: {type(e).__name__}: {str(e)[:200]}", file=sys.stderr)

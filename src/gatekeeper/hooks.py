@@ -761,6 +761,10 @@ class Run:
             parts.append(facts)
             told.append(e)
             used += len(facts) + 2
+        from . import alreadybuilt  # what the team's other helpers set up: the last block
+        built = alreadybuilt.hear(self, view, used, CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX, stop_mode_stopped)
+        if built:
+            parts.append(built)
         text = "\n\n".join(parts) if parts else None
         if told and not self.gate.down:
             try:  # the text is built first, so a Heard record that is lost never loses it
@@ -1125,6 +1129,8 @@ def handle(run: Run) -> dict | None:
             run.shell_start = run.take_shell_start()
         with contextlib.suppress(Abandon):
             run.record_files()
+            from . import alreadybuilt  # files made and libraries added (the `built` switch)
+            alreadybuilt.record(run)
     text = run.hear(intro=(ev == "SessionStart"))
     if ev == "Stop":  # Codex: what is not heard yet goes back to the helper as the reason to go on
         return {"decision": "block", "reason": text} if text else None
