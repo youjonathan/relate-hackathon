@@ -164,7 +164,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
     assert set(new.fields) - set(old.fields) == {"LineKinds", "Check", "Card", "Judgment", "Overturn", "Session", "Ended",
                                                        "Decided", "Rights", "RightsLine", "RightsClass", "Ask", "AskAnswer",
                                                        "Question", "Option", "Pick", "TalkTurn", "Handout", "Message",
-                                                       "Dependency"}   # and the sessions', decided, rights' and talk box's ones, added beside
+                                                       "Dependency", "Raised"}   # and the sessions', decided, rights' and talk box's ones, added beside
     assert new.fields["Check"] == {"at", "found", "proof", "given"}
     assert new.fields["Card"] == {"at", "question"}
     assert new.fields["Judgment"] == {"at", "answer", "words"}
@@ -174,7 +174,7 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
                                                "JUDGES", "WEIGHED", "ANSWERS", "OVERTURNS", "REGISTERED", "ENDED", "DECIDED", "ABOUT", "ASKED",
                                                    "ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED",
                                                    "BECAME", "RESTED_ON", "RESTS_ON", "HANDS", "SENT_TO", "ASKED_IN", "FOR", "MENTIONS",
-                                                   "ADDED", "CREATED"}
+                                                   "ADDED", "CREATED", "RAISES", "RAISED_ON", "ASKED_FROM"}
     assert new.links["SUPERSEDES"] - old.links["SUPERSEDES"] == {("Judgment", "Judgment"), ("Rights", "Rights"), ("AskAnswer", "AskAnswer")}
     assert new.links["RECORDED_BY"] - old.links["RECORDED_BY"] == {("Judgment", "Person"), ("Overturn", "Person"), ("Rights", "Person"), ("AskAnswer", "Person")}
     assert new.signed_kinds - old.signed_kinds == {"LineKinds", "Judgment", "Overturn", "Rights", "RightsLine", "RightsClass", "AskAnswer",
@@ -189,7 +189,8 @@ def test_the_newer_team_file_only_adds_to_the_one_before_the_judgment():
         ("RECORDED_BY", "AskAnswer", "Person"), ("ANSWERS", "AskAnswer", "Ask"),   # and the rights' ones, added beside
         ("ASKS", "Version", "Question"), ("ASKED_UNDER", "Question", "Choice"), ("OPTION_OF", "Option", "Question"),
         ("OFFERS_OPTION", "Version", "Option"), ("PICKS", "Version", "Pick"), ("PICK_OF", "Pick", "Question"),
-        ("PICKED", "Pick", "Option"), ("BECAME", "Pick", "Choice"), ("RESTED_ON", "Pick", "ResearchNote")}
+        ("PICKED", "Pick", "Option"), ("BECAME", "Pick", "Choice"), ("RESTED_ON", "Pick", "ResearchNote"),
+        ("ASKED_FROM", "Question", "Raised")}
     assert not {"Check", "Card"} & new.signed_kinds  # a helper's records
 
 

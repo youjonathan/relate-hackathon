@@ -88,7 +88,8 @@ _HOOK_SLIP_LINES = (
     "add Session (session, reach, folder)", "link Agent REGISTERED Session",
     "add Ended (at)", "link Agent ENDED Ended",
     "add Decided (chose, why, over, type, at)", "link Agent DECIDED Decided", "link Decided ABOUT Work",
-    "add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work")
+    "add Ask (action, match, what, at)", "link Agent ASKED Ask", "link Ask ABOUT Work",
+    "add Raised (options, at)", "link Raised RAISES SaidBack", "link Raised RAISED_ON Work")
 
 
 def __getattr__(name):
@@ -759,7 +760,7 @@ def _question_lines(entry: dict, copy_dir, session: str) -> tuple[list[str], lis
 
 
 def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "SESSION_ID", codex: bool = False,
-                  option_copy=None) -> str:
+                  option_copy=None, clash: str | None = None) -> str:
     signer = person_name(entry["signer"])
     lead, extra = _question_lines(entry, option_copy, session)
     cap = CODEX_CONTEXT_MAX - sum(len(x) + 1 for x in lead + extra)
@@ -771,6 +772,10 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "S
     if copy_dir is not None:  # a fact about the command that records the helper's own reading
         lines.append("This helper's own reading of this change, one line in its own words for the people "
                      f"on the team, is recorded by running: {say_back_command(copy_dir, str(entry['id']), session)}")
+    if clash and copy_dir is None:  # the sentence about `--clash` goes only after the say-back command
+        clash = None
+    if clash and codex and len("\n".join([*lines, clash])) > cap:  # Codex cuts it before the say-back fact itself
+        clash = None
     if codex:  # Codex cuts a hook's text past its cap: cut the middle facts, never the first, the sentence or the last
         for drop in (3, 1):
             if len("\n".join(lines)) > cap:
@@ -784,6 +789,8 @@ def version_facts(entry: dict, agent_name: str, copy_dir=None, session: str = "S
         lines[at:at] = extra
     if lead:  # the first sentence for this helper's option replaces the opening when the sorting has no answer
         lines[0:0 if entry["answer"] is not None else 1] = lead
+    if clash:  # the sentence on raising a clash: the last line, after the say-back command
+        lines.append(clash)
     return "\n".join(lines)
 
 
@@ -1016,7 +1023,8 @@ class Run:
             restart_note(plain_opening=True)  # an older `up` answers without the part names: the opening stays plain
         view.update(last_change=answer.get("last_change"), all=all_versions,
                     say_back=answer.get("say_back") if isinstance(answer.get("say_back"), bool) else None,
-                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None)
+                    notes=answer.get("notes") if isinstance(answer.get("notes"), bool) else None,
+                    **({"raise": answer["raise"]} if isinstance(answer.get("raise"), bool) else {}))
         ag["view"] = view
         return view
 
@@ -1112,10 +1120,14 @@ class Run:
             parts[0] += f"\n{asked}" if asked else ""
         used = len(parts[0]) if parts else 0
         told = []
+        clash = None
         for e in entries:
             tell_command = self.says_back(view) and not stop_mode_stopped
+            if tell_command and clash is None:  # one sentence on `--clash`, where the switch is on and the copy and slip take it
+                from . import questionhooks
+                clash = questionhooks.clash_sentence(view) or ""
             facts = version_facts(e, self.agent_name, self.copy if tell_command else None, self.session, self.codex,
-                                  None if stop_mode_stopped else self.copy)
+                                  None if stop_mode_stopped else self.copy, clash or None)
             if used + len(facts) + 2 > (CODEX_CONTEXT_MAX if self.codex else CONTEXT_MAX) and (told or parts):
                 break  # the rest follow at the next step
             parts.append(facts)
@@ -1395,6 +1407,8 @@ def parse_helper_command(cmd: str):
             p.add_argument("title")
         elif sub == "say-back":
             p.add_argument("--version", required=True)
+            p.add_argument("--clash", action="store_true")
+            p.add_argument("--option", action="append")
             p.add_argument("line")
         elif sub == "decide":
             p.add_argument("--chose", required=True)
@@ -1475,7 +1489,7 @@ def perform_helper_command(run: Run) -> dict | None:
         elif sub == "decide":
             lines = decide(run.copy, ns.chose, ns.why, ns.over, ns.left_out, run.folder, run.session)
         else:
-            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session)
+            lines = say_back(run.copy, ns.version, ns.line, run.folder, run.session, ns.clash, ns.option, run.st)
     except HooksError as e:
         lines, code = [f"error: {e}"], 1
     command = "printf '%s\\n' " + " ".join(shlex.quote(line) for line in lines) + ("; exit 1" if code else "")
@@ -2603,13 +2617,16 @@ HEARD_QUERY = ("MATCH (a:Agent {id: $a})-[:HEARD]->(h:Heard {id: $h})-[:OF]->(v:
                "RETURN h.id AS id")
 
 
-def say_back(copy_dir, version: str, line: str, folder=None, session: str | None = None) -> list[str]:
+def say_back(copy_dir, version: str, line: str, folder=None, session: str | None = None,
+             clash: bool = False, options=None, st=None) -> list[str]:
     """Record this session's Agent's own line about a version it has heard: a SaidBack item, the
     SAID link from the Agent and the OF link to the version. Returns the plain lines to print;
-    raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down."""
+    raises HooksError when nothing was recorded. Nothing is noted when the gatekeeper is down. With `clash`
+    the raise follows (`questionhooks.record_raise`); `st` is the session's open state when the caller holds it."""
     text = said_line(line)
     if not text:
         raise HooksError("the line is empty, so no line was recorded")
+    ways = _raise_ways(clash, options)
     if len(text) > SAID_MAX:
         raise HooksError(f"the line is {len(text)} characters, longer than the {SAID_MAX} allowed, so no line was recorded")
     base, session = find_session(folder, session, "the line", strict=True)
@@ -2634,6 +2651,7 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
             heard = bool(answer.get("heard"))
         if not heard:
             raise HooksError(f"This helper has not heard {version}, so no line was recorded for it.")
+        work = _raise_ready(clash, copy, base, session, st)
         steps = (lambda: gate.submit({"action": "add_item", "kind": "SaidBack", "item_id": sid,
                                       "fields": {"line": text}}, note=False),
                  lambda: gate.submit({"action": "add_link", "link": "SAID", "from_id": agent, "to_id": sid}, note=False),
@@ -2650,10 +2668,17 @@ def say_back(copy_dir, version: str, line: str, folder=None, session: str | None
                     made.append(("SAID", "OF")[n - 1])
             elif n == 0 and "taken" in str(outcome.get("reason")):
                 item_there = True  # an earlier run made the item; the links are made below if missing
+                if clash:
+                    _same_line(copy, sid, text, version)
             elif not (n and settled(outcome)):  # a link that is already there counts as done
                 raise HooksError(f"the gatekeeper did not take the line: {outcome.get('headline')}: {outcome.get('reason')}")
-        if item_there and not made:
+        if item_there and not made and not clash:
             raise HooksError(f"A line for {version} is already recorded for this helper; it stays as it was.")
+        if clash:
+            said = ([f'Recorded for {version}: "{text}" (3 of 3 steps accepted)'] if not item_there else
+                    [f"Finished the line for {version} that was only partly recorded: the {' and '.join(made)} link "
+                     "was missing and is made now; the line already there stays as it was"] if made else [])
+            return said + _record_raise(gate, copy, name, agent, sid, version, ways, work, down)
         if item_there:
             return [f"Finished the line for {version} that was only partly recorded: the {' and '.join(made)} link "
                     "was missing and is made now; the line already there stays as it was"]
@@ -2747,6 +2772,46 @@ def decide(copy_dir, chose: str, why: str, over: str = "", left_out: bool = Fals
                          "recorded, and nothing was noted. Check again before asking twice") from None
     said = f'"{chose}" because "{why}"' + (f', over "{over}"' if over else "")
     return [f"Recorded {'what was left out' if left_out else 'the choice'}: {said} ({len(steps)} of {len(steps)} steps accepted)"]
+
+
+def _same_line(copy, said_id: str, text: str, version: str) -> None:
+    """With `clash` and a line already recorded: refuse, before anything more is recorded, a line that differs."""
+    from . import questionhooks
+    try:
+        questionhooks.check_same_line(copy, said_id, text, version)
+    except questionhooks.RaiseError as e:
+        raise HooksError(str(e)) from None
+
+
+def _raise_ways(clash: bool, options) -> list[str]:
+    """The cleaned ways of a raise (`questionhooks.clean_options`), checked before anything is recorded."""
+    from . import questionhooks
+    try:
+        return questionhooks.clean_options(clash, options)
+    except questionhooks.RaiseError as e:
+        raise HooksError(str(e)) from None
+
+
+def _raise_ready(clash: bool, copy, base, session: str, st) -> str | None:
+    """With `clash`: refuse, naming what is missing, when the copy or the slip cannot take a raise; the
+    id of this session's Work (None when it has no task). Without it, None."""
+    if not clash:
+        return None
+    from . import questionhooks
+    work = questionhooks.session_work(base, session, st)
+    try:
+        questionhooks.check_raise(copy, work is not None)
+    except questionhooks.RaiseError as e:
+        raise HooksError(str(e)) from None
+    return work
+
+
+def _record_raise(gate, copy, name: str, agent: str, said_id: str, version: str, ways: list[str], work, down: str) -> list[str]:
+    from . import questionhooks
+    try:
+        return questionhooks.record_raise(gate, copy, name, agent, said_id, version, ways, work, down)
+    except questionhooks.RaiseError as e:
+        raise HooksError(str(e)) from None
 
 
 # ---- the hook entries in each working folder's settings file -------------------------------
@@ -3351,6 +3416,8 @@ def main(argv=None) -> int:
     sb.add_argument("--version", required=True)
     sb.add_argument("--session")
     sb.add_argument("--folder")
+    sb.add_argument("--clash", action="store_true", help="also raise a clash: this change clashes with this helper's work")
+    sb.add_argument("--option", action="append", help="a way the team could go (up to 3, with --clash)")
     sb.add_argument("line")
     d = sub.add_parser("decide", help="record this helper's own one-line account of a choice it made")
     d.add_argument("--copy", required=True)
@@ -3399,7 +3466,8 @@ def main(argv=None) -> int:
                 print(line)
             return 0
         if args.cmd == "say-back":
-            for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session):
+            for out_line in say_back(args.copy, args.version, args.line, args.folder, args.session,
+                                      args.clash, args.option):
                 print(out_line)
             return 0
         if args.cmd == "decide":

@@ -424,13 +424,18 @@ class AlwaysOn:
         # session's records (a newer slip on disk that it has not read yet does not count)
         sessions = hooks.may_register_sessions(self.gk.copy.kinds, book)
         decided = hooks.may_decide(self.gk.copy.kinds, book)  # the same, for a helper's choices
+        from . import questionhooks
+        try:
+            may_raise = questionhooks.may_raise(self.gk.copy.kinds, book)
+        except Exception:   # a failing raise check tells no helper about raising (as an older `up`); the other answers stand
+            may_raise = False
 
         def read(conn, last):
             if since is not None and since == last:
                 return {"ok": True, "last_change": last, "unchanged": True, "sessions": sessions, "decided": decided}
             view = hooks.view_on(conn, agent, person, bool(request.get("all", False)), with_live)
             return {"ok": True, "last_change": last, "view": view, "say_back": say_back, "notes": notes,
-                    "sessions": sessions, "decided": decided}
+                    "sessions": sessions, "decided": decided, **({"raise": True} if may_raise else {})}
         return self._read(read)
 
     def _op_unheard(self, request) -> dict:

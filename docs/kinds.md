@@ -113,6 +113,7 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | Message | at, by, words | a person's message to one named agent: when (UTC), `by` (the person who clicked to send it) and `words` (1 to 500 characters); a helper's record, signed by the laptop's helper identity after the person's click: the team's word, not a person's signature |
 | Question | title, at | what the team has not decided yet, asked by a person's signed change (`asks`, `docs/changes.md`); open until a Pick names it; `at` is the record's time |
 | Option | title, at | one answer the team might give to a question; helpers may build several side by side until a person picks; `at` is the record's time |
+| Raised | options, at | a helper's mark that a signed change clashes with its work, recorded with its `say-back` line: `options` is a JSON list of up to three titles of ways the team could go (`[]` when none), `at` the record's time; one per helper per version, its id worked out from both (`questions.raised_item_id`); it changes nothing in the plan, and a person may ask a question from it (a helper's record, not signed) |
 | Pick | at, rested | a person's pick on a question, made by a signed change: `rested` is `evidence` (it names the research notes) or `best call`; its id is worked out from the change and the question |
 
 `part_notes` and `drop_reasons` are texts: the format has no list type, so each holds a JSON list (`[part id, description]` pairs, `[part id, reason, words]` triples) sorted by part id, at most 2,000 characters. A copy takes a change that carries any of the three only if its own kinds file lists each of them on Version; drafting, preview and storing all refuse such a change on a copy without them, with the same line ("this copy's kinds have no product on a Version, so it takes no change that carries one"), before anyone is asked for a passkey. A copy made with the earlier team file (`kinds/team.toml` with the three fields taken off Version) starts, replays and takes every change that carries none of them. A copy needs the team kinds file with the three fields (`kinds/team.toml`, `copy-init --kinds`) to take a change that carries them; editing a copy's `kinds.toml` in place stops it starting.
@@ -210,6 +211,9 @@ Every build can add kinds, so a copy made earlier must be able to take a newer f
 | PICKED | Pick | Option | the option picked (signed) |
 | BECAME | Pick | Choice | the part the picked option joined the plan as (signed) |
 | RESTED_ON | Pick | ResearchNote | a note the pick rests on (signed) |
+| RAISES | Raised | SaidBack | the said-back line the raise came with |
+| RAISED_ON | Raised | Work | the helper's task the raise is about; none when the helper had no task |
+| ASKED_FROM | Question | Raised | the raise the question was asked from (signed; written by the gatekeeper inside a person's change that carries `asked_from`, and taken once the raise has arrived, as `RESTED_ON` is taken once its note has) |
 
 Work hangs under a part by `SERVES`, not `UNDER`, because `UNDER` is one of the gatekeeper's own links.
 

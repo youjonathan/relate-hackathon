@@ -18,7 +18,7 @@ from .store import Store
 
 OFF = "questions are switched off on this laptop: switches.json"
 BODY_KEYS = {"ask", "offer", "pick", "sentence", "reason", "idea"}
-SPEC_KEYS = {"ask": {"title", "under", "options"}, "offer": {"question", "options"},
+SPEC_KEYS = {"ask": {"title", "under", "options", "from_raised"}, "offer": {"question", "options"},
              "pick": {"question", "option", "as", "under", "rested_on", "best_call"}}
 
 CURRENT = (
@@ -29,6 +29,9 @@ QUESTION_IDEA = (
 QUESTION = (
     "MATCH (q:Question {id: $q}) OPTIONAL MATCH (q)-[:ASKED_UNDER]->(c:Choice) "
     "RETURN q.title AS title, c.id AS part ORDER BY part")
+RAISE = (
+    "MATCH (r:Raised {id: $r}) OPTIONAL MATCH (q:Question)-[:ASKED_FROM]->(r) "
+    "RETURN r.id AS id, q.id AS question, q.title AS title ORDER BY question")
 QUESTION_OPTIONS = (
     "MATCH (o:Option)-[:OPTION_OF]->(:Question {id: $q}) RETURN o.id AS id, o.title AS title ORDER BY id")
 QUESTION_PICKS = (
@@ -36,8 +39,21 @@ QUESTION_PICKS = (
     "RETURN p.id AS id, o.title AS option ORDER BY id")
 
 
+class Asked(ChangeError):
+    """A question was asked from that raise already (the page answers 409, not 422)."""
+
+
 def _rows(conn, statement: str, params: dict | None = None) -> list[dict]:
     return sorting.run(conn, statement, params or {})
+
+
+def _raise(conn, raised: str) -> None:
+    """The drafting-only check for asking from a raise: it is here, and no question was asked from it."""
+    rows = _rows(conn, RAISE, {"r": raised})
+    if not rows:
+        raise ChangeError(f"there is no raise {raised} here to ask a question from")
+    if rows[0]["question"]:
+        raise Asked(f"the question {_quoted(rows[0]['title'])} was asked from that raise already")
 
 
 def _quoted(title) -> str:
@@ -112,11 +128,16 @@ def draft(conn, copy, person: str, spec: dict) -> tuple[str, str]:
         raise ChangeError("give the reason for the change")
     name = copy.name
     store = Store(conn, copy.kinds)
-    asks, options, picks, rested_on, adds = [], [], [], [], []
+    asks, options, picks, rested_on, adds, asked_from = [], [], [], [], [], []
     if kind == "ask":
         title = _text(body.get("title"), "the question's title")
         titles = _titles(body.get("options", []), "options")
         under = _text(body.get("under"), "the part", "")
+        raised = _text(body.get("from_raised"), "from_raised", "")
+        if body.get("from_raised") is not None and not raised:
+            raise ChangeError("from_raised must name a raise")
+        if raised:
+            _raise(conn, raised)
         if not title.strip():
             raise ChangeError("give the question a title")
         if not 2 <= len(titles) <= 12:
@@ -124,6 +145,7 @@ def draft(conn, copy, person: str, spec: dict) -> tuple[str, str]:
         idea, replaces = _current(conn, _text(spec.get("idea"), "the idea", ""))
         qid = actions.new_item_id("Question", name)
         asks = [(qid, under, title)]
+        asked_from = [(qid, raised)] if raised else []
         options = [(actions.new_item_id("Option", name), qid, t) for t in titles]
         sentence = _text(spec.get("sentence"), "the sentence", f"Open question: {title}")
     elif kind == "offer":
@@ -168,7 +190,8 @@ def draft(conn, copy, person: str, spec: dict) -> tuple[str, str]:
     stays = store.top_choices(replaces)
     adds = [(a, p or version, t) for a, p, t in adds]
     text = changes.build_statement(person, name, version, idea, sentence, reason, replaces, stays, (), adds,
-                                   asks=asks, options=options, picks=picks, rested_on=rested_on)
+                                   asks=asks, options=options, picks=picks, rested_on=rested_on,
+                                   asked_from=asked_from)
     st = changes.parse_statement(text)
     changes.require_fields(st, copy.kinds)
     changes.check_facts(st, store.change_facts(st), name)
@@ -212,6 +235,8 @@ def page_draft(writes, body: dict) -> tuple[int, dict]:
                               + ", ".join(sorted(SPEC_KEYS[kinds[0]])))
     try:
         version, text = writes.data._read(lambda: draft(_Plain(writes.data.conn), writes.copy, person, body))
+    except Asked as e:
+        raise WriteError(409, str(e)) from None
     except ChangeError as e:
         raise WriteError(422, str(e)) from None
     except PageDataError as e:
@@ -246,6 +271,7 @@ def _parser(sub: str):
         p.add_argument("--title", required=True)
         p.add_argument("--option", action="append", default=[])
         p.add_argument("--under")
+        p.add_argument("--from-raised")
     elif sub == "offer":
         p.add_argument("--question", required=True)
         p.add_argument("--option", action="append", default=[])
@@ -277,7 +303,8 @@ def cli(sub: str, argv: list[str]) -> int:
         if args.idea:
             spec["idea"] = args.idea
         if sub == "ask":
-            spec["ask"] = {"title": args.title, "options": args.option, **({"under": args.under} if args.under else {})}
+            spec["ask"] = {"title": args.title, "options": args.option, **({"under": args.under} if args.under else {}),
+                          **({"from_raised": args.from_raised} if args.from_raised else {})}
         elif sub == "offer":
             spec["offer"] = {"question": args.question, "options": args.option}
         else:

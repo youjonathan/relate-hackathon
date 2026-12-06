@@ -23,8 +23,8 @@
   var NOT_DRAWN_KINDS = ['SaidBack'];
   var NOT_DRAWN_LINKS = ['SAID'];
   // the open questions are not drawn either (pagedata.QUESTION_KINDS, QUESTION_LINKS)
-  var QUESTION_KINDS = ['Question', 'Option', 'Pick'];
-  var QUESTION_LINKS = ['ASKS', 'ASKED_UNDER', 'OPTION_OF', 'OFFERS_OPTION', 'PICKS', 'PICK_OF', 'PICKED', 'BECAME', 'RESTED_ON'];
+  var QUESTION_KINDS = ['Question', 'Option', 'Pick', 'Raised'];
+  var QUESTION_LINKS = ['ASKS', 'ASKED_UNDER', 'OPTION_OF', 'OFFERS_OPTION', 'PICKS', 'PICK_OF', 'PICKED', 'BECAME', 'RESTED_ON', 'RAISES', 'RAISED_ON', 'ASKED_FROM'];
   var SAID_MAX = 200; // saidback.SAID_MAX
 
   // pagedata.NotFound: the id asked about is not in the copy's graph
@@ -219,6 +219,19 @@
     out.sort(function (a, b) {
       var x = a.at || '', y = b.at || '';
       return (x === y ? Sorting().cmp(b.id, a.id) : (x < y ? 1 : -1));
+    });
+    // PageData._log_places: the change log's order is the true order; a version the log holds no change
+    // record of goes below every version it does (the sort is stable, so (at, id) order stays among those)
+    var place = new Map();
+    (ctx.entries || []).forEach(function (e, i) {
+      if (e.kind !== 'own' && e.kind !== 'received') return;
+      var act = e.record && e.record.action;
+      if (!act || typeof act !== 'object' || act.action !== 'change_of_mind') return;
+      var st = Labels().parseStatement(act.statement);
+      if (st && !place.has(st.version)) place.set(st.version, i);
+    });
+    out.sort(function (a, b) {
+      return (place.has(b.id) ? place.get(b.id) : -1) - (place.has(a.id) ? place.get(a.id) : -1);
     });
     return out;
   }

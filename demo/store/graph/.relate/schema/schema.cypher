@@ -29,6 +29,7 @@ CREATE RANGE INDEX `item_id_Overturn` FOR (n:`Overturn`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Person` FOR (n:`Person`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Pick` FOR (n:`Pick`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Question` FOR (n:`Question`) ON (n.`id`);
+CREATE RANGE INDEX `item_id_Raised` FOR (n:`Raised`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_Refusal` FOR (n:`Refusal`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_RequiredItem` FOR (n:`RequiredItem`) ON (n.`id`);
 CREATE RANGE INDEX `item_id_ResearchNote` FOR (n:`ResearchNote`) ON (n.`id`);

@@ -75,8 +75,9 @@ NOT_DRAWN_KINDS = ("SaidBack",)
 NOT_DRAWN_LINKS = ("SAID",)
 # the Graph screen draws questions from `GET /api/questions` (its overlay, switch on only), so `graph()` leaves them out:
 # every link that touches one of these kinds goes with it (a link is read only between two drawn kinds)
-QUESTION_KINDS = ("Question", "Option", "Pick")
-QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON")
+QUESTION_KINDS = ("Question", "Option", "Pick", "Raised")
+QUESTION_LINKS = ("ASKS", "ASKED_UNDER", "OPTION_OF", "OFFERS_OPTION", "PICKS", "PICK_OF", "PICKED", "BECAME", "RESTED_ON",
+                  "RAISES", "RAISED_ON", "ASKED_FROM")
 
 
 def clean_said(line) -> str | None:
@@ -501,7 +502,13 @@ class PageData:
         from . import questionstate, switches
         if not switches.on("questions") or "Question" not in self.kinds.fields:
             return None
-        return self._read(lambda: questionstate.read(demostate.Reader(self.conn)))
+        def read():
+            reader = demostate.Reader(self.conn)
+            if "Raised" not in self.kinds.fields:   # a copy whose kinds have no Raised holds none
+                return {**questionstate.read(reader, with_raised=False), "raised": []}
+            rows, from_raise = questionstate.raised_read(reader)   # the queue's cards name no laptop
+            return {**questionstate.read(reader, raised_from=from_raise), "raised": rows}
+        return self._read(read)
 
     def close(self) -> None:
         self._closed = True
@@ -591,7 +598,27 @@ class PageData:
                         "idea_forked": r["idea_id"] is not None and forked.get(r["idea_id"], 0) > 1,
                         **extras[r["id"]]})
         out.sort(key=lambda v: (v["at"] or "", v["id"]), reverse=True)
+        # the change log's order is the true order: two changes in one second sort by it; a version the
+        # log holds no change record of goes below every version it does, in (at, id) order, newest first
+        place = self._log_places(self._log_entries()[0])
+        out.sort(key=lambda v: place.get(v["id"], -1), reverse=True)  # stable: the (at, id) order stays among the unplaced
         return out
+
+    @staticmethod
+    def _log_places(entries: list[dict]) -> dict[str, int]:
+        """Each version a taken change record of the log signs, with the record's place in the log."""
+        place: dict[str, int] = {}
+        for i, e in enumerate(entries):
+            if e.get("kind") not in ("own", "received"):
+                continue
+            act = e["record"].get("action")
+            if not isinstance(act, dict) or act.get("action") != "change_of_mind":
+                continue
+            try:
+                place.setdefault(changes_mod.parse_statement(act["statement"]).version, i)
+            except changes_mod.ChangeError:
+                continue
+        return place
 
     def _product_fields(self, rows: list[dict]) -> dict[str, dict]:
         """For each version row: `product` (text or None), `part_notes` (part id, part name,

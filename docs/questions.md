@@ -92,6 +92,22 @@ Said only in `tell` and `stop` modes, only when the `questions` switch is on in 
 
 **`claim --option`** refuses, recording nothing, an id that is no option, an option that was set aside ("this option was set aside by Maya; no task was recorded") and an option that was picked (it says the part the option joined the plan as and the `claim --choice` command to use instead).
 
+## When a helper says a change clashes
+
+Maya picked "Text message sign-up", and Priya's helper is building it. Later Maya makes another change: "Organisers sign up by email only." At its next step the helper hears the change. After the say-back command it is told one more thing: if the change clashes with its work, the same command with `--clash` and up to three `--option "a way the team could go"` marks it for a person to ask the team.
+
+The helper's work assumes one sign-up flow for everyone, so it runs:
+
+`python -m gatekeeper.hooks say-back --copy DIR --version V --session S --clash --option "Text message for everyone" --option "Email for organisers, text for volunteers" "Organisers on email means a second sign-up flow; mine assumes one"`
+
+The line is recorded as every say-back line is, and in the same run the gatekeeper adds one `Raised` record (`options` and `at`), linked to that line (`RAISES`) and to the helper's task (`RAISED_ON`). A raise changes nothing in the plan and asks nobody anything. It needs the `questions` switch (`docs/hooks.md`, "Raising a clash").
+
+Maya sees it on the AI helpers screen. The helper's row marks its line "Raised a clash", lists the two ways under it and has a button, "Ask the team". With the `queue` switch on too, the queue's "Your turn" panel holds a card, "<the helper's name> says a change clashes with its work" ("A helper says ..." when the raise has no name), with the line, "Ask the team" and "Not now".
+
+"Ask the team" opens the form for a new question with the helper's line above it and the two ways already filled in as options. The title is empty: Maya writes it ("Who signs up by email?"), may edit the ways and adds her reason. She confirms like any change. From then on it is an ordinary open question, asked by Maya, with the options building and the pick as above. Its page says where it came from: "Asked from Priya's helper's line: ..." with the helper's words. Asking the team is itself a new change, so the AI helpers screen, which draws the newest change, moves on to it as after any change. The raise's card leaves the queue, `GET /api/questions` shows the raise's `question`, and the question's page says "Asked from Priya's helper's line".
+
+An AI never asks the question and never picks: a raise only marks, and the question is Maya's confirmed change. The raise is read from `GET /api/questions` (`raised`, each with `question` set once one was asked from it); the question carries `raised_from`. The link from the question to the raise, `ASKED_FROM`, is written only by the gatekeeper inside a person's change that asks a question, so no slip can grant it. A helper is not told that a question was asked from its line; the asking change is heard like any other.
+
 ## The switch
 
 `questions` in `src/gatekeeper/app/switches.json` is `false`, and `RELATE_SWITCHES_ON=questions` turns it on for one run (tests, checks and stills use it and never edit the file). The one reader is `src/gatekeeper/switches.py`, which the page server's `GET /api/switches` and the hooks both use.
@@ -116,4 +132,4 @@ The one thing the switch cannot hide: `./start` offers the kinds upgrade and a n
 
 ## Tests
 
-`tests/test_question_statements.py` (the four keys, replay, sync, the kinds), `test_question_reads.py` (`GET /api/questions` and `show`), `test_question_drafts.py` (the drafts and the commands), `test_question_hooks.py` (what a helper hears), `test_question_seam.py` (the switch and the routes), `test_queue_questions.py`, `test_screen_question.py`, `test_screen_questions_plan.py`, `test_screen_questions_graph.py`, `test_helpers_questions.py` (the AI helpers screen counts an option helper as heard), `test_screen_research_questions.py` (the Research screen's note links to options) and `test_questions_switch_off.py`. `tools/questions-check/` runs the whole flow with stand-in helpers and takes the stills.
+`tests/test_question_statements.py` (the four keys, replay, sync, the kinds), `test_question_reads.py` (`GET /api/questions` and `show`), `test_question_drafts.py` (the drafts and the commands), `test_question_hooks.py` (what a helper hears), `test_question_seam.py` (the switch and the routes), `test_queue_questions.py`, `test_screen_question.py`, `test_screen_questions_plan.py`, `test_screen_questions_graph.py`, `test_helpers_questions.py` (the AI helpers screen counts an option helper as heard), `test_screen_research_questions.py` (the Research screen's note links to options), `test_questions_switch_off.py`, and for the raised clash `test_raised_seam.py`, `test_raised_hooks.py`, `test_raised_reads.py`, `test_raised_asks.py`, `test_raised_fix.py` and `test_screen_raised.py`. `tools/questions-check/` runs the whole flow with stand-in helpers and takes the stills.

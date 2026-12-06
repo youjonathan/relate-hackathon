@@ -268,3 +268,18 @@ def test_a_talk_box_agent_in_a_replay_is_no_helper_and_is_not_drawn(tmp_path):
     assert not [h for h in boxed["helpers"]["helpers"] if h["tool"] == "talk box"]
     assert boxed["graph"] == plain["graph"]
     assert "agent-maya-talkbox" not in json.dumps(boxed["graph"])
+
+
+def test_two_changes_in_one_second_list_the_later_log_record_first_in_javascript(tmp_path):
+    """The same case as tests/test_pagedata.py: two changes made in one second, the later one's id sorting
+    first, and a version the log has no change record of (last)."""
+    from test_labels import change
+    same = "2026-11-28T11:50:00Z"
+    ids = ("version-zzz-earlier", "version-aaa-later", "version-not-in-log")
+    rows = [{"id": v, "sentence": "s", "reason": "r", "signer": "maya", "at": same, "replaces": [], "current": True,
+             "idea": "Shift Match", "idea_id": None, "product": None, "part_notes": None, "drop_reasons": None}
+            for v in ids]
+    entries = [rec("laptop", n, change(v, "", "laptop", "Shift Match")) for n, v in enumerate(ids[:2], 1)]
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps({"rows": rows, "entries": entries}), encoding="utf-8")
+    assert _node("--changes", path) == ["version-aaa-later", "version-zzz-earlier", "version-not-in-log"]

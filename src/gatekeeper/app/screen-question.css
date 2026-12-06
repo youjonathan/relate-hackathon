@@ -62,3 +62,6 @@ textarea.qu-in{resize:vertical}
 body.td-open .qu-wrap{flex-direction:column;overflow-y:auto}
 body.td-open .qu-main{flex:none;overflow:visible}
 body.td-open .qu-side{width:auto;flex:none;border-left:0;border-top:1px solid var(--line);padding:28px 49px 32px;overflow:visible}
+/* from a raised clash: the helper's line above the new-question form */
+.qu-raised{margin-top:14px}
+.qu-raised-line{margin-top:4px;color:var(--text);overflow-wrap:anywhere;line-height:20px}

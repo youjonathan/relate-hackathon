@@ -851,6 +851,7 @@
   // otherwise, and nothing here moves a mark, a label or a line the layout placed: each question, its options and their
   // notes are boxes placed afterwards in the free room around what is already there.
   var Q_PADS = [5, 2, 0], Q_MAX = 6, Q_OPTIONS = 8, Q_NOTES = 3;
+  var Q_LINE_COST = 1500;
   var Q_CUT = { q: 30, o: 24, n: 26 };
 
   function qcut(t, n) { t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -873,13 +874,14 @@
 
   // what is already drawn: marks, their labels, the card, the tags, and the lines as sampled points
   function questionObstacles(lay) {
-    var boxes = [], pts = [];
+    var boxes = [], pts = [], labels = [];   // `pills` (filled as the questions are placed) are the boxes of the questions, options and notes
     lay.marks.forEach(function (m) {
       var r = m.type === 'helper' ? 12 : 8;
       boxes.push({ x: m.x - r, y: m.y - r, w: 2 * r, h: 2 * r });
-      if (m.label) boxes.push({ x: m.label.x, y: m.label.y, w: m.label.w, h: m.label.h });
+      if (m.label) { var lb = { x: m.label.x, y: m.label.y, w: m.label.w, h: m.label.h }; boxes.push(lb); labels.push(lb); }
     });
     boxes.push({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h });
+    labels.push({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h });   // a question's line keeps off the card as well
     (lay.furniture || []).forEach(function (f) { boxes.push({ x: f.x, y: f.y, w: f.w, h: f.h }); });
     var m = lay.model, specs = [];
     Object.keys(m.segs || {}).forEach(function (k) { specs.push(m.segs[k].q); });
@@ -888,20 +890,46 @@
       var n = Math.max(6, Math.min(120, Math.ceil(Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) * 1.15 / 6)));
       for (var i = 0; i <= n; i++) pts.push(curveAt(q, i / n));
     });
-    return { boxes: boxes, pts: pts };
+    return { boxes: boxes, pts: pts, labels: labels, pills: [], segs: [] };
+  }
+
+  // how many labels of the marks, and boxes of other questions, options and notes, the straight line from a to b runs through
+  // (a question's line must keep clear of all of them); `own` are the boxes at the line's own ends, which it may touch
+  function lineOverLabels(ob, a, b, own) {
+    var n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3)), hits = 0, all = ob.labels.concat(ob.pills);
+    for (var k = 0; k < all.length; k++) {
+      if (own && own.indexOf(all[k]) >= 0) continue;
+      for (var i = 0; i <= n; i++) {
+        if (inRect({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n }, all[k], 2)) { hits += k < ob.labels.length ? 3 : 1; break; }   // a label counts more than a pill
+      }
+    }
+    return hits;
+  }
+
+  // how many of the lines already drawn for the questions run through a box (a pill is not put on a line)
+  function segsThrough(ob, box) {
+    var hits = 0;
+    for (var k = 0; k < ob.segs.length; k++) {
+      var a = ob.segs[k][0], b = ob.segs[k][1], n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 3));
+      for (var i = 0; i <= n; i++) if (inRect({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n }, box, 1)) { hits++; break; }
+    }
+    return hits;
   }
 
   // the best free place for a box of w by h, near `centre`, preferring a direction; the cost of a candidate is its distance, a
   // large number for each thing it would overlap, and a small one for each line of the graph it would lie on
-  function qplace(ob, size, w, h, centre, dists, pref, wide, extra) {
+  function qplace(ob, size, w, h, centre, dists, pref, wide, extra, soft) {
     var best = null;
-    for (var pi = 0; pi < Q_PADS.length && (!best || best.bad); pi++) best = qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, Q_PADS[pi]);
+    for (var pi = 0; pi < Q_PADS.length && (!best || best.bad || best.line); pi++) {   // a thinner margin is tried while something overlaps or a line runs over a label
+      var next = qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, Q_PADS[pi], soft);
+      if (next && (!best || next.bad < best.bad || (next.bad === best.bad && next.line < best.line))) best = next;
+    }
     return best;
   }
-  function qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, pad) {   // the room is looked for with a wide margin first, then a thin one
+  function qplaceWith(ob, size, w, h, centre, dists, pref, wide, extra, pad, soft) {   // the room is looked for with a wide margin first, then a thin one
     var best = null;
     for (var di = 0; di < dists.length; di++) {
-      for (var a = 0; a < 360; a += 15) {
+      for (var a = 0; a < 360; a += 5) {
         var cx = centre.x + dists[di] * Math.cos(rad(a)), cy = centre.y + dists[di] * Math.sin(rad(a));
         var box = { x: cx - w / 2, y: cy - h / 2, w: w, h: h };
         if (outside(box, size)) continue;
@@ -915,8 +943,10 @@
           if ((inRect(mid, b, 1) || inRect({ x: (centre.x * 3 + cx) / 4, y: (centre.y * 3 + cy) / 4 }, b, 1) || inRect({ x: (centre.x + cx * 3) / 4, y: (centre.y + cy * 3) / 4 }, b, 1)) && !inRect(link, b, 1) && !inRect(centre, b, 1)) cost += 300;
         }
         if (extra) { var e = extra(box, { x: cx, y: cy }); bad += e; }
+        var line = (soft ? soft(box, { x: cx, y: cy }) : 0) + segsThrough(ob, box);
+        cost += line * Q_LINE_COST;   // a line over a label costs more than any distance, less than an overlap
         cost += bad * 10000;
-        if (!best || cost < best.cost) best = { box: box, cost: cost, bad: bad };
+        if (!best || cost < best.cost) best = { box: box, cost: cost, bad: bad, line: line };
       }
     }
     return best;
@@ -927,33 +957,40 @@
     var list = (questions || []).filter(function (q) { return q && q.id; });
     list = list.filter(function (q) { return q.state === 'open'; }).concat(list.filter(function (q) { return q.state !== 'open'; })).slice(0, Q_MAX);
     var items = [], lines = [], overlaps = 0;
-    function take(box, bad) { ob.boxes.push(box); if (bad) overlaps++; }
+    function take(box, bad) { ob.boxes.push(box); ob.pills.push(box); if (bad) overlaps++; }
     function textBox(type, text, font, h) { return { w: Math.ceil(measure(qcut(text, Q_CUT[type]), font)) + 14, h: h }; }
     function nodePoint(id) { var n = nodes[id]; return n ? { x: n.x, y: n.y } : null; }
     list.forEach(function (q) {
       var anchor = (q.under && nodePoint(q.under.id)) || { x: C.x, y: C.y };
       var onCard = !(q.under && nodePoint(q.under.id));
+      var pickTo = q.pick && q.pick.became && nodePoint(q.pick.became.id);
       var qs = textBox('q', q.title, name, 24);
       var qd = []; for (var d = onCard ? 90 : 34; d <= 460; d += 14) qd.push(d);
-      var qp = qplace(ob, size, qs.w, qs.h, anchor, qd, null, 0);
+      var qp = qplace(ob, size, qs.w, qs.h, anchor, qd, null, 0, null, function (box, c) { return lineOverLabels(ob, c, anchor) + (pickTo ? lineOverLabels(ob, c, pickTo) : 0); });   // and the way on to the part a pick became
       if (!qp) return;
       take(qp.box, qp.bad);
       var qbox = qp.box, qc = boxCentre(qbox);
       var out = Math.atan2(qc.y - anchor.y, qc.x - anchor.x) * 180 / Math.PI;
       items.push({ key: 'q:' + q.id, type: 'q', id: q.id, text: qcut(q.title, Q_CUT.q), full: q.title, state: q.state, x: qbox.x, y: qbox.y, w: qbox.w, h: qbox.h, go: '#/question/' + encodeURIComponent(q.id) });
       var from = leaveBox(qbox, anchor), to = onCard ? leaveBox({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h }, qc) : shortenTo(from, anchor, 12);
+      ob.segs.push([from, to]);
       lines.push({ key: 'ask:' + q.id, role: 'ask', d: 'M' + f1(from.x) + ' ' + f1(from.y) + 'L' + f1(to.x) + ' ' + f1(to.y), state: q.state });
       var opts = (q.options || []).slice(0, Q_OPTIONS), placed = {};
       opts.forEach(function (o, i) {
         var os = textBox('o', o.title, small, 20), pref = out + (i - (opts.length - 1) / 2) * (opts.length > 4 ? 40 : 55);
-        var od = []; for (var dd = 60; dd <= 420; dd += 12) od.push(dd);
-        var op = qplace(ob, size, os.w, os.h, qc, od, pref, 0.3);
+        var od = []; for (var dd = 60; dd <= 460; dd += 8) od.push(dd);
+        var picked = q.pick && q.pick.option === o.id && q.pick.became && nodePoint(q.pick.became.id);   // its line to the part it became is kept clear of labels too
+        var op = qplace(ob, size, os.w, os.h, qc, od, pref, 0.1, null, function (box, c) {
+          return lineOverLabels(ob, qc, c, [qbox]) + (picked ? lineOverLabels(ob, c, picked) : 0);
+        });
         if (!op) return;
         take(op.box, op.bad);
         var ob2 = op.box, oc = boxCentre(ob2);
         placed[o.id] = ob2;
+        if (picked) { var ps = leaveBox(ob2, picked); ob.segs.push([ps, shortenTo(ps, picked, 12)]); }   // the pick's line is kept clear by the pills placed after it
         items.push({ key: 'o:' + o.id, type: 'o', id: o.id, text: qcut(o.title, Q_CUT.o), full: o.title, state: o.state, qstate: q.state, x: ob2.x, y: ob2.y, w: ob2.w, h: ob2.h, go: '#/question/' + encodeURIComponent(q.id) });
         var f2 = leaveBox(qbox, oc), t2 = leaveBox(ob2, qc);
+        ob.segs.push([f2, t2]);
         lines.push({ key: 'opt:' + o.id, role: 'opt', d: 'M' + f1(f2.x) + ' ' + f1(f2.y) + 'L' + f1(t2.x) + ' ' + f1(t2.y), state: o.state });
         var notes = (o.evidence || []).slice(0, Q_NOTES), nout = Math.atan2(oc.y - qc.y, oc.x - qc.x) * 180 / Math.PI;
         notes.forEach(function (n, j) {
@@ -969,7 +1006,7 @@
             }
             return null;
           }
-          var np = qplace(ob, size, ns.w, ns.h, oc, nd, nout + (j - (notes.length - 1) / 2) * 50, 0.3, function (box, c) { return stanceFree(c, box) ? 0 : 1; });
+          var np = qplace(ob, size, ns.w, ns.h, oc, nd, nout + (j - (notes.length - 1) / 2) * 50, 0.3, function (box, c) { return stanceFree(c, box) ? 0 : 1; }, function (box, c) { return lineOverLabels(ob, oc, c, [ob2]); });
           if (!np) return;
           var nb = np.box, nc = boxCentre(nb);
           var sb = stanceFree(nc, nb) || stanceAt(nc, 0.5);   // asked before the note's own box is counted, as it was when the place was chosen
@@ -978,6 +1015,7 @@
           items.push({ key: 'n:' + o.id + ':' + n.note, type: 'n', id: n.note, text: qcut(n.title, Q_CUT.n), full: n.title, state: o.state, x: nb.x, y: nb.y, w: nb.w, h: nb.h, go: '#/research/' + encodeURIComponent(n.note) });
           items.push({ key: 'st:' + o.id + ':' + n.note, type: 'st', text: String(n.stance || ''), stance: n.stance, state: o.state, x: sb.x, y: sb.y, w: sb.w, h: sb.h });
           var f3 = leaveBox(ob2, nc), t3 = leaveBox(nb, oc);
+          ob.segs.push([f3, t3]);
           lines.push({ key: 'note:' + o.id + ':' + n.note, role: 'note', d: 'M' + f3.x.toFixed(1) + ' ' + f3.y.toFixed(1) + 'L' + t3.x.toFixed(1) + ' ' + t3.y.toFixed(1), state: o.state });
         });
       });
