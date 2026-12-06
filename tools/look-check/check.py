@@ -4,8 +4,10 @@ Run from the repo root:
     /opt/miniconda3/bin/python tools/look-check/check.py [--hours 30,8,6,1,0] [--browser PATH] [--out DIR]
 
 It plays the saved example (every record, like tools/screen-stills) into a new folder under $TMPDIR, serves the played
-copy with the page server (--person maya, ports from 8800 up) and opens Product, AI helpers, the Graph, Event and Product
-with the event in headless Chromium at 1440 x 900. The hours left are set by answering GET /api/event with that many
+copy with the page server (--person maya, ports from 8800 up) and opens Product, AI helpers, the Graph, Event, Research, the
+Demo screen, New change, Notes and a change's page (the folds opened where a screen has them), and the judges' page
+(web/index.html over python's http.server, ports from 8841 up: its Graph and Product, control bar included), in headless
+Chromium at 1440 x 900. The hours left are set by answering GET /api/event with that many
 hours (the sky reads only that), so one server serves every hour. For each piece of text the page gives its box and its
 own colour; the background is the brightest pixel inside that box in a second picture of the same page with only the
 text made invisible (so the glass, the stars, the moon and the Graph's lines stay). The contrast is the WCAG ratio of the
@@ -33,9 +35,10 @@ spec = importlib.util.spec_from_file_location("stills", os.path.join(REPO, "tool
 stills = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stills)
 
+HIDE_BAR = "#rp-bar *{color:transparent !important;text-shadow:none !important;text-decoration-color:transparent !important}#rp-bar svg{visibility:hidden !important}"   # the judges' page's control bar
 HIDE = (".sb *, .main *, .sky-on .moonlit, .sky-on .sb .moonlit, .sky-on .main .moonlit{color:transparent !important;text-shadow:none !important;text-decoration-color:transparent !important}"
         ".sb svg:not([data-bloom]), .main svg:not([data-bloom]), .dot, .mk i, .tk i{visibility:hidden !important}")
-BOXES = r"""() => { const out = []; const w = document.createTreeWalker(document.querySelector('.screen'), NodeFilter.SHOW_TEXT);
+BOXES = r"""() => { const out = []; for (const root of document.querySelectorAll('.screen, #rp-bar')) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
  while (w.nextNode()) { const n = w.currentNode; if (!n.textContent.trim()) continue; const el = n.parentElement;
   const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) continue;
   const cd = el.closest('details'); if (cd && !cd.open && !el.closest('summary')) continue;   // text folded inside a closed section is not drawn
@@ -47,8 +50,26 @@ BOXES = r"""() => { const out = []; const w = document.createTreeWalker(document
   const r = document.createRange(); r.selectNodeContents(n); for (const b of r.getClientRects()) {
    const L = Math.max(clip.l, b.left), T = Math.max(clip.t, b.top), R = Math.min(clip.r, b.right), B = Math.min(clip.b, b.bottom);
    if (R - L < 2 || B - T < 2) continue;
-   out.push({off: !!el.closest('[disabled], [aria-disabled="true"], .btn.off'), t: n.textContent.trim().slice(0, 40), c: cs.color, fs: parseFloat(cs.fontSize), fw: +cs.fontWeight, x: L, y: T, w: R - L, h: B - T}); } }
+   out.push({off: !!el.closest('[disabled], [aria-disabled="true"], .btn.off'), t: n.textContent.trim().slice(0, 40), c: cs.color, fs: parseFloat(cs.fontSize), fw: +cs.fontWeight, x: L, y: T, w: R - L, h: B - T}); } } }
  return out; }"""
+# opens the Demo screen's folds (they are drawn only when open): one press at a time, as OPEN_FOLDS does
+OPEN_DEMO = """async () => {
+  const closed = () => Array.from(document.querySelectorAll('.dm-fh')).filter(e => e.getAttribute('aria-expanded') !== 'true');
+  let opened = 0;
+  for (let i = 0; i < 40; i++) {
+    const s = closed()[0];
+    if (!s) break;
+    s.click(); opened++;
+    await new Promise(r => setTimeout(r, 120));
+  }
+  return [opened, document.querySelectorAll('.dm-fh').length, closed().length];
+}"""
+# on the judges' page the hours come from the page's own event answer: every answer for /api/event is given the hours
+WEB_HOURS = """(h) => { const f = window.fetch;
+  window.fetch = function (i) { const p = f.apply(this, arguments); const raw = typeof i === 'string' ? i : (i && i.url) || '';
+    if (raw.indexOf('/api/event') !== 0) return p;
+    return p.then(async r => { const j = await r.clone().json(); if (j && j.event && j.clock) j.clock.hours_left = h;
+      return new Response(JSON.stringify(j), {status: r.status, headers: r.headers}); }); }; }"""
 READY = """([sel, dawn]) => {
   const m = document.querySelector('.main');
   if (!m || document.fonts.status !== 'loaded' || !window.Sky) return false;
@@ -103,24 +124,6 @@ def patch_event(route, hours, real):
         pass
 
 
-FONTS = {}   # the web font's files, fetched once and served from memory to every later page
-
-
-def serve_font(route):
-    url = route.request.url
-    try:
-        if url not in FONTS:
-            r = route.fetch(timeout=60000)
-            FONTS[url] = (r.status, r.headers, r.body())
-        status, headers, body = FONTS[url]
-        route.fulfill(status=status, headers=headers, body=body)
-    except Exception:   # no network, or the page was closed: the page falls back to its system face
-        try:
-            route.abort()
-        except Exception:
-            pass
-
-
 # opens every fold on the screen (each card's "Evidence", every "How we know", "Source", the contest's words on Event). A press
 # draws the screen again and replaces the lines, so the next closed fold is found again after every press.
 OPEN_FOLDS = """async () => {
@@ -136,17 +139,24 @@ OPEN_FOLDS = """async () => {
 }"""
 
 
-def measure(browser, port, hours, name, hash_, sel, out, real, opener=None):
+def measure(browser, port, hours, name, hash_, sel, out, real, opener=None, web=None):
+    """One screen at one hour; `web` is the judges' page's address (http://localhost:PORT/web/), `port` the app's page server."""
     from PIL import Image
     shots = {}
     for mode in ("text", "bg"):
         ctx = browser.new_context(viewport={"width": 1440, "height": 900}, timezone_id="UTC")
-        ctx.route("**/api/event*", lambda route, request=None, h=hours: patch_event(route, h, real))
-        ctx.route(re.compile(r"https://fonts\.(googleapis|gstatic)\.com/.*"), serve_font)
+        if not web:
+            ctx.route("**/api/event*", lambda route, request=None, h=hours: patch_event(route, h, real))
         pg = ctx.new_page()
         errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
-        pg.goto("http://localhost:%d/%s" % (port, hash_), wait_until="domcontentloaded", timeout=60000)
+        if web:   # the judges' page: its own replay answers /api/, so the hours are put into its event answers from the page
+            pg.goto(web + hash_, wait_until="domcontentloaded", timeout=60000)
+            stills.wait_until(lambda: pg.evaluate("() => document.body.dataset.rpState === 'ready' && document.body.dataset.rpVeil === 'off'"),
+                              "the judges' page to be ready", 60, 0.2)
+            pg.evaluate(WEB_HOURS, float(hours))
+        else:
+            pg.goto("http://localhost:%d/%s" % (port, hash_), wait_until="domcontentloaded", timeout=60000)
         dawn = 0 if hours is None else (pg.evaluate("(h) => Sky.dawn(h)", hours))
         stills.wait_until(lambda: pg.evaluate(READY, [sel, dawn]), "the %s screen at %s hours" % (name, hours), 40, 0.2)
         if opener:
@@ -157,7 +167,7 @@ def measure(browser, port, hours, name, hash_, sel, out, real, opener=None):
                 print("   %s: opened %d of %d folds" % (name, opened, folds), flush=True)
         stills.nap(1.2)
         if mode == "bg":
-            pg.add_style_tag(content=HIDE)
+            pg.add_style_tag(content=HIDE + (HIDE_BAR if web else ""))
             stills.nap(0.3)
         else:
             boxes = pg.evaluate(BOXES)
@@ -210,6 +220,8 @@ def main():
                    ("research", "#/research", [".rs-sc", ".jc-card", ".rs-card"]),
                    ("event-open", "#/event", [".ev-row", ".ev-side"], OPEN_FOLDS),
                    ("research-open", "#/research", [".rs-sc", ".jc-card"], OPEN_FOLDS),
+                   ("demo", "#/demo", [".dm-col"]),
+                   ("demo-open", "#/demo", [".dm-col"], OPEN_DEMO),
                    ("new", "#/new", [".nw-side", ".nw-r .srow"]),
                    ("notes", "#/notes", [".nt-col", ".asst"]),
                    ("change-note", "#/change/" + urllib.parse.quote(cur_id, safe=""), [".ch-based"])]
@@ -218,12 +230,25 @@ def main():
             stills.say(why)
             browser = pw.chromium.launch(headless=True, executable_path=exe)
             try:
+                # the judges' page (web/index.html through python's http.server over the repo's top folder, as docs/web-page.md says):
+                # its Graph and Product, the second with its folds opened; the Demo screen is not on that page
+                webport = port_from(8841)
+                stills.start("static server for the judges' page", ["-m", "http.server", str(webport), "--bind", "127.0.0.1", "--directory", REPO])
+                web = "http://localhost:%d/web/" % webport
+                stills.wait_until(lambda: socket.socket().connect_ex(("127.0.0.1", webport)) == 0, "the static server", 20, 0.2)
+                web_screens = [("web-graph", "#/graph", [".gwrap .gcard", "[data-helper]"]),
+                               ("web-product", "#/product", [".pr-lists"]),
+                               ("web-product-open", "#/product", [".pr-lists"], OPEN_FOLDS)]
                 runs = [(h, screens) for h in hours] + [(None, [("product-noevent", "#/product", [".pr-ev"])])]
                 total_below = total_off = 0
                 for h, scr in runs:
                     found, off = [], 0
                     for name, hash_, sel, *opener in scr:
                         got, n_off = measure(browser, port, h, name, hash_, sel, args.out, real, *opener)
+                        found += got
+                        off += n_off
+                    for name, hash_, sel, *opener in (web_screens if h is not None else []):
+                        got, n_off = measure(browser, port, h, name, hash_, sel, args.out, real, *opener, web=web)
                         found += got
                         off += n_off
                     found.sort(key=lambda w: w["contrast"] - w["need"])
