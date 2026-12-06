@@ -536,7 +536,7 @@
     var n = closestOf(e.target, '[data-dm]');
     if (!n) return;
     var a = attr(n, 'data-dm'), key = attr(n, 'data-key'), ed = S.ed;
-    if (a === 'ran') startRun(attr(n, 'data-id'));
+    if (a === 'ran') { S.focusRun = true; startRun(attr(n, 'data-id')); }   // focus moves into the panel once it is drawn
     else if (a === 'run-sign') signRun();
     else if (a === 'run-cancel') { if (!S.run || !S.run.working) { S.run = null; render(); } }
     else if (a === 'edit') openEditor(false);
@@ -646,6 +646,10 @@
           if (inside.length) found = inside[0];
         }
         if (found && found.focus) found.focus();
+      }
+      if (S.focusRun && el.querySelectorAll) {   // "I ran it" was pressed: the panel's first button takes focus when it is there
+        var first = el.querySelectorAll('.dm-run [role="button"]');
+        if (first.length && first[0].focus) { first[0].focus(); S.focusRun = false; }
       }
     },
     unmount: function () {
