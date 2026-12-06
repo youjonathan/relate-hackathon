@@ -211,6 +211,11 @@ def test_up_refuses_a_zone_name_that_is_not_a_zone_name_before_anything_is_made(
     assert not FakeSandbox.created and files(tmp_path) == []
 
 
+def test_up_refuses_a_zone_the_mac_has_no_file_for_before_making_a_sandbox(fake, tmp_path, capsys):
+    assert mm.main(["up", "--state", str(tmp_path / "m.json"), "--tz", "Nowhere/Land"]) == 1
+    assert "not known on this Mac" in capsys.readouterr().err and not FakeSandbox.created and files(tmp_path) == []
+
+
 def test_up_with_the_wrong_python_leaves_no_key_files(monkeypatch, tmp_path, capsys):
     def no_modal():
         raise mm.MachineToolError("the `modal` client is missing")

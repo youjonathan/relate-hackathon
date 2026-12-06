@@ -932,12 +932,14 @@ exec python3 "$S" "$@"
 
 # ---- one time zone on both machines (the sentence a helper hears carries a clock time in the hook machine's zone) ----
 
-def test_the_macs_zone_is_the_target_of_localtime_then_tz(tmp_path):
+def test_the_macs_zone_is_tz_then_the_target_of_localtime(tmp_path):
     link = tmp_path / "localtime"
     (tmp_path / "usr" / "zoneinfo" / "America").mkdir(parents=True)
     (tmp_path / "usr" / "zoneinfo" / "America" / "Los_Angeles").write_text("x")
     link.symlink_to(tmp_path / "usr" / "zoneinfo" / "America" / "Los_Angeles")
     assert machines.mac_zone(str(link), {}) == "America/Los_Angeles"
+    assert machines.mac_zone(str(link), {"TZ": "Asia/Tokyo"}) == "Asia/Tokyo"       # the Mac's programs follow TZ first
+    assert machines.mac_zone(str(link), {"TZ": "a b;c"}) == "America/Los_Angeles"   # a TZ that is no zone name is ignored
     assert machines.mac_zone(str(tmp_path / "none"), {"TZ": "Europe/Paris"}) == "Europe/Paris"
     assert machines.mac_zone(str(tmp_path / "none"), {"TZ": "x; rm -rf /"}) is None
     assert machines.mac_zone(str(tmp_path / "none"), {}) is None
@@ -970,7 +972,7 @@ def test_the_preflight_stops_when_the_two_machines_are_in_different_zones(tmp_pa
     with pytest.raises(runner.RunnerError) as e:
         r.preflight()
     text = str(e.value)
-    assert "the other machine is on JST+0900, the Mac on P" in text and "set its time zone" in text and "\n" not in text
+    assert "the other machine is on JST+0900, the Mac on P" in text and "tzdata" in text and "down" in text and "\n" not in text
 
 
 def test_the_preflight_passes_and_prints_the_zone_when_they_agree(tmp_path, monkeypatch, fake_ssh, capsys):

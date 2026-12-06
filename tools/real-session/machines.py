@@ -26,19 +26,22 @@ def ssh_base(options=()) -> list:
 
 
 def mac_zone(localtime="/etc/localtime", environ=None):
-    """The Mac's time zone name (`America/Los_Angeles`): the folder-and-name tail of what `/etc/localtime` points at, else
-    `TZ` when that is a plain zone name, else None. The sentence a helper hears carries a clock time in the hook machine's own
-    zone, so the other machine's programs are given this name (`TZ=...`) and both machines read the same clock."""
+    """The Mac's time zone name (`America/Los_Angeles`): a plain zone name in `TZ` (the Mac's own programs, hooks included,
+    follow `TZ` before `/etc/localtime`), else the folder-and-name tail of what `/etc/localtime` points at, else None. The
+    sentence a helper hears carries a clock time in the hook machine's own zone, so the other machine's programs are given
+    this name (`TZ=...`) and both machines read the same clock."""
+    name = (os.environ if environ is None else environ).get("TZ", "").lstrip(":")
+    if valid_zone(name):
+        return name
     try:
         target = os.path.realpath(localtime)
     except OSError:
-        target = ""
+        return None
     if "/zoneinfo/" in target:
         name = target.split("/zoneinfo/", 1)[1]
         if valid_zone(name):
             return name
-    name = (os.environ if environ is None else environ).get("TZ", "").lstrip(":")
-    return name if valid_zone(name) else None
+    return None
 
 
 def valid_zone(name) -> bool:

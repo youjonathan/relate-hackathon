@@ -506,7 +506,7 @@ class Runner:
                 raise RunnerError(f"{m.name}: `date +%Z%z` fails there ({(out.stderr or out.stdout).strip()[:120]})")
         if zones["mac"] != zones["other"]:
             raise RunnerError(f"the other machine is on {zones['other']}, the Mac on {zones['mac']}: set its time zone "
-                              f"(modal_machine.py up --tz {self.tz or 'ZONE'}; ssh: TZ={self.tz or 'ZONE'} for every command)")
+                              f"(the other machine lacks the zone's data (tzdata) or ignores TZ; for the Modal machine, run `modal_machine.py down` then `up`)")
         say(f"time zone: both machines are on {zones['mac']}" + (f" ({self.tz})." if self.tz else "."))
 
     # -- the smoke call: one tiny real call per machine --------------------------------------------------------------
@@ -1366,7 +1366,7 @@ def dry(args):
          "never --bare; it is written nowhere." if token_mode == "keychain" else
          "No Claude token (the stand-in claude needs none)."),
         f"Preflight on each machine (git 2.28+, rsync, python3, `claude --version` and `claude auth status` with the helpers' environment, which must say "
-        f"authMethod oauth_token and apiProvider firstParty; the stand-in skips the login check); "
+        f"authMethod oauth_token and apiProvider firstParty; the stand-in skips the login check; then `date +%Z%z` on both: the same time zone, or it stops); "
         f"then make RUN_DIR {args.run_dir}; the other machine is " + (f"local:{base}." if kind == "local" else
         f"ssh:{target}:{base} (the repo is copied to {base}/repo once with git archive and ./setup run there; this run's own folder is {base}/runs/{Path(args.run_dir).name}, which must not exist)."),
         "On each machine: a fresh git project from tools/real-session/project, and a worktree for each of its helpers (Mac: H1, H2; other: H3, H4).",

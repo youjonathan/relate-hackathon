@@ -33,6 +33,7 @@ USER = "root"
 BASE = "/root/relate"          # the `--other` base folder: BASE/repo and BASE/runs/<run>
 MAX_HOURS = 23                 # Modal ends a Sandbox after at most 24 hours
 APT = ["openssh-server", "rsync", "git", "curl", "ca-certificates", "procps", "bash", "tar", "xz-utils", "tzdata"]   # tzdata: without it TZ=America/Los_Angeles silently means UTC
+ZONEINFO_DIRS = ["/usr/share/zoneinfo", "/var/db/timezone/zoneinfo"]
 TOKEN_FILE = "/root/.relate-claude-token"
 DEFAULT_STATE = "~/.relate-real-session/machine.json"   # outside the repo and /tmp, so it survives a reboot
 REPO = Path(__file__).resolve().parents[2]
@@ -175,6 +176,8 @@ def cmd_up(a):
         raise MachineToolError(f"--hours must be above 0 and at most {MAX_HOURS}")
     zone = a.tz or machines_module().mac_zone() or "UTC"      # the Mac's own zone unless --tz says another
     sshd_command("x", zone)                      # a bad zone name stops here, before anything is made
+    if not any(Path(d, zone).is_file() for d in ZONEINFO_DIRS):
+        raise MachineToolError(f"the time zone {zone} is not known on this Mac (no {ZONEINFO_DIRS[0]}/{zone}); pick another --tz")
     m = modal()                                  # first: a wrong Python must leave nothing behind
     key = Path(str(state_path) + ".key")
     known = Path(str(state_path) + ".known_hosts")
