@@ -881,6 +881,7 @@
       if (m.label) { var lb = { x: m.label.x, y: m.label.y, w: m.label.w, h: m.label.h }; boxes.push(lb); labels.push(lb); }
     });
     boxes.push({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h });
+    labels.push({ x: lay.card.x, y: lay.card.y, w: lay.card.w, h: lay.card.h });   // a question's line keeps off the card as well
     (lay.furniture || []).forEach(function (f) { boxes.push({ x: f.x, y: f.y, w: f.w, h: f.h }); });
     var m = lay.model, specs = [];
     Object.keys(m.segs || {}).forEach(function (k) { specs.push(m.segs[k].q); });

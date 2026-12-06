@@ -78,7 +78,7 @@ for (const name of Object.keys(FIX)) {
 
   test(`${name}: no question line runs through a part's or task's label, and no pill sits on one`, () => {
     const L = laid(graph), Q = Bloom.questionsLayout(L, qs, measure);
-    const labels = L.marks.filter((m) => m.label).map((m) => ({ what: 'label ' + m.name, ...m.label }));
+    const labels = L.marks.filter((m) => m.label).map((m) => ({ what: 'label ' + m.name, ...m.label })).concat([{ what: 'the card', ...L.card }]);
     for (const it of Q.items) for (const l of labels) assert.ok(!hit(it, l), `${it.key} overlaps ${l.what}`);
     assert.ok(Q.lines.length > 0);
     const crossed = [];   // the large graph holds over a hundred marks, with questions put under arbitrary parts: some line has no free way there, so only the saved example's graph is held to it
