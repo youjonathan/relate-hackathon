@@ -17,10 +17,15 @@ user message the talk box builds (its numbered facts `f<n>: line`, its product s
 - "hand <part> to <laptop>" or "take <part> back" with a part of the product state: a sentence citing the line
   about that part (else the first line), and, when the request's schema has `handout`, an offer of that part
   to that laptop (the words after "to" with a trailing "'s laptop" or " laptop" left off; "" for "take back");
+- "tell <helper> to <words>", "ask <helper> to <words>" or "send <helper> <words>" with a helper whose id is in the
+  request's `message.agent` enum (the helper's name with its punctuation left out matches the id's): a sentence
+  citing the line about that helper (else the first line), and, when the schema has `message`, an offer of the
+  words to that helper (the first letter capital);
 - anything else: `answered` false, no sentences, no change (and no plan).
 
 When the request's schema has `handout`, every answer carries one (`wants` false, empty part and laptop unless
-a rule above offers one).
+a rule above offers one); when it has `message`, every answer carries one (`wants` false, empty agent and words
+unless a rule above offers one).
 
 `StandIn` starts in a thread on a free port for a test. Its `mode` makes it fail the way the real one
 can ("401", "429", "500", "refusal", "max_tokens", "garbage"), `reply` (a dict) replaces the rules'
@@ -89,6 +94,26 @@ def hand_offer(facts: dict, state, asked: str):
     return {"text": text, "facts": [cite]}, {"wants": True, "part": part["id"], "laptop": laptop}
 
 
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def message_offer(facts: dict, schema, asked: str):
+    """(sentence, offer) for a request to tell, ask or send a helper something, else None."""
+    agents = (((schema or {}).get("properties") or {}).get("message") or {}).get("properties", {}).get("agent", {}).get("enum", [])
+    m = (re.match(r"\s*(?:tell|ask)\s+(\S+)\s+to\s+(.+?)\s*$", asked, re.I | re.S)
+         or re.match(r"\s*send\s+(\S+)\s+(.+?)\s*$", asked, re.I | re.S))
+    if not m:
+        return None
+    agent = next((a for a in agents if a and _plain(re.sub(r"^agent-", "", a)) == _plain(m.group(1))), None)
+    if agent is None:
+        return None
+    words = m.group(2)[:1].upper() + m.group(2)[1:]
+    cite = next((i for i, l in facts.items() if m.group(1).lower() in l.lower()), next(iter(facts), None))
+    return ({"text": f"A message to {m.group(1)} is drafted. Nothing is sent until a person clicks.", "facts": [cite]},
+            {"wants": True, "agent": agent, "words": words})
+
+
 def rules(content: str, schema=None) -> dict:
     facts, state, asked = read_request(content)
     if state is None and "There is no plan yet" in content.split("<asked>")[0]:
@@ -133,6 +158,12 @@ def rules(content: str, schema=None) -> dict:
         out["answered"], out["sentences"], wanted = True, [hand[0]], hand[1]
     if "handout" in ((schema or {}).get("properties") or {}):
         out["handout"] = wanted
+    said = {"wants": False, "agent": "", "words": ""}
+    tell = message_offer(facts, schema, asked)
+    if tell and tell[0]["facts"][0]:
+        out["answered"], out["sentences"], said = True, [tell[0]], tell[1]
+    if "message" in ((schema or {}).get("properties") or {}):
+        out["message"] = said
     return out
 
 

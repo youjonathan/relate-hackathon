@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from gatekeeper import talk
+from gatekeeper import talk, talkrecords
 from gatekeeper.pagedata import PageData
 from gatekeeper.session import play
 
@@ -221,3 +221,50 @@ def test_no_handouts_means_no_handout_lines_and_the_other_facts_do_not_move(open
     plain = talk.facts(opened["early"], [])
     ctx = talk.handout_context(opened["early"])
     assert talk.facts(opened["early"], [], ctx) == plain
+
+
+def a_message(**over):
+    m = {"id": "message-maya-0123456789abcdef", "at": "2026-11-28T11:06:12Z", "by": "maya",
+         "words": "Please check the reminder text.", "agent": "agent-theo-codex1", "agent_name": "theo-codex-1",
+         "turn": "", "heard_at": None, "said_back": None}
+    m.update(over)
+    return m
+
+
+def message_facts(opened, monkeypatch, *messages):
+    monkeypatch.setattr(talkrecords, "messages_sent", lambda data: list(messages))
+    return [f for f in talk.facts(opened["early"], []) if " a message" in f["line"]]
+
+
+def test_a_message_not_heard_yet_is_one_agent_line_saying_so(opened, monkeypatch):
+    (line,) = message_facts(opened, monkeypatch, a_message())
+    assert line["kind"] == "Agent" and line["item"] == "agent-theo-codex1" and line["read"] == "GET /api/talk"
+    assert line["line"] == "Maya sent theo-codex-1 a message at 11:06: “Please check the reminder text.”. It has not heard it yet."
+
+
+def test_a_heard_message_says_when_and_a_said_back_message_says_what(opened, monkeypatch):
+    (heard,) = message_facts(opened, monkeypatch, a_message(heard_at="2026-11-28T11:07:30Z"))
+    assert heard["line"].endswith("”. It heard it at 11:07.") and "has not heard" not in heard["line"]
+    said = {"line": "Done: the text now says 7 pm.", "at": "2026-11-28T11:09:00Z"}
+    (back,) = message_facts(opened, monkeypatch, a_message(heard_at="2026-11-28T11:07:30Z", said_back=said))
+    assert back["line"] == ("Maya sent theo-codex-1 a message at 11:06: “Please check the reminder text.”. "
+                            "It heard it at 11:07. It said back: “Done: the text now says 7 pm.”")
+    assert back["kind"] == "Agent" and back["item"] == "agent-theo-codex1"
+
+
+def test_long_words_and_a_long_said_back_are_cut_and_every_line_stays_short_and_never_says_signed(opened, monkeypatch):
+    long_words = "word " * 120
+    said = {"line": "said " * 60, "at": "2026-11-28T11:09:00Z"}
+    for m in (a_message(words=long_words), a_message(words=long_words, heard_at="2026-11-28T11:07:00Z", said_back=said),
+              a_message(words="short", heard_at="2026-11-28T11:07:00Z", said_back=said)):
+        (line,) = message_facts(opened, monkeypatch, m)
+        assert len(line["line"]) <= talk.TALK["fact_line_max"] and "signed" not in line["line"].lower()
+        assert "It has not heard it yet." in line["line"] or "It heard it at 11:07." in line["line"]
+        assert line["line"].startswith("Maya sent theo-codex-1 a message at 11:06: “")
+    assert message_facts(opened, monkeypatch, a_message(words=long_words, heard_at="x", said_back=said))[0]["line"].endswith("…”")
+
+
+def test_no_messages_means_no_message_lines_and_the_other_facts_do_not_move(opened):
+    plain = talk.facts(opened["early"], [])
+    assert not [f for f in plain if " a message" in f["line"]]
+    assert talk.facts(opened["early"], [], talk.handout_context(opened["early"])) == plain

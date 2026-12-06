@@ -554,3 +554,63 @@ def test_every_message_text_is_escaped_and_no_word_signed_is_in_the_new_words(tm
     for a in (talk(turn(message_offer=plain)), talk(turn(message=sent(words="Help with texts."))), talk(turn(message=sent(by="priya", words="Help with texts.")))):
         scr = go(a)["screen"]
         assert not re.search(r"\bsign(?:s|ed|ing)?\b|\bsignature\b|\bunsigned\b", text(scr), re.I)
+
+
+# ---- who a turn is for, and ask everyone ----
+
+def to_lines(*turns_):
+    return re.findall(r'<div class="tk-for s12 t3">(.*?)</div>', go(talk(*turns_))["screen"])
+
+
+def test_each_turn_says_quietly_who_it_is_for_from_its_for_names():
+    assert to_lines(turn(**{"for": []})) == ["To everyone"]
+    assert to_lines(turn(**{"for": ["priya"]})) == ["To Priya"]
+    assert to_lines(turn(**{"for": ["maya", "theo"]})) == ["To Maya and Theo"]
+    assert to_lines(turn(**{"for": ["maya", "priya", "theo"]})) == ["To Maya, Priya and Theo"]
+    assert to_lines(turn(**{"for": ["priya"]}), turn(id=TID2, **{"for": []})) == ["To Priya", "To everyone"]
+    s = go(talk(turn(**{"for": ["priya"]})))["screen"]
+    assert s.index("To Priya") < s.index('class="tk-q"') and "To Priya" in text(s)
+
+
+def test_a_turn_with_no_for_from_an_older_server_says_nothing_about_who_it_is_for():
+    assert to_lines(turn()) == [] and "To everyone" not in text(go(talk(turn()))["screen"])
+
+
+def test_who_a_turn_is_for_is_escaped_and_never_says_signed():
+    s = go(talk(turn(**{"for": ["<b>x</b>"]})))["screen"]
+    assert "<b>x</b>" not in s and "&lt;b&gt;x&lt;/b&gt;" in s and "signed" not in text(s).lower()
+
+
+def test_under_the_box_is_a_tick_box_ask_everyone_off_by_default():
+    s = go(talk(turn()))["screen"]
+    assert s.count('data-tk="everyone"') == 1 and "Ask everyone" in text(s)
+    box = s[s.index('data-tk="everyone"'):]
+    assert "checked" not in box.split(">")[0] and s.index('data-tk="ask"') < s.index('data-tk="everyone"')
+
+
+def test_no_tick_box_when_no_key_is_connected():
+    assert "Ask everyone" not in text(go(talk(turn(), source="none"))["screen"])
+
+
+def test_ticked_the_post_carries_everyone_true_and_the_box_is_off_again_afterwards():
+    both = {"$status": 202, "$body": dict(talk(turn()), id=TID2)}
+    out = go(None, extra={"/api/talk": [both, talk(turn())]},
+             steps=[click("everyone"), type_("Drop Calendar view"), click("ask")])
+    assert posts(out) == [("/api/talk", {"asked": "Drop Calendar view", "everyone": True})]
+    assert "checked" not in out["screen"][out["screen"].index('data-tk="everyone"'):].split(">")[0]
+
+
+def test_unticked_the_post_has_no_everyone_and_ticking_twice_is_off():
+    both = {"$status": 202, "$body": dict(talk(turn()), id=TID2)}
+    out = go(None, extra={"/api/talk": [both, talk(turn())]}, steps=[type_("Hello"), click("ask")])
+    assert posts(out) == [("/api/talk", {"asked": "Hello"})]
+    both = {"$status": 202, "$body": dict(talk(turn()), id=TID2)}
+    out = go(None, extra={"/api/talk": [both, talk(turn())]},
+             steps=[click("everyone"), click("everyone"), type_("Hello"), click("ask")])
+    assert posts(out) == [("/api/talk", {"asked": "Hello"})]
+
+
+def test_the_tick_stays_when_the_screen_is_drawn_again():
+    out = go(talk(turn()), steps=[click("everyone"), {"fire": 5000}])
+    s = out["steps"][-1]["screen"]
+    assert "checked" in s[s.index('data-tk="everyone"'):].split(">")[0]

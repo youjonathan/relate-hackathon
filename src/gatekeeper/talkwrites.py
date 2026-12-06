@@ -1,6 +1,6 @@
 """The talk box on the page (docs/app-writes.md): the routes `GET /api/talk`, `GET /api/talk/<id>`,
-`POST /api/talk` and `POST /api/talk/<id>/handout`, served only while the switch `talk` is on (pageserver.py answers them like an unknown address
-otherwise).
+`POST /api/talk`, `POST /api/talk/<id>/handout` and `POST /api/talk/<id>/message`, served only while the switch
+`talk` is on (pageserver.py answers them like an unknown address otherwise).
 
 A question is answered on a background thread: the facts and the product state are read in the request, so
 the thread never touches the page's read-only connection. Each turn is first a file `DIR/talk/<id>.json`
@@ -20,7 +20,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import assistant, client, handout, talk, talkrecords
+from . import assistant, client, handout, hooks, research, talk, talkrecords
 from .appwrites import STOPPED, WriteError
 from .pagedata import PageDataError
 
@@ -31,6 +31,8 @@ FAILED = "Something went wrong while answering. Try again."
 CANNOT_CHECK = "This laptop could not check whether it may share talk turns."
 BROKEN = "The question holds a character that cannot be kept."
 OFFER_USED = "this turn has no handout offer that is still open"
+NO_MESSAGE_OFFER = "this turn has no message offer that is still open"
+BAD_WORDS = "the words must be 1 to {} characters, with no character that cannot be kept"
 
 
 def _now() -> str:
@@ -45,6 +47,7 @@ class TalkWrites:
         self.writes = writes   # AppWrites: the suggestion files are saved through it
         self._busy: set[str] = set()   # turn ids whose answer is being written in this process
         self._handing: set[str] = set()   # turn ids whose handout is being recorded in this process
+        self._sending: set[str] = set()   # turn ids whose message is being recorded in this process
         self._lock = threading.Lock()
 
     # ---- this laptop's own turn files ---------------------------------------------------------
@@ -89,31 +92,54 @@ class TalkWrites:
 
     # ---- the shape a turn is served in --------------------------------------------------------
 
-    def _shown(self, rec: dict, shared: bool, reason: str) -> dict:
+    def _message_shown(self, rec: dict, sent: dict | None):
+        """The turn's sent message, `{"id", "agent", "name", "words", "by", "heard_at", "said_back"}`: the one in the
+        graph (on every laptop), else the one this laptop's file says it recorded, else None."""
+        if sent is not None:
+            return {"id": sent["id"], "agent": sent["agent"], "name": sent["agent_name"], "words": sent["words"],
+                    "by": sent["by"], "heard_at": sent["heard_at"], "said_back": sent["said_back"]}
+        own = rec.get("message")
+        return {**own, "heard_at": None, "said_back": None} if isinstance(own, dict) else None
+
+    def _shown(self, rec: dict, shared: bool, reason: str, sent: dict | None = None) -> dict:
+        message = self._message_shown(rec, sent)
         return {"id": rec["id"], "at": rec.get("at", ""), "by": rec.get("by", ""), "asked": rec.get("asked", ""),
                 "status": rec.get("status", "failed"), "reason": rec.get("reason", ""),
                 "answered": bool(rec.get("answered")), "sentences": rec.get("sentences", []),
                 "rests_on": rec.get("rests_on", []), "drafted": rec.get("drafted", ""),
                 "draft": rec.get("draft"), "draft_problem": rec.get("draft_problem", ""),
                 "offer": None if rec.get("handout") else rec.get("offer"), "handout": rec.get("handout"),
+                "message_offer": None if message else rec.get("message_offer"), "message": message,
+                "kind": rec.get("kind", "asked"), "for": rec.get("for", []),
                 "version": rec.get("version", ""), "shared": shared, "shared_reason": reason,
                 "mine": rec.get("by") == self.person}
 
-    def _graph_turn(self, t: dict) -> dict:
+    def _graph_turn(self, t: dict, sent: dict | None = None) -> dict:
         rec = {"id": t["id"], "at": t["at"], "by": t["by"], "asked": t["asked"], "status": "ready",
                "answered": t["answered"], "sentences": t["sentences"], "rests_on": t["rests_on"],
-               "drafted": t["drafted"], "version": t["version"]}
-        return self._shown(rec, True, "")
+               "drafted": t["drafted"], "version": t["version"], "kind": t["kind"], "for": t["for"]}
+        return self._shown(rec, True, "", sent)
+
+    def _sent_by_turn(self) -> dict:
+        """The messages in the graph by the turn they were asked in (the first sent for a turn)."""
+        out: dict[str, dict] = {}
+        for m in talkrecords.messages_sent(self.data):
+            if m["turn"]:
+                out.setdefault(m["turn"], m)
+        return out
 
     def _turns(self, limit: int = 50) -> tuple[list[dict], str]:
         """(every turn in the graph and this laptop's own turns not in it, oldest first; the coverage line)."""
         graph, coverage = talkrecords.read_turns(self.data, limit)
         mine = {r["id"]: r for r in self._locals()}
+        sent = self._sent_by_turn()
         out, ids = [], set()
         for t in graph:
             own = mine.get(t["id"])
             ids.add(t["id"])
-            out.append(self._shown(own, True, "") if own else self._graph_turn(t))
+            # the graph says what a turn is and who it is for, on every laptop
+            out.append(self._shown({**own, "kind": t["kind"], "for": t["for"]}, True, "", sent.get(t["id"]))
+                       if own else self._graph_turn(t, sent.get(t["id"])))
         kept = 0
         for rec in mine.values():
             if rec["id"] in ids:
@@ -121,7 +147,7 @@ class TalkWrites:
             shared = rec.get("shared") is True
             if rec.get("status") == "ready" and not shared:
                 kept += 1
-            out.append(self._shown(rec, shared, str(rec.get("shared_reason", ""))))
+            out.append(self._shown(rec, shared, str(rec.get("shared_reason", "")), sent.get(rec["id"])))
         out.sort(key=lambda t: (t["at"], mine[t["id"]].get("ns", 0) if t["id"] in mine else 0, t["id"]))   # turns asked in one second keep their order
         if kept:
             coverage += f", {kept} kept on this laptop only"
@@ -159,13 +185,18 @@ class TalkWrites:
         with self._lock:
             running = turn_id in self._busy
         rec = self._read(path, running) if path.is_file() else None
+        turns = talkrecords.read_turns(self.data, 10 ** 6)[0]
+        sent = self._sent_by_turn()
         if rec is not None:
-            graph = {t["id"] for t in talkrecords.read_turns(self.data, 10 ** 6)[0]}
+            graph = {t["id"]: t for t in turns}
             shared = rec.get("shared") is True or turn_id in graph
-            return 200, self._shown(rec, shared, "" if shared else str(rec.get("shared_reason", "")))
-        for t in talkrecords.read_turns(self.data, 10 ** 6)[0]:
+            if turn_id in graph:
+                rec = {**rec, "kind": graph[turn_id]["kind"], "for": graph[turn_id]["for"]}
+            return 200, self._shown(rec, shared, "" if shared else str(rec.get("shared_reason", "")),
+                                    sent.get(turn_id))
+        for t in turns:
             if t["id"] == turn_id:
-                return 200, self._graph_turn(t)
+                return 200, self._graph_turn(t, sent.get(turn_id))
         raise WriteError(404, "there is no such turn")
 
     # ---- asking -------------------------------------------------------------------------------
@@ -174,12 +205,15 @@ class TalkWrites:
         """`POST /api/talk`: save the turn as writing, answer 202, and answer on a background thread."""
         if self.person is None:
             raise WriteError(503, "this page server was started without --person, so it asks for nobody")
-        unknown = sorted(set(body) - {"asked"})
+        unknown = sorted(set(body) - {"asked", "everyone"})
         if unknown:
-            raise WriteError(400, f"unknown field {unknown[0]!r}; the field is asked")
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the fields are asked and everyone")
         asked = body.get("asked")
         if not isinstance(asked, str):
             raise WriteError(400, "give asked, as text")
+        everyone = body.get("everyone", False)
+        if not isinstance(everyone, bool):
+            raise WriteError(400, "everyone is true or false")
         if not assistant._key():
             raise WriteError(503, NO_KEY)
         if assistant._broken(asked) or talkrecords._BAD_CHAR.search(asked.strip()):
@@ -208,7 +242,7 @@ class TalkWrites:
         version = now[0]["id"] if now else ""
         at = _now()
         rec = {"id": talkrecords.turn_id(name), "at": at, "by": self.person, "asked": asked, "status": "writing",
-               "ns": time.time_ns()}
+               "ns": time.time_ns(), "everyone": everyone}
         with self._lock:
             if len(self._busy) >= TURNS_AT_ONCE:
                 raise WriteError(429, "questions are already being answered; wait for one to finish and "
@@ -245,7 +279,12 @@ class TalkWrites:
     def _finish(self, rec: dict, facts: list, state, version: str, ctx=None) -> dict:
         asked = rec["asked"]
         first = version == ""   # no plan at all: the box may draft a first one
-        offers = {"parts": sorted(ctx["parts"]), "laptops": ctx["laptops"]} if ctx and ctx["kinds"] and not first else None
+        offers = {}
+        if ctx and ctx["kinds"] and not first:
+            offers.update(parts=sorted(ctx["parts"]), laptops=ctx["laptops"])
+        if ctx and ctx["message_kinds"] and not first:
+            offers.update(agents=sorted(ctx["agents"]))
+        offers = offers or None
         checked = talk.validate_answer(talk.ask(asked, facts, state, first, offers), facts, state, asked, first,
                                        offers)
         turn = talk.to_turn(checked, facts, asked, rec["by"], version, rec["at"])
@@ -262,10 +301,18 @@ class TalkWrites:
             line = (f"Hand “{ctx['parts'][o['part']]}” to {o['laptop']}'s laptop." if o["laptop"]
                     else f"Take “{ctx['parts'][o['part']]}” back from every laptop.")
             done["offer"] = {**o, "line": line}
+        if checked["message"] is not None:
+            m = checked["message"]
+            done["message_offer"] = {"agent": m["agent"], "name": ctx["agents"][m["agent"]]["name"], "words": m["words"]}
         if checked["change"] is not None or checked["plan"] is not None:
             done["draft"] = self._save_draft(rec, state, version, checked["change"] or checked["plan"], first)
+        parts = ctx["parts"] if ctx else {}
+        mentioned = talk.mentions([asked, *(s["text"] for s in turn["sentences"])], parts)
+        for_people = self._known_people(self._audience(rec, checked, done, ctx))
+        done["for"], done["kind"] = for_people, "asked"
         try:
-            talkrecords.record_turn(self.root, rec["id"], turn, rec["by"])
+            talkrecords.record_turn(self.root, rec["id"], turn, rec["by"], kind="asked", for_people=for_people,
+                                    mentions=mentioned)
             done["shared"] = True
         except talkrecords.TalkRecordError as e:
             done["shared_reason"] = str(e)
@@ -273,6 +320,41 @@ class TalkWrites:
             print(f"talk turn {rec['id']} could not be recorded: {type(e).__name__}", flush=True)
             done["shared_reason"] = "The turn could not be recorded."
         return done
+
+    def _audience(self, rec: dict, checked: dict, done: dict, ctx) -> list[str]:
+        """Who the turn is for (`talk.audience`): the program's rule, never the model's."""
+        offer = done.get("offer")
+        people = self._people_of(offer["laptop"]) if offer and offer["laptop"] else []
+        message = checked["message"]
+        person = ctx["agents"][message["agent"]]["person"] if message and ctx else ""
+        return talk.audience(rec["by"], bool(rec.get("everyone")), checked["change"] is not None
+                             or checked["plan"] is not None, people, person)
+
+    def _people_of(self, laptop: str) -> list[str]:
+        """The people of a laptop: the persons whose installed person slip names that copy."""
+        from .copy import Copy, load_slipbook
+        try:
+            book, _ = load_slipbook(Copy.open(self.root))
+        except Exception:
+            return []
+        out = []
+        for name in book.helpers():
+            slip = book.current(name)
+            if slip is not None and slip.is_person and slip.copy == laptop:
+                out.append(name)
+        return out
+
+    def _known_people(self, names: list[str]) -> list[str]:
+        """`names` that are a Person in the graph; the ones that are not are left out, as a turn's `ASKED`
+        link is when its asker is not one."""
+        if not names:
+            return []
+        try:
+            ids = {hooks.named_id(self.root, "Person", n): n for n in names}
+            found = research.read_items(self.root, list(ids))
+        except Exception:
+            return list(names)
+        return [n for i, n in ids.items() if found.get(i, ("",))[0] == "Person"]
 
     def _save_draft(self, rec: dict, state, version: str, change: dict, first: bool) -> dict:
         """The drafted change, or the drafted first plan (`first`, with no state and no version), as a Notes
@@ -325,3 +407,46 @@ class TalkWrites:
         finally:
             with self._lock:
                 self._handing.discard(turn_id)
+
+    # ---- sending a message to a named agent -----------------------------------------------------
+
+    def send_message(self, turn_id: str, body: dict) -> tuple[int, dict]:
+        """`POST /api/talk/<id>/message {"words"}`: record the turn's open message offer, with the words as the
+        person left them, through the running gatekeeper, by the page server's person. The model records
+        nothing; only this click does."""
+        path = self._path(turn_id)
+        if self.person is None:
+            raise WriteError(503, "this page server was started without --person, so it sends for nobody")
+        unknown = sorted(set(body) - {"words"})
+        if unknown:
+            raise WriteError(400, f"unknown field {unknown[0]!r}; the field is words")
+        words = body.get("words")
+        if not isinstance(words, str):
+            raise WriteError(400, "give words, as text")
+        with self._lock:
+            rec = self._read(path, turn_id in self._busy) if path.is_file() else None
+            if rec is None:
+                raise WriteError(404, "there is no such turn")
+            offer = rec.get("message_offer")
+            if (rec.get("status") != "ready" or not isinstance(offer, dict) or rec.get("message")
+                    or turn_id in self._sending):
+                raise WriteError(409, NO_MESSAGE_OFFER)
+            words = words.strip()
+            if not 1 <= len(words) <= talkrecords.WORDS_MAX or talkrecords._BAD_CHAR.search(words):
+                raise WriteError(422, BAD_WORDS.format(talkrecords.WORDS_MAX))
+            self._sending.add(turn_id)
+        try:
+            try:
+                mid = talkrecords.record_message(self.root, offer["agent"], words, self.person, turn_id)
+            except talkrecords.TalkRecordError as e:
+                reason = str(e)
+                raise WriteError(409 if "is not an AI helper in the plan" in reason else 503, reason) from None
+            try:
+                self._save({**rec, "message": {"id": mid, "agent": offer["agent"], "name": offer["name"],
+                                               "words": words, "by": self.person}})
+            except OSError:
+                raise WriteError(500, "the message was recorded but the turn could not be updated here") from None
+            return 200, {"ok": True, "message": mid}
+        finally:
+            with self._lock:
+                self._sending.discard(turn_id)
