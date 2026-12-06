@@ -58,10 +58,10 @@ PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-
                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
-def switches() -> dict:
+def switches(copy_dir=None) -> dict:
     """`GET /api/switches`: each screen's switch, as `switches.all_on` reads them (the file, with the names in
-    `RELATE_SWITCHES_ON` turned on)."""
-    return switches_mod.all_on()
+    `RELATE_SWITCHES_ON` and in the copy folder's run file turned on)."""
+    return switches_mod.all_on(copy_dir)
 
 
 def log(text: str) -> None:
@@ -276,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
                 since = parse_qs(url.query).get("since")
                 self._json(200, data.decided(since[0] if since else None))
             elif path == "/api/switches":
-                self._json(200, switches())
+                self._json(200, switches(data.root))
             elif path.startswith("/api/event/suggest/"):
                 self._answer(lambda: self.server.writes.get_event_suggestion(path[len("/api/event/suggest/"):]))
             elif path == "/api/passkey":

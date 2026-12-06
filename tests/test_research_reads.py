@@ -488,3 +488,11 @@ def test_get_api_switches_over_http(empty):
         assert page.get("/api/switches", host="evil.example")[0] == 403
     finally:
         page.stop()
+
+
+def test_the_page_server_reads_the_copy_folders_run_file_as_everything_else_does(tmp_path, monkeypatch):
+    from gatekeeper import pageserver, switches
+    monkeypatch.setenv(switches.ENV, "wake")
+    assert switches.write_run(tmp_path)  # what `up` writes for its run
+    monkeypatch.delenv(switches.ENV)
+    assert pageserver.switches(tmp_path)["wake"] is True and pageserver.switches()["wake"] is False
