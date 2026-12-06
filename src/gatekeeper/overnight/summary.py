@@ -429,7 +429,8 @@ def _commits_past_start(run_json: dict, record: dict, integration: str) -> int:
             and isinstance(start_at, str) and start_at):
         return 0
     try:
-        done = merge._git(Path(project), "rev-list", "--count", f"{start_at}..{branch}")
+        done = merge._git(Path(project), "rev-list", "--count", f"{start_at}..{branch}",
+                          timeout=merge.GIT_TIMEOUT)
         return int(done.stdout.strip() or 0) if done.returncode == 0 else 0
     except Exception:  # a folder git cannot read has nothing to report
         return 0
