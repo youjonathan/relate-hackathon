@@ -25,7 +25,8 @@ user message the talk box builds (its numbered facts `f<n>: line`, its product s
 
 When the request lists the tool `look_back` and `look` (a list of tool inputs) is set, the stand-in plays a model
 that looks back: it answers each request with a `tool_use` of the next input until every one has been called
-(a call the program refused is still a call), then gives its answer. After a look-back, a looked-back line
+(an item of `look` that is a list is several calls in one request, as the real model makes them; a call the
+program refused is still a call), then gives its answer. After a look-back, a looked-back line
 "<Name> said at <HH:MM>: “<words>”" (in a tool result that is not an error) is answered as a line the plan does
 not hold: one sentence citing it and, with a product state, a change that adds a part with those words, its
 reason "<Name> said at <HH:MM>: “<words>”". `reply` may be a function of the request body.
@@ -188,8 +189,10 @@ def earlier_line(body: dict, out: dict) -> dict:
         return out
     fid, who, at, words = found
     _, state, _ = read_request(body["messages"][0]["content"])
-    out.update(answered=True, sentences=[{"text": f"The plan does not say this, but {who} said at {at}: {words}.",
-                                          "facts": [fid]}], wants_change=state is not None)
+    said = f"{who} said at {at}: \u201c{words}\u201d."   # only what the cited line says, never a cause
+    if state is not None:
+        said += " A change is drafted that adds it to the plan. Nothing changes until a person confirms it in New change."
+    out.update(answered=True, sentences=[{"text": said, "facts": [fid]}], wants_change=state is not None)
     if state is not None:
         mains = [p for p in state["parts"] if p["under"] is None]
         out["change"] = {"fits": True, "why_not": "", "sentence": f"Add: {words}"[:200],
@@ -268,9 +271,12 @@ class StandIn:
         used = sum(1 for m in body["messages"] if m["role"] == "assistant")
         if used >= len(self.look):
             return None
+        step = self.look[used]
+        inputs = step if isinstance(step, list) else [step]   # a list is several calls in one request
         return {"id": "msg_talk_tool", "type": "message", "role": "assistant", "stop_reason": "tool_use",
                 "content": [{"type": "text", "text": "Looking back."},
-                            {"type": "tool_use", "id": f"toolu_{used}", "name": "look_back", "input": self.look[used]}]}
+                            *({"type": "tool_use", "id": f"toolu_{used}_{j}", "name": "look_back", "input": one}
+                              for j, one in enumerate(inputs))]}
 
     def close(self):
         self.server.shutdown()

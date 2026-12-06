@@ -365,9 +365,10 @@ class TalkWrites:
 
     @staticmethod
     def _cited_earlier(checked: dict, facts: list, looked: set, asked: str) -> str:
-        """The words a drafted change is saved with: the question, and the looked-back lines the answer cites
-        under "Said earlier in the chat", so that New change shows where an old turn's words come from."""
-        cited = [f["line"] for f in facts if f["id"] in looked
+        """The words a drafted change is saved with: the question, and the TalkTurn lines (looked back or among
+        the last turns) the answer cites under "Said earlier in the chat", so that New change shows where an
+        old turn's words come from."""
+        cited = [f["line"] for f in facts if f["kind"] == "TalkTurn"
                  and any(f["id"] in s["facts"] for s in checked["sentences"])]
         return asked + ("\n\nSaid earlier in the chat:\n" + "\n".join(cited) if cited else "")
 
