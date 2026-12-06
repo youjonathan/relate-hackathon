@@ -619,7 +619,7 @@ def test_the_test_command_s_temporary_folder_is_short_and_a_socket_works_in_it_u
         cmd = f"{sys.executable} -c 'import multiprocessing as m; mg = m.Manager(); mg.shutdown(); print(\"ok\")'"
         argv = safety.sandboxed_command(cmd, tmp_path, temp=temp)
         if argv is None:
-            pytest.skip("no sandbox-exec on this Mac")
+            pytest.skip("no sandbox-exec on this machine")
         done = subprocess.run(argv, cwd=tmp_path, env=merge.command_env(temp, True), capture_output=True, text=True)
         assert done.returncode == 0 and "ok" in done.stdout, done.stderr
     finally:
