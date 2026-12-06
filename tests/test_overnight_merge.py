@@ -370,7 +370,9 @@ def test_the_run_s_git_commands_have_no_login_in_their_environment(tmp_path, mon
     monkeypatch.setattr(merge.subprocess, "run", lambda argv, *a, **k: seen.append((argv, k.get("env"))) or real(argv, *a, **k))
     merge._git(repo, "status")
     argv, env = seen[-1]
-    assert argv[:6] == ["git", "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+    assert argv[:7] == ["git", "--no-optional-locks", "--no-replace-objects", "-c", "core.hooksPath=/dev/null", "-c",
+                        "core.fsmonitor=false"]
+    assert env["GIT_NO_REPLACE_OBJECTS"] == "1" and env["GIT_GRAFT_FILE"] == "/dev/null"
     assert "GH_TOKEN" not in env and "SSH_AUTH_SOCK" not in env and env["GIT_TERMINAL_PROMPT"] == "0"
 
 
@@ -829,7 +831,7 @@ def test_unsafe_reason_is_none_for_a_clean_branch_and_gives_the_history_read_a_t
         seen.update(kw)
         return real(*args, **kw)
     monkeypatch.setattr(merge.safety, "history_holds", spy)
-    assert merge.unsafe_reason(repo, "side", "merged") is None
+    assert merge.unsafe_reason(repo, "side", "merged", start=git("rev-parse", "merged", cwd=repo).strip()) is None
     assert seen["timeout"] == merge.HISTORY_TIMEOUT and seen["strict"] is True
 
 
@@ -840,13 +842,14 @@ def test_unsafe_reason_raises_when_the_history_read_runs_too_long_or_fails(tmp_p
     def slow(*a, **k):
         raise subprocess.TimeoutExpired("git", 1)
     monkeypatch.setattr(merge.safety, "history_holds", slow)
+    start = git("rev-parse", "merged", cwd=repo).strip()
     with pytest.raises(merge.CouldNotCheck, match="too long"):
-        merge.unsafe_reason(repo, "side", "merged")
+        merge.unsafe_reason(repo, "side", "merged", start=start)
     def broken(*a, **k):
         raise RuntimeError("git failed")
     monkeypatch.setattr(merge.safety, "history_holds", broken)
     with pytest.raises(merge.CouldNotCheck, match="history"):
-        merge.unsafe_reason(repo, "side", "merged")
+        merge.unsafe_reason(repo, "side", "merged", start=start)
 
 
 # ---- the check cannot be fooled by what a helper writes into the shared `.git` folder ------------------------------

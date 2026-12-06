@@ -51,7 +51,7 @@ def all_nighter_tests_never_read_the_real_keychain(request, monkeypatch):
     """In an All-Nighter test module the stored-token service is a made-up name that holds nothing, and a read
     of the real default service fails the test that made it. Other modules are left as they are."""
     if not reads_the_real_keychain_item(request.module.__name__.rsplit(".", 1)[-1]):
-        yield
+        yield None
         return
     from gatekeeper.overnight import safety
     claude_token = safety.claude_token
@@ -67,7 +67,7 @@ def all_nighter_tests_never_read_the_real_keychain(request, monkeypatch):
         return found
 
     monkeypatch.setattr(claude_token, "service_name", guarded_service_name)
-    yield
+    yield asked  # the guard's own test reads and clears it
     never_asked_for_the_default(asked)
 
 
