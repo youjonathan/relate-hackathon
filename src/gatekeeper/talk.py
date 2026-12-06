@@ -328,7 +328,7 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
     plan at all (it is true when `state` is None unless told otherwise): the schema then holds `wants_plan`
     and `plan`, the first plan's words, in place of `wants_change` and `change`. `offers` (`{"parts": [ids],
     "laptops": [copy names]}`) adds `handout` when there is a plan: `wants`, a `part` of the plan now or "" and
-    a `laptop` the plan knows or "". `offers["agents"]` (a list of the AI helpers' agent ids) adds `message`:
+    a `laptop` the plan knows or "" and the `brief` for the helper. `offers["agents"]` (a list of the AI helpers' agent ids) adds `message`:
     `wants`, an `agent` from that list or "" and the `words`. Every answer that is not a first plan also holds
     `team_call` (`is`, a `class` from the team's list or "", and `ask`: `wants`, `title`, `options`, `under`) and
     `decided` (`wants`, `chose`, `why`, `rests`: fact ids)."""
@@ -357,8 +357,9 @@ def schema_for(facts_: list[dict], state, first=None, offers=None) -> dict:
     if offers is not None and not first and "parts" in offers:
         props["handout"] = {"type": "object", "properties": {
             "wants": {"type": "boolean"}, "part": {"type": "string", "enum": [*offers["parts"], ""]},
-            "laptop": {"type": "string", "enum": [*offers["laptops"], ""]}},
-            "required": ["wants", "part", "laptop"], "additionalProperties": False}
+            "laptop": {"type": "string", "enum": [*offers["laptops"], ""]},
+            "brief": {"type": "string"}},
+            "required": ["wants", "part", "laptop", "brief"], "additionalProperties": False}
     if offers is not None and not first and "agents" in offers:
         props["message"] = {"type": "object", "properties": {
             "wants": {"type": "boolean"}, "agent": {"type": "string", "enum": [*offers["agents"], ""]},
@@ -639,15 +640,24 @@ def _decided(raw, facts_, looked):
 
 
 def _offer(raw, offers):
-    """The handout the answer offers, `{"part", "laptop"}`, or None when it offers none or a bad one."""
-    if offers is None or "parts" not in offers or not isinstance(raw, dict) or set(raw) != {"wants", "part", "laptop"}:
+    """The handout the answer offers, `{"part", "laptop", "brief"}`, or None when it offers none or a bad one.
+    The brief is cleaned by `handout.clean_brief`; a taking back, or a brief that is not text, holds a bad
+    character or is over `handout.BRIEF_MAX`, leaves the offer with brief "" (never cut)."""
+    if (offers is None or "parts" not in offers or not isinstance(raw, dict)
+            or set(raw) != {"wants", "part", "laptop", "brief"}):
         return None
     part, laptop = raw["part"], raw["laptop"]
     if raw["wants"] is not True or not isinstance(part, str) or not isinstance(laptop, str):
         return None
     if part not in offers["parts"] or (laptop and laptop not in offers["laptops"]):
         return None
-    return {"part": part, "laptop": laptop}
+    brief = ""
+    if laptop:
+        try:
+            brief = handout.clean_brief(raw["brief"])
+        except handout.HandoutError:
+            brief = ""
+    return {"part": part, "laptop": laptop, "brief": brief}
 
 
 def _message(raw, offers):
