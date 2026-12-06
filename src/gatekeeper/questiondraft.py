@@ -157,7 +157,7 @@ def draft(conn, copy, person: str, spec: dict) -> tuple[str, str]:
         as_title = _text(body.get("as"), "the new part's title", q["options"][option])
         under = body.get("under")
         if under is None:
-            under = q["part"] if q["part"] in store._nested(stays) else ""
+            under = q["part"] if q["part"] in stays else ""
         parent = _text(under, "the part", "") or None
         part = actions.new_item_id("Choice", name)
         adds = [(part, parent, as_title)]   # no parent: the new version, named below

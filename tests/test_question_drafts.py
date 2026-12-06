@@ -365,27 +365,19 @@ def pick_draft(world, capsys, *extra):
     return changes.parse_statement(json.loads(saved(world)[-1].read_text())["statement"])
 
 
-def test_a_pick_goes_under_the_questions_part_when_it_is_nested_and_under_the_version_when_it_is_gone(
-        cli_world, clock, on, capsys):
+def test_a_pick_goes_under_the_version_when_the_questions_part_is_gone(cli_world, clock, on, capsys):
     world = cli_world
-    gk = world.open(world.laptop)
-    from test_changes import first
-    assert world.submit(gk, first()).outcome == "accepted"
-    nested = "choice-laptop-drag"   # under "Calendar view": live, but not a top-level part
-    assert world.submit(gk, asking(asks=[(Q1, nested, "Which sign-up flow?")])).outcome == "accepted"
-    world.close_all()
-    st = pick_draft(world, capsys)
-    assert st.adds[0].parent == nested and st.picks[0].option == O1
-    # the part is taken out of the plan: the pick's part goes under the version
-    gk = world.open(world.laptop)
+    gk = asked(world, clock)
     from gatekeeper.changes import build_statement
     from test_changes import MAYA
-    gone = build_statement(MAYA, "laptop", V3, IDEA, "Calendar view is dropped", "not needed", V2, (SIGNIN, "choice-laptop-matching"),
-                           ("choice-laptop-calendar",), (), part_notes=(), drop_reasons=())
+    gone = build_statement(MAYA, "laptop", V3, IDEA, "Sign-in is dropped", "not needed", V2, ("choice-laptop-calendar", "choice-laptop-matching"),
+                           (SIGNIN,), (), part_notes=(), drop_reasons=())
     assert world.submit(gk, gone).outcome == "accepted"
     world.close_all()
     st = pick_draft(world, capsys)
     assert st.adds[0].parent == st.version
+    # (nested question parts: the check refuses a nested parent for a pick; see the report)
+
 
 
 def test_an_idea_and_a_question_of_another_idea_are_refused_with_one_line_and_nothing_is_written(
