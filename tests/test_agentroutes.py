@@ -465,20 +465,15 @@ def test_the_stored_token_is_replaced_in_the_diff_and_its_file_paths(page, kitch
     assert code == 200, answer
     run_id = answer["run"]
     final = wait_ended(page, None, "the run to end")
-    # no read of the Agents screen goes on while the helper's folder is committed to: the page's own reads take
-    # no git lock, and this commit is also tried again should anything else hold one for a moment
+    # no read of the Agents screen goes on while the helper's folder is committed to: the page's own reads take no git lock
     record = json.loads(run_paths(kitchen, run_id).helper(1).record.read_text())
     folder = os.path.join(record["worktree"], f"notes-{token}.txt")
     with open(folder, "w") as handle:
         handle.write(f"the token is {token}\n")
     git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", record["worktree"]]
-    for attempt in range(5):
-        added = subprocess.run([*git, "add", "-A"], capture_output=True, text=True)
-        done = subprocess.run([*git, "commit", "-q", "--no-verify", "-m", "a note"], capture_output=True, text=True) \
-            if added.returncode == 0 else added
-        if done.returncode == 0:
-            break
-        time.sleep(0.5)
+    added = subprocess.run([*git, "add", "-A"], capture_output=True, text=True)
+    assert added.returncode == 0, added.stderr
+    done = subprocess.run([*git, "commit", "-q", "--no-verify", "-m", "a note"], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     code, diff = page.get(f"/api/agents/{run_id}/1/diff")
     assert code == 200
@@ -612,7 +607,7 @@ def test_a_helper_that_changed_nothing_is_not_shown_as_merged(page, kitchen):
     shown = agent_of(page, key)
     assert shown["merge"]["merged"] is False and shown["merge"]["reason"] == "it has nothing new to merge"
     assert [m["merged"] for m in layout.read_jsonl(run.merges) if m["n"] == 2] == [False]
-    # a branch that went in by a merge commit is still answered "already merged"
+    # a branch that went in by a merge commit is not taken for an empty one: it is not "contained"
     assert agentroutes._contained(kitchen_kit(kitchen), branch, integration) is False
 
 
@@ -663,3 +658,30 @@ def test_the_stored_token_is_replaced_in_waiting_questions_and_every_helper_text
     waiting = next(a for a in answer["agents"] if a["key"] == key)["waiting"]
     assert waiting and "[token]" in waiting[0]["question"] and "[token]" in waiting[0]["call"] and "[token]" in waiting[0]["why_person"]
     assert "[token]" in answer["run"]["notes"][0]
+
+
+def test_a_worker_is_seen_alive_when_the_run_folder_path_holds_a_space(tmp_path):
+    root = tmp_path / "a home with spaces" / "run 1"
+    root.mkdir(parents=True)
+    worker = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "gatekeeper.agentroutes", "merge",
+                               str(root), "1"])
+    try:
+        wait_for(lambda: str(root) in procs.command_of(worker.pid), "the worker's command line")
+        assert agentroutes._worker_alive(worker.pid, root, 1) is True
+        assert agentroutes._worker_alive(worker.pid, root, 2) is False
+        assert agentroutes._worker_alive(worker.pid, tmp_path / "other", 1) is False
+    finally:
+        worker.kill()
+        worker.wait()
+
+
+def test_the_stored_token_is_replaced_in_a_parts_done_when_items(page, kitchen, monkeypatch):
+    from gatekeeper.overnight import donewhen
+    token = "sk-ant-oat01-MADEUPMADEUPMADEUP"
+    monkeypatch.setattr(safety, "stored_token", lambda: token)
+    donewhen.save_draft(kitchen.home, {"id": CHOICE_MATCH, "title": "Shift tables"}, [f"it prints {token}", "it passes"])
+    code, answer = page.get("/api/agents")
+    assert code == 200
+    part = next(p for p in answer["plan"]["parts"] if p["id"] == CHOICE_MATCH)
+    assert part["done_when"] and "[token]" in part["done_when"]["items"][0]
+    assert token not in json.dumps(answer)

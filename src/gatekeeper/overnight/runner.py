@@ -26,7 +26,7 @@ from gatekeeper import hooks
 from gatekeeper import start as gk_start
 from gatekeeper.launcher import LAUNCHER, LAUNCHER_PATH
 
-from . import cards, claude, codex, donewhen, merge, plan, power, procs, prompt, summary, usage, workspace
+from . import cards, claude, codex, donewhen, merge, plan, power, procs, prompt, safety, summary, usage, workspace
 from .layout import (DISPLAY, HelperContext, Kit, OvernightError, RunPaths, append_jsonl, find_kit, log,
                      new_run_id, open_run, parse_utc, read_json, run_root, utc_now, write_json)
 
@@ -162,8 +162,8 @@ def refs_of(project: Path, run_id: str) -> dict[str, str]:
     """Every ref of the project's repo (they are shared by every worktree) with its commit, except the
     run's own branches `refs/heads/overnight/<run id>/`. Empty when git cannot say."""
     try:
-        done = subprocess.run(["git", "-C", str(project), "for-each-ref", "--format=%(refname) %(objectname)"],
-                              capture_output=True, text=True, timeout=60)
+        done = subprocess.run(safety.git_args("-C", str(project), "for-each-ref", "--format=%(refname) %(objectname)"),
+                              capture_output=True, text=True, timeout=60, env=safety.git_env())
     except (OSError, subprocess.SubprocessError):
         return {}
     own = f"refs/heads/overnight/{run_id}/"

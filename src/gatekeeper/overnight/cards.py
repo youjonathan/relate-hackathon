@@ -89,8 +89,8 @@ def _skip_heredocs(command: str, i: int, pending: list[tuple[str, bool]]) -> int
 
 
 def _arith_end(command: str, start: int) -> int:
-    """The index just past the `))` that closes the `$((` at `start`, or the end of the command."""
-    depth, i = 0, start + 1
+    """The index just past the `))` that closes the `((` whose first `(` is at `start`, or the end of the command."""
+    depth, i = 0, start
     while i < len(command):
         if command[i] == "(":
             depth += 1
@@ -126,10 +126,15 @@ def _segments(command: str) -> list[str]:
         elif ch in "\"'":
             quote, buf = ch, buf + ch
         else:
-            if command.startswith("$((", i):  # arithmetic: its `<<` is a shift, never a here-document
-                end = _arith_end(command, i)
+            if command.startswith("$((", i) or (command.startswith("((", i) and not buf.strip()):
+                # arithmetic: its `<<` is a shift, never a here-document
+                end = _arith_end(command, i + 1 if command[i] == "$" else i)
                 buf += command[i:end]
                 i = end
+                continue
+            if command.startswith("<<", i) and re.match(r"let\s", buf.lstrip()):  # `let x=1<<3`: a shift
+                buf += "<<"
+                i += 2
                 continue
             doc = _HEREDOC.match(command, i) if command.startswith("<<", i) and not command.startswith("<<<", i) \
                 and not (i and command[i - 1] == "<") else None

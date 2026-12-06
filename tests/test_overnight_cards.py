@@ -130,6 +130,13 @@ class RefusedPartOfALongCommand(unittest.TestCase):
             self.assertEqual(cards._segments(command), [command.split("\n")[0], "git push origin main"], command)
             self.assertEqual(cards.refused_part(command), "git push origin main")
 
+    def test_bare_arithmetic_and_let_are_not_here_documents(self):
+        for command in ("(( x = 1 << 3 ))\ngit push origin main", "let x=1<<3\ngit push origin main"):
+            self.assertEqual(cards._segments(command), [command.split("\n")[0], "git push origin main"], command)
+            self.assertEqual(cards.refused_part(command), "git push origin main")
+        real = "cat <<EOF\ngit push origin main\nEOF\nls"
+        self.assertEqual(cards._segments(real), ["cat <<EOF", "ls"])
+
     def test_denial_text_is_narrowed_to_its_first_refused_part(self):
         denial = "Permission to use Bash with command tail -3; git push 2>&1 has been denied."
         self.assertEqual(cards.refused_part("whatever", denial), "git push 2>&1")
