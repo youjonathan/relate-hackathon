@@ -154,8 +154,13 @@ def test_a_question_is_drafted_from_a_raise_confirmed_and_read_back(app):
     qid = d["asks"][0].split("|")[0]
     assert d["asked_from"] == [f"{qid}|{rid}"]
     app.signed(answer["id"])
-    q, = wait_for(lambda: questions_of(app), "the question")
+    # the page server's read-only connection lags `up` by a few seconds, and the question's item is written before
+    # its ASKED_FROM link: wait until the read shows the link, then assert what it shows
+    wait_for(lambda: [x.get("raised_from") for x in questions_of(app)] != [] and all(x.get("raised_from") for x in questions_of(app)),
+             "the question's asked-from link")
+    q, = questions_of(app)
     assert q["id"] == qid and q["raised_from"] == {"id": rid, "line": LINE1, "agent": "Priya"}
+    wait_for(lambda: app.page.get("/api/questions")[1]["raised"][0]["question"] == qid, "the raise to show its question")
     status, got = app.page.get("/api/questions")
     assert status == 200 and got["raised"][0]["id"] == rid and got["raised"][0]["question"] == qid
     assert got["raised"][0]["options"] == WAYS
