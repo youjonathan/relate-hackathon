@@ -176,3 +176,48 @@ def test_a_copy_with_no_version_has_one_fact_saying_there_is_no_plan_and_no_stat
 
 def test_with_a_version_the_no_plan_line_is_never_a_fact(opened):
     assert not any(f["line"] == talk.NO_PLAN for f in talk.facts(opened["early"], []))
+
+
+# ---- handouts ---------------------------------------------------------------------------------
+
+def a_handout(laptop="priya", by="", why="Calendar view is the next open part in the plan, and this laptop has room.",
+              at="2026-11-28T11:03:00Z", n=1):
+    return {"handout": f"handout-maya-{n:016x}", "laptop": laptop, "by": by, "why": why, "at": at}
+
+
+def test_a_part_with_a_handout_has_one_line_naming_the_laptop_and_who_chose(opened):
+    ctx = talk.handout_context(opened["early"])
+    assert ctx["current"] == {} and ctx["parts"]["choice-maya-reminders"] == "Reminders"
+    assert ctx["laptops"] == sorted(ctx["laptops"]) and "maya" in ctx["laptops"] and ctx["kinds"] is True
+    part = "choice-maya-reminders"
+    ctx["current"] = {part: a_handout(why="Reminders is the next open part.")}
+    (line,) = [f for f in talk.facts(opened["early"], [], ctx) if f["item"] == part and "handed to" in f["line"]]
+    assert line["kind"] == "Choice" and line["read"] == "GET /api/talk"
+    assert line["line"] == "“Reminders” is handed to priya's laptop: Reminders is the next open part. (the program chose it)"
+    ctx["current"] = {part: a_handout(by="maya", why="Asked for in Talk: “Hand Reminders to priya”")}
+    (line,) = [f for f in talk.facts(opened["early"], [], ctx) if f["item"] == part and "handed to" in f["line"]]
+    assert line["line"] == "“Reminders” is handed to priya's laptop: Asked for in Talk: “Hand Reminders to priya” (Maya asked for it)"
+
+
+def test_a_taken_back_part_says_so_and_a_handout_for_a_part_not_in_the_plan_has_no_line(opened):
+    ctx = talk.handout_context(opened["early"])
+    ctx["current"] = {"choice-maya-reminders": a_handout(laptop="", by="maya", why="Asked for in Talk: “x”"),
+                      "choice-maya-calendarview": a_handout()}   # a dropped part
+    got = talk.facts(opened["early"], [], ctx)
+    assert [f["line"] for f in got if f["item"] == "choice-maya-reminders" and "taken back" in f["line"]] == [
+        "“Reminders” was taken back from every laptop (Maya asked for it)."]
+    assert not [f for f in got if "handed to" in f["line"]]
+
+
+def test_a_long_reason_is_cut_but_who_chose_it_is_kept_and_the_line_is_short(opened):
+    ctx = talk.handout_context(opened["early"])
+    ctx["current"] = {"choice-maya-reminders": a_handout(by="theo", why="word " * 100)}
+    (line,) = [f for f in talk.facts(opened["early"], [], ctx) if "handed to" in f["line"]]
+    assert len(line["line"]) <= talk.TALK["fact_line_max"] and line["line"].endswith("… (Theo asked for it)")
+    assert "signed" not in line["line"].lower()
+
+
+def test_no_handouts_means_no_handout_lines_and_the_other_facts_do_not_move(opened):
+    plain = talk.facts(opened["early"], [])
+    ctx = talk.handout_context(opened["early"])
+    assert talk.facts(opened["early"], [], ctx) == plain

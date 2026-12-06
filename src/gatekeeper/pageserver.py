@@ -37,7 +37,7 @@ ADDRESSES = ["/api/copies", "/api/changes", "/api/changes/<id>", "/api/helpers",
 WRITE_ADDRESSES = ["/api/drafts", "/api/drafts/<id>", "/api/drafts/<id>/preview",
                    "/api/drafts/<id>/challenge", "/api/drafts/<id>/sign", "/api/admission",
                    "/api/suggestions", "/api/demo/drafts", "/api/demo/runs", "/api/event/suggest",
-                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk"]
+                   "/api/event/drafts", "/api/answers/drafts", "/api/judgments/drafts", "/api/overturns/drafts", "/api/research/crew", "/api/research/crew/stop", "/api/research/share", "/api/queue/seen", "/api/talk", "/api/talk/<id>/handout"]
 APP_DIR = Path(__file__).resolve().parent / "app"
 SWITCHES_FILE = APP_DIR / "switches.json"   # the one place a screen is switched on (docs/app-screens.md)
 SWITCHES_ENV = "RELATE_SWITCHES_ON"          # comma-separated names switched on for this run, over the file
@@ -180,6 +180,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/talk" and talk_on():
             return ("talk_ask", None)
         parts = path.split("/")
+        if len(parts) == 5 and parts[:3] == ["", "api", "talk"] and parts[4] == "handout" and talk_on():
+            return ("talk_handout", parts[3])
         if len(parts) == 5 and parts[:3] == ["", "api", "drafts"] and parts[4] in ("preview", "challenge", "sign"):
             return (parts[4], parts[3])
         return None
@@ -246,6 +248,7 @@ class Handler(BaseHTTPRequestHandler):
                  "research_share": lambda: self.server.crew.share(body),
                  "queue_seen": lambda: self.server.queue.seen(body),
                  "talk_ask": lambda: self.server.talk.ask(body),
+                 "talk_handout": lambda: self.server.talk.hand_over(draft_id, body),
                  "preview": lambda: w.preview(draft_id), "challenge": lambda: w.challenge(draft_id),
                  "sign": lambda: w.sign(draft_id, body)}
         self._answer(calls[name])

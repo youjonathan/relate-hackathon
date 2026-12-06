@@ -155,7 +155,7 @@ def test_a_plain_answer_comes_back_cleaned_and_a_change_is_kept():
 
 def test_answered_false_drops_the_sentences_and_any_change():
     out = talk.validate_answer(answer(answered=False, wants=True), FACTS, STATE, PASTED)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
 
 
 def test_wants_change_false_ignores_the_change():
@@ -257,6 +257,82 @@ def test_to_turn_for_an_unanswered_question_holds_nothing():
     assert t["drafted"] == "" and t["version"] == ""
 
 
+# ---- a handout offered ------------------------------------------------------------------------
+
+OFFERS = {"parts": ["choice-1", "choice-2"], "laptops": ["maya", "priya"]}
+
+
+def with_handout(raw, **over):
+    return {**raw, "handout": {"wants": True, "part": "choice-1", "laptop": "priya", **over}}
+
+
+def test_the_schema_has_handout_only_with_offers_and_only_when_there_is_a_version():
+    props = talk.schema_for(FACTS, STATE, offers=OFFERS)["properties"]
+    assert list(props) == ["answered", "sentences", "wants_change", "change", "handout"]
+    h = props["handout"]
+    assert h["properties"]["wants"] == {"type": "boolean"} and h["required"] == ["wants", "part", "laptop"]
+    assert h["properties"]["part"]["enum"] == ["choice-1", "choice-2", ""]
+    assert h["properties"]["laptop"]["enum"] == ["maya", "priya", ""] and h["additionalProperties"] is False
+    assert list(talk.schema_for(FACTS, STATE)["properties"]) == ["answered", "sentences", "wants_change", "change"]
+    assert list(talk.schema_for(FACTS, None, offers=OFFERS)["properties"]) == ["answered", "sentences", "wants_plan", "plan"]
+    assert talk.body("Hand it over", FACTS, STATE, offers=OFFERS)["output_config"]["format"]["schema"]["required"][-1] == "handout"
+
+
+def test_the_system_prompt_says_when_to_offer_a_handout_in_a_few_plain_sentences():
+    s = talk.TALK["system"]
+    tail = s.split("When the person asks to hand a part to a laptop\n")[1].split("\n\nAnswer only in the requested shape.")[0]
+    assert "Only when the person asks for a part to go to a laptop, or to be taken back" in tail
+    assert "never choose a laptop yourself" in tail and "nothing is handed over until a person clicks" in tail
+    assert tail.count(". ") + 1 <= 2 and "signed" not in tail
+
+
+def test_a_good_offer_is_kept_and_a_bad_one_is_dropped_with_the_answer_standing():
+    facts = FACTS
+    good = talk.validate_answer(with_handout(answer()), facts, STATE, "x", offers=OFFERS)
+    assert good["offer"] == {"part": "choice-1", "laptop": "priya"} and good["answered"] is True
+    back = talk.validate_answer(with_handout(answer(), laptop=""), facts, STATE, "x", offers=OFFERS)
+    assert back["offer"] == {"part": "choice-1", "laptop": ""}
+    for bad in (dict(wants=False), dict(part=""), dict(part="choice-9"), dict(laptop="theo"), dict(wants="yes"), dict(part=3)):
+        got = talk.validate_answer(with_handout(answer(), **bad), facts, STATE, "x", offers=OFFERS)
+        assert got["offer"] is None and got["answered"] is True and got["sentences"], bad
+    got = talk.validate_answer({**answer(), "handout": {"wants": True, "part": "choice-1"}}, facts, STATE, "x", offers=OFFERS)
+    assert got["offer"] is None and got["answered"] is True
+    got = talk.validate_answer(with_handout(answer(answered=False, sentences=[])), facts, STATE, "x", offers=OFFERS)
+    assert got["offer"] is None and got["answered"] is False
+
+
+def test_an_answer_without_handout_or_with_no_offers_still_passes_and_offers_nothing():
+    assert talk.validate_answer(answer(), FACTS, STATE, "x", offers=OFFERS)["offer"] is None
+    assert talk.validate_answer(answer(), FACTS, STATE, "x")["offer"] is None
+    with pytest.raises(TalkError):   # a handout nobody asked the model for is a wrong shape
+        talk.validate_answer(with_handout(answer()), FACTS, STATE, "x")
+
+
+def test_no_plan_has_no_handout_even_when_the_model_sends_one():
+    with pytest.raises(TalkError):
+        talk.validate_answer(with_handout(answer(state=None, wants=False), part=""), FACTS, None, "x", offers=OFFERS)
+
+
+def test_the_stand_in_offers_a_handout_when_told_to_and_the_whole_path_checks_it(plans, standin):
+    data = plans["v2"]
+    ctx = talk.handout_context(data)
+    offers = {"parts": sorted(ctx["parts"]), "laptops": ctx["laptops"]}
+    asked = "Hand Reminders to maya's laptop"
+    facts = talk.facts(data, [], ctx)
+    state = talk.state_for(data)
+    checked = talk.validate_answer(talk.ask(asked, facts, state, offers=offers), facts, state, asked, offers=offers)
+    assert checked["offer"] == {"part": "choice-maya-reminders", "laptop": "maya"}
+    assert checked["change"] is None and "Nothing is handed over until a person clicks" in checked["sentences"][0]["text"]
+    sent = standin.seen[-1][2]["output_config"]["format"]["schema"]["properties"]["handout"]
+    assert sent["properties"]["laptop"]["enum"] == [*ctx["laptops"], ""]
+    back = talk.validate_answer(talk.ask("take Reminders back", facts, state, offers=offers), facts, state,
+                                "take Reminders back", offers=offers)
+    assert back["offer"] == {"part": "choice-maya-reminders", "laptop": ""}
+    plain = talk.validate_answer(talk.ask("Who has not heard the change?", facts, state, offers=offers), facts, state,
+                                 "Who has not heard the change?", offers=offers)
+    assert plain["offer"] is None and plain["answered"] is True
+
+
 # ---- the whole path against the stand-in ------------------------------------------------------
 
 def run(data, asked, standin_=None):
@@ -300,7 +376,7 @@ def test_drop_a_part_of_the_current_plan_at_eleven_oh_five(plans, standin):
 
 def test_a_question_the_plan_cannot_answer_is_answered_false(plans, standin):
     _, checked, turn = run(plans["v2"], "What will the weather be on Sunday?")
-    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "draft_problem": ""}
+    assert checked == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
     assert turn["answered"] is False and turn["rests_on"] == [] and standin.calls == 1
 
 
@@ -386,7 +462,7 @@ def test_a_good_plan_is_kept_with_a_quote_only_when_its_words_are_in_the_questio
 def test_wants_plan_false_ignores_the_plan_and_answered_false_drops_it():
     assert talk.validate_answer(answer(state=None), FACTS, None, CHAT)["plan"] is None
     out = talk.validate_answer(answer(answered=False, wants=True, state=None), FACTS, None, CHAT)
-    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "draft_problem": ""}
+    assert out == {"answered": False, "sentences": [], "change": None, "plan": None, "offer": None, "draft_problem": ""}
 
 
 @pytest.mark.parametrize("name,plan,words", [

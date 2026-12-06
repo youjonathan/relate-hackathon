@@ -14,7 +14,13 @@ user message the talk box builds (its numbered facts `f<n>: line`, its product s
   plan, `wants_plan` true: `idea` the words after "building" up to the first full stop (cut to 80), `sentence`
   the first sentence, `product` the first two sentences, one part for each line that starts with "- ", quotes
   empty, one sentence citing the fact that says there is no plan; with no "- " line, `answered` false;
+- "hand <part> to <laptop>" or "take <part> back" with a part of the product state: a sentence citing the line
+  about that part (else the first line), and, when the request's schema has `handout`, an offer of that part
+  to that laptop (the words after "to" with a trailing "'s laptop" or " laptop" left off; "" for "take back");
 - anything else: `answered` false, no sentences, no change (and no plan).
+
+When the request's schema has `handout`, every answer carries one (`wants` false, empty part and laptop unless
+a rule above offers one).
 
 `StandIn` starts in a thread on a free port for a test. Its `mode` makes it fail the way the real one
 can ("401", "429", "500", "refusal", "max_tokens", "garbage"), `reply` (a dict) replaces the rules'
@@ -64,7 +70,26 @@ def first_plan(facts: dict, asked: str) -> dict:
     return out
 
 
-def rules(content: str) -> dict:
+def hand_offer(facts: dict, state, asked: str):
+    """(sentence, offer) for a request to hand a part over or take it back, else None."""
+    if state is None:
+        return None
+    m = re.match(r"\s*hand\s+(.+?)\s+to\s+(.+?)\s*[.!?]?\s*$", asked, re.I)
+    back = re.match(r"\s*take\s+(.+?)\s+back\b.*$", asked, re.I)
+    if not (m or back):
+        return None
+    name = (m or back).group(1).lower()
+    laptop = re.sub(r"(?i)(?:'s)?\s+laptop$", "", m.group(2).strip()) if m else ""
+    part = next((p for p in state["parts"] if p["name"].lower() == name), None)
+    if part is None:
+        return None
+    cite = next((i for i, l in facts.items() if part["name"] in l), next(iter(facts), None))
+    text = (f'{part["name"]} would go to {laptop}\'s laptop. Nothing is handed over until a person clicks.' if laptop
+            else f'{part["name"]} would be taken back from every laptop. Nothing is handed over until a person clicks.')
+    return {"text": text, "facts": [cite]}, {"wants": True, "part": part["id"], "laptop": laptop}
+
+
+def rules(content: str, schema=None) -> dict:
     facts, state, asked = read_request(content)
     if state is None and "There is no plan yet" in content.split("<asked>")[0]:
         return first_plan(facts, asked)
@@ -102,6 +127,12 @@ def rules(content: str) -> dict:
                       "new_parts": []}
     if state is not None:
         out["change"] = change
+    wanted = {"wants": False, "part": "", "laptop": ""}
+    hand = hand_offer(facts, state, asked)
+    if hand and hand[0]["facts"][0]:
+        out["answered"], out["sentences"], wanted = True, [hand[0]], hand[1]
+    if "handout" in ((schema or {}).get("properties") or {}):
+        out["handout"] = wanted
     return out
 
 
@@ -154,7 +185,8 @@ class StandIn:
             return 200, json.dumps(message('{"answered": tr', stop="max_tokens")).encode()
         if m == "garbage":
             return 200, b"<html>"
-        answer = self.reply if self.reply is not None else rules(content)
+        schema = (body.get("output_config") or {}).get("format", {}).get("schema")
+        answer = self.reply if self.reply is not None else rules(content, schema)
         return 200, json.dumps(message(json.dumps(answer))).encode()
 
     def close(self):
