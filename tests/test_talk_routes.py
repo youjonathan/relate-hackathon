@@ -10,6 +10,7 @@ import json
 import socket
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -444,5 +445,193 @@ def test_a_pasted_chat_is_kept_whole_here_and_recorded_by_its_first_1000_charact
         assert chat.startswith(recorded["asked"][:-1]) and chat[len(recorded["asked"]) - 1] in " \n"
         assert recorded["drafted"] == "We are building a food bank volunteer app."
         assert [r["id"] for r in graph_rows(world.laptop, "MATCH (v:Version) RETURN v.id AS id")] == []
+    finally:
+        page.stop()
+
+
+# ---- handing a part to a laptop -----------------------------------------------------------------
+
+MATCH = "choice-laptop-matching"
+HAND = "Hand Shift tables to laptop's laptop"
+LINE_HAND = "Hand “Shift tables” to laptop's laptop."
+LINE_BACK = "Take “Shift tables” back from every laptop."
+
+
+def handouts_in_graph(root):
+    return graph_rows(root, "MATCH (h:Handout)-[:HANDS]->(c:Choice) RETURN h.id AS id, h.laptop AS laptop, h.by AS by, "
+                            "h.why AS why, c.id AS part ORDER BY h.at, h.id")
+
+
+def replaces_in_graph(root):
+    return [(r["a"], r["b"]) for r in graph_rows(root, "MATCH (a:Handout)-[:REPLACES]->(b:Handout) RETURN a.id AS a, b.id AS b")]
+
+
+def last_user_message(standin) -> str:
+    return standin.seen[-1][2]["messages"][0]["content"]
+
+
+def test_a_handout_is_offered_then_recorded_on_a_click_and_replaced_by_a_take_back(world, ups, standin):  # noqa: F811
+    up = ups(world.laptop, world.shared, L, every="0.3").ready()
+    sign(world, up, first())
+    page = Live(world.laptop)
+    try:
+        assert page.get("/api/talk")[1]["handouts"] == []
+        turn = page.ask(HAND)
+        assert turn["status"] == "ready" and turn["answered"] is True
+        assert turn["offer"] == {"part": MATCH, "laptop": "laptop", "line": LINE_HAND} and turn["handout"] is None
+        assert "handout" in standin.seen[0][2]["output_config"]["format"]["schema"]["properties"]
+        assert handouts_in_graph(world.laptop) == []   # the model recorded nothing
+        status, got = page.post(f"/api/talk/{turn['id']}/handout", {})
+        assert status == 200 and got["ok"] is True and got["handout"].startswith("handout-laptop-"), got
+        (row,) = handouts_in_graph(world.laptop)
+        assert (row["id"], row["laptop"], row["by"], row["part"]) == (got["handout"], "laptop", MAYA, MATCH)
+        assert row["why"] == f"Asked for in Talk: “{HAND}”"
+        shown = page.get(f"/api/talk/{turn['id']}")[1]
+        assert shown["offer"] is None and shown["handout"] == {"id": got["handout"], "part": MATCH, "laptop": "laptop"}
+        assert page.get("/api/talk")[1]["turns"][0]["handout"]["id"] == got["handout"]
+        listing = page.get("/api/talk")[1]["handouts"]
+        assert [{k: v for k, v in h.items() if k != "at"} for h in listing] == [
+            {"part": MATCH, "name": "Shift tables", "laptop": "laptop", "by": MAYA, "why": row["why"]}]
+        assert listing[0]["at"].endswith("Z")
+        # used once
+        status, again = page.post(f"/api/talk/{turn['id']}/handout", {})
+        assert status == 409 and again["ok"] is False and len(handouts_in_graph(world.laptop)) == 1
+        # the next question's facts carry the handout
+        page.ask("What will the weather be on Sunday?")
+        assert f"“Shift tables” is handed to laptop's laptop: Asked for in Talk: “{HAND}” (Maya asked for it)" in last_user_message(standin)
+        # a take back replaces the one in force
+        back = page.ask("take Shift tables back")
+        assert back["offer"] == {"part": MATCH, "laptop": "", "line": LINE_BACK}
+        status, got2 = page.post(f"/api/talk/{back['id']}/handout", {})
+        assert status == 200
+        assert [r["id"] for r in handouts_in_graph(world.laptop)] == [got["handout"], got2["handout"]] or len(handouts_in_graph(world.laptop)) == 2
+        assert replaces_in_graph(world.laptop) == [(got2["handout"], got["handout"])]
+        (now,) = page.get("/api/talk")[1]["handouts"]
+        assert now["laptop"] == "" and now["by"] == MAYA and now["part"] == MATCH
+        page.ask("What will the weather be on Sunday?")
+        assert "“Shift tables” was taken back from every laptop (Maya asked for it)." in last_user_message(standin)
+        assert FAKE_KEY not in everything_under(world.laptop / "talk")
+        assert page.get("/api/changes")[1]["changes"][0]["id"] == "version-laptop-v1"   # nothing of the plan moved
+    finally:
+        page.stop()
+
+
+def test_a_handout_turn_on_the_laptop_that_did_not_ask_shows_no_offer_and_no_button(world, ups, standin):  # noqa: F811
+    up_a = ups(world.laptop, world.shared, L, every="0.3").ready()
+    sign(world, up_a, first())
+    hook(world, "SessionStart", "tell", extra={"source": "startup"})
+    ups(world.cloud, world.shared, test_changes.C, every="0.3").ready()
+    wait_for(lambda: graph_rows(world.cloud, "MATCH (v:Version) RETURN v.id AS id"), "version 1 on the cloud copy", 60)
+    a, b = Live(world.laptop, "maya"), Live(world.cloud, "priya")
+    try:
+        turn = a.ask(HAND)
+        assert turn["offer"]["line"] == LINE_HAND and turn["shared"] is True
+        status, got = a.post(f"/api/talk/{turn['id']}/handout", {})
+        assert status == 200, got
+        seen = wait_for(lambda: next((t for t in b.get("/api/talk")[1]["turns"] if t["id"] == turn["id"]), None),
+                        "the turn on the other copy", 60)
+        assert seen["offer"] is None and seen["handout"] is None
+        theirs = wait_for(lambda: b.get("/api/talk")[1]["handouts"] or None, "the handout on the other copy", 60)
+        assert [(h["part"], h["name"], h["laptop"], h["by"]) for h in theirs] == [(MATCH, "Shift tables", "laptop", "maya")]
+        assert b.post(f"/api/talk/{turn['id']}/handout", {})[0] == 404   # the turn file is on the asking laptop only
+    finally:
+        a.stop()
+        b.stop()
+
+
+def test_the_handout_refusals_with_no_up_no_person_no_offer_and_an_unknown_turn(example, standin):
+    page, nobody = Live(example), Live(example, person=None)
+    try:
+        turn = page.ask("Hand Reminders to maya's laptop")
+        assert turn["offer"]["line"] == "Hand “Reminders” to maya's laptop."
+        status, body = page.post(f"/api/talk/{turn['id']}/handout", {})
+        assert status == 503 and body["ok"] is False and "gatekeeper is not running" in body["reason"]
+        assert page.get(f"/api/talk/{turn['id']}")[1]["offer"] is not None   # still open
+        plain = page.ask(WHO)
+        assert plain["offer"] is None and plain["handout"] is None
+        assert page.post(f"/api/talk/{plain['id']}/handout", {})[0] == 409
+        assert page.post("/api/talk/talkturn-maya-0123456789abcdef/handout", {})[0] == 404
+        assert page.post("/api/talk/NOPE/handout", {})[0] == 404
+        assert nobody.post(f"/api/talk/{turn['id']}/handout", {})[0] == 503
+        assert page.post(f"/api/talk/{turn['id']}/handout", {"laptop": "cloud"})[0] == 400
+        assert page.request("POST", f"/api/talk/{turn['id']}/handout", raw=b"not json")[0] == 400
+        assert page.get(f"/api/talk/{turn['id']}/handout")[0] == 404
+    finally:
+        page.stop()
+        nobody.stop()
+        import shutil
+        for name in ("talk", "suggestions"):
+            shutil.rmtree(example / name, ignore_errors=True)
+
+
+def test_the_listing_has_handouts_and_it_is_empty_when_there_are_none(page):
+    got = page.get("/api/talk")[1]
+    assert got["handouts"] == [] and got["has_plan"] is True
+
+
+def test_a_bad_offer_from_the_model_is_dropped_and_the_answer_stands(page, standin):
+    standin.reply = {"answered": True, "sentences": [{"text": "Reminders go to theo's laptop.", "facts": ["f1"]}],
+                     "wants_change": False, "change": talk_empty_change(),
+                     "handout": {"wants": True, "part": "choice-maya-reminders", "laptop": "nobody-at-all"}}
+    turn = page.ask("Hand Reminders to nobody-at-all")
+    assert turn["status"] == "ready" and turn["answered"] is True and turn["offer"] is None and turn["handout"] is None
+    assert page.post(f"/api/talk/{turn['id']}/handout", {})[0] == 409
+
+
+def talk_empty_change():
+    from talk_standin import EMPTY_CHANGE
+    return dict(EMPTY_CHANGE)
+
+
+def test_switched_off_the_handout_address_answers_like_an_unknown_address(example, monkeypatch):
+    monkeypatch.delenv("RELATE_SWITCHES_ON", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    s = StandIn()
+    monkeypatch.setenv("RELATE_ANTHROPIC_URL", s.url)
+    page = Live(example)
+    try:
+        for path in ("/api/talk/talkturn-maya-0123456789abcdef/handout", "/api/talk/anything/handout", "/api/talk/x/handout/"):
+            unknown = "/api/nothing-here" + path[len("/api/talk"):]
+            for method, body in (("POST", {}), ("GET", None)):
+                got, want = page.request(method, path, body), page.request(method, unknown, body)
+                assert got[0] == want[0] and got[2] == want[2], (method, path, got, want)
+        assert page.post("/api/talk/x/handout", {})[0] == 405
+        unchanged = page.request("GET", "/api/talk"), page.request("GET", "/api/nothing-here")
+        assert unchanged[0][0] == 404 and unchanged[0][2] == unchanged[1][2]
+        assert s.calls == 0 and not (example / "talk").exists()
+    finally:
+        page.stop()
+        s.close()
+
+
+# ---- a copy whose kinds have no handouts yet ------------------------------------------------------
+
+OLD_FILE = Path(__file__).resolve().parent / "fixtures" / "team-before-talk.toml"
+
+
+@pytest.fixture
+def old_world(tmp_path, monkeypatch):
+    from gatekeeper import hooks, keys, research
+    from gatekeeper.copy import Copy, install_slip
+    from test_research_notes import helper_slip_text
+    assert b"Handout" not in OLD_FILE.read_bytes()
+    monkeypatch.setattr(test_changes, "TEAM_FILE", OLD_FILE)
+    w = test_changes.World(tmp_path)
+    data = helper_slip_text(L, "laptop", w.helper_keys[L][1], hooks._HOOK_SLIP_LINES + research.SLIP_LINES, 2)
+    install_slip(Copy.open(w.laptop), data, keys.sign(w.owner, data))
+    yield w
+    w.close_all()
+
+
+def test_a_copy_without_handouts_in_its_kinds_still_answers_with_no_offer_and_no_handouts(old_world, ups, standin):
+    sign(old_world, ups(old_world.laptop, old_world.shared, L, every="30").ready(), first())
+    page = Live(old_world.laptop)
+    try:
+        assert page.get("/api/talk")[1]["handouts"] == []
+        turn = page.ask(HAND)
+        assert turn["status"] == "ready" and turn["offer"] is None and turn["handout"] is None
+        assert "handout" not in standin.seen[0][2]["output_config"]["format"]["schema"]["properties"]
+        assert page.ask("What will the weather be on Sunday?")["answered"] is False
+        assert page.post(f"/api/talk/{turn['id']}/handout", {})[0] == 409
     finally:
         page.stop()
